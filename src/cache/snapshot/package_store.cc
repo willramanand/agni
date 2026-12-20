@@ -399,7 +399,7 @@ std::optional<PackageSnapshot> ReadPackageSnapshot(
     std::optional<FileStatMeta> post_stat = lookup.stat;
     if (!raw) {
       pre_stat = QueryFileStat(file);
-      raw = read_regular_cache_file(file, "package snapshot file", max_bytes);
+      raw = ReadRegularCacheFile(file, "package snapshot file", max_bytes);
       if (!raw) {
         return std::nullopt;
       }
@@ -420,7 +420,7 @@ std::optional<PackageSnapshot> ReadPackageSnapshot(
     return parsed;
   }
   const auto raw =
-      read_regular_cache_file(file, "package snapshot file", max_bytes);
+      ReadRegularCacheFile(file, "package snapshot file", max_bytes);
   if (!raw) {
     return std::nullopt;
   }
@@ -430,7 +430,7 @@ std::optional<PackageSnapshot> ReadPackageSnapshot(
 
 bool WritePackageSnapshot(const fs::path& dir, std::string_view filename,
                           const std::string& bytes) {
-  return write_regular_cache_file(dir, filename, "package snapshot", bytes);
+  return WriteRegularCacheFile(dir, filename, "package snapshot", bytes);
 }
 
 }  // namespace crux

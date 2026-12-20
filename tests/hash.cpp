@@ -645,11 +645,11 @@ void manifest_format(const Digest& secret) {
         written.cgus.push_back(
             {test_key(i), test_key(static_cast<unsigned char>(100 + i)), uint64_t{1000} + i});
     }
-    written.cgus.push_back({test_key(50), test_key(51), object_size_limit});
+    written.cgus.push_back({test_key(50), test_key(51), kObjectSizeLimit});
     written.cgus.push_back({test_key(60), test_key(61), 0});
     written.executable = test_key(200);
-    const auto text = format_manifest(secret, written).value();
-    const auto read = parse_manifest(secret, text);
+    const auto text = FormatManifest(secret, written).value();
+    const auto read = ParseManifest(secret, text);
     require(read && read->cgus.size() == written.cgus.size(), "manifest round trip");
     for (size_t i = 0; i < written.cgus.size(); ++i) {
         require(read->cgus[i].key == written.cgus[i].key &&
@@ -658,19 +658,19 @@ void manifest_format(const Digest& secret) {
                 "manifest entry round trip");
     }
     require(read->executable == written.executable, "manifest exe round trip");
-    require(parse_manifest(secret, signed_manifest(secret, "exe " + to_hex(test_key(9)) + "\n"))
+    require(ParseManifest(secret, signed_manifest(secret, "exe " + to_hex(test_key(9)) + "\n"))
                 .has_value(),
             "a manifest without CGUs is valid");
-    require(!parse_manifest(test_key(77), text), "another secret's manifest must be refused");
+    require(!ParseManifest(test_key(77), text), "another secret's manifest must be refused");
     // Every single-byte change (MAC, header or body) is refused.
     for (size_t at = 0; at < text.size(); ++at) {
         auto damaged = text;
         damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
-        require(!parse_manifest(secret, damaged), "flipped byte " + std::to_string(at));
+        require(!ParseManifest(secret, damaged), "flipped byte " + std::to_string(at));
     }
-    require(!parse_manifest(secret, text + "x"), "trailing byte");
-    require(!parse_manifest(secret, text.substr(0, text.size() - 1)), "truncated");
-    require(!parse_manifest(secret, ""), "empty");
+    require(!ParseManifest(secret, text + "x"), "trailing byte");
+    require(!ParseManifest(secret, text.substr(0, text.size() - 1)), "truncated");
+    require(!ParseManifest(secret, ""), "empty");
     const auto key = to_hex(test_key(1)), digest = to_hex(test_key(2));
     const auto exe = "exe " + to_hex(test_key(3)) + "\n";
     const auto line = [&](const std::string& k, const std::string& d, const std::string& size) {
@@ -683,7 +683,7 @@ void manifest_format(const Digest& secret) {
         {"upper-case hex", line(upper, digest, "1") + exe},
         {"short key", line(key.substr(1), digest, "1") + exe},
         {"leading zero", line(key, digest, "01") + exe},
-        {"size over 2^40", line(key, digest, std::to_string(object_size_limit + 1)) + exe},
+        {"size over 2^40", line(key, digest, std::to_string(kObjectSizeLimit + 1)) + exe},
         {"negative size", line(key, digest, "-1") + exe},
         {"empty size", line(key, digest, "") + exe},
         {"duplicate key", line(key, digest, "1") + line(key, to_hex(test_key(4)), "2") + exe},
@@ -696,38 +696,38 @@ void manifest_format(const Digest& secret) {
         {"no final newline", exe.substr(0, exe.size() - 1)},
     };
     for (const auto& [name, body] : grammar) {
-        require(!parse_manifest(secret, signed_manifest(secret, body)), "grammar: " + name);
+        require(!ParseManifest(secret, signed_manifest(secret, body)), "grammar: " + name);
     }
     // Over the read bound: refused before the MAC is computed.
     std::string padded = text;
-    padded.resize(manifest_size_bound(manifest_entry_limit) + 1, 'x');
-    require(!parse_manifest(secret, padded), "oversized manifest");
+    padded.resize(ManifestSizeBound(kManifestEntryLimit) + 1, 'x');
+    require(!ParseManifest(secret, padded), "oversized manifest");
     // D61: the byte bound follows the entry bound the reader passes.
-    require(parse_manifest(secret, text, 5) && !parse_manifest(secret, text, 4),
+    require(ParseManifest(secret, text, 5) && !ParseManifest(secret, text, 4),
             "entry bound: 5 entries read with a bound of 5, refused with 4");
     padded = text;
-    padded.resize(manifest_size_bound(5) + 1, 'x');
-    require(!parse_manifest(secret, padded, 5), "oversized for its entry bound");
+    padded.resize(ManifestSizeBound(5) + 1, 'x');
+    require(!ParseManifest(secret, padded, 5), "oversized for its entry bound");
     // 13 shortest entries fit the byte bound of 12: the entry count alone refuses them.
     std::string thirteen;
     for (unsigned char i = 0; i < 13; ++i) {
         thirteen += line(to_hex(test_key(static_cast<unsigned char>(120 + i))), digest, "1");
     }
     const auto counted = signed_manifest(secret, thirteen + exe);
-    require(counted.size() <= manifest_size_bound(12), "13 short entries fit 12 entries' bytes");
-    require(parse_manifest(secret, counted, 13) && !parse_manifest(secret, counted, 12),
+    require(counted.size() <= ManifestSizeBound(12), "13 short entries fit 12 entries' bytes");
+    require(ParseManifest(secret, counted, 13) && !ParseManifest(secret, counted, 12),
             "entry bound: 13 entries refused with a bound of 12");
-    require(manifest_read_entries(0) == manifest_retention_ceiling &&
-                manifest_read_entries(60000) == 120000 &&
-                manifest_read_entries(manifest_entry_limit / 2) == manifest_entry_limit &&
-                manifest_read_entries(manifest_entry_limit + 5) == manifest_entry_limit,
+    require(ManifestReadEntries(0) == kManifestRetentionCeiling &&
+                ManifestReadEntries(60000) == 120000 &&
+                ManifestReadEntries(kManifestEntryLimit / 2) == kManifestEntryLimit &&
+                ManifestReadEntries(kManifestEntryLimit + 5) == kManifestEntryLimit,
             "read entries: max(2 x CGUs, ceiling), at most the entry limit");
-    require(manifest_size_bound(manifest_read_entries(1)) <= size_t{16} << 20,
+    require(ManifestSizeBound(ManifestReadEntries(1)) <= size_t{16} << 20,
             "a small program reads at most 16 MiB of manifest");
     // Over the entry limit nothing is formatted (the parser would refuse it).
     Manifest huge;
-    huge.cgus.resize(manifest_entry_limit + 1);
-    require(!format_manifest(secret, huge), "a manifest over the entry limit is not written");
+    huge.cgus.resize(kManifestEntryLimit + 1);
+    require(!FormatManifest(secret, huge), "a manifest over the entry limit is not written");
     std::cout << "ok manifest format: " << text.size() << " bytes, " << grammar.size()
               << " grammar cases\n";
 }
@@ -741,26 +741,26 @@ std::string signed_copies(const Digest& secret, const std::string& body) {
 void copies_format(const Digest& secret, const fs::path& directory) {
     const std::vector<CopyRecord> written{
         {test_key(1), {"engine.big", "engine.small"}}, {test_key(2), {}}, {test_key(3), {"x"}}};
-    const auto text = format_copies(secret, written);
-    const auto bound = copies_size_bound(3);
-    const auto read = parse_copies(secret, text, bound);
+    const auto text = FormatCopies(secret, written);
+    const auto bound = CopiesSizeBound(3);
+    const auto read = ParseCopies(secret, text, bound);
     require(read && read->size() == written.size(), "copies round trip");
     for (size_t i = 0; i < written.size(); ++i) {
         require((*read)[i].base == written[i].base && (*read)[i].callees == written[i].callees,
                 "copies record round trip");
     }
-    require(parse_copies(secret, signed_copies(secret, ""), bound).has_value(),
+    require(ParseCopies(secret, signed_copies(secret, ""), bound).has_value(),
             "no records is valid");
-    require(!parse_copies(test_key(77), text, bound), "another secret's copies must be refused");
+    require(!ParseCopies(test_key(77), text, bound), "another secret's copies must be refused");
     for (size_t at = 0; at < text.size(); ++at) {
         auto damaged = text;
         damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
-        require(!parse_copies(secret, damaged, bound), "copies flipped byte " + std::to_string(at));
+        require(!ParseCopies(secret, damaged, bound), "copies flipped byte " + std::to_string(at));
     }
-    require(!parse_copies(secret, text + "x", bound), "copies trailing byte");
-    require(!parse_copies(secret, text.substr(0, text.size() - 1), bound), "copies truncated");
-    require(!parse_copies(secret, "", bound), "copies empty");
-    require(!parse_copies(secret, text, text.size() - 1), "copies over the read bound");
+    require(!ParseCopies(secret, text + "x", bound), "copies trailing byte");
+    require(!ParseCopies(secret, text.substr(0, text.size() - 1), bound), "copies truncated");
+    require(!ParseCopies(secret, "", bound), "copies empty");
+    require(!ParseCopies(secret, text, text.size() - 1), "copies over the read bound");
     const auto base = [](unsigned char seed, const std::string& count) {
         return "base " + to_hex(test_key(seed)) + ' ' + count + '\n';
     };
@@ -783,12 +783,12 @@ void copies_format(const Digest& secret, const fs::path& directory) {
         {"carriage return", base(1, "1\r") + "fn a\n"},
     };
     for (const auto& [name, body] : grammar) {
-        require(!parse_copies(secret, signed_copies(secret, body), bound),
+        require(!ParseCopies(secret, signed_copies(secret, body), bound),
                 "copies grammar: " + name);
     }
-    require(copies_size_bound(0) == size_t{16} << 20 &&
-                copies_size_bound(1000) == size_t{1000} << 16 &&
-                copies_size_bound(std::numeric_limits<size_t>::max()) > (size_t{16} << 20),
+    require(CopiesSizeBound(0) == size_t{16} << 20 &&
+                CopiesSizeBound(1000) == size_t{1000} << 16 &&
+                CopiesSizeBound(std::numeric_limits<size_t>::max()) > (size_t{16} << 20),
             "copies bound: max(16 MiB, 64 KiB x CGUs), no overflow");
     // The writer keeps current records first, skips ones the grammar cannot hold, and retains
     // previous records of other bases only.
@@ -796,20 +796,20 @@ void copies_format(const Digest& secret, const fs::path& directory) {
                                           {test_key(2), {"b", "a"}}, // unsorted: dropped
                                           {test_key(1), {"c"}}};     // repeated base: dropped
     const std::vector<CopyRecord> previous{{test_key(1), {"old"}}, {test_key(4), {"kept"}}};
-    const auto next = next_copies(current, &previous, 3).value();
+    const auto next = NextCopies(current, &previous, 3).value();
     require(next.size() == 2 && next[0].base == test_key(1) && next[0].callees[0] == "a" &&
                 next[1].base == test_key(4),
             "next copies: current first, malformed dropped, previous of other bases kept");
     const std::vector<CopyRecord> oversized{{test_key(1), {std::string(size_t{17} << 20, 'n')}}};
-    require(!next_copies(oversized, nullptr, 1), "copies over the bound are not written");
+    require(!NextCopies(oversized, nullptr, 1), "copies over the bound are not written");
     // read_copies: a file round trips; missing, directory and oversized files are nothing.
     fs::create_directories(directory);
     const auto file = directory / "copies";
     write_bytes(file, text);
-    require(read_copies(secret, file, bound).has_value(), "copies file round trip");
-    require(!read_copies(secret, file, text.size() - 1), "copies file over the bound");
-    require(!read_copies(secret, directory / "missing", bound), "missing copies file");
-    require(!read_copies(secret, directory, bound), "copies path is a directory");
+    require(ReadCopies(secret, file, bound).has_value(), "copies file round trip");
+    require(!ReadCopies(secret, file, text.size() - 1), "copies file over the bound");
+    require(!ReadCopies(secret, directory / "missing", bound), "missing copies file");
+    require(!ReadCopies(secret, directory, bound), "copies path is a directory");
     std::cout << "ok copies format: " << text.size() << " bytes, " << grammar.size()
               << " grammar cases\n";
 }
@@ -820,7 +820,7 @@ void manifest_retention_order() {
     }
     // Current: key 3 (also in previous) and a new key 9.
     const std::vector<ManifestEntry> current{{test_key(3), test_key(33), 3}, {test_key(9), {}, 9}};
-    const auto next = next_manifest(current, test_key(99), &previous);
+    const auto next = NextManifest(current, test_key(99), &previous);
     std::vector<Digest> order;
     order.reserve(next.cgus.size());
     for (const auto& entry : next.cgus) {
@@ -838,12 +838,12 @@ void manifest_retention_order() {
         k[2] = 1;
         many.cgus.push_back({k, k, 1});
     }
-    const auto capped = next_manifest(current, test_key(99), &many);
-    require(capped.cgus.size() == manifest_retention(2) && manifest_retention(2) == 4096,
+    const auto capped = NextManifest(current, test_key(99), &many);
+    require(capped.cgus.size() == ManifestRetention(2) && ManifestRetention(2) == 4096,
             "retention: capped at 4096 for a small build");
-    require(manifest_retention(30000) == 100000 && manifest_retention(size_t{1} << 40) == 100000,
+    require(ManifestRetention(30000) == 100000 && ManifestRetention(size_t{1} << 40) == 100000,
             "retention ceiling");
-    require(next_manifest({{test_key(1), {}, 1}, {test_key(1), {}, 2}}, {}, nullptr).cgus.size() ==
+    require(NextManifest({{test_key(1), {}, 1}, {test_key(1), {}, 2}}, {}, nullptr).cgus.size() ==
                 1,
             "retention: a repeated current key is written once");
     std::cout << "ok manifest retention\n";
@@ -854,7 +854,7 @@ void object_store(const fs::path& directory, const Digest& secret) {
     fs::create_directories(directory / "staging");
     const ObjectStore store(directory / "objects", secret);
     const std::string object(5000, 'o');
-    const auto digest = product_digest(secret, object);
+    const auto digest = ProductDigest(secret, object);
     const auto key = test_key(42);
     const auto staged = directory / "staging" / "cgu-0.o";
     write_bytes(staged, object);
@@ -924,7 +924,7 @@ InputManifest sample_input() {
     m.executable = test_key(3);
     m.files.push_back({"main.agni", 120, test_key(4)});
     m.files.push_back({std::string("dir/with\nnewline 3:x.agni"), 0, test_key(5)});
-    m.files.push_back({"big.agni", object_size_limit, test_key(6)});
+    m.files.push_back({"big.agni", kObjectSizeLimit, test_key(6)});
     m.probes.push_back({InputProbe::Exists, "dep.crn", "", "0"});
     m.probes.push_back({InputProbe::Canonical, "a/../b.agni", "", "C:/b.agni"});
     m.probes.push_back({InputProbe::Equivalent, "x", "y", "1"});
@@ -933,9 +933,9 @@ InputManifest sample_input() {
 }
 void input_manifest_format(const Digest& secret, const fs::path& directory) {
     const auto written = sample_input();
-    const auto bound = input_manifest_size_bound();
-    const auto text = format_input_manifest(secret, written, bound).value();
-    const auto read = parse_input_manifest(secret, text, bound);
+    const auto bound = InputManifestSizeBound();
+    const auto text = FormatInputManifest(secret, written, bound).value();
+    const auto read = ParseInputManifest(secret, text, bound);
     require(read && read->context == written.context && read->output == written.output &&
                 read->cgu_manifest == written.cgu_manifest &&
                 read->cgu_count == written.cgu_count && read->executable == written.executable,
@@ -948,24 +948,24 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
                     read->files[i].digest == written.files[i].digest,
                 "input file round trip (length-prefixed paths carry any byte)");
     }
-    require(!parse_input_manifest(test_key(77), text, bound),
+    require(!ParseInputManifest(test_key(77), text, bound),
             "another secret's input manifest must be refused");
     for (size_t at = 0; at < text.size(); ++at) {
         auto damaged = text;
         damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
-        require(!parse_input_manifest(secret, damaged, bound),
+        require(!ParseInputManifest(secret, damaged, bound),
                 "input manifest flipped byte " + std::to_string(at));
     }
-    require(!parse_input_manifest(secret, text + "x", bound), "input: trailing byte");
-    require(!parse_input_manifest(secret, text.substr(0, text.size() - 1), bound),
+    require(!ParseInputManifest(secret, text + "x", bound), "input: trailing byte");
+    require(!ParseInputManifest(secret, text.substr(0, text.size() - 1), bound),
             "input: truncated");
-    require(!parse_input_manifest(secret, "", bound), "input: empty");
+    require(!ParseInputManifest(secret, "", bound), "input: empty");
     // The CGU manifest's MAC domain must not authenticate an input manifest body.
     const auto body = text.substr(text.find('\n', 22) + 1);
     {
         Hasher mac(secret);
         mac.update("crux-cgu-manifest-mac-1\n").update(body);
-        require(!parse_input_manifest(
+        require(!ParseInputManifest(
                     secret, "crux-input-manifest 1\nmac " + mac.hex_digest() + '\n' + body, bound),
                 "input: a CGU-manifest MAC does not authenticate an input manifest");
     }
@@ -984,13 +984,13 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
         {"field shorter than its bytes", head + "file " + hex(4) + " 5 6:main.agni\nend\n"},
         {"leading zero size", head + "file " + hex(4) + " 05 9:main.agni\nend\n"},
         {"negative size", head + "file " + hex(4) + " -5 9:main.agni\nend\n"},
-        {"size over 2^40", head + "file " + hex(4) + ' ' + std::to_string(object_size_limit + 1) +
+        {"size over 2^40", head + "file " + hex(4) + ' ' + std::to_string(kObjectSizeLimit + 1) +
                                " 9:main.agni\nend\n"},
         {"field length over 2^40",
-         head + "file " + hex(4) + " 5 " + std::to_string(object_size_limit + 1) + ":x\nend\n"},
+         head + "file " + hex(4) + " 5 " + std::to_string(kObjectSizeLimit + 1) + ":x\nend\n"},
         {"upper-case hex", head + "file " + upper + " 5 9:main.agni\nend\n"},
         {"cgu count over the entry limit", "context " + hex(1) + "\noutput 0:\ncgus " + hex(2) +
-                                               ' ' + std::to_string(manifest_entry_limit + 1) +
+                                               ' ' + std::to_string(kManifestEntryLimit + 1) +
                                                "\nexe " + hex(3) + '\n' + file + "end\n"},
         {"probe before file", head + "probe e 1:a 0: 1:0\n" + file + "end\n"},
         {"file after probe", head + file + "probe e 1:a 0: 1:0\n" + file + "end\n"},
@@ -1003,40 +1003,40 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
         {"output unprefixed", "context " + hex(1) + "\noutput abc\ncgus " + hex(2) + " 1\nexe " +
                                   hex(3) + '\n' + file + "end\n"},
     };
-    require(parse_input_manifest(secret, signed_input(secret, head + file + "end\n"), bound)
+    require(ParseInputManifest(secret, signed_input(secret, head + file + "end\n"), bound)
                 .has_value(),
             "the grammar baseline parses");
     for (const auto& [name, case_body] : grammar) {
-        require(!parse_input_manifest(secret, signed_input(secret, case_body), bound),
+        require(!ParseInputManifest(secret, signed_input(secret, case_body), bound),
                 "input grammar: " + name);
     }
     // Bounds: refused before the MAC over max_bytes; nothing over the bound is written.
-    require(!parse_input_manifest(secret, text, text.size() - 1) &&
-                parse_input_manifest(secret, text, text.size()),
+    require(!ParseInputManifest(secret, text, text.size() - 1) &&
+                ParseInputManifest(secret, text, text.size()),
             "input: the byte bound is exact");
-    require(!format_input_manifest(secret, written, text.size() - 1) &&
-                format_input_manifest(secret, written, text.size()),
+    require(!FormatInputManifest(secret, written, text.size() - 1) &&
+                FormatInputManifest(secret, written, text.size()),
             "input: nothing over the bound is formatted");
     auto unwritable = written;
     unwritable.files.clear();
-    require(!format_input_manifest(secret, unwritable, bound), "input: no files, not written");
+    require(!FormatInputManifest(secret, unwritable, bound), "input: no files, not written");
     unwritable = written;
-    unwritable.files[0].size = object_size_limit + 1;
-    require(!format_input_manifest(secret, unwritable, bound),
+    unwritable.files[0].size = kObjectSizeLimit + 1;
+    require(!FormatInputManifest(secret, unwritable, bound),
             "input: file over 2^40, not written");
     unwritable = written;
-    unwritable.cgu_count = manifest_entry_limit + 1;
-    require(!format_input_manifest(secret, unwritable, bound),
+    unwritable.cgu_count = kManifestEntryLimit + 1;
+    require(!FormatInputManifest(secret, unwritable, bound),
             "input: CGU count over the entry limit, not written");
     // read_input_manifest: bounded, regular files only, never throws.
     fs::remove_all(directory);
     fs::create_directories(directory / "dir");
     const auto file_path = directory / "input-manifest";
     write_bytes(file_path, text);
-    require(read_input_manifest(secret, file_path, bound).has_value(), "input: read back");
-    require(!read_input_manifest(secret, file_path, text.size() - 1), "input: read over bound");
-    require(!read_input_manifest(secret, directory / "dir", bound), "input: directory refused");
-    require(!read_input_manifest(secret, directory / "missing", bound), "input: missing");
+    require(ReadInputManifest(secret, file_path, bound).has_value(), "input: read back");
+    require(!ReadInputManifest(secret, file_path, text.size() - 1), "input: read over bound");
+    require(!ReadInputManifest(secret, directory / "dir", bound), "input: directory refused");
+    require(!ReadInputManifest(secret, directory / "missing", bound), "input: missing");
     // Probe replay answers what the loader recorded.
     write_bytes(directory / "a.agni", "x");
     const auto bytes = [](const fs::path& p) { return ProbePathBytes(p); };
@@ -2184,7 +2184,7 @@ int stat_index_tests(const fs::path& scratch) {
     const StatIndexEntry sample{
         "/tmp/sample.agni",
         FileStatMeta{42, 1001, 0, 123, 1700000000000000000LL, 1700000000000000123LL},
-        hash_bytes("abc"), product_digest(secret, "abc")};
+        hash_bytes("abc"), ProductDigest(secret, "abc")};
     const auto formatted = format_stat_index(secret, {sample});
     require(formatted.has_value(), "stat-index: format failed");
     const auto parsed = parse_stat_index(secret, *formatted);
@@ -2226,12 +2226,12 @@ int stat_index_tests(const fs::path& scratch) {
         StatIndex idx(secret, index_file, false);
         bool hit = true;
         const auto d1 = idx.product_digest_of(target, 1024, &hit);
-        require(d1.has_value() && !hit && DigestEqual(d1->digest, product_digest(secret, "hello")),
+        require(d1.has_value() && !hit && DigestEqual(d1->digest, ProductDigest(secret, "hello")),
                 "stat-index: fresh file must miss and hash accurately");
         // Racily-clean file (< 2s old) must NOT be persisted or trusted on immediate re-check.
         write_bytes(target, "world"); // exact same size, within racily-clean window!
         const auto d2 = idx.product_digest_of(target, 1024, &hit);
-        require(d2.has_value() && !hit && DigestEqual(d2->digest, product_digest(secret, "world")),
+        require(d2.has_value() && !hit && DigestEqual(d2->digest, ProductDigest(secret, "world")),
                 "stat-index: racily-clean same-size edit must invalidate");
         require(MatchesCachedProduct(secret, &idx, target, 5, *d2) &&
                     !MatchesCachedProduct(secret, &idx, target, 5, *d1) &&
@@ -2263,7 +2263,7 @@ int stat_index_tests(const fs::path& scratch) {
         StatIndex idx(secret, index_file, false);
         bool hit = true;
         const auto d1 = idx.product_digest_of(target, 1024, &hit);
-        require(d1.has_value() && !hit && DigestEqual(d1->digest, product_digest(secret, "world")),
+        require(d1.has_value() && !hit && DigestEqual(d1->digest, ProductDigest(secret, "world")),
                 "stat-index: first lookup of clean file should miss and record");
         idx.save();
     }
@@ -2273,7 +2273,7 @@ int stat_index_tests(const fs::path& scratch) {
         StatIndex idx(secret, index_file, false);
         bool hit = false;
         const auto d1 = idx.product_digest_of(target, 1024, &hit);
-        require(d1.has_value() && hit && DigestEqual(d1->digest, product_digest(secret, "world")),
+        require(d1.has_value() && hit && DigestEqual(d1->digest, ProductDigest(secret, "world")),
                 "stat-index: persisted clean file must hit");
         bool raw_hit = false;
         const auto r1 = idx.raw_fingerprint_of(target, 1024, &raw_hit);
@@ -2282,7 +2282,7 @@ int stat_index_tests(const fs::path& scratch) {
         // Modify in-place with same size -> mtime/ctime update to now -> must miss & re-hash!
         write_bytes(target, "WORLD");
         const auto d2 = idx.product_digest_of(target, 1024, &hit);
-        require(d2.has_value() && !hit && DigestEqual(d2->digest, product_digest(secret, "WORLD")),
+        require(d2.has_value() && !hit && DigestEqual(d2->digest, ProductDigest(secret, "WORLD")),
                 "stat-index: edited file must invalidate cached stat entry");
     }
     // Bypass mode must never trust persisted entries.
@@ -2296,7 +2296,7 @@ int stat_index_tests(const fs::path& scratch) {
         StatIndex bypassed_idx(secret, index_file, true);
         bool hit = true;
         const auto d = bypassed_idx.product_digest_of(target, 1024, &hit);
-        require(d.has_value() && !hit && DigestEqual(d->digest, product_digest(secret, "WORLD")),
+        require(d.has_value() && !hit && DigestEqual(d->digest, ProductDigest(secret, "WORLD")),
                 "stat-index: bypassed index must never hit");
     }
     std::printf("ok stat-index\n");
@@ -2354,7 +2354,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
     const fs::path dest_obj = scratch / "new-project" / "objects" / "out.o";
     const auto mat = cache.MaterializeObject(cgu_key, dest_obj);
     require(mat.has_value() && mat->size == payload.size() &&
-                DigestEqual(mat->digest, product_digest(secret, payload)) &&
+                DigestEqual(mat->digest, ProductDigest(secret, payload)) &&
                 file_bytes(dest_obj) == payload,
             "stdlib-cache: materialize failed on valid object");
     // Materialized file must be an independent copy, never hardlinked to the global cache.
@@ -2424,7 +2424,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
     }
     // 3b. Phase 4B stdlib bundle metadata MAC & key checks.
     {
-        const FileDigest fd{product_digest(secret, "bundle-payload"), 4096};
+        const FileDigest fd{ProductDigest(secret, "bundle-payload"), 4096};
         const std::string bmeta = FormatStdBundleMeta(secret, fd);
         const auto parsed_bmeta = ParseStdBundleMeta(secret, bmeta);
         require(parsed_bmeta.has_value() && parsed_bmeta->size == fd.size &&
@@ -2451,7 +2451,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
             const fs::path obj = scratch / ("bundle_m" + std::to_string(i) + ".o");
             const std::string data = "dummy-obj-payload-" + std::to_string(i);
             write_bytes(obj, data);
-            Digest pd = product_digest(secret, data);
+            Digest pd = ProductDigest(secret, data);
             if (i == 1) {
                 pd[0] ^= 0xFFu; // Tampered expected digest vs disk bytes.
             }
@@ -2699,7 +2699,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
         // Verify the same checks used after staging a dev runtime and on an in-place copy.
         {
             const auto staged = scratch / "runtime-copy.tmp";
-            const FileDigest expected{product_digest(secret, "runtime-dll"), 11};
+            const FileDigest expected{ProductDigest(secret, "runtime-dll"), 11};
             write_bytes(staged, "runtime-dll");
             require(matches_dev_runtime(secret, staged, expected), "dev-deps: matching copy");
             require(!matches_dev_runtime(secret, staged, FileDigest{expected.digest, 12}),
@@ -2712,7 +2712,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
 
         // 4c. Authenticated dev-deps-sidecar round-trip and tamper/path-traversal rejection.
         {
-            const FileDigest rfd{product_digest(secret, "runtime-dll"), 12345};
+            const FileDigest rfd{ProductDigest(secret, "runtime-dll"), 12345};
             const std::string sc_ok = format_dev_deps_sidecar(
                 secret, "dev-deps-0123456789abcdef0123456789abcdef.dll", rfd);
             const auto parsed_sc = parse_dev_deps_sidecar(secret, sc_ok);
@@ -2739,8 +2739,8 @@ int stdlib_cache_tests(const fs::path& scratch) {
         }
 
         // 5. DevDeps MAC sidecar & key differentiation + Bloom fast-index rejection tests.
-        const DevDepsMeta dm{FileDigest{product_digest(secret, "dll-bytes"), 65536},
-                             FileDigest{product_digest(secret, "lib-bytes"), 8192}};
+        const DevDepsMeta dm{FileDigest{ProductDigest(secret, "dll-bytes"), 65536},
+                             FileDigest{ProductDigest(secret, "lib-bytes"), 8192}};
         const std::string dmeta = FormatDevDepsMeta(secret, dm);
         const auto parsed_dm = ParseDevDepsMeta(secret, dmeta);
         require(parsed_dm.has_value() && parsed_dm->dll.size == dm.dll.size &&
@@ -2787,8 +2787,8 @@ int stdlib_cache_tests(const fs::path& scratch) {
             dd_cache / "dev-deps" / (ki1_hex + ".sha"),
             FormatDevDepsMeta(
                 secret,
-                DevDepsMeta{FileDigest{product_digest(secret, dummy_dll), dummy_dll.size()},
-                            FileDigest{product_digest(secret, dummy_lib), dummy_lib.size()}}));
+                DevDepsMeta{FileDigest{ProductDigest(secret, dummy_dll), dummy_dll.size()},
+                            FileDigest{ProductDigest(secret, dummy_lib), dummy_lib.size()}}));
         // Clean EXE (references only code symbol) hits fast path!
         CoffSymbolSummary clean_exe;
         clean_exe.defined_code = {"main"};

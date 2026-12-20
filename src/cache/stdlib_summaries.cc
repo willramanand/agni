@@ -27,7 +27,7 @@
 
 namespace crux {
 
-using cache_internal::digest_bytes;
+using cache_internal::DigestBytes;
 SummaryFile CollectStdSummaries(const Program& program, const Partition& cgus,
                                 const std::vector<std::string>& inputs,
                                 const SummaryCopies* copies) {
@@ -46,14 +46,14 @@ SummaryFile CollectStdSummaries(const Program& program, const Partition& cgus,
       continue;
     }
     const Digest pred = summaries->std_predict[index];
-    if (!seen_predict.insert(digest_bytes(pred)).second) {
+    if (!seen_predict.insert(DigestBytes(pred)).second) {
       continue;
     }
     UnitSummary unit;
     unit.predict = pred;
     std::copy(inputs[index].begin(), inputs[index].end(), unit.input.begin());
     unit.source = summaries->StdSourceKey(*unit_ptr->source);
-    if (!seen_source.insert(digest_bytes(unit.source)).second) {
+    if (!seen_source.insert(DigestBytes(unit.source)).second) {
       continue;
     }
     const auto& functions = unit_ptr->module.functions;
@@ -138,11 +138,10 @@ SummaryReachMap CollectStdSummaryReach(const Program& program,
         program.units[index]->snapshot_hydrated || summaries.tainted[index]) {
       continue;
     }
-    const std::string std_pbytes = digest_bytes(summaries.std_predict[index]);
-    const std::string local_pbytes =
-        index < summaries.predict.size()
-            ? digest_bytes(summaries.predict[index])
-            : std::string();
+    const std::string std_pbytes = DigestBytes(summaries.std_predict[index]);
+    const std::string local_pbytes = index < summaries.predict.size()
+                                         ? DigestBytes(summaries.predict[index])
+                                         : std::string();
     const std::unordered_map<std::string, SummaryFunctionReach>*
         prev_local_unit = nullptr;
     if (previous_local && !local_pbytes.empty()) {

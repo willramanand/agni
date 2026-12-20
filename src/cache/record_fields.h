@@ -12,18 +12,19 @@
 
 namespace crux::cache_internal {
 
-inline void field(Hasher& hasher, std::string_view bytes) {
+inline void HashField(Hasher& hasher, std::string_view bytes) {
   hasher.UpdateField(bytes);
 }
-inline void field(Hasher& hasher, const Digest& digest) {
-  field(hasher, std::string_view(reinterpret_cast<const char*>(digest.data()),
-                                 digest.size()));
+inline void HashField(Hasher& hasher, const Digest& digest) {
+  HashField(hasher,
+            std::string_view(reinterpret_cast<const char*>(digest.data()),
+                             digest.size()));
 }
-inline constexpr size_t hex_size = 2 * hash_size;
+inline constexpr size_t kHexSize = 2 * hash_size;
 
 // Exactly 64 lower-case hex digits.
-inline std::optional<Digest> parse_hex(std::string_view text) {
-  if (text.size() != hex_size) {
+inline std::optional<Digest> ParseHex(std::string_view text) {
+  if (text.size() != kHexSize) {
     return std::nullopt;
   }
   Digest digest{};
@@ -46,7 +47,7 @@ inline std::optional<Digest> parse_hex(std::string_view text) {
   return digest;
 }
 // Decimal, no sign, no leading zero (except "0" itself), <= object_size_limit.
-inline std::optional<uint64_t> parse_size(std::string_view text) {
+inline std::optional<uint64_t> ParseSize(std::string_view text) {
   if (text.empty() || text.size() > 13 || (text.size() > 1 && text[0] == '0')) {
     return std::nullopt;
   }
@@ -57,7 +58,7 @@ inline std::optional<uint64_t> parse_size(std::string_view text) {
     }
     value = value * 10 + static_cast<uint64_t>(c - '0');
   }
-  if (value > object_size_limit) {
+  if (value > kObjectSizeLimit) {
     return std::nullopt;
   }
   return value;

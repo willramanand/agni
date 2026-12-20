@@ -17,10 +17,10 @@ struct Streamed {
 // a link) into `hasher`; nothing when the file is not regular or unreadable.
 // Never reads more than limit + 1. `also` (optional) is fed the same bytes (P2
 // b1: two digests from one read).
-std::optional<Streamed> stream_file(Hasher& hasher,
-                                    const std::filesystem::path& file,
-                                    uint64_t limit, Hasher* also = nullptr,
-                                    uint64_t* bytes_streamed = nullptr);
+std::optional<Streamed> StreamFile(Hasher& hasher,
+                                   const std::filesystem::path& file,
+                                   uint64_t limit, Hasher* also = nullptr,
+                                   uint64_t* bytes_streamed = nullptr);
 
 }  // namespace crux::cache_internal
 

@@ -355,7 +355,7 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
                 fingerprint(candidate->program->units[u]->source->text);
           }
           if (u < candidate->source_digests.size()) {
-            candidate->source_digests[u] = product_digest(
+            candidate->source_digests[u] = ProductDigest(
                 candidate->secret, candidate->program->units[u]->source->text);
           }
         }

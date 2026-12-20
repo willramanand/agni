@@ -67,15 +67,15 @@ std::string sign(const Digest& key, std::string_view body) {
 // small-bound parse accepted it.
 bool exercise(std::string_view bytes) {
     bool accepted_small = false;
-    for (const size_t bound : {small_bound, crux::manifest_entry_limit}) {
-        const auto parsed = crux::parse_manifest(secret, bytes, bound);
+    for (const size_t bound : {small_bound, crux::kManifestEntryLimit}) {
+        const auto parsed = crux::ParseManifest(secret, bytes, bound);
         if (!parsed) {
             continue;
         }
         require(parsed->cgus.size() <= bound, "accepted more entries than the bound");
-        const auto text = crux::format_manifest(secret, *parsed);
+        const auto text = crux::FormatManifest(secret, *parsed);
         require(text && *text == bytes, "accepted bytes are not the canonical encoding");
-        require(!crux::parse_manifest(foreign, bytes, bound), "a foreign secret accepted it");
+        require(!crux::ParseManifest(foreign, bytes, bound), "a foreign secret accepted it");
         accepted_small = accepted_small || bound == small_bound;
     }
     return accepted_small;
@@ -92,17 +92,17 @@ std::string sign_input(const Digest& key, std::string_view body) {
 
 bool exercise_input(std::string_view bytes) {
     bool accepted_small = false;
-    for (const size_t bound : {small_input_bound, crux::input_manifest_size_bound()}) {
-        const auto parsed = crux::parse_input_manifest(secret, bytes, bound);
+    for (const size_t bound : {small_input_bound, crux::InputManifestSizeBound()}) {
+        const auto parsed = crux::ParseInputManifest(secret, bytes, bound);
         if (!parsed) {
             continue;
         }
         require(bytes.size() <= bound, "input: accepted more bytes than the bound");
-        require(!parsed->files.empty() && parsed->cgu_count <= crux::manifest_entry_limit,
+        require(!parsed->files.empty() && parsed->cgu_count <= crux::kManifestEntryLimit,
                 "input: accepted an unwritable manifest");
-        const auto text = crux::format_input_manifest(secret, *parsed, bound);
+        const auto text = crux::FormatInputManifest(secret, *parsed, bound);
         require(text && *text == bytes, "input: accepted bytes are not the canonical encoding");
-        require(!crux::parse_input_manifest(foreign, bytes, bound),
+        require(!crux::ParseInputManifest(foreign, bytes, bound),
                 "input: a foreign secret accepted it");
         accepted_small = accepted_small || bound == small_input_bound;
     }
@@ -135,10 +135,10 @@ template <class Put> void write_input_seeds(const Put& put) {
     valid.cgu_count = 3;
     valid.executable = make_key(62);
     valid.files.push_back({"main.agni", 42, make_key(63)});
-    valid.files.push_back({"dep 1:\n.agni", crux::object_size_limit, make_key(64)});
+    valid.files.push_back({"dep 1:\n.agni", crux::kObjectSizeLimit, make_key(64)});
     valid.probes.push_back({crux::InputProbe::Exists, "dep.crn", "", "0"});
     valid.probes.push_back({crux::InputProbe::Equivalent, "a", "b", "1"});
-    const auto text = crux::format_input_manifest(secret, valid, small_input_bound).value();
+    const auto text = crux::FormatInputManifest(secret, valid, small_input_bound).value();
     const auto head = "context " + crux::to_hex(make_key(60)) + "\noutput 0:\ncgus " +
                       crux::to_hex(make_key(61)) + " 0\nexe " + crux::to_hex(make_key(62)) + '\n';
     const auto file = "file " + crux::to_hex(make_key(63)) + " 1 7:main.agni\n";
@@ -151,7 +151,7 @@ template <class Put> void write_input_seeds(const Put& put) {
     bad_mac[26] = bad_mac[26] == '0' ? '1' : '0';
     put("refuse-input-bad-mac", bad_mac);
     put("refuse-input-foreign-secret",
-        crux::format_input_manifest(foreign, valid, small_input_bound).value());
+        crux::FormatInputManifest(foreign, valid, small_input_bound).value());
     put("refuse-input-cgu-mac", sign(secret, head + file + "end\n"));
     auto padded = text;
     padded.resize(small_input_bound + 1, '\n');
@@ -162,7 +162,7 @@ template <class Put> void write_input_seeds(const Put& put) {
         sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + " 1 99:main.agni\nend\n"));
     put("refuse-input-size-over-limit",
         sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + ' ' +
-                               std::to_string(crux::object_size_limit + 1) +
+                               std::to_string(crux::kObjectSizeLimit + 1) +
                                " 7:main.agni\nend\n"));
     put("refuse-input-leading-zero",
         sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + " 01 7:main.agni\nend\n"));
@@ -175,7 +175,7 @@ template <class Put> void write_input_seeds(const Put& put) {
     put("refuse-input-cgu-count",
         sign_input(secret, "context " + crux::to_hex(make_key(60)) + "\noutput 0:\ncgus " +
                                crux::to_hex(make_key(61)) + ' ' +
-                               std::to_string(crux::manifest_entry_limit + 1) + "\nexe " +
+                               std::to_string(crux::kManifestEntryLimit + 1) + "\nexe " +
                                crux::to_hex(make_key(62)) + '\n' + file + "end\n"));
 }
 int write_seeds(const std::filesystem::path& directory) {
@@ -190,19 +190,19 @@ int write_seeds(const std::filesystem::path& directory) {
                               make_key(static_cast<unsigned char>(20 + i)), 4096u + i});
     }
     valid.executable = make_key(30);
-    const auto text = crux::format_manifest(secret, valid).value();
+    const auto text = crux::FormatManifest(secret, valid).value();
     const auto exe = "exe " + crux::to_hex(make_key(30)) + '\n';
     const auto key = make_key(40), digest = make_key(41);
     auto hex = crux::to_hex(key);
     put("accept-valid", text);
     put("accept-no-cgus", sign(secret, exe));
     put("accept-size-limit",
-        sign(secret, line(key, digest, std::to_string(crux::object_size_limit)) + exe));
+        sign(secret, line(key, digest, std::to_string(crux::kObjectSizeLimit)) + exe));
     put("refuse-truncated", text.substr(0, text.size() - 1));
     put("refuse-empty", "");
     put("refuse-header-only", "crux-cgu-manifest 4\n");
     auto padded = text;
-    padded.resize(crux::manifest_size_bound(small_bound) + 1, '\n');
+    padded.resize(crux::ManifestSizeBound(small_bound) + 1, '\n');
     put("refuse-oversized", padded);
     std::string four;
     for (unsigned char i = 0; i <= small_bound; ++i) {
@@ -212,7 +212,7 @@ int write_seeds(const std::filesystem::path& directory) {
     auto bad_mac = text;
     bad_mac[24] = bad_mac[24] == '0' ? '1' : '0';
     put("refuse-bad-mac", bad_mac);
-    put("refuse-foreign-secret", crux::format_manifest(foreign, valid).value());
+    put("refuse-foreign-secret", crux::FormatManifest(foreign, valid).value());
     put("refuse-duplicate-keys",
         sign(secret, line(key, digest, "1") + line(key, make_key(42), "2") + exe));
     auto non_hex = hex;
@@ -224,7 +224,7 @@ int write_seeds(const std::filesystem::path& directory) {
     put("refuse-upper-hex",
         sign(secret, "cgu " + upper + ' ' + crux::to_hex(digest) + " 1\n" + exe));
     put("refuse-size-over-limit",
-        sign(secret, line(key, digest, std::to_string(crux::object_size_limit + 1)) + exe));
+        sign(secret, line(key, digest, std::to_string(crux::kObjectSizeLimit + 1)) + exe));
     put("refuse-leading-zero", sign(secret, line(key, digest, "01") + exe));
     put("refuse-path",
         sign(secret, "cgu ../" + hex.substr(3) + ' ' + crux::to_hex(digest) + " 1\n" + exe));

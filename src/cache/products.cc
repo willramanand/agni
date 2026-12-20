@@ -34,9 +34,9 @@ namespace fs = std::filesystem;
 
 namespace cache_internal {
 
-std::optional<Streamed> stream_file(Hasher& hasher, const fs::path& file,
-                                    uint64_t limit, Hasher* also,
-                                    uint64_t* bytes_streamed) {
+std::optional<Streamed> StreamFile(Hasher& hasher, const fs::path& file,
+                                   uint64_t limit, Hasher* also,
+                                   uint64_t* bytes_streamed) {
 #ifdef _WIN32
   // P2 b1: one handle per file (open without following a link, attribute-tag
   // query, reads in up to 1 MiB blocks) instead of a status call plus an
@@ -69,14 +69,14 @@ std::optional<Streamed> stream_file(Hasher& hasher, const fs::path& file,
   }
   // One block per thread, reused: a fresh 1 MiB allocation per file is a fresh
   // mapping (page faults + zeroing) on Windows' heap.
-  constexpr DWORD block = DWORD{1} << 20;
-  thread_local const std::unique_ptr<char[]> buffer(new char[block]);
+  constexpr DWORD kBlock = DWORD{1} << 20;
+  thread_local const std::unique_ptr<char[]> kBuffer(new char[kBlock]);
   Streamed streamed;
   while (streamed.size < limit) {
     const auto want =
-        static_cast<DWORD>(std::min<uint64_t>(block, limit - streamed.size));
+        static_cast<DWORD>(std::min<uint64_t>(kBlock, limit - streamed.size));
     DWORD got = 0;
-    if (!ReadFile(handle, buffer.get(), want, &got, nullptr)) {
+    if (!ReadFile(handle, kBuffer.get(), want, &got, nullptr)) {
       return std::nullopt;
     }
     if (got == 0) {
@@ -86,9 +86,9 @@ std::optional<Streamed> stream_file(Hasher& hasher, const fs::path& file,
     if (bytes_streamed) {
       *bytes_streamed += got;
     }
-    hasher.update(buffer.get(), got);
+    hasher.update(kBuffer.get(), got);
     if (also) {
-      also->update(buffer.get(), got);
+      also->update(kBuffer.get(), got);
     }
   }
   if (streamed.size == limit) {
@@ -140,19 +140,19 @@ std::optional<Streamed> stream_file(Hasher& hasher, const fs::path& file,
 
 }  // namespace cache_internal
 
-using cache_internal::stream_file;
+using cache_internal::StreamFile;
 
-Digest product_digest(const Digest& secret, std::string_view bytes) {
+Digest ProductDigest(const Digest& secret, std::string_view bytes) {
   Hasher hasher(secret);
   hasher.update("crux-file-1\n").update(bytes);
   return hasher.digest();
 }
-std::optional<FileDigest> file_product_digest(const Digest& secret,
-                                              const fs::path& file,
-                                              uint64_t limit) {
+std::optional<FileDigest> FileProductDigest(const Digest& secret,
+                                            const fs::path& file,
+                                            uint64_t limit) {
   Hasher hasher(secret);
   hasher.update("crux-file-1\n");
-  const auto streamed = stream_file(hasher, file, limit);
+  const auto streamed = StreamFile(hasher, file, limit);
   if (!streamed || streamed->more) {
     return std::nullopt;
   }

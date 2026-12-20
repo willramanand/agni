@@ -77,7 +77,7 @@ class StatIndex {
   // Thread-safe raw unkeyed BLAKE3 hex lookup with 2s racily-clean guard and
   // BLAKE3 fallback.
   std::optional<std::string> raw_fingerprint_of(
-      const std::filesystem::path& file, uint64_t limit = object_size_limit,
+      const std::filesystem::path& file, uint64_t limit = kObjectSizeLimit,
       bool* hit = nullptr);
   // Atomically persists `<cache_root>/stat-index.v1` when dirty and not
   // bypassed (best effort).

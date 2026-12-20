@@ -26,9 +26,9 @@ namespace crux {
 
 namespace fs = std::filesystem;
 
-using cache_internal::atomic_write_file;
-using cache_internal::field;
-using cache_internal::parse_hex;
+using cache_internal::AtomicWriteFile;
+using cache_internal::HashField;
+using cache_internal::ParseHex;
 
 namespace {
 constexpr std::string_view surface_deps_header = "crux-surface-deps 1\n";
@@ -90,24 +90,24 @@ Digest consumed_surface_digest(const Digest& secret, const Digest& unit_key,
                                const SplitSurfaceHash& upstream) {
   Hasher hasher(secret);
   hasher.update("crux-consumed-surface-1\n");
-  field(hasher, unit_key);
-  field(hasher, std::to_string(consumed_mask));
-  field(hasher, replace_bit ? "1" : "0");
+  HashField(hasher, unit_key);
+  HashField(hasher, std::to_string(consumed_mask));
+  HashField(hasher, replace_bit ? "1" : "0");
   if ((consumed_mask & surface_facet_mask(SurfaceFacet::Decl)) != 0) {
-    field(hasher, "decl");
-    field(hasher, upstream.decl);
+    HashField(hasher, "decl");
+    HashField(hasher, upstream.decl);
   }
   if ((consumed_mask & surface_facet_mask(SurfaceFacet::Layout)) != 0) {
-    field(hasher, "layout");
-    field(hasher, upstream.layout);
+    HashField(hasher, "layout");
+    HashField(hasher, upstream.layout);
   }
   if ((consumed_mask & surface_facet_mask(SurfaceFacet::BorrowExport)) != 0) {
-    field(hasher, "borrow");
-    field(hasher, upstream.borrow_export);
+    HashField(hasher, "borrow");
+    HashField(hasher, upstream.borrow_export);
   }
   if ((consumed_mask & surface_facet_mask(SurfaceFacet::Inline)) != 0) {
-    field(hasher, "inline");
-    field(hasher, upstream.inline_body);
+    HashField(hasher, "inline");
+    HashField(hasher, upstream.inline_body);
   }
   return hasher.digest();
 }
@@ -123,11 +123,11 @@ Digest combine_consumed_surface_key(
             });
   Hasher hasher(secret);
   hasher.update("crux-importer-surface-key-1\n");
-  field(hasher, std::to_string(sorted.size()));
+  HashField(hasher, std::to_string(sorted.size()));
   for (const auto& dep : sorted) {
-    field(hasher,
-          consumed_surface_digest(secret, dep.unit_key, dep.consumed_mask,
-                                  dep.replace_bit, dep.surface));
+    HashField(hasher,
+              consumed_surface_digest(secret, dep.unit_key, dep.consumed_mask,
+                                      dep.replace_bit, dep.surface));
   }
   return hasher.digest();
 }
@@ -179,7 +179,7 @@ std::optional<SurfaceDepManifest> parse_surface_deps(const Digest& secret,
       bytes[mac_tag.size() + 64] != '\n') {
     return std::nullopt;
   }
-  const auto recorded = parse_hex(bytes.substr(mac_tag.size(), 64));
+  const auto recorded = ParseHex(bytes.substr(mac_tag.size(), 64));
   if (!recorded) {
     return std::nullopt;
   }
@@ -215,7 +215,7 @@ std::optional<SurfaceDepManifest> parse_surface_deps(const Digest& secret,
   };
   auto take_digest = [&](std::string_view& cur) -> std::optional<Digest> {
     const auto tok = take_tok(cur);
-    return tok ? parse_hex(*tok) : std::nullopt;
+    return tok ? ParseHex(*tok) : std::nullopt;
   };
 
   SurfaceDepManifest out;
@@ -224,7 +224,7 @@ std::optional<SurfaceDepManifest> parse_surface_deps(const Digest& secret,
     return std::nullopt;
   }
   line.remove_prefix(5);
-  const auto slot = parse_hex(line);
+  const auto slot = ParseHex(line);
   if (!slot) {
     return std::nullopt;
   }
@@ -311,8 +311,8 @@ bool write_surface_deps(const Digest& secret, const fs::path& dir,
     if (!formatted) {
       return false;
     }
-    return atomic_write_file(dir, to_hex(manifest.slot_key) + ".sdep",
-                             "surface dependency", *formatted);
+    return AtomicWriteFile(dir, to_hex(manifest.slot_key) + ".sdep",
+                           "surface dependency", *formatted);
   } catch (const std::exception&) {
     return false;
   }
@@ -329,15 +329,15 @@ Digest package_surface_context_digest(
             });
   Hasher hasher(secret);
   hasher.update("crux-pkg-snapshot-ctx-1\n");
-  field(hasher, summary_context);
-  field(hasher, package_id);
-  field(hasher, package_root.generic_string());
-  field(hasher, std::to_string(sorted.size()));
+  HashField(hasher, summary_context);
+  HashField(hasher, package_id);
+  HashField(hasher, package_root.generic_string());
+  HashField(hasher, std::to_string(sorted.size()));
   for (const auto& dep : sorted) {
-    field(hasher, dep.package_id);
-    field(hasher,
-          consumed_surface_digest(secret, dep.surface_key, dep.consumed_mask,
-                                  dep.replace_bit, dep.surface));
+    HashField(hasher, dep.package_id);
+    HashField(hasher, consumed_surface_digest(secret, dep.surface_key,
+                                              dep.consumed_mask,
+                                              dep.replace_bit, dep.surface));
   }
   return hasher.digest();
 }

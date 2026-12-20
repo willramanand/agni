@@ -194,7 +194,7 @@ std::optional<FileDigest> WriteStdBundleArchive(
     if (read.status != BoundedRead::kOk) {
       return std::nullopt;
     }
-    if (!DigestEqual(product_digest(secret, read.text), m.product_digest)) {
+    if (!DigestEqual(ProductDigest(secret, read.text), m.product_digest)) {
       return std::nullopt;
     }
     total_payload += read.text.size();
@@ -268,7 +268,7 @@ std::optional<FileDigest> WriteStdBundleArchive(
     }
   }
 
-  const Digest prod = product_digest(secret, archive);
+  const Digest prod = ProductDigest(secret, archive);
   std::ofstream out(output, std::ios::binary | std::ios::trunc);
   if (!out) {
     return std::nullopt;

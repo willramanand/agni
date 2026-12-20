@@ -25,13 +25,13 @@ namespace crux {
 
 namespace fs = std::filesystem;
 
-using cache_internal::field;
-using cache_internal::stream_file;
+using cache_internal::HashField;
+using cache_internal::StreamFile;
 
 bool matches_dev_runtime(const Digest& secret, const fs::path& file,
                          const FileDigest& expected) {
   constexpr uint64_t max_bytes = uint64_t{512} << 20;
-  const auto actual = file_product_digest(secret, file, max_bytes);
+  const auto actual = FileProductDigest(secret, file, max_bytes);
   return actual && actual->size == expected.size &&
          DigestEqual(actual->digest, expected.digest);
 }
@@ -42,16 +42,16 @@ std::optional<Digest> executable_record(const Digest& secret,
                                         FileDigest* product) {
   Hasher hasher(secret);
   hasher.update("crux-exe-1\n");
-  field(hasher, link_identity);
-  field(hasher, std::to_string(keys.size()));
+  HashField(hasher, link_identity);
+  HashField(hasher, std::to_string(keys.size()));
   for (const auto& key : keys) {
-    field(hasher, key);
+    HashField(hasher, key);
   }
   Hasher file(secret);
   file.update("crux-file-1\n");
   // No size limit: a large executable must not fail every build.
   const auto streamed =
-      stream_file(hasher, executable, UINT64_MAX, product ? &file : nullptr);
+      StreamFile(hasher, executable, UINT64_MAX, product ? &file : nullptr);
   if (!streamed) {
     return std::nullopt;
   }
@@ -88,7 +88,7 @@ bool ObjectStore::get(const Digest& key, const Digest& digest, uint64_t size,
   // `product_digest` against the MAC'd manifest.
   Hasher hasher(secret_);
   hasher.update("crux-file-1\n");
-  const auto streamed = stream_file(hasher, file, size, nullptr, bytes);
+  const auto streamed = StreamFile(hasher, file, size, nullptr, bytes);
   if (!streamed || streamed->size != size || streamed->more) {
     return false;
   }

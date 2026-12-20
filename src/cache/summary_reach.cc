@@ -25,7 +25,7 @@
 
 namespace crux {
 
-using cache_internal::digest_bytes;
+using cache_internal::DigestBytes;
 
 namespace {
 constexpr std::string_view kReachHeader = "crux-summary-reach-1\n";
@@ -157,7 +157,7 @@ std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
     if (!predict || !fn_count || *fn_count > bytes.size() / kMinFnBytes) {
       return std::nullopt;
     }
-    auto& unit_map = map.units[digest_bytes(*predict)];
+    auto& unit_map = map.units[DigestBytes(*predict)];
     for (size_t i = 0; i < *fn_count; ++i) {
       auto fn_line = NextLine(bytes);
       if (!fn_line || !fn_line->starts_with("fn ")) {
@@ -235,7 +235,7 @@ std::string FormatSummaryReach(const Digest& secret, const Program& program,
     if (summaries.tainted[index] || index >= summaries.predict.size()) {
       continue;
     }
-    const std::string pbytes = digest_bytes(summaries.predict[index]);
+    const std::string pbytes = DigestBytes(summaries.predict[index]);
     if (!seen_predict.insert(pbytes).second) {
       continue;
     }

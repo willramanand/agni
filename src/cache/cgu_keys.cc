@@ -38,7 +38,7 @@
 
 namespace crux {
 
-using cache_internal::field;
+using cache_internal::HashField;
 
 namespace {
 // PF1.a (P-008): the transitive layout of the nominal types `roots` names, as
@@ -265,12 +265,12 @@ void append_imported_surfaces(Hasher& hasher, const Program& program,
       return std::tie(left.module.name, left.package_id, left.source->path) <
              std::tie(right.module.name, right.package_id, right.source->path);
     });
-    field(hasher, std::to_string(deps.size()));
+    HashField(hasher, std::to_string(deps.size()));
     const auto& masks = program.consumed_surfaces[index];
     for (const size_t import : deps) {
       const auto& imported = *program.units[import];
-      field(hasher, imported.module.name);
-      field(hasher, imported.package_id);
+      HashField(hasher, imported.module.name);
+      HashField(hasher, imported.package_id);
       const auto mit = masks.find(import);
       const uint8_t mask =
           (mit != masks.end() && valid_surface_mask(mit->second))
@@ -280,17 +280,17 @@ void append_imported_surfaces(Hasher& hasher, const Program& program,
           consumed_surface_digest({}, unit_surface_key(program, import), mask,
                                   unit_has_replace_bit(program, import),
                                   unit_split_surface_hash(program, import));
-      field(hasher, dep_digest);
+      HashField(hasher, dep_digest);
     }
     return;
   }
   const auto imports = deep_import_order(program, index);
-  field(hasher, std::to_string(imports.size()));
+  HashField(hasher, std::to_string(imports.size()));
   for (auto import : imports) {
     const auto& imported = *program.units[import];
-    field(hasher, imported.module.name);
-    field(hasher, imported.package_id);
-    field(hasher, interface_surface_hash(program, import));
+    HashField(hasher, imported.module.name);
+    HashField(hasher, imported.package_id);
+    HashField(hasher, interface_surface_hash(program, import));
   }
 }
 }  // namespace
@@ -304,36 +304,36 @@ std::string unit_input_digest(const Program& program, size_t index,
   }
   Hasher hasher;
   hasher.update("crux-cgu-unit-4\n");  // 4: import surfaces (P2 b5), 3: R5.3d
-  field(hasher, unit.source->path);
-  field(hasher, unit.package_id);
-  field(hasher, unit.runtime_path);
-  field(hasher, unit.module.name);
-  field(hasher, hash_bytes(text));
+  HashField(hasher, unit.source->path);
+  HashField(hasher, unit.package_id);
+  HashField(hasher, unit.runtime_path);
+  HashField(hasher, unit.module.name);
+  HashField(hasher, hash_bytes(text));
   // L4 (D642): each embedded file's path and bytes, so an edit rebuilds the
   // unit. Only units that embed add fields, so every other key stays as before.
   if (!unit.embedded.empty()) {
-    field(hasher, "embeds=" + std::to_string(unit.embedded.size()));
+    HashField(hasher, "embeds=" + std::to_string(unit.embedded.size()));
     for (const auto& file : unit.embedded) {
       if (source_bytes_hashed) {
         *source_bytes_hashed += file.bytes.size();
       }
-      field(hasher, file.path);
-      field(hasher, hash_bytes(file.bytes));
+      HashField(hasher, file.path);
+      HashField(hasher, hash_bytes(file.bytes));
     }
   }
   // H5.3a slice 2 (D-H5.8): the build evaluations its selection read, so a
   // profile / feature toggle misses exactly the units whose selection it can
   // change.
   if (!unit.module.condition_inputs.empty()) {
-    field(hasher,
-          "conditions=" + std::to_string(unit.module.condition_inputs.size()));
+    HashField(hasher, "conditions=" +
+                          std::to_string(unit.module.condition_inputs.size()));
     for (const auto& input : unit.module.condition_inputs) {
-      field(hasher, input);
+      HashField(hasher, input);
     }
   }
   // R5.3d: what each symbol import resolves to (a facade rebinding changes it
   // while the importer's text and every imported interface stay the same).
-  field(hasher, imported_symbol_identities(program, index, false));
+  HashField(hasher, imported_symbol_identities(program, index, false));
   append_imported_surfaces(hasher, program, index);
   const auto digest = hasher.digest();
   return {reinterpret_cast<const char*>(digest.data()), digest.size()};
@@ -459,25 +459,25 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
   const auto& text = unit.source->text;
   Hasher hasher;
   hasher.update("crux-cgu-provider-ctx-2\n");
-  field(hasher, unit.source->path);
-  field(hasher, unit.package_id);
-  field(hasher, unit.runtime_path);
-  field(hasher, unit.module.name);
+  HashField(hasher, unit.source->path);
+  HashField(hasher, unit.package_id);
+  HashField(hasher, unit.runtime_path);
+  HashField(hasher, unit.module.name);
   if (!unit.embedded.empty()) {
-    field(hasher, "embeds=" + std::to_string(unit.embedded.size()));
+    HashField(hasher, "embeds=" + std::to_string(unit.embedded.size()));
     for (const auto& file : unit.embedded) {
-      field(hasher, file.path);
-      field(hasher, hash_bytes(file.bytes));
+      HashField(hasher, file.path);
+      HashField(hasher, hash_bytes(file.bytes));
     }
   }
   if (!unit.module.condition_inputs.empty()) {
-    field(hasher,
-          "conditions=" + std::to_string(unit.module.condition_inputs.size()));
+    HashField(hasher, "conditions=" +
+                          std::to_string(unit.module.condition_inputs.size()));
     for (const auto& input : unit.module.condition_inputs) {
-      field(hasher, input);
+      HashField(hasher, input);
     }
   }
-  field(hasher, imported_symbol_identities(program, index, false));
+  HashField(hasher, imported_symbol_identities(program, index, false));
   append_imported_surfaces(hasher, program, index);
 
   // Collect private callees directly referenced by generic templates or `const
@@ -594,7 +594,7 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
   }
 
   auto hash_fn_meta = [&](const Function& f) {
-    field(hasher, f.link_name);
+    HashField(hasher, f.link_name);
     std::string flags;
     flags += f.public_symbol ? '1' : '0';
     flags += f.closure ? '1' : '0';
@@ -605,37 +605,37 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
     flags += f.linear_consumer ? '1' : '0';
     flags += f.scope_body ? '1' : '0';
     flags += static_cast<char>('0' + static_cast<int>(f.c_abi));
-    field(hasher, flags);
-    field(hasher, f.result.name.str());
-    field(hasher, "params=" + std::to_string(f.parameters.size()));
+    HashField(hasher, flags);
+    HashField(hasher, f.result.name.str());
+    HashField(hasher, "params=" + std::to_string(f.parameters.size()));
     for (const auto& p : f.parameters) {
-      field(hasher, p.type.name.str());
+      HashField(hasher, p.type.name.str());
       std::string pflags;
       pflags += p.params ? '1' : '0';
       pflags += p.raw_address ? '1' : '0';
       pflags += p.pinning ? '1' : '0';
-      field(hasher, pflags);
+      HashField(hasher, pflags);
     }
-    field(hasher, f.inline_hint);
-    field(hasher, std::to_string(static_cast<int>(f.abi)));
-    field(hasher, f.destructor_target);
+    HashField(hasher, f.inline_hint);
+    HashField(hasher, std::to_string(static_cast<int>(f.abi)));
+    HashField(hasher, f.destructor_target);
     if (!f.destructor_target.empty() && f.span.start <= text.size()) {
       const auto [ln, col] = unit.source->position(f.span.start);
-      field(hasher, std::to_string(ln) + ':' + std::to_string(col));
+      HashField(hasher, std::to_string(ln) + ':' + std::to_string(col));
     }
     std::string rep;
     rep.reserve(f.replaces_parameters.size());
     for (const bool bit : f.replaces_parameters) {
       rep.push_back(bit ? '1' : '0');
     }
-    field(hasher, rep);
-    field(hasher, std::to_string(f.target_features.size()));
+    HashField(hasher, rep);
+    HashField(hasher, std::to_string(f.target_features.size()));
     for (const auto& tf : f.target_features) {
-      field(hasher, tf);
+      HashField(hasher, tf);
     }
     if (const auto* proj = inline_projection(f)) {
-      field(hasher, "proj");
-      field(hasher, projection_text(f, *proj));
+      HashField(hasher, "proj");
+      HashField(hasher, projection_text(f, *proj));
     }
   };
   size_t kept_fn_count = 0;
@@ -644,14 +644,14 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
       ++kept_fn_count;
     }
   }
-  field(hasher, "fnmeta=" + std::to_string(kept_fn_count));
+  HashField(hasher, "fnmeta=" + std::to_string(kept_fn_count));
   for (size_t fi = 0; fi < unit.module.functions.size(); ++fi) {
     if (!skip_fn_meta[fi]) {
       hash_fn_meta(unit.module.functions[fi]);
     }
   }
-  field(hasher,
-        "synthmeta=" + std::to_string(unit.module.synthesized_methods.size()));
+  HashField(hasher, "synthmeta=" +
+                        std::to_string(unit.module.synthesized_methods.size()));
   for (const auto& fp : unit.module.synthesized_methods) {
     hash_fn_meta(*fp);
   }
@@ -691,7 +691,7 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
   if (pos < tail_end) {
     masked.update(text.data() + pos, tail_end - pos);
   }
-  field(hasher, masked.digest());
+  HashField(hasher, masked.digest());
   const auto digest = hasher.digest();
   return {reinterpret_cast<const char*>(digest.data()), digest.size()};
 }
@@ -714,29 +714,30 @@ std::string generic_template_digest(const Program& program, size_t unit_index,
                         tmpl.body->span.end <= text.size();
   Hasher hasher;
   hasher.update("crux-cgu-generic-tmpl-1\n");
-  field(hasher, tmpl.link_name);
+  HashField(hasher, tmpl.link_name);
   if (!has_span || !has_body) {
-    field(hasher, "full-unit");
-    field(hasher, unit_input(unit_index));
+    HashField(hasher, "full-unit");
+    HashField(hasher, unit_input(unit_index));
   } else {
     const auto [fn_line, fn_col] = unit.source->position(tmpl.span.start);
     const auto [body_line, body_col] =
         unit.source->position(tmpl.body->span.start);
-    field(hasher, std::to_string(fn_line) + ':' + std::to_string(fn_col));
-    field(hasher, std::to_string(body_line) + ':' + std::to_string(body_col));
+    HashField(hasher, std::to_string(fn_line) + ':' + std::to_string(fn_col));
+    HashField(hasher,
+              std::to_string(body_line) + ':' + std::to_string(body_col));
     const size_t slice_start = std::min(tmpl.span.start, tmpl.body->span.start);
     const size_t slice_end = std::max(tmpl.span.end, tmpl.body->span.end);
-    field(hasher,
-          std::string_view(text.data() + slice_start, slice_end - slice_start));
-    field(hasher, tmpl.inline_hint);
+    HashField(hasher, std::string_view(text.data() + slice_start,
+                                       slice_end - slice_start));
+    HashField(hasher, tmpl.inline_hint);
     std::string rep;
     rep.reserve(tmpl.replaces_parameters.size());
     for (const bool bit : tmpl.replaces_parameters) {
       rep.push_back(bit ? '1' : '0');
     }
-    field(hasher, rep);
+    HashField(hasher, rep);
     for (const auto& tf : tmpl.target_features) {
-      field(hasher, tf);
+      HashField(hasher, tf);
     }
   }
   const auto digest = hasher.digest();
@@ -765,39 +766,40 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
   // a3, on top of b5; a4: copies keyed by copy_key), 7: early cutoff (P2 b5),
   // 5: PF1.a layouts.
   base.update("crux-cgu-22\n");
-  field(base, context.build_id);
-  field(base, context.llvm_identity);
-  field(base, context.target_json);
-  field(base, context.triple);
-  field(base, context.option.substr(1));
+  HashField(base, context.build_id);
+  HashField(base, context.llvm_identity);
+  HashField(base, context.target_json);
+  HashField(base, context.triple);
+  HashField(base, context.option.substr(1));
   if (context.option != "-O0") {
     // P2 a3: one whole-program CGU, or unit CGUs importing small callee bodies.
-    field(base, "cgus=" + context.cgus);
+    HashField(base, "cgus=" + context.cgus);
   }
-  field(base, context.trace_resources ? "trace=1" : "trace=0");
-  field(base, context.emit_llvm ? "emit_llvm=1" : "emit_llvm=0");
-  field(base, "debug=" + context.debug);
-  field(base, context.remap);
+  HashField(base, context.trace_resources ? "trace=1" : "trace=0");
+  HashField(base, context.emit_llvm ? "emit_llvm=1" : "emit_llvm=0");
+  HashField(base, "debug=" + context.debug);
+  HashField(base, context.remap);
   if (!context.sanitize.empty()) {
-    field(base, "sanitize=" + context.sanitize);
+    HashField(base, "sanitize=" + context.sanitize);
   }
   if (!context.unsafe_checks.empty()) {
-    field(base, "unsafe-checks=" + context.unsafe_checks);
+    HashField(base, "unsafe-checks=" + context.unsafe_checks);
   }
   if (!context.library.empty()) {
-    field(base, "library=" + context.library);
+    HashField(base, "library=" + context.library);
   }
   if (!context.lto.empty()) {
-    field(base, "lto=" + context.lto);
+    HashField(base, "lto=" + context.lto);
   }
   if (!context.backend.empty()) {
-    field(base, "backend=" + context.backend);
+    HashField(base, "backend=" + context.backend);
   }
   // P2 b7 (D-P2.49): a CGU calling owned instances declares them instead of
   // holding copies.
-  field(base, cgus.instances_owned ? "instances=owned" : "instances=copies");
-  field(base, cgus.cross_unit_inline ? "cross_unit=1" : "cross_unit=0");
-  field(base, cgus.reachability_pruned ? "reach=1" : "reach=0");
+  HashField(base,
+            cgus.instances_owned ? "instances=owned" : "instances=copies");
+  HashField(base, cgus.cross_unit_inline ? "cross_unit=1" : "cross_unit=0");
+  HashField(base, cgus.reachability_pruned ? "reach=1" : "reach=0");
   std::vector<std::optional<std::string>> provider_ctx_memo(
       program.units.size());
   std::unordered_map<const Function*, std::string> generic_tmpl_memo;
@@ -825,8 +827,8 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
     if (auto* counter = unit_input.bytes_hashed()) {
       *counter += it->second.second;
     }
-    field(hasher, "layouts");
-    field(hasher, it->second.first);
+    HashField(hasher, "layouts");
+    HashField(hasher, it->second.first);
   };
   auto cached_generic_template_digest =
       [&](size_t u, const Function& tmpl) -> const std::string& {
@@ -851,15 +853,15 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
   for (const auto& cgu : cgus.cgus) {
     Hasher hasher = base;
     if (cgu.whole_program) {
-      field(hasher, "whole_program");
-      field(hasher, std::to_string(program.order.size()));
+      HashField(hasher, "whole_program");
+      HashField(hasher, std::to_string(program.order.size()));
       for (auto index : program.order) {
-        field(hasher, unit_input(index));
+        HashField(hasher, unit_input(index));
       }
-      field(hasher, cgu.statics ? "statics=1" : "statics=0");
-      field(hasher, "fns=" + std::to_string(cgu.fns.size()));
+      HashField(hasher, cgu.statics ? "statics=1" : "statics=0");
+      HashField(hasher, "fns=" + std::to_string(cgu.fns.size()));
       for (const auto& f : cgu.fns) {
-        field(hasher, f.function->link_name);
+        HashField(hasher, f.function->link_name);
       }
     } else {
       auto canonical_unit_less = [&](size_t a, size_t b) {
@@ -890,17 +892,17 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
         // `(module.name, package_id, source->path[, link_name])` rather than
         // per-program unit indices so `AGNI_STD_CACHE` keys are 100%
         // independent of import order.
-        field(hasher,
-              cgu.std_instances ? "std_instance_shard" : "instance_shard");
+        HashField(hasher,
+                  cgu.std_instances ? "std_instance_shard" : "instance_shard");
         if (cgus.cross_unit_inline && !cgu.std_instances &&
             !program.units.empty()) {
           // G0.3 A3: instances may call into any package; which one is the root
           // decides their callees' copy class. A pure-std shard only calls std.
-          field(hasher, "root=" + program.units[0]->package_id);
+          HashField(hasher, "root=" + program.units[0]->package_id);
         }
-        field(hasher, "instances=" + std::to_string(cgu.fns.size()));
+        HashField(hasher, "instances=" + std::to_string(cgu.fns.size()));
         for (const auto& f : cgu.fns) {
-          field(hasher, f.function->link_name);
+          HashField(hasher, f.function->link_name);
         }
         std::vector<size_t> ctx_units = cgu.providers;
         ctx_units.push_back(cgu.unit);
@@ -908,19 +910,19 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
         ctx_units.erase(std::unique(ctx_units.begin(), ctx_units.end()),
                         ctx_units.end());
         std::sort(ctx_units.begin(), ctx_units.end(), canonical_unit_less);
-        field(hasher, "provider-ctxs=" + std::to_string(ctx_units.size()));
+        HashField(hasher, "provider-ctxs=" + std::to_string(ctx_units.size()));
         for (const auto index : ctx_units) {
-          field(hasher, provider_ctx(index));
+          HashField(hasher, provider_ctx(index));
         }
         auto tmpls = cgu.generic_providers;
         std::sort(tmpls.begin(), tmpls.end(), canonical_generic_less);
-        field(hasher, "generic-templates=" + std::to_string(tmpls.size()));
+        HashField(hasher, "generic-templates=" + std::to_string(tmpls.size()));
         for (const auto& [u, tmpl] : tmpls) {
-          field(hasher, cached_generic_template_digest(u, *tmpl));
+          HashField(hasher, cached_generic_template_digest(u, *tmpl));
         }
       } else {
-        field(hasher, "unit");
-        field(hasher, unit_input(cgu.unit));
+        HashField(hasher, "unit");
+        HashField(hasher, unit_input(cgu.unit));
         if (cgus.cross_unit_inline && cgu.unit < cgus.unit_origins.size()) {
           // G0.3 A3: copy thresholds hang on the callee's origin class. A unit
           // calls only its own package and its dependencies, so its own class
@@ -928,25 +930,25 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
           // root but itself).
           static constexpr const char* origins[] = {"origin=std", "origin=dep",
                                                     "origin=root"};
-          field(hasher,
-                origins[static_cast<size_t>(cgus.unit_origins[cgu.unit])]);
+          HashField(hasher,
+                    origins[static_cast<size_t>(cgus.unit_origins[cgu.unit])]);
         }
-        field(hasher, cgu.statics ? "statics=1" : "statics=0");
-        field(hasher, "fns=" + std::to_string(cgu.fns.size()));
+        HashField(hasher, cgu.statics ? "statics=1" : "statics=0");
+        HashField(hasher, "fns=" + std::to_string(cgu.fns.size()));
         for (const auto& f : cgu.fns) {
-          field(hasher, f.function->link_name);
+          HashField(hasher, f.function->link_name);
         }
         auto providers = cgu.providers;
         std::sort(providers.begin(), providers.end(), canonical_unit_less);
-        field(hasher, "providers=" + std::to_string(providers.size()));
+        HashField(hasher, "providers=" + std::to_string(providers.size()));
         for (const auto index : providers) {
-          field(hasher, provider_ctx(index));
+          HashField(hasher, provider_ctx(index));
         }
         auto tmpls = cgu.generic_providers;
         std::sort(tmpls.begin(), tmpls.end(), canonical_generic_less);
-        field(hasher, "generic-templates=" + std::to_string(tmpls.size()));
+        HashField(hasher, "generic-templates=" + std::to_string(tmpls.size()));
         for (const auto& [u, tmpl] : tmpls) {
-          field(hasher, cached_generic_template_digest(u, *tmpl));
+          HashField(hasher, cached_generic_template_digest(u, *tmpl));
         }
       }
       // PF1.a (P-008): the transitive layout of the instances' type arguments.
@@ -954,29 +956,30 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
       if (cgu.entry && !program.units.empty()) {
         if (context.test_build || context.bench_build) {
           const auto& root = *program.units[0];
-          field(hasher, context.bench_build ? "entry-benches" : "entry-tests");
+          HashField(hasher,
+                    context.bench_build ? "entry-benches" : "entry-tests");
           for (const auto& unit : program.units) {
             if (unit->shipped_std || unit->package_id != root.package_id) {
               continue;
             }
             for (const auto& f : unit->module.functions) {
               if (context.test_build && f.test) {
-                field(hasher, "t");
-                field(hasher, unit->module.name);
-                field(hasher, f.link_name);
-                field(hasher, f.test_panics);
-                field(hasher, f.test_name);
-                field(hasher, f.test_serial ? "1" : "0");
+                HashField(hasher, "t");
+                HashField(hasher, unit->module.name);
+                HashField(hasher, f.link_name);
+                HashField(hasher, f.test_panics);
+                HashField(hasher, f.test_name);
+                HashField(hasher, f.test_serial ? "1" : "0");
                 for (const auto& tag : f.test_tags) {
-                  field(hasher, "tag");
-                  field(hasher, tag);
+                  HashField(hasher, "tag");
+                  HashField(hasher, tag);
                 }
               } else if ((context.test_build || context.bench_build) &&
                          f.bench) {
-                field(hasher, "b");
-                field(hasher, unit->module.name);
-                field(hasher, f.link_name);
-                field(hasher, f.test_name);
+                HashField(hasher, "b");
+                HashField(hasher, unit->module.name);
+                HashField(hasher, f.link_name);
+                HashField(hasher, f.test_name);
               }
             }
           }
@@ -1022,25 +1025,25 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
               break;
             }
           }
-          field(hasher, "entry-hooks");
-          field(hasher, std::string(1, args ? '1' : '0') +
-                            (ignore_sigpipe ? '1' : '0') +
-                            (main_thread ? '1' : '0') +
-                            (executable ? '1' : '0') +
-                            (panic_hook_external ? '1' : '0'));
-          field(hasher, panic_hook);
+          HashField(hasher, "entry-hooks");
+          HashField(hasher, std::string(1, args ? '1' : '0') +
+                                (ignore_sigpipe ? '1' : '0') +
+                                (main_thread ? '1' : '0') +
+                                (executable ? '1' : '0') +
+                                (panic_hook_external ? '1' : '0'));
+          HashField(hasher, panic_hook);
         }
       }
     }
-    field(hasher, cgu.entry ? "entry=1" : "entry=0");
+    HashField(hasher, cgu.entry ? "entry=1" : "entry=0");
     if (cgu.std_instances) {
       // Canonical pure-`shipped_std` shard key is independent of
       // project-specific shard ordinal / total shard count so unrelated
       // projects hit `AGNI_STD_CACHE`.
-      field(hasher, "std_bucket=canonical");
+      HashField(hasher, "std_bucket=canonical");
     } else {
-      field(hasher,
-            std::to_string(cgu.bucket) + '/' + std::to_string(cgu.buckets));
+      HashField(hasher,
+                std::to_string(cgu.bucket) + '/' + std::to_string(cgu.buckets));
     }
     keys.push_back(hasher.digest());
     if (active_work) {
@@ -1072,7 +1075,7 @@ std::string copied_function_digest(
   const auto& text = unit.source->text;
   Hasher hasher;
   hasher.update("crux-cgu-copied-fn-1\n");
-  field(hasher, ctx);
+  HashField(hasher, ctx);
 
   std::vector<const Function*> worklist{&root};
   std::unordered_set<const Function*> visited{&root};
@@ -1080,21 +1083,22 @@ std::string copied_function_digest(
       unit_idx < cgus.unit_buckets.size() ? cgus.unit_buckets[unit_idx] : 1;
   for (size_t wi = 0; wi < worklist.size(); ++wi) {
     const Function& cur = *worklist[wi];
-    field(hasher, cur.link_name);
+    HashField(hasher, cur.link_name);
     const bool has_span =
         cur.span.start < cur.span.end && cur.span.end <= text.size();
     const bool has_body = cur.body &&
                           cur.body->span.start < cur.body->span.end &&
                           cur.body->span.end <= text.size();
     if (!has_span || !has_body) {
-      field(hasher, "full-unit");
-      field(hasher, inputs(unit_idx));
+      HashField(hasher, "full-unit");
+      HashField(hasher, inputs(unit_idx));
     } else {
       const auto [fn_line, fn_col] = unit.source->position(cur.span.start);
       const auto [body_line, body_col] =
           unit.source->position(cur.body->span.start);
-      field(hasher, std::to_string(fn_line) + ':' + std::to_string(fn_col));
-      field(hasher, std::to_string(body_line) + ':' + std::to_string(body_col));
+      HashField(hasher, std::to_string(fn_line) + ':' + std::to_string(fn_col));
+      HashField(hasher,
+                std::to_string(body_line) + ':' + std::to_string(body_col));
       const size_t slice_start = std::min(cur.span.start, cur.body->span.start);
       const size_t slice_end = std::max(cur.span.end, cur.body->span.end);
       const std::string_view slice(text.data() + slice_start,
@@ -1102,16 +1106,16 @@ std::string copied_function_digest(
       if (auto* counter = inputs.bytes_hashed()) {
         *counter += slice.size();
       }
-      field(hasher, slice);
-      field(hasher, cur.inline_hint);
+      HashField(hasher, slice);
+      HashField(hasher, cur.inline_hint);
       std::string rep;
       rep.reserve(cur.replaces_parameters.size());
       for (const bool bit : cur.replaces_parameters) {
         rep.push_back(bit ? '1' : '0');
       }
-      field(hasher, rep);
+      HashField(hasher, rep);
       for (const auto& tf : cur.target_features) {
-        field(hasher, tf);
+        HashField(hasher, tf);
       }
     }
     if (cur.body) {
@@ -1149,18 +1153,18 @@ Digest copy_key(const Digest& secret, const Digest& base,
                 size_t cgu_unit) {
   Hasher hasher(secret);
   hasher.update("crux-cgu-copy-3\n");
-  field(hasher, base);
-  field(hasher, std::to_string(callees.size()));
+  HashField(hasher, base);
+  HashField(hasher, std::to_string(callees.size()));
   std::unordered_map<size_t, std::string> provider_ctx_memo;
   for (const auto& entry_name : callees) {
-    field(hasher, entry_name);
+    HashField(hasher, entry_name);
     const auto [name, loop_hot] = DecodeCrossUnitCallee(entry_name);
     const auto found = cgus.functions.find(name);
     const auto unit = found == cgus.functions.end()
                           ? cgus.function_units.end()
                           : cgus.function_units.find(found->second);
     if (unit == cgus.function_units.end()) {
-      field(
+      HashField(
           hasher,
           "unknown");  // the program no longer has it: never a recorded answer
       continue;
@@ -1171,7 +1175,7 @@ Digest copy_key(const Digest& secret, const Digest& base,
       // A call to the external symbol: only its signature (and the callee's
       // flags the call reads) is lowered here, masked by the consumer's split
       // surface facets when known.
-      field(hasher, "call");
+      HashField(hasher, "call");
       if (cgu_unit < program.units.size() && program.units[cgu_unit] &&
           !program.units[cgu_unit]->shipped_std &&
           cgu_unit < program.consumed_surfaces.size() &&
@@ -1182,20 +1186,20 @@ Digest copy_key(const Digest& secret, const Digest& base,
              valid_surface_mask(mit->second))
                 ? mit->second
                 : surface_facet_mask(SurfaceFacet::Decl);
-        field(hasher, consumed_surface_digest(
-                          {}, unit_surface_key(program, unit->second), mask,
-                          unit_has_replace_bit(program, unit->second),
-                          unit_split_surface_hash(program, unit->second)));
+        HashField(hasher, consumed_surface_digest(
+                              {}, unit_surface_key(program, unit->second), mask,
+                              unit_has_replace_bit(program, unit->second),
+                              unit_split_surface_hash(program, unit->second)));
       } else {
-        field(hasher, interface_surface_hash(program, unit->second));
+        HashField(hasher, interface_surface_hash(program, unit->second));
       }
       continue;
     }
     // G0.3 A5: hash the copied callee's per-fn body closure + provider unit
     // context instead of the entire provider unit's source bytes.
-    field(hasher, "copy");
-    field(hasher, copied_function_digest(program, cgus, *from, f, inputs,
-                                         provider_ctx_memo));
+    HashField(hasher, "copy");
+    HashField(hasher, copied_function_digest(program, cgus, *from, f, inputs,
+                                             provider_ctx_memo));
     if (f.instance) {
       // PF1.a: the clone's code depends on its type arguments' layouts.
       const auto index = cgus.instance_indices.find(&f);
@@ -1207,7 +1211,7 @@ Digest copy_key(const Digest& secret, const Digest& base,
       if (auto* counter = inputs.bytes_hashed()) {
         *counter += layouts.size();
       }
-      field(hasher, hash_bytes(layouts));
+      HashField(hasher, hash_bytes(layouts));
     }
   }
   return hasher.digest();

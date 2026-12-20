@@ -133,19 +133,19 @@ void PublishObjectManifest(const Partition& cgus, const CacheState& cache_state,
         current.push_back({artifacts.base_keys[i], *artifacts.callees[i]});
       }
     }
-    const auto next = next_copies(
+    const auto next = NextCopies(
         current,
         cache_state.copy_records ? &*cache_state.copy_records : nullptr,
         cgu_count);
     if (next) {
       ReplaceFileContents(cache_state.copies_file,
-                          format_copies(cache_state.secret, *next));
+                          FormatCopies(cache_state.secret, *next));
     } else {
       std::error_code ignored;
       fs::remove(cache_state.copies_file, ignored);
       std::cerr << tool_name << ": note: the build cache copy records of "
                 << cgu_count << " code generation units exceed "
-                << copies_size_bound(cgu_count)
+                << CopiesSizeBound(cgu_count)
                 << " bytes; their objects are not reused\n";
     }
   }
@@ -158,13 +158,13 @@ void PublishObjectManifest(const Partition& cgus, const CacheState& cache_state,
   // The test-only AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT lowers the bound, so the
   // not-written branch below runs on a small program.
   static const size_t kEntryLimit = ReadLoweredLimit(
-      "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", manifest_entry_limit);
+      "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", kManifestEntryLimit);
   const auto text =
       cgu_count > kEntryLimit
           ? std::nullopt
-          : format_manifest(
+          : FormatManifest(
                 cache_state.secret,
-                next_manifest(
+                NextManifest(
                     current, executable,
                     cache_state.manifest ? &*cache_state.manifest : nullptr));
   if (text) {

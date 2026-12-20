@@ -155,7 +155,7 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
   outcome.llvm_mc_emit_ms = emitted.llvm_mc_emit_ms;
   if (emitted.error.empty()) {
     WriteWholeFile(staging / ObjectName(cgu), emitted.object);
-    outcome.digest = product_digest(secret, emitted.object);
+    outcome.digest = ProductDigest(secret, emitted.object);
     outcome.size = emitted.object.size();
   }
   outcome.emit_error = emitted.error;

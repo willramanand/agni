@@ -237,14 +237,14 @@ std::optional<DevDepsResult> PrepareDevDeps(
       return std::nullopt;
     }
     const auto dll_digest =
-        file_product_digest(secret, staged_dll, kDevDepsMaxBytes);
+        FileProductDigest(secret, staged_dll, kDevDepsMaxBytes);
     if (!dll_digest || dll_digest->size == 0) {
       cleanup_staged();
       return std::nullopt;
     }
     FileDigest lib_digest{};
     if (windows_os) {
-      const auto ld = file_product_digest(secret, staged_lib, kDevDepsMaxBytes);
+      const auto ld = FileProductDigest(secret, staged_lib, kDevDepsMaxBytes);
       if (!ld || ld->size == 0) {
         cleanup_staged();
         return std::nullopt;

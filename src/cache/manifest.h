@@ -26,13 +26,13 @@ namespace crux {
 // bytes. 2^20 CGUs = one per module of a million-module program (a
 // representation limit, not a project cap); a build of more CGUs writes no
 // manifest. The entry ceiling D60 retention keeps is 100000.
-constexpr size_t manifest_entry_limit = size_t{1} << 20;
-constexpr size_t manifest_retention_ceiling = 100000;
-constexpr uint64_t object_size_limit = uint64_t{1} << 40;
+constexpr size_t kManifestEntryLimit = size_t{1} << 20;
+constexpr size_t kManifestRetentionCeiling = 100000;
+constexpr uint64_t kObjectSizeLimit = uint64_t{1} << 40;
 // Bytes a manifest of `entries` entries can take: header + mac line + `entries`
 // longest `cgu` lines ("cgu " + 64 + ' ' + 64 + ' ' + 13 digits + '\n' = 148) +
 // the exe line.
-constexpr size_t manifest_size_bound(size_t entries) {
+constexpr size_t ManifestSizeBound(size_t entries) {
   return 20 + 69 + entries * 148 + 69;
 }
 // D61: entries a build of `cgus` CGUs reads from its slot's manifest: a
@@ -42,12 +42,12 @@ constexpr size_t manifest_size_bound(size_t entries) {
 // MiB of reading for any program of <= 100000 CGUs and stays proportional to
 // the program above that; a larger manifest (the program shrank by more than
 // half) is a full miss and rewrite.
-constexpr size_t manifest_read_entries(size_t cgus) {
+constexpr size_t ManifestReadEntries(size_t cgus) {
   const size_t wanted =
-      cgus > manifest_entry_limit / 2 ? manifest_entry_limit : 2 * cgus;
+      cgus > kManifestEntryLimit / 2 ? kManifestEntryLimit : 2 * cgus;
   const size_t floor =
-      wanted > manifest_retention_ceiling ? wanted : manifest_retention_ceiling;
-  return floor < manifest_entry_limit ? floor : manifest_entry_limit;
+      wanted > kManifestRetentionCeiling ? wanted : kManifestRetentionCeiling;
+  return floor < kManifestEntryLimit ? floor : kManifestEntryLimit;
 }
 
 // P2 a4 (D-P2.31) copy records, one file per slot (`<slot>/copies`) beside the
@@ -66,24 +66,24 @@ struct CopyRecord {
 };
 // Bytes a copies file of a build of `cgus` CGUs may take: 64 KiB per CGU, at
 // least 16 MiB.
-size_t copies_size_bound(size_t cgus);
-std::string format_copies(const Digest& secret,
-                          const std::vector<CopyRecord>& records);
+size_t CopiesSizeBound(size_t cgus);
+std::string FormatCopies(const Digest& secret,
+                         const std::vector<CopyRecord>& records);
 // The records a build writes: `current` (this build's), then `previous` ones
 // whose base is not current while the count stays within
 // manifest_retention(cgus) and the text within copies_size_bound(cgus); nothing
 // when `current` alone is over the bound.
-std::optional<std::vector<CopyRecord>> next_copies(
+std::optional<std::vector<CopyRecord>> NextCopies(
     const std::vector<CopyRecord>& current,
     const std::vector<CopyRecord>* previous, size_t cgus);
 // The records `bytes` hold, or nothing when they are not exactly a copies file
 // MAC'd under `secret` of at most `max_bytes` bytes. Never throws on content.
-std::optional<std::vector<CopyRecord>> parse_copies(const Digest& secret,
-                                                    std::string_view bytes,
-                                                    size_t max_bytes);
+std::optional<std::vector<CopyRecord>> ParseCopies(const Digest& secret,
+                                                   std::string_view bytes,
+                                                   size_t max_bytes);
 // parse_copies of a regular file read with read_bounded(max_bytes); a missing,
 // oversized, non-regular or unreadable file is nothing.
-std::optional<std::vector<CopyRecord>> read_copies(
+std::optional<std::vector<CopyRecord>> ReadCopies(
     const Digest& secret, const std::filesystem::path& file, size_t max_bytes);
 
 // D40 manifest, one per slot:
@@ -103,33 +103,33 @@ struct Manifest {
 // Nothing when `manifest` holds more than manifest_entry_limit entries:
 // parse_manifest would refuse what it wrote, so the caller skips the write (and
 // says so).
-std::optional<std::string> format_manifest(const Digest& secret,
-                                           const Manifest& manifest);
+std::optional<std::string> FormatManifest(const Digest& secret,
+                                          const Manifest& manifest);
 // D60: how many entries a slot's manifest keeps for a build of `cgus` CGUs: 4 x
 // cgus, at least 4096, at most manifest_retention_ceiling (a manifest then
 // holds max(CGUs, retention) entries).
-size_t manifest_retention(size_t cgus);
+size_t ManifestRetention(size_t cgus);
 // The manifest a build writes: `current` (this build's CGUs, CGU order), then
 // the entries of `previous` (most recent first) whose keys are not current,
 // while the count stays within manifest_retention. Earlier entries let a
 // reverted edit reuse its old objects; each is still verified against the store
 // before reuse.
-Manifest next_manifest(const std::vector<ManifestEntry>& current,
-                       const Digest& executable, const Manifest* previous);
+Manifest NextManifest(const std::vector<ManifestEntry>& current,
+                      const Digest& executable, const Manifest* previous);
 // The manifest `bytes` hold, or nothing when they are not exactly a manifest
 // MAC'd under `secret` (size <= manifest_size_bound(max_entries), MAC checked
 // in constant time before any parsing, grammar, <= max_entries entries,
 // duplicate keys). Never throws on content.
-std::optional<Manifest> parse_manifest(
-    const Digest& secret, std::string_view bytes,
-    size_t max_entries = manifest_entry_limit);
+std::optional<Manifest> ParseManifest(const Digest& secret,
+                                      std::string_view bytes,
+                                      size_t max_entries = kManifestEntryLimit);
 // parse_manifest of a regular file read with
 // read_bounded(manifest_size_bound(max_entries)); a missing, oversized,
 // non-regular or unreadable file is nothing. The driver passes
 // manifest_read_entries(CGUs) (D61).
-std::optional<Manifest> read_manifest(const Digest& secret,
-                                      const std::filesystem::path& file,
-                                      size_t max_entries);
+std::optional<Manifest> ReadManifest(const Digest& secret,
+                                     const std::filesystem::path& file,
+                                     size_t max_entries);
 
 }  // namespace crux
 

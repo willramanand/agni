@@ -54,7 +54,7 @@ bool InputPublication::RecordVendorFiles(
     for (const auto& file :
          VendorNoopInputs(link, vendor_dir, file_request.output)) {
       const auto limit = is_vendor_archive(file)
-                             ? object_size_limit
+                             ? kObjectSizeLimit
                              : static_cast<uint64_t>(source_size_limit());
       const auto digest = cache_state.stat_index.product_digest_of(file, limit);
       if (!digest || !vendor_recorded) {
@@ -78,7 +78,7 @@ std::vector<Digest> InputPublication::RecordSources(
     for (const size_t u : warm.dirty_units) {
       if (u < unit_count) {
         source_digests[u] =
-            product_digest(cache_state.secret, program.units[u]->source->text);
+            ProductDigest(cache_state.secret, program.units[u]->source->text);
       }
     }
   } else {
@@ -86,7 +86,7 @@ std::vector<Digest> InputPublication::RecordSources(
          RunPool(file_request.jobs ? std::min(file_request.jobs, unit_count)
                                    : DefaultWorkers(unit_count),
                  unit_count, [&](size_t i) {
-                   source_digests[i] = product_digest(
+                   source_digests[i] = ProductDigest(
                        cache_state.secret, program.units[i]->source->text);
                    return true;
                  })) {
@@ -106,7 +106,7 @@ std::vector<Digest> InputPublication::RecordSources(
     for (const auto& file : unit->embedded) {
       timings.counters.bytes_hashed += file.bytes.size();
       record.files.push_back({file.path, file.bytes.size(),
-                              product_digest(cache_state.secret, file.bytes)});
+                              ProductDigest(cache_state.secret, file.bytes)});
     }
   }
 
@@ -124,20 +124,20 @@ RecordedInputs InputPublication::Write(
   std::optional<std::string> text;
   const auto cgu_manifest =
       ReadBounded(cache_state.manifest_file,
-                  manifest_size_bound(manifest_read_entries(cgu_count)));
+                  ManifestSizeBound(ManifestReadEntries(cgu_count)));
   const auto executable =
       linked_product ? linked_product
-                     : file_product_digest(cache_state.secret,
-                                           file_request.output, UINT64_MAX);
+                     : FileProductDigest(cache_state.secret,
+                                         file_request.output, UINT64_MAX);
   const bool vendor_recorded =
       RecordVendorFiles(vendor_needed, result.vendor_files);
   if (cache_state.use_store && vendor_recorded &&
       cgu_manifest.status == BoundedRead::kOk && executable) {
     InputManifest record;
-    record.context = input_context(cache_state.secret,
-                                   noop_context_fields(build_identity.request));
+    record.context = InputContext(cache_state.secret,
+                                  noop_context_fields(build_identity.request));
     record.output = file_request.output.string();
-    record.cgu_manifest = product_digest(cache_state.secret, cgu_manifest.text);
+    record.cgu_manifest = ProductDigest(cache_state.secret, cgu_manifest.text);
     record.cgu_count = cgu_count;
     record.executable = executable->digest;
     record.files.reserve(program.units.size());
@@ -153,8 +153,8 @@ RecordedInputs InputPublication::Write(
                               cache_state.placed_dev_deps_digest->digest});
     }
     record.probes = UniqueInputProbes(program);
-    text = format_input_manifest(cache_state.secret, record,
-                                 input_manifest_size_bound());
+    text = FormatInputManifest(cache_state.secret, record,
+                               InputManifestSizeBound());
   }
   if (text) {
     fs::create_directories(input_manifest_file.parent_path());

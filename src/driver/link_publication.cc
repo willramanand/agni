@@ -184,7 +184,7 @@ void LinkPublication::PublishSharedDependencies(
         PublishFile(staged_rt_lib.path, dst_rt);
       } catch (const std::runtime_error&) {
         const auto existing =
-            file_product_digest(cache_state.secret, dst_rt, kDevDepsMaxBytes);
+            FileProductDigest(cache_state.secret, dst_rt, kDevDepsMaxBytes);
         if (!existing ||
             existing->size != dev_deps_result->runtime_digest.size ||
             !DigestEqual(existing->digest,

@@ -271,7 +271,7 @@ int FileSession::Execute(FileAttempt attempt) {
         continue;
       }
       const auto limit = is_vendor_archive(file)
-                             ? object_size_limit
+                             ? kObjectSizeLimit
                              : static_cast<uint64_t>(source_size_limit());
       const auto digest = cache_state.stat_index.product_digest_of(file, limit);
       build_identity.link_identity +=

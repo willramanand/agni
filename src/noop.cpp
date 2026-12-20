@@ -821,12 +821,12 @@ uint64_t input_file_size_limit(std::string_view path) {
         return source_size_limit();
     }
     if (path.ends_with(".a") || path.ends_with(".lib")) {
-        return object_size_limit;
+        return kObjectSizeLimit;
     }
     if (path.ends_with(".dll") || path.ends_with(".so")) {
-        return std::max<uint64_t>(object_size_limit, uint64_t{256} << 20U);
+        return std::max<uint64_t>(kObjectSizeLimit, uint64_t{256} << 20U);
     }
-    return std::min<uint64_t>(object_size_limit,
+    return std::min<uint64_t>(kObjectSizeLimit,
                               std::max<uint64_t>(source_size_limit(), embed_size_limit()));
 }
 
@@ -847,7 +847,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
                    request.sanitize, request.lto);
     check_cache_links(request.cache_root, request_slot);
     const auto manifest_path = noop_manifest_file(request);
-    const auto recorded = read_input_manifest(secret, manifest_path, input_manifest_size_bound());
+    const auto recorded = ReadInputManifest(secret, manifest_path, InputManifestSizeBound());
     if (!recorded) {
         std::error_code ec;
         note(fs::exists(manifest_path, ec) ? "input manifest unreadable or invalid"
@@ -863,7 +863,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         }
     } save_stat_index{stat_index};
     if (!DigestEqual(recorded->context,
-                      input_context(secret, noop_context_fields(request, &stat_index)))) {
+                      InputContext(secret, noop_context_fields(request, &stat_index)))) {
         note("request context changed");
         return std::nullopt;
     }
@@ -896,7 +896,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         entry_read = ReadBounded(request.source_path, source_size_limit());
         if (entry_read->status != BoundedRead::kOk || first.path != request.source_path ||
             first.size != entry_read->text.size() ||
-            !DigestEqual(first.digest, product_digest(secret, entry_read->text))) {
+            !DigestEqual(first.digest, ProductDigest(secret, entry_read->text))) {
             note("source/vendor file changed or exceeded limit: " + request.source_path);
             return std::nullopt;
         }
@@ -1025,7 +1025,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     check_cache_links(request.cache_root, slot_now);
     const fs::path cgu_manifest_path = fs::absolute(request.cache_root / slot_now / "manifest");
     const auto cgu_manifest_digest = stat_index.product_digest_of(
-        cgu_manifest_path, manifest_size_bound(manifest_read_entries(recorded->cgu_count)));
+        cgu_manifest_path, ManifestSizeBound(ManifestReadEntries(recorded->cgu_count)));
     if (!cgu_manifest_digest ||
         !DigestEqual(cgu_manifest_digest->digest, recorded->cgu_manifest)) {
         note("cgu manifest mismatch");

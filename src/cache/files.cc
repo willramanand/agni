@@ -26,8 +26,8 @@ namespace crux {
 namespace fs = std::filesystem;
 
 namespace cache_internal {
-bool atomic_write_file(const fs::path& dir, const std::string& name,
-                       std::string_view label, const std::string& content) {
+bool AtomicWriteFile(const fs::path& dir, const std::string& name,
+                     std::string_view label, const std::string& content) {
   if (dir.empty()) {
     return false;
   }
@@ -80,20 +80,20 @@ bool atomic_write_file(const fs::path& dir, const std::string& name,
 
 }  // namespace cache_internal
 
-using cache_internal::atomic_write_file;
+using cache_internal::AtomicWriteFile;
 
-bool write_regular_cache_file(const fs::path& dir, std::string_view name,
-                              std::string_view label, std::string_view bytes) {
+bool WriteRegularCacheFile(const fs::path& dir, std::string_view name,
+                           std::string_view label, std::string_view bytes) {
   try {
-    return atomic_write_file(dir, std::string(name), label, std::string(bytes));
+    return AtomicWriteFile(dir, std::string(name), label, std::string(bytes));
   } catch (const std::exception&) {
     return false;
   }
 }
 
-std::optional<std::string> read_regular_cache_file(const fs::path& file,
-                                                   std::string_view label,
-                                                   size_t max_bytes) {
+std::optional<std::string> ReadRegularCacheFile(const fs::path& file,
+                                                std::string_view label,
+                                                size_t max_bytes) {
   try {
     if (file.empty()) {
       return std::nullopt;

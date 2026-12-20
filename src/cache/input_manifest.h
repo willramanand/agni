@@ -47,24 +47,24 @@ struct InputManifest {
 // small bound would end no-op builds for large programs; memory stays
 // proportional to the file actually read (read_bounded), and the MAC is checked
 // before any parsing. A program whose manifest would exceed it writes none.
-size_t input_manifest_size_bound();
+size_t InputManifestSizeBound();
 // Keyed digest of the build context fields (length-prefixed,
 // "crux-input-context-1").
-Digest input_context(const Digest& secret,
-                     const std::vector<std::string>& fields);
+Digest InputContext(const Digest& secret,
+                    const std::vector<std::string>& fields);
 // Nothing when the text would exceed `max_bytes` (the caller removes the stale
 // manifest).
-std::optional<std::string> format_input_manifest(const Digest& secret,
-                                                 const InputManifest& manifest,
-                                                 size_t max_bytes);
+std::optional<std::string> FormatInputManifest(const Digest& secret,
+                                               const InputManifest& manifest,
+                                               size_t max_bytes);
 // The manifest `bytes` hold, or nothing (size, MAC, exact grammar). Never
 // throws on content.
-std::optional<InputManifest> parse_input_manifest(const Digest& secret,
-                                                  std::string_view bytes,
-                                                  size_t max_bytes);
+std::optional<InputManifest> ParseInputManifest(const Digest& secret,
+                                                std::string_view bytes,
+                                                size_t max_bytes);
 // parse_input_manifest of a regular file read with read_bounded(max_bytes);
 // nothing on any failure.
-std::optional<InputManifest> read_input_manifest(
+std::optional<InputManifest> ReadInputManifest(
     const Digest& secret, const std::filesystem::path& file, size_t max_bytes);
 
 }  // namespace crux

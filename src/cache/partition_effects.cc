@@ -32,7 +32,7 @@
 
 namespace crux {
 
-using cache_internal::field;
+using cache_internal::HashField;
 
 namespace cache_internal {
 
@@ -302,9 +302,9 @@ Digest unit_effect_multiset_digest(const Program& program, size_t index,
   std::sort(items.begin(), items.end());
   Hasher hasher;
   hasher.update("crux-unit-fx-multiset-1\n");
-  field(hasher, std::to_string(items.size()));
+  HashField(hasher, std::to_string(items.size()));
   for (const auto& item : items) {
-    field(hasher, item);
+    HashField(hasher, item);
   }
   return hasher.digest();
 }
@@ -318,22 +318,22 @@ Digest unit_placement_digest(const Digest& secret, const Program& program,
   const auto& text = unit.source->text;
   Hasher hasher(secret);
   hasher.update("crux-unit-placement-2\n");
-  field(hasher, unit_provider_context_digest(program, index));
+  HashField(hasher, unit_provider_context_digest(program, index));
   // PartitionMemo caches the exact per-CGU `non_generic_fns` list, so include
   // every function's link_name (including private helpers and closures omitted
   // from the downstream provider ctx).
-  field(hasher, "allfns=" + std::to_string(unit.module.functions.size()));
+  HashField(hasher, "allfns=" + std::to_string(unit.module.functions.size()));
   for (const auto& f : unit.module.functions) {
-    field(hasher, f.link_name);
+    HashField(hasher, f.link_name);
   }
-  field(hasher,
-        "allsynth=" + std::to_string(unit.module.synthesized_methods.size()));
+  HashField(hasher, "allsynth=" +
+                        std::to_string(unit.module.synthesized_methods.size()));
   for (const auto& fp : unit.module.synthesized_methods) {
     if (fp) {
-      field(hasher, fp->link_name);
+      HashField(hasher, fp->link_name);
     }
   }
-  field(hasher, unit_effect_multiset_digest(program, index, summary_reach));
+  HashField(hasher, unit_effect_multiset_digest(program, index, summary_reach));
 
   // Generic template body slices (unit_provider_context_digest masks generic
   // bodies).
@@ -348,25 +348,27 @@ Digest unit_placement_digest(const Digest& secret, const Program& program,
       templates.push_back(fp.get());
     }
   }
-  field(hasher, "tpls=" + std::to_string(templates.size()));
+  HashField(hasher, "tpls=" + std::to_string(templates.size()));
   for (const Function* tmpl : templates) {
-    field(hasher, tmpl->link_name);
+    HashField(hasher, tmpl->link_name);
     const bool has_span =
         tmpl->span.start < tmpl->span.end && tmpl->span.end <= text.size();
     const bool has_body = tmpl->body &&
                           tmpl->body->span.start < tmpl->body->span.end &&
                           tmpl->body->span.end <= text.size();
     if (!has_span || !has_body) {
-      field(hasher, "no-slice");
+      HashField(hasher, "no-slice");
     } else {
       const auto [fn_line, fn_col] = unit.source->position(tmpl->span.start);
       const auto [body_line, body_col] =
           unit.source->position(tmpl->body->span.start);
-      field(hasher, std::to_string(fn_line) + ':' + std::to_string(fn_col));
-      field(hasher, std::to_string(body_line) + ':' + std::to_string(body_col));
+      HashField(hasher, std::to_string(fn_line) + ':' + std::to_string(fn_col));
+      HashField(hasher,
+                std::to_string(body_line) + ':' + std::to_string(body_col));
       const size_t s0 = std::min(tmpl->span.start, tmpl->body->span.start);
       const size_t s1 = std::max(tmpl->span.end, tmpl->body->span.end);
-      field(hasher, hash_bytes(std::string_view(text.data() + s0, s1 - s0)));
+      HashField(hasher,
+                hash_bytes(std::string_view(text.data() + s0, s1 - s0)));
     }
   }
 
@@ -375,7 +377,7 @@ Digest unit_placement_digest(const Digest& secret, const Program& program,
   const size_t bytes = text.size();
   const size_t buckets =
       std::max<size_t>(1, bytes == 0 ? 0 : (bytes - 1) / bucket_bytes + 1);
-  field(hasher, "buckets=" + std::to_string(buckets));
+  HashField(hasher, "buckets=" + std::to_string(buckets));
   if (buckets > 1) {
     auto hash_fn_weight = [&](const Function& f) {
       if (!f.generics.empty()) {
@@ -387,8 +389,8 @@ Digest unit_placement_digest(const Digest& secret, const Program& program,
           f.async_poll && f.async_poll->span.end > f.async_poll->span.start
               ? f.async_poll->span.end - f.async_poll->span.start
               : 0;
-      field(hasher, f.link_name);
-      field(hasher, std::to_string(sw + 64 + pw));
+      HashField(hasher, f.link_name);
+      HashField(hasher, std::to_string(sw + 64 + pw));
     };
     for (const auto& f : unit.module.functions) {
       hash_fn_weight(f);

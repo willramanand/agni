@@ -41,15 +41,15 @@ namespace crux {
 
 namespace fs = std::filesystem;
 
-using cache_internal::hex_size;
-using cache_internal::parse_hex;
-using cache_internal::stream_file;
+using cache_internal::kHexSize;
+using cache_internal::ParseHex;
+using cache_internal::StreamFile;
 
 bool MatchesCachedProduct(const Digest& secret, StatIndex* stat_index,
                           const fs::path& path, std::uint64_t limit,
                           const FileDigest& expected) {
   const auto actual = stat_index ? stat_index->product_digest_of(path, limit)
-                                 : file_product_digest(secret, path, limit);
+                                 : FileProductDigest(secret, path, limit);
   return actual && actual->size == expected.size &&
          DigestEqual(actual->digest, expected.digest);
 }
@@ -160,7 +160,7 @@ std::optional<std::string> format_stat_index(
             std::to_string(entry.stat.ctime_ns) + ' ' +
             to_hex(entry.blake3_digest) + ' ' + to_hex(entry.product_digest) +
             ' ' + std::to_string(entry.path.size()) + ':' + entry.path + '\n';
-    if (stat_index_header.size() + 4 + hex_size + 1 + body.size() > limit) {
+    if (stat_index_header.size() + 4 + kHexSize + 1 + body.size() > limit) {
       return std::nullopt;
     }
   }
@@ -180,15 +180,15 @@ std::optional<std::vector<StatIndexEntry>> parse_stat_index(
   }
   bytes.remove_prefix(stat_index_header.size());
   constexpr std::string_view mac_tag = "mac ";
-  if (bytes.size() < mac_tag.size() + hex_size + 1 ||
-      !bytes.starts_with(mac_tag) || bytes[mac_tag.size() + hex_size] != '\n') {
+  if (bytes.size() < mac_tag.size() + kHexSize + 1 ||
+      !bytes.starts_with(mac_tag) || bytes[mac_tag.size() + kHexSize] != '\n') {
     return std::nullopt;
   }
-  const auto recorded = parse_hex(bytes.substr(mac_tag.size(), hex_size));
+  const auto recorded = ParseHex(bytes.substr(mac_tag.size(), kHexSize));
   if (!recorded) {
     return std::nullopt;
   }
-  bytes.remove_prefix(mac_tag.size() + hex_size + 1);
+  bytes.remove_prefix(mac_tag.size() + kHexSize + 1);
   if (!DigestEqual(*recorded, stat_index_mac(secret, bytes))) {
     return std::nullopt;
   }
@@ -231,8 +231,8 @@ std::optional<std::vector<StatIndexEntry>> parse_stat_index(
     const auto size = parse_u64_strict(*size_s);
     const auto mtime = parse_i64_strict(*mtime_s);
     const auto ctime = parse_i64_strict(*ctime_s);
-    const auto raw = parse_hex(*raw_s);
-    const auto prod = parse_hex(*prod_s);
+    const auto raw = ParseHex(*raw_s);
+    const auto prod = ParseHex(*prod_s);
     const auto colon = line->find(':');
     if (!dev || !id_lo || !id_hi || !size || !mtime || !ctime || !raw ||
         !prod || colon == std::string_view::npos) {
@@ -321,7 +321,7 @@ std::optional<StatIndex::DualResult> StatIndex::resolve(
   Hasher raw;
   Hasher prod(secret_);
   prod.update("crux-file-1\n");
-  const auto streamed = stream_file(raw, file, limit, &prod, bytes_streamed);
+  const auto streamed = StreamFile(raw, file, limit, &prod, bytes_streamed);
   if (!streamed || streamed->more) {
     return std::nullopt;
   }

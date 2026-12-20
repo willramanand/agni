@@ -37,10 +37,10 @@ namespace crux {
 
 namespace fs = std::filesystem;
 
-using cache_internal::atomic_write_file;
+using cache_internal::AtomicWriteFile;
 using cache_internal::digest_from_raw;
-using cache_internal::field;
-using cache_internal::parse_hex;
+using cache_internal::HashField;
+using cache_internal::ParseHex;
 using cache_internal::partition_compiler_fingerprint;
 using cache_internal::unit_placement_digest;
 
@@ -98,23 +98,24 @@ Digest compute_partition_slot_key(const Digest& secret, const Program& program,
                                   const ReachabilityOptions& reach_opts) {
   Hasher hasher(secret);
   hasher.update("crux-partition-slot-1\n");
-  field(hasher, partition_compiler_fingerprint(program));
-  field(hasher, std::to_string(opt_level));
+  HashField(hasher, partition_compiler_fingerprint(program));
+  HashField(hasher, std::to_string(opt_level));
   const auto o2_env = EnvironmentValue("AGNI_INTERNAL_O2_CGUS");
-  field(hasher, o2_env && *o2_env == "whole" ? "whole" : "module");
+  HashField(hasher, o2_env && *o2_env == "whole" ? "whole" : "module");
   const auto inst_env = EnvironmentValue("AGNI_INTERNAL_INSTANCES");
-  field(hasher, inst_env && *inst_env == "copies" ? "copies" : "owned");
-  field(hasher, reach_opts.disabled ? "reach=0" : "reach=1");
-  field(hasher, reach_opts.is_exec ? "exec=1" : "exec=0");
-  field(hasher, reach_opts.library ? "lib=1" : "lib=0");
-  field(hasher, reach_opts.test_build ? "test=1" : "test=0");
-  field(hasher, reach_opts.bench_build ? "bench=1" : "bench=0");
-  field(hasher, reach_opts.whole_program ? "whole=1" : "whole=0");
-  field(hasher, reach_opts.fuzz_target);
-  field(hasher, program.target ? target_description_json(*program.target) : "");
+  HashField(hasher, inst_env && *inst_env == "copies" ? "copies" : "owned");
+  HashField(hasher, reach_opts.disabled ? "reach=0" : "reach=1");
+  HashField(hasher, reach_opts.is_exec ? "exec=1" : "exec=0");
+  HashField(hasher, reach_opts.library ? "lib=1" : "lib=0");
+  HashField(hasher, reach_opts.test_build ? "test=1" : "test=0");
+  HashField(hasher, reach_opts.bench_build ? "bench=1" : "bench=0");
+  HashField(hasher, reach_opts.whole_program ? "whole=1" : "whole=0");
+  HashField(hasher, reach_opts.fuzz_target);
+  HashField(hasher,
+            program.target ? target_description_json(*program.target) : "");
   if (!program.units.empty()) {
-    field(hasher, program.units[0]->source->path);
-    field(hasher, program.units[0]->package_id);
+    HashField(hasher, program.units[0]->source->path);
+    HashField(hasher, program.units[0]->package_id);
   }
   return hasher.digest();
 }
@@ -175,16 +176,16 @@ PartitionMemoKeyInfo compute_partition_memo_key(
 
   Hasher prog_hasher(secret);
   prog_hasher.update("crux-partition-program-1\n");
-  field(prog_hasher, info.slot_key);
-  field(prog_hasher, std::to_string(program.order.size()));
+  HashField(prog_hasher, info.slot_key);
+  HashField(prog_hasher, std::to_string(program.order.size()));
   for (const size_t u : program.order) {
     const auto& unit = *program.units[u];
-    field(prog_hasher, std::to_string(u));
-    field(prog_hasher, unit.module.name);
-    field(prog_hasher, unit.package_id);
-    field(prog_hasher, unit.source->path);
-    field(prog_hasher, unit.shipped_std ? "std=1" : "std=0");
-    field(prog_hasher, info.unit_placements[u]);
+    HashField(prog_hasher, std::to_string(u));
+    HashField(prog_hasher, unit.module.name);
+    HashField(prog_hasher, unit.package_id);
+    HashField(prog_hasher, unit.source->path);
+    HashField(prog_hasher, unit.shipped_std ? "std=1" : "std=0");
+    HashField(prog_hasher, info.unit_placements[u]);
   }
   info.program_digest = prog_hasher.digest();
   return info;
@@ -315,7 +316,7 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
   if (mac_nl == std::string_view::npos) {
     return std::nullopt;
   }
-  const auto recorded_mac = parse_hex(bytes.substr(0, mac_nl));
+  const auto recorded_mac = ParseHex(bytes.substr(0, mac_nl));
   if (!recorded_mac) {
     return std::nullopt;
   }
@@ -388,8 +389,8 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
       !l_prog->starts_with("program ") || !l_flags->starts_with("flags ")) {
     return std::nullopt;
   }
-  const auto d_slot = parse_hex(l_slot->substr(5));
-  const auto d_prog = parse_hex(l_prog->substr(8));
+  const auto d_slot = ParseHex(l_slot->substr(5));
+  const auto d_prog = ParseHex(l_prog->substr(8));
   if (!d_slot || !d_prog) {
     return std::nullopt;
   }
@@ -426,7 +427,7 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
     if (!h0 || !h1 || next_token(sv)) {
       return std::nullopt;
     }
-    auto d0 = parse_hex(*h0), d1 = parse_hex(*h1);
+    auto d0 = ParseHex(*h0), d1 = ParseHex(*h1);
     if (!d0 || !d1) {
       return std::nullopt;
     }
@@ -688,8 +689,8 @@ bool write_partition_memo(const Digest& secret, const fs::path& dir,
     if (!formatted) {
       return false;
     }
-    return atomic_write_file(dir, to_hex(memo.slot_key) + ".pmem",
-                             "partition memo", *formatted);
+    return AtomicWriteFile(dir, to_hex(memo.slot_key) + ".pmem",
+                           "partition memo", *formatted);
   } catch (const std::exception&) {
     return false;
   }

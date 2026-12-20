@@ -35,7 +35,7 @@
 #include "source/span.h"
 
 namespace crux {
-using cache_internal::digest_bytes;
+using cache_internal::DigestBytes;
 
 namespace {
 std::string_view SummaryExclusion(const Function& f) {
@@ -79,7 +79,7 @@ bool SurfaceDepsSatisfied(
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>&
         upstream_states) {
   for (const auto& dep : importer.surface_deps) {
-    const auto it = upstream_states.find(digest_bytes(dep.unit_key));
+    const auto it = upstream_states.find(DigestBytes(dep.unit_key));
     if (it == upstream_states.end()) {
       return false;
     }
@@ -122,12 +122,12 @@ void BodySummaries::Index() {
     return;
   }
   for (const auto& unit : loaded.units) {
-    by_predict.emplace(digest_bytes(unit.predict), &unit);
-    by_source.emplace(digest_bytes(unit.source), &unit);
+    by_predict.emplace(DigestBytes(unit.predict), &unit);
+    by_source.emplace(DigestBytes(unit.source), &unit);
   }
   for (const auto& unit : std_loaded.units) {
-    std_by_predict.emplace(digest_bytes(unit.predict), &unit);
-    std_by_source.emplace(digest_bytes(unit.source), &unit);
+    std_by_predict.emplace(DigestBytes(unit.predict), &unit);
+    std_by_source.emplace(DigestBytes(unit.source), &unit);
   }
 }
 
@@ -203,13 +203,13 @@ void RefreshUnitSurfaceState(BodySummaries& summaries, const Program& program,
     return;
   }
   const Digest skey = unit_surface_key(program, u);
-  const std::string raw_skey = digest_bytes(skey);
+  const std::string raw_skey = DigestBytes(skey);
   summaries.unit_by_skey[raw_skey] = u;
   summaries.current_surface_states[raw_skey] = {
       unit_split_surface_hash(program, u), unit_has_replace_bit(program, u)};
   const Digest self_key = UnitSelfCtxKey(summaries.secret, *program.units[u]);
   const Digest self_val = UnitSelfInputsVal(program, u);
-  summaries.current_surface_states[digest_bytes(self_key)] = {
+  summaries.current_surface_states[DigestBytes(self_key)] = {
       SplitSurfaceHash{self_val, {}, {}, {}}, false};
 }
 }  // namespace
@@ -295,13 +295,13 @@ std::vector<Span> BodySummaries::SkippedBodies(const Source& source) const {
   }
   const UnitSummary* matched = nullptr;
   if (!by_source.empty()) {
-    const auto found = by_source.find(digest_bytes(SourceKey(source)));
+    const auto found = by_source.find(DigestBytes(SourceKey(source)));
     if (found != by_source.end()) {
       matched = found->second;
     }
   }
   if (!matched && !std_by_source.empty() && !std_context.empty()) {
-    const auto found = std_by_source.find(digest_bytes(StdSourceKey(source)));
+    const auto found = std_by_source.find(DigestBytes(StdSourceKey(source)));
     if (found != std_by_source.end()) {
       matched = found->second;
     }
@@ -435,7 +435,7 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
       }
     }
     for (const auto& dep : candidate->deps) {
-      if (!taken_set.contains(digest_bytes(dep))) {
+      if (!taken_set.contains(DigestBytes(dep))) {
         if (observed) {
           observed->lookup = "dependency_miss";
         }
@@ -473,7 +473,7 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
       recorded_surface_deps[index] = candidate->surface_deps;
     }
     for (const auto& sd : candidate->surface_deps) {
-      if (const auto sit = unit_by_skey.find(digest_bytes(sd.unit_key));
+      if (const auto sit = unit_by_skey.find(DigestBytes(sd.unit_key));
           sit != unit_by_skey.end()) {
         record_consumed_surface(program, index, sit->second, sd.consumed_mask);
       }
@@ -487,9 +487,9 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
       used_std[index] = 1;
       ++std_skipped_units;
     }
-    taken.insert(digest_bytes(predict[index]));
+    taken.insert(DigestBytes(predict[index]));
     if (is_std && !std_context.empty()) {
-      std_taken.insert(digest_bytes(std_predict[index]));
+      std_taken.insert(DigestBytes(std_predict[index]));
     }
     for (const auto& r : candidate_fns) {
       functions[r.index].summary_skipped = true;
@@ -502,15 +502,15 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
     if (unit_by_skey.empty()) {
       unit_by_skey.reserve(program.units.size());
       for (size_t u = 0; u < program.units.size(); ++u) {
-        unit_by_skey[digest_bytes(unit_surface_key(program, u))] = u;
+        unit_by_skey[DigestBytes(unit_surface_key(program, u))] = u;
       }
     }
     const Digest self_key = UnitSelfCtxKey(secret, *program.units[index]);
     const Digest self_val = UnitSelfInputsVal(program, index);
-    current_surface_states[digest_bytes(self_key)] = {
+    current_surface_states[DigestBytes(self_key)] = {
         SplitSurfaceHash{self_val, {}, {}, {}}, false};
     for (const auto& sd : candidate.surface_deps) {
-      const auto it = unit_by_skey.find(digest_bytes(sd.unit_key));
+      const auto it = unit_by_skey.find(DigestBytes(sd.unit_key));
       if (it != unit_by_skey.end() && it->second != index) {
         RefreshUnitSurfaceState(*this, program, it->second);
       }
@@ -518,7 +518,7 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
   };
   auto any_upstream_facet_changed = [&](const UnitSummary& s) -> bool {
     for (const auto& sd : s.surface_deps) {
-      const std::string key = digest_bytes(sd.unit_key);
+      const std::string key = DigestBytes(sd.unit_key);
       if (!unit_by_skey.contains(key)) {
         continue;
       }
@@ -531,7 +531,7 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
     }
     return false;
   };
-  if (const auto found = by_predict.find(digest_bytes(predict[index]));
+  if (const auto found = by_predict.find(DigestBytes(predict[index]));
       found != by_predict.end()) {
     if (found->second && !found->second->surface_deps.empty()) {
       refresh_surface_states(*found->second);
@@ -546,7 +546,7 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
   if (!by_source.empty() && index < program.units.size() &&
       program.units[index]->source) {
     if (const auto found = by_source.find(
-            digest_bytes(SourceKey(*program.units[index]->source)));
+            DigestBytes(SourceKey(*program.units[index]->source)));
         found != by_source.end() && found->second &&
         !found->second->surface_deps.empty()) {
       refresh_surface_states(*found->second);
@@ -560,8 +560,7 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
     }
   }
   if (is_std && !std_context.empty() && !std_by_predict.empty()) {
-    if (const auto found =
-            std_by_predict.find(digest_bytes(std_predict[index]));
+    if (const auto found = std_by_predict.find(DigestBytes(std_predict[index]));
         found != std_by_predict.end()) {
       if (found->second && !found->second->surface_deps.empty()) {
         refresh_surface_states(*found->second);
@@ -637,7 +636,7 @@ void VerifyPostBorrowSurfaces(const Program& program) {
   std::unordered_map<std::string, const UnitSummary*> loaded_by_self_key;
   for (const auto& prev_u : summaries->loaded.units) {
     for (const auto& sd : prev_u.surface_deps) {
-      loaded_by_self_key.try_emplace(digest_bytes(sd.unit_key), &prev_u);
+      loaded_by_self_key.try_emplace(DigestBytes(sd.unit_key), &prev_u);
     }
   }
   for (size_t u = 0; u < program.units.size(); ++u) {
@@ -648,7 +647,7 @@ void VerifyPostBorrowSurfaces(const Program& program) {
     }
     const auto& unit = *program.units[u];
     const Digest self_key = UnitSelfCtxKey(summaries->secret, unit);
-    const auto prev_it = loaded_by_self_key.find(digest_bytes(self_key));
+    const auto prev_it = loaded_by_self_key.find(DigestBytes(self_key));
     if (prev_it == loaded_by_self_key.end() || !prev_it->second) {
       auto has_receiver_method = [](const Function& f) {
         return f.receiver || f.inferred_receiver_view.active ||
@@ -789,7 +788,7 @@ SummaryFile CollectSummaries(const Program& program,
       reject("invalid_input");
       continue;
     }
-    if (!seen.emplace(digest_bytes(summaries->predict[index]), true).second) {
+    if (!seen.emplace(DigestBytes(summaries->predict[index]), true).second) {
       reject("duplicate_prediction");
       continue;
     }
@@ -797,7 +796,7 @@ SummaryFile CollectSummaries(const Program& program,
     unit.predict = summaries->predict[index];
     std::copy(inputs[index].begin(), inputs[index].end(), unit.input.begin());
     unit.source = summaries->SourceKey(*program.units[index]->source);
-    if (!seen_source.emplace(digest_bytes(unit.source), true).second) {
+    if (!seen_source.emplace(DigestBytes(unit.source), true).second) {
       reject("duplicate_source");
       continue;
     }
@@ -885,7 +884,7 @@ SummaryFile CollectSummaries(const Program& program,
         if (s_to_idx.empty()) {
           s_to_idx.reserve(program.units.size());
           for (size_t u = 0; u < program.units.size(); ++u) {
-            s_to_idx.emplace(digest_bytes(unit_surface_key(program, u)), u);
+            s_to_idx.emplace(DigestBytes(unit_surface_key(program, u)), u);
           }
         }
         const Digest self_key =
@@ -893,7 +892,7 @@ SummaryFile CollectSummaries(const Program& program,
         for (auto& sd : unit.surface_deps) {
           if (DigestEqual(sd.unit_key, self_key)) {
             sd.surface = {UnitSelfInputsVal(program, index), {}, {}, {}};
-          } else if (const auto it = s_to_idx.find(digest_bytes(sd.unit_key));
+          } else if (const auto it = s_to_idx.find(DigestBytes(sd.unit_key));
                      it != s_to_idx.end()) {
             sd.surface = unit_split_surface_hash(program, it->second);
             sd.replace_bit = unit_has_replace_bit(program, it->second);

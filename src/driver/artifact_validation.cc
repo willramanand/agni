@@ -78,8 +78,8 @@ struct ValidationPass final : ArtifactValidation {
     // as a clean build's.
     if (cache_state.use_store && !file_request.no_incremental) {
       cache_state.manifest =
-          read_manifest(cache_state.secret, cache_state.manifest_file,
-                        manifest_read_entries(cgu_count));
+          ReadManifest(cache_state.secret, cache_state.manifest_file,
+                       ManifestReadEntries(cgu_count));
     }
 
     if (copying) ReadCopies(unit_input);
@@ -89,8 +89,8 @@ struct ValidationPass final : ArtifactValidation {
     if (cache_state.use_store &&
         !file_request.no_incremental) {  // P2 b8: as the manifest
       cache_state.copy_records =
-          read_copies(cache_state.secret, cache_state.copies_file,
-                      copies_size_bound(cgu_count));
+          ReadCopies(cache_state.secret, cache_state.copies_file,
+                     CopiesSizeBound(cgu_count));
     }
     std::map<Digest, const CopyRecord*> by_base;
     if (cache_state.copy_records) {

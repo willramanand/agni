@@ -25,7 +25,7 @@
 
 namespace crux {
 
-using cache_internal::digest_bytes;
+using cache_internal::DigestBytes;
 namespace {
 constexpr std::string_view kSummaryHeaderV3 = "crux-summary-3\n";
 constexpr std::string_view kSummaryMacDomainV3 = "crux-summary-mac-3\n";
@@ -181,7 +181,7 @@ std::string FormatSummaries(const Digest& secret, const SummaryFile& file) {
     for (const auto& sd : unit.surface_deps) {
       if (!valid_surface_mask(sd.consumed_mask) ||
           DigestEqual(sd.unit_key, unit.predict) ||
-          !seen_sdeps.emplace(digest_bytes(sd.unit_key)).second) {
+          !seen_sdeps.emplace(DigestBytes(sd.unit_key)).second) {
         sdeps_ok = false;
         break;
       }
@@ -318,8 +318,8 @@ std::optional<SummaryFile> ParseSummaries(const Digest& secret,
     const auto source = ParseDigest(*source_text);
     const auto count = ParseCount(*line, kSummaryFunctionLimit);
     if (!predict || !input || !source || !count || *count > bytes.size() / 5 ||
-        !seen.emplace(digest_bytes(*predict), true).second ||
-        !seen_source.emplace(digest_bytes(*source), true).second) {
+        !seen.emplace(DigestBytes(*predict), true).second ||
+        !seen_source.emplace(DigestBytes(*source), true).second) {
       return std::nullopt;
     }
     UnitSummary unit{*predict, *input, *source, {}, {}, {}, {}, {}};
@@ -483,7 +483,7 @@ std::optional<SummaryFile> ParseSummaries(const Digest& secret,
           (*rep_tok != "0" && *rep_tok != "1") || !decl || !layout ||
           !borrow_export || !inline_body ||
           DigestEqual(*unit_key, unit.predict) ||
-          !seen_sdeps.emplace(digest_bytes(*unit_key)).second) {
+          !seen_sdeps.emplace(DigestBytes(*unit_key)).second) {
         return std::nullopt;
       }
       SurfaceDependency sd;

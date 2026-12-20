@@ -63,14 +63,14 @@ void CheckFormats() {
   const auto executable = crux::hash_bytes("output");
   const crux::Manifest manifest{{{input, executable, 19}}, executable};
   CheckRecord(
-      "manifest", crux::format_manifest(key, manifest).value(),
+      "manifest", crux::FormatManifest(key, manifest).value(),
       "ae836584443ea071e3aa2f53e8890a7404ce21f08445b25b95f059a3df84ddf5",
-      [&](std::string_view data) { return crux::parse_manifest(key, data); });
+      [&](std::string_view data) { return crux::ParseManifest(key, data); });
   CheckRecord(
-      "copies", crux::format_copies(key, {{input, {"a", "z"}}}),
+      "copies", crux::FormatCopies(key, {{input, {"a", "z"}}}),
       "4be51185e7313b20fca01ce960d9d05c428544c9400c3b728257e94acd98369d",
       [&](std::string_view data) {
-        return crux::parse_copies(key, data, data.size());
+        return crux::ParseCopies(key, data, data.size());
       });
   crux::InputManifest inputs;
   inputs.context = input;
@@ -80,10 +80,10 @@ void CheckFormats() {
   inputs.executable = executable;
   inputs.files.push_back({"src/main.agni", 19, input});
   CheckRecord(
-      "inputs", crux::format_input_manifest(key, inputs, 4096).value(),
+      "inputs", crux::FormatInputManifest(key, inputs, 4096).value(),
       "02e60d61afe5e7fe4dbbed48979425aa7c1375bd7e1112a0467038a4c6c2f1bf",
       [&](std::string_view data) {
-        return crux::parse_input_manifest(key, data, data.size());
+        return crux::ParseInputManifest(key, data, data.size());
       });
   const crux::StatIndexEntry entry{"app", {}, input, executable};
   CheckRecord(

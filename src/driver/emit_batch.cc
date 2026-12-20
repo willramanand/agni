@@ -251,7 +251,7 @@ void EmissionBatch::Run(FileSession& session,
                 }
                 const progress::Step step(nullptr);
                 WriteWholeFile(staging / ObjectName(cgu), res.object);
-                outcome.digest = product_digest(secret, res.object);
+                outcome.digest = ProductDigest(secret, res.object);
                 outcome.size = res.object.size();
                 outcome.counts = std::move(res.counts);
                 outcome.llvm_ir_ms = res.lowering_ms + spin_ms;

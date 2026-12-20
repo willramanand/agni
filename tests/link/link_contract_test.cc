@@ -31,7 +31,7 @@ void CheckMetadata(const fs::path& root) {
     const auto file = root / (data + ".o");
     crux::WriteWholeFile(file, data);
     members.push_back(
-        {crux::hash_bytes(data), crux::product_digest(secret, data), file});
+        {crux::hash_bytes(data), crux::ProductDigest(secret, data), file});
   }
   const auto bundle_key =
       crux::StdBundleKey(secret, "x86_64-unknown-linux-gnu", "x86_64", members);

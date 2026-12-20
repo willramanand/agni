@@ -832,8 +832,7 @@ bool DaemonLookupPackageSnapshot(const fs::path& file, const Digest& secret,
   // Inside the 2-second racily-clean window or mtime/ctime touched with same
   // size: read once and verify exact BLAKE3 content digest before trusting
   // cache.
-  auto raw =
-      read_regular_cache_file(key_path, "package snapshot file", max_bytes);
+  auto raw = ReadRegularCacheFile(key_path, "package snapshot file", max_bytes);
   const auto post_stat = QueryFileStat(key_path);
   if (!raw) {
     const std::lock_guard<std::mutex> lock(State().snapshot_mu);

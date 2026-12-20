@@ -55,7 +55,7 @@
 namespace crux {
 namespace fs = std::filesystem;
 
-using cache_internal::digest_bytes;
+using cache_internal::DigestBytes;
 using cache_internal::ParseU64;
 using stdlib_internal::ReadRegularFileBounded;
 using stdlib_internal::TouchMtimeBestEffort;
@@ -463,8 +463,8 @@ void StdlibCache::PublishSummaries(
         if (merged.units.size() >= kStdCacheMaxSummaryUnits) {
           break;
         }
-        const std::string p = digest_bytes(u.predict);
-        const std::string s = digest_bytes(u.source);
+        const std::string p = DigestBytes(u.predict);
+        const std::string s = DigestBytes(u.source);
         if (seen_predict.insert(p).second && seen_source.insert(s).second) {
           merged.units.push_back(u);
         }
@@ -474,8 +474,8 @@ void StdlibCache::PublishSummaries(
           if (merged.units.size() >= kStdCacheMaxSummaryUnits) {
             break;
           }
-          const std::string p = digest_bytes(u.predict);
-          const std::string s = digest_bytes(u.source);
+          const std::string p = DigestBytes(u.predict);
+          const std::string s = DigestBytes(u.source);
           if (!seen_predict.contains(p) && !seen_source.contains(s)) {
             seen_predict.insert(p);
             seen_source.insert(s);

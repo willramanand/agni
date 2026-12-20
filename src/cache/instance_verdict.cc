@@ -30,9 +30,9 @@ namespace crux {
 
 namespace fs = std::filesystem;
 
-using cache_internal::atomic_write_file;
-using cache_internal::field;
-using cache_internal::parse_hex;
+using cache_internal::AtomicWriteFile;
+using cache_internal::HashField;
+using cache_internal::ParseHex;
 using cache_internal::partition_compiler_fingerprint;
 
 namespace {
@@ -78,17 +78,18 @@ Digest compute_instance_verdict_slot_key(const Digest& secret,
                                          bool recheck_borrows) {
   Hasher hasher(secret);
   hasher.update("crux-instance-verdict-slot-1\n");
-  field(hasher, partition_compiler_fingerprint(program));
-  field(hasher, whole_program ? "1" : "0");
-  field(hasher, cross_unit_inline ? "1" : "0");
-  field(hasher, recheck_borrows ? "1" : "0");
-  field(hasher, program.executable_build ? "1" : "0");
-  field(hasher, program.library_build ? "1" : "0");
-  field(hasher, program.target ? target_description_json(*program.target) : "");
+  HashField(hasher, partition_compiler_fingerprint(program));
+  HashField(hasher, whole_program ? "1" : "0");
+  HashField(hasher, cross_unit_inline ? "1" : "0");
+  HashField(hasher, recheck_borrows ? "1" : "0");
+  HashField(hasher, program.executable_build ? "1" : "0");
+  HashField(hasher, program.library_build ? "1" : "0");
+  HashField(hasher,
+            program.target ? target_description_json(*program.target) : "");
   if (!program.units.empty()) {
-    field(hasher,
-          program.units[0]->source ? program.units[0]->source->path : "");
-    field(hasher, program.units[0]->package_id);
+    HashField(hasher,
+              program.units[0]->source ? program.units[0]->source->path : "");
+    HashField(hasher, program.units[0]->package_id);
   }
   return hasher.digest();
 }
@@ -147,7 +148,7 @@ std::optional<InstanceVerdictCache> parse_instance_verdict_cache(
       bytes[mac_tag.size() + 64] != '\n') {
     return std::nullopt;
   }
-  const auto recorded = parse_hex(bytes.substr(mac_tag.size(), 64));
+  const auto recorded = ParseHex(bytes.substr(mac_tag.size(), 64));
   if (!recorded) {
     return std::nullopt;
   }
@@ -187,7 +188,7 @@ std::optional<InstanceVerdictCache> parse_instance_verdict_cache(
   };
   auto take_digest = [&](std::string_view& cur) -> std::optional<Digest> {
     const auto tok = take_tok(cur);
-    return tok ? parse_hex(*tok) : std::nullopt;
+    return tok ? ParseHex(*tok) : std::nullopt;
   };
   auto parse_u64 = [](std::string_view sv,
                       size_t max_val) -> std::optional<size_t> {
@@ -208,7 +209,7 @@ std::optional<InstanceVerdictCache> parse_instance_verdict_cache(
     return std::nullopt;
   }
   line.remove_prefix(5);
-  const auto slot = parse_hex(line);
+  const auto slot = ParseHex(line);
   if (!slot) {
     return std::nullopt;
   }
@@ -274,7 +275,7 @@ std::optional<InstanceVerdictCache> parse_instance_verdict_cache(
         return std::nullopt;
       }
       line.remove_prefix(2);
-      const auto dep_d = parse_hex(line);
+      const auto dep_d = ParseHex(line);
       if (!dep_d) {
         return std::nullopt;
       }
@@ -317,8 +318,8 @@ bool write_instance_verdict_cache(const Digest& secret, const fs::path& dir,
     if (!formatted) {
       return false;
     }
-    return atomic_write_file(dir, to_hex(cache.slot_key) + ".iver",
-                             "instance verdict", *formatted);
+    return AtomicWriteFile(dir, to_hex(cache.slot_key) + ".iver",
+                           "instance verdict", *formatted);
   } catch (const std::exception&) {
     return false;
   }

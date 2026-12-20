@@ -23,25 +23,25 @@ namespace crux {
 
 namespace fs = std::filesystem;
 
-using cache_internal::field;
-using cache_internal::hex_size;
-using cache_internal::parse_hex;
-using cache_internal::parse_size;
+using cache_internal::HashField;
+using cache_internal::kHexSize;
+using cache_internal::ParseHex;
+using cache_internal::ParseSize;
 
 namespace {
-constexpr std::string_view input_header = "crux-input-manifest 1\n";
-constexpr std::string_view input_mac_domain = "crux-input-manifest-mac-1\n";
-Digest input_mac(const Digest& secret, std::string_view body) {
+constexpr std::string_view kInputHeader = "crux-input-manifest 1\n";
+constexpr std::string_view kInputMacDomain = "crux-input-manifest-mac-1\n";
+Digest InputMac(const Digest& secret, std::string_view body) {
   Hasher hasher(secret);
-  hasher.update(input_mac_domain).update(body);
+  hasher.update(kInputMacDomain).update(body);
   return hasher.digest();
 }
-void put_field(std::string& out, std::string_view bytes) {
+void PutField(std::string& out, std::string_view bytes) {
   out += std::to_string(bytes.size());
   out += ':';
   out += bytes;
 }
-bool probe_kind(char c) {
+bool ProbeKind(char c) {
   return c == InputProbe::Exists || c == InputProbe::Regular ||
          c == InputProbe::Directory || c == InputProbe::Canonical ||
          c == InputProbe::WeaklyCanonical || c == InputProbe::Equivalent ||
@@ -51,33 +51,33 @@ bool probe_kind(char c) {
 // the whole manifest is refused.
 struct InputReader {
   std::string_view rest;
-  bool literal(std::string_view text) {
+  bool ReadLiteral(std::string_view text) {
     if (!rest.starts_with(text)) {
       return false;
     }
     rest.remove_prefix(text.size());
     return true;
   }
-  std::optional<Digest> hex() {
-    if (rest.size() < hex_size) {
+  std::optional<Digest> ReadDigest() {
+    if (rest.size() < kHexSize) {
       return std::nullopt;
     }
-    auto value = parse_hex(rest.substr(0, hex_size));
-    rest.remove_prefix(hex_size);
+    auto value = ParseHex(rest.substr(0, kHexSize));
+    rest.remove_prefix(kHexSize);
     return value;
   }
   // A decimal (parse_size grammar) ended by `end`.
-  std::optional<uint64_t> number(char end) {
+  std::optional<uint64_t> ReadNumber(char end) {
     const auto stop = rest.find(end);
     if (stop == std::string_view::npos) {
       return std::nullopt;
     }
-    auto value = parse_size(rest.substr(0, stop));
+    auto value = ParseSize(rest.substr(0, stop));
     rest.remove_prefix(stop + 1);
     return value;
   }
-  std::optional<std::string> field() {
-    const auto size = number(':');
+  std::optional<std::string> ReadField() {
+    const auto size = ReadNumber(':');
     if (!size || *size > rest.size()) {
       return std::nullopt;
     }
@@ -88,36 +88,36 @@ struct InputReader {
 };
 }  // namespace
 
-size_t input_manifest_size_bound() { return MetadataSizeLimit(); }
-Digest input_context(const Digest& secret,
-                     const std::vector<std::string>& fields) {
+size_t InputManifestSizeBound() { return MetadataSizeLimit(); }
+Digest InputContext(const Digest& secret,
+                    const std::vector<std::string>& fields) {
   Hasher hasher(secret);
   hasher.update("crux-input-context-1\n");
-  field(hasher, std::to_string(fields.size()));
+  HashField(hasher, std::to_string(fields.size()));
   for (const auto& value : fields) {
-    field(hasher, value);
+    HashField(hasher, value);
   }
   return hasher.digest();
 }
-std::optional<std::string> format_input_manifest(const Digest& secret,
-                                                 const InputManifest& manifest,
-                                                 size_t max_bytes) {
+std::optional<std::string> FormatInputManifest(const Digest& secret,
+                                               const InputManifest& manifest,
+                                               size_t max_bytes) {
   std::string body;
   const size_t est =
       256 + manifest.files.size() * 144 + manifest.probes.size() * 144;
   body.reserve(std::min(max_bytes, est));
   body += "context " + to_hex(manifest.context) + "\noutput ";
-  put_field(body, manifest.output);
+  PutField(body, manifest.output);
   body += "\ncgus " + to_hex(manifest.cgu_manifest) + ' ' +
           std::to_string(manifest.cgu_count) + "\nexe " +
           to_hex(manifest.executable) + '\n';
   for (const auto& file : manifest.files) {
-    if (file.size > object_size_limit) {
+    if (file.size > kObjectSizeLimit) {
       return std::nullopt;
     }
     body +=
         "file " + to_hex(file.digest) + ' ' + std::to_string(file.size) + ' ';
-    put_field(body, file.path);
+    PutField(body, file.path);
     body += '\n';
     if (body.size() > max_bytes) {
       return std::nullopt;
@@ -127,57 +127,59 @@ std::optional<std::string> format_input_manifest(const Digest& secret,
     body += "probe ";
     body += static_cast<char>(probe.kind);
     body += ' ';
-    put_field(body, probe.path);
+    PutField(body, probe.path);
     body += ' ';
-    put_field(body, probe.other);
+    PutField(body, probe.other);
     body += ' ';
-    put_field(body, probe.result);
+    PutField(body, probe.result);
     body += '\n';
     if (body.size() > max_bytes) {
       return std::nullopt;
     }
   }
   body += "end\n";
-  auto text = std::string(input_header) + "mac " +
-              to_hex(input_mac(secret, body)) + '\n' + body;
+  auto text = std::string(kInputHeader) + "mac " +
+              to_hex(InputMac(secret, body)) + '\n' + body;
   if (text.size() > max_bytes || manifest.files.empty() ||
-      manifest.cgu_count > manifest_entry_limit) {
+      manifest.cgu_count > kManifestEntryLimit) {
     return std::nullopt;
   }
   return text;
 }
-std::optional<InputManifest> parse_input_manifest(const Digest& secret,
-                                                  std::string_view bytes,
-                                                  size_t max_bytes) {
-  if (bytes.size() > max_bytes || !bytes.starts_with(input_header)) {
+std::optional<InputManifest> ParseInputManifest(const Digest& secret,
+                                                std::string_view bytes,
+                                                size_t max_bytes) {
+  if (bytes.size() > max_bytes || !bytes.starts_with(kInputHeader)) {
     return std::nullopt;
   }
-  bytes.remove_prefix(input_header.size());
-  constexpr std::string_view mac_tag = "mac ";
-  if (bytes.size() < mac_tag.size() + hex_size + 1 ||
-      !bytes.starts_with(mac_tag) || bytes[mac_tag.size() + hex_size] != '\n') {
+  bytes.remove_prefix(kInputHeader.size());
+  constexpr std::string_view kMacTag = "mac ";
+  if (bytes.size() < kMacTag.size() + kHexSize + 1 ||
+      !bytes.starts_with(kMacTag) || bytes[kMacTag.size() + kHexSize] != '\n') {
     return std::nullopt;
   }
-  const auto recorded = parse_hex(bytes.substr(mac_tag.size(), hex_size));
+  const auto recorded = ParseHex(bytes.substr(kMacTag.size(), kHexSize));
   if (!recorded) {
     return std::nullopt;
   }
-  bytes.remove_prefix(mac_tag.size() + hex_size + 1);
+  bytes.remove_prefix(kMacTag.size() + kHexSize + 1);
   // Authenticate before parsing: an unauthenticated body is never interpreted.
-  if (!DigestEqual(*recorded, input_mac(secret, bytes))) {
+  if (!DigestEqual(*recorded, InputMac(secret, bytes))) {
     return std::nullopt;
   }
   InputReader in{bytes};
   InputManifest manifest;
-  auto context = in.literal("context ") ? in.hex() : std::nullopt;
-  if (!context || !in.literal("\noutput ")) {
+  auto context = in.ReadLiteral("context ") ? in.ReadDigest() : std::nullopt;
+  if (!context || !in.ReadLiteral("\noutput ")) {
     return std::nullopt;
   }
-  auto output = in.field();
-  auto cgus = output && in.literal("\ncgus ") ? in.hex() : std::nullopt;
-  auto count = cgus && in.literal(" ") ? in.number('\n') : std::nullopt;
-  auto executable = count && in.literal("exe ") ? in.hex() : std::nullopt;
-  if (!executable || !in.literal("\n") || *count > manifest_entry_limit) {
+  auto output = in.ReadField();
+  auto cgus =
+      output && in.ReadLiteral("\ncgus ") ? in.ReadDigest() : std::nullopt;
+  auto count = cgus && in.ReadLiteral(" ") ? in.ReadNumber('\n') : std::nullopt;
+  auto executable =
+      count && in.ReadLiteral("exe ") ? in.ReadDigest() : std::nullopt;
+  if (!executable || !in.ReadLiteral("\n") || *count > kManifestEntryLimit) {
     return std::nullopt;
   }
   manifest.context = *context;
@@ -185,11 +187,12 @@ std::optional<InputManifest> parse_input_manifest(const Digest& secret,
   manifest.cgu_manifest = *cgus;
   manifest.cgu_count = *count;
   manifest.executable = *executable;
-  while (in.literal("file ")) {
-    auto digest = in.hex();
-    auto size = digest && in.literal(" ") ? in.number(' ') : std::nullopt;
-    auto path = size ? in.field() : std::nullopt;
-    if (!path || !in.literal("\n")) {
+  while (in.ReadLiteral("file ")) {
+    auto digest = in.ReadDigest();
+    auto size =
+        digest && in.ReadLiteral(" ") ? in.ReadNumber(' ') : std::nullopt;
+    auto path = size ? in.ReadField() : std::nullopt;
+    if (!path || !in.ReadLiteral("\n")) {
       return std::nullopt;
     }
     manifest.files.push_back({std::move(*path), *size, *digest});
@@ -197,17 +200,17 @@ std::optional<InputManifest> parse_input_manifest(const Digest& secret,
   if (manifest.files.empty()) {
     return std::nullopt;
   }
-  while (in.literal("probe ")) {
-    if (in.rest.size() < 2 || !probe_kind(in.rest[0]) || in.rest[1] != ' ') {
+  while (in.ReadLiteral("probe ")) {
+    if (in.rest.size() < 2 || !ProbeKind(in.rest[0]) || in.rest[1] != ' ') {
       return std::nullopt;
     }
     InputProbe probe;
     probe.kind = static_cast<InputProbe::Kind>(in.rest[0]);
     in.rest.remove_prefix(2);
-    auto path = in.field();
-    auto other = path && in.literal(" ") ? in.field() : std::nullopt;
-    auto result = other && in.literal(" ") ? in.field() : std::nullopt;
-    if (!result || !in.literal("\n")) {
+    auto path = in.ReadField();
+    auto other = path && in.ReadLiteral(" ") ? in.ReadField() : std::nullopt;
+    auto result = other && in.ReadLiteral(" ") ? in.ReadField() : std::nullopt;
+    if (!result || !in.ReadLiteral("\n")) {
       return std::nullopt;
     }
     probe.path = std::move(*path);
@@ -215,20 +218,20 @@ std::optional<InputManifest> parse_input_manifest(const Digest& secret,
     probe.result = std::move(*result);
     manifest.probes.push_back(std::move(probe));
   }
-  if (!in.literal("end\n") || !in.rest.empty()) {
+  if (!in.ReadLiteral("end\n") || !in.rest.empty()) {
     return std::nullopt;
   }
   return manifest;
 }
-std::optional<InputManifest> read_input_manifest(const Digest& secret,
-                                                 const fs::path& file,
-                                                 size_t max_bytes) {
+std::optional<InputManifest> ReadInputManifest(const Digest& secret,
+                                               const fs::path& file,
+                                               size_t max_bytes) {
   try {
     const auto read = ReadBounded(file, max_bytes);
     if (read.status != BoundedRead::kOk) {
       return std::nullopt;
     }
-    return parse_input_manifest(secret, read.text, max_bytes);
+    return ParseInputManifest(secret, read.text, max_bytes);
   } catch (const std::exception&) {
     return std::nullopt;
   }
