@@ -500,3 +500,4 @@ src/borrowing.cpp,src/borrow/loan_set.h,borrow,src/borrow/loan_set.h,6,all,,spli
 src/borrowing.cpp,src/borrow/loan_set.cc,borrow,src/borrow/loan_set.cc,6,all,crux_frontend,split by responsibility
 src/borrowing.cpp,src/borrow/flow_state.h,borrow,src/borrow/flow_state.h,6,all,,split by responsibility
 src/borrowing.cpp,src/borrow/flow_state.cc,borrow,src/borrow/flow_state.cc,6,all,crux_frontend,split by responsibility
+src/main.cpp,src/backend/llvm/ownership.h,backend/llvm,src/backend/llvm/ownership.h,7,all,,own LLVM result lifetime
