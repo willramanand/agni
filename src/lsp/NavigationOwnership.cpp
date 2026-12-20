@@ -10,16 +10,17 @@
 #include <utility>
 #include <vector>
 
+#include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
 #include "doc/model.h"
 #include "lsp/documents.h"
-#include "lsp/positions.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/type.h"
 #include "sema/receiver_view.h"
 #include "source/span.h"
+#include "syntax/path_spans.h"
 
 namespace crux::lsp {
 namespace {

@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
 #include "lsp/documents.h"
 #include "lsp/server.h"
