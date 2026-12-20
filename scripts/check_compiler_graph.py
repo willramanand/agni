@@ -34,15 +34,17 @@ def compare(actual, expected, label):
 
 def source_map(paths, rows, windows):
     require(paths and rows, "empty source inventory")
-    for key in ["current", "destination"]:
+    # Multiple extracts can trace back to one source. Keep all paths portable.
+    for key in ("original", "current", "destination"):
         names = set()
         for row in rows:
-            path = row[key]
+            path = row.get(key)
             require(path and path.startswith("src/") and "\\" not in path
                     and all(part not in ("", ".", "..") and part == part.strip()
                             for part in path.split("/")), f"invalid {key} path {path!r}")
-            require(path.casefold() not in names, f"duplicate {key} path {path}")
-            names.add(path.casefold())
+            if key != "original":
+                require(path.casefold() not in names, f"duplicate {key} path {path}")
+                names.add(path.casefold())
     compare({row["current"] for row in rows}, paths, "compiler source map")
     for row in rows:
         require((row["owner"] or "").strip().upper() not in ("", "REVIEW"), f"unowned source {row}")

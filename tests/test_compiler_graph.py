@@ -706,8 +706,8 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             gate.check_generated(graph, paths, "Release", True, True)
 
     def test_mapping_is_bijective(self):
-        rows = [dict(current="src/a.cpp", destination="src/a.cc", platform="all", owner="base"),
-                dict(current="src/b.cpp", destination="src/b.cc", platform="windows", owner="host")]
+        rows = [dict(original="src/combined.cpp", current="src/a.cpp", destination="src/a.cc", platform="all", owner="base"),
+                dict(original="src/combined.cpp", current="src/b.cpp", destination="src/b.cc", platform="windows", owner="host")]
         paths = {"src/a.cpp", "src/b.cpp"}
         self.assertEqual(gate.source_map(paths, rows, True), paths)
         self.assertEqual(gate.source_map(paths, rows, False), {"src/a.cpp"})
@@ -719,12 +719,13 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         with self.assertRaisesRegex(ValueError, "empty"):
             gate.source_map(set(), [], False)
         for invalid in ("", "src/", "src/../other.cc", "tests/other.cc", "src//a.cc", "src\\a.cc"):
-            rows[1]["destination"] = invalid
-            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "invalid destination"):
-                gate.source_map(paths, rows, False)
+            for column in ("original", "current", "destination"):
+                invalid_row = {**rows[0], column: invalid}
+                with self.subTest(column=column, invalid=invalid), self.assertRaisesRegex(ValueError, f"invalid {column}"):
+                    gate.source_map({"src/a.cpp"}, [invalid_row], False)
 
     def test_production_ownership_and_style_config(self):
-        rows = [dict(current="src/a.cc", destination="src/a.cc", owner="base", platform="all",
+        rows = [dict(original="src/combined.cpp", current="src/a.cc", destination="src/a.cc", owner="base", platform="all",
                      baseline_targets="formerly_frontend")]
         src = {"src/a.cc", "src/base/.clang-format", "src/other/nested/.clang-format"}
         owners = {"src/a.cc": ["agni_compiler", "unit"], "tests/a.cc": ["unit"]}
