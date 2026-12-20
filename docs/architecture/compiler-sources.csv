@@ -8,6 +8,8 @@ src/associated_projection.hpp,src/associated_projection.hpp,sema,src/sema/associ
 src/async_checks.hpp,src/async_checks.hpp,sema,src/sema/async_checks.h,6,all,,relocate or retain
 src/async_transform.cpp,src/async_transform.cpp,transform,src/transform/async_transform.cc,6,all,crux_frontend,relocate or retain
 src/bind_c/bind_c.cpp,src/ffi/bind_c/bind_c.cc,ffi/bind_c,src/ffi/bind_c/bind_c.cc,3,all,agni,relocated
+src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Options.hpp,ffi/bind_c,src/ffi/bind_c/Options.hpp,3,all,,bind-c CLI options and path/identifier helpers
+src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Options.cpp,ffi/bind_c,src/ffi/bind_c/Options.cpp,3,all,agni,bind-c CLI options and path/identifier helpers
 src/bind_c/bind_c.hpp,src/ffi/bind_c/bind_c.h,ffi/bind_c,src/ffi/bind_c/bind_c.h,3,all,,relocated
 src/bind_c/c_import_cache.hpp,src/ffi/bind_c/c_import_cache.h,ffi/bind_c,src/ffi/bind_c/c_import_cache.h,3,all,,relocated
 src/bind_c/c_interop_config.hpp,src/ffi/c_interop_config.h,ffi,src/ffi/c_interop_config.h,3,all,,relocated
