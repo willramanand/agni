@@ -926,7 +926,9 @@ Module Parser::module() {
             for (const auto& g : interface.generics) {
               type_parameter_names.push_back(g.name);
             }
-            recover_member(open, member_start);
+            if (RecoverMember(open, member_start) == Recovery::kPropagate) {
+              throw;
+            }
             interface.poisoned = interface.placeholder = true;
           }
         }
@@ -1315,7 +1317,9 @@ Module Parser::module() {
       f.span.end = f.body->span.end;
       m.functions.push_back(std::move(f));
     } catch (const Stop&) {
-      recover(origin, true);
+      if (Recover(origin, RecoverySite::kDeclaration) == Recovery::kPropagate) {
+        throw;
+      }
       keep_failed(m);
     }
   }

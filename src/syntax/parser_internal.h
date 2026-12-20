@@ -266,18 +266,24 @@ class Parser {
       add(m.interfaces, sizes[6]);
     }
   };
+  // Only the catch sites translate a failed recovery back to the original
+  // Stop. Resource limits still report through Source::fail. Cancellation and
+  // unexpected exceptions bypass syntax recovery.
+  enum class Recovery { kResume, kPropagate };
+  enum class RecoverySite { kDeclaration, kStatement };
+  bool CanRecover() const;
   // c2 slice 4: a failed member of the interface / impl block opened at token
   // `open` resyncs to the next member (`fn`, `pub`, `type` between members) or
   // the block's `}`, so later members still parse in the block (Self in scope)
   // instead of as top-level declarations.
-  void recover_member(size_t open, size_t member_start);
+  [[nodiscard]] Recovery RecoverMember(size_t open, size_t member_start);
   // IS1 A1: true at `Word {:: Word} [<..>] impl` (spec 20 `conformance_stmt`
   // head). The statement branch and recovery both use it, so `u32 impl Hash;`,
   // `Vec<i32> impl I;` and `m::T impl I;` resync at their target (not at
   // `impl`, the legacy block keyword), and a `later` word such as `c fn` keeps
   // its E0901. Linear token scan, no recursion.
   //
-  // IS1 phase-end security review: recover() asks at every skipped token, so a
+  // IS1 phase-end security review: Recover() asks at every skipped token, so a
   // fresh scan per token was quadratic (`a<a<a<..`, `a::a::..`, `; a<[ ; a<[
   // ..`: 4 KB took 0.44 s). Each path end and each `<` group's close is now
   // computed once per parse (memo below), so all calls together stay linear in
@@ -315,7 +321,7 @@ class Parser {
   mutable std::vector<AngleClose>
       angle_closes;  // per opener token: `<`, `(` or `[`
   AngleClose angle_group(size_t q0) const;
-  void recover(size_t origin, bool declaration);
+  [[nodiscard]] Recovery Recover(size_t origin, RecoverySite site);
   // AX (D-C250): a diagnostic plus a note naming the Agni form of another
   // language's spelling.
   [[noreturn]] void fail_note(const char* code, std::string message, Span span,

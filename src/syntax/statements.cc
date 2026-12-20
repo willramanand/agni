@@ -367,7 +367,9 @@ void Parser::if_arm(MatchArm& arm) {
     } catch (const Stop&) {
       tail_allowed = false;
       spliced.clear();
-      recover(origin, false);
+      if (Recover(origin, RecoverySite::kStatement) == Recovery::kPropagate) {
+        throw;
+      }
       ++resyncs;
     }
   }
@@ -405,7 +407,9 @@ S Parser::block() {
       spliced.clear();
     } catch (const Stop&) {
       spliced.clear();
-      recover(origin, false);
+      if (Recover(origin, RecoverySite::kStatement) == Recovery::kPropagate) {
+        throw;
+      }
       ++resyncs;
     }
   }

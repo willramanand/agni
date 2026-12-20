@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/stop.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/function.h"
@@ -348,15 +347,25 @@ bool Parser::visibility(std::optional<Span>* std_only, bool* package) {
   return true;
 }
 
-void Parser::recover_member(size_t open, size_t member_start) {
-  drop_embeds(member_start);
+bool Parser::CanRecover() const {
+  if (s.diagnostics.empty()) {
+    return false;
+  }
   const auto& code = s.diagnostics.back().code;
   if (code != "E0003" && code != "E0004" && code != "E0106") {
-    throw Stop{};
+    return false;
   }
   if (const size_t limit = error_limit();
       limit != 0 && s.diagnostics.size() >= limit) {
     s.fail("E0002", error_limit_note(limit), peek().span);
+  }
+  return true;
+}
+
+Parser::Recovery Parser::RecoverMember(size_t open, size_t member_start) {
+  drop_embeds(member_start);
+  if (!CanRecover()) {
+    return Recovery::kPropagate;
   }
   int brace_depth = 0;  // braces open inside the member at the error point
   for (size_t i = open + 1; i < pos; ++i) {
@@ -365,25 +374,26 @@ void Parser::recover_member(size_t open, size_t member_start) {
   while (peek().kind != Token::End) {
     if (brace_depth <= 0) {
       if (at("}")) {
-        return;
+        return Recovery::kResume;
       }
       if (pos > member_start && (at("fn") || at("pub") || at("type"))) {
-        return;
+        return Recovery::kResume;
       }
       if (eat(";")) {
-        return;
+        return Recovery::kResume;
       }
     }
     if (eat("{")) {
       ++brace_depth;
     } else if (eat("}")) {
       if (--brace_depth <= 0) {
-        return;
+        return Recovery::kResume;
       }
     } else {
       take();
     }
   }
+  return Recovery::kResume;
 }
 
 bool Parser::conformance_statement_start() const {
@@ -520,19 +530,15 @@ Parser::AngleClose Parser::angle_group(size_t q0) const {
   return angle_closes[q0];
 }
 
-void Parser::recover(size_t origin, bool declaration) {
+Parser::Recovery Parser::Recover(size_t origin, RecoverySite site) {
   drop_embeds(origin);
   builtins.clear();  // H3.1a: a failed declaration's stack is not "unattached"
                      // (E0801)
   user_annotations.clear();
-  const auto& code = s.diagnostics.back().code;
-  if (code != "E0003" && code != "E0004" && code != "E0106") {
-    throw Stop{};
+  if (!CanRecover()) {
+    return Recovery::kPropagate;
   }
-  if (const size_t limit = error_limit();
-      limit != 0 && s.diagnostics.size() >= limit) {
-    s.fail("E0002", error_limit_note(limit), peek().span);
-  }
+  const bool declaration = site == RecoverySite::kDeclaration;
   if (pos == origin && peek().kind != Token::End) {
     take();
   }
@@ -546,13 +552,13 @@ void Parser::recover(size_t origin, bool declaration) {
           (at("fn") || at("pub") || at("const") || at("type") || at("struct") ||
            at("enum") || at("drop") || at("interface") || at("impl") ||
            conformance_statement_start())) {
-        return;
+        return Recovery::kResume;
       }
       if (!declaration && (at("}") || statement_starts.contains(peek().text))) {
-        return;
+        return Recovery::kResume;
       }
       if (!declaration && eat(";")) {
-        return;
+        return Recovery::kResume;
       }
     }
     if (eat("{")) {
@@ -561,12 +567,13 @@ void Parser::recover(size_t origin, bool declaration) {
       if (braces > 0) {
         --braces;
       } else if (declaration) {
-        return;
+        return Recovery::kResume;
       }
     } else {
       take();
     }
   }
+  return Recovery::kResume;
 }
 
 const char* Parser::foreign_token_note(const std::string& x) const {
