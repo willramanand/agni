@@ -1,0 +1,142 @@
+#include "driver/module_session.h"
+
+#include <cstddef>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "base/file_metadata.h"
+#include "daemon/module_cache.h"
+#include "model/module.h"
+#include "model/program.h"
+#include "modules/discovery.h"
+#include "modules/load.h"
+#include "source/body_skips.h"
+#include "source/module_lookup.h"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "target.hpp"
+
+namespace crux {
+
+namespace fs = std::filesystem;
+namespace {
+bool SameSkipSpans(const std::vector<Span>& a,
+                   const std::vector<Span>& b) noexcept {
+  if (a.size() != b.size()) {
+    return false;
+  }
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (a[i].start != b[i].start || a[i].end != b[i].end) {
+      return false;
+    }
+  }
+  return true;
+}
+bool TryReuseModuleAst(const BodySkips* body_skips,
+                       const fs::path& canonical_path,
+                       const ModuleAstLookup& cached, const Source& source,
+                       Module& module) {
+  if (!cached.source_hit || !cached.ast_hit || !cached.ast_bytes) {
+    return false;
+  }
+  const std::vector<Span> wanted_skips =
+      body_skips ? body_skips->SkippedBodies(source) : std::vector<Span>{};
+  if (!SameSkipSpans(cached.skip_spans, wanted_skips)) {
+    DaemonNoteAstSkipMismatch(canonical_path);
+    return false;
+  }
+  return DaemonDecodeModuleAst(canonical_path, *cached.ast_bytes,
+                               source.text.size(), module);
+}
+
+void StoreModuleAst(const fs::path& path, const FileStatMeta& stat,
+                    const Source& source, const std::vector<Span>& used_skips,
+                    const Module& module) {
+  if (!DaemonAstFaultInjectionActive()) {
+    DaemonStoreModuleAst(path, stat, source, used_skips, module);
+  }
+}
+
+constexpr ModuleReuse kReuse{DaemonLookupModuleAst, TryReuseModuleAst,
+                             StoreModuleAst};
+
+}  // namespace
+Program LoadProgram(Source& entry, Module module, const fs::path& root,
+                    const SourcePlan* source_plan,
+                    const TargetDescription& target) {
+  return LoadProgram(entry, std::move(module), root, source_plan,
+                     BuildConfig{&target});
+}
+Program LoadProgram(Source& entry, Module module, const fs::path& root,
+                    const SourcePlan* source_plan, const BuildConfig& build) {
+  return DiscoverModules(entry, std::move(module), root, source_plan, build,
+                         kReuse, {});
+}
+Program LoadProgram(Source& entry, Module module, const fs::path& root,
+                    const SourcePlan* source_plan, const BuildConfig& build,
+                    const BodySkips* skips, const StdSnapshot* std_snapshot,
+                    bool decl_only_std) {
+  return DiscoverModules(entry, std::move(module), root, source_plan, build,
+                         kReuse,
+                         {.skips = skips,
+                          .decl_only_std = decl_only_std,
+                          .std_snapshot = std_snapshot});
+}
+Program LoadProgramWithPkgSnapshots(
+    Source& entry, Module module, const fs::path& root,
+    const SourcePlan* source_plan, const BuildConfig& build,
+    const BodySkips* skips, const StdSnapshot* std_snapshot,
+    const std::unordered_map<std::string, const PackageSnapshot*>*
+        pkg_snapshots,
+    const std::unordered_map<std::string, fs::path>* pkg_roots,
+    bool decl_only_std, std::string_view root_pkg_label_override) {
+  return DiscoverModules(entry, std::move(module), root, source_plan, build,
+                         kReuse,
+                         {.skips = skips,
+                          .decl_only_std = decl_only_std,
+                          .std_snapshot = std_snapshot,
+                          .pkg_snapshots = pkg_snapshots,
+                          .pkg_roots = pkg_roots,
+                          .label_override = root_pkg_label_override});
+}
+Program LoadProgramDeclOnlyStd(Source& entry, Module module,
+                               const fs::path& root,
+                               const SourcePlan* source_plan,
+                               const BuildConfig& build, const BodySkips* skips,
+                               const StdSnapshot* std_snapshot) {
+  return LoadProgram(entry, std::move(module), root, source_plan, build, skips,
+                     std_snapshot, true);
+}
+Program LoadProgram(Source& entry, Module module, const fs::path& root,
+                    const SourcePlan* source_plan,
+                    const TargetDescription& target,
+                    const SourceProvider& sources) {
+  return LoadProgram(entry, std::move(module), root, source_plan,
+                     BuildConfig{&target}, sources);
+}
+Program LoadProgram(Source& entry, Module module, const fs::path& root,
+                    const SourcePlan* source_plan, const BuildConfig& build,
+                    const SourceProvider& sources) {
+  return DiscoverModules(entry, std::move(module), root, source_plan, build,
+                         kReuse, {.sources = &sources});
+}
+Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
+                           const SourcePlan* source_plan,
+                           const TargetDescription& target,
+                           const SourceProvider& sources) {
+  return LoadProgramPartial(entry, std::move(module), root, source_plan,
+                            BuildConfig{&target}, sources);
+}
+Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
+                           const SourcePlan* source_plan,
+                           const BuildConfig& build,
+                           const SourceProvider& sources) {
+  return DiscoverModules(entry, std::move(module), root, source_plan, build,
+                         kReuse, {.sources = &sources, .keep_partial = true});
+}
+
+}  // namespace crux

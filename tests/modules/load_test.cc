@@ -19,6 +19,7 @@
 #include "daemon/module_cache.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
+#include "driver/module_session.h"
 #include "model/module.h"
 #include "model/program.h"
 #include "model/unit.h"

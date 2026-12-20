@@ -1,0 +1,60 @@
+#ifndef AGNI_SRC_MODULES_DISCOVERY_H_
+#define AGNI_SRC_MODULES_DISCOVERY_H_
+
+#include <cstddef>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "base/file_metadata.h"
+#include "model/module.h"
+#include "model/program.h"
+#include "source/module_lookup.h"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "target.hpp"
+
+namespace crux {
+
+struct StdSnapshot;
+struct PackageSnapshot;
+struct BodySkips;
+
+struct SourcePlan;
+struct SourceProvider;
+
+// All callbacks can run on worker threads. A hit returns validated source,
+// while a miss can still return bytes requiring source validation.
+struct ModuleReuse {
+  bool (*lookup)(const std::filesystem::path&, size_t, ModuleAstLookup&);
+  bool (*decode)(const BodySkips*, const std::filesystem::path&,
+                 const ModuleAstLookup&, const Source&, Module&);
+  void (*store)(const std::filesystem::path&, const FileStatMeta&,
+                const Source&, const std::vector<Span>&, const Module&);
+};
+
+// Borrowed through the synchronous walk, including its prefetch workers.
+struct DiscoveryInputs {
+  const SourceProvider* sources = nullptr;
+  const BodySkips* skips = nullptr;
+  bool keep_partial = false;
+  bool decl_only_std = false;
+  const StdSnapshot* std_snapshot = nullptr;
+  const std::unordered_map<std::string, const PackageSnapshot*>* pkg_snapshots =
+      nullptr;
+  const std::unordered_map<std::string, std::filesystem::path>* pkg_roots =
+      nullptr;
+  std::string_view label_override = {};
+};
+
+Program DiscoverModules(Source& entry, Module module,
+                        const std::filesystem::path& root,
+                        const SourcePlan* plan, const BuildConfig& build,
+                        const ModuleReuse& reuse,
+                        const DiscoveryInputs& inputs);
+
+}  // namespace crux
+
+#endif  // AGNI_SRC_MODULES_DISCOVERY_H_

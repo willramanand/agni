@@ -39,6 +39,7 @@
 #include "platform/environment.h"
 #include "platform/file_stat.h"
 #include "platform/files.h"
+#include "source/module_lookup.h"
 #include "source/source_file.h"
 #include "source/span.h"
 

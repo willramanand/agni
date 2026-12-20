@@ -26,6 +26,7 @@
 #include "model/module.h"
 #include "parsed_module_equivalence.h"
 #include "platform/file_stat.h"
+#include "source/module_lookup.h"
 #include "source/source_file.h"
 #include "syntax/layout.h"
 #include "syntax/lexer.h"

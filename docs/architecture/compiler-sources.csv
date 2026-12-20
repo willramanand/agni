@@ -1041,3 +1041,7 @@ src/checker.cpp,src/sema/visibility.cc,sema,src/sema/visibility.cc,6,all,crux_fr
 src/checker.cpp,src/sema/types/language_types.h,sema,src/sema/types/language_types.h,6,all,,resolve shipped language declarations and enforce their literal roles
 src/checker.cpp,src/sema/types/language_types.cc,sema,src/sema/types/language_types.cc,6,all,crux_frontend,resolve shipped language declarations and enforce their literal roles
 src/borrowing.cpp,src/analysis/borrow_pass.cc,analysis,src/analysis/borrow_pass.cc,6,all,crux_frontend,coordinate checking and ordered replay
+src/modules.cpp,src/driver/module_session.h,driver,src/driver/module_session.h,5,all,,bind module reuse to session
+src/modules.cpp,src/driver/module_session.cc,driver,src/driver/module_session.cc,5,all,crux_frontend,bind module reuse to session
+src/modules.cpp,src/modules/discovery.h,modules,src/modules/discovery.h,5,all,,session inputs for module discovery
+src/daemon/module_cache.h,src/source/module_lookup.h,source,src/source/module_lookup.h,5,all,,per-file reuse observation

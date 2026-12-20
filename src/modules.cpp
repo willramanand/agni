@@ -3,7 +3,8 @@
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "config.hpp"
-#include "daemon/module_cache.h"
+#include "modules/discovery.h"
+#include "source/module_lookup.h"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
@@ -19,7 +20,6 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "source/body_skips.h"
-#include "modules/load.h"
 #include "source/package_plan.h"
 #include "modules/source_provider.h"
 #include "platform/environment.h"
@@ -88,6 +88,7 @@ class Loader final {
     const SourcePlan* source_plan;
     std::map<std::string, size_t> names;
     std::set<size_t> active, complete;
+    const ModuleReuse& reuse;
     const SourceProvider* sources = nullptr;
     // P2 b4 slice 2: bodies an import's module summary lets the loader leave unlexed.
     const BodySkips* body_skips = nullptr;
@@ -167,31 +168,6 @@ class Loader final {
         StageScope parse_scope("load_modules.parse");
         module = Parse(source, tokens);
         parse_scope.stop();
-    }
-    static bool same_skip_spans(const std::vector<Span>& a, const std::vector<Span>& b) noexcept {
-        if (a.size() != b.size()) {
-            return false;
-        }
-        for (size_t i = 0; i < a.size(); ++i) {
-            if (a[i].start != b[i].start || a[i].end != b[i].end) {
-                return false;
-            }
-        }
-        return true;
-    }
-    bool try_reuse_module_ast(const fs::path& canonical_path, const ModuleAstLookup& cached,
-                              const Source& source, Module& module) const {
-        if (!cached.source_hit || !cached.ast_hit || !cached.ast_bytes) {
-            return false;
-        }
-        const std::vector<Span> wanted_skips =
-            body_skips ? body_skips->SkippedBodies(source) : std::vector<Span>{};
-        if (!same_skip_spans(cached.skip_spans, wanted_skips)) {
-            DaemonNoteAstSkipMismatch(canonical_path);
-            return false;
-        }
-        return DaemonDecodeModuleAst(canonical_path, *cached.ast_bytes, source.text.size(),
-                                        module);
     }
     // LoadProgramPartial (D245): an import that stops in the module it loads (a syntax error
     // there, an error reported in that unit) is dropped like any failed import, not fatal.
@@ -456,7 +432,7 @@ class Loader final {
         }
         ModuleAstLookup cached;
         const bool source_cached =
-            DaemonLookupModuleAst(fetched.canonical, source_size_limit(), cached);
+            reuse.lookup(fetched.canonical, source_size_limit(), cached);
         fetched.read_stat = cached.stat;
         if (source_cached) {
             fetched.source = std::make_unique<Source>(
@@ -479,7 +455,7 @@ class Loader final {
         std::vector<Span> used_skips;
         try {
             ast_reused =
-                try_reuse_module_ast(fetched.canonical, cached, *fetched.source, fetched.module);
+                reuse.decode(body_skips, fetched.canonical, cached, *fetched.source, fetched.module);
             if (!ast_reused) {
                 if (!source_cached) {
                     fetched.source->validate();
@@ -489,9 +465,8 @@ class Loader final {
         } catch (const Stop&) {
             fetched.stopped = true;
         }
-        if (!decl_only && !ast_reused && !fetched.stopped && cached.stat &&
-            !DaemonAstFaultInjectionActive()) {
-            DaemonStoreModuleAst(fetched.canonical, *cached.stat, *fetched.source, used_skips,
+        if (!decl_only && !ast_reused && !fetched.stopped && cached.stat) {
+            reuse.store(fetched.canonical, *cached.stat, *fetched.source, used_skips,
                                     fetched.module);
         }
         fetched.parsed = true;
@@ -1493,7 +1468,7 @@ class Loader final {
                 read = open->size() > source_size_limit() ? BoundedRead{BoundedRead::kTooLarge, {}}
                                                           : BoundedRead{BoundedRead::kOk, *open};
             } else {
-                source_cached = DaemonLookupModuleAst(path, source_size_limit(), cached);
+                source_cached = reuse.lookup(path, source_size_limit(), cached);
                 if (source_cached || !cached.source_text.empty()) {
                     read = BoundedRead{BoundedRead::kOk, std::move(cached.source_text)};
                 } else {
@@ -1557,7 +1532,7 @@ class Loader final {
             }
         } else {
             const bool ast_reused =
-                !open && try_reuse_module_ast(path, cached, *target.source, target.module);
+                !open && reuse.decode(body_skips, path, cached, *target.source, target.module);
             if (!ast_reused) {
                 if (!source_cached) {
                     target.source->validate();
@@ -1565,8 +1540,8 @@ class Loader final {
                 const bool decl_only = decl_only_std && shipped_std;
                 std::vector<Span> used_skips;
                 lex_and_parse(*target.source, target.module, &used_skips, decl_only);
-                if (!decl_only && !open && cached.stat && !DaemonAstFaultInjectionActive()) {
-                    DaemonStoreModuleAst(path, *cached.stat, *target.source, used_skips,
+                if (!decl_only && !open && cached.stat) {
+                    reuse.store(path, *cached.stat, *target.source, used_skips,
                                             target.module);
                 }
             }
@@ -1931,7 +1906,7 @@ class Loader final {
                 if (!fresh) {
                     ModuleAstLookup cached;
                     const bool source_cached =
-                        DaemonLookupModuleAst(path, source_size_limit(), cached);
+                        reuse.lookup(path, source_size_limit(), cached);
                     BoundedRead read{BoundedRead::kOk, {}};
                     if (source_cached || !cached.source_text.empty()) {
                         read = BoundedRead{BoundedRead::kOk, std::move(cached.source_text)};
@@ -1952,14 +1927,14 @@ class Loader final {
                     bool stopped = false;
                     const bool decl_only = decl_only_std && req.shipped_std;
                     try {
-                        if (!try_reuse_module_ast(path, cached, *src, mod)) {
+                        if (!reuse.decode(body_skips, path, cached, *src, mod)) {
                             if (!source_cached) {
                                 src->validate();
                             }
                             std::vector<Span> used_skips;
                             lex_and_parse(*src, mod, &used_skips, decl_only);
-                            if (!decl_only && cached.stat && !DaemonAstFaultInjectionActive()) {
-                                DaemonStoreModuleAst(path, *cached.stat, *src, used_skips, mod);
+                            if (!decl_only && cached.stat) {
+                                reuse.store(path, *cached.stat, *src, used_skips, mod);
                             }
                         }
                     } catch (const Stop&) {
@@ -2456,8 +2431,9 @@ class Loader final {
         }
     }
     Loader(Source& entry, Module module, const fs::path& root, const SourcePlan* plan,
-           const BuildConfig& build, const SourceProvider* provider = nullptr)
-        : entry(entry), root(fs::canonical(root)), source_plan(plan), sources(provider) {
+           const BuildConfig& build, const ModuleReuse& callbacks, const SourceProvider* provider)
+        : entry(entry), root(fs::canonical(root)), source_plan(plan), reuse(callbacks),
+          sources(provider) {
         program.build = build;
         program.target = build.target;
         note(InputProbe::Canonical, root, ProbePathBytes(this->root));
@@ -2594,70 +2570,17 @@ class Loader final {
         return std::move(program);
     }
 };
-Program run_loader(Source& entry, Module module, const fs::path& root,
-                   const SourcePlan* source_plan, const BuildConfig& build, const BodySkips* skips,
-                   const StdSnapshot* std_snapshot = nullptr, bool decl_only_std = false) {
-    Loader loader(entry, std::move(module), root, source_plan, build);
-    loader.skip_bodies(skips);
-    loader.use_std_snapshot(std_snapshot);
-    loader.set_decl_only_std(decl_only_std);
-    return loader.run();
-}
 } // namespace
-Program LoadProgram(Source& entry, Module module, const fs::path& root,
-                     const SourcePlan* source_plan, const TargetDescription& target) {
-    return run_loader(entry, std::move(module), root, source_plan, BuildConfig{&target}, nullptr);
-}
-Program LoadProgram(Source& entry, Module module, const fs::path& root,
-                     const SourcePlan* source_plan, const BuildConfig& build) {
-    return run_loader(entry, std::move(module), root, source_plan, build, nullptr);
-}
-Program LoadProgram(Source& entry, Module module, const fs::path& root,
-                     const SourcePlan* source_plan, const BuildConfig& build,
-                     const BodySkips* skips, const StdSnapshot* std_snapshot, bool decl_only_std) {
-    return run_loader(entry, std::move(module), root, source_plan, build, skips, std_snapshot,
-                      decl_only_std);
-}
-Program LoadProgramWithPkgSnapshots(
-    Source& entry, Module module, const fs::path& root, const SourcePlan* source_plan,
-    const BuildConfig& build, const BodySkips* skips, const StdSnapshot* std_snapshot,
-    const std::unordered_map<std::string, const PackageSnapshot*>* pkg_snapshots,
-    const std::unordered_map<std::string, fs::path>* pkg_roots, bool decl_only_std,
-    std::string_view root_pkg_label_override) {
-    Loader loader(entry, std::move(module), root, source_plan, build);
-    loader.skip_bodies(skips);
-    loader.use_std_snapshot(std_snapshot);
-    loader.use_pkg_snapshots(pkg_snapshots, pkg_roots, root_pkg_label_override);
-    loader.set_decl_only_std(decl_only_std);
-    return loader.run();
-}
-Program LoadProgramDeclOnlyStd(Source& entry, Module module, const fs::path& root,
-                                   const SourcePlan* source_plan, const BuildConfig& build,
-                                   const BodySkips* skips, const StdSnapshot* std_snapshot) {
-    return run_loader(entry, std::move(module), root, source_plan, build, skips, std_snapshot,
-                      true);
-}
-Program LoadProgram(Source& entry, Module module, const fs::path& root,
-                     const SourcePlan* source_plan, const TargetDescription& target,
-                     const SourceProvider& sources) {
-    return Loader(entry, std::move(module), root, source_plan, BuildConfig{&target}, &sources)
-        .run();
-}
-Program LoadProgram(Source& entry, Module module, const fs::path& root,
-                     const SourcePlan* source_plan, const BuildConfig& build,
-                     const SourceProvider& sources) {
-    return Loader(entry, std::move(module), root, source_plan, build, &sources).run();
-}
-Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
-                             const SourcePlan* source_plan, const TargetDescription& target,
-                             const SourceProvider& sources) {
-    return Loader(entry, std::move(module), root, source_plan, BuildConfig{&target}, &sources)
-        .run(true);
-}
-Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
-                             const SourcePlan* source_plan, const BuildConfig& build,
-                             const SourceProvider& sources) {
-    return Loader(entry, std::move(module), root, source_plan, build, &sources).run(true);
+
+Program DiscoverModules(Source& entry, Module module, const fs::path& root,
+                        const SourcePlan* plan, const BuildConfig& build,
+                        const ModuleReuse& reuse, const DiscoveryInputs& inputs) {
+    Loader loader(entry, std::move(module), root, plan, build, reuse, inputs.sources);
+    loader.skip_bodies(inputs.skips);
+    loader.use_std_snapshot(inputs.std_snapshot);
+    loader.use_pkg_snapshots(inputs.pkg_snapshots, inputs.pkg_roots, inputs.label_override);
+    loader.set_decl_only_std(inputs.decl_only_std);
+    return loader.run(inputs.keep_partial);
 }
 
 std::string shipped_std_text(std::string_view relative) {

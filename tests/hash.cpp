@@ -82,6 +82,7 @@
 #include "model/body_summaries.h"
 #include "platform/cache_location.h"
 #include "cache/key_file.h"
+#include "driver/module_session.h"
 
 #include <algorithm>
 #include <atomic>

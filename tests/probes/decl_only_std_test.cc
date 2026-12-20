@@ -8,6 +8,7 @@
 
 #include "base/digest.h"
 #include "cache/snapshot/snapshot_store.h"
+#include "driver/module_session.h"
 #include "model/arena.h"
 #include "model/function.h"
 #include "model/module.h"

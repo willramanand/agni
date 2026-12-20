@@ -4,13 +4,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "base/file_metadata.h"
 #include "model/module.h"
+#include "source/module_lookup.h"
 #include "source/source_file.h"
 #include "source/span.h"
 
@@ -26,16 +26,6 @@ struct ModuleSourceLookup {
   std::optional<FileStatMeta> stat;
   std::string source_text;
   std::vector<uint32_t> line_starts;
-};
-
-struct ModuleAstLookup {
-  bool source_hit = false;
-  bool ast_hit = false;
-  std::optional<FileStatMeta> stat;
-  std::string source_text;
-  std::vector<uint32_t> line_starts;
-  std::vector<Span> skip_spans;
-  std::shared_ptr<const std::string> ast_bytes;
 };
 
 // Returns true for a matching source. If the file changed inside the two-second

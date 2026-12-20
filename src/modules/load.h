@@ -2,9 +2,6 @@
 #define AGNI_SRC_MODULES_LOAD_H_
 
 #include <filesystem>
-#include <string>
-#include <string_view>
-#include <unordered_map>
 
 #include "model/module.h"
 #include "model/program.h"
@@ -15,9 +12,6 @@ namespace crux {
 struct Source;
 struct SourcePlan;
 struct SourceProvider;
-struct StdSnapshot;
-struct PackageSnapshot;
-struct BodySkips;
 Program LoadProgram(Source& entry, Module module,
                     const std::filesystem::path& root,
                     const SourcePlan* source_plan = nullptr,
@@ -27,13 +21,6 @@ Program LoadProgram(Source& entry, Module module,
 Program LoadProgram(Source& entry, Module module,
                     const std::filesystem::path& root,
                     const SourcePlan* source_plan, const BuildConfig& build);
-
-Program LoadProgram(Source& entry, Module module,
-                    const std::filesystem::path& root,
-                    const SourcePlan* source_plan, const BuildConfig& build,
-                    const BodySkips* skips,
-                    const StdSnapshot* std_snapshot = nullptr,
-                    bool decl_only_std = false);
 
 Program LoadProgram(Source& entry, Module module,
                     const std::filesystem::path& root,
@@ -58,24 +45,6 @@ Program LoadProgramPartial(Source& entry, Module module,
                            const SourcePlan* source_plan,
                            const BuildConfig& build,
                            const SourceProvider& sources);
-
-Program LoadProgramWithPkgSnapshots(
-    Source& entry, Module module, const std::filesystem::path& root,
-    const SourcePlan* source_plan, const BuildConfig& build,
-    const BodySkips* skips = nullptr, const StdSnapshot* std_snapshot = nullptr,
-    const std::unordered_map<std::string, const PackageSnapshot*>*
-        pkg_snapshots = nullptr,
-    const std::unordered_map<std::string, std::filesystem::path>* pkg_roots =
-        nullptr,
-    bool decl_only_std = false, std::string_view root_pkg_label_override = {});
-
-// Internal frontend hooks for declaration-only loading.
-Program LoadProgramDeclOnlyStd(Source& entry, Module module,
-                               const std::filesystem::path& root,
-                               const SourcePlan* source_plan,
-                               const BuildConfig& build,
-                               const BodySkips* skips = nullptr,
-                               const StdSnapshot* std_snapshot = nullptr);
 
 }  // namespace crux
 
