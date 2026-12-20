@@ -229,8 +229,7 @@ target_link_libraries(crux-hash-tests PRIVATE crux_frontend crux_codegen crux_no
 target_compile_options(crux-hash-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME hash COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_hash.py"
   "$<TARGET_FILE:crux-hash-tests>" "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/test-hash-work")
-add_executable(crux-ast-codec-tests src/ast_codec.cpp)
-target_compile_definitions(crux-ast-codec-tests PRIVATE CRUX_AST_CODEC_SELFTEST)
+add_executable(crux-ast-codec-tests tests/cache/ast_codec_test.cc)
 target_link_libraries(crux-ast-codec-tests PRIVATE crux_frontend crux_noop)
 target_compile_options(crux-ast-codec-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # target.cpp datalayouts vs clang, IrTypes sizes vs LLVM under each (fast-builds step 6).

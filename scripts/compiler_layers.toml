@@ -71,5 +71,4 @@ driver = "driver/exports driver/link analysis backend backend/llvm backend/x64 b
 "summary.hpp" = { "modules/body_skips.h" = "Move body skip planning to the loader" }
 "noop.hpp" = { "modules/source_plan.h" = "Pass immutable package identities to the no-op check" }
 "std_snapshot.hpp" = { "modules/body_skips.h" = "Store snapshot input records independently of the loader", "modules/source_plan.h" = "Store snapshot input records independently of the loader" }
-"ast_codec.cpp" = { "syntax/lexer.h" = "Restore parsed syntax in the loader", "syntax/parser.h" = "Restore parsed syntax in the loader" }
 "codegen/panic_gate.cpp" = { "lowering/api/emit.h" = "Move panic IR generation into the emission driver", "lowering/api/options.h" = "Move panic IR generation into the emission driver" }
