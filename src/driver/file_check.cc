@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <string>
 #include <unordered_set>
@@ -133,9 +134,10 @@ void RecordBodyWork(Timings& timings, const BodyCheckRunStats& bstats) {
   timings.counters.parallel_body_fallbacks = bstats.fallbacks;
 }
 
-void CheckTypes(FileSession& session, const FilePlan& file_plan,
-                ModuleLoad& modules, SnapshotPlan& snapshots, Program& program,
-                BodySummaries* summaries, bool is_exec) {
+[[nodiscard]] std::expected<void, SummaryStale> CheckTypes(
+    FileSession& session, const FilePlan& file_plan, ModuleLoad& modules,
+    SnapshotPlan& snapshots, Program& program, BodySummaries* summaries,
+    bool is_exec) {
   auto& timings = session.timings;
   BodyCheckRunStats body_stats;
   const auto report = progress::CurrentPassReport();
@@ -149,11 +151,17 @@ void CheckTypes(FileSession& session, const FilePlan& file_plan,
       throw;
     }
   }
+  if (summaries && summaries->stale) {
+    return std::unexpected(SummaryStale{});
+  }
   if ((modules.std_hydrated_units > 0 || modules.pkg_hydrated_units > 0) &&
       program.snapshot_reclaim_failed) {
     modules.ReloadFromSource(session, file_plan, snapshots, summaries, program);
     timings.measure("resolve_and_typecheck",
                     [&] { check(program, is_exec, &body_stats, &report); });
+    if (summaries && summaries->stale) {
+      return std::unexpected(SummaryStale{});
+    }
   }
   RecordBodyWork(timings, body_stats);
   const std::size_t total_hydrated =
@@ -162,6 +170,7 @@ void CheckTypes(FileSession& session, const FilePlan& file_plan,
       program.units.size() > total_hydrated
           ? (program.units.size() - total_hydrated)
           : 0;
+  return {};
 }
 
 CHeader LibraryHeader(const FileRequest& file_request,
@@ -188,7 +197,8 @@ CHeader LibraryHeader(const FileRequest& file_request,
   return {};
 }
 
-void CheckOwnership(Program& program, Source& source, Timings& timings) {
+[[nodiscard]] std::expected<void, SummaryStale> CheckOwnership(
+    Program& program, Source& source, Timings& timings) {
   const auto report = progress::CurrentPassReport();
   timings.measure("reference_loans", [&] {
     // Test-only (R3d.5 contract test): AGNI_INTERNAL_BORROW_FACTS=<file> writes
@@ -217,13 +227,14 @@ void CheckOwnership(Program& program, Source& source, Timings& timings) {
     std::abort();
   }
   if (const auto verified = VerifyPostBorrowSurfaces(program); !verified) {
-    throw SummaryStale{};
+    return std::unexpected(SummaryStale{});
   }
   // R9 step 4: the async state-machine layout needs the checked, borrow-checked
   // bodies.
   ReportPinning(program, source);
   async_transform(program, false, report.m_Work);
   ValidateDeclaredLinkLibraries(program);
+  return {};
 }
 
 void PublishCheckedStd(const ModuleLoad& modules, SnapshotPlan& snapshots,
@@ -255,18 +266,21 @@ void PublishCheckedStd(const ModuleLoad& modules, SnapshotPlan& snapshots,
 }
 }  // namespace
 
-CHeader CheckFileProgram(FileSession& session, const FilePlan& file_plan,
-                         ModuleLoad& modules, SnapshotPlan& snapshots,
-                         Program& program, BodySummaries* summaries,
-                         FileCheckOptions options) {
+std::expected<CHeader, SummaryStale> CheckFileProgram(
+    FileSession& session, const FilePlan& file_plan, ModuleLoad& modules,
+    SnapshotPlan& snapshots, Program& program, BodySummaries* summaries,
+    FileCheckOptions options) {
   auto& active = session.active;
   auto& checks = session.checks;
   active = "types";
   program.library_build = file_plan.library;
   program.executable_build = options.executable;
   RestoreInstanceVerdicts(session.file_request, file_plan, program, summaries);
-  CheckTypes(session, file_plan, modules, snapshots, program, summaries,
-             options.executable);
+  if (const auto types_ok = CheckTypes(session, file_plan, modules, snapshots,
+                                       program, summaries, options.executable);
+      !types_ok) {
+    return std::unexpected(types_ok.error());
+  }
   auto header = LibraryHeader(session.file_request, file_plan, session.source,
                               program, options.syntax_failed);
   if (options.syntax_failed) {
@@ -280,7 +294,11 @@ CHeader CheckFileProgram(FileSession& session, const FilePlan& file_plan,
   checks[active] = "passed";
   active = "ownership";
 
-  CheckOwnership(program, session.source, session.timings);
+  if (const auto ownership_ok =
+          CheckOwnership(program, session.source, session.timings);
+      !ownership_ok) {
+    return std::unexpected(ownership_ok.error());
+  }
   PublishCheckedStd(modules, snapshots, program, session.timings);
   checks[active] = "passed";
   active.clear();

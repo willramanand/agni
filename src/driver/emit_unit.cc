@@ -85,7 +85,11 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
                                              outcome.faulted_text,
                                              outcome.parse_error);
           !parsed) {
-        outcome.internal_error = parsed.error();
+        if (parsed.error().summary_stale) {
+          outcome.summary_stale = true;
+          return false;
+        }
+        outcome.internal_error = parsed.error().message;
         return false;
       }
     } else {
@@ -94,7 +98,8 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
                                  false, &outcome.counts, &failure);
       if (!lowered) {
         if (failure == lowering::LowerFailureKind::SummaryStale) {
-          throw SummaryStale{};
+          outcome.summary_stale = true;
+          return false;
         }
         outcome.internal_error = lowered.error();
         return false;
@@ -132,7 +137,8 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
         auto text = llvm_ir(program, cgus, cgu, options);
         if (!text.ok()) {
           if (text.summary_stale()) {
-            throw SummaryStale{};
+            outcome.summary_stale = true;
+            return false;
           }
           outcome.internal_error = text.message;
           return false;
@@ -156,7 +162,8 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
     auto text_out = llvm_ir(program, cgus, cgu, options);
     if (!text_out.ok()) {
       if (text_out.summary_stale()) {
-        throw SummaryStale{};
+        outcome.summary_stale = true;
+        return false;
       }
       outcome.internal_error = text_out.message;
       return false;

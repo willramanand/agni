@@ -37,7 +37,6 @@
 #include "model/function.h"
 #include "model/interface.h"
 #include "model/program.h"
-#include "model/summary_stale.h"
 #include "model/unit.h"
 #include "noop.hpp"
 #include "partition/partition.h"
@@ -65,7 +64,7 @@ ReachabilityOptions ReachOptions(const FileRequest& file_request,
   return opts;
 }
 
-std::expected<void, std::string> VerifyUnitInputs(
+std::expected<void, ReachabilityError> VerifyUnitInputs(
     PartitionInputs& inputs, const FileRequest& file_request, Program& program,
     const NoopProbe& input_probe, const WarmRecheck& warm,
     SummaryPlan& summary_plan, Timings& timings) {
@@ -77,7 +76,9 @@ std::expected<void, std::string> VerifyUnitInputs(
   } else {
     auto loaded = LoadOrCreateCacheSecret();
     if (!loaded) {
-      return std::unexpected(loaded.error());
+      return std::unexpected(
+          ReachabilityError{ReachabilityError::Kind::kInternalError,
+                            loaded.error()});
     }
     build_secret = *loaded;
   }
@@ -109,6 +110,7 @@ std::expected<void, std::string> VerifyUnitInputs(
     inputs.summary_reach = warm.cached->cached_summary_reach;
     program.body_summaries = warm.cached->cached_body_summaries.get();
   } else if (summaries) {
+    bool stale = false;
     timings.measure("summary_verify", [&] {
       program.interface_surfaces.reset();
       program.deep_interface_hashes.reset();
@@ -129,10 +131,15 @@ std::expected<void, std::string> VerifyUnitInputs(
                 std::string_view(reinterpret_cast<const char*>(
                                      summaries->used[u]->input.data()),
                                  kHashSize)) {
-          throw SummaryStale{};
+          stale = true;
+          return;
         }
       }
     });
+    if (stale) {
+      return std::unexpected(
+          ReachabilityError{ReachabilityError::Kind::kSummaryStale, {}});
+    }
   }
   return {};
 }
@@ -220,7 +227,7 @@ void LoadReachability(PartitionInputs& inputs, const FileRequest& file_request,
 }
 }  // namespace
 
-std::expected<Partition, std::string> PartitionInputs::Prepare(
+std::expected<Partition, ReachabilityError> PartitionInputs::Prepare(
     const FileRequest& file_request, const FilePlan& file_plan,
     Program& program, const NoopProbe& input_probe, const WarmRecheck& warm,
     SnapshotPlan& snapshots, SummaryPlan& summary_plan, Timings& timings) {

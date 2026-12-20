@@ -3,6 +3,7 @@
 #include <llvm-c/Analysis.h>
 
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -41,8 +42,10 @@
 namespace crux {
 namespace fs = std::filesystem;
 
-int EmitObjects(FileSession& session, const FilePlan& file_plan,
-                Program& program, const BodySummaries* summaries) {
+std::expected<int, SummaryStale> EmitObjects(FileSession& session,
+                                              const FilePlan& file_plan,
+                                              Program& program,
+                                              const BodySummaries* summaries) {
   const auto& file_request = session.file_request;
   auto& source = session.source;
   auto& timings = session.timings;
@@ -57,7 +60,10 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
   auto planned_cgus =
       TryPlanPartition(program, file_request.opt_level, ReachabilityOptions{});
   if (!planned_cgus) {
-    source.fail("E9000", planned_cgus.error(), {0, 0});
+    if (planned_cgus.error().kind == ReachabilityError::Kind::kSummaryStale) {
+      return std::unexpected(SummaryStale{});
+    }
+    source.fail("E9000", planned_cgus.error().message, {0, 0});
   }
   const auto cgus = std::move(*planned_cgus);
   const LoweringOptions lowering_options{file_request.trace_resources,
@@ -121,7 +127,7 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
       if (!fast.supported &&
           fast.failure != lowering::LowerFailureKind::None) {
         if (fast.failure == lowering::LowerFailureKind::SummaryStale) {
-          throw SummaryStale{};
+          return std::unexpected(SummaryStale{});
         }
         source.fail("E9000", fast.fallback_reason, {0, 0});
       }
@@ -147,7 +153,7 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
                                built.context, false, nullptr, &failure);
     if (!lowered) {
       if (failure == lowering::LowerFailureKind::SummaryStale) {
-        throw SummaryStale{};
+        return std::unexpected(SummaryStale{});
       }
       source.fail("E9000", lowered.error(), {0, 0});
     }

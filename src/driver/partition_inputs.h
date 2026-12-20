@@ -22,7 +22,7 @@ struct Timings;
 // Keep reachability and input digests alive through publication. Validate
 // skipped units before allowing the backend to use their stored summaries.
 struct PartitionInputs {
-  [[nodiscard]] std::expected<Partition, std::string> Prepare(
+  [[nodiscard]] std::expected<Partition, ReachabilityError> Prepare(
       const FileRequest& file_request, const FilePlan& file_plan,
       Program& program, const NoopProbe& input_probe, const WarmRecheck& warm,
       SnapshotPlan& snapshots, SummaryPlan& summary_plan, Timings& timings);

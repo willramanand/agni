@@ -12,7 +12,6 @@
 #include "driver/file_request.h"
 #include "driver/file_session.h"
 #include "driver/information.h"
-#include "model/summary_stale.h"
 #include "platform/environment.h"
 #include "platform/process_tuning.h"
 #include "progress.hpp"
@@ -100,20 +99,28 @@ int FileSession::ReportFailure() const {
 }
 
 int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
-                   FileAttempt attempt) {
+                   FileAttempt attempt, bool* summary_stale) {
+  if (summary_stale) {
+    *summary_stale = false;
+  }
   FileSession session(argc, argv, exporter);
   const ActiveStages stages(session.timings.stages);
   const progress::Session progress_session;
-  // Wave R6: Stop/SummaryStale boundary plus fallback for out-of-scope throws.
+  // Wave R6: Stop boundary plus fallback for out-of-scope throws.
   try {
     if (!session.Prepare(argc, argv)) {
       return 0;
     }
-    return session.Execute(attempt);
+    auto result = session.Execute(attempt);
+    if (!result) {
+      if (summary_stale) {
+        *summary_stale = true;
+      }
+      return 0;
+    }
+    return *result;
   } catch (const Stop&) {
     session.RecordFailure();
-  } catch (const SummaryStale&) {
-    throw;
   } catch (const std::exception& error) {
     session.source.diagnostics.push_back(
         {"E9000", error.what(), {0, 0}, std::nullopt});

@@ -125,11 +125,22 @@ int RunCompilerCli(int argc, char** argv, const FileExporter& exporter) {
     // published; the build then reruns once with summaries recorded but not
     // read.
     return crux::run_on_frontend_stack([&] {
-      return RunWithSummaryRetry(
-          [&](FileAttempt attempt) {
-            return RunFileAttempt(argc, argv, exporter, attempt);
+      const auto outcome = RunWithSummaryRetry(
+          [&](FileAttempt attempt) -> FileAttemptOutcome {
+            bool stale = false;
+            const int code =
+                RunFileAttempt(argc, argv, exporter, attempt, &stale);
+            return {code, stale};
           },
           [] {});
+      if (outcome.summary_stale) {
+        const std::string_view brand = crux::tool_name;
+        std::fprintf(stderr, "%.*s: fatal error: stale module summary\n",
+                     static_cast<int>(brand.size()),
+                     brand.empty() ? "" : brand.data());
+        return 1;
+      }
+      return outcome.exit_code;
     });
   } catch (const std::exception& error) {
     const std::string_view brand = crux::tool_name;

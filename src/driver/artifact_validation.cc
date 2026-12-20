@@ -374,8 +374,8 @@ struct ValidationPass final : ArtifactValidation {
     }
     return full_hit;
   }
-  void CheckSummaries(const BodySummaries* summaries,
-                      const WarmRecheck& warm) const {
+  [[nodiscard]] std::expected<void, SummaryStale> CheckSummaries(
+      const BodySummaries* summaries, const WarmRecheck& warm) const {
     // P2 b4: a skipped unit has no checked plain bodies to lower; its CGUs must
     // all hit.
     if (summaries) {
@@ -385,7 +385,7 @@ struct ValidationPass final : ArtifactValidation {
         const auto& cgu = cgus.cgus[i];
         if (cgu.whole_program ||
             (!cgu.instances && summaries->Skips(cgu.unit))) {
-          throw SummaryStale{};
+          return std::unexpected(SummaryStale{});
         }
       }
       timings.counters.units_summarized = summaries->skipped_units;
@@ -401,7 +401,7 @@ struct ValidationPass final : ArtifactValidation {
             (!cgu.instances &&
              cgu.unit < warm.cached->unit_had_skipped_bodies.size() &&
              warm.cached->unit_had_skipped_bodies[cgu.unit])) {
-          throw SummaryStale{};
+          return std::unexpected(SummaryStale{});
         }
       }
     }
@@ -409,20 +409,22 @@ struct ValidationPass final : ArtifactValidation {
       const progress::Hold quiet;
       std::cerr << cgu_explain << timings.counters.explain_objects();
     }
+    return {};
   }
 };
 }  // namespace
 
-bool ArtifactValidation::Run(const CHeader& library_header,
-                             UnitInputs& unit_input, bool require_notices,
-                             const BodySummaries* summaries,
-                             const WarmRecheck& warm) const {
+std::expected<bool, SummaryStale> ArtifactValidation::Run(
+    const CHeader& library_header, UnitInputs& unit_input, bool require_notices,
+    const BodySummaries* summaries, const WarmRecheck& warm) const {
   ValidationPass pass(*this);
   const bool hit = timings.measure("artifact_validation", [&] {
     pass.ReadKeys(library_header, unit_input);
     return pass.CheckObjects() && pass.CheckProducts(require_notices);
   });
-  pass.CheckSummaries(summaries, warm);
+  if (const auto checked = pass.CheckSummaries(summaries, warm); !checked) {
+    return std::unexpected(checked.error());
+  }
   return hit;
 }
 }  // namespace crux

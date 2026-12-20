@@ -189,16 +189,25 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
         // Wave R6: boundary catch for exceptions from out-of-scope layers.
         try {
           resp.exit_code = crux::run_on_frontend_stack([&] {
-            return RunWithSummaryRetry(
-                [&](FileAttempt attempt) {
-                  return RunFileAttempt(static_cast<int>(args_copy.size()),
-                                        cargv.data(), exporter, attempt);
+            const auto outcome = RunWithSummaryRetry(
+                [&](FileAttempt attempt) -> FileAttemptOutcome {
+                  bool stale = false;
+                  const int code = RunFileAttempt(
+                      static_cast<int>(args_copy.size()), cargv.data(),
+                      exporter, attempt, &stale);
+                  return {code, stale};
                 },
                 [&] {
                   scope.DiscardOutput();
                   ResetCompilerGlobals();
                   SetStderrIsTerminalOverride(req.stderr_tty);
                 });
+            if (outcome.summary_stale) {
+              std::cerr << tool_name
+                        << ": fatal error: stale module summary\n";
+              return 1;
+            }
+            return outcome.exit_code;
           });
         } catch (const std::exception& error) {
           std::cerr << tool_name << ": fatal error: " << error.what() << '\n';

@@ -10,7 +10,6 @@
 #include "model/body_summaries.h"
 #include "model/body_summary.h"
 #include "model/program.h"
-#include "model/summary_stale.h"
 #include "model/unit.h"
 #include "sema/check_program.h"
 
@@ -49,12 +48,8 @@ void Replay(const UnitSummary& entry, bool expect_stale) {
   summaries.loaded.units.push_back(entry);
   summaries.Index();
   auto program = Fresh(summaries);
-  bool stale = false;
-  try {
-    check(program, false);
-  } catch (const SummaryStale&) {
-    stale = true;
-  }
+  check(program, false);
+  const bool stale = summaries.stale;
   Require(stale == expect_stale, "wrong replay result");
   Require(!summaries.replay_effect && !summaries.replaying_effects,
           "escaped replay hook");

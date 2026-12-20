@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <expected>
 #include <map>
 #include <optional>
 #include <set>
@@ -196,8 +197,8 @@ std::set<std::string> ReadPanicAllowlist(const Program& program, Source& report,
 }
 }  // namespace
 
-void CheckPanicReachability(Program& program, Source& report,
-                            const PanicGateOptions& options) {
+std::expected<void, SummaryStale> CheckPanicReachability(
+    Program& program, Source& report, const PanicGateOptions& options) {
   const Symbols symbols(program);
   const auto& exports = symbols.exports;
   for (const auto& entry : options.entries) {
@@ -221,7 +222,10 @@ void CheckPanicReachability(Program& program, Source& report,
   auto planned_cgus =
       TryPlanPartition(program, options.release, ReachabilityOptions{});
   if (!planned_cgus) {
-    report.fail("E9000", planned_cgus.error(), {0, 0});
+    if (planned_cgus.error().kind == ReachabilityError::Kind::kSummaryStale) {
+      return std::unexpected(SummaryStale{});
+    }
+    report.fail("E9000", planned_cgus.error().message, {0, 0});
   }
   const auto cgus = std::move(*planned_cgus);
   SettleLoweringMemos(program);
@@ -230,7 +234,7 @@ void CheckPanicReachability(Program& program, Source& report,
     auto lowered = llvm_ir(program, cgus, i, lowering);
     if (!lowered.ok()) {
       if (lowered.summary_stale()) {
-        throw SummaryStale{};
+        return std::unexpected(SummaryStale{});
       }
       report.fail("E9000", lowered.message, {0, 0});
     }
@@ -257,7 +261,7 @@ void CheckPanicReachability(Program& program, Source& report,
     found.push_back(std::move(d));
   }
   if (found.empty()) {
-    return;
+    return {};
   }
   auto last = std::move(found.back());
   found.pop_back();
@@ -265,6 +269,7 @@ void CheckPanicReachability(Program& program, Source& report,
     report.diagnostics.push_back(std::move(d));
   }
   report.fail(std::move(last));
+  return {};
 }
 
 }  // namespace crux

@@ -1,9 +1,11 @@
 #ifndef AGNI_SRC_DRIVER_EMIT_BATCH_H_
 #define AGNI_SRC_DRIVER_EMIT_BATCH_H_
+#include <expected>
 #include <filesystem>
 #include <optional>
 
 #include "base/digest.h"
+#include "model/summary_stale.h"
 #include "progress.hpp"
 
 namespace crux {
@@ -32,8 +34,9 @@ struct EmissionBatch {
   UnitInputs& unit_input;
   CguArtifacts& artifacts;
 
-  void Run(FileSession& session,
-           std::optional<progress::Scope>& codegen_stage) const;
+  [[nodiscard]] std::expected<void, SummaryStale> Run(
+      FileSession& session,
+      std::optional<progress::Scope>& codegen_stage) const;
 };
 }  // namespace crux
 #endif  // AGNI_SRC_DRIVER_EMIT_BATCH_H_

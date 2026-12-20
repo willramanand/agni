@@ -10,14 +10,13 @@
 #include "backend/llvm/llvm_api.h"
 #include "backend/llvm/ownership.h"
 #include "lowering/api/emit.h"
-#include "model/summary_stale.h"
 #include "platform/environment.h"
 
 namespace crux {
 IrFaultPlan::IrFaultPlan()
     : fault_(ir_fault(EnvironmentValue("AGNI_INTERNAL_IR_FAULT"))) {}
 
-std::expected<void, std::string> IrFaultPlan::ParseText(
+std::expected<void, IrFaultError> IrFaultPlan::ParseText(
     std::size_t cgu, const Program& program, const Partition& cgus,
     const LoweringOptions& options, const std::filesystem::path& staged_ir,
     LlvmModule& built, std::string& faulted_text,
@@ -28,9 +27,9 @@ std::expected<void, std::string> IrFaultPlan::ParseText(
     auto lowered = llvm_ir(program, cgus, cgu, options);
     if (!lowered.ok()) {
       if (lowered.summary_stale()) {
-        throw SummaryStale{};
+        return std::unexpected(IrFaultError{true, {}});
       }
-      return std::unexpected(lowered.message);
+      return std::unexpected(IrFaultError{false, lowered.message});
     }
     faulted_text = std::move(lowered.text);
     inject_ir_fault(faulted_text, fault_);

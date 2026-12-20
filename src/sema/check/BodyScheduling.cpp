@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
+#include <expected>
 #include <initializer_list>
 #include <ios>
 #include <memory>
@@ -1036,21 +1037,23 @@ void Checker::check_plain_body(Function& f) {
     recover(s, [&] { body(f); });
 }
 
-void Checker::schedule_bodies(Program& program, const PhaseUnits& phase_units,
-                              std::vector<std::unique_ptr<Checker>>& checkers,
-                              DeclarationRecovery& recovery, AssociatedChecks& associated_checks,
-                              std::vector<DefaultConformanceUse>& default_conformance_uses,
-                              CheckIndex& check_scope, BodyCheckRunStats& total_stats,
-                              const PassReport* report, bool executable) {
-    auto prepare_unit_bodies = [&](Unit& unit, size_t index) {
+std::expected<void, SummaryStale> Checker::schedule_bodies(
+    Program& program, const PhaseUnits& phase_units,
+    std::vector<std::unique_ptr<Checker>>& checkers, DeclarationRecovery& recovery,
+    AssociatedChecks& associated_checks,
+    std::vector<DefaultConformanceUse>& default_conformance_uses, CheckIndex& check_scope,
+    BodyCheckRunStats& total_stats, const PassReport* report, bool executable) {
+    auto prepare_unit_bodies = [&](Unit& unit, size_t index) -> bool {
         CheckBodySignatures(program, unit, recovery);
         if (program.body_summaries) {
             if (const auto entered =
                     program.body_summaries->EnterUnit(program, index, ParseLazyBody);
                 !entered) {  // P2 b4
-                throw SummaryStale{};
+                program.body_summaries->stale = true;
+                return false;
             }
         }
+        return true;
     };
     program.checking_phase = Program::phase_bodies;
     check_scope.PrepareBodies();
@@ -1146,7 +1149,9 @@ void Checker::schedule_bodies(Program& program, const PhaseUnits& phase_units,
             const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = *program.units[index];
             const PassStep step(progress, unit.module.name);
-            prepare_unit_bodies(unit, index);
+            if (!prepare_unit_bodies(unit, index)) {
+                return std::unexpected(SummaryStale{});
+            }
             checkers[index]->run(executable && index == 0);
             // The next unit's summary key reads its imports' interfaces.
             checkers[index]->check_void_calls();
@@ -1169,7 +1174,9 @@ void Checker::schedule_bodies(Program& program, const PhaseUnits& phase_units,
                 const size_t diag_start = unit.source->diagnostics.size();
                 const size_t warn_start = unit.source->warnings.size();
                 try {
-                    prepare_unit_bodies(unit, index);
+                    if (!prepare_unit_bodies(unit, index)) {
+                        return std::unexpected(SummaryStale{});
+                    }
                     checkers[index]->run_serial_prefix(executable && index == 0);
                     prefix_captures[index].entered = true;
                     initial_base_symbol =
@@ -1386,6 +1393,7 @@ void Checker::schedule_bodies(Program& program, const PhaseUnits& phase_units,
     }
     CheckDeferredBodyObligations(program, phase_units, default_conformance_uses,
                                  deferred_checks);
+    return {};
 }
 
 }  // namespace crux

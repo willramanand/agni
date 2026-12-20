@@ -22,7 +22,6 @@
 #include "driver/partition_strategy.h"
 #include "model/body_summaries.h"
 #include "model/program.h"
-#include "model/summary_stale.h"
 #include "model/unit.h"
 #include "partition/codegen_units.h"
 #include "partition/instance_counters.h"
@@ -47,14 +46,18 @@ Partition PlanPartition(Program& program, int opt_level,
   auto planned = TryPlanPartition(program, opt_level, reach_opts, summary_reach,
                                   borrow_work);
   if (!planned) {
-    std::fprintf(stderr, "internal error: %s\n", planned.error().c_str());
+    const char* msg =
+        planned.error().kind == ReachabilityError::Kind::kSummaryStale
+            ? "stale module summary"
+            : planned.error().message.c_str();
+    std::fprintf(stderr, "internal error: %s\n", msg);
     std::fflush(stderr);
     std::abort();
   }
   return std::move(*planned);
 }
 
-std::expected<Partition, std::string> TryPlanPartition(
+std::expected<Partition, ReachabilityError> TryPlanPartition(
     Program& program, int opt_level, const ReachabilityOptions& reach_opts,
     const SummaryReachMap* summary_reach, uint64_t* borrow_work) {
   namespace fs = std::filesystem;
@@ -181,10 +184,7 @@ std::expected<Partition, std::string> TryPlanPartition(
     auto planned =
         PlanReachableInstances(program, result, reach_opts, replay, counters);
     if (!planned) {
-      if (planned.error().kind == ReachabilityError::Kind::kSummaryStale) {
-        throw SummaryStale{};
-      }
-      return std::unexpected(planned.error().message);
+      return std::unexpected(planned.error());
     }
     plan.emplace(std::move(*planned));
     reach = &plan->reach;

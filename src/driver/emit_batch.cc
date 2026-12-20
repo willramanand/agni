@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <expected>
 #include <iostream>
 #include <optional>
 #include <sstream>
@@ -107,8 +108,8 @@ std::uint64_t CguWeight(const FileRequest& file_request, const Partition& cgus,
 }
 }  // namespace
 
-void EmissionBatch::Run(FileSession& session,
-                        std::optional<progress::Scope>& codegen_stage) const {
+std::expected<void, SummaryStale> EmissionBatch::Run(
+    FileSession& session, std::optional<progress::Scope>& codegen_stage) const {
   const auto& file_request = session.file_request;
   auto& source = session.source;
   auto& timings = session.timings;
@@ -246,7 +247,8 @@ void EmissionBatch::Run(FileSession& session,
               if (!res.supported &&
                   res.failure != lowering::LowerFailureKind::None) {
                 if (res.failure == lowering::LowerFailureKind::SummaryStale) {
-                  throw SummaryStale{};
+                  outcome.summary_stale = true;
+                  return false;
                 }
                 outcome.internal_error = std::move(res.fallback_reason);
                 return false;
@@ -284,8 +286,10 @@ void EmissionBatch::Run(FileSession& session,
           if (fast_escaped[idx]) {
             escaped_by_cgu[cgu] = fast_escaped[idx];
             fast_failed = true;
-          } else if (outcomes[cgu].internal_error.has_value()) {
-            // Do not fall back to LLVM on an internal lowering error.
+          } else if (outcomes[cgu].summary_stale ||
+                     outcomes[cgu].internal_error.has_value()) {
+            // Do not fall back to LLVM on a stale summary or internal lowering
+            // error.
             fast_failed = true;
           } else if (!outcomes[cgu].fast_used) {
             llvm_misses.push_back(cgu);
@@ -343,12 +347,17 @@ void EmissionBatch::Run(FileSession& session,
         }
       }
     });
-    // Report escaped worker signals (SummaryStale) and internal errors before
-    // scheduled outcome checks so skipped LLVM/pool CGUs (!outcome.ran) never
-    // mask an earlier or later failure.
+    // Report escaped worker signals, stale summaries, and internal errors
+    // before scheduled outcome checks so skipped LLVM/pool CGUs (!outcome.ran)
+    // never mask an earlier or later failure.
     for (const std::size_t cgu : artifacts.misses) {
       if (escaped_by_cgu[cgu]) {
         std::rethrow_exception(escaped_by_cgu[cgu]);
+      }
+    }
+    for (const std::size_t cgu : artifacts.misses) {
+      if (outcomes[cgu].summary_stale) {
+        return std::unexpected(SummaryStale{});
       }
     }
     for (const std::size_t cgu : artifacts.misses) {
@@ -378,7 +387,7 @@ void EmissionBatch::Run(FileSession& session,
         auto text = llvm_ir(program, cgus, cgu, options_for(cgu));
         if (!text.ok()) {
           if (text.summary_stale()) {
-            throw SummaryStale{};
+            return std::unexpected(SummaryStale{});
           }
           source.fail("E9000", text.message, {0, 0});
         }
@@ -449,5 +458,6 @@ void EmissionBatch::Run(FileSession& session,
   }
   fatal_scope.reset();
   crash_guard.reset();
+  return {};
 }
 }  // namespace crux

@@ -1,6 +1,7 @@
 #include "driver/checked_actions.h"
 
 #include <algorithm>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -70,8 +71,8 @@ void CheckLint(FileSession& session, const FilePlan& file_plan,
   active.clear();
 }
 
-void CheckPanics(FileSession& session, const FilePlan& file_plan,
-                 Program& program) {
+[[nodiscard]] std::expected<void, SummaryStale> CheckPanics(
+    FileSession& session, const FilePlan& file_plan, Program& program) {
   auto& file_request = session.file_request;
   auto& source = session.source;
   auto& active = session.active;
@@ -83,9 +84,14 @@ void CheckPanics(FileSession& session, const FilePlan& file_plan,
   active = "panics";
   file_request.panic_gate.release = file_plan.optimize;
   file_request.panic_gate.unsafe_checks = file_plan.unsafe_checks;
-  CheckPanicReachability(program, source, file_request.panic_gate);
+  if (const auto checked =
+          CheckPanicReachability(program, source, file_request.panic_gate);
+      !checked) {
+    return std::unexpected(checked.error());
+  }
   checks[active] = "passed";
   active.clear();
+  return {};
 }
 
 void CheckDocumentation(FileSession& session, Program& program) {
@@ -269,7 +275,7 @@ int FinishCheck(FileSession& session, Program& program,
 }
 }  // namespace
 
-std::optional<int> RunCheckedActions(
+std::expected<std::optional<int>, SummaryStale> RunCheckedActions(
     FileSession& session, const FilePlan& file_plan, Program& program,
     const BuildIdentity& build_identity, const NoopProbe& input_probe,
     OutputGuard& output_guard, WarmRecheck& warm,
@@ -281,18 +287,23 @@ std::optional<int> RunCheckedActions(
   if (file_request.lint_check) {
     CheckLint(session, file_plan, program);
     if (input_probe.hit && file_request.strict_build) {
-      return ReuseOutput(session, build_identity.request, *input_probe.hit);
+      return std::optional<int>(
+          ReuseOutput(session, build_identity.request, *input_probe.hit));
     }
   }
   if (!file_request.panic_gate.entries.empty() ||
       !file_request.panic_gate.allowlist_path.empty()) {
-    CheckPanics(session, file_plan, program);
+    if (const auto panics = CheckPanics(session, file_plan, program); !panics) {
+      return std::unexpected(panics.error());
+    }
   }
   CheckDocumentation(session, program);
   if (file_request.doc_command)
-    return WriteDocumentation(session, file_plan, program, output_guard);
+    return std::optional<int>(
+        WriteDocumentation(session, file_plan, program, output_guard));
   if (file_request.command == "check")
-    return FinishCheck(session, program, output_guard, warm, summaries);
-  return std::nullopt;
+    return std::optional<int>(
+        FinishCheck(session, program, output_guard, warm, summaries));
+  return std::optional<int>(std::nullopt);
 }
 }  // namespace crux

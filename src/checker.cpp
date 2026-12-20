@@ -310,10 +310,11 @@ class Phases {
     void annotations_declare() {
         CheckAnnotationDeclarations(program, phase_units, recovery_);
     }
-    void bodies(CheckIndex& check_scope, BodyCheckRunStats& total_stats) {
-        Checker::schedule_bodies(program, phase_units, checkers, recovery_, associated_checks_,
-                                 default_conformance_uses, check_scope, total_stats, report_,
-                                 executable);
+    [[nodiscard]] std::expected<void, SummaryStale> bodies(CheckIndex& check_scope,
+                                                           BodyCheckRunStats& total_stats) {
+        return Checker::schedule_bodies(program, phase_units, checkers, recovery_,
+                                        associated_checks_, default_conformance_uses, check_scope,
+                                        total_stats, report_, executable);
     }
 };
 
@@ -380,10 +381,14 @@ void run_phases(Program& program, bool executable, CheckScope scope,
         timed("propagate", [&] { phases.propagate(); });
         timed("traits", [&] { phases.traits(); });
         timed("annotations_declare", [&] { phases.annotations_declare(); });
+        std::expected<void, SummaryStale> bodies_res;
         timed("bodies", [&] {
             BodyCheckRunStats local;
-            phases.bodies(check_scope, stats ? *stats : local);
+            bodies_res = phases.bodies(check_scope, stats ? *stats : local);
         });
+        if (!bodies_res) {
+            return;
+        }
         if (const auto collected = collect_consumed_surfaces(program); !collected) {
             std::fprintf(stderr, "internal error: %s\n", collected.error().c_str());
             std::fflush(stderr);

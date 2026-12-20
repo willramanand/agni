@@ -1,6 +1,8 @@
 #ifndef AGNI_SRC_SEMA_CHECKER_INTERNAL_HPP_
 #define AGNI_SRC_SEMA_CHECKER_INTERNAL_HPP_
 
+#include <expected>
+#include "model/summary_stale.h"
 #include "analysis/PassReport.hpp"
 #include "analysis/recheck.h"
 #include "analysis/resolution.h"
@@ -1701,12 +1703,12 @@ class Checker : private FunctionContext {
     void prepare_for_body_recheck();
 
     void check_plain_body(Function& f);
-    static void schedule_bodies(Program& program, const PhaseUnits& phase_units,
-                                std::vector<std::unique_ptr<Checker>>& checkers,
-                                DeclarationRecovery& recovery, AssociatedChecks& associated_checks,
-                                std::vector<DefaultConformanceUse>& default_conformance_uses,
-                                CheckIndex& check_scope, BodyCheckRunStats& total_stats,
-                                const PassReport* report, bool executable);
+    [[nodiscard]] static std::expected<void, SummaryStale> schedule_bodies(
+        Program& program, const PhaseUnits& phase_units,
+        std::vector<std::unique_ptr<Checker>>& checkers, DeclarationRecovery& recovery,
+        AssociatedChecks& associated_checks,
+        std::vector<DefaultConformanceUse>& default_conformance_uses, CheckIndex& check_scope,
+        BodyCheckRunStats& total_stats, const PassReport* report, bool executable);
 };
 
 }  // namespace crux

@@ -24,6 +24,7 @@ struct LoweringOptions;
 struct CguOutcome {
   bool ran = false;
   bool fast_used = false;
+  bool summary_stale = false;
   std::string fast_fallback_reason;
   lowering::IrCounts counts;
   std::string parse_error, verify_error, faulted_text, sink_mismatch,

@@ -4,8 +4,11 @@
 // R6a-5 panic reachability gate. Only --deny-panic-from requests this
 // analysis of exported C functions.
 
+#include <expected>
 #include <string>
 #include <vector>
+
+#include "model/summary_stale.h"
 
 namespace crux {
 struct Program;
@@ -29,8 +32,8 @@ struct PanicGateOptions {
 // pointer (assumed to panic) is an E0613 on the entry naming the shortest call
 // chain; all entries are reported, then Stop. Allowlisted functions are not
 // entered. A bad entry or allowlist is E0005.
-void CheckPanicReachability(Program& program, Source& report,
-                            const PanicGateOptions& options);
+[[nodiscard]] std::expected<void, SummaryStale> CheckPanicReachability(
+    Program& program, Source& report, const PanicGateOptions& options);
 }  // namespace crux
 
 #endif  // AGNI_SRC_DRIVER_PANIC_GATE_H_

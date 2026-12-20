@@ -1,12 +1,14 @@
 #ifndef AGNI_SRC_DRIVER_FILE_SESSION_H_
 #define AGNI_SRC_DRIVER_FILE_SESSION_H_
 
+#include <expected>
 #include <map>
 #include <memory>
 #include <string>
 
 #include "driver/file_export.h"
 #include "driver/file_request.h"
+#include "model/summary_stale.h"
 #include "noop.hpp"
 #include "source/source_file.h"
 
@@ -19,7 +21,7 @@ struct FileSession {
   FileSession(int argc, char** argv, const FileExporter& exporter);
 
   bool Prepare(int argc, char** argv);
-  int Execute(FileAttempt attempt);
+  [[nodiscard]] std::expected<int, SummaryStale> Execute(FileAttempt attempt);
   void RecordFailure();
   int ReportFailure() const;
 

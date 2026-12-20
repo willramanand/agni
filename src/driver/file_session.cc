@@ -101,7 +101,7 @@
 
 namespace crux {
 namespace fs = std::filesystem;
-int FileSession::Execute(FileAttempt attempt) {
+std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   const bool retry = attempt == FileAttempt::kWithoutSummaries;
   const auto& exporter = file_request.file_export.exporter;
   CHeader library_header;
@@ -200,14 +200,22 @@ int FileSession::Execute(FileAttempt attempt) {
                 {0, 0});
   }
   if (!warm.reused) {
-    library_header = CheckFileProgram(
+    auto checked = CheckFileProgram(
         *this, file_plan, modules, snapshots, program,
         summaries ? &*summaries : nullptr, {is_exec, syntax_failed});
+    if (!checked) {
+      return std::unexpected(checked.error());
+    }
+    library_header = std::move(*checked);
   }
-  if (auto result = RunCheckedActions(*this, file_plan, program, build_identity,
-                                      input_probe, output_guard, warm,
-                                      summaries ? &*summaries : nullptr)) {
-    return *result;
+  auto action = RunCheckedActions(*this, file_plan, program, build_identity,
+                                  input_probe, output_guard, warm,
+                                  summaries ? &*summaries : nullptr);
+  if (!action) {
+    return std::unexpected(action.error());
+  }
+  if (*action) {
+    return **action;
   }
   checks["code_generation"] = "not_run";
   checks["link"] = "not_run";
@@ -257,7 +265,10 @@ int FileSession::Execute(FileAttempt attempt) {
       inputs.Prepare(file_request, file_plan, program, input_probe, warm,
                      snapshots, summary_plan, timings);
   if (!prepared_cgus) {
-    source.fail("E9000", prepared_cgus.error(), {0, 0});
+    if (prepared_cgus.error().kind == ReachabilityError::Kind::kSummaryStale) {
+      return std::unexpected(SummaryStale{});
+    }
+    source.fail("E9000", prepared_cgus.error().message, {0, 0});
   }
   const auto cgus = std::move(*prepared_cgus);
   const size_t cgu_count = cgus.cgus.size();
@@ -328,9 +339,13 @@ int FileSession::Execute(FileAttempt attempt) {
   const ArtifactValidation validation{
       file_request, file_plan, build_identity, program,   cgus,
       cache,        snapshots, cache_state,    artifacts, timings};
-  const bool hit =
+  auto validated =
       validation.Run(library_header, unit_input, !vendor_needed.empty(),
                      summaries ? &*summaries : nullptr, warm);
+  if (!validated) {
+    return std::unexpected(validated.error());
+  }
+  const bool hit = *validated;
   // The record of the executable this build linked (none on a hit).
   std::optional<Digest> linked;
   // P2 b1: the linked executable's file_product_digest, read with its record
@@ -384,7 +399,9 @@ int FileSession::Execute(FileAttempt attempt) {
         file_plan,  fault_plan,   program,   cgus,       library_header,
         cache,      staging.path, staged_ir, staged_irs, cache_state.secret,
         unit_input, artifacts};
-    emission.Run(*this, codegen_stage);
+    if (const auto emitted = emission.Run(*this, codegen_stage); !emitted) {
+      return std::unexpected(emitted.error());
+    }
     PublishBuiltObjects(program, cgus, snapshots, cache_state, artifacts,
                         file_request.jobs);
     timings.counters.cgus_reused += cgu_count - artifacts.misses.size();

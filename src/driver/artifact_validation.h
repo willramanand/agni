@@ -1,7 +1,10 @@
 #ifndef AGNI_SRC_DRIVER_ARTIFACT_VALIDATION_H_
 #define AGNI_SRC_DRIVER_ARTIFACT_VALIDATION_H_
 
+#include <expected>
 #include <filesystem>
+
+#include "model/summary_stale.h"
 
 namespace crux {
 struct BodySummaries;
@@ -33,9 +36,10 @@ struct ArtifactValidation {
   CguArtifacts& artifacts;
   Timings& timings;
 
-  bool Run(const CHeader& library_header, UnitInputs& unit_input,
-           bool require_notices, const BodySummaries* summaries,
-           const WarmRecheck& warm) const;
+  [[nodiscard]] std::expected<bool, SummaryStale> Run(
+      const CHeader& library_header, UnitInputs& unit_input,
+      bool require_notices, const BodySummaries* summaries,
+      const WarmRecheck& warm) const;
 };
 }  // namespace crux
 #endif  // AGNI_SRC_DRIVER_ARTIFACT_VALIDATION_H_

@@ -6,11 +6,11 @@
 #include <string>
 
 #include "partition/partition.h"
+#include "partition/reachability.h"
 
 namespace crux {
 
 struct Program;
-struct ReachabilityOptions;
 struct SummaryReachMap;
 
 // D33 / D-P2.30: O0, O1, and O2 (default `O2Cgus::kModule`) -> one CGU per live
@@ -25,7 +25,7 @@ Partition PlanPartition(Program& program, int opt_level,
                         const ReachabilityOptions& reach_opts,
                         const SummaryReachMap* summary_reach = nullptr,
                         uint64_t* borrow_work = nullptr);
-[[nodiscard]] std::expected<Partition, std::string> TryPlanPartition(
+[[nodiscard]] std::expected<Partition, ReachabilityError> TryPlanPartition(
     Program& program, int opt_level, const ReachabilityOptions& reach_opts,
     const SummaryReachMap* summary_reach = nullptr,
     uint64_t* borrow_work = nullptr);

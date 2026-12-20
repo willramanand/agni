@@ -63,7 +63,7 @@ struct SummaryReport {
 // source key has a summary lexes its recorded plain bodies as lazy
 // placeholders. A lazy unit that then takes no summary parses them at
 // EnterUnit (no pass before a unit's bodies reads a plain free fn's body); one
-// that fails to parse alone throws SummaryStale.
+// that fails to parse alone returns SummaryStale.
 struct BodySummaries final : BodySkips {
   Digest secret{};
   std::string context;  // check context folded into each prediction
@@ -79,6 +79,7 @@ struct BodySummaries final : BodySkips {
   SummaryFile loaded;
   SummaryFile std_loaded;
   bool read = true;  // false: record only (the retry after SummaryStale)
+  bool stale = false;
   bool trace = false;
   std::string_view miss = "prediction_miss";
   BodyEffects active_effects;  // the checker processes plain bodies serially
