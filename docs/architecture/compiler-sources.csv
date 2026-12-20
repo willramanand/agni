@@ -815,6 +815,9 @@ src/cache/snapshot/package_surface.cc,src/cache/snapshot/PackageSurfaceInternal.
 src/cache/snapshot/package_surface.cc,src/cache/snapshot/PackageSurfaceWrite.cpp,cache/snapshot,src/cache/snapshot/PackageSurfaceWrite.cpp,7,all,crux_frontend,serialize function and nominal surface facets and trace reachability
 src/cache/snapshot/package_surface.cc,src/cache/snapshot/PackageSurfaceDeps.cpp,cache/snapshot,src/cache/snapshot/PackageSurfaceDeps.cpp,7,all,crux_frontend,scan ast and type references for upstream package surface deps
 src/std_snapshot.cpp,src/cache/snapshot/hydrate.cc,cache/snapshot,src/cache/snapshot/hydrate.cc,7,all,crux_frontend,split by responsibility
+src/cache/snapshot/hydrate.cc,src/cache/snapshot/HydrateInternal.hpp,cache/snapshot,src/cache/snapshot/HydrateInternal.hpp,7,all,,shared hydration context reference resolvers and undo helpers
+src/cache/snapshot/hydrate.cc,src/cache/snapshot/HydrateFixups.cpp,cache/snapshot,src/cache/snapshot/HydrateFixups.cpp,7,all,crux_frontend,apply snapshot unit pointer fixups and hydrate nominal tables
+src/cache/snapshot/hydrate.cc,src/cache/snapshot/HydrateTables.cpp,cache/snapshot,src/cache/snapshot/HydrateTables.cpp,7,all,crux_frontend,hydrate conformance tables body checks and verify completeness
 src/std_snapshot.cpp,src/cache/snapshot/manifest.h,cache/snapshot,src/cache/snapshot/manifest.h,7,all,,split by responsibility
 src/std_snapshot.cpp,src/cache/snapshot/manifest.cc,cache/snapshot,src/cache/snapshot/manifest.cc,7,all,crux_frontend,split by responsibility
 src/std_snapshot.cpp,src/cache/snapshot/snapshot_writer.h,cache/snapshot,src/cache/snapshot/snapshot_writer.h,7,all,,split by responsibility
