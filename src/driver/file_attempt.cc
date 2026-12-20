@@ -17,6 +17,7 @@
 #include "progress.hpp"
 #include "source/source_file.h"
 #include "stage_timer.hpp"
+#include "support/stage_timer.h"
 
 namespace crux {
 namespace fs = std::filesystem;

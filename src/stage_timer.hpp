@@ -3,46 +3,25 @@
 // library stays free of the noop / driver code. No active map (LSP, tests) = no clock read.
 #pragma once
 
-#include <chrono>
-#include <map>
 #include <string>
 #include <utility>
 
+#include "support/stage_timer.h"
+
 namespace crux {
-using StageMap = std::map<std::string, double>;
 // The stage map of the build running on this thread; set by Agni for the frontend only (the
 // codegen pool reports through its own outcome fields).
 inline thread_local StageMap* active_stages = nullptr;
-// Adds the time from construction to stop() (or destruction) to `name` in the active map.
-// Repeated scopes of one name sum (one per loaded module, say).
+
+// The driver binds ambient timers at scope entry on the calling thread.
 class StageScope {
   public:
-    explicit StageScope(std::string name) : stages_(active_stages), name_(std::move(name)) {
-        if (stages_) {
-            start_ = std::chrono::steady_clock::now();
-        }
-    }
-    StageScope(const StageScope&) = delete;
-    StageScope& operator=(const StageScope&) = delete;
-    ~StageScope() {
-        try {
-            stop();
-        } catch (...) {
-            stages_ = nullptr; // out of memory while timing: drop this sample, never throw here
-        }
-    }
+    explicit StageScope(std::string name) : timer_(active_stages, std::move(name)) {}
     void stop() {
-        if (stages_) {
-            (*stages_)[name_] +=
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start_)
-                    .count();
-            stages_ = nullptr;
-        }
+        timer_.Stop();
     }
 
   private:
-    StageMap* stages_;
-    std::string name_;
-    std::chrono::steady_clock::time_point start_;
+    StageTimer timer_;
 };
 } // namespace crux

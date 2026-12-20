@@ -22,6 +22,7 @@ struct StdSnapshot;
 struct PackageSnapshot;
 struct BodySkips;
 
+struct LoadObserver;
 struct SourcePlan;
 struct SourceProvider;
 
@@ -52,7 +53,7 @@ struct DiscoveryInputs {
 Program DiscoverModules(Source& entry, Module module,
                         const std::filesystem::path& root,
                         const SourcePlan* plan, const BuildConfig& build,
-                        const ModuleReuse& reuse,
+                        const ModuleReuse& reuse, LoadObserver& observer,
                         const DiscoveryInputs& inputs);
 
 }  // namespace crux

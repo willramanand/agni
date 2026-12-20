@@ -11,7 +11,7 @@
 #include "source/package_plan.h"
 #include "platform/files.h"
 #include "source/source_limits.h"
-#include "stage_timer.hpp"
+#include "support/stage_timer.h"
 #include "target.hpp"
 #include "work_counts.hpp"
 

@@ -1,6 +1,7 @@
 #include "modules/load.h"
 
 #include <chrono>
+#include <cstddef>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -13,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/file_metadata.h"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "daemon.hpp"
@@ -23,12 +25,16 @@
 #include "model/module.h"
 #include "model/program.h"
 #include "model/unit.h"
+#include "modules/discovery.h"
+#include "modules/load_observer.h"
 #include "modules/source_provider.h"
 #include "source/body_skips.h"
+#include "source/module_lookup.h"
 #include "source/package_plan.h"
 #include "source/source_file.h"
 #include "source/source_origin.h"
 #include "source/span.h"
+#include "support/stage_timer.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "target.hpp"
@@ -75,6 +81,62 @@ Module Read(Source& entry) {
   return Parse(entry, Lex(entry));
 }
 
+struct Reports final : LoadObserver {
+  std::vector<std::string> events;
+  mutable StageMap times;
+
+  void Begin(size_t loaded) override {
+    events.push_back("begin:" + std::to_string(loaded));
+  }
+  void Advance(const std::string& path) override {
+    events.push_back(fs::path(path).filename().string());
+  }
+  void End() noexcept override { ended = true; }
+  StageMap* Timings() const noexcept override { return &times; }
+  bool ended = false;
+};
+
+void Observers() {
+  Files files;
+  files.open["helper.agni"] = "module helper;";
+  // Overlay resolution never consults the daemon. Use a fresh observer per
+  // walk, and ensure teardown occurs even when the final diagnostic stops the
+  // load.
+  const ModuleReuse unused{
+      [](const fs::path&, size_t, ModuleAstLookup&) -> bool {
+        throw std::runtime_error("unexpected lookup");
+      },
+      [](const BodySkips*, const fs::path&, const ModuleAstLookup&,
+         const Source&,
+         Module&) -> bool { throw std::runtime_error("unexpected reuse"); },
+      [](const fs::path&, const FileStatMeta&, const Source&,
+         const std::vector<Span>&, const Module&) {
+        throw std::runtime_error("unexpected publication");
+      }};
+  for (const bool fail : {false, true}) {
+    Reports reports;
+    auto entry = files.Entry(fail ? "module app; import helper; import missing;"
+                                  : "module app; import helper;");
+    bool stopped = false;
+    try {
+      (void)DiscoverModules(entry, Read(entry), files.root, nullptr,
+                            BuildConfig{&host_target()}, unused, reports,
+                            {.sources = &files});
+    } catch (const Stop&) {
+      stopped = true;
+    }
+    Require(stopped == fail && reports.ended,
+            "end progress after success and Stop");
+    Require(
+        reports.events == std::vector<std::string>{"begin:1", "helper.agni"},
+        "count only the entry and the opened module");
+    Require(reports.times.size() == 3 &&
+                reports.times.contains("load_modules.read") &&
+                reports.times.contains("load_modules.lex") &&
+                reports.times.contains("load_modules.parse"),
+            "all serial phases reported to this walk");
+  }
+}
 void Discovery() {
   Files files;
   files.Write("leaf.agni", "module leaf;");
@@ -211,6 +273,7 @@ void StalePackage() {
 
 int main() {
   try {
+    crux::Observers();
     crux::Discovery();
     crux::Partial();
     crux::Reject("module std::bad; pub fn hidden() {}", "E0116");

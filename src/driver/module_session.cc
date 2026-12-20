@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -14,10 +15,14 @@
 #include "model/program.h"
 #include "modules/discovery.h"
 #include "modules/load.h"
+#include "modules/load_observer.h"
+#include "progress.hpp"
 #include "source/body_skips.h"
 #include "source/module_lookup.h"
 #include "source/source_file.h"
 #include "source/span.h"
+#include "stage_timer.hpp"
+#include "support/stage_timer.h"
 #include "target.hpp"
 
 namespace crux {
@@ -61,6 +66,20 @@ void StoreModuleAst(const fs::path& path, const FileStatMeta& stat,
   }
 }
 
+class SessionObserver final : public LoadObserver {
+ public:
+  void Begin(size_t loaded) override {
+    scope_.emplace(progress::Stage::load, 0);
+    progress::reset_counts(0, loaded);
+  }
+  void Advance(const std::string& path) override { progress::advance(&path); }
+  void End() noexcept override { scope_.reset(); }
+  StageMap* Timings() const noexcept override { return active_stages; }
+
+ private:
+  std::optional<progress::Scope> scope_;
+};
+
 constexpr ModuleReuse kReuse{DaemonLookupModuleAst, TryReuseModuleAst,
                              StoreModuleAst};
 
@@ -73,15 +92,17 @@ Program LoadProgram(Source& entry, Module module, const fs::path& root,
 }
 Program LoadProgram(Source& entry, Module module, const fs::path& root,
                     const SourcePlan* source_plan, const BuildConfig& build) {
+  SessionObserver observer;
   return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse, {});
+                         kReuse, observer, {});
 }
 Program LoadProgram(Source& entry, Module module, const fs::path& root,
                     const SourcePlan* source_plan, const BuildConfig& build,
                     const BodySkips* skips, const StdSnapshot* std_snapshot,
                     bool decl_only_std) {
+  SessionObserver observer;
   return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse,
+                         kReuse, observer,
                          {.skips = skips,
                           .decl_only_std = decl_only_std,
                           .std_snapshot = std_snapshot});
@@ -94,8 +115,9 @@ Program LoadProgramWithPkgSnapshots(
         pkg_snapshots,
     const std::unordered_map<std::string, fs::path>* pkg_roots,
     bool decl_only_std, std::string_view root_pkg_label_override) {
+  SessionObserver observer;
   return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse,
+                         kReuse, observer,
                          {.skips = skips,
                           .decl_only_std = decl_only_std,
                           .std_snapshot = std_snapshot,
@@ -121,8 +143,9 @@ Program LoadProgram(Source& entry, Module module, const fs::path& root,
 Program LoadProgram(Source& entry, Module module, const fs::path& root,
                     const SourcePlan* source_plan, const BuildConfig& build,
                     const SourceProvider& sources) {
+  SessionObserver observer;
   return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse, {.sources = &sources});
+                         kReuse, observer, {.sources = &sources});
 }
 Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
                            const SourcePlan* source_plan,
@@ -135,8 +158,10 @@ Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
                            const SourcePlan* source_plan,
                            const BuildConfig& build,
                            const SourceProvider& sources) {
+  SessionObserver observer;
   return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse, {.sources = &sources, .keep_partial = true});
+                         kReuse, observer,
+                         {.sources = &sources, .keep_partial = true});
 }
 
 }  // namespace crux

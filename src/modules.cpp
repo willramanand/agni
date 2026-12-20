@@ -26,7 +26,8 @@
 #include "platform/file_stat.h"
 #include "source/source_origin.h"
 #include "platform/files.h"
-#include "progress.hpp"
+#include "modules/load_observer.h"
+#include "support/stage_timer.h"
 #include "analysis/module_admission.h"
 #include "source/filesystem_probe.h"
 #include "source/input_probe.h"
@@ -34,7 +35,6 @@
 #include "source/source_file.h"
 #include "source/source_limits.h"
 #include "source/span.h"
-#include "stage_timer.hpp"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/references.h"
@@ -89,6 +89,7 @@ class Loader final {
     std::map<std::string, size_t> names;
     std::set<size_t> active, complete;
     const ModuleReuse& reuse;
+    LoadObserver& observer;
     const SourceProvider* sources = nullptr;
     // P2 b4 slice 2: bodies an import's module summary lets the loader leave unlexed.
     const BodySkips* body_skips = nullptr;
@@ -111,12 +112,12 @@ class Loader final {
             used_skips->clear();
         }
         if (decl_only) {
-            StageScope lex_scope("load_modules.lex");
+            StageTimer lex_scope(observer.Timings(), "load_modules.lex");
             auto tokens = Lex(source);
-            lex_scope.stop();
-            StageScope parse_scope("load_modules.parse");
+            lex_scope.Stop();
+            StageTimer parse_scope(observer.Timings(), "load_modules.parse");
             module = ParseDeclOnly(source, tokens);
-            parse_scope.stop();
+            parse_scope.Stop();
             if (used_skips) {
                 for (const auto& f : module.functions) {
                     if (f.lazy_body.end != 0) {
@@ -133,13 +134,13 @@ class Loader final {
                 const size_t warnings = source.warnings.size();
                 bool taken = false;
                 try {
-                    StageScope lex_scope("load_modules.lex");
+                    StageTimer lex_scope(observer.Timings(), "load_modules.lex");
                     auto tokens = LexSkipping(source, spans);
-                    lex_scope.stop();
+                    lex_scope.Stop();
                     if (tokens) {
-                        StageScope parse_scope("load_modules.parse");
+                        StageTimer parse_scope(observer.Timings(), "load_modules.parse");
                         module = Parse(source, *tokens);
-                        parse_scope.stop();
+                        parse_scope.Stop();
                         const auto lazy =
                             std::ranges::count_if(module.functions, [](const Function& f) {
                                 return f.lazy_body.end != 0;
@@ -162,12 +163,12 @@ class Loader final {
                 module = Module{};
             }
         }
-        StageScope lex_scope("load_modules.lex");
+        StageTimer lex_scope(observer.Timings(), "load_modules.lex");
         auto tokens = Lex(source);
-        lex_scope.stop();
-        StageScope parse_scope("load_modules.parse");
+        lex_scope.Stop();
+        StageTimer parse_scope(observer.Timings(), "load_modules.parse");
         module = Parse(source, tokens);
-        parse_scope.stop();
+        parse_scope.Stop();
     }
     // LoadProgramPartial (D245): an import that stops in the module it loads (a syntax error
     // there, an error reported in that unit) is dropped like any failed import, not fatal.
@@ -527,7 +528,7 @@ class Loader final {
         if (workers <= 1) {
             return;
         }
-        StageScope scope("load_modules.prefetch");
+        StageTimer scope(observer.Timings(), "load_modules.prefetch");
         (void)std_root(); // its one-time init on this thread, not raced by the workers
         if (source_plan) {
             for (const auto& [id, package] : source_plan->packages) {
@@ -1460,7 +1461,7 @@ class Loader final {
         }
         ModuleAstLookup cached;
         bool source_cached = false;
-        StageScope read_scope("load_modules.read");
+        StageTimer read_scope(observer.Timings(), "load_modules.read");
         const auto before = !open && sources ? disk_stamp(path) : std::nullopt;
         BoundedRead read{BoundedRead::kOk, {}};
         if (!hit) {
@@ -1477,7 +1478,7 @@ class Loader final {
             }
         }
         const auto after = before ? disk_stamp(path) : std::nullopt;
-        read_scope.stop();
+        read_scope.Stop();
         if (read.status == BoundedRead::kTooLarge) {
             return Opened::TooLarge;
         }
@@ -1505,7 +1506,7 @@ class Loader final {
         dependency = program.units.size();
         program.units.push_back(std::move(loaded));
         auto& target = *program.units[dependency];
-        progress::advance(&target.source->path);
+        observer.Advance(target.source->path);
         if (hit) {
             target.module = std::move(hit->module);
             if (hit->from_snapshot && snapshot_allowed && snapshot_hydration) {
@@ -2431,9 +2432,10 @@ class Loader final {
         }
     }
     Loader(Source& entry, Module module, const fs::path& root, const SourcePlan* plan,
-           const BuildConfig& build, const ModuleReuse& callbacks, const SourceProvider* provider)
+           const BuildConfig& build, const ModuleReuse& callbacks, LoadObserver& reports,
+           const SourceProvider* provider)
         : entry(entry), root(fs::canonical(root)), source_plan(plan), reuse(callbacks),
-          sources(provider) {
+          observer(reports), sources(provider) {
         program.build = build;
         program.target = build.target;
         note(InputProbe::Canonical, root, ProbePathBytes(this->root));
@@ -2534,8 +2536,7 @@ class Loader final {
         partial = keep_partial;
         const size_t entry_start = entry.diagnostics.size();
         // Total unknown until the walk ends; the entry unit is loaded already.
-        const progress::Scope stage(progress::Stage::load, 0);
-        progress::reset_counts(0, program.units.size());
+        const LoadProgress stage(observer, program.units.size());
         try {
             prefetch();
             visit(0);
@@ -2574,8 +2575,9 @@ class Loader final {
 
 Program DiscoverModules(Source& entry, Module module, const fs::path& root,
                         const SourcePlan* plan, const BuildConfig& build,
-                        const ModuleReuse& reuse, const DiscoveryInputs& inputs) {
-    Loader loader(entry, std::move(module), root, plan, build, reuse, inputs.sources);
+                        const ModuleReuse& reuse, LoadObserver& observer,
+                        const DiscoveryInputs& inputs) {
+    Loader loader(entry, std::move(module), root, plan, build, reuse, observer, inputs.sources);
     loader.skip_bodies(inputs.skips);
     loader.use_std_snapshot(inputs.std_snapshot);
     loader.use_pkg_snapshots(inputs.pkg_snapshots, inputs.pkg_roots, inputs.label_override);
