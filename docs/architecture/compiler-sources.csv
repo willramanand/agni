@@ -429,7 +429,7 @@ src/crux.hpp,src/source/source_limits.h,source,src/source/source_limits.h,3,all,
 src/crux.hpp,src/base/cancellation.h,base,src/base/cancellation.h,3,all,,extract base contracts
 src/crux.hpp,src/diagnostics/recovery.h,diagnostics,src/diagnostics/recovery.h,3,all,,extract diagnostics contracts
 src/crux.hpp,src/support/count/ParseCount.hpp,support,src/support/count/ParseCount.hpp,3,all,,extract support contracts
-src/protocol/json_string.h,src/support/json_escape/JsonEscape.hpp,protocol,src/support/json_escape/JsonEscape.hpp,3,all,,promoted to agni_host_core leaf
+src/crux.hpp,src/support/json_escape/JsonEscape.hpp,protocol,src/support/json_escape/JsonEscape.hpp,3,all,,promoted to agni_host_core leaf
 src/crux.hpp,src/support/fingerprint.h,support,src/support/fingerprint.h,3,all,,extract support contracts
 src/crux.hpp,src/source/shipped_std.h,source,src/source/shipped_std.h,3,all,,extract source contracts
 src/crux.hpp,src/syntax/token.h,syntax,src/syntax/token.h,3,all,,extract syntax contracts
@@ -509,7 +509,7 @@ src/lowering/types.cpp,src/ir/type_shape.cc,ir,src/ir/type_shape.cc,3,all,crux_f
 src/layout.cpp,src/sema/gpu_layout.cc,sema,src/sema/gpu_layout.cc,3,all,crux_frontend,validate GPU layout constraints
 src/layout.hpp,src/sema/gpu_layout.h,sema,src/sema/gpu_layout.h,3,all,,validate GPU layout constraints
 src/source.cpp,src/support/count/ParseCount.cpp,support,src/support/count/ParseCount.cpp,3,all,agni_count,shared bounded decimal parser
-src/protocol/json_string.cc,src/support/json_escape/JsonEscape.cpp,protocol,src/support/json_escape/JsonEscape.cpp,3,all,agni_json_escape,promoted to agni_host_core leaf
+src/source.cpp,src/support/json_escape/JsonEscape.cpp,protocol,src/support/json_escape/JsonEscape.cpp,3,all,agni_json_escape,promoted to agni_host_core leaf
 src/source.cpp,src/syntax/literals.cc,syntax,src/syntax/literals.cc,3,all,crux-type-tests crux_frontend,split by responsibility
 src/source.cpp,src/support/fingerprint.cc,support,src/support/fingerprint.cc,3,all,crux-type-tests crux_frontend,split by responsibility
 src/source.cpp,src/source/shipped_std.cc,source,src/source/shipped_std.cc,3,all,crux-type-tests crux_frontend,split by responsibility
