@@ -344,6 +344,69 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         self.verify_leaf(gate.check_abi, "agni_abi", "agni-calling-convention-tests",
                          ["src/abi/CallingConvention.cpp"], "tests/host/CallingConventionTests.cpp")
 
+    def test_count_parser_boundary(self):
+        archive = "agni_count"
+        probe = "agni-count-tests"
+        unit = "src/support/count/ParseCount.cpp"
+        test_source = "tests/host/ParseCountTests.cpp"
+        consumers = ("agni_concurrency", "agni_compiler", "agni")
+        owners = {unit: [archive]}
+
+        def fixture():
+            graph = {
+                archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=[]),
+                "crux_frontend": dict(dependencies=[]),
+                "agni_base": dict(dependencies=[]),
+                probe: dict(sources=[test_source], dependencies=[archive],
+                            libraries=[f'"path with spaces/lib{archive}.a"']),
+            }
+            for consumer in consumers:
+                graph[consumer] = dict(dependencies=[archive])
+            return graph
+
+        gate.check_count(fixture(), owners)
+        for consumer in consumers:
+            with self.subTest(missing_consumer=consumer), self.assertRaisesRegex(ValueError, consumer):
+                graph = fixture()
+                graph[consumer]["dependencies"].clear()
+                gate.check_count(graph, owners)
+        for target, field, value, pattern in (
+            (archive, "dependencies", "crux_frontend", f"{archive} dependencies"),
+            (archive, "dependencies", "agni_base", f"{archive} dependencies"),
+            (archive, "sources", "src/lowering/module.cpp", f"{archive} sources"),
+            (probe, "dependencies", "crux_frontend", f"{archive} test dependencies"),
+            (probe, "sources", "src/ir/text_sink.cc", f"{archive} test sources"),
+            (probe, "libraries", "crux_frontend.lib", f"{archive} linked libraries"),
+            (probe, "libraries", "/usr/lib/libLLVMCore.a", f"{archive} linked libraries"),
+        ):
+            with self.subTest(target=target, field=field, value=value), self.assertRaisesRegex(ValueError, pattern):
+                graph = fixture()
+                graph[target][field].append(value)
+                gate.check_count(graph, owners)
+        for target, field, pattern in (
+            (archive, "sources", f"{archive} sources"),
+            (probe, "libraries", f"{archive} linked libraries"),
+        ):
+            with self.subTest(cleared=target, field=field), self.assertRaisesRegex(ValueError, pattern):
+                graph = fixture()
+                graph[target][field].clear()
+                gate.check_count(graph, owners)
+        with self.subTest(wrong_source=probe), self.assertRaisesRegex(ValueError, "test sources"):
+            graph = fixture()
+            graph[probe]["sources"] = ["tests/host/CallingConventionTests.cpp"]
+            gate.check_count(graph, owners)
+        for missing in (archive, probe):
+            with self.subTest(missing_target=missing), self.assertRaises(ValueError):
+                graph = fixture()
+                del graph[missing]
+                gate.check_count(graph, owners)
+        with self.subTest(wrong_type=archive), self.assertRaisesRegex(ValueError, "missing independent"):
+            graph = fixture()
+            graph[archive]["type"] = "OBJECT_LIBRARY"
+            gate.check_count(graph, owners)
+        with self.assertRaisesRegex(ValueError, "must belong only"):
+            gate.check_count(fixture(), {unit: [archive, "agni_concurrency"]})
+
     def verify_leaf(self, check, archive, probe, units, test_source):
         owners = {unit: [archive] for unit in units}
 
