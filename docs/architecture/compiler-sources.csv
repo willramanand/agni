@@ -1020,3 +1020,5 @@ src/lowering/ir.cpp,src/lowering/function_state.cpp,lowering,src/lowering/functi
 src/lsp/features_format.cpp,src/lsp/internal/formatter.cc,lsp/internal,src/lsp/internal/formatter.cc,6,all,crux_tool,extract formatter invocation and refusal handling
 src/hash.hpp,src/base/hash.h,base,src/base/hash.h,3,all,,hashing interface
 src/hash.cpp,src/base/hash.cc,base,src/base/hash.cc,3,all,agni_cache_hash,streaming and one-shot hashing
+src/checker.cpp,src/sema/generics/self_types.h,sema,src/sema/generics/self_types.h,6,all,,resolve Self and determine borrows for async requirement projections
+src/checker.cpp,src/sema/generics/self_types.cc,sema,src/sema/generics/self_types.cc,6,all,crux_frontend,resolve Self and determine borrows for async requirement projections

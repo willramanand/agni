@@ -106,6 +106,7 @@
 #include "sema/generics/instance_bounds.h"
 #include "sema/generics/settle_instances.h"
 #include "sema/generics/parameters.h"
+#include "sema/generics/self_types.h"
 #include "sema/generics/callable_bounds.h"
 #include "sema/generics/interface_bounds.h"
 #include "sema/generics/bound_diagnostics.h"
@@ -2651,8 +2652,6 @@ Type simd_type(Source& source, const Type& lane, Wide lanes, Span span) {
     }
     return Type::simd_of(lane, static_cast<uint64_t>(lanes));
 }
-bool async_requirement_borrows(Program& program, Unit* owner, const Interface& interface,
-                               const Function& r);
 Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span span,
                         const LocalNames* locals) {
     if (type.fn_pointer()) {
@@ -2976,7 +2975,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                         if (r.name == method && r.async_function) {
                             declared = true;
                             borrows =
-                                borrows || async_requirement_borrows(program, owner, *interface, r);
+                                borrows || AsyncRequirementBorrows(program, owner, *interface, r);
                             break;
                         }
                     }
@@ -3226,36 +3225,6 @@ Type ResolveType(Program& program, Unit& unit, const Type& type, Span span,
 
 namespace {
 
-// R9 step 1: `Self` / `Self.Name` inside a requirement's type arguments
-// (`Poll<Self.Output>`) resolve with `Self` as one more type parameter, bound by
-// `interface`, whose type is `self` (a bound parameter `T` -> projections `T.Name`).
-bool spells_self(const Type& t) {
-    if (t.form == Type::Tuple && t.params) {
-        return std::ranges::any_of(*t.params, spells_self);
-    }
-    if (t.form == Type::Named) {
-        return t.name == "Self" || t.name.starts_with("Self.") ||
-               (t.args &&
-                std::ranges::any_of(*t.args, [](const auto& a) { return spells_self(a.type); }));
-    }
-    return (t.element && spells_self(*t.element)) || (t.error && spells_self(*t.error));
-}
-Type resolve_self_args(Program& program, Unit& unit, const Interface* interface, const Type& want,
-                       const Type& self, Span span) {
-    std::vector<GenericParam> scope;
-    if (const auto* active_params = ActiveTypeParameters(program)) {
-        scope = *active_params;
-    }
-    GenericParam stand_in;
-    stand_in.name = "Self";
-    stand_in.type = self;
-    if (interface) {
-        stand_in.interfaces.emplace_back(&unit, interface);
-    }
-    scope.push_back(std::move(stand_in));
-    const TypeParameters guard(program, scope);
-    return ResolveType(program, unit, want, span);
-}
 // R4c c5: a generic struct / enum template's own fields resolve with its parameters opaque.
 class TemplateFields {
     Program& program;
@@ -3280,71 +3249,6 @@ class TemplateFields {
         }
     }
 };
-bool async_requirement_borrows(Program& program, Unit* owner, const Interface& interface,
-                               const Function& r) {
-    if (interface.poisoned) {
-        return false;
-    }
-    const TypeParameters scope(program, interface.generics);
-    const auto part_borrows = [&](const auto& self, const Type& t) -> bool {
-        if (t.contains_borrow()) {
-            return true;
-        }
-        if (!spells_self(t)) {
-            return owner && ResolveType(program, *owner, t, r.span).contains_borrow();
-        }
-        if (t.form == Type::Named) {
-            if (t.name.starts_with("Self.")) {
-                const auto aname = t.name.str().substr(5);
-                return aname.ends_with(".Op") ||
-                       std::ranges::any_of(interface.types,
-                                           [&](const auto& a) { return a.name == aname && a.ref; });
-            }
-            return owner && t.args &&
-                   resolve_self_args(program, *owner, &interface, t,
-                                     ScopedParameter(*owner, interface.span, "Self"), r.span)
-                       .contains_borrow();
-        }
-        if (t.form == Type::Tuple && t.params) {
-            return std::ranges::any_of(*t.params,
-                                       [&](const Type& elem) { return self(self, elem); });
-        }
-        if (t.form == Type::Result) {
-            return (t.element && self(self, *t.element)) || (t.error && self(self, *t.error));
-        }
-        return t.element && self(self, *t.element);
-    };
-    return std::ranges::any_of(
-        r.parameters, [&](const Parameter& rp) { return part_borrows(part_borrows, rp.type); });
-}
-void append_async_op_projections(Program& program, GenericParam& owner_param, const Type& self_type,
-                                 Unit* owner, const Interface& interface, Span span,
-                                 const std::string& prefix) {
-    const auto* operation = program.lang_interface(LangItem::Operation);
-    Unit* op_unit = nullptr;
-    if (operation) {
-        for (const auto& u : program.units) {
-            if (u->module.name == operation->module_name) {
-                op_unit = u.get();
-                break;
-            }
-        }
-    }
-    for (const auto& req : interface.requirements) {
-        if (!req.async_function) {
-            continue;
-        }
-        GenericParam q;
-        q.name = prefix + req.name + ".Op";
-        q.span = span;
-        q.type = projection_type(self_type, req.name + ".Op",
-                                 async_requirement_borrows(program, owner, interface, req));
-        if (operation && op_unit) {
-            q.interfaces.emplace_back(op_unit, operation);
-        }
-        owner_param.projections.push_back(std::move(q));
-    }
-}
 } // namespace
 // R8.1: a generic instance's clone forms `T fails E` shapes nothing spelled (`JoinHandle<bool>
 // fails i32` from `R fails i32`); lowering matches on them, so make the enum on demand.
@@ -4656,7 +4560,7 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
                     q.reload_safe_bound = bound->reload_safe_bound;
                     p.projections.push_back(std::move(q));
                 }
-                append_async_op_projections(program, p, p.type, owner, *interface, p.span,
+                AppendAsyncOpProjections(program, p, p.type, owner, *interface, p.span,
                                             p.name + ".");
             }
         }
@@ -8000,7 +7904,7 @@ class Checker : private FunctionContext {
                 for (const auto& r : bound->requirements) {
                     if (r.name == method && r.async_function) {
                         return projection_type(
-                            self, name, async_requirement_borrows(program, &owner, *bound, r));
+                            self, name, AsyncRequirementBorrows(program, &owner, *bound, r));
                     }
                 }
             }
@@ -8031,7 +7935,7 @@ class Checker : private FunctionContext {
                                    transfer_proj, reload_safe_proj);
         }
         if (want.form == Type::Named && want.args && mentions_self(want)) {
-            return resolve_self_args(program, owner, bound, want, self,
+            return ResolveSelfArgs(program, owner, bound, want, self,
                                      span); // `Poll<Self.Output>`
         }
         if (want.form == Type::Named || !(want.element && mentions_self(want))) {
@@ -8054,7 +7958,7 @@ class Checker : private FunctionContext {
         return Type::compose(want.form, std::move(element));
     }
     static bool mentions_self(const Type& t) {
-        return spells_self(t);
+        return SpellsSelf(t);
     }
 
     // A call through a requirement (generic bound or `&I`) returns a borrow from the inputs the
@@ -8273,7 +8177,7 @@ class Checker : private FunctionContext {
             }
             if (requirement->async_function) {
                 const bool op_borrows =
-                    bound && async_requirement_borrows(program, owner, *bound, *requirement);
+                    bound && AsyncRequirementBorrows(program, owner, *bound, *requirement);
                 f->result = projection_type(param->type, requirement->name + ".Op", op_borrows);
             } else {
                 f->result =
@@ -25649,7 +25553,7 @@ class Phases {
                         q.reload_safe_bound = bound->reload_safe_bound;
                         self_p.projections.push_back(std::move(q));
                     }
-                    append_async_op_projections(program, self_p, self_p.type, unit.get(), interface,
+                    AppendAsyncOpProjections(program, self_p, self_p.type, unit.get(), interface,
                                                 interface.span, "Self.");
                     tmpl->generics.push_back(std::move(self_p));
                     for (const auto& g : interface.generics) {
@@ -26841,7 +26745,7 @@ class Phases {
                         q.reload_safe_bound = bound->reload_safe_bound;
                         p.projections.push_back(std::move(q));
                     }
-                    append_async_op_projections(program, p, p.type, owner, *interface, p.span,
+                    AppendAsyncOpProjections(program, p, p.type, owner, *interface, p.span,
                                                 p.name + ".");
                 }
             }
@@ -26872,7 +26776,7 @@ class Phases {
             return t.name == "Self" || t.name.starts_with("Self.") ||
                    interface_parameter(interface, t) ||
                    (t.args && std::ranges::any_of(
-                                  *t.args, [](const auto& a) { return spells_self(a.type); }));
+                                  *t.args, [](const auto& a) { return SpellsSelf(a.type); }));
         }
         return (t.element && mentions_self(interface, *t.element)) ||
                (t.error && mentions_self(interface, *t.error));
@@ -26917,7 +26821,7 @@ class Phases {
                 return;
             }
             if (t.args) { // R9 step 1: `Poll<Self.Output>` (args name associated types)
-                static_cast<void>(resolve_self_args(program, unit, &interface, t,
+                static_cast<void>(ResolveSelfArgs(program, unit, &interface, t,
                                                     ScopedParameter(unit, interface.span, "Self"),
                                                     span));
                 return;
@@ -26977,7 +26881,7 @@ class Phases {
             // R9 step 1: `Poll<Self.Output>`: resolve over an opaque Self, then map Self and
             // its projections to the impl's type and associated types.
             const Type parametric =
-                resolve_self_args(program, *c.owner, c.interface, want,
+                ResolveSelfArgs(program, *c.owner, c.interface, want,
                                   ScopedParameter(*c.owner, c.interface->span, "Self"), span);
             std::function<Type(const Type&)> map = [&](const Type& t) -> Type {
                 if (t.form == Type::Parameter) {
