@@ -236,6 +236,12 @@ target_compile_options(agni-recheck-tests PRIVATE -Wall -Wextra -Wconversion -Ws
 add_test(NAME incremental-recheck COMMAND agni-recheck-tests)
 set_tests_properties(incremental-recheck PROPERTIES LABELS fast)
 
+add_executable(agni-closure-tests tests/sema/closures_test.cc)
+target_link_libraries(agni-closure-tests PRIVATE crux_frontend)
+target_compile_options(agni-closure-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME closure-captures COMMAND agni-closure-tests)
+set_tests_properties(closure-captures PROPERTIES LABELS fast)
+
 # BLAKE3 vectors, streaming, cache secret, deep interface hash (fast-builds P1c 14a).
 add_executable(crux-hash-tests tests/hash.cpp)
 target_link_libraries(crux-hash-tests PRIVATE crux_frontend crux_codegen crux_noop)
