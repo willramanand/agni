@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <exception>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -14,7 +15,6 @@
 #include "model/ast.h"
 #include "model/traits.h"
 #include "model/type.h"
-#include "model/unit.h"
 #include "model/wide_constant.h"
 #include "modules/source_plan.h"
 #include "sema/check_program.h"

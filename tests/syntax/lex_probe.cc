@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
+#include <ios>
 #include <iterator>
 #include <string>
 #include <string_view>
