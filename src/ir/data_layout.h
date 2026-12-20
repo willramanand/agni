@@ -12,14 +12,10 @@ namespace crux {
 struct Program;
 struct Type;
 struct Structure;
-struct Source;
 // Natural storage of a checked value type, as lowering lays it out (64-bit
 // targets). Sizes saturate just above `storage_limit`, so oversized nested
 // arrays cannot overflow.
 StorageLayout storage_layout(const Program& program, const Type& type);
-// R9 step 4: lays out an async fn's operation once async_transform gave it the
-// frame's fields.
-void measure_async_frame(Program& program, const Structure& op, Source& source);
 // H3.1b3 (D703, layout oracle D-C54): `--emit-layout` JSON of the layout
 // engine's result for every laid-out non-generic struct / c struct / c union of
 // the non-std modules, sorted by name: {"records":[{name, kind, size, align,

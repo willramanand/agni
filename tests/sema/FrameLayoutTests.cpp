@@ -7,7 +7,7 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "source/source_file.h"
-#include "transform/async_transform.h"
+#include "sema/types/FrameLayout.hpp"
 #include <cstddef>
 #include <cstdio>
 #include <memory>
@@ -38,7 +38,7 @@ bool CheckDependentFrames()
     program.enumerations = std::make_unique<StringUnorderedMap<crux::Enumeration*>>();
     program.nominal_layouts = std::make_unique<StringUnorderedMap<crux::StorageLayout>>();
     program.nominal_depths = std::make_unique<StringUnorderedMap<std::size_t>>();
-    crux::measure_async_frame(program, parent, source);
+    crux::MeasureAsyncFrame(program, parent, source);
     if (crux::storage_layout(program, parent.type).size != 3)
     {
         return false;
@@ -47,7 +47,7 @@ bool CheckDependentFrames()
     // Finalizing a frame changes the outer record even through an array.
     // The parent sorts first. Its first read must already see the new child.
     frame.fields.push_back({"live", Type("u64"), {}});
-    crux::remeasure_async_frames(program, {&frame, &frame});
+    crux::RemeasureAsyncFrames(program, {&frame, &frame});
     const auto k_Final = crux::record_layout(program, parent);
     return k_Final.whole.size == 40 && k_Final.whole.align == 8 && k_Final.fields.size() == 2 &&
            k_Final.fields[1].offset == 8 && k_Final.fields[1].storage.size == 32 &&

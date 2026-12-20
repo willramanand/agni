@@ -149,6 +149,7 @@
 #include "sema/types/simd.h"
 #include "sema/types/template_resolution.h"
 #include "sema/types/length_folding.h"
+#include "sema/types/FrameLayout.hpp"
 #include "sema/types/layout_queries.h"
 #include "sema/types/language_types.h"
 #include "sema/types/resolve_alias.h"
@@ -175,7 +176,6 @@
 #include "syntax/path_spans.h"
 #include "syntax/selection.h"
 #include "target.hpp"
-#include "transform/async_transform.h"
 #include "value_requirements.hpp"
 #include "work_counts.hpp"
 
@@ -719,97 +719,6 @@ const Expr* raw_view_pointer_root(const Expr& pointer) {
 }
 bool thread_marker(const Program& program, const Type& type, ThreadMarker marker) {
     return MarkerType(program, type, marker == ThreadMarker::Share);
-}
-void measure_async_frame(Program& program, const Structure& op, Source& source) {
-    program.nominal_layouts->erase(op.type.name.str());
-    program.nominal_depths->erase(op.type.name.str());
-    std::set<std::string> active;
-    MeasureLayout(program, ActiveWorkerLayouts(), active, op.type, source, op.span);
-}
-// Changing a frame invalidates every aggregate containing it by value.
-// Invalidate the whole dependency closure before measuring any member so a
-// parent declared first cannot see its child's provisional layout.
-void remeasure_async_frames(Program& program, const std::vector<const Structure*>& frames) {
-    if (frames.empty()) {
-        return;
-    }
-    std::unordered_map<std::string_view, std::vector<const Type*>> parents;
-    const auto index = [&](const Type& parent, const std::vector<Field>& fields) {
-        for (const auto& field : fields) {
-            const auto* type = &field.type;
-            while (type->form == Type::Optional || type->form == Type::Array) {
-                type = type->element.get();
-            }
-            if (type->form == Type::Result || (type->form == Type::Named && type->traits)) {
-                parents[type->name.str()].push_back(&parent);
-            }
-        }
-    };
-    for (const auto& [name, s] : *program.structures) {
-        if (s->generics.empty() && !s->poisoned &&
-            !(s->type.traits && s->type.traits->parametric)) {
-            index(s->type, s->fields);
-        }
-    }
-    for (const auto& [name, e] : *program.enumerations) {
-        if (e->generics.empty() && !e->poisoned &&
-            !(e->type.traits && e->type.traits->parametric)) {
-            for (const auto& variant : e->variants) {
-                index(e->type, variant.fields);
-            }
-        }
-    }
-    std::unordered_map<const Structure*, Source*> sources;
-    for (const auto& unit : program.units) {
-        for (const auto& f : unit->module.functions) {
-            if (f.async_op) {
-                sources.emplace(f.async_op, unit->source);
-            }
-        }
-    }
-    struct Affected {
-        const Type* type;
-        Source* source;
-        Span span;
-    };
-    std::vector<Affected> affected;
-    std::unordered_set<const Type*> seen;
-    for (const auto* frame : frames) {
-        if (seen.insert(&frame->type).second) {
-            const auto source = sources.find(frame->instance_of ? frame->instance_of : frame);
-            affected.push_back(
-                {&frame->type,
-                 source == sources.end() ? program.units.front()->source : source->second,
-                 frame->span});
-        }
-    }
-    for (size_t i = 0; i < affected.size(); ++i) {
-        const auto [type, source, span] = affected[i];
-        program.nominal_layouts->erase(type->name.str());
-        program.nominal_depths->erase(type->name.str());
-        if (const auto it = parents.find(type->name.str()); it != parents.end()) {
-            for (const auto* parent : it->second) {
-                if (seen.insert(parent).second) {
-                    affected.push_back({parent, source, span});
-                }
-            }
-        }
-    }
-    // The storage memo also covers structural arrays and optionals.
-    if (program.type_facts) {
-        for (auto& [key, facts] : *program.type_facts) {
-            facts.layout.reset();
-            facts.storage_valid = false;
-        }
-    }
-    std::ranges::sort(affected, {},
-                      [](const Affected& a) -> std::string_view { return a.type->name.str(); });
-    for (const auto& [type, source, span] : affected) {
-        if (!program.nominal_layouts->contains(type->name.str())) {
-            std::set<std::string> active;
-            MeasureLayout(program, ActiveWorkerLayouts(), active, *type, *source, span);
-        }
-    }
 }
 std::string layout_report(const Program& program) {
     std::map<std::string, std::string> records;
@@ -11656,7 +11565,7 @@ class Checker : private FunctionContext {
         if (auto found = program.structures->find(name); found != program.structures->end()) {
             if (f.generics.empty() && program.nominal_layouts &&
                 !program.nominal_layouts->contains(name)) {
-                measure_async_frame(program, *found->second, s);
+                MeasureAsyncFrame(program, *found->second, s);
                 settle_fields(*found->second);
             }
             return found->second->type;
@@ -11711,7 +11620,7 @@ class Checker : private FunctionContext {
         // transform. Give a non-generic operation the same provisional layout
         // as an operation instance. The transform remeasures the actual frame.
         if (f.generics.empty() && program.nominal_layouts) {
-            measure_async_frame(program, op, s);
+            MeasureAsyncFrame(program, op, s);
             settle_fields(op);
         } else {
             op.type.traits->reload_safe = false;

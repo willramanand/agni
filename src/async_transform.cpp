@@ -3,6 +3,7 @@
 // initializer of its own `let $awaitN = await op;` statement (lowering emits one suspension point
 // per such statement and nothing else crosses one), then the operation type's frame is laid out:
 // a `$state` word plus a value field (and a drop flag when it needs cleanup) per local symbol.
+#include "sema/types/FrameLayout.hpp"
 #include "transform/async_transform.h"
 
 #include "async_checks.hpp"
@@ -12,7 +13,6 @@
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
-#include "ir/data_layout.h"
 #include "model/annotation.h"
 #include "model/arena.h"
 #include "model/ast.h"
@@ -1147,7 +1147,7 @@ void transform_bodies(Program& program, bool root_only) {
             // G5.0: std.cxmod carries the transformed body and laid-out frame (and its
             // layout); transforming again would re-lift the lifted awaits.
             if (!program.nominal_layouts->contains(f.async_op->type.name.str())) {
-                measure_async_frame(program, *f.async_op, *unit.source);
+                MeasureAsyncFrame(program, *f.async_op, *unit.source);
             }
             return;
         }
@@ -1186,7 +1186,7 @@ void transform_bodies(Program& program, bool root_only) {
     for (const auto& [unit, f] : done) {
         frames.push_back(f->async_op);
     }
-    remeasure_async_frames(program, frames);
+    RemeasureAsyncFrames(program, frames);
 }
 void async_transform(Program& program, bool root_only) {
     if (root_only || program.units.empty()) {
