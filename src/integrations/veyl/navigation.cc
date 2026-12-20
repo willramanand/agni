@@ -13,7 +13,7 @@
 #include "integrations/veyl/cache.h"
 #include "lsp/positions.hpp"
 #include "lsp/project_navigation.h"
-#include "lsp_json.hpp"
+#include "protocol/json.h"
 #include "platform/files.h"
 #include "source/span.h"
 

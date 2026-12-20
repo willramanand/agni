@@ -1,7 +1,7 @@
 #pragma once
 // Text positions (compiler spans are UTF-8 bytes; LSP positions use the negotiated
 // encoding), paths and URIs.
-#include "lsp_json.hpp"
+#include "protocol/json.h"
 #include "source/span.h"
 
 #include <algorithm>

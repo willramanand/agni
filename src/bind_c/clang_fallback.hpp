@@ -3,7 +3,7 @@
 #include "bind_c/c_interop_config.hpp"
 #include "bind_c/manifest.hpp"
 #include "hash.hpp"
-#include "lsp_json.hpp"
+#include "protocol/json.h"
 #include "model/type.h"
 #include "native_tools.hpp"
 #include "platform/files.h"

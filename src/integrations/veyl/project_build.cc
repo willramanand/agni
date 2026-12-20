@@ -18,7 +18,7 @@
 #include "integrations/veyl/cache.h"
 #include "integrations/veyl/manifest.h"
 #include "integrations/veyl/symbol_index.h"
-#include "lsp_json.hpp"
+#include "protocol/json.h"
 #include "package/error.h"
 #include "package/features.h"
 #include "package/package_graph.h"

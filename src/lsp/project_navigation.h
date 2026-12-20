@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_LSP_PROJECT_NAVIGATION_H_
 #define AGNI_SRC_LSP_PROJECT_NAVIGATION_H_
 
-#include "lsp_json.hpp"
+#include "protocol/json.h"
 
 #include <cstdint>
 #include <filesystem>

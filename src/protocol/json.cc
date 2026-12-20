@@ -1,4 +1,4 @@
-#include "lsp_json.hpp"
+#include "protocol/json.h"
 
 #include "utf8.h"
 

@@ -4,7 +4,7 @@
 
 #include "doc/editor.h"
 #include "doc/markdown.h"
-#include "lsp_json.hpp"
+#include "protocol/json.h"
 #include "protocol/json_string.h"
 
 #include <algorithm>

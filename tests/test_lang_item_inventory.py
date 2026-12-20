@@ -92,7 +92,7 @@ class LangItemInventory(unittest.TestCase):
             # @meta::fields("all") is a separate declaration annotation.
             text = text.replace('a.space == "meta" && a.name == "fields"', '')
             if source == 'lsp/features_navigation.cpp':
-                # Hover doc card heuristic for doc::ContractLevel mirrors src/doc/json.cpp.
+                # Hover doc card heuristic for doc::ContractLevel mirrors src/doc/json.cc.
                 text = re.sub(r'iface\.name != "(?:Eq|Order|Hash|Describe|Operation)"', '', text)
             if source == 'borrow/pinning.cpp':
                 # Checked alongside `lookup.op_iface` resolved via `LangItem::Operation`.

@@ -12,7 +12,7 @@
 #include "git_source.hpp"
 #include "hash.hpp"
 #include "integrations/veyl/manifest.h"
-#include "lsp_json.hpp"
+#include "protocol/json.h"
 #include "package/error.h"
 #include "package/package_graph.h"
 #include "platform/files.h"

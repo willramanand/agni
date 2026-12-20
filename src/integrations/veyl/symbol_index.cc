@@ -16,7 +16,7 @@
 
 #include "diagnostic_render.hpp"
 #include "diagnostics/stop.h"
-#include "lsp_json.hpp"
+#include "protocol/json.h"
 #include "package/package_graph.h"
 #include "platform/files.h"
 #include "source/source_file.h"

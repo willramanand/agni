@@ -224,8 +224,8 @@ src/lsp/worker.cpp,src/lsp/worker.cpp,lsp,src/lsp/worker.cc,3,all,crux_tool,relo
 src/lsp/worker.hpp,src/lsp/worker.hpp,lsp,src/lsp/worker.h,3,all,,relocate or retain
 src/lsp/workspace.cpp,src/lsp/workspace.cpp,lsp,src/lsp/workspace.cc,3,all,crux_tool,relocate or retain
 src/lsp/workspace.hpp,src/lsp/workspace.hpp,lsp,src/lsp/workspace.h,3,all,,relocate or retain
-src/lsp_json.cpp,src/lsp_json.cpp,protocol,src/protocol/json.cc,3,all,crux_frontend,relocate or retain
-src/lsp_json.hpp,src/lsp_json.hpp,protocol,src/protocol/json.h,3,all,,relocate or retain
+src/lsp_json.cpp,src/protocol/json.cc,protocol,src/protocol/json.cc,3,all,crux_frontend,relocated
+src/lsp_json.hpp,src/protocol/json.h,protocol,src/protocol/json.h,3,all,,relocated
 src/main.cpp,src/driver/file_session.cc,driver,src/driver/file_session.cc,5,all,agni_compiler,coordinate one checked build under the output lock
 src/memory_ops.hpp,src/memory_ops.hpp,sema,src/sema/memory_ops.h,6,all,,relocate or retain
 src/modules.cpp,src/modules.cpp,modules,src/modules/modules.cc,5,all,crux_frontend,split by responsibility

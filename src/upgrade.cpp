@@ -12,7 +12,7 @@
 #include "config.hpp"
 #include "diagnostic_render.hpp"
 #include "git_source.hpp"
-#include "lsp_json.hpp"
+#include "protocol/json.h"
 #include "platform/environment.h"
 #include "platform/subprocess.h"
 #include "package/error.h"

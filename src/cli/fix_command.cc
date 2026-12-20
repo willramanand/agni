@@ -22,7 +22,7 @@
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "lint_policy.hpp"
-#include "lsp_json.hpp"
+#include "protocol/json.h"
 #include "package/error.h"
 #include "package/features.h"
 #include "package/package_graph.h"

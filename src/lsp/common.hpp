@@ -3,7 +3,7 @@
 #include "config.hpp"
 #include "formatter.hpp"
 #include "lsp.hpp"
-#include "lsp_json.hpp"
+#include "protocol/json.h"
 
 #include <algorithm>
 #include <array>
