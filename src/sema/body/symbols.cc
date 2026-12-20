@@ -1,0 +1,143 @@
+#include "sema/body/symbols.h"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "analysis/resolution.h"
+#include "analysis/resolution_index.h"
+#include "diagnostic_render.hpp"
+#include "diagnostic_rules.hpp"
+#include "diagnostics/diagnostic.h"
+#include "model/declarations.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "model/wide_constant.h"
+#include "sema/body/binding_scopes.h"
+#include "sema/body/references.h"
+#include "sema/body/result.h"
+#include "sema/body/worker_context.h"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "syntax/path_spans.h"
+
+namespace crux {
+
+// Local symbol ids are per module (one Checker per unit) and stored as int:
+// checked, so a module can never wrap them (a module of at most
+// source_size_limit() bytes stays far below).
+int BodySymbols::FreshId(Span span) {
+  if (auto* ctx = active_body_ctx; ctx && ctx->result) {
+    const int32_t id = ctx->result->AllocSymbol();
+    if (id < 0 || ctx->result->symbol_budget_exhausted) {
+      DeferNonInstanceTask();
+    }
+    return id;
+  }
+  if (next_id_ == INT32_MAX) {
+    source_.fail("E0002",
+                 "module has more than 2^31 - 1 local bindings and temporaries",
+                 span);
+  }
+  return next_id_++;
+}
+// R6a.7 slice 4: an `extern C let / var` binds at module scope beside the
+// constants; a Name naming it carries the C symbol as link_name (lowering: an
+// external global).
+void BodySymbols::BindForeign(const GlobalDeclaration& g) {
+  auto& scope = scopes_.ModuleScope();
+  if (scope.contains(g.name)) {
+    source_.fail("E0101", "duplicate module item '" + g.name + "'", g.span);
+  }
+  const int id = FreshId(g.span);
+  scope[g.name] = {g.type, id,  g.mutable_binding, {}, {}, g.link_name,
+                   false,  true};
+  foreign_symbols_.insert(id);
+  global_decls_by_symbol_[id] = &g;
+}
+// H4.3: a `static` binds at module scope, never assignable; a Name naming it
+// carries its global as link_name (lowering: the defining CGU's global, else a
+// hidden declaration). `name` = the local spelling: the declaration's own, or
+// an `import m::NAME` (HX1.4).
+void BodySymbols::BindStatic(const GlobalDeclaration& g,
+                             const std::string& name, Span span) {
+  auto& scope = scopes_.ModuleScope();
+  if (scope.contains(name)) {
+    source_.fail("E0101", "duplicate module item '" + name + "'", span);
+  }
+  const int id = FreshId(span);
+  scope[name] = {g.type, id, false, {}, {}, g.link_name};
+  static_symbols_.insert(id);
+  global_decls_by_symbol_[id] = &g;
+}
+
+int BodySymbols::Bind(const std::string& name, const Type& type, bool mut,
+                      Span span, WideConstant constant,
+                      std::optional<double> floating_constant) {
+  if (type.name == "void") {
+    source_.fail("E0102", "void cannot be used as a value type", span);
+  }
+  if (scopes_.Current().contains(name)) {
+    source_.fail(diagnostic_rules::with_subject(
+        source_, "E0101", "duplicate name in the same block: '" + name + "'",
+        span, DuplicateBinding{name}));
+  }
+  int id = FreshId(span);
+  scopes_.Current()[name] = {
+      type, id, mut, std::move(constant), floating_constant, {}};
+  IndexBinding(name, type, mut, span, id);
+  return id;
+}
+void BodySymbols::IndexBinding(const std::string& name, const Type& type,
+                               bool mut, Span span, int id) {
+  if (!program_.resolutions) {
+    return;
+  }
+  if (scopes_.Size() == 1) {
+    for (const auto& constant : unit_.module.constants) {
+      if (constant.name == name) {
+        binding_declarations_[id] = describe(unit_, constant);
+      }
+    }
+    return;
+  }
+  const auto at = IdentifierSpan(source_.text, span, name);
+  if (at.end <= at.start) {
+    return;
+  }
+  SymbolReference declaration;
+  declaration.kind = SymbolReference::Local;
+  declaration.target = source_.path;
+  declaration.declaration = at;
+  declaration.detail = std::string(mut ? "var " : "let ") + name + ": " +
+                       display_diagnostic_type(program_, type);
+  IndexLink(program_, source_, at, declaration);
+  binding_declarations_[id] = std::move(declaration);
+}
+
+void BodySymbols::InitializeWorkerFrom(const BodySymbols& parent) {
+  foreign_symbols_ = parent.foreign_symbols_;
+  static_symbols_ = parent.static_symbols_;
+  global_decls_by_symbol_ = parent.global_decls_by_symbol_;
+  constant_decls_by_symbol_ = parent.constant_decls_by_symbol_;
+  next_id_ = parent.next_id_;
+}
+void BodySymbols::RecordConstant(const Constant& constant) {
+  constant_decls_by_symbol_[constant.symbol] = &constant;
+}
+const Constant* BodySymbols::ConstantFor(int id) const {
+  const auto found = constant_decls_by_symbol_.find(id);
+  return found == constant_decls_by_symbol_.end() ? nullptr : found->second;
+}
+const GlobalDeclaration* BodySymbols::GlobalFor(int id) const {
+  const auto found = global_decls_by_symbol_.find(id);
+  return found == global_decls_by_symbol_.end() ? nullptr : found->second;
+}
+const SymbolReference* BodySymbols::DeclarationFor(int id) const {
+  const auto found = binding_declarations_.find(id);
+  return found == binding_declarations_.end() ? nullptr : &found->second;
+}
+
+}  // namespace crux

@@ -999,3 +999,5 @@ src/checker.cpp,src/sema/body/destructure.h,sema,src/sema/body/destructure.h,6,a
 src/checker.cpp,src/sema/body/destructure.cc,sema,src/sema/body/destructure.cc,6,all,crux_frontend,validate destructuring patterns before their generated bindings
 src/codegen/instances.cpp,src/codegen/instances.cpp,partition,src/partition/memo_replay.cc,7,all,crux_codegen,materialize placement replay
 src/codegen/instances.cpp,src/partition/instance_plan.cc,partition,src/partition/instance_plan.cc,7,all,crux_codegen,place reachable and unpruned instances
+src/checker.cpp,src/sema/body/symbols.h,sema,src/sema/body/symbols.h,6,all,,own local and module symbol IDs, binding lookup and editor links
+src/checker.cpp,src/sema/body/symbols.cc,sema,src/sema/body/symbols.cc,6,all,crux_frontend,own local and module symbol IDs, binding lookup and editor links

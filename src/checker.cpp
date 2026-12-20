@@ -68,6 +68,7 @@
 #include "sema/associated_types.h"
 #include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
+#include "sema/body/symbols.h"
 #include "sema/body/destructure.h"
 #include "sema/body/linear_use.h"
 #include "sema/body/references.h"
@@ -4979,55 +4980,13 @@ class Checker : private FunctionContext {
             unit.implicit_import_uses.push_back(home);
         }
     }
-    int next_id = 0;
+    BodySymbols symbols_{program, unit, s, scopes};
     int if_form_locals = 0; // D1121: `$ifN` locals of `return if ..;` statement forms
-    // Local symbol ids are per module (one Checker per unit) and stored as int: checked, so a
-    // module can never wrap them (a module of at most source_size_limit() bytes stays far below).
-    int fresh_id(Span span) {
-        if (auto* ctx = active_body_ctx; ctx && ctx->result) {
-            const int32_t id = ctx->result->AllocSymbol();
-            if (id < 0 || ctx->result->symbol_budget_exhausted) {
-                DeferNonInstanceTask();
-            }
-            return id;
-        }
-        if (next_id == INT32_MAX) {
-            s.fail("E0002", "module has more than 2^31 - 1 local bindings and temporaries", span);
-        }
-        return next_id++;
-    }
 
   public:
-    // R6a.7 slice 4: an `extern C let / var` binds at module scope beside the constants; a
-    // Name naming it carries the C symbol as link_name (lowering: an external global).
-    void bind_foreign(const GlobalDeclaration& g) {
-        auto& scope = scopes.ModuleScope();
-        if (scope.contains(g.name)) {
-            s.fail("E0101", "duplicate module item '" + g.name + "'", g.span);
-        }
-        const int id = fresh_id(g.span);
-        scope[g.name] = {g.type, id, g.mutable_binding, {}, {}, g.link_name, false, true};
-        foreign_symbols.insert(id);
-        global_decls_by_symbol[id] = &g;
-    }
-    // H4.3: a `static` binds at module scope, never assignable; a Name naming it carries its
-    // global as link_name (lowering: the defining CGU's global, else a hidden declaration).
-    // `name` = the local spelling: the declaration's own, or an `import m::NAME` (HX1.4).
-    void bind_static(const GlobalDeclaration& g, const std::string& name, Span span) {
-        auto& scope = scopes.ModuleScope();
-        if (scope.contains(name)) {
-            s.fail("E0101", "duplicate module item '" + name + "'", span);
-        }
-        const int id = fresh_id(span);
-        scope[name] = {g.type, id, false, {}, {}, g.link_name};
-        static_symbols.insert(id);
-        global_decls_by_symbol[id] = &g;
-    }
+    BodySymbols& Symbols() { return symbols_; }
 
   private:
-    std::unordered_map<int, const GlobalDeclaration*> global_decls_by_symbol;
-    std::unordered_map<int, const Constant*> constant_decls_by_symbol;
-
     void warn_variant_deprecated(const Enumeration& enumeration, size_t variant_idx, Span span) {
         const Enumeration& base = enumeration.instance_of ? *enumeration.instance_of : enumeration;
         if (variant_idx >= base.variants.size()) {
@@ -5070,10 +5029,6 @@ class Checker : private FunctionContext {
                                      &fld);
         }
     }
-    // H4.3: binding ids of this module's statics (E0862 on assignment).
-    std::unordered_set<int> static_symbols;
-    // Binding ids of `extern C let / var` (E0601 / E0602 checks on a place's root Name).
-    std::unordered_set<int> foreign_symbols;
     // UA.2 / UA.5 / M3: active `const for` handles (`std::meta::{Field,Variant,Method}`).
     enum class ConstForHandle : uint8_t { StructField, Variant, VariantField, Method };
     std::unordered_map<int, ConstForHandle> const_for_symbols;
@@ -5237,7 +5192,7 @@ class Checker : private FunctionContext {
                !root->args[0]->type.reference()) {
             root = root->args[0].get();
         }
-        return root->kind == Expr::Name && foreign_symbols.contains(root->symbol) ? root->symbol
+        return root->kind == Expr::Name && symbols_.IsForeign(root->symbol) ? root->symbol
                                                                                   : -1;
     }
     // The per-expression state a Stop can leave behind mid-expression, restored on scope exit
@@ -5888,7 +5843,7 @@ class Checker : private FunctionContext {
             out_bindings.push_back(pat.name);
             arm.field_paths.push_back(path);
             arm.types.push_back(binding_type);
-            arm.symbols.push_back(bind(pat.name, binding_type, false, pat.span));
+            arm.symbols.push_back(symbols_.Bind(pat.name, binding_type, false, pat.span));
             return;
         }
         case MatchPattern::Kind::Bool:
@@ -6309,7 +6264,7 @@ class Checker : private FunctionContext {
         const bool outer_form = std::exchange(if_statement_form_needed, false);
         auto& then = *e.arms[0];
         scopes.Push();
-        then.symbols = {bind(then.bindings[0], payload, false, then.span)};
+        then.symbols = {symbols_.Bind(then.bindings[0], payload, false, then.span)};
         then.types = {payload};
         match_arm_body(then, common, false, all_return, true);
         scopes.Pop();
@@ -6466,7 +6421,7 @@ class Checker : private FunctionContext {
             local->type = type;
             local->annotation = type;
             local->mutable_binding = true;
-            local->symbol = bind(name, type, true, span);
+            local->symbol = symbols_.Bind(name, type, true, span);
             const ArmTarget target{ArmTarget::Assign, name, local->symbol, type};
             auto form = if_statement(*slot, target);
             E read = local_name(name, local->symbol, type, span);
@@ -6584,7 +6539,7 @@ class Checker : private FunctionContext {
                 local->type = type;
                 local->annotation = type;
                 local->mutable_binding = true;
-                local->symbol = bind(name, type, true, top->span);
+                local->symbol = symbols_.Bind(name, type, true, top->span);
                 const ArmTarget target{ArmTarget::Assign, name, local->symbol, type};
                 auto form = if_statement(*child.expr, target);
                 E read = local_name(name, local->symbol, type, top->span);
@@ -6889,7 +6844,7 @@ class Checker : private FunctionContext {
                         arm->symbols.push_back(
                             arm->bindings[i] == "_"
                                 ? -1
-                                : bind(arm->bindings[i], binding_type, false, arm->span));
+                                : symbols_.Bind(arm->bindings[i], binding_type, false, arm->span));
                         if (!borrowed && arm->bindings[i] == "_" && field->type.contains_result()) {
                             s.fail(
                                 "E0301",
@@ -7881,7 +7836,7 @@ class Checker : private FunctionContext {
             temporary->kind = Expr::Temporary;
             temporary->span = e->span;
             temporary->type = e->type;
-            temporary->symbol = fresh_id(temporary->span);
+            temporary->symbol = symbols_.FreshId(temporary->span);
             temporary->is_place = temporary->mutable_place = true;
             temporary->args.push_back(std::move(e));
             e = std::move(temporary);
@@ -10728,7 +10683,7 @@ class Checker : private FunctionContext {
                 temporary->kind = Expr::Temporary;
                 temporary->span = e->span;
                 temporary->type = e->type;
-                temporary->symbol = fresh_id(temporary->span);
+                temporary->symbol = symbols_.FreshId(temporary->span);
                 temporary->is_place = temporary->mutable_place = true;
                 temporary->args.push_back(std::move(e));
                 e = std::move(temporary);
@@ -10776,7 +10731,7 @@ class Checker : private FunctionContext {
             temporary->kind = Expr::Temporary;
             temporary->span = e->span;
             temporary->type = e->type;
-            temporary->symbol = fresh_id(temporary->span);
+            temporary->symbol = symbols_.FreshId(temporary->span);
             temporary->is_place = temporary->mutable_place = true;
             temporary->args.push_back(std::move(e));
             e = std::move(temporary);
@@ -11499,12 +11454,10 @@ class Checker : private FunctionContext {
                 if (found_binding.poisoned) {
                     throw Poisoned{};
                 }
-                if (auto git = global_decls_by_symbol.find(found_binding.id);
-                    git != global_decls_by_symbol.end()) {
-                    warn_global_deprecated(*git->second, span);
-                } else if (auto cit = constant_decls_by_symbol.find(found_binding.id);
-                           cit != constant_decls_by_symbol.end()) {
-                    warn_constant_deprecated(&unit, *cit->second, span);
+                if (const auto* global = symbols_.GlobalFor(found_binding.id)) {
+                    warn_global_deprecated(*global, span);
+                } else if (const auto* constant = symbols_.ConstantFor(found_binding.id)) {
+                    warn_constant_deprecated(&unit, *constant, span);
                 }
                 return found_binding;
             }
@@ -12139,21 +12092,6 @@ class Checker : private FunctionContext {
     bool env_type_field_mutable(const Type& env, size_t i) {
         return program.structures->at(env.name.str())->fields.at(i).type.form ==
                Type::MutableReference;
-    }
-    int bind(const std::string& name, const Type& type, bool mut, Span span,
-             WideConstant constant = {}, std::optional<double> floating_constant = {}) {
-        if (type.name == "void") {
-            s.fail("E0102", "void cannot be used as a value type", span);
-        }
-        if (scopes.Current().contains(name)) {
-            s.fail(diagnostic_rules::with_subject(
-                s, "E0101", "duplicate name in the same block: '" + name + "'", span,
-                DuplicateBinding{name}));
-        }
-        int id = fresh_id(span);
-        scopes.Current()[name] = {type, id, mut, std::move(constant), floating_constant, {}};
-        index_binding(name, type, mut, span, id);
-        return id;
     }
     // Lossless widening is implicit: same signedness to wider, or unsigned to a wider signed
     // type (SO.2 D935: `u8` -> `i16`). Narrowing and signed -> unsigned keep `as`.
@@ -15301,7 +15239,7 @@ class Checker : private FunctionContext {
         temporary->kind = Expr::Temporary;
         temporary->span = literal->span;
         temporary->type = literal->type;
-        temporary->symbol = fresh_id(temporary->span);
+        temporary->symbol = symbols_.FreshId(temporary->span);
         temporary->is_place = true;
         temporary->args.push_back(std::move(literal));
         e->args[0] = std::move(temporary);
@@ -15325,7 +15263,7 @@ class Checker : private FunctionContext {
             temporary->kind = Expr::Temporary;
             temporary->span = e->span;
             temporary->type = e->type;
-            temporary->symbol = fresh_id(temporary->span);
+            temporary->symbol = symbols_.FreshId(temporary->span);
             temporary->is_place = true;
             temporary->args.push_back(std::move(e));
             e = std::move(temporary);
@@ -18334,7 +18272,7 @@ class Checker : private FunctionContext {
                     temporary->kind = Expr::Temporary;
                     temporary->span = e->args[0]->span;
                     temporary->type = e->args[0]->type;
-                    temporary->symbol = fresh_id(temporary->span);
+                    temporary->symbol = symbols_.FreshId(temporary->span);
                     temporary->is_place = true;
                     temporary->args.push_back(std::move(e->args[0]));
                     e->args[0] = std::move(temporary);
@@ -20727,7 +20665,7 @@ class Checker : private FunctionContext {
                 // D1121: a `let` set by the statement form of its `if` initializer (an
                 // instance recheck sees it again).
                 st.type = *st.annotation;
-                st.symbol = bind(st.name, st.type, true, st.span);
+                st.symbol = symbols_.Bind(st.name, st.type, true, st.span);
                 break;
             }
             expression(st.expr, st.async_let ? std::nullopt : st.annotation);
@@ -20769,13 +20707,13 @@ class Checker : private FunctionContext {
                                display_type(out_type),
                            st.expr->span);
                 }
-                st.symbol = bind(st.name, st.type, st.mutable_binding, st.span);
+                st.symbol = symbols_.Bind(st.name, st.type, st.mutable_binding, st.span);
                 async_let_polls[st.symbol] = out_link;
                 st.condition = make_async_let_condition(std::move(out_type), out_link,
                                                         std::move(out_call), st.span);
                 break;
             }
-            st.symbol = bind(st.name, st.type, st.mutable_binding, st.span);
+            st.symbol = symbols_.Bind(st.name, st.type, st.mutable_binding, st.span);
             break;
         case Stmt::Expression: {
             // A prefix binds more tightly than a binary operator or cast. Save
@@ -21026,7 +20964,7 @@ class Checker : private FunctionContext {
             st.type = borrowed ? Type::compose(scrutinee.form, *scrutinee.element->element)
                                : *scrutinee.element;
             ChargeValueResults(program, s, st.type, st.span);
-            st.symbol = bind(st.name, st.type, false, st.span);
+            st.symbol = symbols_.Bind(st.name, st.type, false, st.span);
             bool a = statement(*st.body, false);
             scopes.Pop();
             bool b = st.otherwise ? statement(*st.otherwise) : false;
@@ -21203,7 +21141,7 @@ class Checker : private FunctionContext {
                 scopes.Push();
                 st.name = st.const_for->var_name;
                 st.type = fn_type;
-                st.symbol = bind(st.name, st.type, false, st.const_for->var_span);
+                st.symbol = symbols_.Bind(st.name, st.type, false, st.const_for->var_span);
                 struct MultiParamCleanup {
                     std::vector<const GenericParam*>& cf_params;
                     size_t count = 0;
@@ -21351,7 +21289,7 @@ class Checker : private FunctionContext {
                 scopes.Push();
                 st.name = st.const_for->var_name;
                 st.type = meth_type;
-                st.symbol = bind(st.name, st.type, false, st.const_for->var_span);
+                st.symbol = symbols_.Bind(st.name, st.type, false, st.const_for->var_span);
                 const_for_symbols[st.symbol] = ConstForHandle::Method;
                 const_for_method_targets[st.symbol] = target;
                 struct MethodCleanup {
@@ -21391,7 +21329,7 @@ class Checker : private FunctionContext {
                 scopes.Push();
                 st.name = st.const_for->var_name;
                 st.type = var_type;
-                st.symbol = bind(st.name, st.type, false, st.const_for->var_span);
+                st.symbol = symbols_.Bind(st.name, st.type, false, st.const_for->var_span);
                 const_for_symbols[st.symbol] = ConstForHandle::Variant;
                 const_for_variant_enums[st.symbol] = target;
                 struct VariantCleanup {
@@ -21432,7 +21370,7 @@ class Checker : private FunctionContext {
             if (!st.const_for->bounds.empty()) {
                 field_param = st.const_for->bounds[0];
             } else {
-                field_param.name = "$field$" + std::to_string(fresh_id(st.span));
+                field_param.name = "$field$" + std::to_string(symbols_.FreshId(st.span));
                 field_param.span = st.span;
                 field_param.ref = true;
                 field_param.linear = true;
@@ -21517,7 +21455,7 @@ class Checker : private FunctionContext {
             scopes.Push();
             st.name = st.const_for->var_name;
             st.type = field_type;
-            st.symbol = bind(st.name, st.type, false, st.const_for->var_span);
+            st.symbol = symbols_.Bind(st.name, st.type, false, st.const_for->var_span);
             const_for_symbols[st.symbol] =
                 is_variant_fields ? ConstForHandle::VariantField : ConstForHandle::StructField;
             struct SymCleanup {
@@ -21595,7 +21533,6 @@ class Checker : private FunctionContext {
 
     // Editor resolution index (optional). When program.resolutions is set, use sites are linked
     // to the declarations selected above; recording never fails or changes checking.
-    std::map<int, SymbolReference> binding_declarations;
     static std::vector<std::string> path_parts(const std::string& name) {
         std::vector<std::string> parts;
         size_t start = name.starts_with('.') ? 1 : 0;
@@ -21700,30 +21637,6 @@ class Checker : private FunctionContext {
         }
         return segments;
     }
-    void index_binding(const std::string& name, const Type& type, bool mut, Span span, int id) {
-        if (!program.resolutions) {
-            return;
-        }
-        if (scopes.Size() == 1) {
-            for (const auto& constant : module.constants) {
-                if (constant.name == name) {
-                    binding_declarations[id] = describe(unit, constant);
-                }
-            }
-            return;
-        }
-        const auto at = IdentifierSpan(s.text, span, name);
-        if (at.end <= at.start) {
-            return;
-        }
-        SymbolReference declaration;
-        declaration.kind = SymbolReference::Local;
-        declaration.target = s.path;
-        declaration.declaration = at;
-        declaration.detail = std::string(mut ? "var " : "let ") + name + ": " + display_type(type);
-        IndexLink(program, s, at, declaration);
-        binding_declarations[id] = std::move(declaration);
-    }
     void index_name(const Expr& e) {
         if (!program.resolutions) {
             return;
@@ -21735,9 +21648,8 @@ class Checker : private FunctionContext {
         if (e.text.find('.') == std::string::npos) {
             for (auto scope = scopes.ReverseBegin(); scope != scopes.ReverseEnd(); ++scope) {
                 if (auto found = scope->find(e.text); found != scope->end()) {
-                    if (auto declared = binding_declarations.find(found->second.id);
-                        declared != binding_declarations.end()) {
-                        IndexLink(program, s, segments.back(), declared->second);
+                    if (const auto* declared = symbols_.DeclarationFor(found->second.id)) {
+                        IndexLink(program, s, segments.back(), *declared);
                     }
                     return;
                 }
@@ -22011,9 +21923,9 @@ class Checker : private FunctionContext {
                     if (!seen.insert(local).second) {
                         continue;
                     }
-                    auto declared = binding_declarations.find(binding.id);
-                    level.emplace_back(local, declared != binding_declarations.end()
-                                                  ? declared->second.detail
+                    const auto* declared = symbols_.DeclarationFor(binding.id);
+                    level.emplace_back(local, declared
+                                                  ? declared->detail
                                                   : std::string(binding.mut ? "var " : "let ") +
                                                         local + ": " + display_type(binding.type));
                 }
@@ -22071,7 +21983,7 @@ class Checker : private FunctionContext {
             temporary->kind = Expr::Temporary;
             temporary->span = e->args[0]->span;
             temporary->type = e->args[0]->type;
-            temporary->symbol = fresh_id(temporary->span);
+            temporary->symbol = symbols_.FreshId(temporary->span);
             temporary->is_place = true;
             temporary->args.push_back(std::move(e->args[0]));
             e->args[0] = std::move(temporary);
@@ -22185,14 +22097,7 @@ class Checker : private FunctionContext {
         cached_reexport_homes_ = parent.reexport_homes();
         cached_reexport_homes_ready_ = true;
         user_annotations_checked = parent.user_annotations_checked;
-        foreign_symbols = parent.foreign_symbols;
-        static_symbols = parent.static_symbols;
-        global_decls_by_symbol = parent.global_decls_by_symbol;
-        constant_decls_by_symbol = parent.constant_decls_by_symbol;
-        next_id = parent.next_id;
-    }
-    int max_symbol_id() const noexcept {
-        return next_id;
+        symbols_.InitializeWorkerFrom(parent.symbols_);
     }
     bool focused_cursor() const noexcept {
         auto* index = program.resolutions;
@@ -23218,8 +23123,8 @@ class Checker : private FunctionContext {
                            "` but its literal is `" + display_type(c.expr->type) + "`",
                        c.expr->span);
             }
-            c.symbol = bind(c.name, c.type, false, c.span);
-            constant_decls_by_symbol[c.symbol] = &c;
+            c.symbol = symbols_.Bind(c.name, c.type, false, c.span);
+            symbols_.RecordConstant(c);
             scopes.Current()[c.name].link_name = c.link_name;
             scopes.Current()[c.name].view = &c;
             return;
@@ -23257,8 +23162,8 @@ class Checker : private FunctionContext {
                        "items and array / struct literals of them",
                        bad->span);
             }
-            c.symbol = bind(c.name, c.type, false, c.span);
-            constant_decls_by_symbol[c.symbol] = &c;
+            c.symbol = symbols_.Bind(c.name, c.type, false, c.span);
+            symbols_.RecordConstant(c);
             scopes.Current()[c.name].link_name = c.link_name;
             scopes.Current()[c.name].composite = &c;
             return;
@@ -23284,8 +23189,8 @@ class Checker : private FunctionContext {
                            "can (scalars, structs and arrays of them)",
                        bad->span);
             }
-            c.symbol = bind(c.name, c.type, false, c.span);
-            constant_decls_by_symbol[c.symbol] = &c;
+            c.symbol = symbols_.Bind(c.name, c.type, false, c.span);
+            symbols_.RecordConstant(c);
             scopes.Current()[c.name].link_name = c.link_name;
             scopes.Current()[c.name].composite = &c;
             return;
@@ -23315,8 +23220,8 @@ class Checker : private FunctionContext {
                    "implemented",
                    c.span);
         }
-        c.symbol = bind(c.name, c.type, false, c.span, c.expr->constant, c.expr->floating_constant);
-        constant_decls_by_symbol[c.symbol] = &c;
+        c.symbol = symbols_.Bind(c.name, c.type, false, c.span, c.expr->constant, c.expr->floating_constant);
+        symbols_.RecordConstant(c);
         scopes.Current()[c.name].link_name = c.link_name;
     }
     const std::vector<ConstForReq>& const_for_reqs() const {
@@ -23983,7 +23888,7 @@ class Checker : private FunctionContext {
     void commit_worker_outcome(Function& orig, WorkerOutcome& out, BodyResult& br,
                                bool commit_summary) {
         if (out.draft) {
-            CommitFunctionDraft(orig, *out.draft, br.key.base_symbol, br.next_local_symbol, next_id);
+            CommitFunctionDraft(orig, *out.draft, br.key.base_symbol, br.next_local_symbol, symbols_.SerialCursor());
         }
         if (active_work) {
             active_work->for_unit(unit.shipped_std).bodies_checked += br.telemetry.bodies_checked;
@@ -24390,7 +24295,7 @@ class Checker : private FunctionContext {
         // An unsafe fn body is not an unsafe block (D556); the caller's depth comes back after.
         const DepthRestore depth(unsafe_depth, 0);
         for (auto& p : f.parameters) {
-            p.symbol = bind(p.name, p.type, p.mutable_binding, p.span);
+            p.symbol = symbols_.Bind(p.name, p.type, p.mutable_binding, p.span);
         }
         const auto first_edge = generic_call_edges.size();
         bool returns = statement(*f.body, false);
@@ -24427,15 +24332,15 @@ class Checker : private FunctionContext {
         register_functions();
         auto& scope = scopes.ModuleScope();
         for (const auto& c : module.constants) {
-            if (c.symbol >= 0 && c.symbol >= next_id) {
-                next_id = c.symbol + 1;
+            if (c.symbol >= 0 && c.symbol >= symbols_.NextId()) {
+                symbols_.SerialCursor() = c.symbol + 1;
             }
             if (c.poisoned) {
                 scope[c.name] = {c.type, -1, false, {}, {}, c.link_name, true};
                 continue;
             }
             if (c.symbol >= 0) {
-                constant_decls_by_symbol[c.symbol] = &c;
+                symbols_.RecordConstant(c);
             }
             Binding b;
             b.type = c.type;
@@ -24457,9 +24362,9 @@ class Checker : private FunctionContext {
                 continue;
             }
             if (g.c_extern) {
-                recover(s, [&] { bind_foreign(g); });
+                recover(s, [&] { symbols_.BindForeign(g); });
             } else if (g.is_static) {
-                recover(s, [&] { bind_static(g, g.name, g.span); });
+                recover(s, [&] { symbols_.BindStatic(g, g.name, g.span); });
             }
         }
         for (const auto& [name, symbol] : unit.imported_symbols) {
@@ -24468,7 +24373,7 @@ class Checker : private FunctionContext {
             }
             for (const auto& g : program.units[symbol.unit]->module.globals) {
                 if (g.is_static && g.name == symbol.name && !g.poisoned) {
-                    recover(s, [&] { bind_static(g, name, symbol.import_span); });
+                    recover(s, [&] { symbols_.BindStatic(g, name, symbol.import_span); });
                 }
             }
         }
@@ -27374,13 +27279,13 @@ class Phases {
                 if (global.c_extern && checkers[index]) {
                     recovery_.Check(*unit->source, global, [&] {
                         c_storage(*unit, global);
-                        checkers[index]->bind_foreign(global);
+                        checkers[index]->Symbols().BindForeign(global);
                     });
                 }
                 if (global.is_static && checkers[index]) {
                     recovery_.Check(*unit->source, global, [&] {
                         static_signature(*unit, global, index);
-                        checkers[index]->bind_static(global, global.name, global.span);
+                        checkers[index]->Symbols().BindStatic(global, global.name, global.span);
                     });
                 }
             }
@@ -27426,7 +27331,7 @@ class Phases {
                 for (const auto& global : program.units[symbol.unit]->module.globals) {
                     if (global.is_static && global.name == symbol.name && !global.poisoned) {
                         recover(*unit.source, [&] {
-                            checkers[index]->bind_static(global, name, symbol.import_span);
+                            checkers[index]->Symbols().BindStatic(global, name, symbol.import_span);
                         });
                     }
                 }
@@ -30187,7 +30092,7 @@ class Phases {
                         checkers[index]->run_serial_prefix(executable && index == 0);
                         prefix_captures[index].entered = true;
                         initial_base_symbol =
-                            std::max(initial_base_symbol, checkers[index]->max_symbol_id() + 1);
+                            std::max(initial_base_symbol, checkers[index]->Symbols().NextId() + 1);
                     } catch (const Stop&) {
                         prefix_captures[index].stopped = true;
                         any_prefix_stopped = true;
@@ -30371,7 +30276,7 @@ class Phases {
                     checkers[index]->check_void_calls();
                     CheckResultLayouts(program, unit, ActiveWorkerLayouts());
                     initial_base_symbol =
-                        std::max(initial_base_symbol, checkers[index]->max_symbol_id() + 1);
+                        std::max(initial_base_symbol, checkers[index]->Symbols().NextId() + 1);
                 }
                 if (any_prefix_stopped) {
                     throw Stop{};
