@@ -806,7 +806,7 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         { // L1: `xs[a..b]` is a view (`&mut` only from a `&mut` base)
             if (base && base->StringView())
             {
-                return *base; // slice 4: text slices are text
+                return base; // slice 4: text slices are text
             }
             return base && base->m_Form == Type::Form::Array
                        ? std::optional<Type>{Type::Compose(k_Written->m_Form == Type::Form::MutableReference
@@ -825,7 +825,7 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
                 {
                     return {};
                 }
-                if (auto output = MethodHint(read, *base); !Aborted() && output && output->m_Element)
+                if (auto output = MethodHint(read, base); !Aborted() && output && output->m_Element)
                 {
                     return *output->m_Element;
                 }

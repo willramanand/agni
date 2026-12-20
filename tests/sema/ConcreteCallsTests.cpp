@@ -30,7 +30,7 @@ void TestTransitiveRequirement()
     auto program = Testing::CheckModule("struct Item {value:u32;} fn entry(){} fn inner(){}");
     auto& unit = *program.m_Units.front();
     auto& entry = unit.m_Module.m_Functions.at(0);
-    auto& inner = unit.m_Module.m_Functions.at(1);
+    const auto& inner = unit.m_Module.m_Functions.at(1);
     entry.m_LinkName = "probe";
     ProgramConstForReq obligation;
     obligation.m_Fn = &inner;
@@ -85,7 +85,7 @@ void TestDeferredReference()
 {
     auto program = Testing::CheckModule("fn entry(){} fn inner<T>(){}");
     auto& unit = *program.m_Units.front();
-    auto& entry = unit.m_Module.m_Functions.at(0);
+    const auto& entry = unit.m_Module.m_Functions.at(0);
     auto& inner = unit.m_Module.m_Functions.at(1);
     auto parameter = ScopedParameter(unit, {1, 2}, "T");
     parameter.m_Traits = std::make_shared<TypeTraits>();
