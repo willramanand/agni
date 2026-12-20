@@ -1,0 +1,315 @@
+#include <algorithm>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <system_error>
+
+#include "analysis/module_admission.h"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/unit.h"
+#include "modules/loader.h"
+#include "modules/path_scope.h"
+#include "source/body_skips.h"
+#include "source/filesystem_probe.h"
+#include "source/input_probe.h"
+#include "source/package_plan.h"
+#include "source/source_file.h"
+#include "source/source_origin.h"
+#include "source/span.h"
+#include "syntax/parser.h"
+#include "syntax/selection.h"
+
+namespace crux::modules_internal {
+
+std::string ModuleLoader::ImportSpelling(const std::string& path) {
+  std::string result;
+  for (char c : path) {
+    if (c == '.') {
+      result += "::";
+    } else {
+      result += c;
+    }
+  }
+  return result;
+}
+
+ModuleLoader::Request ModuleLoader::ResolveRequest(Unit& unit,
+                                                   const Import& import,
+                                                   const std::string& name) {
+  Request result;
+  result.package_id = unit.package_id;
+  result.logical_name = name;
+  result.module_root = root_;
+  if (source_plan_) {
+    const auto& owner = source_plan_->packages.at(unit.package_id);
+    result.module_root = owner.source_root;
+    const auto dot = name.find('.');
+    const auto alias = name.substr(0, dot);
+    auto local = name;
+    std::replace(local.begin(), local.end(), '.', '/');
+    // The LSP workspace entry (partial load) imports every local module by its
+    // logical name: a local module spelled like a dependency alias is that
+    // local module, not the dependency, or it would never be indexed.
+    auto found = owner.dependencies.find(alias);
+    // One probe of the local path per import: a second one would log a
+    // duplicate inputs_log entry that every reuse check (analysis_session.cpp)
+    // answers again.
+    std::optional<bool> local_exists;
+    const auto local_probe = [&] {
+      if (!local_exists) {
+        local_exists =
+            Probe(unit, import, result.module_root / (local + ".agni"));
+      }
+      return *local_exists;
+    };
+    if (found != owner.dependencies.end() && partial_ &&
+        unit.source == &entry_ && local_probe()) {
+      found = owner.dependencies.end();
+    }
+    if (found != owner.dependencies.end()) {
+      if (local_probe() || names_.contains(unit.package_id + '.' + name)) {
+        unit.source->fail(
+            "E0113",
+            "dependency alias conflicts with a local module: '" + alias + "'",
+            import.span);
+      }
+      result.package_id = found->second;
+      const auto& target = source_plan_->packages.at(result.package_id);
+      result.module_root = target.source_root;
+      result.package_entry = dot == std::string::npos;
+      if (result.package_entry) {
+        result.path = target.entry;
+        result.allowed_root = target.root;
+      } else {
+        result.logical_name = name.substr(dot + 1);
+      }
+    }
+  }
+  result.key =
+      source_plan_
+          ? result.package_id +
+                (result.package_entry ? "#entry" : "." + result.logical_name)
+          : name;
+  if (!result.package_entry) {
+    auto relative = result.logical_name;
+    std::replace(relative.begin(), relative.end(), '.', '/');
+    result.path = result.module_root / (relative + ".agni");
+    result.allowed_root = result.module_root;
+  }
+  // D549 (lead override) + D554: `std` is a reserved root. A `std.*` module
+  // always comes from the shipped stdlib/; a local file at that path would
+  // shadow it (supply-chain confusion), so it is E0116 instead of a silent
+  // override. Inside stdlib/ the two paths coincide.
+  if (!result.package_entry && (name == "std" || name.starts_with("std."))) {
+    const bool inside_std =
+        !StdRoot().empty() && WithinRoot(result.path, StdRoot());
+    if (!inside_std && Probe(unit, import, result.path)) {
+      unit.source->fail(
+          "E0116",
+          "local module '" + ImportSpelling(import.path) +
+              "' is under the reserved root 'std'; the shipped std cannot "
+              "be shadowed - rename the local module",
+          import.span);
+    }
+  }
+  if (!result.package_entry && (name == "std" || name.starts_with("std.")) &&
+      !StdRoot().empty()) {
+    auto relative = name;
+    std::replace(relative.begin(), relative.end(), '.', '/');
+    result.module_root = result.allowed_root = StdRoot();
+    result.path = result.module_root / (relative + ".agni");
+    result.logical_name = name;
+    result.key = "std#" + name;
+    result.shipped_std = true;
+  }
+  return result;
+}
+
+bool ModuleLoader::ShippedStdEntry(const std::string& name) {
+  if (StdRoot().empty() || (name != "std" && !name.starts_with("std."))) {
+    return false;
+  }
+  std::error_code error;
+  const auto path = WeaklyCanonicalPath(fs::path(entry_.path), error);
+  return !error && WithinRoot(path, StdRoot());
+}
+
+bool ModuleLoader::EntryFile(const fs::path& path) {
+  bool result = Overlay(path) != nullptr;
+  if (!result) {
+    // P2 b3: one answer per package entry (asked once per load), not one per
+    // call.
+    if (const auto found = regular_memo_.find(path);
+        found != regular_memo_.end()) {
+      result = found->second.value;
+    } else {
+      result = fs::is_regular_file(path);  // throws, like before, on failure
+      regular_memo_.emplace(path, Answer<bool>{result, {}});
+    }
+  }
+  RecordProbe(InputProbe::Regular, path, result);
+  return result;
+}
+
+bool ModuleLoader::EquivalentFiles(const fs::path& a, const fs::path& b) {
+  // Unsaved documents have no file identity: compare their resolved paths
+  // instead.
+  const bool result = sources_ && !(fs::exists(a) && fs::exists(b))
+                          ? fs::weakly_canonical(a) == fs::weakly_canonical(b)
+                          : EquivalentOf(a, b);
+  RecordProbe(InputProbe::Equivalent, a, result, b);
+  return result;
+}
+
+[[noreturn]] void ModuleLoader::Unusable(Unit& unit, const Import& import,
+                                         const std::error_code& error) {
+  if (error == std::errc::filename_too_long) {
+    unit.source->fail("E0002",
+                      "module import '" + ImportSpelling(import.path) +
+                          "' names a path longer than the host allows",
+                      import.span);
+  }
+  unit.source->fail("E0110",
+                    "cannot resolve module import '" +
+                        ImportSpelling(import.path) + "': " + error.message(),
+                    import.span);
+}
+
+std::optional<SourceOrigin::DiskStamp> ModuleLoader::DiskStamp(
+    const fs::path& path) {
+  std::error_code error;
+  SourceOrigin::DiskStamp stamp;
+  stamp.size = fs::file_size(path, error);
+  if (!error) {
+    stamp.time = fs::last_write_time(path, error);
+  }
+  return error ? std::nullopt : std::optional{stamp};
+}
+
+bool ModuleLoader::ExactCase(const fs::path& path) {
+  auto [found, fresh] = listings_.try_emplace(path.parent_path());
+  Listing& listing = found->second;
+  if (fresh) {
+    std::error_code error;
+    fs::directory_iterator it(path.parent_path(), error);
+    for (const fs::directory_iterator end; !error && it != end;
+         it.increment(error)) {
+      listing.names.insert(it->path().filename());
+    }
+    listing.failed = static_cast<bool>(error);
+  }
+  return listing.failed || listing.names.contains(path.filename());
+}
+
+bool ModuleLoader::ProbePath(const fs::path& path, std::error_code& error) {
+  bool found = Overlay(path) || ExistsOf(path, error);
+  if (error) {
+    return false;
+  }
+  if (found && !Overlay(path)) {
+    found = ExactCase(path);
+  }
+  RecordProbe(InputProbe::Exists, path, found);
+  return found;
+}
+
+bool ModuleLoader::Probe(Unit& unit, const Import& import,
+                         const fs::path& path) {
+  std::error_code error;
+  const bool found = ProbePath(path, error);
+  if (error) {
+    Unusable(unit, import, error);
+  }
+  return found;
+}
+
+bool ModuleLoader::Available(Unit& unit, const Import& import,
+                             const Request& requested) {
+  return names_.contains(requested.key) ||
+         (!requested.path.empty() && Probe(unit, import, requested.path));
+}
+
+bool ModuleLoader::BuildRequestIfValid(const std::string& pkg_id,
+                                       const std::string& name,
+                                       Request& result) {
+  result = Request{};
+  result.package_id = pkg_id;
+  result.logical_name = name;
+  result.module_root = root_;
+  if (source_plan_) {
+    const auto& owner = source_plan_->packages.at(pkg_id);
+    result.module_root = owner.source_root;
+    const auto dot = name.find('.');
+    const auto alias = name.substr(0, dot);
+    auto local = name;
+    std::replace(local.begin(), local.end(), '.', '/');
+    if (auto found = owner.dependencies.find(alias);
+        found != owner.dependencies.end()) {
+      std::error_code ec;
+      if (ProbePath(result.module_root / (local + ".agni"), ec) || ec ||
+          names_.contains(pkg_id + '.' + name)) {
+        return false;
+      }
+      result.package_id = found->second;
+      const auto& target = source_plan_->packages.at(result.package_id);
+      result.module_root = target.source_root;
+      result.package_entry = dot == std::string::npos;
+      if (result.package_entry) {
+        result.path = target.entry;
+        result.allowed_root = target.root;
+      } else {
+        result.logical_name = name.substr(dot + 1);
+      }
+    }
+  }
+  result.key =
+      source_plan_
+          ? result.package_id +
+                (result.package_entry ? "#entry" : "." + result.logical_name)
+          : name;
+  if (!result.package_entry) {
+    auto relative = result.logical_name;
+    std::replace(relative.begin(), relative.end(), '.', '/');
+    result.path = result.module_root / (relative + ".agni");
+    result.allowed_root = result.module_root;
+  }
+  if (!result.package_entry && (name == "std" || name.starts_with("std."))) {
+    const bool inside_std =
+        !StdRoot().empty() && WithinRoot(result.path, StdRoot());
+    std::error_code ec;
+    if (!inside_std && (ProbePath(result.path, ec) || ec)) {
+      return false;
+    }
+    if (!StdRoot().empty()) {
+      auto relative = name;
+      std::replace(relative.begin(), relative.end(), '.', '/');
+      result.module_root = result.allowed_root = StdRoot();
+      result.path = result.module_root / (relative + ".agni");
+      result.logical_name = name;
+      result.key = "std#" + name;
+      result.shipped_std = true;
+    }
+  }
+  return true;
+}
+
+fs::path ModuleLoader::WeaklyCanonicalPath(const fs::path& path,
+                                           std::error_code& error) {
+  fs::path result;
+  if (const auto found = weak_memo_.find(path); found != weak_memo_.end()) {
+    result = found->second.value;
+    error = found->second.error;
+  } else {
+    result = fs::weakly_canonical(path, error);
+    weak_memo_.emplace(
+        path, Answer<fs::path>{result, error});  // package roots repeat
+  }
+  RecordProbe(InputProbe::WeaklyCanonical, path,
+              error ? std::string("!") : ProbePathBytes(result));
+  return result;
+}
+
+}  // namespace crux::modules_internal

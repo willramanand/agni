@@ -1,0 +1,356 @@
+#include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "analysis/module_admission.h"
+#include "base/file_metadata.h"
+#include "diagnostics/recovery.h"
+#include "diagnostics/stop.h"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/module.h"
+#include "model/program.h"
+#include "model/unit.h"
+#include "modules/load_observer.h"
+#include "modules/loader.h"
+#include "modules/path_scope.h"
+#include "modules/snapshot_provider.h"
+#include "platform/files.h"
+#include "source/body_skips.h"
+#include "source/filesystem_probe.h"
+#include "source/input_probe.h"
+#include "source/module_lookup.h"
+#include "source/package_plan.h"
+#include "source/source_file.h"
+#include "source/source_limits.h"
+#include "source/source_origin.h"
+#include "source/span.h"
+#include "support/stage_timer.h"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
+#include "syntax/selection.h"
+#include "target.hpp"
+
+namespace crux::modules_internal {
+
+void ModuleLoader::LexAndParse(Source& source, Module& module,
+                               std::vector<Span>* used_skips,
+                               bool decl_only) const {
+  if (used_skips) {
+    used_skips->clear();
+  }
+  if (decl_only) {
+    StageTimer lex_scope(observer_.Timings(), "load_modules.lex");
+    auto tokens = Lex(source);
+    lex_scope.Stop();
+    StageTimer parse_scope(observer_.Timings(), "load_modules.parse");
+    module = ParseDeclOnly(source, tokens);
+    parse_scope.Stop();
+    if (used_skips) {
+      for (const auto& f : module.functions) {
+        if (f.lazy_body.end != 0) {
+          used_skips->push_back(f.lazy_body);
+        }
+      }
+    }
+    return;
+  }
+  if (body_skips_) {
+    const auto spans = body_skips_->SkippedBodies(source);
+    if (!spans.empty()) {
+      const size_t diagnostics = source.diagnostics.size();
+      const size_t warnings = source.warnings.size();
+      bool taken = false;
+      try {
+        StageTimer lex_scope(observer_.Timings(), "load_modules.lex");
+        auto tokens = LexSkipping(source, spans);
+        lex_scope.Stop();
+        if (tokens) {
+          StageTimer parse_scope(observer_.Timings(), "load_modules.parse");
+          module = Parse(source, *tokens);
+          parse_scope.Stop();
+          const auto lazy = std::ranges::count_if(
+              module.functions,
+              [](const Function& f) { return f.lazy_body.end != 0; });
+          taken = source.diagnostics.size() == diagnostics &&
+                  source.warnings.size() == warnings &&
+                  static_cast<size_t>(lazy) == spans.size();
+        }
+      } catch (const Stop&) {
+        taken = false;  // a syntax error the full parse below reports
+      }
+      if (taken) {
+        if (used_skips) {
+          *used_skips = spans;
+        }
+        return;
+      }
+      source.diagnostics.resize(diagnostics);
+      source.warnings.resize(warnings);
+      module = Module{};
+    }
+  }
+  StageTimer lex_scope(observer_.Timings(), "load_modules.lex");
+  auto tokens = Lex(source);
+  lex_scope.Stop();
+  StageTimer parse_scope(observer_.Timings(), "load_modules.parse");
+  module = Parse(source, tokens);
+  parse_scope.Stop();
+}
+
+ModuleLoader::Opened ModuleLoader::OpenUnit(
+    fs::path& path, const fs::path& allowed_root, bool shipped_std,
+    const std::string& package_id, size_t& dependency, std::error_code& error) {
+  const auto* open = Overlay(path);
+  bool regular = open != nullptr;
+  if (!regular) {
+    regular = ProbePath(path, error);
+    if (error) {
+      return Opened::kUnusable;
+    }
+    regular = regular && RegularOf(path, error);
+  }
+  if (!error) {
+    RecordProbe(InputProbe::Regular, path, regular);
+  }
+  if (!regular) {
+    return error ? Opened::kUnusable : Opened::kMissing;
+  }
+  const auto requested_path = path;
+  // An open document need not exist on disk yet: it resolves lexically.
+  path = open && !fs::exists(path, error) ? fs::weakly_canonical(path, error)
+                                          : CanonicalOf(path, error);
+  if (error) {
+    return Opened::kUnusable;
+  }
+  RecordProbe(InputProbe::Canonical, requested_path, ProbePathBytes(path));
+  if (!WithinRoot(path, allowed_root)) {
+    return Opened::kOutside;
+  }
+  // Overlay text gets the same size bound as a disk read.
+  if (const auto* resolved = Overlay(path)) {
+    open = resolved;
+  }
+  // P2 b3: a file the prefetch parsed is taken as is (the same read, validate,
+  // lex and parse ran on a worker); anything else is read and parsed here.
+  auto hit = open ? std::nullopt : TakePrefetched(path);
+  const bool snapshot_allowed =
+      snapshots_.enabled && snapshots_.CanRead(shipped_std, package_id);
+  // Never hydrate a non-`shipped_std` import from `std.cxmod` or unconfigured
+  // package.
+  if (hit && hit->from_snapshot && !snapshot_allowed) {
+    hit.reset();
+  }
+  // Phase 8A / L4.9: also check `std.cxmod` or `<pkg>.cxpkgmod` directly here
+  // (covers `-j 1`).
+  if (!hit && !open && snapshot_allowed) {
+    std::unique_ptr<Source> snap_src;
+    Module snap_mod;
+    std::vector<Span> snap_inactive;
+    ModuleLinks snap_fixups;
+    FileStatMeta snap_stat{};
+    bool snap_stale = false;
+    if (snapshots_.Read(shipped_std, package_id, path,
+                        {snap_src, snap_mod, snap_inactive, snap_fixups,
+                         snap_stat, snap_stale})) {
+      hit.emplace(Parsed{std::move(snap_src), std::move(snap_mod), snap_stat,
+                         false, true, std::move(snap_inactive),
+                         std::move(snap_fixups), true, package_id});
+    } else if (snap_stale) {
+      snapshots_.MarkStale();
+    }
+  }
+  ModuleAstLookup cached;
+  bool source_cached = false;
+  StageTimer read_scope(observer_.Timings(), "load_modules.read");
+  const auto before = !open && sources_ ? DiskStamp(path) : std::nullopt;
+  BoundedRead read{BoundedRead::kOk, {}};
+  if (!hit) {
+    if (open) {
+      read = open->size() > source_size_limit()
+                 ? BoundedRead{BoundedRead::kTooLarge, {}}
+                 : BoundedRead{BoundedRead::kOk, *open};
+    } else {
+      source_cached = reuse_.lookup(path, source_size_limit(), cached);
+      if (source_cached || !cached.source_text.empty()) {
+        read = BoundedRead{BoundedRead::kOk, std::move(cached.source_text)};
+      } else {
+        read = ReadBounded(path, source_size_limit());
+      }
+    }
+  }
+  const auto after = before ? DiskStamp(path) : std::nullopt;
+  read_scope.Stop();
+  if (read.status == BoundedRead::kTooLarge) {
+    return Opened::kTooLarge;
+  }
+  if (read.status == BoundedRead::kNotRegular) {
+    return Opened::kNotRegular;
+  }
+  if (read.status != BoundedRead::kOk) {
+    throw std::runtime_error("cannot read " + path.string());
+  }
+  auto loaded = std::make_unique<Unit>();
+  loaded->shipped_std = shipped_std;
+  loaded->storage = hit ? std::move(hit->source)
+                        : std::make_unique<Source>(
+                              Source{path.string(), std::move(read.text), {}});
+  if (!hit && source_cached) {
+    loaded->storage->line_starts = std::move(cached.line_starts);
+    loaded->storage->indexed_size = loaded->storage->text.size();
+  }
+  loaded->source = loaded->storage.get();
+  loaded->origin.read_stat = hit ? hit->read_stat : cached.stat;
+  if (before && after && before->size == after->size &&
+      before->time == after->time &&
+      after->size == loaded->source->text.size()) {
+    loaded->origin.disk_stamp = after;
+  }
+  dependency = program_.units.size();
+  program_.units.push_back(std::move(loaded));
+  auto& target = *program_.units[dependency];
+  observer_.Advance(target.source->path);
+  if (hit) {
+    target.module = std::move(hit->module);
+    if (hit->from_snapshot && snapshot_allowed) {
+      target.inactive_spans = std::move(hit->inactive_spans);
+      target.snapshot_hydrated = true;
+      snapshots_.Attach(dependency, std::move(hit->fixups));
+      return Opened::kOk;
+    }
+    if (hit->target_selected && hit->selected_package == package_id) {
+      target.inactive_spans = std::move(hit->inactive_spans);
+      adopt_failures(*target.source);
+      if (hit->stopped || !target.source->diagnostics.empty()) {
+        throw Stop{};
+      }
+      RefuseStdOnly(target);
+      return Opened::kOk;
+    }
+    adopt_failures(
+        *target.source);  // numbered on the worker; renumber in walk order
+    if (hit->stopped) {
+      throw Stop{};
+    }
+  } else {
+    const bool ast_reused =
+        !open &&
+        reuse_.decode(body_skips_, path, cached, *target.source, target.module);
+    if (!ast_reused) {
+      if (!source_cached) {
+        target.source->validate();
+      }
+      const bool decl_only = decl_only_std_ && shipped_std;
+      std::vector<Span> used_skips;
+      LexAndParse(*target.source, target.module, &used_skips, decl_only);
+      if (!decl_only && !open && cached.stat) {
+        reuse_.store(path, *cached.stat, *target.source, used_skips,
+                     target.module);
+      }
+    }
+  }
+  if (!target.source->diagnostics.empty()) {
+    throw Stop{};
+  }
+  RefuseStdOnly(target);
+  std::optional<BuildConfig> package_build;
+  SelectTarget(*target.source, target.module,
+               program_.build.for_package(package_id, package_build),
+               target.inactive_spans);
+  return Opened::kOk;
+}
+
+size_t ModuleLoader::LoadUnit(Unit& unit, const Import& import,
+                              const Request& requested) {
+  if (names_.contains(requested.key)) {
+    return names_.at(requested.key);
+  }
+  auto path = requested.path;
+  if (requested.package_entry && path.empty()) {
+    unit.source->fail("E0901",
+                      "this dependency has no Agni entry module; prepare "
+                      "supported bindings explicitly",
+                      import.span);
+  }
+  std::error_code error;
+  size_t dependency = 0;
+  const auto opened =
+      OpenUnit(path, requested.allowed_root, requested.shipped_std,
+               requested.package_id, dependency, error);
+  switch (opened) {
+    case Opened::kOk:
+      break;
+    case Opened::kMissing:
+      unit.source->fail("E0110",
+                        "cannot find module or symbol import '" +
+                            ImportSpelling(import.path) + "' under " +
+                            requested.module_root.string(),
+                        import.span);
+    case Opened::kUnusable:
+      Unusable(unit, import, error);
+    case Opened::kOutside:
+      unit.source->fail("E0114",
+                        "module resolves outside the declared module root",
+                        import.span);
+    case Opened::kTooLarge:
+      unit.source->fail("E0002",
+                        "imported module '" + ImportSpelling(import.path) +
+                            "' exceeds " + source_size_limit_text(),
+                        import.span);
+    case Opened::kNotRegular:
+      unit.source->fail("E0110",
+                        "module import '" + ImportSpelling(import.path) +
+                            "' does not resolve to a regular file",
+                        import.span);
+  }
+  auto& target = *program_.units[dependency];
+  const bool hydrated_pkg_unit =
+      target.snapshot_hydrated && !target.shipped_std && source_plan_;
+  if (!requested.package_entry) {
+    const std::string expected_name =
+        hydrated_pkg_unit
+            ? (requested.package_id + '.' + requested.logical_name)
+            : requested.logical_name;
+    if (target.module.name != expected_name) {
+      unit.source->fail("E0112",
+                        "import '" + ImportSpelling(import.path) +
+                            "' resolved to a file declaring module '" +
+                            ImportSpelling(target.module.name) + "'",
+                        import.span);
+    }
+  }
+  target.package_id = requested.package_id;
+  if (source_plan_ && !target.shipped_std && !hydrated_pkg_unit) {
+    // D782: shipped std keeps its own names (all under `std.`; a user package
+    // `std` declaring the same path stops at E0112), so the std paths the
+    // compiler names match in package builds too.
+    target.module.name = requested.package_id + '.' + target.module.name;
+  }
+  if (names_.contains(target.module.name) &&
+      names_.at(target.module.name) != dependency) {
+    unit.source->fail(
+        "E0112", "two source files declare the same package/module identity",
+        import.span);
+  }
+  names_[requested.key] = dependency;
+  names_[target.module.name] = dependency;
+  if (source_plan_) {
+    const auto& package = source_plan_->packages.at(requested.package_id);
+    if (!package.entry.empty() && EntryFile(package.entry) &&
+        EquivalentFiles(path, package.entry)) {
+      names_[requested.package_id + "#entry"] = dependency;
+    }
+  }
+  return dependency;
+}
+
+}  // namespace crux::modules_internal
