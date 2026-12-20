@@ -7,9 +7,6 @@
 
 #include "format/formatter.h"
 #include "platform/files.h"
-#ifndef TOML_EXCEPTIONS
-#define TOML_EXCEPTIONS 0
-#endif
 #include "toml_include.hpp"
 
 namespace crux {
@@ -73,13 +70,12 @@ std::expected<FormatConfiguration, FormatError> ReadFormatConfiguration(
                                        "cannot read formatter configuration: " +
                                            result.path.string()));
   }
-  toml::parse_result parsed = toml::parse(input.text, result.path.string());
+  auto parsed = TryParseToml(input.text, result.path.string());
   if (!parsed) {
-    return std::unexpected(
-        FormatError("FMT0001", "invalid formatter TOML: " +
-                                   std::string(parsed.error().description())));
+    return std::unexpected(FormatError(
+        "FMT0001", "invalid formatter TOML: " + parsed.error().description));
   }
-  const toml::table& table = parsed.table();
+  const toml::table& table = *parsed;
   for (const auto& [key, value] : table) {
     const std::string name{key.str()};
     auto invalid = [&]() {

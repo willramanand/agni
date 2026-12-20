@@ -1,13 +1,16 @@
 #include "lint_policy.hpp"
 
-#include "diagnostics/stop.h"
 #include "format/formatter.h"
 #include "platform/files.h"
 #include "support/json_escape/JsonEscape.hpp"
 #include "toml_include.hpp"
 
 #include <algorithm>
+#include <cstdlib>
+#include <expected>
+#include <optional>
 #include <sstream>
+#include <system_error>
 
 namespace crux {
 namespace fs = std::filesystem;
@@ -43,13 +46,13 @@ constexpr Rule rules[] = {
 };
 static_assert(std::size(rules) == std::tuple_size_v<decltype(LintPolicy::settings)>);
 constexpr std::string_view levels[] = {"off", "info", "warn", "error", "forbid"};
-size_t index_of(std::string_view rule) {
+std::optional<size_t> index_of(std::string_view rule) noexcept {
     for (size_t i = 0; i < std::size(rules); ++i) {
         if (rules[i].name == rule) {
             return i;
         }
     }
-    throw std::runtime_error("unknown lint rule '" + std::string(rule) + "'");
+    return std::nullopt;
 }
 } // namespace
 bool is_lint_rule(std::string_view name) {
@@ -65,10 +68,18 @@ std::string_view lint_rule_name(std::string_view code) {
     return {};
 }
 LintLevel LintPolicy::level(std::string_view rule) const {
-    return settings[index_of(rule)].level;
+    const auto index = index_of(rule);
+    if (!index) {
+        std::abort();
+    }
+    return settings[*index].level;
 }
 std::string LintPolicy::origin(std::string_view rule) const {
-    return settings[index_of(rule)].origin;
+    const auto index = index_of(rule);
+    if (!index) {
+        std::abort();
+    }
+    return settings[*index].origin;
 }
 
 namespace {
@@ -84,28 +95,36 @@ constexpr std::string_view profile_name(LintProfile profile) {
     return {};
 }
 constexpr auto policy_file = "agni-lint.toml";
-toml::table read_settings(const fs::path& path, size_t limit = 65536) {
+std::expected<toml::table, std::string> read_settings(const fs::path& path, size_t limit = 65536) {
     const auto data = ReadBounded(path, limit);
     if (data.status != BoundedRead::kOk) {
-        throw std::runtime_error(
+        return std::unexpected(
             path.string() + (data.status == BoundedRead::kTooLarge
                                  ? ": configuration exceeds " + std::to_string(limit) + " bytes"
                                  : ": cannot read configuration"));
     }
-    try {
-        return toml::parse(data.text, path.string());
-    } catch (const toml::parse_error& error) {
-        throw std::runtime_error(path.string() + ":" + std::to_string(error.source().begin.line) +
-                                 ": " + std::string(error.description()));
+    auto parsed = TryParseToml(data.text, path.string());
+    if (!parsed) {
+        return std::unexpected(path.string() + ":" + std::to_string(parsed.error().line) + ": " +
+                               parsed.error().description);
     }
+    return std::move(*parsed);
 }
-bool exists_config(const fs::path& path) {
-    const auto type = fs::symlink_status(path);
+std::expected<bool, std::string> exists_config(const fs::path& path) {
+    std::error_code ec;
+    const auto type = fs::symlink_status(path, ec);
+    if (type.type() == fs::file_type::not_found || ec == std::errc::no_such_file_or_directory ||
+        ec == std::errc::not_a_directory) {
+        return false;
+    }
+    if (ec) {
+        return std::unexpected(path.string() + ": " + ec.message());
+    }
     if (!fs::exists(type)) {
         return false;
     }
     if (!fs::is_regular_file(type)) {
-        throw std::runtime_error(path.string() + ": expected a regular file");
+        return std::unexpected(path.string() + ": expected a regular file");
     }
     return true;
 }
@@ -114,43 +133,58 @@ bool exists_config(const fs::path& path) {
 struct Scope {
     fs::path root, member;
 };
-Scope discover_scope(fs::path dir) {
+std::expected<Scope, std::string> discover_scope(fs::path dir) {
     fs::path standalone;
     for (;;) {
-        if (fs::is_regular_file(dir / "agni.toml")) {
+        std::error_code ec;
+        if (fs::is_regular_file(dir / "agni.toml", ec)) {
             break;
         }
-        if (standalone.empty() && exists_config(dir / policy_file)) {
-            standalone = dir;
+        if (standalone.empty()) {
+            const auto has_config = exists_config(dir / policy_file);
+            if (!has_config) {
+                return std::unexpected(has_config.error());
+            }
+            if (*has_config) {
+                standalone = dir;
+            }
         }
         if (dir == dir.parent_path()) {
-            return {standalone, standalone};
+            return Scope{standalone, standalone};
         }
         dir = dir.parent_path();
     }
     for (auto parent = dir.parent_path(); parent != parent.parent_path();
          parent = parent.parent_path()) {
         const auto manifest = parent / "agni.toml";
-        if (!fs::is_regular_file(manifest)) {
+        std::error_code ec;
+        if (!fs::is_regular_file(manifest, ec)) {
             continue;
         }
         const auto table = read_settings(manifest, size_t{1024} * 1024);
-        if (!table.contains("workspace")) {
+        if (!table) {
+            return std::unexpected(table.error());
+        }
+        if (!table->contains("workspace")) {
             continue;
         }
-        const auto* members = table["workspace"]["members"].as_array();
+        const auto* members = (*table)["workspace"]["members"].as_array();
         if (!members) {
-            throw std::runtime_error(manifest.string() + ": invalid workspace members");
+            return std::unexpected(manifest.string() + ": invalid workspace members");
         }
         for (const auto& item : *members) {
             const auto name = item.value<std::string>();
-            if (name && fs::weakly_canonical(parent / *name) == dir) {
-                return {parent, dir};
+            if (name) {
+                std::error_code canon_ec;
+                const auto member_path = fs::weakly_canonical(parent / *name, canon_ec);
+                if (!canon_ec && member_path == dir) {
+                    return Scope{parent, dir};
+                }
             }
         }
         break;
     }
-    return {dir, dir};
+    return Scope{dir, dir};
 }
 // TOML already rejects duplicate keys. The bounded list is consumed in order,
 // with no associative lookups or per-node allocations when moving layers.
@@ -169,34 +203,37 @@ struct Layer {
 std::string where(const fs::path& file, const toml::node& node) {
     return file.string() + ":" + std::to_string(node.source().begin.line);
 }
-Settings parse_rules(const fs::path& path, const toml::node& node) {
+std::expected<Settings, std::string> parse_rules(const fs::path& path, const toml::node& node) {
     Settings result;
     if (!node.is_table()) {
-        throw std::runtime_error(where(path, node) + ": expected a rules table");
+        return std::unexpected(where(path, node) + ": expected a rules table");
     }
     for (const auto& [key, value] : *node.as_table()) {
         const auto location = where(path, value);
-        if (!is_lint_rule(key.str())) {
-            throw std::runtime_error(location + ": unknown lint rule '" + std::string(key.str()) +
-                                     "'");
+        const auto index = index_of(key.str());
+        if (!index) {
+            return std::unexpected(location + ": unknown lint rule '" + std::string(key.str()) +
+                                   "'");
         }
         const auto text = value.value<std::string>();
         auto level = std::find(std::begin(levels), std::end(levels), text.value_or(""));
         if (level == std::end(levels)) {
-            throw std::runtime_error(location + ": invalid level for '" + std::string(key.str()) +
-                                     "', expected off, info, warn, error or forbid");
+            return std::unexpected(location + ": invalid level for '" + std::string(key.str()) +
+                                   "', expected off, info, warn, error or forbid");
         }
         result.emplace_back(
-            index_of(key.str()),
+            *index,
             LintPolicy::Setting{static_cast<LintLevel>(level - std::begin(levels)), location});
     }
     std::ranges::sort(result, {}, &Settings::value_type::first);
     return result;
 }
-std::vector<std::string> parse_paths(const fs::path& file, const toml::node& node, bool generated) {
+std::expected<std::vector<std::string>, std::string> parse_paths(const fs::path& file,
+                                                                 const toml::node& node,
+                                                                 bool generated) {
     const auto* array = node.as_array();
     if (!array || array->empty() || array->size() > 128) {
-        throw std::runtime_error(where(file, node) + ": expected 1 to 128 paths");
+        return std::unexpected(where(file, node) + ": expected 1 to 128 paths");
     }
     std::vector<std::string> result;
     for (const auto& item : *array) {
@@ -212,19 +249,22 @@ std::vector<std::string> parse_paths(const fs::path& file, const toml::node& nod
             base == "." ||
             (!subtree && (star != std::string::npos || path.extension() != ".agni")) ||
             std::find(result.begin(), result.end(), text) != result.end()) {
-            throw std::runtime_error(where(file, item) + ": invalid or duplicate relative path '" +
-                                     text + "'");
+            return std::unexpected(where(file, item) + ": invalid or duplicate relative path '" +
+                                   text + "'");
         }
         result.push_back(text);
     }
     return result;
 }
-Layer read_layer(const fs::path& directory) {
+std::expected<Layer, std::string> read_layer(const fs::path& directory) {
     Layer layer;
     layer.directory = directory;
     const auto path = directory / policy_file;
     const auto table = read_settings(path);
-    for (const auto& [key, value] : table) {
+    if (!table) {
+        return std::unexpected(table.error());
+    }
+    for (const auto& [key, value] : *table) {
         if (key.str() == "profile") {
             const auto text = value.value<std::string>();
             if (text == "first-party") {
@@ -234,48 +274,64 @@ Layer read_layer(const fs::path& directory) {
             } else if (text == "recommended") {
                 layer.profile = LintProfile::Recommended;
             } else {
-                throw std::runtime_error(where(path, value) +
-                                         ": profile must be recommended, strict or first-party");
+                return std::unexpected(where(path, value) +
+                                       ": profile must be recommended, strict or first-party");
             }
         } else if (key.str() == "rules") {
-            layer.settings = parse_rules(path, value);
+            auto parsed = parse_rules(path, value);
+            if (!parsed) {
+                return std::unexpected(parsed.error());
+            }
+            layer.settings = std::move(*parsed);
         } else if (key.str() == "generated") {
-            layer.generated = parse_paths(path, value, true);
+            auto parsed = parse_paths(path, value, true);
+            if (!parsed) {
+                return std::unexpected(parsed.error());
+            }
+            layer.generated = std::move(*parsed);
         } else if (key.str() == "overrides") {
             const auto* overrides = value.as_array();
             if (!overrides || overrides->empty() || overrides->size() > 64) {
-                throw std::runtime_error(where(path, value) + ": expected 1 to 64 overrides");
+                return std::unexpected(where(path, value) + ": expected 1 to 64 overrides");
             }
             for (const auto& entry : *overrides) {
                 const auto* row = entry.as_table();
                 if (!row || row->size() != 2 || !row->contains("files") ||
                     !row->contains("rules")) {
-                    throw std::runtime_error(where(path, entry) +
-                                             ": override needs only files and rules");
+                    return std::unexpected(where(path, entry) +
+                                           ": override needs only files and rules");
                 }
-                layer.overrides.push_back({parse_paths(path, *row->get("files"), false),
-                                           parse_rules(path, *row->get("rules"))});
+                auto paths = parse_paths(path, *row->get("files"), false);
+                if (!paths) {
+                    return std::unexpected(paths.error());
+                }
+                auto rules_parsed = parse_rules(path, *row->get("rules"));
+                if (!rules_parsed) {
+                    return std::unexpected(rules_parsed.error());
+                }
+                layer.overrides.push_back({std::move(*paths), std::move(*rules_parsed)});
             }
         } else {
-            throw std::runtime_error(where(path, value) + ": unknown lint setting '" +
-                                     std::string(key.str()) + "'");
+            return std::unexpected(where(path, value) + ": unknown lint setting '" +
+                                   std::string(key.str()) + "'");
         }
     }
     return layer;
 }
-void apply_settings(LintPolicy& policy, const Settings& changes) {
+std::expected<void, std::string> apply_settings(LintPolicy& policy, const Settings& changes) {
     for (const auto& [index, change] : changes) {
         auto& current = policy.settings[index];
         if (current.level == LintLevel::Forbid) {
             if (change.level != LintLevel::Forbid) {
-                throw std::runtime_error(change.origin + ": cannot weaken '" +
-                                         std::string(rules[index].name) + "' forbidden at " +
-                                         current.origin);
+                return std::unexpected(change.origin + ": cannot weaken '" +
+                                       std::string(rules[index].name) + "' forbidden at " +
+                                       current.origin);
             }
         } else {
             current = change;
         }
     }
+    return {};
 }
 bool matches(std::string_view relative, std::string_view pattern) {
     return pattern.ends_with("/**") ? relative.starts_with(pattern.substr(0, pattern.size() - 2))
@@ -283,12 +339,14 @@ bool matches(std::string_view relative, std::string_view pattern) {
 }
 // Validate the entire configuration, even for files absent from this target. Bounds on
 // the total number of patterns keep overlap checks independent of the number of sources.
-void validate_locks(const Scope& scope, const std::vector<Layer>& layers) {
+std::expected<void, std::string> validate_locks(const Scope& scope,
+                                                const std::vector<Layer>& layers) {
     struct Lock {
         std::string pattern, origin;
     };
     std::array<std::vector<Lock>, std::size(rules)> locks;
-    const auto inspect = [&](const Settings& settings, const std::string& pattern) {
+    const auto inspect = [&](const Settings& settings,
+                             const std::string& pattern) -> std::expected<void, std::string> {
         for (const auto& [index, setting] : settings) {
             if (setting.level == LintLevel::Forbid) {
                 locks[index].push_back({pattern, setting.origin});
@@ -297,15 +355,18 @@ void validate_locks(const Scope& scope, const std::vector<Layer>& layers) {
             for (const auto& lock : locks[index]) {
                 if (lock.pattern.empty() || matches(pattern, lock.pattern) ||
                     matches(lock.pattern, pattern)) {
-                    throw std::runtime_error(setting.origin + ": cannot weaken '" +
-                                             std::string(rules[index].name) + "' forbidden at " +
-                                             lock.origin);
+                    return std::unexpected(setting.origin + ": cannot weaken '" +
+                                           std::string(rules[index].name) + "' forbidden at " +
+                                           lock.origin);
                 }
             }
         }
+        return {};
     };
     for (const auto& layer : layers) {
-        inspect(layer.settings, {});
+        if (const auto ok = inspect(layer.settings, {}); !ok) {
+            return ok;
+        }
     }
     for (const auto& layer : layers) {
         size_t count = 0;
@@ -316,16 +377,29 @@ void validate_locks(const Scope& scope, const std::vector<Layer>& layers) {
         for (const auto& row : layer.overrides) {
             count += row.paths.size();
             if (count > 128) {
-                throw std::runtime_error((layer.directory / policy_file).string() +
-                                         ": expected at most 128 override paths");
+                return std::unexpected((layer.directory / policy_file).string() +
+                                       ": expected at most 128 override paths");
             }
             for (const auto& path : row.paths) {
-                inspect(row.changes, prefix + path);
+                if (const auto ok = inspect(row.changes, prefix + path); !ok) {
+                    return ok;
+                }
             }
         }
     }
+    return {};
 }
-LintPolicy effective(const Scope& scope, const std::vector<Layer>& layers, const fs::path& file) {
+LintPolicy make_default_policy() {
+    LintPolicy policy;
+    const std::string profile = "recommended (default)";
+    for (size_t i = 0; i < std::size(rules); ++i) {
+        policy.settings[i] = {rules[i].recommended, profile};
+    }
+    return policy;
+}
+std::expected<LintPolicy, std::string> effective(const Scope& scope,
+                                                 const std::vector<Layer>& layers,
+                                                 const fs::path& file) {
     LintPolicy policy;
     policy.root = scope.root;
     policy.member = scope.member;
@@ -334,9 +408,9 @@ LintPolicy effective(const Scope& scope, const std::vector<Layer>& layers, const
     for (const auto& layer : layers) {
         if (layer.profile) {
             if (layer.directory != scope.root && layers.front().directory == scope.root) {
-                throw std::runtime_error((layer.directory / policy_file).string() +
-                                         ": profile already selected at " +
-                                         (scope.root / policy_file).string());
+                return std::unexpected((layer.directory / policy_file).string() +
+                                       ": profile already selected at " +
+                                       (scope.root / policy_file).string());
             }
             policy.profile = *layer.profile;
             profile = (layer.directory / policy_file).string() + " (" +
@@ -351,7 +425,9 @@ LintPolicy effective(const Scope& scope, const std::vector<Layer>& layers, const
         policy.settings[i] = {level, profile};
     }
     for (const auto& layer : layers) {
-        apply_settings(policy, layer.settings);
+        if (const auto applied = apply_settings(policy, layer.settings); !applied) {
+            return std::unexpected(applied.error());
+        }
     }
     for (const auto& layer : layers) {
         const auto relative = file.lexically_relative(layer.directory).generic_string();
@@ -364,7 +440,9 @@ LintPolicy effective(const Scope& scope, const std::vector<Layer>& layers, const
             const bool hit = std::any_of(row.paths.begin(), row.paths.end(),
                                          [&](const auto& path) { return matches(relative, path); });
             if (hit) {
-                apply_settings(policy, row.changes);
+                if (const auto applied = apply_settings(policy, row.changes); !applied) {
+                    return std::unexpected(applied.error());
+                }
             }
         }
     }
@@ -374,13 +452,14 @@ LintPolicy effective(const Scope& scope, const std::vector<Layer>& layers, const
 
 struct LintResolver::State {
     fs::path owner;
+    std::string owner_error;
     std::string generated_tree, nested_tree;
     std::map<fs::path, Scope> scopes;
     std::map<fs::path, std::vector<Layer>> layers;
     std::map<fs::path, LintPolicy> policies;
-    LintPolicy defaults = effective({}, {}, {});
+    LintPolicy defaults = make_default_policy();
     LintPolicy synthetic = [] {
-        auto p = effective({}, {}, {});
+        auto p = make_default_policy();
         p.generated = true;
         return p;
     }();
@@ -392,50 +471,109 @@ LintResolver::LintResolver(const fs::path& package_root, std::string_view genera
         state->nested_tree = "/" + state->generated_tree;
     }
     if (!package_root.empty()) {
-        state->owner = fs::weakly_canonical(fs::absolute(package_root));
+        std::error_code ec;
+        const auto abs = fs::absolute(package_root, ec);
+        if (ec) {
+            state->owner_error = package_root.string() + ": " + ec.message();
+            return;
+        }
+        const auto canon = fs::weakly_canonical(abs, ec);
+        if (ec) {
+            state->owner_error = package_root.string() + ": " + ec.message();
+            return;
+        }
+        state->owner = canon;
     }
 }
-const LintPolicy& LintResolver::resolve(const fs::path& file) {
+std::expected<const LintPolicy*, std::string> LintResolver::try_resolve(const fs::path& file) {
+    if (!state->owner_error.empty()) {
+        return std::unexpected(state->owner_error);
+    }
     const auto name = file.generic_string();
     if (name.empty() || name.front() == '<' || file.string().find("://") != std::string::npos ||
         (!state->generated_tree.empty() && (name.starts_with(state->generated_tree) ||
                                             name.find(state->nested_tree) != std::string::npos))) {
-        return state->synthetic;
+        return &state->synthetic;
     }
-    const auto full = fs::weakly_canonical(fs::absolute(file));
+    std::error_code ec;
+    const auto abs = fs::absolute(file, ec);
+    if (ec) {
+        return std::unexpected(file.string() + ": " + ec.message());
+    }
+    const auto full = fs::weakly_canonical(abs, ec);
+    if (ec) {
+        return std::unexpected(file.string() + ": " + ec.message());
+    }
     // A nested manifest cannot detach a checked module from its selected package.
     auto [pos, fresh] =
         state->scopes.try_emplace(state->owner.empty() ? full.parent_path() : state->owner);
     if (fresh) {
-        pos->second = discover_scope(pos->first);
+        auto discovered = discover_scope(pos->first);
+        if (!discovered) {
+            state->scopes.erase(pos);
+            return std::unexpected(discovered.error());
+        }
+        pos->second = std::move(*discovered);
     }
     const auto& scope = pos->second;
     if (scope.root.empty()) {
-        return state->defaults;
+        return &state->defaults;
     }
     auto [entry, load] = state->layers.try_emplace(scope.member);
     auto& layers = entry->second;
     if (load) {
-        if (exists_config(scope.root / policy_file)) {
-            layers.push_back(read_layer(scope.root));
+        const auto root_exists = exists_config(scope.root / policy_file);
+        if (!root_exists) {
+            state->layers.erase(entry);
+            return std::unexpected(root_exists.error());
         }
-        if (scope.member != scope.root && exists_config(scope.member / policy_file)) {
-            layers.push_back(read_layer(scope.member));
+        if (*root_exists) {
+            auto root_layer = read_layer(scope.root);
+            if (!root_layer) {
+                state->layers.erase(entry);
+                return std::unexpected(root_layer.error());
+            }
+            layers.push_back(std::move(*root_layer));
         }
-        validate_locks(scope, layers);
+        if (scope.member != scope.root) {
+            const auto member_exists = exists_config(scope.member / policy_file);
+            if (!member_exists) {
+                state->layers.erase(entry);
+                return std::unexpected(member_exists.error());
+            }
+            if (*member_exists) {
+                auto member_layer = read_layer(scope.member);
+                if (!member_layer) {
+                    state->layers.erase(entry);
+                    return std::unexpected(member_layer.error());
+                }
+                layers.push_back(std::move(*member_layer));
+            }
+        }
+        if (const auto locked = validate_locks(scope, layers); !locked) {
+            state->layers.erase(entry);
+            return std::unexpected(locked.error());
+        }
     }
     if (layers.empty()) {
-        return state->policies.try_emplace(scope.member, effective(scope, layers, full))
-            .first->second;
+        auto computed = effective(scope, layers, full);
+        if (!computed) {
+            return std::unexpected(computed.error());
+        }
+        return &state->policies.try_emplace(scope.member, std::move(*computed)).first->second;
     }
     const bool by_file = std::any_of(layers.begin(), layers.end(), [](const auto& layer) {
         return !layer.overrides.empty() || !layer.generated.empty();
     });
     const auto key = by_file ? full : scope.member;
     if (auto cached = state->policies.find(key); cached != state->policies.end()) {
-        return cached->second;
+        return &cached->second;
     }
-    return state->policies.emplace(key, effective(scope, layers, full)).first->second;
+    auto computed = effective(scope, layers, full);
+    if (!computed) {
+        return std::unexpected(computed.error());
+    }
+    return &state->policies.emplace(key, std::move(*computed)).first->second;
 }
 void check_lint_format(const Source& source, const LintPolicy& policy,
                        std::vector<Diagnostic>& out) {
@@ -447,41 +585,44 @@ void check_lint_format(const Source& source, const LintPolicy& policy,
         diagnostic.lint_level = LintLevel::Error;
         out.push_back(std::move(diagnostic));
     };
-    try {
-        const auto config = ReadFormatConfiguration(source.path);
-        if (!config) {
-            report(config.error().message);
-            return;
-        }
-        const auto root = policy.root / "agni-fmt.toml";
-        if (fs::is_regular_file(root) && !fs::equivalent(root, config->path)) {
+    const auto config = ReadFormatConfiguration(source.path);
+    if (!config) {
+        report(config.error().message);
+        return;
+    }
+    const auto root = policy.root / "agni-fmt.toml";
+    std::error_code ec;
+    if (fs::is_regular_file(root, ec)) {
+        std::error_code eq_ec;
+        const bool same =
+            !config->path.empty() && fs::equivalent(root, config->path, eq_ec) && !eq_ec;
+        if (!same) {
             report("formatter settings conflict with " + root.string() + ": " +
                    config->path.string());
             return;
         }
-        Source copy{source.path, source.text, {}};
-        const auto formatted = FormatSource(copy, config->options);
-        if (!formatted) {
-            if (formatted.error().code == "FMT0003") {
-                report("cannot safely format this source. Run agni fmt --check to inspect the diagnostics");
-            } else {
-                report(formatted.error().message);
-            }
-            return;
+    }
+    Source copy{source.path, source.text, {}};
+    const auto formatted = FormatSource(copy, config->options);
+    if (!formatted) {
+        if (formatted.error().code == "FMT0003") {
+            report("cannot safely format this source. Run agni fmt --check to inspect the diagnostics");
+        } else {
+            report(formatted.error().message);
         }
-        if (*formatted != source.text) {
-            report("formatting differs. Run agni fmt \"" + source.path +
-                   "\" and review the changes");
-        }
-    } catch (const Stop&) {
-        report("cannot safely format this source. Run agni fmt --check to inspect the diagnostics");
+        return;
+    }
+    if (*formatted != source.text) {
+        report("formatting differs. Run agni fmt \"" + source.path +
+               "\" and review the changes");
     }
 }
-std::string describe_lint_policy(const LintPolicy& policy, const fs::path& file, bool json) {
+std::expected<std::string, std::string> describe_lint_policy(const LintPolicy& policy,
+                                                             const fs::path& file, bool json) {
     std::ostringstream out;
     const auto config = ReadFormatConfiguration(file);
     if (!config) {
-        throw std::runtime_error(config.error().message);
+        return std::unexpected(config.error().message);
     }
     const auto formatter = config->path;
     const std::string profile(profile_name(policy.profile));

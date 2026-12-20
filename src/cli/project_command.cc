@@ -210,17 +210,20 @@ int InspectPolicy(const ProjectOptions& options, const ProjectReport& report) {
         "PKG0001",
         "policy source must be an existing .agni file in this project");
   }
-  try {
-    crux::LintResolver resolver(
-        cp::VirtualWorkspaceRoot(root) ? fs::path{} : root,
-        cp::kGeneratedSourceTree);
-    const auto& policy = resolver.resolve(file);
-    std::cout << crux::describe_lint_policy(policy, file, report.json);
-    return 0;
-  } catch (const std::runtime_error& error) {
-    throw cp::Error("PKG0001",
-                    "invalid lint policy: " + std::string(error.what()));
+  crux::LintResolver resolver(
+      cp::VirtualWorkspaceRoot(root) ? fs::path{} : root,
+      cp::kGeneratedSourceTree);
+  const auto policy = resolver.try_resolve(file);
+  if (!policy) {
+    throw cp::Error("PKG0001", "invalid lint policy: " + policy.error());
   }
+  const auto description =
+      crux::describe_lint_policy(**policy, file, report.json);
+  if (!description) {
+    throw cp::Error("PKG0001", "invalid lint policy: " + description.error());
+  }
+  std::cout << *description;
+  return 0;
 }
 
 int RunFix(const ProjectBuild& build, const cp::FeatureSets& feature_sets,

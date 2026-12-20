@@ -33,6 +33,7 @@
 #include "source/span.h"
 
 #include <algorithm>
+#include <stdexcept>
 #include <array>
 #include <cstddef>
 #include <filesystem>
@@ -546,7 +547,11 @@ std::vector<Diagnostic> lint_with_policy(const Program& program, const Source* o
         const bool is_std_unit = unit->shipped_std || unit->module.name == "std" ||
                                  unit->module.name.starts_with("std.");
         const bool check_safety = !is_std_unit || std_safety_lint;
-        const LintPolicy& policy = resolver.resolve(unit->source->path);
+        const auto resolved = resolver.try_resolve(unit->source->path);
+        if (!resolved) {
+            throw std::runtime_error(resolved.error());
+        }
+        const LintPolicy& policy = **resolved;
         if (check_format && !policy.generated) {
             check_lint_format(*unit->source, policy, out);
         }

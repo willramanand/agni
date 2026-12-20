@@ -10,6 +10,7 @@
 #include "toml_include.hpp"
 
 #include <algorithm>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -21,6 +22,15 @@
 #include <vector>
 
 namespace crux {
+std::expected<toml::table, TomlParseError> TryParseToml(std::string_view text,
+                                                        std::string_view source_path) {
+    try {
+        return toml::parse(text, source_path);
+    } catch (const toml::parse_error& error) {
+        return std::unexpected(
+            TomlParseError{std::string(error.description()), error.source().begin.line});
+    }
+}
 namespace fs = std::filesystem;
 namespace {
 bool inside(const fs::path& child, const fs::path& parent) {

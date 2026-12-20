@@ -259,13 +259,12 @@ void ProjectPlan::PrepareCompilation(const ProjectOptions& options,
        (report.graph->root != root &&
         fs::exists(
             fs::symlink_status(report.graph->root / "agni-lint.toml"))))) {
-    try {
-      crux::LintResolver resolver({}, cp::kGeneratedSourceTree);
-      strict_build = resolver.resolve(root / "agni.toml").build_checks();
-    } catch (const std::runtime_error& error) {
-      throw cp::Error("PKG0001",
-                      "invalid lint policy: " + std::string(error.what()));
+    crux::LintResolver resolver({}, cp::kGeneratedSourceTree);
+    const auto policy = resolver.try_resolve(root / "agni.toml");
+    if (!policy) {
+      throw cp::Error("PKG0001", "invalid lint policy: " + policy.error());
     }
+    strict_build = (*policy)->build_checks();
   }
   // RF1.h (F-002, D-B6): a library package (entry `lib.agni`, the `agni new
   // --lib` layout) has no `main`, so `build` checks it (no executable) instead

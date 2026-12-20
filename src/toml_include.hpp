@@ -4,8 +4,12 @@
 // modal dialog on Windows and the process hangs, which an untrusted agni.toml / agni.lock must
 // never be able to cause; a fail-fast exit keeps such a parser bug visible in tests instead.
 
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
+#include <string>
+#include <string_view>
 
 [[noreturn]] inline void crux_toml_assert_failed(const char* expr, const char* file,
                                                  int line) noexcept {
@@ -24,3 +28,15 @@
 #endif
 
 #include <toml.hpp> // IWYU pragma: export
+
+namespace crux {
+struct TomlParseError {
+  std::string description;
+  std::size_t line = 0;
+};
+// Parse TOML without propagating toml::parse_error across exception-free TUs.
+// Defined out of line in crux_frontend with the repository's TOML_EXCEPTIONS
+// ABI so mixed translation units never collide on toml++ internal types.
+std::expected<toml::table, TomlParseError> TryParseToml(
+    std::string_view text, std::string_view source_path = {});
+}  // namespace crux
