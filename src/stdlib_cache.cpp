@@ -8,6 +8,8 @@
 #include "platform/files.h"
 #include "cache/products.h"
 #include "hash.hpp"
+#include "cache/summary_format.h"
+#include "cache/summary_records.h"
 #include "source/span.h"
 
 #include <algorithm>

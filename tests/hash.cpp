@@ -72,6 +72,9 @@
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "target.hpp"
+#include "cache/summary_files.h"
+#include "cache/summary_format.h"
+#include "cache/summary_records.h"
 #include "transform/async_transform.h"
 
 #include <algorithm>

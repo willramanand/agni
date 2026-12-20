@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include "cache/summary_records.h"
 #include "checked_module.h"
 #include "model/body_effects.h"
 #include "model/program.h"

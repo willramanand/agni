@@ -12,6 +12,7 @@
 #include "cache/stat_index.h"
 #include "cache/surface_dependencies.h"
 #include "hash.hpp"
+#include "cache/summary_records.h"
 #include "source/source_limits.h"
 
 #include <atomic>

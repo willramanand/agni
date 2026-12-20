@@ -13,6 +13,7 @@
 // with summaries off (SummaryStale), so a stale or wrong summary can cost time, never output.
 
 #include "base/digest.h"
+#include "cache/summary_records.h"
 #include "diagnostics/diagnostic.h"
 #include "hash.hpp"
 #include "model/ast.h"
@@ -50,70 +51,6 @@ struct Partition;
 bool summary_plain_function(const Function& f);
 bool contains_const_for(const Stmt& st);
 
-// Read bounds (untrusted input). The file never exceeds summary_size_bound(source bytes): every
-// recorded unit and function is a unit / function of the program, so it is proportional to the
-// program. Representation limits, not project caps.
-constexpr size_t summary_unit_limit = size_t{1} << 20;
-constexpr size_t summary_function_limit = size_t{1} << 24; // per unit
-constexpr size_t summary_parameter_limit = size_t{1} << 16;
-constexpr size_t summary_name_limit = size_t{1} << 16;
-constexpr size_t summary_size_bound(uint64_t source_bytes) {
-    const uint64_t floor = uint64_t{16} << 20;
-    const uint64_t scaled =
-        source_bytes > (uint64_t{1} << 40) ? (uint64_t{1} << 42) : 4 * source_bytes + floor;
-    return static_cast<size_t>(scaled);
-}
-
-// A recorded body span must fit 32 bits (a larger source file just records no spans).
-constexpr uint64_t summary_offset_limit = UINT32_MAX;
-// The size sidecar's own read bound (one short line).
-constexpr size_t summary_size_file_bound = 256;
-
-struct SummaryReceiverView {
-    uint32_t fn_index = 0;
-    bool is_synthesized = false;
-    std::string link_name;
-    ReceiverView view;
-};
-struct SummaryFunction {
-    uint32_t index = 0; // position in module.functions
-    std::string name;   // link name (checked on use)
-    std::vector<bool> replaces;
-    // P2 b4 slice 2: the body's `{..}` bytes when it may be lexed lazily (end 0 = none).
-    uint32_t body_start = 0, body_end = 0;
-};
-struct UnitSummary {
-    Digest predict{}; // keyed digest of the check context + the unit's input before its bodies
-    Digest input{};   // the unit's CGU input digest after the borrow check (unit_input_digest)
-    Digest source{};  // slice 2: keyed digest of the check context + the unit's path and text
-    // The plain functions it skips, by index. P2 a4b: a plain function left out is checked even
-    // when the unit takes its summary (an O2 CGU of another unit copies its body).
-    std::vector<SummaryFunction> functions;
-    // P2 a4b: the predictions of the units this unit's O2 CGUs copied bodies from; each must be
-    // taken by a skipped unit of this build, else this unit's CGUs would miss (copy keys).
-    std::vector<Digest> deps;
-    // L4.2 (crux-summary-4): deterministic replayable effects recorded for this unit's plain fns.
-    std::vector<RecordedEffect> effects;
-    // L4.4 (crux-summary-5): upstream split surface deps consumed by this unit for early cutoff.
-    std::vector<SurfaceDependency> surface_deps;
-    // L-OWN.8 (crux-summary-5): package-internal inferred receiver views (local summary only;
-    // excluded from external `interface_surface_hash` / `SplitSurfaceHash`).
-    std::vector<SummaryReceiverView> inferred_views;
-};
-struct SummaryFile {
-    std::vector<UnitSummary> units;
-};
-
-// "crux-summary-5\n" (when any unit records `sdep`) or "crux-summary-4\n" (when none do), then
-// "mac <hex64>\n" (and reads legacy "crux-summary-3\n"/"crux-summary-4\n") then per unit "unit
-// <predict hex64> <input hex64> <source hex64> <count>\n", `count` lines "fn <index> <bits|->
-// <start>:<end>|- <name bytes>:<name>\n" (bits = one 0/1 per parameter; start < end <=
-// summary_offset_limit), then a4b's "dep <hex64>\n" lines (strictly ascending, at most
-// summary_unit_limit), then L4.2's "fx <kind> <plen>:<primary> <mlen>:<member> <arg_count>
-// [<alen>:<arg>...]\n" lines (bounded by summary_effect_* limits), then L4.4's "sdep <unit hex64>
-// <mask 1..15> <replace 0|1> <decl hex64> <layout hex64> <borrow hex64> <inline hex64>\n" lines.
-// MAC = keyed BLAKE3 of "crux-summary-mac-5\n" / "crux-summary-mac-4\n" + body after mac line.
-std::string format_summaries(const Digest& secret, const SummaryFile& file);
 // Early-cutoff verification & importer surface key calculation for L4.4 split surfaces.
 bool surface_deps_satisfied(
     const UnitSummary& importer,
@@ -121,23 +58,6 @@ bool surface_deps_satisfied(
 Digest compute_importer_summary_key(const Digest& secret, std::string_view context,
                                     const Source& importer_source,
                                     const std::vector<SurfaceDependency>& deps);
-// Nothing unless `bytes` is exactly a summary file MAC'd under `secret` (size <= max_bytes, MAC
-// checked in constant time before parsing, strict grammar, bounds above, distinct predictions,
-// distinct source keys, increasing function indices, bounded effects). Never throws on content.
-std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_view bytes,
-                                           size_t max_bytes);
-// Strict checked parse/read variants throwing `SummaryStale` on any tampered, malformed,
-// oversized, truncated, or unsupported summary input.
-SummaryFile parse_summaries_checked(const Digest& secret, std::string_view bytes, size_t max_bytes);
-SummaryFile read_summaries_checked(const Digest& secret, const std::filesystem::path& file,
-                                   const std::filesystem::path& size_file);
-// Slice 2: the summary file is read before the sources load (its spans steer the lexer), so its
-// read bound comes from a MAC'd size sidecar ("crux-summary-size-1 <bytes> <mac hex64>\n", MAC =
-// keyed BLAKE3 of "crux-summary-size-mac-1\n<bytes>"), and the file must be exactly that size.
-std::string format_summary_size(const Digest& secret, uint64_t size);
-std::optional<uint64_t> parse_summary_size(const Digest& secret, std::string_view bytes);
-std::optional<SummaryFile> read_summaries(const Digest& secret, const std::filesystem::path& file,
-                                          const std::filesystem::path& size_file);
 // The source key a unit's body spans are recorded under (stable across builds with one context).
 Digest summary_source_key(const Digest& secret, std::string_view context, const Source& source);
 

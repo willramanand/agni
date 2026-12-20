@@ -22,7 +22,8 @@
 #include "platform/files.h"
 #include "source/source_file.h"
 #include "source/span.h"
-#include "summary.hpp"
+#include "cache/summary_format.h"
+#include "cache/summary_records.h"
 #include "syntax/parser.h"
 #include "syntax/token.h"
 

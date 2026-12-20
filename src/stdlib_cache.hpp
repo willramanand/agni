@@ -27,6 +27,7 @@
 #include "codegen/reachability.hpp"
 #include "hash.hpp"
 #include "cache/snapshot/snapshot_store.h"
+#include "cache/summary_records.h"
 #include "summary.hpp"
 
 #include <atomic>

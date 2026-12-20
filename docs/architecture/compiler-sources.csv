@@ -803,3 +803,9 @@ src/checker.cpp,src/sema/body/worker_outcome.h,sema,src/sema/body/worker_outcome
 src/checker.cpp,src/sema/body/worker_outcome.cc,sema,src/sema/body/worker_outcome.cc,6,all,crux_frontend,own speculative drafts and commit local symbols and state
 src/checker.cpp,src/sema/body/wave_diagnostics.h,sema,src/sema/body/wave_diagnostics.h,6,all,,detach merged diagnostics for ordered worker commit
 src/checker.cpp,src/sema/body/wave_diagnostics.cc,sema,src/sema/body/wave_diagnostics.cc,6,all,crux_frontend,detach merged diagnostics for ordered worker commit
+src/summary.cpp,src/cache/digest_bytes.h,cache,src/cache/digest_bytes.h,7,all,,split by responsibility
+src/summary.cpp,src/cache/summary_format.cc,cache,src/cache/summary_format.cc,7,all,crux_frontend,split by responsibility
+src/summary.cpp,src/cache/summary_files.cc,cache,src/cache/summary_files.cc,7,all,crux_frontend,split by responsibility
+src/summary.hpp,src/cache/summary_records.h,cache,src/cache/summary_records.h,7,all,,split by responsibility
+src/summary.hpp,src/cache/summary_format.h,cache,src/cache/summary_format.h,7,all,,split by responsibility
+src/summary.hpp,src/cache/summary_files.h,cache,src/cache/summary_files.h,7,all,,split by responsibility

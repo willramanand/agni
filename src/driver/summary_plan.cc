@@ -7,6 +7,8 @@
 #include <utility>
 
 #include "backend/ir_failure.h"
+#include "cache/summary_files.h"
+#include "cache/summary_format.h"
 #include "codegen/cgu.hpp"
 #include "codegen/reachability.hpp"
 #include "daemon_cache.hpp"

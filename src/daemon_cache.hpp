@@ -32,6 +32,7 @@
 #include "source/span.h"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/snapshot_store.h"
+#include "cache/summary_records.h"
 #include "summary.hpp"
 
 #include <cstddef>

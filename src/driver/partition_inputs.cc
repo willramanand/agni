@@ -16,6 +16,7 @@
 #include "base/digest.h"
 #include "cache/cgu_keys.h"
 #include "cache/instance_verdict.h"
+#include "cache/summary_records.h"
 #include "codegen/cgu.hpp"
 #include "codegen/instances.hpp"
 #include "codegen/reachability.hpp"
@@ -37,7 +38,6 @@
 #include "progress.hpp"
 #include "source/source_file.h"
 #include "stdlib_cache.hpp"
-#include "summary.hpp"
 
 namespace crux {
 namespace fs = std::filesystem;
