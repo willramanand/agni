@@ -1,0 +1,73 @@
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <iostream>
+#include <string_view>
+
+#include "checked_module.h"
+#include "model/unit.h"
+#include "source/source_file.h"
+
+namespace crux {
+namespace {
+using testing::CheckModule;
+using testing::Require;
+
+void TestAnnotationTargets() {
+  const auto program = CheckModule(
+      R"(enum Color {red,blue,} struct Inner{a:u8;} @meta::annotation("struct","enum","field","variant","fn") struct Tag {flags:u8[3];inner:Inner;color:Color;})");
+  const auto& records = program.units[0]->module.structures;
+  Require(records.at(0).meta_annotation_targets == 0 &&
+              records.at(1).meta_annotation_targets == 31 &&
+              !records.at(1).poisoned,
+          "annotation target mask or nested field representation changed");
+  const auto field =
+      CheckModule(R"(@meta::annotation("field") struct Tag {bits:u8;})");
+  Require(field.units[0]->module.structures.at(0).meta_annotation_targets == 4,
+          "field annotation target changed");
+}
+
+void Reject(std::string_view body, std::string_view code,
+            std::string_view message, size_t start, size_t end,
+            uint8_t targets) {
+  const auto program = CheckModule(body, true);
+  const auto& unit = *program.units[0];
+  const auto& error = unit.source->diagnostics.at(0);
+  Require(error.code == code && error.message == message &&
+              error.span.start == start && error.span.end == end,
+          "annotation diagnostic changed");
+  const auto& tag = unit.module.structures.at(0);
+  Require(tag.poisoned && tag.meta_annotation_targets == targets,
+          "target registration moved across declaration failure");
+}
+
+void TestRejections() {
+  Reject(R"(@meta::annotation("field") pub struct Tag {bits:u8;})", "E0807",
+         "@meta::annotation struct 'Tag' must be Copy", 13, 65, 4);
+  Reject(R"(@meta::annotation("field") struct Tag<T> {bits:T;})", "E0901",
+         "generic `@meta::annotation` structs are not supported", 13, 63, 4);
+  Reject(
+      R"(enum Color {red{a:u8},blue,} @meta::annotation("enum") struct Tag {color:Color;})",
+      "E0807",
+      "@meta::annotation struct 'Tag' field 'color' has "
+      "non-const-representable type `test::Color (payload-carrying enum)`",
+      80, 92, 2);
+  Reject(R"(@meta::annotation("field","fn") struct Tag {bits:u8?;})", "E0807",
+         "@meta::annotation struct 'Tag' field 'bits' has "
+         "non-const-representable type `u8?`",
+         57, 66, 20);
+  Reject(R"(@meta::annotation("field") struct Broken {bits:Missing;})", "E0100",
+         "unknown type 'Missing'", 55, 68, 0);
+}
+}  // namespace
+}  // namespace crux
+
+int main() {
+  try {
+    crux::TestAnnotationTargets();
+    crux::TestRejections();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}
