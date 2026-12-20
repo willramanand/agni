@@ -427,7 +427,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 check(graph, owners)
         for target, field, value in (
             (archive, "dependencies", "crux_frontend"),
-            (archive, "sources", "src/lowering/module.cpp"),
+            (archive, "sources", "src/lowering/CallThunks.cpp"),
             (probe, "dependencies", "crux_frontend"),
             (probe, "sources", "src/ir/text_sink.cc"),
             (probe, "libraries", "crux_frontend.lib"),
@@ -446,7 +446,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             check(fixture(), {**owners, units[0]: [archive, "crux_frontend"]})
 
     def test_lowering_boundary(self):
-        unit = "src/lowering/module.cpp"
+        unit = "src/lowering/CallThunks.cpp"
         archive = "agni_lowering"
         probe = "agni-lowering-tests"
         consumers = ("agni_compiler", "agni_fast_x64", "agni_llvm")

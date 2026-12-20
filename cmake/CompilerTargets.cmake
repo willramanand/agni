@@ -321,7 +321,7 @@ add_library(agni_lowering STATIC
   src/lowering/Definitions.cpp
   src/lowering/ModuleEmission.cpp
   src/lowering/DropHelpers.cpp
-  src/lowering/module.cpp
+  src/lowering/CallThunks.cpp
   src/lowering/debug_types.cpp
   src/lowering/api/error_traces.cc)
 target_link_libraries(agni_lowering PUBLIC crux_frontend)
