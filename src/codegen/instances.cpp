@@ -12,11 +12,9 @@
 #include "base/depth_limits.h"
 #include "base/digest.h"
 #include "base/string_hash.h"
-#include "borrow/check.h"
 #include "cache/instance_verdict.h"
 #include "cache/partition_memo.h"
 #include "const_eval.hpp"
-#include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/recovery.h"
 #include "hash.hpp"
@@ -42,6 +40,7 @@
 #include "model/unit.h"
 #include "model/wide_constant.h"
 #include "partition/instance_queries.h"
+#include "partition/instance_recheck.h"
 #include "partition/instance_walk.h"
 #include "partition/instantiator.h"
 #include "platform/environment.h"
@@ -717,111 +716,6 @@ void mark_generic_unit_exports(const Program& program, Partition& result) {
                 }
                 break;
             }
-        }
-    }
-}
-
-void run_recheck_mode(Program& program, const Partition& result,
-                      const std::vector<uint8_t>* need_recheck = nullptr,
-                      uint64_t* borrow_work = nullptr) {
-    if (RecheckDisabled()) {
-        return;
-    }
-    const auto recheck_borrows = instance_borrow_checker(program, borrow_work);
-    for (size_t i = 0; i < result.instances.size(); ++i) {
-        if (need_recheck && i < need_recheck->size() && !(*need_recheck)[i]) {
-            continue;
-        }
-        auto& f = *result.instances[i];
-        if (f.async_body) {
-            continue; // R9 s5: the transformed async poll body is not the checked shape
-        }
-        const size_t unit = result.instance_units[i];
-        auto& source = *program.units[unit]->source;
-        const auto residue = [&](const Type& t, Span span) {
-            if (TypeMentionsAnyParameter(t)) {
-                source.fail("E9000",
-                            "internal compiler error: instance '" + f.link_name +
-                                "' keeps a type parameter in " +
-                                display_diagnostic_type(program, t) +
-                                " after substitution; please report",
-                            span);
-            }
-        };
-        residue(f.result, f.span);
-        for (const auto& p : f.parameters) {
-            residue(p.type, f.span);
-        }
-        struct Visit {
-            const decltype(residue)& residue;
-            Source& source;
-            void operator()(const Expr& e) const {
-                residue(e.type, e.span);
-                if (e.kind == Expr::Cast) {
-                    residue(e.cast_type, e.span);
-                }
-            }
-            void operator()(const Stmt& st) const {
-                if (st.kind == Stmt::ConstFor && st.body) {
-                    source.fail("E9000",
-                                "internal compiler error: unexpanded `const for` survived "
-                                "instantiation",
-                                st.span);
-                }
-                residue(st.type, st.span);
-                if (st.annotation) {
-                    residue(*st.annotation, st.span);
-                }
-            }
-        } visit{residue, source};
-        if (f.body) {
-            WalkStmt(*f.body, visit);
-        }
-        // R9 s5: `async_transform_instance` mutates an `async fn` instance's `f.body` in place
-        // (e.g. rewriting `discard await op` into `let $awaitN = await op`), so only recheck
-        // borrow rules on untransformed bodies.
-        if (!f.async_op) {
-            recheck_borrows(unit, f);
-        }
-    }
-    for (size_t i = 0; i < result.expanded_functions.size(); ++i) {
-        auto& f = *result.expanded_functions[i];
-        const size_t unit = result.expanded_units[i];
-        auto& source = *program.units[unit]->source;
-        const auto residue = [&](const Type& t, Span span) {
-            if (TypeMentionsAnyParameter(t)) {
-                source.fail("E9000",
-                            "internal compiler error: expanded fn '" + f.link_name +
-                                "' keeps a type parameter in " +
-                                display_diagnostic_type(program, t) +
-                                " after substitution; please report",
-                            span);
-            }
-        };
-        struct Visit {
-            const decltype(residue)& residue;
-            Source& source;
-            void operator()(const Expr& e) const {
-                residue(e.type, e.span);
-            }
-            void operator()(const Stmt& st) const {
-                if (st.kind == Stmt::ConstFor && st.body) {
-                    source.fail("E9000",
-                                "internal compiler error: unexpanded `const for` survived "
-                                "concrete expansion",
-                                st.span);
-                }
-                residue(st.type, st.span);
-            }
-        } visit{residue, source};
-        if (f.body) {
-            WalkStmt(*f.body, visit);
-        }
-        // R9 s5: `async_transform_instance` mutates an `async fn` instance's `f.body` in place
-        // (e.g. rewriting `discard await op` into `let $awaitN = await op`), so only recheck
-        // borrow rules on untransformed bodies.
-        if (!f.async_op) {
-            recheck_borrows(unit, f);
         }
     }
 }
@@ -1808,7 +1702,7 @@ void run_verdict_and_recheck(Program& program, const Instantiator& inst,
     std::vector<std::string> labels;
     evaluate_instance_verdicts(program, inst, result, need_recheck, slot_key, next_cache, stats,
                                labels);
-    run_recheck_mode(program, result, need_recheck.empty() ? nullptr : &need_recheck, borrow_work);
+    RecheckInstances(program, result, need_recheck, borrow_work);
 
     const bool has_errors =
         std::any_of(program.units.begin(), program.units.end(), [](const auto& u) {
@@ -2193,7 +2087,7 @@ void finalize_reachable_instances(Program& program, Partition& result, Reachable
         auto& instantiator = *plan.state->instantiator;
         const size_t n_inst = result.instances.size();
         if (n_inst == 0) {
-            run_recheck_mode(program, result, nullptr, borrow_work);
+            RecheckInstances(program, result, {}, borrow_work);
             return;
         }
         std::vector<size_t> owns;

@@ -32,9 +32,9 @@ void check_borrows_units(Program& program, const std::vector<size_t>& units,
 void check_frame_cancellation(Program& program, Source& source,
                               Function& function);
 
-// D115 recheck (AGNI_INTERNAL_RECHECK_INSTANCES=1, codegen/instances.cpp):
-// share the program's receiver lookup across substituted bodies. An error
-// absent in the generic becomes E9000.
+// D115 recheck (AGNI_INTERNAL_RECHECK_INSTANCES=1,
+// partition/instance_recheck.cc): share the program's receiver lookup across
+// substituted bodies. An error absent in the generic becomes E9000.
 std::function<void(size_t, Function&)> instance_borrow_checker(
     Program& program, uint64_t* work = nullptr);
 

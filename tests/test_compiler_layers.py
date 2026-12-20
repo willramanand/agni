@@ -61,6 +61,19 @@ class LayersTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "may not schedule this transform"):
                 layers.enforce(owners, edges, rules, {})
 
+    def test_partition_rechecks_only_through_the_borrow_entry_point(self):
+        caller = "src/partition/instance_recheck.cc"
+        other = "src/partition/clone_statement.cc"
+        api = "src/borrow/check.h"
+        private = "src/borrow/results.h"
+        owners = {caller: "partition", other: "partition", api: "borrow", private: "borrow"}
+        rules = {"partition": {"borrow"}, "borrow": set()}
+        layers.enforce(owners, defaultdict(set, {caller: {api}}), rules, {})
+        for source, header in ((caller, private), (other, api)):
+            edges = defaultdict(set, {source: {header}})
+            with self.assertRaisesRegex(ValueError, "may not schedule this borrow check"):
+                layers.enforce(owners, edges, rules, {})
+
     def test_migrated_leaf_must_not_inherit_old_exemptions(self):
         edges = defaultdict(set, {"src/base/x.cc": {"old.h"}, "old.h": {"model.h"}})
         owners = {"src/base/x.cc": "base", "old.h": "base", "model.h": "model"}

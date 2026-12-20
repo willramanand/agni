@@ -904,3 +904,5 @@ src/project.hpp,src/package/features.h,package,src/package/features.h,5,all,,Pac
 src/project.hpp,src/support/generated_source_tree.h,support,src/support/generated_source_tree.h,5,all,,Application policy and editor resolution
 src/lsp/documents.cpp,src/lsp/internal/project_context.cc,lsp/internal,src/lsp/internal/project_context.cc,3,all,crux_tool,Application policy and editor resolution
 src/lsp/documents.hpp,src/lsp/internal/project_context.h,lsp/internal,src/lsp/internal/project_context.h,3,all,,Application policy and editor resolution
+src/codegen/instances.cpp,src/partition/instance_recheck.cc,partition,src/partition/instance_recheck.cc,7,all,crux_codegen,recheck specialized bodies
+src/codegen/instances.cpp,src/partition/instance_recheck.h,partition,src/partition/instance_recheck.h,7,all,,recheck specialized bodies
