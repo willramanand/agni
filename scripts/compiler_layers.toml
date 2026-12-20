@@ -63,6 +63,5 @@ driver = "cache/products driver/exports driver/link analysis backend backend/llv
 "cache/type_decoding.cc" = { "sema/substitution.h" = "Provide precomputed argument identities to the cache" }
 "lowering/expressions.cpp" = { "sema/reflection.h" = "Supply checked type and layout identifiers" }
 "cache/summary.cc" = { "syntax/parser.h" = "Move lazy body parsing to the frontend" }
-"cache/summary.h" = { "modules/body_skips.h" = "Move body skip planning to the loader" }
 "noop.hpp" = { "modules/source_plan.h" = "Pass immutable package identities to the no-op check" }
 "codegen/panic_gate.cpp" = { "lowering/api/emit.h" = "Move panic IR generation into the emission driver", "lowering/api/options.h" = "Move panic IR generation into the emission driver" }

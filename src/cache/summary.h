@@ -37,7 +37,7 @@
 #include "model/function.h"
 #include "model/program.h"
 #include "model/surface_hash.h"
-#include "modules/body_skips.h"
+#include "source/body_skips.h"
 #include "source/source_file.h"
 #include "source/span.h"
 
@@ -132,8 +132,8 @@ struct BodySummaries final : BodySkips {
   mutable std::unordered_map<const Source*, Digest>
       source_keys;  // computed once per source
   mutable std::unordered_map<const Source*, Digest> std_source_keys;
-  // P2 b3: the loader's prefetch workers ask skips() from several threads at
-  // once.
+  // P2 b3: the loader's prefetch workers ask SkippedBodies() from several
+  // threads at once.
   mutable std::mutex source_keys_lock;
   BodySummaries() = default;
   BodySummaries(const BodySummaries&) = delete;
@@ -171,8 +171,8 @@ struct BodySummaries final : BodySkips {
   // lookup tables.
   void index();
   void begin(const Program& program);
-  std::vector<Span> skips(const Source& source) const override;
-  void forget(const Source& source) const override;
+  std::vector<Span> SkippedBodies(const Source& source) const override;
+  void ForgetSource(const Source& source) const override;
   void clear_source_keys() const;
   const Digest& source_key(const Source& source) const;
   const Digest& std_source_key(const Source& source) const;

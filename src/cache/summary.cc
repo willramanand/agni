@@ -278,7 +278,7 @@ const Digest& BodySummaries::std_source_key(const Source& source) const {
   return std_source_keys.emplace(&source, key).first->second;
 }
 
-void BodySummaries::forget(const Source& source) const {
+void BodySummaries::ForgetSource(const Source& source) const {
   const std::lock_guard guard(source_keys_lock);
   source_keys.erase(&source);
   std_source_keys.erase(&source);
@@ -290,7 +290,7 @@ void BodySummaries::clear_source_keys() const {
   std_source_keys.clear();
 }
 
-std::vector<Span> BodySummaries::skips(const Source& source) const {
+std::vector<Span> BodySummaries::SkippedBodies(const Source& source) const {
   std::vector<Span> spans;
   if (!read || (by_source.empty() && std_by_source.empty())) {
     return spans;

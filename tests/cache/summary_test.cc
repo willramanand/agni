@@ -7,7 +7,7 @@
 #include "model/program.h"
 #include "model/summary_stale.h"
 #include "model/unit.h"
-#include "modules/body_skips.h"
+#include "source/body_skips.h"
 #include "source/source_file.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
@@ -34,21 +34,21 @@ bool CheckSourceReuse() {
   shared.functions[0].body_end = 3;
   summaries.index();
   const crux::BodySkips& loader = summaries;
-  const auto spans = loader.skips(source);
+  const auto spans = loader.SkippedBodies(source);
   if (spans.size() != 2 || spans[0].start != 1 || spans[0].end != 4 ||
       spans[1].start != 5 || spans[1].end != 7)
     return false;
   summaries.loaded.units.clear();
   summaries.index();
-  const auto fallback = loader.skips(source);
+  const auto fallback = loader.SkippedBodies(source);
   if (fallback.size() != 1 || fallback.front().start != 2 ||
       fallback.front().end != 3)
     return false;
-  loader.forget(source);
+  loader.ForgetSource(source);
   if (!summaries.source_keys.empty() || !summaries.std_source_keys.empty())
     return false;
   source.text[0] = 'A';
-  return loader.skips(source).empty();
+  return loader.SkippedBodies(source).empty();
 }
 
 bool CheckLazyBodies() {

@@ -386,7 +386,6 @@ src/crux.hpp,src/model/deferred_checks.h,model,src/model/deferred_checks.h,3,all
 src/crux.hpp,src/model/body_checks.h,model,src/model/body_checks.h,3,all,,extract model contracts
 src/crux.hpp,src/model/program.h,model,src/model/program.h,3,all,,extract model contracts
 src/crux.hpp,src/modules/source_provider.h,modules,src/modules/source_provider.h,3,all,,extract modules contracts
-src/crux.hpp,src/modules/body_skips.h,modules,src/modules/body_skips.h,3,all,,extract modules contracts
 src/crux.hpp,src/sema/name_lookup.h,sema,src/sema/name_lookup.h,3,all,,extract sema contracts
 src/crux.hpp,src/ir/data_layout.h,ir,src/ir/data_layout.h,3,all,,extract ir contracts
 src/crux.hpp,src/sema/substitution.h,sema,src/sema/substitution.h,3,all,,extract sema contracts
@@ -906,3 +905,4 @@ src/lsp/documents.cpp,src/lsp/internal/project_context.cc,lsp/internal,src/lsp/i
 src/lsp/documents.hpp,src/lsp/internal/project_context.h,lsp/internal,src/lsp/internal/project_context.h,3,all,,Application policy and editor resolution
 src/codegen/instances.cpp,src/partition/instance_recheck.cc,partition,src/partition/instance_recheck.cc,7,all,crux_codegen,recheck specialized bodies
 src/codegen/instances.cpp,src/partition/instance_recheck.h,partition,src/partition/instance_recheck.h,7,all,,recheck specialized bodies
+src/crux.hpp,src/source/body_skips.h,source,src/source/body_skips.h,3,all,,share source span selection

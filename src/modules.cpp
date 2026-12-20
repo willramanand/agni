@@ -18,7 +18,7 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "modules/body_skips.h"
+#include "source/body_skips.h"
 #include "modules/load.h"
 #include "modules/source_plan.h"
 #include "modules/source_provider.h"
@@ -140,7 +140,7 @@ class Loader final {
             return;
         }
         if (body_skips) {
-            const auto spans = body_skips->skips(source);
+            const auto spans = body_skips->SkippedBodies(source);
             if (!spans.empty()) {
                 const size_t diagnostics = source.diagnostics.size();
                 const size_t warnings = source.warnings.size();
@@ -199,7 +199,7 @@ class Loader final {
             return false;
         }
         const std::vector<Span> wanted_skips =
-            body_skips ? body_skips->skips(source) : std::vector<Span>{};
+            body_skips ? body_skips->SkippedBodies(source) : std::vector<Span>{};
         if (!same_skip_spans(cached.skip_spans, wanted_skips)) {
             daemon_note_ast_skip_mismatch(canonical_path);
             return false;
@@ -555,7 +555,7 @@ class Loader final {
     }
     void release(const Source& source) const {
         if (body_skips) {
-            body_skips->forget(source);
+            body_skips->ForgetSource(source);
         }
     }
     void prefetch() {
