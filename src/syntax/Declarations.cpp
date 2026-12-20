@@ -34,9 +34,9 @@ auto Parser::ValidCHeaderSpec(std::string_view raw) -> bool
     {
         return false;
     }
-    for (char rawC : raw)
+    for (const char k_RawC : raw)
     {
-        const auto k_C = static_cast<unsigned char>(rawC);
+        const auto k_C = static_cast<unsigned char>(k_RawC);
         if (k_C < 0x20 || k_C > 0x7E)
         {
             return false;
@@ -112,9 +112,9 @@ auto Parser::DeriveCImportAlias(std::string_view rawSpec, Span span) -> std::str
     }
     std::string alias;
     alias.reserve(inner.size());
-    for (char c : inner)
+    for (const char k_C : inner)
     {
-        alias.push_back((Alpha(c) || (!alias.empty() && Digit(c))) ? c : '_');
+        alias.push_back((Alpha(k_C) || (!alias.empty() && Digit(k_C))) ? k_C : '_');
     }
     if (!ValidIdentifier(alias))
     {
@@ -156,8 +156,8 @@ auto Parser::ParsePath(size_t* qualifiers) -> std::string
 
 auto Parser::ParseImportTree(const std::string& prefix, std::vector<ImportItem>& out) -> bool
 {
-    Guard guard(*this);
-    if (!guard)
+    const Guard k_Guard(*this);
+    if (!k_Guard)
     {
         return false;
     }
@@ -266,7 +266,7 @@ auto Parser::ParseModule() -> Module
     bool declarationsStarted = false;
     while (Peek().m_Kind != Token::Kind::End)
     {
-        auto origin = m_Position;
+        const auto k_Origin = m_Position;
         // A module declaration cannot capture parameters of an earlier function.
         m_LocalNames.clear();
         m_Pending = {};
@@ -274,7 +274,7 @@ auto Parser::ParseModule() -> Module
         ParseTopLevelItem(m, declarationsStarted);
         if (m_Stopped)
         {
-            if (Recover(origin, RecoverySite::Declaration) == Recovery::Propagate)
+            if (Recover(k_Origin, RecoverySite::Declaration) == Recovery::Propagate)
             {
                 return m;
             }
@@ -410,13 +410,13 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
             return;
         }
         Mark(Take(), SyntaxLayout::Role::Prefix); // `@`
-        ParseIdentifier();                  // `import_c`
-        auto lparen = Need("(");
+        ParseIdentifier();                        // `import_c`
+        const auto k_Lparen = Need("(");
         if (m_Stopped)
         {
             return;
         }
-        Mark(lparen, SyntaxLayout::Role::Tight);
+        Mark(k_Lparen, SyntaxLayout::Role::Tight);
         Token headerTok;
         const std::string k_HeaderSpec = ParseCHeaderSpec(headerTok);
         if (m_Stopped)
@@ -452,13 +452,13 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
             return;
         }
         Mark(Take(), SyntaxLayout::Role::Prefix); // `@`
-        ParseIdentifier();                  // `import_c`
-        auto lparen = Need("(");
+        ParseIdentifier();                        // `import_c`
+        const auto k_Lparen = Need("(");
         if (m_Stopped)
         {
             return;
         }
-        Mark(lparen, SyntaxLayout::Role::Tight);
+        Mark(k_Lparen, SyntaxLayout::Role::Tight);
         Token headerTok;
         std::string headerSpec = ParseCHeaderSpec(headerTok);
         Need(")");
@@ -481,7 +481,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
         {
             return;
         }
-        const auto end = Need(";").m_Span.m_End;
+        const auto k_End = Need(";").m_Span.m_End;
         if (m_Stopped)
         {
             return;
@@ -491,7 +491,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
             Fail("E0003", "expected static_assert(condition, \"message\");", assertion->m_Span);
             return;
         }
-        m.m_StaticAsserts.push_back({std::move(assertion), {k_DeclarationStart, end}, std::move(conditions)});
+        m.m_StaticAsserts.push_back({std::move(assertion), {k_DeclarationStart, k_End}, std::move(conditions)});
         return;
     }
     if (At("test") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Kind == Token::Kind::Text &&
@@ -529,7 +529,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
     }
     f.m_PackageOnly = stdOnly.m_Package;
     m_Pending.m_Visible = f.m_PublicSymbol;
-    auto inlineFnFollows = [&]()
+    const auto k_InlineFnFollows = [&]()
     {
         size_t t = m_Position + 1;
         if (t < m_Tokens.size() && m_Tokens[t].m_Text == "const")
@@ -554,7 +554,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
         }
         return t < m_Tokens.size() && m_Tokens[t].m_Text == "fn";
     };
-    if ((At("inline") || At("noinline")) && inlineFnFollows())
+    if ((At("inline") || At("noinline")) && k_InlineFnFollows())
     {
         const auto k_Kw = Take();
         std::string prefix = k_ModifiersStart < k_Kw.m_Span.m_Start
@@ -767,7 +767,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
 void Parser::KeepFailed(Module& m)
 {
     const Span k_Span{m_Pending.m_Start, m_Position > 0 ? m_Tokens[m_Position - 1].m_Span.m_End : m_Pending.m_Start};
-    auto emptyBody = [&]
+    const auto k_EmptyBody = [&]
     {
         auto body = MakeStmt();
         body->m_Kind = Stmt::Kind::Block;
@@ -777,7 +777,7 @@ void Parser::KeepFailed(Module& m)
     if (m_Partial)
     {
         m_Partial->m_PartialBody = true;
-        m_Partial->m_Body = emptyBody();
+        m_Partial->m_Body = k_EmptyBody();
         m_Partial->m_Span.m_End = k_Span.m_End;
         m.m_Functions.push_back(std::move(*m_Partial));
         m_Partial.reset();
@@ -794,7 +794,7 @@ void Parser::KeepFailed(Module& m)
         f.m_Span = k_Span;
         f.m_PublicSymbol = m_Pending.m_Visible;
         f.m_Result = Type{"void"};
-        f.m_Body = emptyBody();
+        f.m_Body = k_EmptyBody();
         f.m_TargetConditions = std::move(m_Pending.m_Conditions);
         f.m_Poisoned = f.m_Placeholder = true;
         m.m_Functions.push_back(std::move(f));

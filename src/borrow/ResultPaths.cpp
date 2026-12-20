@@ -378,7 +378,7 @@ void BorrowChecker::FailLinear(const Local& local, std::string_view what, Span s
     const bool k_Receiver = m_Function.m_LinearConsumer && !m_Function.m_Parameters.empty() &&
                             m_Function.m_Parameters.front().m_Symbol == id;
     const bool k_Definite =
-        !k_Receiver && operation != "overwrite-field" && local.m_Status == Local::Ready &&
+        !k_Receiver && operation != "overwrite-field" && local.m_Status == Local::Status::Ready &&
         local.m_MovedFields.empty() && local.m_Type.m_Form == Type::Form::Named && local.m_Type.m_Traits &&
         local.m_Type.m_Traits->m_LinearRoot &&
         std::ranges::any_of(local.m_PendingResults,
@@ -392,11 +392,14 @@ void BorrowChecker::FailLinear(const Local& local, std::string_view what, Span s
         std::move(message), std::move(operation),
         "Ensure every incoming path transfers the "
         "outstanding value to a consumer.");
-    BindingOrigin(*diagnostic.m_Facts, id, "linear obligation on '");
+    if (diagnostic.m_Facts.has_value())
+    {
+        BindingOrigin(*diagnostic.m_Facts, id, "linear obligation on '");
+    }
     FailBorrow(m_Source, std::move(diagnostic));
 }
 
-Facts<Projection> BorrowChecker::ProjectResults(const Facts<Projection>& paths, const Projection& prefix) const
+auto BorrowChecker::ProjectResults(const Facts<Projection>& paths, const Projection& prefix) const -> Facts<Projection>
 {
     Facts<Projection> result;
     for (const auto& path : paths)

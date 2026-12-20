@@ -120,7 +120,7 @@ auto EncodeMemoTypeInto(const Program& program, const Type& type, std::string& o
                            : type.m_Form == Type::Form::MutableReference ? 'M'
                            : type.m_Form == Type::Form::Owner            ? 'O'
                            : type.m_Form == Type::Form::Pointer          ? 'P'
-                                                                   : 'C';
+                                                                         : 'C';
         out.push_back(k_Tag);
         return EncodeMemoTypeInto(program, *type.m_Element, out, depth + 1);
     }

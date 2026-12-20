@@ -104,9 +104,7 @@ agni_host_core(agni_concurrency)
 add_library(agni_ast_arena STATIC src/model/Arena.cpp)
 target_include_directories(agni_ast_arena PUBLIC src)
 target_link_libraries(agni_ast_arena PUBLIC agni_base PRIVATE agni_stack)
-target_compile_features(agni_ast_arena PRIVATE cxx_std_23)
-set_target_properties(agni_ast_arena PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_ast_arena PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_ast_arena)
 
 add_library(agni_cache_key STATIC src/cache/key_file.cc)
 target_include_directories(agni_cache_key PUBLIC src)
@@ -189,9 +187,7 @@ target_sources(crux_frontend PRIVATE src/borrow/ReceiverViews.cpp)
 add_library(agni_borrow_options STATIC src/analysis/BorrowPolicy.cpp)
 target_include_directories(agni_borrow_options PUBLIC src)
 target_link_libraries(agni_borrow_options PUBLIC agni_borrow_options_core PRIVATE agni_platform)
-target_compile_features(agni_borrow_options PRIVATE cxx_std_23)
-set_target_properties(agni_borrow_options PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_borrow_options PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_borrow_options)
 target_link_libraries(crux_frontend PUBLIC agni_borrow_options)
 target_sources(crux_frontend PRIVATE src/borrow/Places.cpp)
 target_sources(crux_frontend PRIVATE src/borrow/LoanSet.cpp)
@@ -360,6 +356,29 @@ set_source_files_properties(
   src/source/FilesystemProbe.cpp src/diagnostics/Report.cpp src/diagnostics/Recovery.cpp
   src/diagnostics/ItemPaths.cpp src/support/Fingerprint.cpp
   src/format/Formatter.cpp src/format/FormatterConfig.cpp
+  src/analysis/BodyRecheck.cpp src/analysis/BorrowPass.cpp src/analysis/ModuleAdmission.cpp
+  src/borrow/Access.cpp src/borrow/BranchJoin.cpp src/borrow/Cfg.cpp src/borrow/CfgBackward.cpp
+  src/borrow/CfgForward.cpp src/borrow/Evaluate.cpp src/borrow/EvaluateCalls.cpp
+  src/borrow/EvaluateIntrinsics.cpp src/borrow/EvaluatePlaces.cpp src/borrow/FlowState.cpp
+  src/borrow/LoanRegions.cpp src/borrow/LoanSet.cpp src/borrow/LocalState.cpp src/borrow/Moves.cpp
+  src/borrow/Pinning.cpp src/borrow/PinningContracts.cpp src/borrow/PinningFlow.cpp
+  src/borrow/PlaceIndex.cpp src/borrow/Places.cpp src/borrow/ReceiverViews.cpp src/borrow/Replay.cpp
+  src/borrow/ResultPaths.cpp src/borrow/ReturnLoans.cpp src/borrow/Run.cpp src/borrow/ScopeExit.cpp
+  src/borrow/Ssa.cpp src/borrow/StaticDefs.cpp src/borrow/StoreLoans.cpp src/borrow/StoreValues.cpp
+  src/borrow/Transfer.cpp
+  src/model/BodyEffects.cpp src/model/BodySummaries.cpp src/model/StatementQueries.cpp
+  src/model/Type.cpp src/model/TypeDecoding.cpp src/model/TypeDisplay.cpp
+  src/model/TypeEncoding.cpp src/model/TypeIdentity.cpp src/model/WideConstant.cpp
+  src/modules/Discovery.cpp src/modules/EmbeddedInputs.cpp src/modules/Exports.cpp
+  src/modules/ImportCandidates.cpp src/modules/ImportWalk.cpp src/modules/OpenUnit.cpp
+  src/modules/PackageSpelling.cpp src/modules/Paths.cpp src/modules/Prefetch.cpp
+  src/modules/SourcePlan.cpp
+  src/syntax/AnnotationParser.cpp src/syntax/Annotations.cpp src/syntax/CallableDeclarations.cpp
+  src/syntax/Declarations.cpp src/syntax/Entry.cpp src/syntax/Expressions.cpp src/syntax/Lexer.cpp
+  src/syntax/Literals.cpp src/syntax/MatchPatterns.cpp src/syntax/Parser.cpp
+  src/syntax/ParserCursor.cpp src/syntax/PathSpans.cpp src/syntax/PrimaryExpressions.cpp
+  src/syntax/Selection.cpp src/syntax/Statements.cpp src/syntax/TypeDeclarations.cpp
+  src/syntax/Types.cpp
   PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
 # The no-op build check (P1c 15, D70): shared by file and project builds, no LLVM (the worker pool lives in
 # crux_frontend since P2 b3: the loader prefetches on it).

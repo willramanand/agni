@@ -99,12 +99,12 @@ void Parser::ParseInitializer(Expr& e)
             e.m_Args.push_back(std::move(val));
         } while (Eat(",") && !At("}"));
     }
-    auto rbrace = Need("}");
+    const auto k_Rbrace = Need("}");
     if (m_Stopped)
     {
         return;
     }
-    e.m_Span.m_End = rbrace.m_Span.m_End;
+    e.m_Span.m_End = k_Rbrace.m_Span.m_End;
     TreeLimit(e);
 }
 
@@ -130,8 +130,8 @@ auto Parser::HiddenBinding(std::string_view name, bool mutableBinding, E value, 
 
 auto Parser::ParseIfExpression(const Token& t) -> E
 {
-    Guard guard(*this);
-    if (!guard)
+    const Guard k_Guard(*this);
+    if (!k_Guard)
     {
         return {};
     }
@@ -290,8 +290,8 @@ auto Parser::ParseInterpolated(const Token& t) -> E
             return {};
         }
         std::string value;
-        if (!TryDecodeRawMasked(m_Source, Token{masked, {t.m_Span.m_Start + 1, t.m_Span.m_End}, Token::Kind::Text}, marks,
-                                value))
+        if (!TryDecodeRawMasked(m_Source, Token{masked, {t.m_Span.m_Start + 1, t.m_Span.m_End}, Token::Kind::Text},
+                                marks, value))
         {
             m_Stopped = true;
             return {};
@@ -430,8 +430,8 @@ auto Parser::ParseAsyncClosure(const Token& asyncTok) -> E
         return {};
     }
     const auto k_FnKw = Take();
-    return ParseClosureLiteral(k_FnKw, /*async_closure=*/true,
-                               /*span_start=*/asyncTok.m_Span.m_Start);
+    return ParseClosureLiteral(k_FnKw, /*asyncClosure=*/true,
+                               /*spanStart=*/asyncTok.m_Span.m_Start);
 }
 
 auto Parser::ParseClosureLiteral(const Token& t, bool asyncClosure, size_t spanStart) -> E
@@ -580,10 +580,10 @@ auto Parser::ParseClosureLiteral(const Token& t, bool asyncClosure, size_t spanS
     for (size_t i = k_FirstToken; i < m_Position && f.m_Generics.empty(); ++i)
     {
         if (m_Tokens[i].m_Kind == Token::Kind::Word && std::ranges::any_of(outerGenerics,
-                                                                     [&](const GenericParam& g)
-                                                                     {
-                                                                         return g.m_Name == m_Tokens[i].m_Text;
-                                                                     }))
+                                                                           [&](const GenericParam& g)
+                                                                           {
+                                                                               return g.m_Name == m_Tokens[i].m_Text;
+                                                                           }))
         {
             f.m_Generics = outerGenerics;
         }
@@ -599,7 +599,7 @@ auto Parser::ParseClosureLiteral(const Token& t, bool asyncClosure, size_t spanS
 
 auto Parser::ParseExpressionBody(Function& f, bool closure) -> S
 {
-    auto arrow = Need("=>");
+    const auto k_Arrow = Need("=>");
     if (m_Stopped)
     {
         return {};
@@ -621,15 +621,15 @@ auto Parser::ParseExpressionBody(Function& f, bool closure) -> S
     }
     // A closure's `=> e` ends with the expression (the enclosing statement owns
     // the `;`).
-    const auto end = closure ? statement->m_Expr->m_Span.m_End : Need(";").m_Span.m_End;
+    const auto k_End = closure ? statement->m_Expr->m_Span.m_End : Need(";").m_Span.m_End;
     if (m_Stopped)
     {
         return {};
     }
-    statement->m_Span.m_End = end;
+    statement->m_Span.m_End = k_End;
     auto b = MakeStmt();
     b->m_Kind = Stmt::Kind::Block;
-    b->m_Span = {arrow.m_Span.m_Start, end};
+    b->m_Span = {k_Arrow.m_Span.m_Start, k_End};
     b->m_Statements.push_back(std::move(statement));
     f.m_ExpressionBody = true;
     return b;

@@ -149,7 +149,7 @@ std::string SystemsBlock(const Analysis& analysis,
   const auto& target = analysis.target;
   std::string facts, active;
   switch (found.m_Kind) {
-    case SymbolReference::Structure:
+    case SymbolReference::Kind::Structure:
       for (const auto& structure : module.m_Structures) {
         if (!Holds(structure.m_Span, found.m_Declaration)) {
           continue;
@@ -165,7 +165,7 @@ std::string SystemsBlock(const Analysis& analysis,
         break;
       }
       break;
-    case SymbolReference::Enumeration:
+    case SymbolReference::Kind::Enumeration:
       for (const auto& enumeration : module.m_Enumerations) {
         if (!Holds(enumeration.m_Span, found.m_Declaration)) {
           continue;
@@ -182,7 +182,7 @@ std::string SystemsBlock(const Analysis& analysis,
         break;
       }
       break;
-    case SymbolReference::Constant:
+    case SymbolReference::Kind::Constant:
       for (const auto& constant : module.m_Constants) {
         if (!Holds(constant.m_Span, found.m_Declaration)) {
           continue;
@@ -218,8 +218,8 @@ std::string SystemsBlock(const Analysis& analysis,
         break;
       }
       break;
-    case SymbolReference::Function:
-    case SymbolReference::Method:
+    case SymbolReference::Kind::Function:
+    case SymbolReference::Kind::Method:
       for (const auto& function : module.m_Functions) {
         if (Holds(function.m_Span, found.m_Declaration)) {
           active = Conditions(function.m_TargetConditions, target);
@@ -234,7 +234,7 @@ std::string SystemsBlock(const Analysis& analysis,
         }
       }
       break;
-    case SymbolReference::Alias:
+    case SymbolReference::Kind::Alias:
       for (const auto& alias : module.m_Aliases) {
         if (Holds(alias.m_Span, found.m_Declaration)) {
           active = Conditions(alias.m_TargetConditions, target);
@@ -253,8 +253,8 @@ std::string SystemsBlock(const Analysis& analysis,
 std::string NewAllocation(const Analysis& analysis, const SymbolReference& type,
                           std::string_view spelled) {
   if (!analysis.program || type.m_Target.empty() ||
-      (type.m_Kind != SymbolReference::Structure &&
-       type.m_Kind != SymbolReference::Enumeration)) {
+      (type.m_Kind != SymbolReference::Kind::Structure &&
+       type.m_Kind != SymbolReference::Kind::Enumeration)) {
     return {};
   }
   const auto& program = *analysis.program;

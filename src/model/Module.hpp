@@ -54,23 +54,23 @@ struct Module
     std::vector<std::pair<std::string, Span>> m_PkgOnly;
     static auto Listed(const std::vector<std::pair<std::string, Span>>& names, std::string_view key) -> bool
     {
-        auto at = std::lower_bound(names.begin(), names.end(), key,
-                                   [](const auto& e, std::string_view n)
-                                   {
-                                       return e.first < n;
-                                   });
-        return at != names.end() && at->first == key;
+        const auto k_At = std::lower_bound(names.begin(), names.end(), key,
+                                           [](const auto& e, std::string_view n)
+                                           {
+                                               return e.first < n;
+                                           });
+        return k_At != names.end() && k_At->first == key;
     }
     static void List(std::vector<std::pair<std::string, Span>>& names, const std::string& key, Span written)
     {
-        auto at = std::lower_bound(names.begin(), names.end(), key,
-                                   [](const auto& e, const std::string& n)
-                                   {
-                                       return e.first < n;
-                                   });
-        if (at == names.end() || at->first != key)
+        const auto k_At = std::lower_bound(names.begin(), names.end(), key,
+                                           [](const auto& e, const std::string& n)
+                                           {
+                                               return e.first < n;
+                                           });
+        if (k_At == names.end() || k_At->first != key)
         {
-            names.emplace(at, key, written);
+            names.emplace(k_At, key, written);
         }
     }
     [[nodiscard]]

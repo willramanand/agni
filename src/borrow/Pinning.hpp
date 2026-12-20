@@ -66,7 +66,8 @@ auto AuditFixedMutMethods(const Program& program, const PinParamOverride* overri
 // per-function flow-sensitive P1-P4 / base no-move pinning checks across all
 // non-hydrated units of `program`. Emits `E0211` diagnostics directly onto each
 // offending unit's `Source` and returns the number of emitted diagnostics.
-auto CheckPinning(Program& program, Source& rootSource, const PinParamOverride* overrides = nullptr) -> size_t;
+auto CheckPinning(const Program& program, const Source& rootSource, const PinParamOverride* overrides = nullptr)
+    -> size_t;
 
 // Validates `pin` parameter signatures and interface conformance parity on all
 // non-hydrated units of `program`, emitting `E0211` on invalid non-`&mut` or

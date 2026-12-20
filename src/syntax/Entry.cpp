@@ -26,7 +26,7 @@ namespace
 // for named types, D851). Every node spans `main`.
 void FailingMain(Module& m, bool& textLiterals)
 {
-    auto user = std::ranges::find_if(
+    const auto k_User = std::ranges::find_if(
         m.m_Functions,
         [](const Function& f)
         {
@@ -35,15 +35,15 @@ void FailingMain(Module& m, bool& textLiterals)
                    (f.m_Result.m_Element->m_Name == "void" ||
                     (f.m_Result.m_Element->m_Form == Type::Form::Named && f.m_Result.m_Element->Integer()));
         });
-    if (user == m.m_Functions.end())
+    if (k_User == m.m_Functions.end())
     {
         return;
     }
-    const Span k_Span = user->m_Span;
-    const Type k_Result = *user->m_Result.m_Element;
+    const Span k_Span = k_User->m_Span;
+    const Type k_Result = *k_User->m_Result.m_Element;
     const bool k_Status = k_Result.m_Name != "void";
-    const bool k_IsAsync = user->m_AsyncFunction;
-    user->m_Name = "$main";
+    const bool k_IsAsync = k_User->m_AsyncFunction;
+    k_User->m_Name = "$main";
     m.m_Imports.push_back({"std.io", "$io", k_Span, {}, false});
     const auto k_Node = [&](Expr::Kind kind, std::string text)
     {
@@ -97,7 +97,8 @@ void FailingMain(Module& m, bool& textLiterals)
     failed.push_back(k_Statement(Stmt::Kind::Discard, std::move(print)));
     failed.push_back(k_Statement(Stmt::Kind::Return, k_Node(Expr::Kind::Integer, "1")));
     std::vector<S> done;
-    done.push_back(k_Statement(Stmt::Kind::Return, k_Status ? k_Node(Expr::Kind::Name, "$v") : k_Node(Expr::Kind::Integer, "0")));
+    done.push_back(
+        k_Statement(Stmt::Kind::Return, k_Status ? k_Node(Expr::Kind::Name, "$v") : k_Node(Expr::Kind::Integer, "0")));
     auto match = k_Node(Expr::Kind::Match, "");
     auto call = k_Node(Expr::Kind::Call, "$main");
     if (k_IsAsync)
@@ -126,30 +127,30 @@ void FailingMain(Module& m, bool& textLiterals)
 // non-`i32` integers) to the `Poll<i32>` runtime hook contract.
 void AsyncMainWrapper(Module& m)
 {
-    auto user = std::ranges::find_if(m.m_Functions,
-                                     [](const Function& f)
-                                     {
-                                         return f.m_Name == "main" && f.m_AsyncFunction && f.m_Parameters.empty() &&
-                                                f.m_Generics.empty() && !f.m_Receiver && !f.m_Poisoned &&
-                                                (f.m_Result.m_Name == "void" ||
-                                                 (f.m_Result.m_Form == Type::Form::Named && f.m_Result.Integer()));
-                                     });
-    if (user == m.m_Functions.end())
+    const auto k_User = std::ranges::find_if(
+        m.m_Functions,
+        [](const Function& f)
+        {
+            return f.m_Name == "main" && f.m_AsyncFunction && f.m_Parameters.empty() && f.m_Generics.empty() &&
+                   !f.m_Receiver && !f.m_Poisoned &&
+                   (f.m_Result.m_Name == "void" || (f.m_Result.m_Form == Type::Form::Named && f.m_Result.Integer()));
+        });
+    if (k_User == m.m_Functions.end())
     {
         return;
     }
-    const Span k_Span = user->m_Span;
+    const Span k_Span = k_User->m_Span;
     const std::string k_TaskModule(LangItemSpec(LangItem::Operation).Module());
     if (m.m_Name != k_TaskModule)
     {
         m.m_Imports.push_back({k_TaskModule, "$task", k_Span, {}, false});
     }
-    if (user->m_Result.m_Form == Type::Form::Named && user->m_Result.m_Name == "i32")
+    if (k_User->m_Result.m_Form == Type::Form::Named && k_User->m_Result.m_Name == "i32")
     {
         return;
     }
-    const bool k_ReturnsVoid = user->m_Result.m_Name == "void";
-    user->m_Name = "$main_op";
+    const bool k_ReturnsVoid = k_User->m_Result.m_Name == "void";
+    k_User->m_Name = "$main_op";
     auto call = MakeExpr();
     call->m_Kind = Expr::Kind::Call;
     call->m_Text = "$main_op";
@@ -205,41 +206,41 @@ void AsyncMainWrapper(Module& m)
 
 // The post-pass of every parse: the `fn main(): T fails E` wrapper (not for a
 // `layout` parse) and the hidden `$text` / `$ctext` imports (D780, D785).
-void FinishModule(Module& m, const std::vector<Token>& tokens, bool textLiterals, bool cTextLiterals, bool layout)
+void FinishModule(Module& module, const std::vector<Token>& tokens, bool textLiterals, bool cTextLiterals, bool layout)
 {
     // A layout parse (formatter, probe) sees the source as written: no
     // synthesized wrapper, whose nodes span `main` and would add a statement end
     // there.
     if (!layout)
     {
-        FailingMain(m, textLiterals);
-        AsyncMainWrapper(m);
+        FailingMain(module, textLiterals);
+        AsyncMainWrapper(module);
     }
     // D780: a StringView text literal (plain, `$"..."` pieces,
     // `@build::embed_text`) or the name `StringView` loads the lang item's leaf
     // module by a hidden import (like `$Range`). Annotation arguments, `c"..."` /
     // `b"..."` and `@build::embed` bytes load nothing.
-    if (m.m_Name != "std.string.view" && (textLiterals || std::ranges::any_of(tokens,
-                                                                              [](const Token& t)
-                                                                              {
-                                                                                  return t.m_Kind == Token::Kind::Word &&
-                                                                                         t.m_Text == "StringView";
-                                                                              })))
+    if (module.m_Name != "std.string.view" &&
+        (textLiterals || std::ranges::any_of(tokens,
+                                             [](const Token& t)
+                                             {
+                                                 return t.m_Kind == Token::Kind::Word && t.m_Text == "StringView";
+                                             })))
     {
-        m.m_Imports.push_back({"std.string.view", "$text", {}, {}, false});
+        module.m_Imports.push_back({"std.string.view", "$text", {}, {}, false});
     }
     // SA.5 (D785): a `c"..."` / `w"..."` literal or the name `CStr` / `WStr`
     // loads the leaf std::ffi::cstr the same way (not std::ffi: no allocator /
     // collections).
-    if (m.m_Name != "std.ffi.cstr" && (cTextLiterals || std::ranges::any_of(tokens,
-                                                                            [](const Token& t)
-                                                                            {
-                                                                                return t.m_Kind == Token::Kind::Word &&
-                                                                                       (t.m_Text == "CStr" ||
-                                                                                        t.m_Text == "WStr");
-                                                                            })))
+    if (module.m_Name != "std.ffi.cstr" &&
+        (cTextLiterals || std::ranges::any_of(tokens,
+                                              [](const Token& t)
+                                              {
+                                                  return t.m_Kind == Token::Kind::Word &&
+                                                         (t.m_Text == "CStr" || t.m_Text == "WStr");
+                                              })))
     {
-        m.m_Imports.push_back({"std.ffi.cstr", "$ctext", {}, {}, false});
+        module.m_Imports.push_back({"std.ffi.cstr", "$ctext", {}, {}, false});
     }
 }
 

@@ -73,6 +73,11 @@ void BorrowChecker::SuggestArgumentMove(const Expr& e, const State& state, const
     }
     auto diagnostic = diagnostic_rules::error(m_Source, diagnostic_rules::consume_argument, e.m_Span, message,
                                               "pass-by-value", "Use `move` only if the caller can give up this value.");
+    if (!diagnostic.m_Facts.has_value())
+    {
+        FailBorrow(m_Source, std::move(diagnostic));
+        return;
+    }
     auto& facts = *diagnostic.m_Facts;
     facts.m_Place = k_Place;
     if (m_ReceiverViews && m_CurrentCall->m_DynSlot == -1)
@@ -103,8 +108,8 @@ void BorrowChecker::SuggestArgumentMove(const Expr& e, const State& state, const
     if (canSuggest)
     {
         const auto* local = state.Local(root->m_Symbol);
-        canSuggest = k_Written == k_Place && local && local->m_Status == Local::Ready && local->m_MovedFields.empty() &&
-                     !m_PlaceIndex.Loaned(LocalRoot(root->m_Symbol)) &&
+        canSuggest = k_Written == k_Place && local && local->m_Status == Local::Status::Ready &&
+                     local->m_MovedFields.empty() && !m_PlaceIndex.Loaned(LocalRoot(root->m_Symbol)) &&
                      IsolatedMove(e, *root, m_CurrentCall->m_Span.m_Start);
     }
     if (canSuggest)
@@ -143,7 +148,7 @@ auto BorrowChecker::IsolatedMove(const Expr& e, const Expr& root, size_t start) 
         // Lazy defers run in reverse order at exit. The liveness graph omits owner
         // reads, so inspect the deferred body before offering a move at any earlier
         // use.
-        if (st && st->m_Kind == Stmt::Kind::Defer && instruction.m_Kind == BorrowCfg::Instruction::Before)
+        if (st && st->m_Kind == Stmt::Kind::Defer && instruction.m_Kind == BorrowCfg::Instruction::Kind::Before)
         {
             bool deferred = false;
             typed_walk::walk_reach_stmt_impl(
@@ -164,7 +169,8 @@ auto BorrowChecker::IsolatedMove(const Expr& e, const Expr& root, size_t start) 
             }
         }
         if (st && k_Encloses(st->m_Span) &&
-            (st->m_ValueFirst || st->m_Kind == Stmt::Kind::While || st->m_Kind == Stmt::Kind::For || st->m_Kind == Stmt::Kind::ConstFor ||
+            (st->m_ValueFirst || st->m_Kind == Stmt::Kind::While || st->m_Kind == Stmt::Kind::For ||
+             st->m_Kind == Stmt::Kind::ConstFor ||
              (st->m_Kind == Stmt::Kind::Assign && st->m_Place && BorrowCfg::ChainRoot(*st->m_Place) == root.m_Symbol)))
         {
             return false;
@@ -190,11 +196,16 @@ void BorrowChecker::RejectDiscard(const Expr& e, const Local& local, const char*
             diagnostic_rules::error(m_Source, diagnostic_rules::discard_owner, e.m_Span, message, "discard",
                                     "Discard consumes the owner. Keep the value if it is still needed or "
                                     "borrowed.");
+        if (!diagnostic.m_Facts.has_value())
+        {
+            FailBorrow(m_Source, std::move(diagnostic));
+            return;
+        }
         auto& facts = *diagnostic.m_Facts;
         BindingOrigin(facts, e.m_Symbol, "owner '");
         const std::string_view k_Text = m_Source.m_Text;
         if (m_ReceiverViews && !m_CheckingGuard && !m_RegisteringDefer && !m_CurrentCall && !facts.m_Origin.empty() &&
-            facts.m_Place == e.m_Text && local.m_Status == Local::Ready && local.m_MovedFields.empty() &&
+            facts.m_Place == e.m_Text && local.m_Status == Local::Status::Ready && local.m_MovedFields.empty() &&
             !e.m_Type.ContainsBorrow() && !m_PlaceIndex.Loaned(LocalRoot(e.m_Symbol)) &&
             st->m_Span.m_Start < e.m_Span.m_Start && e.m_Span.m_Start < e.m_Span.m_End &&
             e.m_Span.m_End <= k_Text.size() && k_Text.substr(st->m_Span.m_Start).starts_with("discard") &&
@@ -260,13 +271,13 @@ auto BorrowChecker::EvaluateBorrow(const Expr& e, State& state) -> Value
         return value;
     }
     m_DerefCarried.clear();
-    auto paths = Places(*e.m_Args[0], state);
+    const auto k_Paths = Places(*e.m_Args[0], state);
     if (BorrowAborted())
     {
         m_DerefCarried.clear();
         return value;
     }
-    value = BorrowPlaces(e, e.m_Args[0]->m_Type, paths, k_Mut, state);
+    value = BorrowPlaces(e, e.m_Args[0]->m_Type, k_Paths, k_Mut, state);
     m_DerefCarried.clear();
     return value;
 }
@@ -318,7 +329,7 @@ auto BorrowChecker::EvaluateMove(const Expr& e, State& state) -> Value
             FailBorrow(m_Source, "E0901", "partial moves of noncopyable places are not implemented", e.m_Span);
             return value;
         }
-        int id = e.m_Args[0]->m_Symbol;
+        const int k_Id = e.m_Args[0]->m_Symbol;
         // DF.3b slice 6: a move conflicts with every live loan on the place,
         // whatever its type. Gating on `needs_cleanup()` let a generic body
         // move a borrowed `T` (T may be a drop type) and a ref struct carry
@@ -339,12 +350,12 @@ auto BorrowChecker::EvaluateMove(const Expr& e, State& state) -> Value
         {
             return value;
         }
-        state.LocalMut(id).m_Status = Local::Moved;
-        state.LocalMut(id).m_MoveSite = {e.m_Span, e.m_InferredCapture};
+        state.LocalMut(k_Id).m_Status = Local::Status::Moved;
+        state.LocalMut(k_Id).m_MoveSite = {e.m_Span, e.m_InferredCapture};
         RecordMove(m_Source, e.m_Span,
                    e.m_Args[0]->m_Span); // R3d.5 facts hook (D260)
-        state.LocalMut(id).m_Value.m_References.Clear();
-        value.m_Moves.Insert(id);
+        state.LocalMut(k_Id).m_Value.m_References.Clear();
+        value.m_Moves.Insert(k_Id);
     }
     return value;
 }
@@ -377,7 +388,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
         {
             // PF1.b (D1036): an element of an array value holds all of the array's
             // loans.
-            auto base = Expression(*e.m_Args[0], state);
+            const auto k_Base = Expression(*e.m_Args[0], state);
             if (BorrowAborted())
             {
                 return Unknown(e.m_Type);
@@ -390,7 +401,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
                     return Unknown(e.m_Type);
                 }
             }
-            return ProjectValue(base, {}, e.m_Type);
+            return ProjectValue(k_Base, {}, e.m_Type);
         }
     }
     if (!inspect && !e.m_Type.Copyable())

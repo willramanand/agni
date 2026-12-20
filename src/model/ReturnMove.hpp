@@ -6,12 +6,12 @@
 namespace Agni
 {
 
-inline bool IsOwnedInterfaceType(const Type& t)
+inline auto IsOwnedInterfaceType(const Type& t) -> bool
 {
     return t.m_Form == Type::Form::Owner && t.m_Element && t.m_Element->m_Form == Type::Form::Interface;
 }
 
-inline bool ReturnMovePlace(const Expr& e)
+inline auto ReturnMovePlace(const Expr& e) -> bool
 {
     const Expr* root = &e;
     while (root->m_Kind == Expr::Kind::Member)
@@ -49,7 +49,8 @@ inline void VisitReturnMoveTargets(ExprPtr& e, Fn&& fn)
     }
     const bool k_InterfaceCast =
         e->m_Kind == Expr::Kind::Cast && (e->m_Type.InterfaceReference() || IsOwnedInterfaceType(e->m_Type));
-    if (e->m_Kind == Expr::Kind::Present || k_InterfaceCast || (e->m_Kind == Expr::Kind::Variant && e->m_ResultConstructor) ||
+    if (e->m_Kind == Expr::Kind::Present || k_InterfaceCast ||
+        (e->m_Kind == Expr::Kind::Variant && e->m_ResultConstructor) ||
         (e->m_Kind == Expr::Kind::Try && e->m_Text == "$return"))
     {
         if (!e->m_Args.empty())

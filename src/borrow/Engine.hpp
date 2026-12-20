@@ -335,7 +335,7 @@ class BorrowChecker
     // Positions below `prefix`, re-rooted there; a summary above it yields the
     // summary of the projected type.
     [[nodiscard]]
-    Facts<Projection> ProjectResults(const Facts<Projection>& paths, const Projection& prefix) const;
+    auto ProjectResults(const Facts<Projection>& paths, const Projection& prefix) const -> Facts<Projection>;
     // Expands, one level at a time, every summary whose base lies above `prefix`
     // (or at it, when `inclusive`), so positions at and below `prefix` are listed
     // apart from their siblings.
@@ -359,14 +359,14 @@ class BorrowChecker
     // `ArenaList.get` element), those loans relative to `fields`; nullopt when no
     // recorded dereference reached it.
     [[nodiscard]]
-    std::optional<std::vector<Reference>> RecordedCarried(const Root& root, const Projection& fields) const;
+    auto RecordedCarried(const Root& root, const Projection& fields) const -> std::optional<std::vector<Reference>>;
     // R4b b7 (D745): the references the ref struct at `path` carries below
     // `extra` (`at` relative to that field): a local's stored value, or a `&R`
     // parameter's carried loans. nullopt = the referent's loans are unknown (a
     // returned origin, a deeper carried level).
     [[nodiscard]]
-    std::optional<std::vector<Reference>> CarriedReferences(const State& state, const Path& path,
-                                                            const Projection& extra, const Type& type) const;
+    auto CarriedReferences(const State& state, const Path& path, const Projection& extra, const Type& type) const
+        -> std::optional<std::vector<Reference>>;
     // R4b b7: a `from p.field` call's returned input = the loans that field
     // carries: of a by-value ref struct argument, its references at the field; of
     // a `&R` argument, the referent's carried loans there. DF.2 (D128, D745): a
@@ -399,7 +399,7 @@ class BorrowChecker
     // use type, as a ref enum can hold a reference to a different borrowed
     // record.
     [[nodiscard]]
-    std::vector<Reference> SharedFields(const Reference& reference, const Type& type) const
+    auto SharedFields(const Reference& reference, const Type& type) const -> std::vector<Reference>
     {
         std::vector<std::pair<Projection, Type::Form>> paths;
         BorrowPaths(type, {}, paths);
@@ -566,10 +566,10 @@ class BorrowChecker
     // The part of a loan path that names storage of the local: a returned-borrow
     // origin stands for some subplace of what precedes it, so obligations widen
     // to that prefix.
-    static Projection ObligationPrefix(const Projection& fields)
+    static auto ObligationPrefix(const Projection& fields) -> Projection
     {
-        auto origin = std::find_if(fields.begin(), fields.end(), ReturnedOrigin);
-        return Projection(fields.begin(), origin);
+        const auto k_Origin = std::find_if(fields.begin(), fields.end(), ReturnedOrigin);
+        return Projection(fields.begin(), k_Origin);
     }
     // `match` through a reference handles the result it designates (D148): the
     // position at the referent leaves the owner's pending set; results nested in
@@ -591,8 +591,8 @@ class BorrowChecker
     // Only the exact place `&mut local` (including method autoref) is tracked.
     static auto BorrowedLocal(const Expr& arg) -> int
     {
-        if (arg.m_Kind == Expr::Kind::Borrow && arg.m_Type.m_Form == Type::Form::MutableReference && arg.m_Args.size() == 1 &&
-            arg.m_Args[0]->m_Kind == Expr::Kind::Name && arg.m_Args[0]->m_LinkName.Empty())
+        if (arg.m_Kind == Expr::Kind::Borrow && arg.m_Type.m_Form == Type::Form::MutableReference &&
+            arg.m_Args.size() == 1 && arg.m_Args[0]->m_Kind == Expr::Kind::Name && arg.m_Args[0]->m_LinkName.Empty())
         {
             return arg.m_Args[0]->m_Symbol;
         }
@@ -755,11 +755,11 @@ class BorrowChecker
     };
     auto MakeCHolders(const State& state, int ignoreLocal, std::optional<size_t> heldLimit) -> CHolders
     {
-        SiteScope siteScope(Site::Region);
+        const SiteScope k_SiteScope(Site::Region);
         CHolders holders{ignoreLocal, std::min(state.Held().size(), heldLimit.value_or(state.Held().size()))};
         if (SparseCrosscheck())
         {
-            MeterPause pause;
+            const MeterPause k_Pause;
             CheckHolderIndex(state, holders);
         }
         return holders;
@@ -849,7 +849,7 @@ class BorrowChecker
     // first carried loan's span (a scope end has no statement span).
     void DropAccess(const Local& local, const State& state, std::optional<Span> span)
     {
-        if (local.m_Status == Local::Moved || !local.m_Type.DropReadsLoans())
+        if (local.m_Status == Local::Status::Moved || !local.m_Type.DropReadsLoans())
         {
             return;
         }
@@ -987,11 +987,12 @@ class BorrowChecker
         {
             root = root->m_Args[0].Get();
         }
-        return root->m_Kind == Expr::Kind::Dereference && root->m_Args[0]->m_Type.Pointer() && root->m_Args[0]->m_IsPlace
+        return root->m_Kind == Expr::Kind::Dereference && root->m_Args[0]->m_Type.Pointer() &&
+                       root->m_Args[0]->m_IsPlace
                    ? root->m_Args[0].Get()
                    : nullptr;
     }
-    std::vector<Access> Places(const Expr& e, State& state, bool overwrite = false)
+    auto Places(const Expr& e, State& state, bool overwrite = false) -> std::vector<Access>
     {
         auto result = PlacePaths(e, state, overwrite);
         if (BorrowAborted())
@@ -1029,8 +1030,8 @@ class BorrowChecker
     // `a.b` for a field path below a value of `type` (struct fields only).
     [[nodiscard]]
     auto FieldName(const Type& type, const Projection& path) const -> std::string;
-    std::vector<Access> PlacePaths(const Expr& e, State& state, bool overwrite = false);
-    std::vector<Access> DerefPlaces(const Expr& pointerExpr, const Type& referentType, Span span, State& state);
+    auto PlacePaths(const Expr& e, State& state, bool overwrite = false) -> std::vector<Access>;
+    auto DerefPlaces(const Expr& pointerExpr, const Type& referentType, Span span, State& state) -> std::vector<Access>;
     auto BorrowPlaces(const Expr& point, const Type& referentType, const std::vector<Access>& paths, bool mut,
                       State& state) -> Value;
     // Only the base of a consumed subview may hand its loan back to the same
@@ -1210,11 +1211,15 @@ class BorrowChecker
     auto RecordPoint(const BorrowCfg::Step& step) const -> uint32_t
     {
         using BorrowCfg::Step;
-        if (step.m_Kind == Step::Enter)
+        if (!m_Liveness.has_value())
+        {
+            return BorrowSsa::k_None;
+        }
+        if (step.m_Kind == Step::Kind::Enter)
         {
             return m_Liveness->Before(step.m_Stmt);
         }
-        if (step.m_Kind == Step::Simple || step.m_Kind == Step::Prune)
+        if (step.m_Kind == Step::Kind::Simple || step.m_Kind == Step::Kind::Prune)
         {
             return m_Liveness->After(step.m_Stmt);
         }
@@ -1233,6 +1238,10 @@ class BorrowChecker
     void PruneBody(State& state, const Stmt& st)
     {
         Charge(1);
+        if (!m_Liveness.has_value())
+        {
+            return;
+        }
         Prune(state, m_Liveness->Before(st.m_Body.Get()));
     }
     void BranchIf(const Stmt& st, State state, std::vector<std::optional<State>>& outs);
@@ -1253,7 +1262,7 @@ class BorrowChecker
     // identities are shared (same ids in both passes), its counters, diagnostics
     // and use / move facts are restored. A dense reject -> no oracle (empty): the
     // verdict compare is borrow_diff's (--oracle).
-    std::vector<std::optional<State>> OraclePass(const State& start);
+    auto OraclePass(const State& start) -> std::vector<std::optional<State>>;
     // D410: at the sparse fixpoint, each block both passes reached has the same
     // live entry locals (at the block's first record point), references compared
     // materialized.

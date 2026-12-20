@@ -45,13 +45,13 @@ void TestProbeScope() {
   symbols.Bind("alpha", Type{"bool"}, false, {});
   ProbeName(program, unit, scopes, symbols, probe);
   const auto& locals = index.m_Probe.m_Locals;
-  Require(index.m_Probe.m_Kind == CompletionProbe::Scope && locals.size() == 3 &&
+  Require(index.m_Probe.m_Kind == CompletionProbe::Kind::Scope && locals.size() == 3 &&
               locals[0].m_Name == "alpha" &&
               locals[1].m_Detail == "var value: bool" &&
               locals[2].m_Name == "outer",
           "completion lost lexical shadowing, sorting or declaration details");
   ProbeMember(program, unit, Type{"u32"}, probe);
-  Require(index.m_Probe.m_Kind == CompletionProbe::Scope,
+  Require(index.m_Probe.m_Kind == CompletionProbe::Kind::Scope,
           "a later failure replaced the first result");
 }
 void TestProbeKinds() {
@@ -63,14 +63,14 @@ void TestProbeKinds() {
   const std::string probe(k_ProbeIdentifier);
   ProbeMember(program, unit, Type::Compose(Type::Form::SharedReference, Type{"u32"}),
               probe);
-  Require(index.m_Probe.m_Kind == CompletionProbe::Member && !index.m_Probe.m_Array &&
+  Require(index.m_Probe.m_Kind == CompletionProbe::Kind::Member && !index.m_Probe.m_Array &&
               index.m_Probe.m_Type == "u32",
           "member probe retained a reference wrapper");
   index.m_Probe = {};
   Enumeration enumeration;
   enumeration.m_Type = Type{"demo.State"};
   ProbeVariant(program, unit, enumeration, probe);
-  Require(index.m_Probe.m_Kind == CompletionProbe::Variant &&
+  Require(index.m_Probe.m_Kind == CompletionProbe::Kind::Variant &&
               index.m_Probe.m_Type == "demo.State",
           "variant probe lost the nominal key");
   index.m_Probe = {};
@@ -79,7 +79,7 @@ void TestProbeKinds() {
   initializer.m_FieldNames = {"beta", probe, "alpha"};
   ProbeInitializer(program, unit, initializer, 1);
   const auto& result = index.m_Probe;
-  Require(result.m_Kind == CompletionProbe::InitializerField &&
+  Require(result.m_Kind == CompletionProbe::Kind::InitializerField &&
               result.m_Type == "demo.Pair" && result.m_Given.size() == 2 &&
               result.m_Given[0] == "beta" && result.m_Given[1] == "alpha",
           "initializer probe lost field order");

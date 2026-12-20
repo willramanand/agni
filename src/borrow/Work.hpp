@@ -103,6 +103,11 @@ inline void FailBorrowRule(Source& source, diagnostic_rules::Rule rule, Span spa
     }
     auto diagnostic =
         diagnostic_rules::error(source, rule, span, std::move(message), std::move(operation), std::move(note));
+    if (!diagnostic.m_Facts.has_value())
+    {
+        FailBorrow(source, std::move(diagnostic));
+        return;
+    }
     auto& facts = *diagnostic.m_Facts;
     facts.m_Place = std::move(place);
     for (const auto& item : origins)
@@ -319,21 +324,21 @@ auto Dovetail(H hQuery, C cQuery) -> decltype(hQuery())
             DovetailLimit() = m_Limit;
             DovetailCapped() = DovetailCapped() || m_Capped;
         }
-    } restore;
+    } const k_Restore;
     for (uint64_t cap = k_DovetailFirstCap;; cap = cap > UINT64_MAX / 2 ? UINT64_MAX : cap * 2)
     {
         for (int side = 0; side < 2; ++side)
         {
             const uint64_t k_Start = BorrowWork();
-            const uint64_t end = cap > UINT64_MAX - k_Start ? UINT64_MAX : k_Start + cap;
+            const uint64_t k_End = cap > UINT64_MAX - k_Start ? UINT64_MAX : k_Start + cap;
             // A nested dovetail never lifts an outer attempt's limit (min). D431: the
             // clamp leaves the meter at the limit it hit, so whose cap it was is
             // decided here, before the attempt (`own`), not from the reading after
             // it.
-            const bool k_Own = end < restore.m_Limit;
-            DovetailLimit() = k_Own ? end : restore.m_Limit;
+            const bool k_Own = k_End < k_Restore.m_Limit;
+            DovetailLimit() = k_Own ? k_End : k_Restore.m_Limit;
             DovetailCapped() = false;
-            auto answer = side == 0 ? hQuery() : cQuery();
+            const auto k_Answer = side == 0 ? hQuery() : cQuery();
             if (BorrowAborted())
             {
                 DovetailCapped() = false;
@@ -342,7 +347,7 @@ auto Dovetail(H hQuery, C cQuery) -> decltype(hQuery())
             if (!DovetailCapped())
             {
                 ++(side == 0 ? DovetailCounts().m_H : DovetailCounts().m_C);
-                return answer;
+                return k_Answer;
             }
             DovetailCapped() = false;
             if (!k_Own)

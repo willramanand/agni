@@ -130,7 +130,7 @@ void BodySymbols::IndexBinding(const std::string& name, const Type& type,
     return;
   }
   SymbolReference declaration;
-  declaration.m_Kind = SymbolReference::Local;
+  declaration.m_Kind = SymbolReference::Kind::Local;
   declaration.m_Target = source_.m_Path;
   declaration.m_Declaration = at;
   declaration.m_Detail = std::string(mut ? "var " : "let ") + name + ": " +

@@ -58,25 +58,25 @@ constexpr std::array<std::string_view, 5> kTokenModifiers = {
     "declaration", "readonly", "defaultLibrary", "mutable", "public"};
 uint32_t TypeOf(SymbolReference::Kind kind) {
   switch (kind) {
-    case SymbolReference::Local:
+    case SymbolReference::Kind::Local:
       return kVariable;
-    case SymbolReference::Function:
+    case SymbolReference::Kind::Function:
       return kFunctionName;
-    case SymbolReference::Method:
+    case SymbolReference::Kind::Method:
       return kMethodName;
-    case SymbolReference::Structure:
+    case SymbolReference::Kind::Structure:
       return kStruct;
-    case SymbolReference::Field:
+    case SymbolReference::Kind::Field:
       return kProperty;
-    case SymbolReference::Enumeration:
+    case SymbolReference::Kind::Enumeration:
       return kEnum;
-    case SymbolReference::Variant:
+    case SymbolReference::Kind::Variant:
       return kEnumMember;
-    case SymbolReference::Constant:
+    case SymbolReference::Kind::Constant:
       return kVariable;
-    case SymbolReference::Module:
+    case SymbolReference::Kind::Module:
       return kNamespace;
-    case SymbolReference::Alias:
+    case SymbolReference::Kind::Alias:
       return kTypeName;
   }
   return kVariable;
@@ -88,14 +88,14 @@ uint32_t ModifiersOf(const SymbolReference& reference) {
       reference.m_Span.m_End == reference.m_Declaration.m_End) {
     bits |= kDeclaration;
   }
-  if (reference.m_Kind == SymbolReference::Constant) {
+  if (reference.m_Kind == SymbolReference::Kind::Constant) {
     bits |= kReadonly;
   }
-  if (reference.m_Kind == SymbolReference::Local &&
+  if (reference.m_Kind == SymbolReference::Kind::Local &&
       reference.m_Detail.rfind("var ", 0) == 0) {
     bits |= kMutable;
   }
-  if (reference.m_Kind != SymbolReference::Local && reference.m_PublicSymbol) {
+  if (reference.m_Kind != SymbolReference::Kind::Local && reference.m_PublicSymbol) {
     bits |= kPublic;
   }
   return bits;
@@ -142,7 +142,7 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
     // D369: the receiver type of a method declaration (`fn Point.sum`) before
     // the name.
     const bool declaration = (ModifiersOf(reference) & kDeclaration) != 0;
-    if (reference.m_Kind == SymbolReference::Method && declaration &&
+    if (reference.m_Kind == SymbolReference::Kind::Method && declaration &&
         analysis->program && reference.m_Span.m_Start > 1 &&
         text[reference.m_Span.m_Start - 1] == '.') {
       auto start = reference.m_Span.m_Start - 1;
@@ -213,12 +213,12 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
           found = ResolveTypeReference(*analysis->program, 0, name);
         } else if (unit.m_Imports.contains(name)) {
           found.emplace();
-          found->m_Kind = SymbolReference::Module;
+          found->m_Kind = SymbolReference::Kind::Module;
         }
         if (found) {
           tokens.push_back(
               {segments[i].m_Start, segments[i].m_End, TypeOf(found->m_Kind),
-               found->m_Kind == SymbolReference::Module
+               found->m_Kind == SymbolReference::Kind::Module
                    ? 0
                    : ModifiersOf(*found) & ~uint32_t{kDeclaration}});
         }

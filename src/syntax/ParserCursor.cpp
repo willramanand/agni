@@ -98,33 +98,33 @@ auto Parser::ParseEmbedding(const Token& atSign) -> E
     Mark(atSign, SyntaxLayout::Role::Prefix);
     ParseIdentifier(); // `build` (expr() checked it)
     Need("::");
-    auto name = ParseIdentifier();
+    const auto k_Name = ParseIdentifier();
     if (m_Stopped)
     {
         return {};
     }
-    if (name.m_Text != "embed" && name.m_Text != "embed_text" && name.m_Text != "embed_dir")
+    if (k_Name.m_Text != "embed" && k_Name.m_Text != "embed_text" && k_Name.m_Text != "embed_dir")
     {
         Fail("E0801",
-             "unknown built-in '@build::" + name.m_Text +
+             "unknown built-in '@build::" + k_Name.m_Text +
                  "' in an expression (only @build::embed / @build::embed_text / "
                  "@build::embed_dir)",
-             {atSign.m_Span.m_Start, name.m_Span.m_End});
+             {atSign.m_Span.m_Start, k_Name.m_Span.m_End});
         return {};
     }
-    const std::string k_Spelled = "@build::" + name.m_Text;
-    auto lparen = Need("(");
+    const std::string k_Spelled = "@build::" + k_Name.m_Text;
+    const auto k_Lparen = Need("(");
     if (m_Stopped)
     {
         return {};
     }
-    Mark(lparen, SyntaxLayout::Role::Tight);
+    Mark(k_Lparen, SyntaxLayout::Role::Tight);
     if (Peek().m_Kind != Token::Kind::Text || Peek().m_Text.front() == '$')
     {
         Fail("E0802", k_Spelled + " takes one string literal path", Peek().m_Span);
         return {};
     }
-    auto path = Take();
+    const auto k_Path = Take();
     if (At(","))
     {
         Fail("E0901", k_Spelled + " does not support options such as `align = N`", Peek().m_Span);
@@ -137,12 +137,12 @@ auto Parser::ParseEmbedding(const Token& atSign) -> E
     }
     auto e = MakeExpr();
     e->m_Kind = Expr::Kind::Integer;
-    if (name.m_Text == "embed_dir")
+    if (k_Name.m_Text == "embed_dir")
     {
         e->m_Literal = Expr::Literal::DirEntries;
         m_TextLiterals = true;
     }
-    else if (name.m_Text == "embed")
+    else if (k_Name.m_Text == "embed")
     {
         e->m_Literal = Expr::Literal::Bytes;
     }
@@ -151,7 +151,7 @@ auto Parser::ParseEmbedding(const Token& atSign) -> E
         e->m_Literal = Expr::Literal::Text;
         m_TextLiterals = true;
     }
-    if (!TryDecodeText(m_Source, path, e->m_Text))
+    if (!TryDecodeText(m_Source, k_Path, e->m_Text))
     {
         m_Stopped = true;
         return {};
@@ -213,7 +213,7 @@ auto Parser::BodyUnchanged(const BodyMark& mark) const -> bool
     {
         const auto& t = m_Tokens[k];
         if (t.m_Kind == Token::Kind::Word && (t.m_Text == "StringView" || t.m_Text == "CStr" || t.m_Text == "WStr" ||
-                                        t.m_Text == "struct" || t.m_Text == "enum"))
+                                              t.m_Text == "struct" || t.m_Text == "enum"))
         {
             return false;
         }
@@ -351,7 +351,8 @@ auto Parser::RawAddressFollows() const -> bool
     static const std::set<std::string, std::less<>> k_OperandKeywords = {"mut", "true",  "false", "null", "move",
                                                                          "new", "match", "try",   "await"};
     const auto& next = m_Tokens[m_Position + 1];
-    return (next.m_Kind == Token::Kind::Word && (!ReservedWord(next.m_Text) || k_OperandKeywords.contains(next.m_Text))) ||
+    return (next.m_Kind == Token::Kind::Word &&
+            (!ReservedWord(next.m_Text) || k_OperandKeywords.contains(next.m_Text))) ||
            next.m_Kind == Token::Kind::Number || next.m_Kind == Token::Kind::Char || next.m_Kind == Token::Kind::Text ||
            next.m_Text == "*" ||
            // H2.2c (D661): `&raw (*p).f` is a raw address; a call of a fn named
@@ -400,14 +401,14 @@ auto Parser::ParseVisibility(std::optional<Span>* stdOnly, bool* package) -> boo
         }
         Mark(Take(), SyntaxLayout::Role::Tight);
         Take();
-        const auto end = Take().m_Span.m_End;
+        const auto k_End = Take().m_Span.m_End;
         if (package)
         {
             *package = true;
         }
         if (stdOnly)
         {
-            *stdOnly = Span{k_Start.m_Start, end};
+            *stdOnly = Span{k_Start.m_Start, k_End};
         }
         return true;
     }
@@ -415,8 +416,8 @@ auto Parser::ParseVisibility(std::optional<Span>* stdOnly, bool* package) -> boo
     if (At("(") && m_Position + 2 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "std" &&
         m_Tokens[m_Position + 2].m_Text == ")")
     {
-        const auto end = m_Tokens[m_Position + 2].m_Span.m_End;
-        auto d = diagnostic_rules::error(m_Source, diagnostic_rules::visibility_pub_std, {k_Start.m_Start, end},
+        const auto k_End = m_Tokens[m_Position + 2].m_Span.m_End;
+        auto d = diagnostic_rules::error(m_Source, diagnostic_rules::visibility_pub_std, {k_Start.m_Start, k_End},
                                          "`pub(std)` has been consolidated into `pub(pkg)`", "declare-visibility",
                                          "Replace `pub(std)` with `pub(pkg)`.");
         d.m_Fix = "pub(pkg)";
@@ -553,13 +554,13 @@ auto Parser::PathEnd(size_t k) const -> size_t
         ++m_StatementScanned;
         j += 2;
     }
-    const size_t end = m_PathEnds[j] != 0 ? m_PathEnds[j] : j + 1;
-    m_PathEnds[j] = end;
+    const size_t k_End = m_PathEnds[j] != 0 ? m_PathEnds[j] : j + 1;
+    m_PathEnds[j] = k_End;
     for (const size_t k_C : chain)
     {
-        m_PathEnds[k_C] = end;
+        m_PathEnds[k_C] = k_End;
     }
-    return end;
+    return k_End;
 }
 
 auto Parser::AngleGroup(size_t q0) const -> Parser::AngleClose

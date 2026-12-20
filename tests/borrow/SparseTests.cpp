@@ -8,10 +8,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
-#include <exception>
 #include <initializer_list>
 #include <map>
-#include <stdexcept>
 #include <utility>
 
 namespace
@@ -25,7 +23,7 @@ struct Refs
     {
         for (const int k_Loan : loans)
         {
-            m_Bits |= uint64_t{1} << k_Loan;
+            m_Bits |= uint64_t{1} << static_cast<unsigned>(k_Loan);
         }
     }
     auto operator==(const Refs&) const -> bool = default;
@@ -43,13 +41,32 @@ struct Ops
 };
 using Table = Agni::BorrowSparse::Regions<Refs, Ops>;
 
-int g_Failures = 0;
+auto Failures() -> int&
+{
+    static int sFailures = 0;
+    return sFailures;
+}
+auto Spent() -> uint64_t&
+{
+    static uint64_t sSpent = 0;
+    return sSpent;
+}
+auto Limit() -> uint64_t&
+{
+    static uint64_t sLimit = UINT64_MAX;
+    return sLimit;
+}
+auto Refused() -> bool&
+{
+    static bool sRefused = false;
+    return sRefused;
+}
 void Check(bool ok, const char* what)
 {
     if (!ok)
     {
         std::printf("FAIL %s\n", what);
-        ++g_Failures;
+        ++Failures();
     }
 }
 } // namespace
@@ -114,7 +131,7 @@ static auto Top(const Refs& refs) -> int
     int best = -1;
     for (int i = 0; i < 64; ++i)
     {
-        if (refs.m_Bits >> i & 1)
+        if (((refs.m_Bits >> static_cast<unsigned>(i)) & 1u) != 0)
         {
             best = i;
         }
@@ -126,7 +143,7 @@ static void FoldCheck()
     Table table;
     std::map<Table::Handle, std::pair<uint64_t, int>> memo;
     int puts = 0;
-    auto summary = [&](Table::Handle region)
+    const auto k_Summary = [&](Table::Handle region)
     {
         return table.Fold<int>(
             region,
@@ -160,7 +177,7 @@ static void FoldCheck()
     const auto k_U = table.Unite(k_B, k_D); // fixed
     const auto k_Outer = table.Phi({12, 1}, {k_Inner, k_U}, false);
     Check(k_U->m_Fixed && !k_Outer->m_Fixed, "fold: fixed union under a phi");
-    Check(summary(k_Outer) == Top(table.Peek(k_Outer)) && summary(k_Outer) == 7, "fold == walk");
+    Check(k_Summary(k_Outer) == Top(table.Peek(k_Outer)) && k_Summary(k_Outer) == 7, "fold == walk");
     Check(memo.contains(k_U) && memo.contains(k_A) && memo.contains(k_H), "fold memoizes every region");
     Check(memo.at(k_H).second == memo.at(k_Inner).second, "one component, one value");
     const auto k_E = table.Base({9});
@@ -172,7 +189,7 @@ static void FoldCheck()
     Check(!k_Hit(k_Outer) && !k_Hit(k_Inner) && !k_Hit(k_H), "stale memo misses after changed");
     Check(k_Hit(k_U) && k_Hit(k_A), "fixed entries stay valid");
     puts = 0;
-    const int k_Refold = summary(k_Outer);
+    const int k_Refold = k_Summary(k_Outer);
     Check(k_Refold == Top(table.Peek(k_Outer)) && k_Refold == 9, "refold == walk");
     Check(puts == 4, "refold visits outer, the component and the new base only");
 }
@@ -180,36 +197,35 @@ static void FoldCheck()
 // sp6e2: growth is charged (a region 1, a sub edge 1) and footprint == units
 // charged for it; a repeat base / union / identity charges nothing; materialize
 // 1 per region visited.
-uint64_t g_Spent = 0;
 void Meter(uint64_t units)
 {
-    g_Spent += units;
+    Spent() += units;
 }
 static void ChargedCheck()
 {
     Table table(Meter);
     const auto k_A = table.Base({1});
     const auto k_B = table.Base({2});
-    Check(g_Spent == 2 && table.Footprint() == 2, "two bases, two units");
+    Check(Spent() == 2 && table.Footprint() == 2, "two bases, two units");
     const auto k_Ab = table.Unite(k_A, k_B);
-    Check(g_Spent == 5 && table.Footprint() == 5, "union: region + 2 edges");
+    Check(Spent() == 5 && table.Footprint() == 5, "union: region + 2 edges");
     table.Base({1});
     table.Unite(k_B, k_A);
     table.Unite(k_A, nullptr);
-    Check(g_Spent == 5, "repeats and identities charge nothing");
+    Check(Spent() == 5, "repeats and identities charge nothing");
     const auto k_C = table.Base({3});
     const auto k_P = table.Phi({1, 1}, {k_A, k_B, k_C}, true);
-    Check(g_Spent == 10 && table.Footprint() == 10, "phi: region + 3 edges");
+    Check(Spent() == 10 && table.Footprint() == 10, "phi: region + 3 edges");
     Check(table.Phi({1, 1}, {k_Ab}, true) == k_P, "head phi keeps its region");
-    Check(g_Spent == 11 && table.Footprint() == 11, "head grows one edge");
+    Check(Spent() == 11 && table.Footprint() == 11, "head grows one edge");
     const auto k_Q = table.Phi({2, 1}, {k_A, k_B}, false);
     table.Phi({2, 1}, {k_A, k_C}, false);
-    Check(table.Footprint() == 14 && g_Spent == 16, "non-head replace keeps footprint = edges held");
-    const uint64_t k_Before = g_Spent;
+    Check(table.Footprint() == 14 && Spent() == 16, "non-head replace keeps footprint = edges held");
+    const uint64_t k_Before = Spent();
     table.Materialize(k_Q);
-    Check(g_Spent == k_Before + 3, "materialize charges per region visited");
+    Check(Spent() == k_Before + 3, "materialize charges per region visited");
     table.Materialize(k_Q);
-    Check(g_Spent == k_Before + 3, "D411: a valid memo entry is uncharged");
+    Check(Spent() == k_Before + 3, "D411: a valid memo entry is uncharged");
     NaryCheck();
 }
 
@@ -227,13 +243,13 @@ static void NaryCheck()
     Check(table.Phi({5, 1}, {k_P, k_C}, false) == k_P, "later pair keeps the phi");
     table.EndJoin();
     Check(table.Materialize(k_P) == Refs({1, 2, 3}), "three preds, one phi");
-    const uint64_t k_Before = g_Spent;
+    const uint64_t k_Before = Spent();
     const uint64_t k_Held = table.Footprint();
     table.BeginJoin();
     table.Phi({5, 1}, {k_A, k_B}, false);
     table.Phi({5, 1}, {k_P, k_C}, false);
     table.EndJoin();
-    Check(g_Spent == k_Before && table.Footprint() == k_Held, "same operands: no replace, no charge");
+    Check(Spent() == k_Before && table.Footprint() == k_Held, "same operands: no replace, no charge");
     Check(table.Materialize(k_P) == Refs({1, 2, 3}), "memo kept");
     // a loop: head h over {a, inner}, inner over {h, b}; one SCC
     const auto k_D = table.Base({4});
@@ -247,22 +263,21 @@ static void NaryCheck()
     table.Phi({6, 1}, {k_C}, true); // the head grows: both members' entries drop
     Check(table.Materialize(k_Inner) == Refs({1, 2, 3, 4}), "growth reaches the member's memo");
     // p (unrelated) keeps its entry: materialize uncharged
-    const uint64_t k_Kept = g_Spent;
+    const uint64_t k_Kept = Spent();
     table.Materialize(k_P);
-    Check(g_Spent == k_Kept, "an unrelated phi's memo survives");
+    Check(Spent() == k_Kept, "an unrelated phi's memo survives");
     NitsCheck();
 }
 
 // D412 (sp6e3 slice 3 review): peek leaves the change marks alone; a budget
-// throw inside a change's charge leaves no valid stale memo entry; super edges
-// are kept once per pair.
-uint64_t g_Limit = UINT64_MAX;
+// refusal inside a change's charge leaves no valid stale memo entry; super
+// edges are kept once per pair.
 void Limited(uint64_t units)
 {
-    g_Spent += units;
-    if (g_Spent > g_Limit)
+    Spent() += units;
+    if (Spent() > Limit())
     {
-        throw std::runtime_error("budget");
+        Refused() = true;
     }
 }
 // A loop h <-> inner, memoized, then the head grows twice; `peek` between the
@@ -278,14 +293,14 @@ static auto GrowthUnits(bool peek) -> uint64_t
     table.EndJoin();
     table.Phi({6, 1}, {k_Inner}, true);
     table.Materialize(k_Inner);
-    const uint64_t k_Before = g_Spent;
+    const uint64_t k_Before = Spent();
     table.Phi({6, 1}, {table.Base({3})}, true);
     if (peek)
     {
         Check(table.Peek(k_Inner) == Refs({1, 2, 3, 4}), "peek sees the growth");
     }
     table.Phi({6, 1}, {table.Base({5})}, true);
-    return g_Spent - k_Before;
+    return Spent() - k_Before;
 }
 static void NitsCheck()
 {
@@ -299,18 +314,11 @@ static void NitsCheck()
     table.Phi({6, 1}, {k_Inner}, true);
     Check(table.Materialize(k_H) == Refs({1, 2, 4}), "memoized loop");
     const auto k_C = table.Base({3});
-    g_Limit = g_Spent + 1; // the new edge fits, the change's marks do not
-    bool threw = false;
-    try
-    {
-        table.Phi({6, 1}, {k_C}, true);
-    }
-    catch (const std::runtime_error&)
-    {
-        threw = true;
-    }
-    g_Limit = UINT64_MAX;
-    Check(threw, "D412: the change's charge refuses");
+    Limit() = Spent() + 1; // the new edge fits, the change's marks do not
+    Refused() = false;
+    table.Phi({6, 1}, {k_C}, true);
+    Limit() = UINT64_MAX;
+    Check(Refused(), "D412: the change's charge refuses");
     Check(table.Materialize(k_H) == Refs({1, 2, 3, 4}), "D412: no stale memo after a refused change");
     // p and q (replaced outside a block join) alternate over the same mutable
     // operand m: one super entry per pair
@@ -335,16 +343,8 @@ static void NitsCheck()
 
 auto main() -> int
 {
-    try
-    {
-        Run();
-    }
-    catch (const std::exception& error)
-    {
-        std::printf("FAIL %s\n", error.what());
-        return 1;
-    }
-    if (g_Failures)
+    Run();
+    if (Failures())
     {
         return 1;
     }

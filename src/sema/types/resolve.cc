@@ -687,7 +687,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
       return Type{};
     }
     if (auto* probe = OpenProbe(program, unit, type.m_Name.Str())) {
-      probe->m_Kind = CompletionProbe::Type;
+      probe->m_Kind = CompletionProbe::Kind::Type;
       if (type.m_Name.Find('.') != std::string::npos) {
         probe->m_Module = target->m_Name;
       }

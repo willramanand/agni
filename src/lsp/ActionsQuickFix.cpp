@@ -279,7 +279,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
     }
   } else if (diagnostic.m_Code == "E0104") {
     const auto found = sink.resolve_at(span.m_Start);
-    if (!found || found->m_Kind != SymbolReference::Local ||
+    if (!found || found->m_Kind != SymbolReference::Kind::Local ||
         PathKey(fs::path(found->m_Target)) != PathKey(source.m_Path) ||
         found->m_Declaration.m_Start > text.size()) {
       return;

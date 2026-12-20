@@ -99,7 +99,7 @@ auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::
     const Module* modPtr = nullptr;
     const Source* srcPtr = nullptr;
     std::optional<FileStatMeta> statMeta;
-    bool fromOverlay = (open != nullptr);
+    const bool k_FromOverlay = (open != nullptr);
     std::unique_ptr<Source> overlaySrc;
     Module overlayMod;
 
@@ -241,7 +241,7 @@ auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::
     }
     summary.m_ModuleName = k_PkgSnapPrefixed ? req.m_LogicalName : mod.m_Name;
     summary.m_HopSourceBytes = srcPtr->m_Text;
-    auto addDecls = [&](const auto& decls)
+    const auto k_AddDecls = [&](const auto& decls)
     {
         for (const auto& d : decls)
         {
@@ -252,12 +252,12 @@ auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::
             }
         }
     };
-    addDecls(mod.m_Structures);
-    addDecls(mod.m_Enumerations);
-    addDecls(mod.m_Functions);
-    addDecls(mod.m_Constants);
-    addDecls(mod.m_Aliases);
-    addDecls(mod.m_Interfaces);
+    k_AddDecls(mod.m_Structures);
+    k_AddDecls(mod.m_Enumerations);
+    k_AddDecls(mod.m_Functions);
+    k_AddDecls(mod.m_Constants);
+    k_AddDecls(mod.m_Aliases);
+    k_AddDecls(mod.m_Interfaces);
     for (const auto& g : mod.m_Globals)
     {
         if (g.m_IsStatic)
@@ -283,7 +283,7 @@ auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::
     {
         summary.m_PubReexports.erase(conf.m_Target.m_Name.Str());
     }
-    if (req.m_ShippedStd && !fromOverlay && !StdRoot().empty() && WithinRoot(path, StdRoot()))
+    if (req.m_ShippedStd && !k_FromOverlay && !StdRoot().empty() && WithinRoot(path, StdRoot()))
     {
         const Fs::path k_Rel = path.lexically_relative(StdRoot());
         if (!k_Rel.empty() && *k_Rel.begin() != "..")
@@ -429,7 +429,7 @@ auto ModuleLoader::ResolveExportRoute(Unit& importer, const Request& startReq, c
             {
                 return false;
             }
-            auto hasDecl = [&](const auto& decls)
+            const auto k_HasDecl = [&](const auto& decls)
             {
                 return std::ranges::any_of(decls,
                                            [&](const auto& d)
@@ -438,8 +438,9 @@ auto ModuleLoader::ResolveExportRoute(Unit& importer, const Request& startReq, c
                                            });
             };
             const auto& m = loadedUnit.m_Module;
-            const bool k_Declared = hasDecl(m.m_Structures) || hasDecl(m.m_Enumerations) || hasDecl(m.m_Functions) ||
-                                    hasDecl(m.m_Constants) || hasDecl(m.m_Aliases) || hasDecl(m.m_Interfaces) ||
+            const bool k_Declared = k_HasDecl(m.m_Structures) || k_HasDecl(m.m_Enumerations) ||
+                                    k_HasDecl(m.m_Functions) || k_HasDecl(m.m_Constants) || k_HasDecl(m.m_Aliases) ||
+                                    k_HasDecl(m.m_Interfaces) ||
                                     std::ranges::any_of(m.m_Globals,
                                                         [&](const auto& g)
                                                         {

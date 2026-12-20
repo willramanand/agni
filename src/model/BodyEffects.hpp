@@ -41,10 +41,10 @@ struct BodyEffects
     }
 };
 
-constexpr size_t k_SummaryEffectLimit = size_t{1} << 20;    // L4.2: max fx records per unit
-constexpr size_t k_SummaryEffectArgLimit = size_t{1} << 12; // L4.2: max args per fx record
-constexpr size_t k_SummaryEffectStrLimit = size_t{1} << 16; // L4.2: max string/key bytes per field
-constexpr size_t k_SummaryEffectDepthLimit = 32;            // L4.2: max bracket nesting depth
+constexpr size_t k_SummaryEffectLimit = size_t{1} << 20u;    // L4.2: max fx records per unit
+constexpr size_t k_SummaryEffectArgLimit = size_t{1} << 12u; // L4.2: max args per fx record
+constexpr size_t k_SummaryEffectStrLimit = size_t{1} << 16u; // L4.2: max string/key bytes per field
+constexpr size_t k_SummaryEffectDepthLimit = 32;             // L4.2: max bracket nesting depth
 struct RecordedEffect
 {
     SummaryEffect m_Kind{};

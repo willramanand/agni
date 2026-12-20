@@ -183,9 +183,9 @@ void AppendStructuralLayout(const Program& program, const Type& t, std::set<std:
     const std::string k_Key = t.m_Name.Str();
     if (program.m_Structures)
     {
-        if (auto found = program.m_Structures->find(k_Key); found != program.m_Structures->end())
+        if (const auto k_Found = program.m_Structures->find(k_Key); k_Found != program.m_Structures->end())
         {
-            const auto& s = *found->second;
+            const auto& s = *k_Found->second;
             if (!open.insert(k_Key).second)
             {
                 out += "cycle:" + s.m_Name;
@@ -195,12 +195,13 @@ void AppendStructuralLayout(const Program& program, const Type& t, std::set<std:
             out += s.m_Name;
             if (program.m_NominalLayouts)
             {
-                if (auto laid = program.m_NominalLayouts->find(k_Key); laid != program.m_NominalLayouts->end())
+                if (const auto k_Laid = program.m_NominalLayouts->find(k_Key);
+                    k_Laid != program.m_NominalLayouts->end())
                 {
                     out += '#';
-                    out += std::to_string(laid->second.m_Size);
+                    out += std::to_string(k_Laid->second.m_Size);
                     out += '/';
-                    out += std::to_string(laid->second.m_Align);
+                    out += std::to_string(k_Laid->second.m_Align);
                 }
             }
             out += ';';
@@ -218,9 +219,9 @@ void AppendStructuralLayout(const Program& program, const Type& t, std::set<std:
     }
     if (program.m_Enumerations)
     {
-        if (auto found = program.m_Enumerations->find(k_Key); found != program.m_Enumerations->end())
+        if (const auto k_Found = program.m_Enumerations->find(k_Key); k_Found != program.m_Enumerations->end())
         {
-            const auto& e = *found->second;
+            const auto& e = *k_Found->second;
             if (!open.insert(k_Key).second)
             {
                 out += "cycle:" + e.m_Name;
@@ -266,16 +267,16 @@ void AppendStructuralLayout(const Program& program, const Type& t, std::set<std:
 auto IdentityWords(std::string_view key) -> std::pair<uint64_t, uint64_t>
 {
     const Digest k_Digest = HashBytes(key);
-    auto readBe64 = [&](size_t at) -> uint64_t
+    const auto k_ReadBe64 = [&](size_t at) -> uint64_t
     {
         uint64_t v = 0;
         for (size_t i = 0; i < 8; ++i)
         {
-            v = (v << 8) | static_cast<uint64_t>(k_Digest[at + i]);
+            v = (v << 8u) | static_cast<uint64_t>(k_Digest[at + i]);
         }
         return v;
     };
-    return {readBe64(0), readBe64(8)};
+    return {k_ReadBe64(0), k_ReadBe64(8)};
 }
 } // namespace
 auto InstanceLinkName(const std::string& base, const std::vector<Type>& args) -> std::string
@@ -288,17 +289,17 @@ auto InstanceLinkName(const std::string& base, const std::vector<Type>& args) ->
     }
     return base + "$g" + ToHex(HashBytes(text)).substr(0, 32);
 }
-auto ReflectTypeId(const Type& t) -> std::pair<uint64_t, uint64_t>
+auto ReflectTypeId(const Type& type) -> std::pair<uint64_t, uint64_t>
 {
     std::string key = "crux-type-id-1\n";
-    AppendCanonicalType(t, key);
+    AppendCanonicalType(type, key);
     return IdentityWords(key);
 }
-auto ReflectLayoutId(const Program& program, const Type& t) -> std::pair<uint64_t, uint64_t>
+auto ReflectLayoutId(const Program& program, const Type& type) -> std::pair<uint64_t, uint64_t>
 {
     std::string key = "crux-layout-id-1\n";
     std::set<std::string> open;
-    AppendStructuralLayout(program, t, open, key);
+    AppendStructuralLayout(program, type, open, key);
     return IdentityWords(key);
 }
 

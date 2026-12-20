@@ -21,8 +21,8 @@ namespace Agni::SyntaxInternal
 
 auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMatch) -> E
 {
-    Guard guard(*this);
-    if (!guard)
+    const Guard k_Guard(*this);
+    if (!k_Guard)
     {
         return {};
     }
@@ -82,12 +82,12 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             return {};
         }
         left->m_Args.push_back(std::move(scrut));
-        auto lbrace = Need("{");
+        const auto k_Lbrace = Need("{");
         if (m_Stopped)
         {
             return {};
         }
-        Mark(lbrace, SyntaxLayout::Role::Match);
+        Mark(k_Lbrace, SyntaxLayout::Role::Match);
         while (!At("}") && Peek().m_Kind != Token::Kind::End)
         {
             auto arm = MakeMatchArm();
@@ -185,8 +185,8 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         {
             // R4d d4 slice 3 (D753): `new fn [move x](..) { .. }` boxes the closure's
             // env; the checker coerces the `own Env` to `own Fn(..)`.
-            auto keyword = Take();
-            auto closure = ParseClosureLiteral(keyword);
+            const auto k_Keyword = Take();
+            auto closure = ParseClosureLiteral(k_Keyword);
             if (m_Stopped)
             {
                 return {};
@@ -251,7 +251,9 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             Mark(t, SyntaxLayout::Role::Prefix);
         }
         left = MakeExpr();
-        left->m_Kind = t.m_Text == "&" ? Expr::Kind::Borrow : t.m_Text == "*" ? Expr::Kind::Dereference : Expr::Kind::Move;
+        left->m_Kind = t.m_Text == "&"   ? Expr::Kind::Borrow
+                       : t.m_Text == "*" ? Expr::Kind::Dereference
+                                         : Expr::Kind::Move;
         left->m_Text = t.m_Text == "&" && Eat("mut") ? "&mut" : t.m_Text;
         left->m_Args.push_back(ParseExpression(k_PrefixOperand, namedInitializer));
     }
@@ -355,7 +357,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             if (Eat(";"))
             {
                 left->m_Kind = Expr::Kind::ArrayRepeat;
-                AstArenaPauseGuard pause;
+                const AstArenaPauseGuard k_Pause;
                 left->m_Count = ToSharedExpr(ParseExpression());
             }
             else
@@ -556,12 +558,12 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                         }
                     } while (Eat(",") && !At(")"));
                 }
-                auto rparen = Need(")");
+                const auto k_Rparen = Need(")");
                 if (m_Stopped)
                 {
                     return {};
                 }
-                left->m_Span.m_End = rparen.m_Span.m_End;
+                left->m_Span.m_End = k_Rparen.m_Span.m_End;
                 TreeLimit(*left);
                 if (m_Stopped)
                 {
@@ -587,12 +589,12 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                     }
                 } while (Eat(",") && !At(")"));
             }
-            auto rparen = Need(")");
+            const auto k_Rparen = Need(")");
             if (m_Stopped)
             {
                 return {};
             }
-            left->m_Span.m_End = rparen.m_Span.m_End;
+            left->m_Span.m_End = k_Rparen.m_Span.m_End;
             TreeLimit(*left);
             if (m_Stopped)
             {
@@ -610,7 +612,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             // `x as u64 * 2` stays a multiplication.
             {
                 // Restored on a failed type too, so later `T*` still parse as pointers.
-                CastTypeScope scope(*this, true);
+                const CastTypeScope k_Scope(*this, true);
                 cast->m_CastType = ParseType();
             }
             if (m_Stopped)
@@ -628,25 +630,26 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             continue;
         }
         if (At(".") && lowest <= 13 && m_Position + 1 < m_Tokens.size() &&
-            (m_Tokens[m_Position + 1].m_Kind == Token::Kind::Number || m_Tokens[m_Position + 1].m_Kind == Token::Kind::FloatNumber))
+            (m_Tokens[m_Position + 1].m_Kind == Token::Kind::Number ||
+             m_Tokens[m_Position + 1].m_Kind == Token::Kind::FloatNumber))
         {
             const auto k_PureDigits = [](std::string_view text)
             {
                 return !text.empty() && std::all_of(text.begin(), text.end(), Digit);
             };
             Take();
-            auto tok = Take();
-            if (tok.m_Kind == Token::Kind::Number)
+            const auto k_Tok = Take();
+            if (k_Tok.m_Kind == Token::Kind::Number)
             {
-                if (!k_PureDigits(tok.m_Text))
+                if (!k_PureDigits(k_Tok.m_Text))
                 {
-                    Fail("E0003", "tuple element index must be a decimal integer", tok.m_Span);
+                    Fail("E0003", "tuple element index must be a decimal integer", k_Tok.m_Span);
                     return {};
                 }
                 auto member = MakeExpr();
                 member->m_Kind = Expr::Kind::Member;
-                member->m_Text = tok.m_Text;
-                member->m_Span = {left->m_Span.m_Start, tok.m_Span.m_End};
+                member->m_Text = k_Tok.m_Text;
+                member->m_Span = {left->m_Span.m_Start, k_Tok.m_Span.m_End};
                 member->m_Args.push_back(std::move(left));
                 TreeLimit(*member);
                 if (m_Stopped)
@@ -656,19 +659,19 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                 left = std::move(member);
                 continue;
             }
-            const auto k_Dot = tok.m_Text.find('.');
-            const auto k_First = k_Dot == std::string::npos ? std::string() : tok.m_Text.substr(0, k_Dot);
-            const auto k_Second = k_Dot == std::string::npos ? std::string() : tok.m_Text.substr(k_Dot + 1);
+            const auto k_Dot = k_Tok.m_Text.find('.');
+            const auto k_First = k_Dot == std::string::npos ? std::string() : k_Tok.m_Text.substr(0, k_Dot);
+            const auto k_Second = k_Dot == std::string::npos ? std::string() : k_Tok.m_Text.substr(k_Dot + 1);
             const bool k_SecondIdent = ValidIdentifier(k_Second) || k_Second == "new";
             if (k_Dot == std::string::npos || !k_PureDigits(k_First) || (!k_PureDigits(k_Second) && !k_SecondIdent))
             {
-                Fail("E0003", "invalid member access after '.'", tok.m_Span);
+                Fail("E0003", "invalid member access after '.'", k_Tok.m_Span);
                 return {};
             }
             auto outer = MakeExpr();
             outer->m_Kind = Expr::Kind::Member;
             outer->m_Text = k_First;
-            outer->m_Span = {left->m_Span.m_Start, tok.m_Span.m_Start + k_Dot};
+            outer->m_Span = {left->m_Span.m_Start, k_Tok.m_Span.m_Start + k_Dot};
             outer->m_Args.push_back(std::move(left));
             TreeLimit(*outer);
             if (m_Stopped)
@@ -700,12 +703,12 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         {
             Take();
             left->m_TypeArgsOnType = left->m_TypeArgsOnType || left->m_TypeArgs != nullptr;
-            auto mname = MemberName();
+            const auto k_Mname = MemberName();
             if (m_Stopped)
             {
                 return {};
             }
-            left->m_Text += '.' + mname.m_Text;
+            left->m_Text += '.' + k_Mname.m_Text;
             left->m_Span.m_End = m_Tokens[m_Position - 1].m_Span.m_End;
             // The checker expands a local-rooted dotted name into one Member node per
             // segment, and every later pass recurses through that chain: charge it as
@@ -738,12 +741,12 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             Take();
             auto member = MakeExpr();
             member->m_Kind = Expr::Kind::Member;
-            auto mname = MemberName();
+            const auto k_Mname = MemberName();
             if (m_Stopped)
             {
                 return {};
             }
-            member->m_Text = mname.m_Text;
+            member->m_Text = k_Mname.m_Text;
             // `p.f().cast<u8>()`: a generic method's explicit args after a call
             // result (H2.2a debt), same rule as the dotted-name path above.
             if (TypeArgumentsFollow())
@@ -812,12 +815,12 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                     return {};
                 }
             }
-            auto rbracket = Need("]");
+            const auto k_Rbracket = Need("]");
             if (m_Stopped)
             {
                 return {};
             }
-            index->m_Span = {index->m_Args[0]->m_Span.m_Start, rbracket.m_Span.m_End};
+            index->m_Span = {index->m_Args[0]->m_Span.m_Start, k_Rbracket.m_Span.m_End};
             TreeLimit(*index);
             if (m_Stopped)
             {
@@ -826,27 +829,27 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             left = std::move(index);
             continue;
         }
-        int p = Precedence(Peek().m_Text);
-        if (p < lowest || p == 0)
+        const int k_P = Precedence(Peek().m_Text);
+        if (k_P < lowest || k_P == 0)
         {
             break;
         }
-        auto op = Take();
-        auto right = ParseExpression(op.m_Text == "??" ? p : p + 1, namedInitializer);
+        const auto k_Op = Take();
+        auto right = ParseExpression(k_Op.m_Text == "??" ? k_P : k_P + 1, namedInitializer);
         if (m_Stopped)
         {
             return {};
         }
-        bool comparison = p == 7 || p == 8;
-        if (comparison && !left->m_Parenthesized && left->m_Kind == Expr::Kind::Binary &&
+        const bool k_Comparison = k_P == 7 || k_P == 8;
+        if (k_Comparison && !left->m_Parenthesized && left->m_Kind == Expr::Kind::Binary &&
             (Precedence(left->m_Text) == 7 || Precedence(left->m_Text) == 8))
         {
-            Fail("E0004", "chained comparisons require explicit boolean operations", op.m_Span);
+            Fail("E0004", "chained comparisons require explicit boolean operations", k_Op.m_Span);
             return {};
         }
         auto binary = MakeExpr();
         binary->m_Kind = Expr::Kind::Binary;
-        binary->m_Text = op.m_Text;
+        binary->m_Text = k_Op.m_Text;
         binary->m_Span = {left->m_Span.m_Start, right->m_Span.m_End};
         binary->m_Args.push_back(std::move(left));
         binary->m_Args.push_back(std::move(right));

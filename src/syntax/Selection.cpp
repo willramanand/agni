@@ -110,7 +110,7 @@ auto TargetConditionText(const TargetPredicate& condition) -> std::string
     }
     std::string text = condition.m_Kind == TargetPredicate::Kind::Any   ? "any("
                        : condition.m_Kind == TargetPredicate::Kind::All ? "all("
-                                                                  : "not(";
+                                                                        : "not(";
     for (size_t i = 0; i < condition.m_Children.size(); ++i)
     {
         text += (i ? ", " : "") + TargetConditionText(condition.m_Children[i]);
@@ -205,14 +205,20 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
     };
     auto matches = [&](const auto& declaration)
     {
-        bool visible = false;
-        if constexpr (requires { declaration.m_PublicSymbol; })
+        const bool k_Visible = [&]
         {
-            visible = declaration.m_PublicSymbol;
-        }
+            if constexpr (requires { declaration.m_PublicSymbol; })
+            {
+                return declaration.m_PublicSymbol;
+            }
+            else
+            {
+                return false;
+            }
+        }();
         for (const auto& condition : declaration.m_TargetConditions)
         {
-            features(features, condition, false, visible);
+            features(features, condition, false, k_Visible);
             if (failed)
             {
                 return false;
@@ -282,7 +288,7 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
         }
     }
     module.m_ConditionBlocks.clear();
-    auto filter = [&](auto& declarations)
+    const auto k_Filter = [&](auto& declarations)
     {
         if (failed)
         {
@@ -308,7 +314,7 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
                           return true;
                       });
     };
-    auto filterIndexed = [&](auto& declarations)
+    const auto k_FilterIndexed = [&](auto& declarations)
     {
         std::vector<std::optional<size_t>> remap(declarations.size());
         if (failed)
@@ -340,15 +346,15 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
         declarations.erase(declarations.begin() + static_cast<ptrdiff_t>(write), declarations.end());
         return remap;
     };
-    filter(module.m_Imports);
-    filter(module.m_Functions);
-    const auto k_StructureRemap = filterIndexed(module.m_Structures);
-    const auto k_EnumerationRemap = filterIndexed(module.m_Enumerations);
-    filter(module.m_Constants);
-    filter(module.m_Globals);
-    filter(module.m_Aliases);
-    filter(module.m_Interfaces);
-    filter(module.m_AssociatedDefinitions);
+    k_Filter(module.m_Imports);
+    k_Filter(module.m_Functions);
+    const auto k_StructureRemap = k_FilterIndexed(module.m_Structures);
+    const auto k_EnumerationRemap = k_FilterIndexed(module.m_Enumerations);
+    k_Filter(module.m_Constants);
+    k_Filter(module.m_Globals);
+    k_Filter(module.m_Aliases);
+    k_Filter(module.m_Interfaces);
+    k_Filter(module.m_AssociatedDefinitions);
     if (failed)
     {
         return false;
@@ -384,7 +390,7 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
                       }
                       return false;
                   });
-    filter(module.m_StaticAsserts);
+    k_Filter(module.m_StaticAsserts);
     if (failed)
     {
         return false;
@@ -471,19 +477,19 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
     {
         declare(import.m_Alias, import.m_Span, !import.m_TargetConditions.empty());
     }
-    auto declarations = [&](const auto& records)
+    const auto k_Declarations = [&](const auto& records)
     {
         for (const auto& record : records)
         {
             declare(record.m_Name, record.m_Span, !record.m_TargetConditions.empty());
         }
     };
-    declarations(module.m_Functions);
-    declarations(module.m_Structures);
-    declarations(module.m_Enumerations);
-    declarations(module.m_Constants);
-    declarations(module.m_Globals);
-    declarations(module.m_Aliases);
+    k_Declarations(module.m_Functions);
+    k_Declarations(module.m_Structures);
+    k_Declarations(module.m_Enumerations);
+    k_Declarations(module.m_Constants);
+    k_Declarations(module.m_Globals);
+    k_Declarations(module.m_Aliases);
     if (failed)
     {
         return false;

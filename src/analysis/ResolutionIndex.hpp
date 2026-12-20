@@ -13,7 +13,7 @@ namespace Agni
 
 struct SymbolReference
 {
-    enum Kind
+    enum class Kind
     {
         Local,
         Function,
@@ -25,7 +25,7 @@ struct SymbolReference
         Constant,
         Module,
         Alias
-    } m_Kind = Local;
+    } m_Kind = Kind::Local;
     std::string m_File;          // source path containing the identifier
     Span m_Span;                 // identifier bytes at the use or declaration
     std::string m_Target;        // defining source path
@@ -41,7 +41,7 @@ struct SymbolReference
 inline constexpr std::string_view k_ProbeIdentifier = "__crux_probe";
 struct CompletionProbe
 {
-    enum Kind
+    enum class Kind
     {
         None,
         Scope,            // a plain name: locals, then the root unit's items, imports,
@@ -55,7 +55,7 @@ struct CompletionProbe
         InitializerField, // `S { probe: ... }`: fields of the structure `type` not
                           // yet `given`
         Type,             // a type position; `module` set when module-qualified (`m::probe`)
-    } m_Kind = None;
+    } m_Kind = Kind::None;
     std::string m_Type;   // structures / enumerations key ("module.Name") or the shown type
     std::string m_Module; // Module / Type: the module whose items complete
     bool m_Array = false; // Member on an array or slice: the builtin len() / slice()

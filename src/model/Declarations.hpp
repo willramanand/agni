@@ -28,7 +28,7 @@ struct Constant
     Type m_Type;
     E m_Expr;
     Span m_Span;
-    bool m_PublicSymbol;
+    bool m_PublicSymbol = false;
     int m_Symbol = -1;
     std::vector<TargetPredicate> m_TargetConditions = {};
     bool m_Poisoned = false;    // failed to check; uses abort silently (D201)
@@ -56,9 +56,10 @@ inline auto CompositeConstant(const Constant& c) -> bool
 {
     const Expr& x = *c.m_Expr;
     return !x.m_Constant && !x.m_FloatingConstant &&
-           (x.m_Kind == Expr::Kind::ArrayLiteral || x.m_Kind == Expr::Kind::ArrayRepeat || x.m_Kind == Expr::Kind::Initializer ||
-            x.m_Kind == Expr::Kind::Variant ||
-            ((x.m_Kind == Expr::Kind::Null || x.m_Kind == Expr::Kind::Present) && c.m_Type.m_Form == Type::Form::Optional));
+           (x.m_Kind == Expr::Kind::ArrayLiteral || x.m_Kind == Expr::Kind::ArrayRepeat ||
+            x.m_Kind == Expr::Kind::Initializer || x.m_Kind == Expr::Kind::Variant ||
+            ((x.m_Kind == Expr::Kind::Null || x.m_Kind == Expr::Kind::Present) &&
+             c.m_Type.m_Form == Type::Form::Optional));
 }
 struct Import
 {

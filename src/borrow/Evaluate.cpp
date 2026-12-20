@@ -38,7 +38,7 @@ auto BorrowChecker::Expression(const Expr& e, State& state, bool inspect) -> Val
     {
         return Unknown(e.m_Type);
     }
-    size_t held = state.Held().size();
+    const size_t k_Held = state.Held().size();
     auto heldResults = state.HeldResults();
     auto value = Evaluate(e, state, inspect);
     if (BorrowAborted())
@@ -51,12 +51,12 @@ auto BorrowChecker::Expression(const Expr& e, State& state, bool inspect) -> Val
         state.SetHeldResults({});
         return value;
     }
-    if (state.Held().size() < held)
+    if (state.Held().size() < k_Held)
     {
         FailBorrow(m_Source, "E9000", "internal error: borrowing temporary stack imbalance", e.m_Span);
         return Unknown(e.m_Type);
     }
-    state.TruncateHeld(held);
+    state.TruncateHeld(k_Held);
     if (!inspect && !value.m_Results.Empty())
     {
         if (AnyResult(e.m_Type, value.m_Results))
@@ -81,7 +81,10 @@ auto BorrowChecker::Expression(const Expr& e, State& state, bool inspect) -> Val
         Retain(state, value);
     }
     TouchReferents(state, BorrowCfg::ChainRoot(e));
-    Prune(state, m_Liveness->After(&e));
+    if (m_Liveness.has_value())
+    {
+        Prune(state, m_Liveness->After(&e));
+    }
     if (BorrowAborted())
     {
         return Unknown(e.m_Type);
@@ -173,8 +176,8 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             state.SetHeldResults(k_Outer);
             if (MayTag(value, {}, 1))
             {
-                auto error = ProjectValue(value, {1, 0}, *e.m_Args[0]->m_Type.m_Error);
-                VerifyReturn(error, e.m_Span);
+                const auto k_Error = ProjectValue(value, {1, 0}, *e.m_Args[0]->m_Type.m_Error);
+                VerifyReturn(k_Error, e.m_Span);
                 if (BorrowAborted())
                 {
                     return Unknown(e.m_Type);
@@ -199,7 +202,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
     {
         const size_t k_OuterHeld = state.Held().size();
         const auto k_HeldResults = state.HeldResults();
-        auto scrutinee = MatchScrutinee(e, state);
+        const auto k_Scrutinee = MatchScrutinee(e, state);
         if (BorrowAborted() || !state.Reachable())
         {
             return Unknown(e.m_Type);
@@ -207,16 +210,16 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
         state.SetHeldResults(k_HeldResults);
         if (const auto& type = e.m_Args[0]->m_Type; type.Reference() && type.m_Element->m_Form == Type::Form::Result)
         {
-            Discharge(scrutinee, state, e.m_Args[0]->m_Span);
+            Discharge(k_Scrutinee, state, e.m_Args[0]->m_Span);
             if (BorrowAborted())
             {
                 return Unknown(e.m_Type);
             }
         }
-        const auto k_Referent = BorrowedReferent(e, scrutinee, state);
-        FreezeGuards(e, scrutinee);
+        const auto k_Referent = BorrowedReferent(e, k_Scrutinee, state);
+        FreezeGuards(e, k_Scrutinee);
         state.TruncateHeld(k_OuterHeld);
-        auto held = state.Held();
+        const auto k_Held = state.Held();
         std::optional<State> joined;
         std::optional<Value> value;
         const bool k_HasStructPattern = std::any_of(e.m_Arms.begin(), e.m_Arms.end(),
@@ -226,11 +229,11 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                                                     });
         for (const auto& arm : e.m_Arms)
         {
-            if (!MatchArmPossible(e, *arm, scrutinee, k_HasStructPattern))
+            if (!MatchArmPossible(e, *arm, k_Scrutinee, k_HasStructPattern))
             {
                 continue;
             }
-            FullExprScope armExpr(*this);
+            const FullExprScope k_ArmExpr(*this);
             auto branch = state;
             if (k_Referent)
             {
@@ -241,7 +244,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             {
                 if (arm->m_Symbols[i] >= 0)
                 {
-                    auto payload = MatchPayload(e, *arm, i, scrutinee, branch);
+                    auto payload = MatchPayload(e, *arm, i, k_Scrutinee, branch);
                     if (BorrowAborted())
                     {
                         --m_Scope;
@@ -284,7 +287,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                 {
                     return Unknown(e.m_Type);
                 }
-                branch.SetHeld(held);
+                branch.SetHeld(k_Held);
                 branch.SetHeldResults(k_HeldResults);
                 joined = joined ? Unite(std::move(*joined), branch) : std::move(branch);
                 continue;
@@ -334,8 +337,9 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             }
             for (const auto& reference : k_Scan ? result.m_References.Check() : NoLoans())
             {
-                auto origin = m_RootScopes.find(m_Loans.at(static_cast<size_t>(reference.m_Loan)).m_Path.m_Root);
-                if (origin != m_RootScopes.end() && origin->second >= m_Scope)
+                const auto k_Origin =
+                    m_RootScopes.find(m_Loans.at(static_cast<size_t>(reference.m_Loan)).m_Path.m_Root);
+                if (k_Origin != m_RootScopes.end() && k_Origin->second >= m_Scope)
                 {
                     FailBorrowRule(m_Source, diagnostic_rules::borrow_arm_escape, arm->m_Span,
                                    e.m_Text.starts_with("if") ? "an `if` expression value cannot borrow a local of its "
@@ -371,7 +375,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             {
                 return Unknown(e.m_Type);
             }
-            branch.SetHeld(held);
+            branch.SetHeld(k_Held);
             branch.SetHeldResults(k_HeldResults);
             if (branch.Reachable())
             {
@@ -389,7 +393,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
         {
             return Unknown(e.m_Type);
         }
-        value->m_Moves.Insert(scrutinee.m_Moves.begin(), scrutinee.m_Moves.end());
+        value->m_Moves.Insert(k_Scrutinee.m_Moves.begin(), k_Scrutinee.m_Moves.end());
         return std::move(*value);
     }
     case Expr::Kind::Name:
@@ -581,19 +585,19 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
         result.m_Results.Clear();
         for (size_t i = 0; i < e.m_Args.size(); ++i)
         {
-            auto value = Expression(*e.m_Args[i], state);
+            const auto k_Value = Expression(*e.m_Args[i], state);
             if (BorrowAborted())
             {
                 return Unknown(e.m_Type);
             }
-            result.m_Moves.Insert(value.m_Moves.begin(), value.m_Moves.end());
+            result.m_Moves.Insert(k_Value.m_Moves.begin(), k_Value.m_Moves.end());
             Projection prefix;
             if (e.m_Kind == Expr::Kind::Variant)
             {
                 prefix.push_back(static_cast<size_t>(e.m_Symbol));
             }
             prefix.push_back(e.m_FieldIndices[i]);
-            Embed(result, prefix, value);
+            Embed(result, prefix, k_Value);
         }
         if (e.m_Kind == Expr::Kind::Variant)
         {
@@ -611,8 +615,8 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
     case Expr::Kind::Binary:
         if (e.m_Text == "??" || e.m_Text == "&&" || e.m_Text == "||")
         {
-            size_t held = state.Held().size();
-            auto heldResults = state.HeldResults();
+            const size_t k_Held = state.Held().size();
+            const auto k_HeldResults = state.HeldResults();
             auto left = Expression(*e.m_Args[0], state);
             if (BorrowAborted() || !state.Reachable())
             {
@@ -630,12 +634,12 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                 return result;
             }
             State rightState = state;
-            rightState.TruncateHeld(held);
+            rightState.TruncateHeld(k_Held);
             if (e.m_Text == "??")
             {
                 // This branch proves absence, so the left operand holds no result
                 // payload.
-                rightState.SetHeldResults(heldResults);
+                rightState.SetHeldResults(k_HeldResults);
             }
             std::vector<int> rightPruned;
             auto outerLog = std::exchange(m_PruneLog, &rightPruned);
@@ -649,7 +653,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                     {
                         m_Slot = m_Saved;
                     }
-                } restore{m_PruneLog, outerLog};
+                } const k_Restore{m_PruneLog, outerLog};
                 return Expression(*e.m_Args[1], rightState);
             }();
             if (BorrowAborted())
@@ -699,7 +703,16 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             return result;
         }
         [[fallthrough]];
-    default:
+    case Expr::Kind::Integer:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Unary:
+    case Expr::Kind::Cast:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::Temporary:
+    case Expr::Kind::PlaceValue:
+    case Expr::Kind::New:
+    case Expr::Kind::PointerMethod:
         return EvaluateCastAndIntrinsics(e, state);
     }
 }

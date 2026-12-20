@@ -38,9 +38,9 @@ struct ValueRequirement
         ReferencePayload,
         OwnerPayload
     };
-    Unit* m_Unit;
+    Unit* m_Unit = nullptr;
     Span m_Span;
-    Kind m_Kind;
+    Kind m_Kind = Kind::Field;
 };
 // A terminal member must store no result. A forwarding member must
 // satisfy the named function parameter's own requirements instead.

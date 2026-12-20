@@ -42,10 +42,10 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
         {
             m_Active = m_Previous;
         }
-    } callScope{m_CurrentCall, std::exchange(m_CurrentCall, &e)};
+    } const k_CallScope{m_CurrentCall, std::exchange(m_CurrentCall, &e)};
     Value result = Unknown(e.m_Type);
-    bool capture = m_RegisteringDefer && m_RegisteringDefer->m_Expr.Get() == &e;
-    const auto k_Effect = m_ReceiverViews && !capture ? m_ReceiverViews->TaskEffect(e) : TaskEffect::None;
+    const bool k_Capture = m_RegisteringDefer && m_RegisteringDefer->m_Expr.Get() == &e;
+    const auto k_Effect = m_ReceiverViews && !k_Capture ? m_ReceiverViews->TaskEffect(e) : TaskEffect::None;
     const int k_Receiver = k_Effect == TaskEffect::None ? -1 : BorrowedLocal(*e.m_Args[0]);
     int spawnedTask = -1;
     const auto k_Rv = ResolveCallReceiverView(m_Program, m_ReceiverViews, m_CurrentUnit, e);
@@ -62,7 +62,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
     LoanSet moreInputRefs;
     LoanSet freshCarried;
     std::unordered_map<int, size_t> loanParamIndex;
-    auto recordInputLoans = [&](size_t paramIndex, const LoanSet& refs)
+    const auto k_RecordInputLoans = [&](size_t paramIndex, const LoanSet& refs)
     {
         for (const auto& ref : refs)
         {
@@ -83,7 +83,8 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
     // (the old value of `*d`, as D775's `replace`); per argument its stored /
     // dest loans.
     const bool k_StoreBorrows = e.m_StoreResult && e.m_Type.ContainsBorrow();
-    std::vector<LoanSet> storeSources, storeDests;
+    std::vector<LoanSet> storeSources;
+    std::vector<LoanSet> storeDests;
     if (e.m_StoreInto)
     {
         storeSources.resize(e.m_Args.size());
@@ -157,7 +158,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
                 }
             }
         }
-        auto reserveReceiver =
+        const auto k_ReserveReceiver =
             [&](const std::vector<Access>& basePaths, bool twoPhase, const std::vector<Access>& extraPlaces = {})
         {
             static const std::vector<ReceiverViewEntry> k_WholeView{ReceiverViewEntry{{}, {}, true, {}}};
@@ -225,7 +226,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
             // `&mut` / `own` dereference (`self.conn`, `s.conn.bump()`) to `&mut
             // *place`, evaluating the base once while keeping `arg->span` and
             // receiver sites.
-            const bool k_TwoPhase = k_ArgumentIndex + 1 < e.m_Args.size() && !e.m_OperandsFirst && !capture &&
+            const bool k_TwoPhase = k_ArgumentIndex + 1 < e.m_Args.size() && !e.m_OperandsFirst && !k_Capture &&
                                     !e.m_StoreInto && !e.m_ScopedSpawn && arg->m_Type.m_Element &&
                                     !arg->m_Type.m_Element->ContainsBorrow() &&
                                     !arg->m_Type.m_Element->ContainsResult();
@@ -238,7 +239,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
                 {
                     m_Active = m_Previous;
                 }
-            } holderScope{m_ReborrowHolders, std::exchange(m_ReborrowHolders, &holders)};
+            } const k_HolderScope{m_ReborrowHolders, std::exchange(m_ReborrowHolders, &holders)};
             m_DerefCarried.clear();
             const auto k_BasePaths = DerefPlaces(*arg, *arg->m_Type.m_Element, arg->m_Span, state);
             if (BorrowAborted() || !state.Reachable())
@@ -247,7 +248,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
             }
             if ((k_ArgumentIndex == 0 && arg0View) || k_TwoPhase)
             {
-                reserveReceiver(k_BasePaths, k_TwoPhase, holders.m_Places);
+                k_ReserveReceiver(k_BasePaths, k_TwoPhase, holders.m_Places);
                 if (BorrowAborted())
                 {
                     return result;
@@ -279,12 +280,12 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
         }
         else if (reborrowRoot)
         {
-            auto value = Expression(*arg, state, true);
+            const auto k_Value = Expression(*arg, state, true);
             if (BorrowAborted())
             {
                 return result;
             }
-            const bool k_TwoPhase = k_ArgumentIndex + 1 < e.m_Args.size() && !e.m_OperandsFirst && !capture &&
+            const bool k_TwoPhase = k_ArgumentIndex + 1 < e.m_Args.size() && !e.m_OperandsFirst && !k_Capture &&
                                     !e.m_StoreInto && !e.m_ScopedSpawn && arg->m_Kind != Expr::Kind::Dereference;
             const size_t k_OwnEnd = state.Held().size();
             // Review 1 (D1123): the reborrowed reference's own path (`f`, `c.p`)
@@ -317,7 +318,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
             std::vector<Access> places;
             Value reservation;
             Value reborrow;
-            const LoanSet k_ValueRefs = value.m_References.Def();
+            const LoanSet k_ValueRefs = k_Value.m_References.Def();
             for (const auto& reference : k_ValueRefs)
             {
                 if (!reference.m_At.empty() && reference.m_At[0] == k_CarriedLoans)
@@ -409,20 +410,20 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
         else if (k_ArgumentIndex == 0 && arg->m_Kind == Expr::Kind::Borrow && !arg->m_Args.empty() && arg->m_Args[0] &&
                  !RawDerefPointer(*arg->m_Args[0]) &&
                  (arg0View ||
-                  (arg->m_Type.m_Form == Type::Form::MutableReference && AutorefTwoPhase(e, *arg, capture))))
+                  (arg->m_Type.m_Form == Type::Form::MutableReference && AutorefTwoPhase(e, *arg, k_Capture))))
         {
             // F4 review: an autoref `&mut p` receiver (`p.at(p.count - 1)`,
             // `p.bump(p.count)`) is reserved while the later arguments run and
             // activated at the call, as a `&mut` local reborrow is (D1123).
             const bool k_TwoPhase =
-                arg->m_Type.m_Form == Type::Form::MutableReference && AutorefTwoPhase(e, *arg, capture);
+                arg->m_Type.m_Form == Type::Form::MutableReference && AutorefTwoPhase(e, *arg, k_Capture);
             m_DerefCarried.clear();
             const auto k_BasePaths = Places(*arg->m_Args[0], state);
             if (BorrowAborted())
             {
                 return result;
             }
-            reserveReceiver(k_BasePaths, k_TwoPhase);
+            k_ReserveReceiver(k_BasePaths, k_TwoPhase);
             if (BorrowAborted())
             {
                 return result;
@@ -431,13 +432,13 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
         }
         else if (k_ArgumentIndex == 0 && arg0View && arg->m_Type.m_Form == Type::Form::SharedReference)
         {
-            auto value = Expression(*arg, state, true);
+            const auto k_Value = Expression(*arg, state, true);
             if (BorrowAborted())
             {
                 return result;
             }
             Value narrowed = Unknown(arg->m_Type);
-            const LoanSet k_ValueRefs = value.m_References.Def();
+            const LoanSet k_ValueRefs = k_Value.m_References.Def();
             const int k_IgnoreSym = (arg->m_Kind == Expr::Kind::Name && arg->m_LinkName.Empty()) ? arg->m_Symbol : -1;
             for (const auto& reference : k_ValueRefs)
             {
@@ -493,7 +494,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
                 {
                     return result;
                 }
-                state.LocalMut(k_Id).m_Status = Local::Moved;
+                state.LocalMut(k_Id).m_Status = Local::Status::Moved;
                 state.LocalMut(k_Id).m_MoveSite = {arg->m_Span, false};
                 RecordMove(m_Source, arg->m_Span, arg->m_Span);
                 state.LocalMut(k_Id).m_Value.m_References.Clear();
@@ -587,12 +588,12 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
                     }
                     AbandonPaths(*argumentType.m_Element, k_Pending);
                 }
-                if (capture && !argumentType.m_Element->ContainsResult())
+                if (k_Capture && !argumentType.m_Element->ContainsResult())
                 {
                     m_GenericResults.Abandon(*argumentType.m_Element);
                     continue;
                 }
-                if (capture && replaced.empty())
+                if (k_Capture && replaced.empty())
                 {
                     deferredResultArgument = arg->m_Span;
                 }
@@ -631,7 +632,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
                                                k_ArgumentIndex) != e.m_BorrowSourcesMore->end())
         {
             const LoanSet k_ArgRefs = argument.m_References.Def();
-            recordInputLoans(k_ArgumentIndex, k_ArgRefs);
+            k_RecordInputLoans(k_ArgumentIndex, k_ArgRefs);
             moreInputRefs.Merge(k_ArgRefs);
             moreAbsences = moreAbsences || !argument.m_Absences.Empty();
             if (argument.m_References.Empty())
@@ -667,9 +668,10 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
                 {
                     held = SharedFields(reference, *arg->m_Type.m_Element);
                 }
-                else if (auto found = m_BorrowedCarried.find(reference.m_Loan); found != m_BorrowedCarried.end())
+                else if (const auto k_Found = m_BorrowedCarried.find(reference.m_Loan);
+                         k_Found != m_BorrowedCarried.end())
                 {
-                    held = found->second;
+                    held = k_Found->second;
                 }
                 else
                 {
@@ -718,7 +720,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
             spawned = argument;
             spawned->m_Moves.Clear();
         }
-        if (capture)
+        if (k_Capture)
         {
             // sp6f2: sparse -> the escape summary's temporary flags decide; a hit
             // replays the per-reference scan (raising nothing = E9000).
@@ -807,7 +809,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
         holding.push_back(std::move(held));
         state.Defer({site.Get(), 0, std::move(holding)});
     }
-    if (capture)
+    if (k_Capture)
     {
         if (!replaced.empty())
         {
@@ -858,7 +860,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
     // A generic `from` contract (including a carried Self.Item) may
     // instantiate to a plain value. Only a result with borrow paths needs
     // loans from the argument.
-    if (e.m_BorrowSource && !capture && e.m_Type.ContainsBorrow())
+    if (e.m_BorrowSource && !k_Capture && e.m_Type.ContainsBorrow())
     {
         if (!m_ReturnedOrigins.contains(&e) && m_ReturnedOrigins.size() >= k_SplitOriginSpan - 1)
         { // carried_use_origin
@@ -903,7 +905,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
         {
             returnedInputRefs.Merge(resultStored);
         }
-        recordInputLoans(*e.m_BorrowSource, returnedInputRefs);
+        k_RecordInputLoans(*e.m_BorrowSource, returnedInputRefs);
         returnedInputRefs.Merge(moreInputRefs);
         std::optional<DefaultUnionOrigin> defaultUnionInfo;
         if (e.m_BorrowSourcesMore && !e.m_BorrowSourcesMore->empty() && m_ReceiverViews)
@@ -1242,7 +1244,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
         RefreshPresence(result, e.m_Type);
         FilterResults(result);
     }
-    else if (!e.m_BorrowSource && !capture && !e.m_StoreResult && e.m_Type.ContainsBorrow() && state.Reachable())
+    else if (!e.m_BorrowSource && !k_Capture && !e.m_StoreResult && e.m_Type.ContainsBorrow() && state.Reachable())
     {
         // RF1.c (D1029): a borrowed result with no borrowed input holds only
         // static data (the callee's verify_return, D776): a shared static-text

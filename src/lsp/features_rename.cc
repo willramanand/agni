@@ -196,9 +196,9 @@ std::optional<Server::RenameTarget> Server::FindRenameTarget(
   // than edit the wrong set of sites.
   const auto kind = found->m_Kind;
   const bool aliasable =
-      kind != SymbolReference::Local && kind != SymbolReference::Field &&
-      kind != SymbolReference::Variant && kind != SymbolReference::Method;
-  if (kind != SymbolReference::Module && !ValidIdentifier(declared)) {
+      kind != SymbolReference::Kind::Local && kind != SymbolReference::Kind::Field &&
+      kind != SymbolReference::Kind::Variant && kind != SymbolReference::Kind::Method;
+  if (kind != SymbolReference::Kind::Module && !ValidIdentifier(declared)) {
     return refuse("the declaration of '" + renamed.name + "' is not located");
   }
   if (!aliasable && renamed.name != declared) {
@@ -206,7 +206,7 @@ std::optional<Server::RenameTarget> Server::FindRenameTarget(
                   declared + "'");
   }
   renamed.alias = renamed.name != declared;
-  if (!renamed.alias && kind == SymbolReference::Module) {
+  if (!renamed.alias && kind == SymbolReference::Kind::Module) {
     return refuse("modules are renamed by moving their file");
   }
   if (!ValidIdentifier(renamed.name)) {
@@ -271,7 +271,7 @@ Json Server::Rename(Document& document, const Json& params) {
   // block a rename.
   if (index) {
     const bool everywhere =
-        found.m_Kind != SymbolReference::Local && !renamed->alias;
+        found.m_Kind != SymbolReference::Kind::Local && !renamed->alias;
     for (const auto& file : index->degraded) {
       const bool mentions =
           !file.text || file.text->find(renamed->name) != std::string::npos;
@@ -315,7 +315,7 @@ Json Server::Rename(Document& document, const Json& params) {
   }
   std::optional<Span> scope;
   const Unit* own_unit = nullptr;
-  if (found.m_Kind == SymbolReference::Local && analysis.program) {
+  if (found.m_Kind == SymbolReference::Kind::Local && analysis.program) {
     // The document's own unit (not necessarily units[0], e.g. under a package
     // entry).
     for (const auto& unit : analysis.program->m_Units) {
@@ -325,7 +325,7 @@ Json Server::Rename(Document& document, const Json& params) {
       }
     }
   }
-  if (found.m_Kind == SymbolReference::Local) {
+  if (found.m_Kind == SymbolReference::Kind::Local) {
     static const Module
         kNone;  // unit not found: the whole document is the item
     const auto& module = own_unit ? own_unit->m_Module : kNone;

@@ -108,7 +108,7 @@ private:
         {
             for (auto it = m_Drops[level].rbegin(); it != m_Drops[level].rend(); ++it)
             {
-                Emit({Instruction::Evaluate, *it});
+                Emit({Instruction::Kind::Evaluate, *it});
             }
             if (level < m_Defers.size())
             {
@@ -149,8 +149,8 @@ private:
     void AddressRoot(const Expr& e)
     {
         const Expr* at = &e;
-        while ((at->m_Kind == Expr::Kind::Member || at->m_Kind == Expr::Kind::Index || at->m_Kind == Expr::Kind::Subslice ||
-                at->m_Kind == Expr::Kind::Dereference) &&
+        while ((at->m_Kind == Expr::Kind::Member || at->m_Kind == Expr::Kind::Index ||
+                at->m_Kind == Expr::Kind::Subslice || at->m_Kind == Expr::Kind::Dereference) &&
                !at->m_Args.empty() && at->m_Args[0])
         {
             at = at->m_Args[0].Get();
@@ -252,7 +252,7 @@ private:
             m_Current = entries[i];
             if (m_DeferEvalDepth == 0)
             {
-                Emit({Instruction::Arm, -1, nullptr, nullptr, arm.Get()});
+                Emit({Instruction::Kind::Arm, -1, nullptr, nullptr, arm.Get()});
             }
             DropLevel(arm->m_Symbols, arm->m_Types,
                       [&]
@@ -286,8 +286,8 @@ private:
         // `&` operand roots; D401: an `Index` base is held (a shared loan) while
         // the index runs. A subslice also borrows its base, including when written
         // without an explicit &.
-        if ((e.m_Kind == Expr::Kind::Borrow || e.m_Kind == Expr::Kind::Index || e.m_Kind == Expr::Kind::Subslice) && !e.m_Args.empty() &&
-            e.m_Args[0])
+        if ((e.m_Kind == Expr::Kind::Borrow || e.m_Kind == Expr::Kind::Index || e.m_Kind == Expr::Kind::Subslice) &&
+            !e.m_Args.empty() && e.m_Args[0])
         {
             AddressRoot(*e.m_Args[0]);
         }
@@ -297,8 +297,8 @@ private:
         }
         // D764 (K20): a call temporary whose drop reads its loans is used where it
         // drops.
-        const bool k_TemporaryDrop =
-            e.m_Kind == Expr::Kind::Temporary && e.m_Symbol >= 0 && m_TempLevel < m_Drops.size() && DropReadsLoans(e.m_Type);
+        const bool k_TemporaryDrop = e.m_Kind == Expr::Kind::Temporary && e.m_Symbol >= 0 &&
+                                     m_TempLevel < m_Drops.size() && DropReadsLoans(e.m_Type);
         if (k_TemporaryDrop)
         {
             m_Drops[m_TempLevel].push_back(e.m_Symbol);
@@ -337,7 +337,7 @@ private:
                  });
             if (m_DeferEvalDepth == 0)
             {
-                Emit({Instruction::Evaluate, -1, &e});
+                Emit({Instruction::Kind::Evaluate, -1, &e});
             }
             return;
         }
@@ -345,7 +345,7 @@ private:
         {
             if (m_DeferEvalDepth == 0)
             {
-                Emit({Instruction::Evaluate, -1, &e});
+                Emit({Instruction::Kind::Evaluate, -1, &e});
             }
             return;
         }
@@ -380,20 +380,21 @@ private:
         // (`(*rr).a`), reads r's loans; used before the level's record point, where
         // the forward pass touches r, so r is pruned at the chain's outermost level
         // when that was its last use.
-        const int k_Root = e.m_Kind == Expr::Kind::Name ? (k_Reads ? e.m_Symbol : -1)
-                           : e.m_Kind == Expr::Kind::Member || e.m_Kind == Expr::Kind::Dereference || e.m_Kind == Expr::Kind::Index
-                               ? ChainRoot(e)
-                               : -1;
+        const int k_Root =
+            e.m_Kind == Expr::Kind::Name ? (k_Reads ? e.m_Symbol : -1)
+            : e.m_Kind == Expr::Kind::Member || e.m_Kind == Expr::Kind::Dereference || e.m_Kind == Expr::Kind::Index
+                ? ChainRoot(e)
+                : -1;
         if (k_Root >= 0 && static_cast<size_t>(k_Root) < m_Referents.size())
         {
             for (const int k_Symbol : m_Referents[static_cast<size_t>(k_Root)])
             {
-                Emit({Instruction::Evaluate, k_Symbol});
+                Emit({Instruction::Kind::Evaluate, k_Symbol});
             }
         }
         if (k_Reads || m_DeferEvalDepth == 0)
         {
-            Emit({Instruction::Evaluate, k_Reads ? e.m_Symbol : -1, m_DeferEvalDepth > 0 ? nullptr : &e});
+            Emit({Instruction::Kind::Evaluate, k_Reads ? e.m_Symbol : -1, m_DeferEvalDepth > 0 ? nullptr : &e});
         }
         if (e.m_Kind == Expr::Kind::Try || e.m_Kind == Expr::Kind::Await)
         {
@@ -433,7 +434,7 @@ private:
     {
         if (m_DeferEvalDepth == 0)
         {
-            Emit({Instruction::Before, -1, nullptr, &st});
+            Emit({Instruction::Kind::Before, -1, nullptr, &st});
         }
         switch (st.m_Kind)
         {
@@ -450,7 +451,7 @@ private:
             break;
         case Stmt::Kind::Binding:
             Value(st.m_Expr);
-            Emit({Instruction::Kill, st.m_Symbol});
+            Emit({Instruction::Kind::Kill, st.m_Symbol});
             if (!m_Drops.empty() && st.m_Symbol >= 0 && (st.m_AsyncLet || DropReadsLoans(st.m_Type)))
             {
                 m_Drops.back().push_back(st.m_Symbol);
@@ -475,7 +476,7 @@ private:
             }
             if (st.m_Place->m_Kind == Expr::Kind::Name && st.m_Op == "=")
             {
-                Emit({Instruction::Kill, st.m_Place->m_Symbol});
+                Emit({Instruction::Kind::Kill, st.m_Place->m_Symbol});
             }
             break;
         // L7.7: lazy `defer` has no eager argument evaluation; its body runs on
@@ -548,7 +549,7 @@ private:
             Edge(k_From, m_Current);
             if (st.m_Kind == Stmt::Kind::IfLet)
             {
-                Emit({Instruction::Kill, st.m_Symbol});
+                Emit({Instruction::Kind::Kill, st.m_Symbol});
                 // D764: the binding drops at the body's end (its own level).
                 DropLevel({st.m_Symbol}, {st.m_Type},
                           [&]
@@ -633,7 +634,7 @@ private:
                 Edge(m_Current, k_Exit);
                 m_Loops.push_back({k_Exit, k_Head});
                 m_Current = k_Body;
-                Emit({Instruction::Kill, st.m_Symbol});
+                Emit({Instruction::Kind::Kill, st.m_Symbol});
                 DropLevel({st.m_Symbol}, {st.m_Type},
                           [&]
                           {
@@ -677,7 +678,7 @@ private:
         }
         if (m_DeferEvalDepth == 0)
         {
-            Emit({Instruction::After, -1, nullptr, &st});
+            Emit({Instruction::Kind::After, -1, nullptr, &st});
         }
     }
 };

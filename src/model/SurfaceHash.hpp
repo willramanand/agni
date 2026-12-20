@@ -16,11 +16,12 @@ namespace Agni
 enum class SurfaceFacet : uint8_t
 {
     None = 0,
-    Decl = 1u << 0,
-    Layout = 1u << 1,
-    BorrowExport = 1u << 2,
-    Inline = 1u << 3,
-    All = Decl | Layout | BorrowExport | Inline,
+    Decl = 1u << 0u,
+    Layout = 1u << 1u,
+    BorrowExport = 1u << 2u,
+    Inline = 1u << 3u,
+    All = static_cast<unsigned>(Decl) | static_cast<unsigned>(Layout) | static_cast<unsigned>(BorrowExport) |
+        static_cast<unsigned>(Inline),
 };
 constexpr auto SurfaceFacetMask(SurfaceFacet f) -> uint8_t
 {
@@ -28,7 +29,8 @@ constexpr auto SurfaceFacetMask(SurfaceFacet f) -> uint8_t
 }
 constexpr auto ValidSurfaceMask(uint8_t mask) -> bool
 {
-    return mask != 0 && (mask & ~SurfaceFacetMask(SurfaceFacet::All)) == 0;
+    const auto k_All = static_cast<unsigned>(SurfaceFacetMask(SurfaceFacet::All));
+    return mask != 0 && (static_cast<unsigned>(mask) & ~k_All) == 0u;
 }
 
 // The four interface facets of one unit, in serialized order.

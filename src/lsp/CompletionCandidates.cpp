@@ -551,32 +551,32 @@ std::vector<Candidate> CollectCandidates(const Program& program,
   Collector collect(program, snippet_support);
   collect.call_snippets_ = call_snippets;
   switch (probe.m_Kind) {
-    case CompletionProbe::None:
+    case CompletionProbe::Kind::None:
       if (top_level) {
         collect.Keywords(true);
       } else {
         collect.Scope({});
       }
       break;
-    case CompletionProbe::Scope:
+    case CompletionProbe::Kind::Scope:
       collect.Scope(probe.m_Locals);
       break;
-    case CompletionProbe::Member:
+    case CompletionProbe::Kind::Member:
       collect.Members(probe.m_Type, probe.m_Array, false);
       break;
-    case CompletionProbe::TypeMember:
+    case CompletionProbe::Kind::TypeMember:
       collect.Members(probe.m_Type, false, true);
       break;
-    case CompletionProbe::Module:
+    case CompletionProbe::Kind::Module:
       collect.ModuleMembers(probe.m_Module);
       break;
-    case CompletionProbe::Variant:
+    case CompletionProbe::Kind::Variant:
       collect.Variants(probe.m_Type);
       break;
-    case CompletionProbe::InitializerField:
+    case CompletionProbe::Kind::InitializerField:
       collect.InitializerFields(probe.m_Type, probe.m_Given);
       break;
-    case CompletionProbe::Type:
+    case CompletionProbe::Kind::Type:
       collect.Types(probe.m_Module);
       break;
   }

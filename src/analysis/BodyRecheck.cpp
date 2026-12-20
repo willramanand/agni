@@ -259,9 +259,9 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
         snapshots.push_back(std::move(snap));
     }
 
-    auto rollback = [&]()
+    const auto k_Rollback = [&]()
     {
-        auto popTail = [&](auto& vec, auto& map, size_t keep)
+        const auto k_PopTail = [&](auto& vec, auto& map, size_t keep)
         {
             while (vec.size() > keep)
             {
@@ -282,10 +282,10 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
                 vec.pop_back();
             }
         };
-        popTail(program.m_StructureInstances, program.m_Structures, k_SavedStructInsts);
-        popTail(program.m_EnumerationInstances, program.m_Enumerations, k_SavedEnumInsts);
-        popTail(program.m_TupleStructures, program.m_Structures, k_SavedTuples);
-        popTail(program.m_ClosureEnvironments, program.m_Structures, k_SavedClosures);
+        k_PopTail(program.m_StructureInstances, program.m_Structures, k_SavedStructInsts);
+        k_PopTail(program.m_EnumerationInstances, program.m_Enumerations, k_SavedEnumInsts);
+        k_PopTail(program.m_TupleStructures, program.m_Structures, k_SavedTuples);
+        k_PopTail(program.m_ClosureEnvironments, program.m_Structures, k_SavedClosures);
         while (program.m_ResultShapes.size() > k_SavedResultShapes)
         {
             const auto& key = program.m_ResultShapes.back()->m_Name;
@@ -477,7 +477,7 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
     }
     if (hitBudget || program.m_ReclaimFailed || program.m_SnapshotReclaimFailed || (!anyDirtyDiag && k_GlobalGrew))
     {
-        rollback();
+        k_Rollback();
         out.m_FallbackFull = true;
         return out;
     }
@@ -489,13 +489,13 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
         {
             // If a failing body also created a new instance/result_shape before failing, fall back
             // cleanly just in case an instance bound error would differ on full check.
-            rollback();
+            k_Rollback();
             out.m_FallbackFull = true;
             return out;
         }
         MergeDiagnostics(root, k_RootStart, starts);
         SpellItemPaths(program, root, k_RootStart);
-        rollback();
+        k_Rollback();
         out.m_SyntaxOrCheckError = true;
         return out;
     }
@@ -518,7 +518,7 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
                 break;
             }
         }
-        rollback();
+        k_Rollback();
         if (borrowBudget)
         {
             root.m_Diagnostics.resize(k_RootStart);
@@ -544,7 +544,7 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
         const auto& unit = *program.m_Units[snap.m_UnitIndex];
         if (InterfaceText(unit.m_Module) != snap.m_OldIface)
         {
-            rollback();
+            k_Rollback();
             out.m_FallbackFull = true;
             return out;
         }
@@ -569,7 +569,7 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
             if (k_ExternallyCallableFn(f) &&
                 (f.m_ReplacesParameters != snap.m_AllFnBorrows[i].m_ReplacesParameters || k_RvChanged))
             {
-                rollback();
+                k_Rollback();
                 out.m_FallbackFull = true;
                 return out;
             }
@@ -579,7 +579,7 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
             const auto& fp = unit.m_Module.m_SynthesizedMethods[i];
             if (fp && fp->m_ReplacesParameters != snap.m_SynthBorrows[i].m_ReplacesParameters)
             {
-                rollback();
+                k_Rollback();
                 out.m_FallbackFull = true;
                 return out;
             }
@@ -607,7 +607,7 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
         }
         if (retained.size() >= k_MaxRetainedArenasPerUnit || retainedBytes > k_MaxRetainedArenaBytes)
         {
-            rollback();
+            k_Rollback();
             out.m_FallbackFull = true;
             return out;
         }

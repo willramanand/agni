@@ -104,10 +104,10 @@ auto TypeTable() -> TypeTable&
 template <class Build>
 auto Interned(const TypeKey& key, Build build) -> Type
 {
-    auto found = TypeTable().m_Composites.find(key);
-    if (found != TypeTable().m_Composites.end())
+    const auto k_Found = TypeTable().m_Composites.find(key);
+    if (k_Found != TypeTable().m_Composites.end())
     {
-        return found->second;
+        return k_Found->second;
     }
     Type made = build();
     TypeTable().m_NameBytes += made.m_Name.Size();
@@ -206,6 +206,7 @@ struct TypeFlagsMemo
     std::unordered_map<uint64_t, Entry> m_Entries;
     uint64_t m_Run = 0;
 };
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- Public thread-local borrow-run memo hook.
 thread_local TypeFlagsMemo* g_ActiveTypeFlags = nullptr;
 namespace
 {
@@ -221,9 +222,9 @@ auto BodyIndependent(const Type& type) -> bool
 auto MemoizedTypeFlags(const Type& type) -> const TypeFlags*
 {
     auto& entries = g_ActiveTypeFlags->m_Entries;
-    if (auto found = entries.find(type.m_Name.MemoKey()); found != entries.end())
+    if (const auto k_Found = entries.find(type.m_Name.MemoKey()); k_Found != entries.end())
     {
-        return found->second.m_Cached ? &found->second.m_Flags : nullptr;
+        return k_Found->second.m_Cached ? &k_Found->second.m_Flags : nullptr;
     }
     // Parts first (a leaf part answers in O(1)); then this node's combine reads
     // their entries.
@@ -301,15 +302,15 @@ auto Type::Compose(Form form, Type element) -> Type
 // The normal spelling retains the shape. Append the opaque leaves in traversal
 // order, with their capabilities at this point in checking. Named instances and
 // Results carry their keys.
-void AppendParameterKey(std::string& name, const Type& t, std::string_view owner)
+void AppendParameterKey(std::string& name, const Type& type, std::string_view owner)
 {
-    if (t.m_Form == Type::Form::Named || t.m_Form == Type::Form::Result)
+    if (type.m_Form == Type::Form::Named || type.m_Form == Type::Form::Result)
     {
         return;
     }
-    if (t.m_Form == Type::Form::Parameter)
+    if (type.m_Form == Type::Form::Parameter)
     {
-        const auto* traits = t.m_Traits.get();
+        const auto* traits = type.m_Traits.get();
         const unsigned k_Bits = traits ? 1u | (traits->m_Copyable ? 2u : 0u) | (traits->m_Borrows ? 4u : 0u) |
                                              (traits->m_MutableBorrows ? 8u : 0u) | (traits->m_Linear ? 16u : 0u) |
                                              (traits->m_LinearRoot ? 32u : 0u) | (traits->m_Share ? 64u : 0u) |
@@ -319,7 +320,7 @@ void AppendParameterKey(std::string& name, const Type& t, std::string_view owner
         // Same-module instances already start with the fully qualified owner. Keep
         // just the site in that case. Cross-module parameters retain the full
         // module name.
-        std::string_view scope = t.m_ParameterScope;
+        std::string_view scope = type.m_ParameterScope;
         if (!owner.empty() && scope.size() > owner.size() && scope[owner.size()] == ':' && scope.starts_with(owner))
         {
             scope.remove_prefix(owner.size() + 1);
@@ -327,17 +328,17 @@ void AppendParameterKey(std::string& name, const Type& t, std::string_view owner
         name.append("@{").append(scope).append(":").append(std::to_string(k_Bits)).append("}");
         return;
     }
-    if (t.m_Element)
+    if (type.m_Element)
     {
-        AppendParameterKey(name, *t.m_Element, owner);
+        AppendParameterKey(name, *type.m_Element, owner);
     }
-    if (t.m_Error)
+    if (type.m_Error)
     {
-        AppendParameterKey(name, *t.m_Error, owner);
+        AppendParameterKey(name, *type.m_Error, owner);
     }
-    if (t.m_Params)
+    if (type.m_Params)
     {
-        for (const auto& p : *t.m_Params)
+        for (const auto& p : *type.m_Params)
         {
             AppendParameterKey(name, p, owner);
         }

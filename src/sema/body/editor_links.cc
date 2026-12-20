@@ -274,7 +274,7 @@ void EditorLinks::IndexMember(const Expr& e, const Field& f) {
       const Span field_span{e.m_Span.m_End - f.m_Name.size(), e.m_Span.m_End};
       if (source_.m_Text.compare(field_span.m_Start, f.m_Name.size(), f.m_Name) == 0) {
         SymbolReference ref;
-        ref.m_Kind = SymbolReference::Field;
+        ref.m_Kind = SymbolReference::Kind::Field;
         ref.m_Detail = DisplayDiagnosticType(program_, e.m_Args[0]->m_Type) + "." +
                      f.m_Name + ": " + DisplayDiagnosticType(program_, f.m_Type);
         IndexLink(program_, source_, field_span, std::move(ref));

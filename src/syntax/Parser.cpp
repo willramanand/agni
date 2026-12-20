@@ -39,7 +39,7 @@ auto TryParseImpl(Source& source, const std::vector<Token>& tokens, ParseOptions
     auto arena = std::make_shared<AstArena>();
     Module result;
     {
-        AstArenaScope scope(arena.get());
+        const AstArenaScope k_Scope(arena.get());
         Parser parser(source, tokens, options.m_Layout, declOnlyBodies);
         result = parser.ParseModule();
         if (parser.Stopped())

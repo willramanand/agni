@@ -44,10 +44,10 @@ public:
     }
     void Insert(const T& value)
     {
-        auto at = std::lower_bound(m_Values.begin(), m_Values.end(), value);
-        if (at == m_Values.end() || *at != value)
+        const auto k_At = std::lower_bound(m_Values.begin(), m_Values.end(), value);
+        if (k_At == m_Values.end() || *k_At != value)
         {
-            m_Values.insert(at, value);
+            m_Values.insert(k_At, value);
         }
     }
     template <class Iterator>
@@ -58,18 +58,25 @@ public:
             Insert(*first);
         }
     }
+    [[nodiscard]]
     auto Contains(const T& value) const -> bool
     {
         return std::binary_search(m_Values.begin(), m_Values.end(), value);
     }
+    [[nodiscard]]
+    // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ range customization point.
     auto begin() const
     {
         return m_Values.begin();
     }
+    [[nodiscard]]
+    // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ range customization point.
     auto end() const
     {
         return m_Values.end();
     }
+    [[nodiscard]]
+    // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ range customization point.
     auto rbegin() const
     {
         return m_Values.rbegin();
@@ -215,12 +222,12 @@ struct MoveSite
 };
 struct Local
 {
-    enum Status
+    enum class Status : uint8_t
     {
         Ready,
         Moved,
         MaybeMoved
-    } m_Status = Ready;
+    } m_Status = Status::Ready;
     Type m_Type;
     Value m_Value;
     int m_Scope = 0;
@@ -243,7 +250,8 @@ inline auto FactCount(const Local& local) -> uint64_t
 // Lower bound of `path` in a sorted moved-field list: `path` itself when it is
 // moved, else the first moved path under it (all of them are contiguous from
 // here), else a later entry or end.
-inline std::vector<MovedField>::const_iterator MovedAt(const std::vector<MovedField>& moved, const Projection& path)
+inline auto MovedAt(const std::vector<MovedField>& moved, const Projection& path)
+    -> std::vector<MovedField>::const_iterator
 {
     return std::lower_bound(moved.begin(), moved.end(), path,
                             [](const MovedField& field, const Projection& key)
@@ -251,7 +259,7 @@ inline std::vector<MovedField>::const_iterator MovedAt(const std::vector<MovedFi
                                 return field.m_Path < key;
                             });
 }
-inline std::vector<MovedField>::iterator MovedAt(std::vector<MovedField>& moved, const Projection& path)
+inline auto MovedAt(std::vector<MovedField>& moved, const Projection& path) -> std::vector<MovedField>::iterator
 {
     return std::lower_bound(moved.begin(), moved.end(), path,
                             [](const MovedField& field, const Projection& key)
@@ -294,7 +302,7 @@ class Locals
     }
     static auto Digit(int key, int level) -> size_t
     {
-        return (static_cast<uint32_t>(key) >> (4 * level)) & 15U;
+        return (static_cast<uint32_t>(key) >> static_cast<unsigned>(4 * level)) & 15U;
     }
     void Grow(int to)
     {
@@ -311,7 +319,8 @@ class Locals
     static auto HeightFor(int key) -> int
     {
         int needed = 1;
-        while (needed < 8 && (static_cast<uint64_t>(static_cast<uint32_t>(key)) >> (4 * needed)) != 0)
+        while (needed < 8 &&
+               (static_cast<uint64_t>(static_cast<uint32_t>(key)) >> static_cast<unsigned>(4 * needed)) != 0)
         {
             ++needed;
         }
@@ -345,7 +354,7 @@ class Locals
         }
         for (uint32_t d = 0; d < 16; ++d)
         {
-            Visit(node->m_Child[d].get(), level - 1, key | (d << (4 * level)), f);
+            Visit(node->m_Child[d].get(), level - 1, key | (d << static_cast<unsigned>(4 * level)), f);
         }
     }
     static auto Erase(std::shared_ptr<Node>& node, int key, int level) -> bool
@@ -407,7 +416,7 @@ class Locals
         auto& node = Own(a);
         for (uint32_t d = 0; d < 16; ++d)
         {
-            Merge(node.m_Child[d], b->m_Child[d], level - 1, key | (d << (4 * level)), join);
+            Merge(node.m_Child[d], b->m_Child[d], level - 1, key | (d << static_cast<unsigned>(4 * level)), join);
         }
     }
     static auto Equal(const Node* a, const Node* b, int level) -> bool
@@ -543,7 +552,7 @@ public:
 struct Held
 {
     Reference m_Reference;
-    bool m_Certain;
+    bool m_Certain = false;
     std::optional<Value> m_Value = {};
     auto operator==(const Held&) const -> bool = default;
 };
@@ -584,7 +593,8 @@ struct StateTraits
     {
         // Sites are unique within one state: match them through an index, linear in
         // the list.
-        std::unordered_map<const Stmt*, size_t> inA, inB;
+        std::unordered_map<const Stmt*, size_t> inA;
+        std::unordered_map<const Stmt*, size_t> inB;
         for (size_t i = 0; i < a.size(); ++i)
         {
             inA.emplace(a[i].m_Site, i);
@@ -602,8 +612,8 @@ struct StateTraits
         }
         for (const auto& action : b)
         {
-            auto found = inA.find(action.m_Site);
-            if (found == inA.end())
+            const auto k_Found = inA.find(action.m_Site);
+            if (k_Found == inA.end())
             {
                 auto conditional = action;
                 conditional.m_Certain = false;
@@ -611,7 +621,7 @@ struct StateTraits
             }
             else
             {
-                auto& target = a[found->second];
+                auto& target = a[k_Found->second];
                 target.m_Certain = target.m_Certain && action.m_Certain;
                 for (size_t i = 0; i < action.m_Arguments.size(); ++i)
                 {
@@ -660,7 +670,7 @@ struct StateTraits
         }
         if (mine.m_Status != theirs.m_Status)
         {
-            mine.m_Status = Local::MaybeMoved;
+            mine.m_Status = Local::Status::MaybeMoved;
         }
         if (mine.m_MoveSite.m_Span.m_End == 0)
         { // R3d.5: keep a move site from either side

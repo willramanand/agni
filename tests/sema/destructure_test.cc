@@ -60,7 +60,7 @@ void TestDestructure() {
   program.m_Resolutions = &index;
   CheckDestructure(program, unit, source, scopes, stmt);
   Require(index.m_References.size() == 1 &&
-              index.m_References[0].m_Kind == SymbolReference::Field &&
+              index.m_References[0].m_Kind == SymbolReference::Kind::Field &&
               index.m_References[0].m_Span.m_Start == 1 &&
               index.m_References[0].m_Target == source.m_Path,
           "renamed field reference lost");

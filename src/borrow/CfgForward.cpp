@@ -38,7 +38,7 @@ public:
         {
             CloseTo(-1);
         }
-        Emit({Step::End});
+        Emit({Step::Kind::End});
         Finalize();
     }
 
@@ -194,7 +194,7 @@ private:
                 {
                     if (m_ScopeCounts[k_Item.m_ScopeSeg] > 0)
                     {
-                        Step step{Step::Close};
+                        Step step{Step::Kind::Close};
                         step.m_Scope = k_Item.m_ScopeSeg;
                         step.m_Count = m_ScopeCounts[k_Item.m_ScopeSeg];
                         step.m_Level = at;
@@ -207,7 +207,7 @@ private:
                              m_ActiveDefers.end())
                 {
                     m_ActiveDefers.push_back(k_Item.m_DeferSt);
-                    Emit({Step::ClearHeld});
+                    Emit({Step::Kind::ClearHeld});
                     if (k_Item.m_DeferSt->m_Body->m_Kind == Stmt::Kind::Block)
                     {
                         Statement(*k_Item.m_DeferSt->m_Body);
@@ -218,7 +218,7 @@ private:
                         Statement(*k_Item.m_DeferSt->m_Body);
                         Close();
                     }
-                    Emit({Step::ClearHeld});
+                    Emit({Step::Kind::ClearHeld});
                     m_ActiveDefers.pop_back();
                 }
             }
@@ -291,7 +291,7 @@ private:
     }
     void Jump(uint32_t target, int targetLevel)
     {
-        Emit({Step::ClearHeld});
+        Emit({Step::Kind::ClearHeld});
         CloseTo(targetLevel);
         Edge(m_Current, target);
         m_Current = Block();
@@ -375,15 +375,15 @@ private:
         Edge(m_Current, k_Ok);
         Edge(m_Current, k_Err);
         m_Current = k_Err;
-        Emit({Step::ClearHeld});
+        Emit({Step::Kind::ClearHeld});
         CloseTo(-1);
-        Emit({Step::ReturnFinish});
+        Emit({Step::Kind::ReturnFinish});
         m_Current = k_Ok;
     }
 
     void Statement(const Stmt& st)
     {
-        Emit({Step::Enter, 0, &st});
+        Emit({Step::Kind::Enter, 0, &st});
         switch (st.m_Kind)
         {
         case Stmt::Kind::Block:
@@ -398,12 +398,12 @@ private:
             Close();
             if (k_HadDefer)
             {
-                Emit({Step::Prune, 0, &st});
+                Emit({Step::Kind::Prune, 0, &st});
             }
             return;
         }
         case Stmt::Kind::Binding:
-            Emit({Step::Simple, 0, &st});
+            Emit({Step::Kind::Simple, 0, &st});
             Temporaries(st.m_Expr);
             if (HasEarlyExit(st.m_Expr))
             {
@@ -412,13 +412,13 @@ private:
             Declare(st.m_Symbol);
             return;
         case Stmt::Kind::Defer:
-            Emit({Step::Simple, 0, &st});
+            Emit({Step::Kind::Simple, 0, &st});
             m_ScopeItems.back().push_back(DeferItem{true, 0, &st});
             return;
         case Stmt::Kind::Assign:
         case Stmt::Kind::Expression:
         case Stmt::Kind::Discard:
-            Emit({Step::Simple, 0, &st});
+            Emit({Step::Kind::Simple, 0, &st});
             Temporaries(st.m_Place);
             Temporaries(st.m_Expr);
             if (HasEarlyExit(st.m_Place) || HasEarlyExit(st.m_Expr))
@@ -436,14 +436,14 @@ private:
         case Stmt::Kind::Return:
             if (HasActiveDefers())
             {
-                Emit({Step::ReturnEval, 0, &st});
-                Emit({Step::ClearHeld});
+                Emit({Step::Kind::ReturnEval, 0, &st});
+                Emit({Step::Kind::ClearHeld});
                 CloseTo(-1);
-                Emit({Step::ReturnFinish, 0, &st});
+                Emit({Step::Kind::ReturnFinish, 0, &st});
             }
             else
             {
-                Emit({Step::Return, 0, &st});
+                Emit({Step::Kind::Return, 0, &st});
             }
             m_Current = Block();
             return;
@@ -456,7 +456,7 @@ private:
         case Stmt::Kind::If:
         case Stmt::Kind::IfLet:
         {
-            Branch(ForwardBlock::If, st);
+            Branch(ForwardBlock::Branch::If, st);
             Temporaries(st.m_Condition);
             const uint32_t k_From = m_Current;
             const uint32_t k_Yes = Block();
@@ -491,12 +491,12 @@ private:
                 Edge(k_From, k_Join);
             }
             m_Current = k_Join;
-            Emit({Step::Prune, 0, &st});
+            Emit({Step::Kind::Prune, 0, &st});
             return;
         }
         case Stmt::Kind::Match:
         {
-            Branch(ForwardBlock::Match, st);
+            Branch(ForwardBlock::Branch::Match, st);
             Temporaries(*st.m_Expr->m_Args[0]);
             const uint32_t k_From = m_Current;
             const uint32_t k_Join = Block();
@@ -514,13 +514,13 @@ private:
                     }
                 }
                 Open();
-                for (int symbol : arm->m_Symbols)
+                for (const int k_Symbol : arm->m_Symbols)
                 {
-                    Declare(symbol);
+                    Declare(k_Symbol);
                 }
                 if (arm->m_Guard)
                 {
-                    Step guard{Step::ArmGuard};
+                    Step guard{Step::Kind::ArmGuard};
                     guard.m_Arm = arm.Get();
                     Emit(guard);
                     Temporaries(*arm->m_Guard);
@@ -535,7 +535,7 @@ private:
                 }
                 else
                 {
-                    Step step{Step::ArmExpr};
+                    Step step{Step::Kind::ArmExpr};
                     step.m_Arm = arm.Get();
                     Emit(step);
                     Temporaries(*arm->m_Expr);
@@ -548,7 +548,7 @@ private:
                 Edge(m_Current, k_Join);
             }
             m_Current = k_Join;
-            Emit({Step::Prune, 0, &st});
+            Emit({Step::Kind::Prune, 0, &st});
             return;
         }
         case Stmt::Kind::While:
@@ -563,7 +563,7 @@ private:
             Edge(m_Current, k_Head);
             m_Current = k_Head;
             m_Graph.m_Blocks[k_Head].m_LoopHead = true;
-            Branch(ForwardBlock::Loop, st);
+            Branch(ForwardBlock::Branch::Loop, st);
             Temporaries(st.m_Condition);
             const uint32_t k_Body = Block();
             const uint32_t k_Exit = Block();
@@ -581,19 +581,19 @@ private:
                 TryFailureBranch();
             }
             Statement(*st.m_Body);
-            Emit({Step::ClearHeld});
+            Emit({Step::Kind::ClearHeld});
             Edge(m_Current, k_Next);
             if (st.m_Increment)
             {
                 m_Current = k_Next;
                 Statement(*st.m_Increment);
-                Emit({Step::ClearHeld});
+                Emit({Step::Kind::ClearHeld});
                 Edge(m_Current, k_Head);
             }
             m_Loops.pop_back();
             m_Current = k_Exit;
             Close();
-            Emit({Step::Prune, 0, &st});
+            Emit({Step::Kind::Prune, 0, &st});
             return;
         }
         case Stmt::Kind::ConstFor:
@@ -605,7 +605,7 @@ private:
                 Edge(m_Current, k_Head);
                 m_Current = k_Head;
                 m_Graph.m_Blocks[k_Head].m_LoopHead = true;
-                Branch(ForwardBlock::Loop, st);
+                Branch(ForwardBlock::Branch::Loop, st);
                 const uint32_t k_Body = Block();
                 const uint32_t k_Exit = Block();
                 Edge(k_Head, k_Body);
@@ -616,12 +616,12 @@ private:
                 Declare(st.m_Symbol);
                 Statement(*st.m_Body);
                 Close();
-                Emit({Step::ClearHeld});
+                Emit({Step::Kind::ClearHeld});
                 Edge(m_Current, k_Head);
                 m_Loops.pop_back();
                 m_Current = k_Exit;
                 Close();
-                Emit({Step::Prune, 0, &st});
+                Emit({Step::Kind::Prune, 0, &st});
                 return;
             }
             Open();
@@ -632,7 +632,7 @@ private:
                 const uint32_t k_Next = k_Last ? k_Exit : Block();
                 m_Loops.push_back({k_Exit, k_Next, m_Level});
                 Statement(*st.m_Statements[i]);
-                Emit({Step::ClearHeld});
+                Emit({Step::Kind::ClearHeld});
                 Edge(m_Current, k_Next);
                 m_Loops.pop_back();
                 if (!k_Last)
@@ -646,7 +646,7 @@ private:
             }
             m_Current = k_Exit;
             Close();
-            Emit({Step::Prune, 0, &st});
+            Emit({Step::Kind::Prune, 0, &st});
             return;
         }
         }

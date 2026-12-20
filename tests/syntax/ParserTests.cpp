@@ -109,7 +109,12 @@ void CheckLazyBodies()
     auto& fn = declaration.m_Functions.at(0);
     Require(At(fn.m_LazyBody, 38, 59) && fn.m_Body && fn.m_Body->m_Statements.empty(), "skipped declaration body");
     const auto k_Skipped = Agni::LexSkipping(source, {fn.m_LazyBody});
-    Require(k_Skipped && k_Skipped->size() >= 2 && (*k_Skipped)[k_Skipped->size() - 2].m_Text == Agni::k_LazyBodyText &&
+    if (!k_Skipped)
+    {
+        Require(false, "lazy lexer range and invalid end");
+        return;
+    }
+    Require(k_Skipped->size() >= 2 && (*k_Skipped)[k_Skipped->size() - 2].m_Text == Agni::k_LazyBodyText &&
                 !Agni::LexSkipping(source, {{38, 60}}),
             "lazy lexer range and invalid end");
     Agni::Module replay;
@@ -118,7 +123,7 @@ void CheckLazyBodies()
     const auto* original = pending.m_Body.Get();
     source.m_Text[47] = ')';
     {
-        Agni::AstArenaScope scope(replay.m_Arena.get());
+        const Agni::AstArenaScope k_Scope(replay.m_Arena.get());
         Require(!Agni::ParseLazyBody(source, pending) && pending.m_Body.Get() == original &&
                     At(pending.m_LazyBody, 38, 59) && source.m_Diagnostics.empty() && source.m_Warnings.empty(),
                 "failed lazy parse rolls back");
@@ -245,29 +250,30 @@ void CheckRecoveryLimit()
         {
             Agni::SetErrorLimit(m_Saved);
         }
-    } restore;
+    };
+    const RestoreLimit k_Restore;
     Agni::SetErrorLimit(1);
-    auto stopped = [](Agni::Source& source)
+    const auto k_Stopped = [](Agni::Source& source)
     {
         std::vector<Agni::Token> tokens;
         Agni::Module module;
         Require(Agni::TryLex(source, tokens) && !Agni::TryParse(source, tokens, module), "fatal parse resumed");
     };
     Agni::Source statement{"limit.agni", "module demo; fn broken() { let x = ; } fn next() {}", {}};
-    stopped(statement);
+    k_Stopped(statement);
     Require(statement.m_Diagnostics.size() == 2 && statement.m_Diagnostics[0].m_Code == "E0003" &&
                 At(statement.m_Diagnostics[0].m_Span, 35, 36) && statement.m_Diagnostics[1].m_Code == "E0002" &&
                 At(statement.m_Diagnostics[1].m_Span, 37, 38),
             "statement cutoff reports at next token");
     Agni::Source member{"limit.agni", "module demo; interface I { fn bad(:i32); fn good(); } fn next() {}", {}};
-    stopped(member);
+    k_Stopped(member);
     Require(member.m_Diagnostics.size() == 2 && member.m_Diagnostics[0].m_Code == "E0003" &&
                 At(member.m_Diagnostics[0].m_Span, 34, 35) && member.m_Diagnostics[1].m_Code == "E0002" &&
                 At(member.m_Diagnostics[1].m_Span, 34, 35),
             "member cutoff precedes resynchronization");
     Agni::Source fatal{
         "fatal.agni", R"(module demo; bench "probe"(b: &mut test::Bencher) { yield 1; } fn next() {})", {}};
-    stopped(fatal);
+    k_Stopped(fatal);
     Require(fatal.m_Diagnostics.size() == 1 && fatal.m_Diagnostics[0].m_Code == "E0901" &&
                 At(fatal.m_Diagnostics[0].m_Span, 52, 57),
             "fatal diagnostics take precedence over the cutoff");

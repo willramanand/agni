@@ -28,21 +28,21 @@ namespace Agni::SyntaxInternal
 
 auto Parser::ParseTypeHead(FailsOwner owner) -> Type
 {
-    Guard guard(*this);
-    if (!guard)
+    const Guard k_Guard(*this);
+    if (!k_Guard)
     {
         return Type{""};
     }
     if (Eat("&"))
     {
         MarkPrevious(SyntaxLayout::Role::Prefix);
-        auto form = Eat("mut") ? Type::Form::MutableReference : Type::Form::SharedReference;
+        const auto k_Form = Eat("mut") ? Type::Form::MutableReference : Type::Form::SharedReference;
         auto inner = ParseTypeHead(owner);
         if (m_Stopped)
         {
             return Type{""};
         }
-        return Type::Compose(form, std::move(inner));
+        return Type::Compose(k_Form, std::move(inner));
     }
     if (Eat("&&"))
     {
@@ -50,13 +50,13 @@ auto Parser::ParseTypeHead(FailsOwner owner) -> Type
         // longest match makes one `&&` token): `& &T` / `& &mut T`, as Rust splits
         // it.
         MarkPrevious(SyntaxLayout::Role::Prefix);
-        auto form = Eat("mut") ? Type::Form::MutableReference : Type::Form::SharedReference;
+        const auto k_Form = Eat("mut") ? Type::Form::MutableReference : Type::Form::SharedReference;
         auto inner = ParseTypeHead(owner);
         if (m_Stopped)
         {
             return Type{""};
         }
-        return Type::Compose(Type::Form::SharedReference, Type::Compose(form, std::move(inner)));
+        return Type::Compose(Type::Form::SharedReference, Type::Compose(k_Form, std::move(inner)));
     }
     if (Eat("own"))
     {
@@ -111,11 +111,11 @@ auto Parser::ParseTypeHead(FailsOwner owner) -> Type
             continue;
         }
         outerConst = false;
-        auto opening = Take();
-        Mark(opening, SyntaxLayout::Role::Tight);
+        const auto k_Opening = Take();
+        Mark(k_Opening, SyntaxLayout::Role::Tight);
         if (At("]"))
         {
-            Fail("E0102", "unsized arrays exist only behind views; write Slice<T>", opening.m_Span);
+            Fail("E0102", "unsized arrays exist only behind views; write Slice<T>", k_Opening.m_Span);
             return Type{""};
         }
         // The length is a constant expression folded during type resolution; keep
@@ -123,7 +123,7 @@ auto Parser::ParseTypeHead(FailsOwner owner) -> Type
         const size_t k_First = m_Position;
         std::shared_ptr<const Expr> length;
         {
-            AstArenaPauseGuard pause;
+            const AstArenaPauseGuard k_Pause;
             length = ToSharedExpr(ParseExpression());
         }
         if (m_Stopped)
@@ -149,7 +149,7 @@ auto Parser::ParseTypeHead(FailsOwner owner) -> Type
         result = Type::Array(std::move(result), 0, text);
         result.m_LengthExpr = std::move(length);
     }
-    if (pendingConst)
+    if (pendingConst && constantToken)
     {
         Fail("E0003", "'const' in a type qualifies a raw pointee; write 'const T*'", constantToken->m_Span);
         return Type{""};
@@ -160,17 +160,17 @@ auto Parser::ParseTypeHead(FailsOwner owner) -> Type
 
 auto Parser::ParseTypeArguments() -> std::shared_ptr<const TypeArguments>
 {
-    Guard guard(*this);
-    if (!guard)
+    const Guard k_Guard(*this);
+    if (!k_Guard)
     {
         return nullptr;
     }
-    auto langle = Need("<");
+    const auto k_Langle = Need("<");
     if (m_Stopped)
     {
         return nullptr;
     }
-    Mark(langle, SyntaxLayout::Role::AngleOpen);
+    Mark(k_Langle, SyntaxLayout::Role::AngleOpen);
     if (At(">"))
     {
         Fail("E0003", "a type argument list needs at least one argument", Peek().m_Span);
@@ -188,7 +188,7 @@ auto Parser::ParseTypeArguments() -> std::shared_ptr<const TypeArguments>
                 Mark(Peek(), SyntaxLayout::Role::Prefix);
             }
             {
-                AstArenaPauseGuard pause;
+                const AstArenaPauseGuard k_Pause;
                 argument.m_Value = ToSharedExpr(ParsePatternLiteral());
             }
         }
@@ -218,8 +218,8 @@ auto Parser::ParseGenericParams() -> std::vector<GenericParam>
     {
         return params;
     }
-    Guard guard(*this);
-    if (!guard)
+    const Guard k_Guard(*this);
+    if (!k_Guard)
     {
         return params;
     }
@@ -263,13 +263,13 @@ auto Parser::ParseGenericParams() -> std::vector<GenericParam>
             return {};
         }
         const bool k_Constant = !param.m_Linear && !param.m_Ref && Eat("const");
-        auto name = ParseIdentifier();
+        const auto k_Name = ParseIdentifier();
         if (m_Stopped)
         {
             return {};
         }
-        param.m_Name = name.m_Text;
-        param.m_Span = name.m_Span;
+        param.m_Name = k_Name.m_Text;
+        param.m_Span = k_Name.m_Span;
         m_TypeParameterNames.push_back(param.m_Name);
         if (k_Constant)
         {
@@ -391,7 +391,7 @@ void Parser::ScanTypeArguments(size_t from) const
     std::deque<Open> open;
     long long height = 0;
     long long parens = 0;
-    auto failAll = [&]
+    const auto k_FailAll = [&]
     {
         for (const auto& o : open)
         {
@@ -404,14 +404,13 @@ void Parser::ScanTypeArguments(size_t from) const
         const auto& t = m_Tokens[i];
         const auto& x = t.m_Text;
         const auto& before = i > from ? m_Tokens[i - 1].m_Text : std::string();
-        // The catch-all `else` below fails the same way but must stay last (it
-        // tests what the earlier branches did not match), so the two cannot merge.
-        // NOLINTNEXTLINE(bugprone-branch-clone)
         if (t.m_Kind == Token::Kind::End)
         {
-            failAll();
+            k_FailAll();
+            m_Scanned += i - from + 1;
+            return;
         }
-        else if (x == "<")
+        if (x == "<")
         {
             open.push_back({i, height, parens});
             ++height;
@@ -421,7 +420,7 @@ void Parser::ScanTypeArguments(size_t from) const
             // `>>` closes two lists; `>=` / `>>=` never end a type-argument list.
             if (x.find_first_not_of('>') != std::string::npos)
             {
-                failAll();
+                k_FailAll();
             }
             else
             {
@@ -461,7 +460,7 @@ void Parser::ScanTypeArguments(size_t from) const
             if (before != "<" && before != "," && before != "(" && before != "&" && before != "mut" &&
                 before != "own" && before != "fn" && before != ":" && before != "fails" && !k_OwnedCallback)
             {
-                failAll();
+                k_FailAll();
             }
             else
             {
@@ -482,7 +481,7 @@ void Parser::ScanTypeArguments(size_t from) const
         {
             if ((before != "<" && before != ",") || m_Tokens[i + 1].m_Kind != Token::Kind::Number)
             {
-                failAll();
+                k_FailAll();
             }
         }
         else if (x == "*")
@@ -493,7 +492,7 @@ void Parser::ScanTypeArguments(size_t from) const
             if (!(next == ">" || next == ">>" || next == "," || next == "*" || next == "?" || next == "[" ||
                   next == ")" || next == "fails"))
             {
-                failAll();
+                k_FailAll();
             }
         }
         else if (t.m_Kind == Token::Kind::Word)
@@ -512,7 +511,7 @@ void Parser::ScanTypeArguments(size_t from) const
             if (ReservedWord(x) && x != "mut" && x != "own" && x != "fails" && !k_Pointee && !k_FunctionType &&
                 !k_ExternType)
             {
-                failAll();
+                k_FailAll();
             }
         }
         else if ((x == ":" && before == ")" && parens >= 0) ||
@@ -530,10 +529,10 @@ void Parser::ScanTypeArguments(size_t from) const
             // an associated type of a type parameter (`ArrayList<B.Cl?>.new()`).
             // L10.10 (D1138): `H.m.Op` / `Self.m.Op` async operation associated type.
         }
-        else if (t.m_Kind != Token::Kind::Number && t.m_Kind != Token::Kind::Char && x != "::" && x != "," && x != "&" &&
-                 x != "?" && x != "[" && x != "]")
+        else if (t.m_Kind != Token::Kind::Number && t.m_Kind != Token::Kind::Char && x != "::" && x != "," &&
+                 x != "&" && x != "?" && x != "[" && x != "]")
         {
-            failAll();
+            k_FailAll();
         }
         if (open.empty())
         {
@@ -541,7 +540,7 @@ void Parser::ScanTypeArguments(size_t from) const
             return;
         }
     }
-    failAll();
+    k_FailAll();
     m_Scanned += m_Tokens.size() - from;
 }
 
@@ -607,7 +606,7 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
     {
         // D591: `x as (u8*)` parses the pointer suffix; the checker refuses the
         // cast.
-        CastTypeScope scope(*this, false);
+        const CastTypeScope k_Scope(*this, false);
         if (At(")"))
         {
             Fail("E0003", "empty tuple type '()' does not exist; use 'void'", Peek().m_Span);
@@ -615,8 +614,8 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
         }
         const auto k_RejectNamedElement = [&]
         {
-            if (Peek().m_Kind == Token::Kind::Word && !ReservedWord(Peek().m_Text) && m_Position + 1 < m_Tokens.size() &&
-                m_Tokens[m_Position + 1].m_Text == ":")
+            if (Peek().m_Kind == Token::Kind::Word && !ReservedWord(Peek().m_Text) &&
+                m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == ":")
             {
                 FailNote("E0003", "tuple elements cannot be named", Peek().m_Span, "use a struct for named fields");
             }
@@ -697,12 +696,12 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
         // rest of the type (`fn(): i32?` returns `i32?`): parenthesize to suffix
         // the pointer.
         Take();
-        auto lparen = Need("(");
+        const auto k_Lparen = Need("(");
         if (m_Stopped)
         {
             return Type{""};
         }
-        Mark(lparen, SyntaxLayout::Role::List);
+        Mark(k_Lparen, SyntaxLayout::Role::List);
         std::vector<Type> params;
         bool variadic = false;
         if (!At(")"))
@@ -762,12 +761,12 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
         // R4d d3 slice 3 (D748): `Fn(A): R` as a type (the referent of `&Fn(A):
         // R`).
         const std::string k_Kind = Take().m_Text;
-        auto lparen = Need("(");
+        const auto k_Lparen = Need("(");
         if (m_Stopped)
         {
             return Type{""};
         }
-        Mark(lparen, SyntaxLayout::Role::List);
+        Mark(k_Lparen, SyntaxLayout::Role::List);
         std::vector<Type> params;
         if (!At(")"))
         {
@@ -845,12 +844,12 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
     }
     if (name == "Result")
     {
-        auto langle = Need("<");
+        const auto k_Langle = Need("<");
         if (m_Stopped)
         {
             return Type{""};
         }
-        Mark(langle, SyntaxLayout::Role::AngleOpen);
+        Mark(k_Langle, SyntaxLayout::Role::AngleOpen);
         auto value = ParseType();
         Need(",");
         auto error = ParseType();
@@ -865,12 +864,12 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
     {
         // Compiler-known views: internally a shared or mutable reference to an
         // unsized array.
-        auto langle = Need("<");
+        const auto k_Langle = Need("<");
         if (m_Stopped)
         {
             return Type{""};
         }
-        Mark(langle, SyntaxLayout::Role::AngleOpen);
+        Mark(k_Langle, SyntaxLayout::Role::AngleOpen);
         auto element = ParseType();
         CloseAngle();
         if (m_Stopped)
@@ -894,8 +893,8 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
 
 auto Parser::ParseType(FailsOwner owner) -> Type
 {
-    Guard guard(*this);
-    if (!guard)
+    const Guard k_Guard(*this);
+    if (!k_Guard)
     {
         return Type{""};
     }
@@ -1024,12 +1023,12 @@ void Parser::ParseSignature(Function& f)
             m_TypeParameterNames.push_back("E");
         }
     }
-    auto lparen = Need("(");
+    const auto k_Lparen = Need("(");
     if (m_Stopped)
     {
         return;
     }
-    Mark(lparen, SyntaxLayout::Role::List);
+    Mark(k_Lparen, SyntaxLayout::Role::List);
     if (!At(")"))
     {
         do
@@ -1074,7 +1073,7 @@ void Parser::ParseSignature(Function& f)
             // L10.4: `pin` is contextual before `var` or a parameter name (`pin
             // self`, `pin slot`, `pin var slot`, `var pin slot`); a bare `pin: T` /
             // `var pin: T` keeps `pin` as a valid parameter identifier.
-            auto isPinModStart = [&](bool allowVar) -> bool
+            const auto k_IsPinModStart = [&](bool allowVar) -> bool
             {
                 if (!At("pin") || m_TypeRemainder || m_Position + 1 >= m_Tokens.size())
                 {
@@ -1086,7 +1085,8 @@ void Parser::ParseSignature(Function& f)
                     return true;
                 }
                 if (allowVar && next.m_Text == "var" && m_Position + 2 < m_Tokens.size() &&
-                    m_Tokens[m_Position + 2].m_Kind == Token::Kind::Word && !ReservedWord(m_Tokens[m_Position + 2].m_Text))
+                    m_Tokens[m_Position + 2].m_Kind == Token::Kind::Word &&
+                    !ReservedWord(m_Tokens[m_Position + 2].m_Text))
                 {
                     return true;
                 }
@@ -1094,18 +1094,18 @@ void Parser::ParseSignature(Function& f)
             };
             bool pinning = false;
             std::optional<Span> pinSpan;
-            if (isPinModStart(true))
+            if (k_IsPinModStart(true))
             {
                 pinning = true;
                 pinSpan = Take().m_Span;
-                if (isPinModStart(true))
+                if (k_IsPinModStart(true))
                 {
                     const Token k_Dup = Take();
                     Fail("E0003", "duplicate `pin` parameter modifier", k_Dup.m_Span);
                     return;
                 }
             }
-            bool mut = Eat("var");
+            const bool k_Mut = Eat("var");
             if (At("pin") && !m_TypeRemainder && m_Position + 1 < m_Tokens.size() &&
                 m_Tokens[m_Position + 1].m_Kind == Token::Kind::Word && !ReservedWord(m_Tokens[m_Position + 1].m_Text))
             {
@@ -1117,7 +1117,7 @@ void Parser::ParseSignature(Function& f)
                 }
                 pinning = true;
                 pinSpan = k_Tok.m_Span;
-                if (isPinModStart(false))
+                if (k_IsPinModStart(false))
                 {
                     const Token k_Dup = Take();
                     Fail("E0003", "duplicate `pin` parameter modifier", k_Dup.m_Span);
@@ -1130,7 +1130,7 @@ void Parser::ParseSignature(Function& f)
                 Fail("E0003", "`pin` cannot be combined with `params`", Peek().m_Span);
                 return;
             }
-            auto name = ParseIdentifier();
+            const auto k_Name = ParseIdentifier();
             if (m_Stopped)
             {
                 return;
@@ -1156,7 +1156,7 @@ void Parser::ParseSignature(Function& f)
                 // anonymous callable generic bound appended after explicit type params.
                 GenericParam gp;
                 gp.m_Name = "$Fn" + std::to_string(f.m_Generics.size());
-                gp.m_Span = name.m_Span;
+                gp.m_Span = k_Name.m_Span;
                 std::string kind = ty.m_Name.Str();
                 if (const auto k_Paren = kind.find('('); k_Paren != std::string::npos)
                 {
@@ -1190,7 +1190,7 @@ void Parser::ParseSignature(Function& f)
             if (!ty.m_Name.Empty() && At(".") && m_Position + 1 < m_Tokens.size() &&
                 m_Tokens[m_Position + 1].m_Text == "{")
             {
-                if (!f.m_Parameters.empty() || name.m_Text != "self")
+                if (!f.m_Parameters.empty() || k_Name.m_Text != "self")
                 {
                     Fail("E0102",
                          "a field-scoped receiver view `.{..}` is only allowed on the "
@@ -1243,7 +1243,8 @@ void Parser::ParseSignature(Function& f)
                                  m_Tokens[m_Position - 1].m_Span);
                             return;
                         }
-                        std::string entry = (ty.m_Form == Type::Form::MutableReference && !explicitShared) ? "mut:" : "&:";
+                        std::string entry =
+                            (ty.m_Form == Type::Form::MutableReference && !explicitShared) ? "mut:" : "&:";
                         entry += ParseIdentifier().m_Text;
                         if (m_Stopped)
                         {
@@ -1275,7 +1276,7 @@ void Parser::ParseSignature(Function& f)
                                   "caller's temp array is invisible; take an explicit "
                                   "`SliceMut<T>` parameter)"
                                 : "a `params` parameter must have type `Slice<T>`",
-                     name.m_Span);
+                     k_Name.m_Span);
                 return;
             }
             if (pinning)
@@ -1301,10 +1302,10 @@ void Parser::ParseSignature(Function& f)
                 }
             }
             Parameter parsedParam;
-            parsedParam.m_Name = name.m_Text;
+            parsedParam.m_Name = k_Name.m_Text;
             parsedParam.m_Type = ty;
-            parsedParam.m_Span = name.m_Span;
-            parsedParam.m_MutableBinding = mut;
+            parsedParam.m_Span = k_Name.m_Span;
+            parsedParam.m_MutableBinding = k_Mut;
             parsedParam.m_Params = k_Variadic;
             parsedParam.m_Pinning = pinning;
             f.m_Parameters.push_back(std::move(parsedParam));
@@ -1389,20 +1390,20 @@ void Parser::ParseSignature(Function& f)
 auto Parser::ParseAssociatedType(bool defined) -> AssociatedType
 {
     AssociatedType a;
-    auto name = ParseIdentifier();
+    const auto k_Name = ParseIdentifier();
     if (m_Stopped)
     {
         return a;
     }
-    a.m_Name = name.m_Text;
-    a.m_Span = name.m_Span;
+    a.m_Name = k_Name.m_Text;
+    a.m_Span = k_Name.m_Span;
     if (!defined && Eat(":"))
     {
         // R4-2 (D1013): `type Name: B1 + B2;` = the bounds of a parameter named
         // Name.
         GenericParam bound;
         bound.m_Name = a.m_Name;
-        bound.m_Span = name.m_Span;
+        bound.m_Span = k_Name.m_Span;
         do
         {
             bound.m_Bounds.push_back(ParsePath());
@@ -1481,7 +1482,8 @@ auto Parser::QualifierFollows() const -> bool
     for (size_t i = m_Position; i < m_Tokens.size(); ++i)
     {
         const auto& x = m_Tokens[i].m_Text;
-        if (m_Tokens[i].m_Kind == Token::Kind::End || x == "(" || x == ")" || x == "{" || x == "}" || x == ";" || x == "=")
+        if (m_Tokens[i].m_Kind == Token::Kind::End || x == "(" || x == ")" || x == "{" || x == "}" || x == ";" ||
+            x == "=")
         {
             return false;
         }

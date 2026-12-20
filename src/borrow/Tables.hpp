@@ -25,7 +25,7 @@ namespace Agni::BorrowInternal
 
 struct PermitEntry
 {
-    uint64_t m_Generation;
+    uint64_t m_Generation = 0;
     IdSet m_Permits;
 };
 struct EscapeSummary
@@ -38,8 +38,8 @@ struct EscapeSummary
 };
 struct EscapeEntry
 {
-    uint64_t m_Generation;
-    uint64_t m_Scopes;
+    uint64_t m_Generation = 0;
+    uint64_t m_Scopes = 0;
     EscapeSummary m_Summary;
 };
 // Phase 5B: reusable per-thread scratch tables for BorrowChecker. On MSVC STL,

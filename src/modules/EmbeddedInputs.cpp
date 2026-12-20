@@ -63,9 +63,9 @@ auto DeviceName(std::string_view component) -> bool
         stem.remove_suffix(1);
     }
     std::string upper;
-    for (char c : stem)
+    for (const char k_C : stem)
     {
-        upper += c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+        upper += k_C >= 'a' && k_C <= 'z' ? static_cast<char>(k_C - 'a' + 'A') : k_C;
     }
     static constexpr std::array<std::string_view, 6> k_Fixed = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"};
     if (std::find(k_Fixed.begin(), k_Fixed.end(), upper) != k_Fixed.end())
@@ -121,8 +121,8 @@ auto ValidateEmbedPath(Source& source, const std::string& spelled, const std::st
     size_t at = 0;
     while (at <= written.size())
     {
-        const size_t end = std::min(written.find('/', at), written.size());
-        const auto k_Component = std::string_view(written).substr(at, end - at);
+        const size_t k_End = std::min(written.find('/', at), written.size());
+        const auto k_Component = std::string_view(written).substr(at, k_End - at);
         if (k_Component.empty())
         {
             return k_Refuse("empty path component");
@@ -135,9 +135,51 @@ auto ValidateEmbedPath(Source& source, const std::string& spelled, const std::st
         {
             return k_Refuse("'" + std::string(k_Component) + "' is a reserved device name");
         }
-        at = end + 1;
+        at = k_End + 1;
     }
     return true;
+}
+
+[[nodiscard]]
+auto Utf8Path(std::string_view written) -> Fs::path
+{
+    std::u8string text;
+    text.reserve(written.size());
+    for (const char k_C : written)
+    {
+        text.push_back(static_cast<char8_t>(static_cast<unsigned char>(k_C)));
+    }
+    return Fs::path(text);
+}
+
+[[nodiscard]]
+auto ValidateUtf8(std::string_view text) -> CruxUtf8Validation
+{
+    CruxUtf8Validation result{1, 0, 0};
+    while (result.error_offset < text.size())
+    {
+        if (static_cast<unsigned char>(text[result.error_offset]) < 0x80U)
+        {
+            ++result.error_offset;
+            ++result.scalar_count;
+            continue;
+        }
+        const size_t k_Remaining = std::min<size_t>(4U, text.size() - result.error_offset);
+        std::array<unsigned char, 4> bytes{};
+        for (size_t i = 0; i < k_Remaining; ++i)
+        {
+            bytes[i] = static_cast<unsigned char>(text[result.error_offset + i]);
+        }
+        const CruxUtf8Scalar k_Scalar = crux_utf8_decode(bytes.data(), k_Remaining);
+        if (k_Scalar.width == 0)
+        {
+            result.valid = 0;
+            return result;
+        }
+        result.error_offset += k_Scalar.width;
+        ++result.scalar_count;
+    }
+    return result;
 }
 
 [[nodiscard]]
@@ -163,8 +205,7 @@ auto EmbedFile(Unit& unit, Expr& e, const Fs::path& moduleRoot, const SourcePlan
         FailEmbed(source, "E0891", "cannot resolve the package root for " + k_Spelled, e.m_Span);
         return false;
     }
-    const auto k_Joined = Fs::path(source.m_Path).parent_path() /
-                          Fs::path(std::u8string(reinterpret_cast<const char8_t*>(k_Written.data()), k_Written.size()));
+    const auto k_Joined = Fs::path(source.m_Path).parent_path() / Utf8Path(k_Written);
     const auto k_Path = Fs::canonical(k_Joined, error);
     if (error)
     {
@@ -220,8 +261,7 @@ auto EmbedFile(Unit& unit, Expr& e, const Fs::path& moduleRoot, const SourcePlan
     }
     if (e.m_Literal == Expr::Literal::Text)
     {
-        const auto k_Validation =
-            crux_utf8_validate(reinterpret_cast<const unsigned char*>(read.m_Text.data()), read.m_Text.size());
+        const auto k_Validation = ValidateUtf8(read.m_Text);
         if (!k_Validation.valid)
         {
             FailEmbed(source, "E0894",
@@ -260,8 +300,7 @@ auto EmbedDir(Unit& unit, Expr& e, const Fs::path& moduleRoot, const SourcePlan*
         FailEmbed(source, "E0891", "cannot resolve the package root for " + k_Spelled, e.m_Span);
         return false;
     }
-    const auto k_Joined = Fs::path(source.m_Path).parent_path() /
-                          Fs::path(std::u8string(reinterpret_cast<const char8_t*>(k_Written.data()), k_Written.size()));
+    const auto k_Joined = Fs::path(source.m_Path).parent_path() / Utf8Path(k_Written);
     const auto k_DirPath = Fs::canonical(k_Joined, error);
     if (error)
     {
@@ -328,8 +367,7 @@ auto EmbedDir(Unit& unit, Expr& e, const Fs::path& moduleRoot, const SourcePlan*
             }
             const auto k_EntryPath = it->path();
             const std::string k_Name = ProbePathBytes(k_EntryPath.filename());
-            const auto k_Utf8 =
-                crux_utf8_validate(reinterpret_cast<const unsigned char*>(k_Name.data()), k_Name.size());
+            const auto k_Utf8 = ValidateUtf8(k_Name);
             if (!k_Utf8.valid)
             {
                 return k_Refuse("entry filename is not valid UTF-8");
@@ -467,7 +505,7 @@ auto EmbedDir(Unit& unit, Expr& e, const Fs::path& moduleRoot, const SourcePlan*
 auto ResolveEmbeds(Unit& unit, const Fs::path& moduleRoot, const SourcePlan* sourcePlan,
                    std::vector<InputProbe>& inputLog) -> LoadOutcome
 {
-    AstArenaScope arenaScope(EnsureArena(unit.m_Module).get());
+    const AstArenaScope k_ArenaScope(EnsureArena(unit.m_Module).get());
     auto& source = *unit.m_Source;
     for (const auto& site : unit.m_Module.m_Embeds)
     {

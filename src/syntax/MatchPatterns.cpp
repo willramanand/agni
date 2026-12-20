@@ -53,8 +53,8 @@ auto Parser::ParseValuePatterns() -> std::vector<MatchValuePattern>
 
 auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::shared_ptr<MatchPattern>
 {
-    Guard guard(*this);
-    if (!guard)
+    const Guard k_Guard(*this);
+    if (!k_Guard)
     {
         return nullptr;
     }
@@ -112,12 +112,12 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
                 break;
             }
             const size_t k_Idx = p->m_Arity++;
-            auto sub = ParseMatchPattern(outBindings);
+            const auto k_Sub = ParseMatchPattern(outBindings);
             if (m_Stopped)
             {
                 return nullptr;
             }
-            p->m_Entries.push_back(MatchPattern::Entry{std::to_string(k_Idx), sub->m_Span, sub});
+            p->m_Entries.push_back(MatchPattern::Entry{std::to_string(k_Idx), k_Sub->m_Span, k_Sub});
             if (!Eat(","))
             {
                 break;
@@ -186,21 +186,21 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
             }
             if (Eat(":"))
             {
-                auto sub = ParseMatchPattern(outBindings);
+                const auto k_Sub = ParseMatchPattern(outBindings);
                 if (m_Stopped)
                 {
                     return nullptr;
                 }
-                p->m_Entries.push_back(MatchPattern::Entry{k_Field.m_Text, k_Field.m_Span, sub});
+                p->m_Entries.push_back(MatchPattern::Entry{k_Field.m_Text, k_Field.m_Span, k_Sub});
             }
             else
             {
-                auto leaf = std::make_shared<MatchPattern>();
-                leaf->m_Kind = MatchPattern::Kind::Binding;
-                leaf->m_Span = k_Field.m_Span;
-                leaf->m_Name = k_Field.m_Text;
+                const auto k_Leaf = std::make_shared<MatchPattern>();
+                k_Leaf->m_Kind = MatchPattern::Kind::Binding;
+                k_Leaf->m_Span = k_Field.m_Span;
+                k_Leaf->m_Name = k_Field.m_Text;
                 outBindings.push_back(k_Field.m_Text);
-                p->m_Entries.push_back(MatchPattern::Entry{k_Field.m_Text, k_Field.m_Span, leaf});
+                p->m_Entries.push_back(MatchPattern::Entry{k_Field.m_Text, k_Field.m_Span, k_Leaf});
             }
             if (!Eat(","))
             {
@@ -223,27 +223,27 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
         const auto k_Word = Take();
         p->m_Span.m_Start = k_Word.m_Span.m_Start;
         p->m_Name = k_Word.m_Text;
-        auto lparen = Need("(");
+        const auto k_Lparen = Need("(");
         if (m_Stopped)
         {
             return nullptr;
         }
-        Mark(lparen, SyntaxLayout::Role::Tight);
+        Mark(k_Lparen, SyntaxLayout::Role::Tight);
         if (!At(")"))
         {
-            auto sub = ParseMatchPattern(outBindings);
+            const auto k_Sub = ParseMatchPattern(outBindings);
             if (m_Stopped)
             {
                 return nullptr;
             }
-            p->m_Entries.push_back(MatchPattern::Entry{"payload", sub->m_Span, sub});
+            p->m_Entries.push_back(MatchPattern::Entry{"payload", k_Sub->m_Span, k_Sub});
         }
-        auto rparen = Need(")");
+        const auto k_Rparen = Need(")");
         if (m_Stopped)
         {
             return nullptr;
         }
-        p->m_Span.m_End = rparen.m_Span.m_End;
+        p->m_Span.m_End = k_Rparen.m_Span.m_End;
         return p;
     }
     if (At("."))
@@ -277,33 +277,33 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
                 }
                 if (Eat(":"))
                 {
-                    auto sub = ParseMatchPattern(outBindings);
+                    const auto k_Sub = ParseMatchPattern(outBindings);
                     if (m_Stopped)
                     {
                         return nullptr;
                     }
-                    p->m_Entries.push_back(MatchPattern::Entry{k_Field.m_Text, k_Field.m_Span, sub});
+                    p->m_Entries.push_back(MatchPattern::Entry{k_Field.m_Text, k_Field.m_Span, k_Sub});
                 }
                 else
                 {
-                    auto leaf = std::make_shared<MatchPattern>();
-                    leaf->m_Kind = MatchPattern::Kind::Binding;
-                    leaf->m_Span = k_Field.m_Span;
-                    leaf->m_Name = k_Field.m_Text;
+                    const auto k_Leaf = std::make_shared<MatchPattern>();
+                    k_Leaf->m_Kind = MatchPattern::Kind::Binding;
+                    k_Leaf->m_Span = k_Field.m_Span;
+                    k_Leaf->m_Name = k_Field.m_Text;
                     outBindings.push_back(k_Field.m_Text);
-                    p->m_Entries.push_back(MatchPattern::Entry{k_Field.m_Text, k_Field.m_Span, leaf});
+                    p->m_Entries.push_back(MatchPattern::Entry{k_Field.m_Text, k_Field.m_Span, k_Leaf});
                 }
                 if (!Eat(","))
                 {
                     break;
                 }
             }
-            auto rbrace = Need("}");
+            const auto k_Rbrace = Need("}");
             if (m_Stopped)
             {
                 return nullptr;
             }
-            p->m_Span.m_End = rbrace.m_Span.m_End;
+            p->m_Span.m_End = k_Rbrace.m_Span.m_End;
         }
         return p;
     }
@@ -338,12 +338,12 @@ void Parser::ParseVariantArmPattern(Target& out)
     {
         out.m_Positional = true;
         out.m_Variant = '.' + Take().m_Text;
-        auto lparen = Need("(");
+        const auto k_Lparen = Need("(");
         if (m_Stopped)
         {
             return;
         }
-        Mark(lparen, SyntaxLayout::Role::Tight);
+        Mark(k_Lparen, SyntaxLayout::Role::Tight);
         if (!At(")"))
         {
             out.m_Fields.push_back("payload");
@@ -358,30 +358,30 @@ void Parser::ParseVariantArmPattern(Target& out)
             }
             else
             {
-                auto b = ParseIdentifier();
+                const auto k_B = ParseIdentifier();
                 if (m_Stopped)
                 {
                     return;
                 }
-                out.m_Bindings.push_back(b.m_Text);
+                out.m_Bindings.push_back(k_B.m_Text);
             }
         }
         Need(")");
     }
     else
     {
-        auto dot = Need(".");
+        const auto k_Dot = Need(".");
         if (m_Stopped)
         {
             return;
         }
-        Mark(dot, SyntaxLayout::Role::Prefix);
-        auto vname = ParseIdentifier();
+        Mark(k_Dot, SyntaxLayout::Role::Prefix);
+        const auto k_Vname = ParseIdentifier();
         if (m_Stopped)
         {
             return;
         }
-        out.m_Variant = '.' + vname.m_Text;
+        out.m_Variant = '.' + k_Vname.m_Text;
         if (Eat("{"))
         {
             MarkPrevious(SyntaxLayout::Role::List);
@@ -411,23 +411,23 @@ void Parser::ParseVariantArmPattern(Target& out)
                         }
                         else
                         {
-                            auto b = ParseIdentifier();
+                            const auto k_B = ParseIdentifier();
                             if (m_Stopped)
                             {
                                 return;
                             }
-                            out.m_Bindings.push_back(b.m_Text);
+                            out.m_Bindings.push_back(k_B.m_Text);
                             auto leaf = std::make_shared<MatchPattern>();
-                            if (b.m_Text == "_")
+                            if (k_B.m_Text == "_")
                             {
                                 leaf->m_Kind = MatchPattern::Kind::Wildcard;
                             }
                             else
                             {
                                 leaf->m_Kind = MatchPattern::Kind::Binding;
-                                leaf->m_Name = b.m_Text;
+                                leaf->m_Name = k_B.m_Text;
                             }
-                            leaf->m_Span = b.m_Span;
+                            leaf->m_Span = k_B.m_Span;
                             subPats.push_back(std::move(leaf));
                         }
                     }
@@ -575,14 +575,14 @@ auto Parser::ParsePatternLiteral() -> E
         return {};
     }
     auto start = Peek().m_Span.m_Start;
-    bool negative = Eat("-");
+    const bool k_Negative = Eat("-");
     auto t = Take();
     if (t.m_Kind != Token::Kind::Number && t.m_Kind != Token::Kind::Char)
     {
         Fail("E0003", "expected a pattern: `_`, `.variant`, or an integer / char literal", t.m_Span);
         return {};
     }
-    if (negative && t.m_Kind == Token::Kind::Char)
+    if (k_Negative && t.m_Kind == Token::Kind::Char)
     {
         Fail("E0003", "negative char literal: a char or byte pattern cannot be negated", {start, t.m_Span.m_End});
         return {};
@@ -603,7 +603,7 @@ auto Parser::ParsePatternLiteral() -> E
         value->m_Text = std::to_string(ch);
     }
     value->m_Span = t.m_Span;
-    if (!negative)
+    if (!k_Negative)
     {
         return value;
     }

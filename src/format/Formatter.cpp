@@ -120,25 +120,25 @@ auto ParseSyntax(Source& source) -> std::optional<Syntax>
     {
         for (const auto& declaration : declarations)
         {
-            if constexpr (requires { declaration.target_conditions; })
+            if constexpr (requires { declaration.m_TargetConditions; })
             {
-                for (const auto& condition : declaration.target_conditions)
+                for (const auto& condition : declaration.m_TargetConditions)
                 {
-                    result.m_StatementEnds.push_back(condition.span.m_End);
+                    result.m_StatementEnds.push_back(condition.m_Span.m_End);
                 }
             }
-            if constexpr (requires { declaration.annotations; })
+            if constexpr (requires { declaration.m_Annotations; })
             {
-                for (const auto& annotation : declaration.annotations)
+                for (const auto& annotation : declaration.m_Annotations)
                 {
-                    result.m_StatementEnds.push_back(annotation.span.m_End);
+                    result.m_StatementEnds.push_back(annotation.m_Span.m_End);
                 }
             }
-            if constexpr (requires { declaration.user_annotations; })
+            if constexpr (requires { declaration.m_UserAnnotations; })
             {
-                for (const auto& annotation : declaration.user_annotations)
+                for (const auto& annotation : declaration.m_UserAnnotations)
                 {
-                    result.m_StatementEnds.push_back(annotation.span.m_End);
+                    result.m_StatementEnds.push_back(annotation.m_Span.m_End);
                 }
             }
         }
@@ -500,8 +500,8 @@ class Formatter
     [[nodiscard]]
     auto Hard(Role role) const -> bool
     {
-        return role == SyntaxLayout::Role::Block || role == SyntaxLayout::Role::Members || role == SyntaxLayout::Role::Enum ||
-               role == SyntaxLayout::Role::Match;
+        return role == SyntaxLayout::Role::Block || role == SyntaxLayout::Role::Members ||
+               role == SyntaxLayout::Role::Enum || role == SyntaxLayout::Role::Match;
     }
     [[nodiscard]]
     auto Opening(const Item& item) const -> bool
@@ -583,8 +583,8 @@ class Formatter
     }
     static auto LogicalContext(Role context) -> bool
     {
-        return context == SyntaxLayout::Role::None || context == SyntaxLayout::Role::Block || context == SyntaxLayout::Role::IfArm ||
-               context == SyntaxLayout::Role::Control;
+        return context == SyntaxLayout::Role::None || context == SyntaxLayout::Role::Block ||
+               context == SyntaxLayout::Role::IfArm || context == SyntaxLayout::Role::Control;
     }
     [[nodiscard]]
     auto InlineTailWidth(size_t end, size_t limitEnd, bool parentMulti, Role parentContext) const -> size_t
@@ -1067,8 +1067,8 @@ public:
         {
             if (trivia.m_Kind == Trivia::Kind::LineComment || trivia.m_Kind == Trivia::Kind::BlockComment)
             {
-                m_Items.push_back({CommentText(source, trivia), trivia.m_Span, SyntaxLayout::Role::None, Token::Kind::Symbol, true,
-                                   trivia.m_Kind == Trivia::Kind::LineComment});
+                m_Items.push_back({CommentText(source, trivia), trivia.m_Span, SyntaxLayout::Role::None,
+                                   Token::Kind::Symbol, true, trivia.m_Kind == Trivia::Kind::LineComment});
             }
         }
         std::sort(m_Items.begin(), m_Items.end(),

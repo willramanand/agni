@@ -217,13 +217,16 @@ class Parser
     {
         auto diagnostic =
             diagnostic_rules::error(m_Source, rule, span, std::move(message), std::move(operation), std::move(note));
-        auto& facts = *diagnostic.m_Facts;
-        facts.m_Place = std::move(place);
-        for (const auto& item : origins)
+        if (diagnostic.m_Facts)
         {
-            if (item.span.m_Start < item.span.m_End && item.span.m_End <= m_Source.m_Text.size())
+            auto& facts = *diagnostic.m_Facts;
+            facts.m_Place = std::move(place);
+            for (const auto& item : origins)
             {
-                facts.m_Origin.push_back({item.role, m_Source.Locate(item.span), item.message});
+                if (item.span.m_Start < item.span.m_End && item.span.m_End <= m_Source.m_Text.size())
+                {
+                    facts.m_Origin.push_back({item.role, m_Source.Locate(item.span), item.message});
+                }
             }
         }
         Fail(std::move(diagnostic));
@@ -317,11 +320,11 @@ class Parser
         StdOnlyNames(const StdOnlyNames&) = delete;
         auto operator=(const StdOnlyNames&) -> StdOnlyNames& = delete;
         template <class T>
-        void Add(const std::vector<T>& items, size_t from)
+        void Add(const std::vector<T>& items, size_t from, Span written)
         {
             for (size_t k = from; k < items.size(); ++k)
             {
-                Module::List(m_Package ? m_M.m_PkgOnly : m_M.m_StdOnly, items[k].m_Name, *m_Written);
+                Module::List(m_Package ? m_M.m_PkgOnly : m_M.m_StdOnly, items[k].m_Name, written);
             }
         }
         // Runs on every exit of the declaration branch (many `continue`s); only
@@ -333,13 +336,14 @@ class Parser
             {
                 return;
             }
-            Add(m_M.m_Functions, m_Sizes[0]);
-            Add(m_M.m_Constants, m_Sizes[1]);
-            Add(m_M.m_Aliases, m_Sizes[2]);
-            Add(m_M.m_Structures, m_Sizes[3]);
-            Add(m_M.m_Enumerations, m_Sizes[4]);
-            Add(m_M.m_Globals, m_Sizes[5]);
-            Add(m_M.m_Interfaces, m_Sizes[6]);
+            const Span k_Written = *m_Written;
+            Add(m_M.m_Functions, m_Sizes[0], k_Written);
+            Add(m_M.m_Constants, m_Sizes[1], k_Written);
+            Add(m_M.m_Aliases, m_Sizes[2], k_Written);
+            Add(m_M.m_Structures, m_Sizes[3], k_Written);
+            Add(m_M.m_Enumerations, m_Sizes[4], k_Written);
+            Add(m_M.m_Globals, m_Sizes[5], k_Written);
+            Add(m_M.m_Interfaces, m_Sizes[6], k_Written);
         }
     };
     // Failed recovery returns kPropagate with `stopped_` left true. Resource
@@ -557,10 +561,10 @@ class Parser
         }
         else
         {
-            auto tok = Need(">");
+            const auto k_Tok = Need(">");
             if (!m_Stopped)
             {
-                Mark(tok, SyntaxLayout::Role::AngleClose);
+                Mark(k_Tok, SyntaxLayout::Role::AngleClose);
             }
         }
     }
@@ -718,7 +722,8 @@ class Parser
     auto SubPatternFollows() const -> bool
     {
         return At("(") || At("{") || TypedStructPatternFollows() || At("true") || At("false") || At("-") ||
-               Peek().m_Kind == Token::Kind::Number || Peek().m_Kind == Token::Kind::Char || At(".") || ResultPatternFollows();
+               Peek().m_Kind == Token::Kind::Number || Peek().m_Kind == Token::Kind::Char || At(".") ||
+               ResultPatternFollows();
     }
     auto ParseValuePatterns() -> std::vector<MatchValuePattern>;
     auto ParseMatchPattern(std::vector<std::string>& outBindings) -> std::shared_ptr<MatchPattern>;

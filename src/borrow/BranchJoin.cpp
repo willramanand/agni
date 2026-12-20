@@ -39,7 +39,7 @@ void BorrowChecker::BranchIf(const Stmt& st, State state, std::vector<std::optio
     const bool k_Borrowed = st.m_Kind == Stmt::Kind::IfLet && st.m_Condition->m_Type.Reference();
     Value value;
     {
-        FullExprScope fullExpr(*this);
+        const FullExprScope k_FullExpr(*this);
         value = k_Borrowed ? ScrutineeValue(*st.m_Condition, state) : Expression(*st.m_Condition, state);
     }
     if (BorrowAborted() || !state.Reachable())
@@ -105,7 +105,7 @@ void BorrowChecker::BranchMatch(const Stmt& st, State state, std::vector<std::op
     const auto k_Outer = state.HeldResults();
     Value scrutinee;
     {
-        FullExprScope fullExpr(*this);
+        const FullExprScope k_FullExpr(*this);
         scrutinee = MatchScrutinee(e, state);
     }
     if (BorrowAborted() || !state.Reachable())
@@ -152,7 +152,10 @@ void BorrowChecker::BranchMatch(const Stmt& st, State state, std::vector<std::op
             }
         }
         --m_Scope;
-        Prune(branch, m_Liveness->Arm(arm.Get()));
+        if (m_Liveness.has_value())
+        {
+            Prune(branch, m_Liveness->Arm(arm.Get()));
+        }
         if (BorrowAborted())
         {
             return;
@@ -204,7 +207,7 @@ void BorrowChecker::Forward(State start)
     std::optional<StaticDefs> defs;
     if (SparseCrosscheck())
     {
-        MeterPause pause;
+        const MeterPause k_Pause;
         defClasses.emplace(m_Function, m_Program);
         defs.emplace(*defClasses, graph, m_Policy.m_Fault == Agni::Borrow::Fault::StaticM);
         m_StaticDefCount = defs->Size();
@@ -222,7 +225,7 @@ void BorrowChecker::Forward(State start)
         {
             m_Slot = m_Outer;
         }
-    } defsScope(m_StepDefs, defs ? &*defs : nullptr);
+    } const k_DefsScope(m_StepDefs, defs ? &*defs : nullptr);
     const size_t k_Count = graph.m_Blocks.size();
     std::vector<std::optional<State>> entry(k_Count);
     std::vector<std::vector<std::optional<State>>> outs(k_Count);
@@ -285,13 +288,13 @@ void BorrowChecker::Forward(State start)
     if (CurrentRefRegions() && !ShareDisabled() && k_Heads >= 2)
     { // sharing needs a nest
         {
-            MeterPause pause;
+            const MeterPause k_Pause;
             MayDefs classes(m_Function, m_Program);
             const StaticDefs k_Rows(classes, graph, false);
             share.emplace(graph, k_Rows);
         }
         {
-            SiteScope siteScope(Site::Region);
+            const SiteScope k_SiteScope(Site::Region);
             Charge(share->m_Units);
         }
         joinKeys.m_OwnerContext = &sharedOwner;
@@ -339,7 +342,7 @@ void BorrowChecker::Forward(State start)
                       return k_Rank[a] < k_Rank[b];
                   });
     }
-    auto validate = [&]
+    const auto k_Validate = [&]
     {
         if (!k_Phased)
         {
@@ -387,7 +390,7 @@ void BorrowChecker::Forward(State start)
         return true;
     };
     enqueue(0);
-    while (!work.empty() || validate())
+    while (!work.empty() || k_Validate())
     {
         if (BorrowAborted())
         {
@@ -522,7 +525,7 @@ void BorrowChecker::Forward(State start)
     }
 }
 
-std::vector<std::optional<State>> BorrowChecker::OraclePass(const State& start)
+auto BorrowChecker::OraclePass(const State& start) -> std::vector<std::optional<State>>
 {
     // On the meter with the body's budget (unbounded otherwise on the E0002
     // shapes); the units it spends are taken back after. Out of budget -> no
@@ -641,7 +644,7 @@ std::vector<std::optional<State>> BorrowChecker::OraclePass(const State& start)
 void BorrowChecker::OracleVerify(const BorrowCfg::Forward& graph, const std::vector<std::optional<State>>& entry,
                                  const std::vector<std::optional<State>>& oracle)
 {
-    MeterPause pause;
+    const MeterPause k_Pause;
     auto fail = [&](uint32_t at, int id)
     {
         FailBorrow(m_Source, "E9000",
@@ -668,8 +671,10 @@ void BorrowChecker::OracleVerify(const BorrowCfg::Forward& graph, const std::vec
         {
             return;
         }
-        const bool k_Mine = entry[at] && entry[at]->Reachable();
-        const bool k_Theirs = oracle[at] && oracle[at]->Reachable();
+        const auto& mineEntry = entry[at];
+        const auto& oracleEntry = oracle[at];
+        const bool k_Mine = mineEntry.has_value() && mineEntry->Reachable();
+        const bool k_Theirs = oracleEntry.has_value() && oracleEntry->Reachable();
         if (k_Mine != k_Theirs)
         {
             fail(at, -1);
@@ -692,7 +697,7 @@ void BorrowChecker::OracleVerify(const BorrowCfg::Forward& graph, const std::vec
         {
             continue;
         }
-        auto compare = [&](const State& a, const State& b)
+        const auto k_Compare = [&](const State& a, const State& b)
         {
             a.ForEachLocal(
                 [&](int id, const Local& local)
@@ -708,18 +713,22 @@ void BorrowChecker::OracleVerify(const BorrowCfg::Forward& graph, const std::vec
                     }
                 });
         };
-        compare(*entry[at], *oracle[at]);
+        if (!mineEntry.has_value() || !oracleEntry.has_value())
+        {
+            continue;
+        }
+        k_Compare(*mineEntry, *oracleEntry);
         if (BorrowAborted())
         {
             return;
         }
-        compare(*oracle[at], *entry[at]);
+        k_Compare(*oracleEntry, *mineEntry);
     }
 }
 
 void BorrowChecker::ComputeLiveness()
 {
-    SiteScope siteScope(Site::Edge);
+    const SiteScope k_SiteScope(Site::Edge);
     BorrowCfg::BuildInto(*m_Function.m_Body, m_Cfg);
     // D401: a reference parameter's signature loans root at the parameter, so a
     // reborrow through it takes a loan there; A holds those parameters too.
@@ -854,7 +863,7 @@ void BorrowChecker::Analyse()
             const auto k_Child = [&](int parent, int id)
             {
                 if (m_ChildEdges
-                        .insert((static_cast<uint64_t>(static_cast<uint32_t>(parent)) << 32) |
+                        .insert((static_cast<uint64_t>(static_cast<uint32_t>(parent)) << 32u) |
                                 static_cast<uint32_t>(id))
                         .second)
                 {

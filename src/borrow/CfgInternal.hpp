@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_BORROW_CFG_INTERNAL_H_
-#define AGNI_SRC_BORROW_CFG_INTERNAL_H_
+#pragma once
 
 #include <cstddef>
 #include <vector>
@@ -23,5 +22,3 @@ auto TargetLoop(const std::vector<Loop>& loops, const Stmt& st) -> const Loop&
 auto CollectReferents(Stmt& body, Graph& graph) -> std::vector<std::vector<int>>;
 
 } // namespace Agni::BorrowCfg
-
-#endif // AGNI_SRC_BORROW_CFG_INTERNAL_H_

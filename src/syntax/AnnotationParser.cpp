@@ -235,32 +235,32 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
         Mark(Take(), SyntaxLayout::Role::Tight);
         if (!At(")"))
         {
-            auto argument = Take();
-            if (argument.m_Kind == Token::Kind::Number)
+            const auto k_Argument = Take();
+            if (k_Argument.m_Kind == Token::Kind::Number)
             {
-                a.m_Number = LiteralNumber(argument.m_Text);
+                a.m_Number = LiteralNumber(k_Argument.m_Text);
                 if (!a.m_Number)
                 {
-                    Fail("E0802", DirectiveName(a) + " takes an unsuffixed integer literal", argument.m_Span);
+                    Fail("E0802", DirectiveName(a) + " takes an unsuffixed integer literal", k_Argument.m_Span);
                     return;
                 }
             }
-            else if (argument.m_Kind == Token::Kind::Text)
+            else if (k_Argument.m_Kind == Token::Kind::Text)
             {
                 std::string decoded;
-                if (!TryDecodeText(m_Source, argument, decoded))
+                if (!TryDecodeText(m_Source, k_Argument, decoded))
                 {
                     m_Stopped = true;
                     return;
                 }
                 a.m_Text = std::move(decoded);
             }
-            else if (argument.m_Kind == Token::Kind::Word)
+            else if (k_Argument.m_Kind == Token::Kind::Word)
             {
                 // H3.1b3 (D702): a const item name, `m::NAME` across modules; the
                 // checker folds it (and checks its range) before layouts.
-                std::string constant = argument.m_Text;
-                Span constantSpan = argument.m_Span;
+                std::string constant = k_Argument.m_Text;
+                Span constantSpan = k_Argument.m_Span;
                 while (At("::"))
                 {
                     Take();
@@ -277,7 +277,8 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
             }
             else
             {
-                Fail("E0802", DirectiveName(a) + " takes an integer literal, a const name or a text", argument.m_Span);
+                Fail("E0802", DirectiveName(a) + " takes an integer literal, a const name or a text",
+                     k_Argument.m_Span);
                 return;
             }
             // H7.4 / UA.1 / Test tags: FeatureList / TargetList / TagList take
@@ -347,7 +348,7 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
         m_Builtins.push_back(std::move(a)); // range checked when the checker folds it
         return;
     }
-    auto powerOfTwo = [&]
+    const auto k_PowerOfTwo = [&]
     {
         const auto k_N = a.m_Number.value_or(0);
         if (!a.m_Number || k_N == 0 || (k_N & (k_N - 1)) != 0 || k_N > Annotations::k_MaxAlignment)
@@ -367,13 +368,13 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
         }
         break;
     case Annotations::Argument::PowerOfTwo:
-        if (!powerOfTwo())
+        if (!k_PowerOfTwo())
         {
             return;
         }
         break;
     case Annotations::Argument::OptionalPowerOfTwo:
-        if (parenthesized && !powerOfTwo())
+        if (parenthesized && !k_PowerOfTwo())
         {
             return;
         }
@@ -442,7 +443,7 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
             return;
         }
         std::set<std::string> seenTargets;
-        auto checkTarget = [&](const std::string& targetText)
+        const auto k_CheckTarget = [&](const std::string& targetText)
         {
             bool known = false;
             for (const auto k_Choice : entry->m_Choices)
@@ -470,13 +471,13 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
             }
             return true;
         };
-        if (!checkTarget(*a.m_Text))
+        if (!k_CheckTarget(*a.m_Text))
         {
             return;
         }
         for (const auto& more : a.m_MoreTexts)
         {
-            if (!checkTarget(more))
+            if (!k_CheckTarget(more))
             {
                 return;
             }
@@ -491,7 +492,7 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
             return;
         }
         std::set<std::string> seenTags;
-        auto checkTag = [&](const std::string& tagText)
+        const auto k_CheckTag = [&](const std::string& tagText)
         {
             if (tagText.empty() || tagText.size() > 64)
             {
@@ -500,9 +501,9 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
                     "`-`)");
                 return false;
             }
-            for (char rawCh : tagText)
+            for (const char k_RawCh : tagText)
             {
-                const auto k_Ch = static_cast<unsigned char>(rawCh);
+                const auto k_Ch = static_cast<unsigned char>(k_RawCh);
                 const bool k_OkCh = (k_Ch >= 'a' && k_Ch <= 'z') || (k_Ch >= 'A' && k_Ch <= 'Z') ||
                                     (k_Ch >= '0' && k_Ch <= '9') || k_Ch == '_' || k_Ch == '.' || k_Ch == '-';
                 if (!k_OkCh)
@@ -518,13 +519,13 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
             }
             return true;
         };
-        if (!checkTag(*a.m_Text))
+        if (!k_CheckTag(*a.m_Text))
         {
             return;
         }
         for (const auto& more : a.m_MoreTexts)
         {
-            if (!checkTag(more))
+            if (!k_CheckTag(more))
             {
                 return;
             }
@@ -550,13 +551,13 @@ void Parser::ParseUserAnnotation(const Token& start, const Token& first)
     while (At("::"))
     {
         Take();
-        auto seg = ParseIdentifier();
+        const auto k_Seg = ParseIdentifier();
         if (m_Stopped)
         {
             return;
         }
-        ua.m_Path += '.' + seg.m_Text;
-        ua.m_SegmentSpans.push_back(seg.m_Span);
+        ua.m_Path += '.' + k_Seg.m_Text;
+        ua.m_SegmentSpans.push_back(k_Seg.m_Span);
         ++segments;
     }
     ua.m_PathSpan = {first.m_Span.m_Start, ua.m_SegmentSpans.back().m_End};
@@ -570,7 +571,7 @@ void Parser::ParseUserAnnotation(const Token& start, const Token& first)
     }
     std::shared_ptr<Expr> init;
     {
-        AstArenaPauseGuard pause;
+        const AstArenaPauseGuard k_Pause;
         init = std::make_shared<Expr>();
         init->m_Kind = Expr::Kind::Initializer;
         init->m_Text = ua.m_Path;
@@ -908,16 +909,16 @@ auto Parser::ParseTargetAnnotations() -> std::vector<TargetPredicate>
             break;
         }
         Take();
-        auto start = m_Tokens[m_Position - 1];
-        Mark(start, SyntaxLayout::Role::Prefix);
-        auto space = ParseIdentifier();
+        const auto k_Start = m_Tokens[m_Position - 1];
+        Mark(k_Start, SyntaxLayout::Role::Prefix);
+        const auto k_Space = ParseIdentifier();
         if (m_Stopped)
         {
             return {};
         }
-        if (space.m_Text == "deprecated" && !At("::"))
+        if (k_Space.m_Text == "deprecated" && !At("::"))
         {
-            ParseBuiltinAnnotation(start, space, true);
+            ParseBuiltinAnnotation(k_Start, k_Space, true);
             if (m_Stopped)
             {
                 return {};
@@ -927,23 +928,24 @@ auto Parser::ParseTargetAnnotations() -> std::vector<TargetPredicate>
         // H5.3b: `@build::feature("x")` / `@build::profile("x")` / `@build::test`
         // are conditions; other `@build::` directives stay built-in annotations.
         const bool k_BuildCondition =
-            space.m_Text == "build" && At("::") && m_Position + 1 < m_Tokens.size() &&
+            k_Space.m_Text == "build" && At("::") && m_Position + 1 < m_Tokens.size() &&
             (m_Tokens[m_Position + 1].m_Text == "feature" || m_Tokens[m_Position + 1].m_Text == "profile" ||
              m_Tokens[m_Position + 1].m_Text == "test");
-        if (space.m_Text != "target" && !k_BuildCondition)
+        if (k_Space.m_Text != "target" && !k_BuildCondition)
         {
             // Reserve only these spellings. A user module named task/lint may still
             // define annotations with other names.
-            if (Annotations::ReservedNamespace(space.m_Text) ||
-                ((space.m_Text == "task" || space.m_Text == "lint") && At("::") && m_Position + 1 < m_Tokens.size() &&
+            if (Annotations::ReservedNamespace(k_Space.m_Text) ||
+                ((k_Space.m_Text == "task" || k_Space.m_Text == "lint") && At("::") &&
+                 m_Position + 1 < m_Tokens.size() &&
                  (m_Position + 2 >= m_Tokens.size() || m_Tokens[m_Position + 2].m_Text != "::") &&
-                 Annotations::Find(space.m_Text, m_Tokens[m_Position + 1].m_Text)))
+                 Annotations::Find(k_Space.m_Text, m_Tokens[m_Position + 1].m_Text)))
             {
-                ParseBuiltinAnnotation(start, space);
+                ParseBuiltinAnnotation(k_Start, k_Space);
             }
             else
             {
-                ParseUserAnnotation(start, space);
+                ParseUserAnnotation(k_Start, k_Space);
             }
             if (m_Stopped)
             {
@@ -958,12 +960,12 @@ auto Parser::ParseTargetAnnotations() -> std::vector<TargetPredicate>
         }
         if (k_BuildCondition)
         {
-            auto name = Take();
-            result.push_back(ConditionLeaf(start, "build::" + name.m_Text));
+            const auto k_Name = Take();
+            result.push_back(ConditionLeaf(k_Start, "build::" + k_Name.m_Text));
         }
         else
         {
-            result.push_back(ConditionTerm(start));
+            result.push_back(ConditionTerm(k_Start));
         }
         if (m_Stopped)
         {
@@ -975,8 +977,8 @@ auto Parser::ParseTargetAnnotations() -> std::vector<TargetPredicate>
 
 auto Parser::ConditionTerm(const Token& start) -> TargetPredicate
 {
-    Guard guard(*this);
-    if (!guard)
+    const Guard k_Guard(*this);
+    if (!k_Guard)
     {
         return {};
     }
@@ -1004,12 +1006,12 @@ auto Parser::ConditionTerm(const Token& start) -> TargetPredicate
                   : predicate == "all" ? TargetPredicate::Kind::All
                                        : TargetPredicate::Kind::Not;
     node.m_Predicate = predicate;
-    auto lparen = Need("(");
+    const auto k_Lparen = Need("(");
     if (m_Stopped)
     {
         return {};
     }
-    Mark(lparen, SyntaxLayout::Role::Tight);
+    Mark(k_Lparen, SyntaxLayout::Role::Tight);
     if (!At(")"))
     {
         do
@@ -1021,17 +1023,17 @@ auto Parser::ConditionTerm(const Token& start) -> TargetPredicate
             }
         } while (Eat(","));
     }
-    auto end = Need(")");
+    const auto k_End = Need(")");
     if (m_Stopped)
     {
         return {};
     }
-    node.m_Span = {start.m_Span.m_Start, end.m_Span.m_End};
+    node.m_Span = {start.m_Span.m_Start, k_End.m_Span.m_End};
     if (node.m_Children.empty() || (node.m_Kind == TargetPredicate::Kind::Not && node.m_Children.size() != 1))
     {
         Fail("E0122",
              node.m_Kind == TargetPredicate::Kind::Not ? "@target::not takes exactly one condition"
-                                                 : "@target::" + predicate + " takes at least one condition",
+                                                       : "@target::" + predicate + " takes at least one condition",
              node.m_Span);
         return {};
     }
@@ -1055,20 +1057,20 @@ auto Parser::ConditionLeaf(const Token& start, const std::string& predicate, std
         }
         return {predicate, "", {start.m_Span.m_Start, m_Tokens[m_Position - 1].m_Span.m_End}};
     }
-    auto lparen = Need("(");
+    const auto k_Lparen = Need("(");
     if (m_Stopped)
     {
         return {};
     }
-    Mark(lparen, SyntaxLayout::Role::Tight);
+    Mark(k_Lparen, SyntaxLayout::Role::Tight);
     if (Peek().m_Kind != Token::Kind::Text)
     {
         Fail("E0122", "target predicates require one compile-time string literal", Peek().m_Span);
         return {};
     }
-    auto argument = Take();
+    const auto k_Argument = Take();
     std::string value;
-    if (!TryDecodeText(m_Source, argument, value))
+    if (!TryDecodeText(m_Source, k_Argument, value))
     {
         m_Stopped = true;
         return {};
@@ -1082,7 +1084,7 @@ auto Parser::ConditionLeaf(const Token& start, const std::string& predicate, std
     {
         Fail("E0121",
              "invalid value '" + value + "' for " + (predicate.starts_with("build::") ? "@" : "@target::") + predicate,
-             argument.m_Span);
+             k_Argument.m_Span);
         return {};
     }
     return {predicate, std::move(value), {start.m_Span.m_Start, end.m_Span.m_End}};

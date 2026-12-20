@@ -29,15 +29,15 @@ namespace Agni::ModulesInternal
 auto ModuleLoader::ImportSpelling(const std::string& path) -> std::string
 {
     std::string result;
-    for (char c : path)
+    for (const char k_C : path)
     {
-        if (c == '.')
+        if (k_C == '.')
         {
             result += "::";
         }
         else
         {
-            result += c;
+            result += k_C;
         }
     }
     return result;
@@ -261,7 +261,7 @@ auto ModuleLoader::ExactCase(const Fs::path& path) -> bool
     {
         std::error_code error;
         Fs::directory_iterator it(path.parent_path(), error);
-        for (const Fs::directory_iterator end; !error && it != end; it.increment(error))
+        for (const Fs::directory_iterator k_End; !error && it != k_End; it.increment(error))
         {
             listing.m_Names.insert(it->path().filename());
         }
@@ -326,14 +326,14 @@ auto ModuleLoader::BuildRequestIfValid(const std::string& pkgId, const std::stri
         const auto k_Alias = name.substr(0, k_Dot);
         auto local = name;
         std::replace(local.begin(), local.end(), '.', '/');
-        if (auto found = owner.m_Dependencies.find(k_Alias); found != owner.m_Dependencies.end())
+        if (const auto k_Found = owner.m_Dependencies.find(k_Alias); k_Found != owner.m_Dependencies.end())
         {
             std::error_code ec;
             if (ProbePath(result.m_ModuleRoot / (local + ".agni"), ec) || ec || m_Names.contains(pkgId + '.' + name))
             {
                 return false;
             }
-            result.m_PackageId = found->second;
+            result.m_PackageId = k_Found->second;
             const auto& target = m_SourcePlan->m_Packages.at(result.m_PackageId);
             result.m_ModuleRoot = target.m_SourceRoot;
             result.m_PackageEntry = k_Dot == std::string::npos;
@@ -379,7 +379,7 @@ auto ModuleLoader::BuildRequestIfValid(const std::string& pkgId, const std::stri
     return true;
 }
 
-Fs::path ModuleLoader::WeaklyCanonicalPath(const Fs::path& path, std::error_code& error)
+auto ModuleLoader::WeaklyCanonicalPath(const Fs::path& path, std::error_code& error) -> Fs::path
 {
     Fs::path result;
     if (const auto k_Found = m_WeakMemo.find(path); k_Found != m_WeakMemo.end())

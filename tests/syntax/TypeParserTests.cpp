@@ -61,13 +61,13 @@ auto ScannedPosition(const std::string& text, size_t byte) -> std::pair<size_t, 
     size_t column = 1;
     for (size_t i = 0; i < std::min(byte, text.size()); ++i)
     {
-        auto c = static_cast<unsigned char>(text[i]);
-        if (c == '\n')
+        const auto k_C = static_cast<unsigned char>(text[i]);
+        if (k_C == '\n')
         {
             ++line;
             column = 1;
         }
-        else if ((c & 0xc0) != 0x80)
+        else if ((k_C & 0xc0U) != 0x80U)
         {
             ++column;
         }
@@ -262,11 +262,11 @@ void CheckTypeParser()
                   return left.m_Start < right.m_Start;
               });
     size_t position = 0;
-    for (auto part : pieces)
+    for (const auto k_Part : pieces)
     {
-        Require(part.m_Start == position && part.m_End > part.m_Start,
+        Require(k_Part.m_Start == position && k_Part.m_End > k_Part.m_Start,
                 "tokens and trivia must partition every original byte exactly once");
-        position = part.m_End;
+        position = k_Part.m_End;
     }
     Require(position == preserved.m_Text.size(), "lossless token stream must include trailing trivia");
     Agni::SyntaxLayout layout;
@@ -298,7 +298,8 @@ void CheckTypeParser()
     static_assert(offsetof(PaddedConstant, m_Constant) % 16 == 0);
     static_assert(sizeof(PaddedConstant) % 16 == 0);
     std::vector<PaddedConstant> constants(32);
-    const auto k_Large = Agni::Wide{1} << 100;
+    using UnsignedWide = unsigned _BitInt(256);
+    const auto k_Large = static_cast<Agni::Wide>(UnsignedWide{1} << 100U);
     for (size_t i = 0; i < constants.size(); ++i)
     {
         constants[i].m_Constant = i % 2 ? k_Large : -k_Large;
@@ -311,11 +312,13 @@ void CheckTypeParser()
         Require(!constants[i].m_Constant, "wide constant reset must clear presence");
     }
     // D44: the host integer holds far past u128 (fold intermediates), both signs.
-    for (const auto k_Huge : {Agni::Wide{1} << 200, -(Agni::Wide{1} << 254) * 2})
+    for (const auto k_Huge :
+         {static_cast<Agni::Wide>(UnsignedWide{1} << 200U), -static_cast<Agni::Wide>(UnsignedWide{1} << 254U) * 2})
     {
         constants[0].m_Constant = k_Huge;
-        Require(*constants[0].m_Constant == k_Huge && (k_Huge > 0 ? k_Huge >> 200 == 1 : k_Huge >> 255 == -1),
-                "wide constants must keep 2^200 and -2^255");
+        const bool k_Ok = k_Huge > 0 ? (static_cast<UnsignedWide>(k_Huge) >> 200U) == 1U
+                                     : (static_cast<UnsignedWide>(k_Huge) >> 255U) == 1U;
+        Require(*constants[0].m_Constant == k_Huge && k_Ok, "wide constants must keep 2^200 and -2^255");
     }
     auto resource = Type{"Resource"};
     resource.m_Traits = std::make_shared<Agni::TypeTraits>();
@@ -364,23 +367,23 @@ void CheckTypeParser()
     Require(ParseParameter(result.m_Name) == result, "rendered result must preserve type identity");
     Require(ParseParameter("Result<Result<void,E>,E>").m_Element->m_Element->m_Name == "void",
             "adjacent closing angles must parse nested result types");
-    auto ownedResult = Type::Result(resource, Type{"i32"});
-    Require(!ownedResult.Copyable() && ownedResult.NeedsCleanup(), "Result propagates payload resource traits");
+    const auto k_OwnedResult = Type::Result(resource, Type{"i32"});
+    Require(!k_OwnedResult.Copyable() && k_OwnedResult.NeedsCleanup(), "Result propagates payload resource traits");
     Require(Type::Result(Type{"i32"}, resource).NeedsCleanup(), "Result error payload also participates in cleanup");
-    auto nestedResult = Type::Result(Type::Result(resource, Type{"i32"}), Type{"bool"});
-    Require(!nestedResult.Copyable() && nestedResult.NeedsCleanup(),
+    const auto k_NestedResult = Type::Result(Type::Result(resource, Type{"i32"}), Type{"bool"});
+    Require(!k_NestedResult.Copyable() && k_NestedResult.NeedsCleanup(),
             "nested results propagate resource traits through success and error "
             "layers");
-    Require(Type::Compose(Type::Form::Optional, nestedResult).ContainsResult(),
+    Require(Type::Compose(Type::Form::Optional, k_NestedResult).ContainsResult(),
             "optional result storage retains handling obligations");
     auto container = Type{"Container"};
     container.m_Traits = std::make_shared<Agni::TypeTraits>();
-    auto reference = Type::Compose(Type::Form::SharedReference, container);
-    auto owner = Type::Compose(Type::Form::Owner, container);
+    const auto k_Reference = Type::Compose(Type::Form::SharedReference, container);
+    const auto k_Owner = Type::Compose(Type::Form::Owner, container);
     container.m_Traits->m_Results = true;
     // R4a.7 (D148): an owner carries its payload's obligations, a reference
     // carries none.
-    Require(container.ContainsResult() && !reference.ContainsResult() && owner.ContainsResult(),
+    Require(container.ContainsResult() && !k_Reference.ContainsResult() && k_Owner.ContainsResult(),
             "forward nominal traits must expose result storage through owners, "
             "not references");
     auto errorChild = Type::Result(Type{"i32"}, resource);
@@ -402,18 +405,18 @@ void CheckTypeParser()
     // Interning lives for one compilation: a reset drops the table, and types
     // built before it stay valid (they own their names) and compare equal to the
     // same type built after it.
-    auto kept = Type::Array(Type::Result(Type{"i32"}, Type{"Error"}), 4);
+    const auto k_Kept = Type::Array(Type::Result(Type{"i32"}, Type{"Error"}), 4);
     Require(Agni::InternedTypeNameBytes() > 0, "composites are interned");
     Agni::ResetTypeInterning();
     Require(Agni::InternedTypeNameBytes() == 0, "reset drops every interned name");
-    auto rebuilt = Type::Array(Type::Result(Type{"i32"}, Type{"Error"}), 4);
-    Require(kept == rebuilt && kept.m_Name.Str() == rebuilt.m_Name.Str(),
+    const auto k_Rebuilt = Type::Array(Type::Result(Type{"i32"}, Type{"Error"}), 4);
+    Require(k_Kept == k_Rebuilt && k_Kept.m_Name.Str() == k_Rebuilt.m_Name.Str(),
             "types built before a reset stay valid and equal to rebuilt ones");
 }
 // D237: the entry package differs per plan (the editor makes the open file's
 // package the entry), so package spellings are bound per plan and never leak
 // between plans or scopes.
-std::unique_ptr<Agni::SourcePlan> SpellingPlan(const std::string& entry)
+auto SpellingPlan(const std::string& entry) -> std::unique_ptr<Agni::SourcePlan>
 {
     auto plan = std::make_unique<Agni::SourcePlan>();
     plan->m_EntryPackage = entry;
@@ -502,10 +505,9 @@ void MergedDiagnosticsOnBothPaths()
 
 void OptionalTypeValueContracts(const char* selfPath)
 {
-    Agni::OptionalType empty;
-    static_assert(noexcept(empty.Value()));
-    static_assert(noexcept(std::as_const(empty).Value()));
     Agni::OptionalType present{Type{"i32"}};
+    static_assert(noexcept(present.Value()));
+    static_assert(noexcept(std::as_const(present).Value()));
     Require(present.Value() == Type{"i32"}, "OptionalType::value() must return the stored type");
     present.Value() = Type{"u64"};
     Require(std::as_const(present).Value() == Type{"u64"}, "const OptionalType::value() must observe mutations");
@@ -547,6 +549,7 @@ void CheckParserContracts();
 void CheckPathSpans();
 void CheckDepthLimits();
 
+// NOLINTNEXTLINE(misc-const-correctness)
 auto main(int argc, char** argv) -> int
 {
     if (argc == 2)

@@ -24,13 +24,17 @@ namespace Agni::BorrowInternal
 void BorrowChecker::ExitDrop(const State& state, uint32_t h, uint32_t c, uint32_t point, uint64_t& walked,
                              IdSet& dropped)
 {
+    if (!m_Liveness.has_value())
+    {
+        return;
+    }
     const auto k_Plain = m_Liveness->FullPlain(h);
     if (k_Plain.begin() == k_Plain.end())
     {
         return; // nothing live through h outside A: no walk, no entry (as before
                 // the memo)
     }
-    const uint64_t k_Key = (uint64_t{h} << 32) | c;
+    const uint64_t k_Key = (uint64_t{h} << 32u) | c;
     auto found = m_ExitMemo.find(k_Key);
     if (found == m_ExitMemo.end())
     {
@@ -59,7 +63,7 @@ void BorrowChecker::ExitDrop(const State& state, uint32_t h, uint32_t c, uint32_
         ++m_ExitHits;
     }
     const IdSet& dead = found->second;
-    if (CloseCheck())
+    if (CloseCheck() && m_Liveness.has_value())
     { // D == the explicit filter at the point (D187
       // exactness)
         IdSet explicitDead;
@@ -98,7 +102,7 @@ void BorrowChecker::ExitDrop(const State& state, uint32_t h, uint32_t c, uint32_
 
 void BorrowChecker::Prune(State& state, uint32_t point)
 {
-    SiteScope siteScope(Site::Version);
+    const SiteScope k_SiteScope(Site::Version);
     if (point == BorrowSsa::k_None)
     {
         return; // L7.7: `defer` statements prune at the enclosing exit's
@@ -148,7 +152,7 @@ void BorrowChecker::Prune(State& state, uint32_t point)
             visit(k_Id);
         }
     }
-    else
+    else if (m_Liveness.has_value())
     {
         m_Liveness->ForEachEdgeDeath(point, visit);
         m_Liveness->ForEachExit(point,
@@ -189,7 +193,7 @@ void BorrowChecker::Prune(State& state, uint32_t point)
             m_PruneLog->insert(m_PruneLog->end(), dropped.begin(), dropped.end());
         }
     }
-    if (CloseCheck())
+    if (CloseCheck() && m_Liveness.has_value())
     {
         for (const int k_Id : state.Borrowers())
         {
@@ -206,7 +210,7 @@ void BorrowChecker::Prune(State& state, uint32_t point)
 
 void BorrowChecker::Close(State& state, int level, const int* symbols, size_t count)
 {
-    SiteScope siteScope(Site::Version);
+    const SiteScope k_SiteScope(Site::Version);
     if (BorrowAborted() || !state.Reachable())
     {
         return;
@@ -285,7 +289,7 @@ void BorrowChecker::Close(State& state, int level, const int* symbols, size_t co
         // (inner scopes closed theirs; temporaries and arm payloads are listed too,
         // Notes a4). The test hook re-runs the full scan and turns a skipped E0204
         // into an internal error.
-        if (CloseCheck())
+        if (CloseCheck() && m_Liveness.has_value())
         {
             CloseCheckScan(state, level, symbols, count);
             if (BorrowAborted())
@@ -298,7 +302,7 @@ void BorrowChecker::Close(State& state, int level, const int* symbols, size_t co
             // sp6g3 review nit: the hook no longer runs outliving_loan, so the H == C
             // compare it ran there is kept here: the shortcut's answer (none) ==
             // close C.
-            MeterPause pause;
+            const MeterPause k_Pause;
             if (OutlivingC(state, level, closing) != nullptr)
             {
                 FailBorrow(m_Source, "E9000",
@@ -332,8 +336,8 @@ void BorrowChecker::CloseCheckScan(const State& state, int level, const int* sym
             return;
         }
         const auto& loan = m_Loans.at(static_cast<size_t>(k_Id));
-        auto root = m_RootScopes.find(loan.m_Path.m_Root);
-        if (root == m_RootScopes.end() || root->second < level)
+        const auto k_Root = m_RootScopes.find(loan.m_Path.m_Root);
+        if (k_Root == m_RootScopes.end() || k_Root->second < level)
         {
             continue;
         }
@@ -357,7 +361,7 @@ void BorrowChecker::CloseCheckScan(const State& state, int level, const int* sym
 
 auto BorrowChecker::OutlivingLoan(const State& state, int level, const std::vector<Root>& closing) -> const Loan*
 {
-    auto hQuery = [&]() -> const Loan*
+    const auto k_HQuery = [&]() -> const Loan*
     {
         for (const int k_Id : HSide() ? ActiveH(state) : Active(state).m_All)
         {
@@ -371,8 +375,8 @@ auto BorrowChecker::OutlivingLoan(const State& state, int level, const std::vect
                 return nullptr;
             }
             const auto& loan = m_Loans.at(static_cast<size_t>(k_Id));
-            auto root = m_RootScopes.find(loan.m_Path.m_Root);
-            if (root != m_RootScopes.end() && root->second >= level)
+            const auto k_Root = m_RootScopes.find(loan.m_Path.m_Root);
+            if (k_Root != m_RootScopes.end() && k_Root->second >= level)
             {
                 return &loan;
             }
@@ -381,10 +385,10 @@ auto BorrowChecker::OutlivingLoan(const State& state, int level, const std::vect
     };
     if (!HSide())
     {
-        return hQuery();
+        return k_HQuery();
     }
     // sp6g3b: H and C dovetailed, the first done decides.
-    const Loan* found = Dovetail(hQuery,
+    const Loan* found = Dovetail(k_HQuery,
                                  [&]
                                  {
                                      return OutlivingC(state, level, closing);
@@ -395,8 +399,8 @@ auto BorrowChecker::OutlivingLoan(const State& state, int level, const std::vect
     }
     if (SparseCrosscheck())
     {
-        MeterPause pause;
-        if (hQuery() != found || OutlivingC(state, level, closing) != found)
+        const MeterPause k_Pause;
+        if (k_HQuery() != found || OutlivingC(state, level, closing) != found)
         {
             if (!BorrowAborted())
             {

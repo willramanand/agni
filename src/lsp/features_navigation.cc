@@ -324,7 +324,7 @@ Json Server::Hover(Document& document, const Json& params) {
   // `///` lines above the declaration (D234), after the code block; not for a
   // local.
   std::string documentation;
-  if (found->m_Kind != SymbolReference::Local &&
+  if (found->m_Kind != SymbolReference::Kind::Local &&
       found->m_Declaration.m_End > found->m_Declaration.m_Start) {
     if (const auto* owner = UnitText(*analysis, found->m_Target)) {
       Docs docs;
@@ -367,8 +367,8 @@ Json Server::Hover(Document& document, const Json& params) {
   // stands for.
   if (const auto word = FindOwnerWord(*analysis, *offset);
       word && found->m_Span.m_Start == word->span.m_Start &&
-      (found->m_Kind == SymbolReference::Structure ||
-       found->m_Kind == SymbolReference::Enumeration)) {
+      (found->m_Kind == SymbolReference::Kind::Structure ||
+       found->m_Kind == SymbolReference::Kind::Enumeration)) {
     std::string owner_params;
     const auto& text = analysis->source->m_Text;
     if (found->m_Target == analysis->source->m_Path &&
@@ -421,8 +421,8 @@ Json Server::Hover(Document& document, const Json& params) {
   // IS1 C3: `fn T.m` meeting a requirement says which (`satisfies
   // Drawable.draw`). L5.4: derived contract card (`alloc`, `panics`, `blocks`,
   // `thread`) for hovered functions.
-  if (analysis->program && (found->m_Kind == SymbolReference::Method ||
-                            found->m_Kind == SymbolReference::Function)) {
+  if (analysis->program && (found->m_Kind == SymbolReference::Kind::Method ||
+                            found->m_Kind == SymbolReference::Kind::Function)) {
     std::string met;
     std::optional<doc::ContractCard> hovered_contract;
     for (const auto& unit : analysis->program->m_Units) {
@@ -639,15 +639,15 @@ bool TypeWordChar(char c) {
 std::string DetailType(const SymbolReference& found) {
   auto line = found.m_Detail.substr(found.m_Detail.rfind('\n') + 1);
   switch (found.m_Kind) {
-    case SymbolReference::Local:
-    case SymbolReference::Field:
-    case SymbolReference::Constant: {
+    case SymbolReference::Kind::Local:
+    case SymbolReference::Kind::Field:
+    case SymbolReference::Kind::Constant: {
       const auto colon = line.find(": ");
       return colon == std::string::npos ? std::string()
                                         : line.substr(colon + 2);
     }
-    case SymbolReference::Function:
-    case SymbolReference::Method: {
+    case SymbolReference::Kind::Function:
+    case SymbolReference::Kind::Method: {
       const auto open = line.find('(');
       if (open == std::string::npos) {
         return {};
@@ -686,9 +686,9 @@ Json Server::TypeDefinition(Document& document, const Json& params) {
     return {};
   }
   Location where;
-  if (found->m_Kind == SymbolReference::Structure ||
-      found->m_Kind == SymbolReference::Enumeration ||
-      found->m_Kind == SymbolReference::Alias) {
+  if (found->m_Kind == SymbolReference::Kind::Structure ||
+      found->m_Kind == SymbolReference::Kind::Enumeration ||
+      found->m_Kind == SymbolReference::Kind::Alias) {
     where.m_File = found->m_Target;
     where.m_Bytes = found->m_Declaration;
     return found->m_Target.empty() ? Json() : LocationJson(*analysis, where);

@@ -34,7 +34,7 @@ class TypeName
 
     static constexpr size_t k_MaxInternedBytes = 512;
     static constexpr uintptr_t k_InternedTag = uintptr_t{1};
-    static constexpr uintptr_t k_EmptyBits = (static_cast<uintptr_t>(k_EmptySymbolId) << 1) | k_InternedTag;
+    static constexpr uintptr_t k_EmptyBits = (static_cast<uintptr_t>(k_EmptySymbolId) << 1u) | k_InternedTag;
 
     uintptr_t m_Bits = k_EmptyBits;
 
@@ -49,7 +49,7 @@ class TypeName
     auto LongPtr() const noexcept -> LongTypeName*
     {
         // Only the untagged representation contains a LongTypeName pointer.
-        // NOLINTNEXTLINE(performance-no-int-to-ptr)
+        // NOLINTNEXTLINE(performance-no-int-to-ptr,cppcoreguidelines-pro-type-reinterpret-cast) -- Tagged ptr.
         return reinterpret_cast<LongTypeName*>(m_Bits);
     }
 
@@ -61,10 +61,13 @@ class TypeName
         }
         if (value.size() <= k_MaxInternedBytes)
         {
-            return (static_cast<uintptr_t>(StringInterner::Instance().Intern(value)) << 1) | k_InternedTag;
+            return (static_cast<uintptr_t>(StringInterner::Instance().Intern(value)) << 1u) | k_InternedTag;
         }
-        auto* p = new LongTypeName{1, std::string(value)};
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory) -- Refcounted payload owned by m_Bits.
+        const auto* p = new LongTypeName{1, std::string(value)};
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Alignment tag bit check.
         assert((reinterpret_cast<uintptr_t>(p) & k_InternedTag) == 0);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Store untagged LongTypeName ptr.
         return reinterpret_cast<uintptr_t>(p);
     }
 
@@ -75,6 +78,7 @@ class TypeName
             LongTypeName* p = LongPtr();
             if (p && p->m_Refs.fetch_sub(1, std::memory_order_acq_rel) == 1)
             {
+                // NOLINTNEXTLINE(cppcoreguidelines-owning-memory) -- Final refcount frees LongTypeName.
                 delete p;
             }
         }
@@ -135,7 +139,7 @@ public:
 
     static auto FromSymbolId(SymbolId id) noexcept -> TypeName
     {
-        return TypeName(RawTag{}, (static_cast<uintptr_t>(id) << 1) | k_InternedTag);
+        return TypeName(RawTag{}, (static_cast<uintptr_t>(id) << 1u) | k_InternedTag);
     }
     static auto VoidName() noexcept -> const TypeName&
     {
@@ -150,7 +154,7 @@ public:
     [[nodiscard]]
     constexpr auto SymbolId() const noexcept -> std::optional<Agni::SymbolId>
     {
-        return IsInterned() ? std::optional<Agni::SymbolId>(static_cast<Agni::SymbolId>(m_Bits >> 1)) : std::nullopt;
+        return IsInterned() ? std::optional<Agni::SymbolId>(static_cast<Agni::SymbolId>(m_Bits >> 1u)) : std::nullopt;
     }
     // Disjoint 64-bit identity key for caches/memos: odd for interned SymbolId,
     // even aligned pointer for LongTypeName* (callers must keep TypeName alive in
@@ -170,7 +174,7 @@ public:
     {
         if (IsInterned())
         {
-            return StringInterner::Instance().Str(static_cast<::Agni::SymbolId>(m_Bits >> 1));
+            return StringInterner::Instance().Str(static_cast<::Agni::SymbolId>(m_Bits >> 1u));
         }
         return LongPtr()->m_Text;
     }
@@ -250,11 +254,13 @@ public:
         return Str().substr(from, count);
     }
     [[nodiscard]]
+    // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ range-for customization point.
     auto begin() const noexcept
     {
         return Str().begin();
     }
     [[nodiscard]]
+    // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ range-for customization point.
     auto end() const noexcept
     {
         return Str().end();
@@ -275,7 +281,7 @@ public:
     {
         if (a.IsInterned())
         {
-            return static_cast<::Agni::SymbolId>(a.m_Bits >> 1) == b.Id();
+            return static_cast<::Agni::SymbolId>(a.m_Bits >> 1u) == b.Id();
         }
         return a.LongPtr()->m_Text == b.Str();
     }

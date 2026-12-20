@@ -18,7 +18,7 @@ namespace Agni
 
 struct Unit
 {
-    Source* m_Source;
+    Source* m_Source = nullptr;
     std::unique_ptr<Source> m_Storage;
     Module m_Module;
     std::map<std::string, size_t> m_Imports;
@@ -41,8 +41,8 @@ struct Unit
             Static
         };
         Kind m_Kind{};
-        size_t m_Unit; // the defining unit, also through `pub import` re-exports
-                       // (R5.3d)
+        size_t m_Unit = 0; // the defining unit, also through `pub import` re-exports
+                           // (R5.3d)
         std::string m_Name;
         Span m_DeclarationSpan, m_ImportSpan;
         bool m_Reexported = false; // bound by `pub import`: importers of this unit may name it

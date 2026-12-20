@@ -91,14 +91,15 @@ class LangItemInventory(unittest.TestCase):
                 continue
             # @meta::fields("all") is a separate declaration annotation.
             text = text.replace('a.space == "meta" && a.name == "fields"', '')
+            text = text.replace('a.m_Space == "meta" && a.m_Name == "fields"', '')
             if source == 'lsp/features_navigation.cpp':
                 # Hover doc card heuristic for doc::ContractLevel mirrors src/doc/json.cc.
                 text = re.sub(r'iface\.name != "(?:Eq|Order|Hash|Describe|Operation)"', '', text)
-            if source == 'borrow/pinning.cpp':
-                # Checked alongside `lookup.op_iface` resolved via `LangItem::Operation`.
+            if source == 'borrow/Pinning.cpp':
+                # Checked alongside `lookup.m_OpIface` resolved via `LangItem::Operation`.
                 text = re.sub(
-                    r'f->conformance_qualifier\s*&&\s*lookup\.op_iface\s*&&\s*'
-                    r'f->conformance_qualifier->name\s*==\s*"Operation"',
+                    r'f->m_ConformanceQualifier\s*&&\s*lookup\.m_OpIface\s*&&\s*'
+                    r'f->m_ConformanceQualifier->m_Name\s*==\s*"Operation"',
                     '',
                     text,
                 )
@@ -118,19 +119,19 @@ class LangItemInventory(unittest.TestCase):
         return bodies[0]
 
     def test_literal_predicates_require_traits(self):
-        header = compact(INDEX['model/type.hpp'].read_text(encoding='utf-8'))
-        for predicate in ('string_view', 'c_string'):
+        header = compact(INDEX['model/Type.hpp'].read_text(encoding='utf-8'))
+        for predicate in ('StringView', 'CString'):
             body = self.literal_body(header, predicate + '() const', 'bool')
-            self.assertIn('literal_role()', body)
-            self.assertNotRegex(body, r'\bname\b|_path\b')
+            self.assertIn('LiteralRole()', body)
+            self.assertNotRegex(body, r'\bm_Name\b|\bname\b|_path\b')
 
         source = compact(INDEX['sema/types/language_types.cpp'].read_text(encoding='utf-8'))
         parameters = '(const Program& program, LangItem id, Source& source, Span span)'
         lookup = self.literal_body(source, 'RequireLangStruct' + parameters, 'const Structure*')
         resolver = self.literal_body(source, 'LangItemType' + parameters, 'Type')
-        self.assertIn('program.lang_struct(id)', lookup)
-        self.assertIn('declaration->type.literal_role()!=spec.m_Literal', lookup)
-        self.assertIn('if(HasThreadBail()||!declaration){return{};}return declaration->type;', resolver)
+        self.assertIn('program.LangStruct(id)', lookup)
+        self.assertIn('declaration->m_Type.LiteralRole()!=spec.m_Literal', lookup)
+        self.assertIn('if(HasThreadBail()||!declaration){return{};}return declaration->m_Type;', resolver)
         for body in (lookup, resolver):
             self.assertNotRegex(body, r'\b(?:canonical_type|CanonicalType)\(|\bType\{')
 
@@ -144,8 +145,8 @@ class LangItemInventory(unittest.TestCase):
     def test_remaining_module_checks(self):
         # Literal imports avoid importing their own unit. Simd is a primitive.
         # Parser skips self-imports inside std.memory.core; capability_graph classifies meta descriptors.
-        entry = 'syntax/entry.cpp' if 'syntax/entry.cpp' in INDEX else 'parser.cpp'
-        declarations = 'syntax/declarations.cpp' if 'syntax/declarations.cpp' in INDEX else 'parser.cpp'
+        entry = 'syntax/Entry.cpp' if 'syntax/Entry.cpp' in INDEX else 'parser.cpp'
+        declarations = 'syntax/Declarations.cpp' if 'syntax/Declarations.cpp' in INDEX else 'parser.cpp'
         language = [(entry, 'std.string.view'), (entry, 'std.ffi.cstr'),
                     (declarations, 'std.memory.core'),
                     ('sema/types/simd.cpp', 'std.simd.Simd'),
@@ -198,9 +199,9 @@ class LangItemInventory(unittest.TestCase):
         shortcut = re.compile(r'crux_fn_std\.meta\$|(?:==|!=)\s*"std\.(?:atomic|memory(?:\.core)?)"'
                               r'|"std\.(?:atomic|memory(?:\.core)?)"\s*(?:==|!=)')
         for source, text in sources():
-            if source == ('syntax/declarations.cpp' if 'syntax/declarations.cpp' in INDEX else 'parser.cpp'):
+            if source == ('syntax/Declarations.cpp' if 'syntax/Declarations.cpp' in INDEX else 'parser.cpp'):
                 # Auto-import of size_of/align_of/offset_of skips std.memory.core itself.
-                text = text.replace('layout_query_used_ && m.name != "std.memory.core"', 'layout_query_used_')
+                text = text.replace('m_LayoutQueryUsed && m.m_Name != "std.memory.core"', 'm_LayoutQueryUsed')
             for match in shortcut.finditer(text):
                 self.fail(f'{source} dispatches by builtin spelling: {match[0]}')
 

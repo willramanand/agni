@@ -19,8 +19,8 @@ inline auto WideDecimal(Wide n) -> std::string
     std::string digits;
     for (; n != 0; n /= 10)
     {
-        auto digit = static_cast<int>(n % 10);
-        digits.push_back(static_cast<char>('0' + (digit < 0 ? -digit : digit)));
+        const auto k_Digit = static_cast<int>(n % 10);
+        digits.push_back(static_cast<char>('0' + (k_Digit < 0 ? -k_Digit : k_Digit)));
     }
     if (k_Negative)
     {

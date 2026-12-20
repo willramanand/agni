@@ -147,9 +147,9 @@ auto RvFormatField(const Structure* root, const std::vector<size_t>& path) -> st
 {
     std::string out;
     const Structure* cur = root;
-    for (size_t idx : path)
+    for (const size_t k_Idx : path)
     {
-        if (!cur || idx >= cur->m_Fields.size())
+        if (!cur || k_Idx >= cur->m_Fields.size())
         {
             return out.empty() ? "?" : out;
         }
@@ -157,7 +157,7 @@ auto RvFormatField(const Structure* root, const std::vector<size_t>& path) -> st
         {
             out += '.';
         }
-        out += cur->m_Fields[idx].m_Name;
+        out += cur->m_Fields[k_Idx].m_Name;
         cur = nullptr; // only resolve deeper if needed; field_indices below root
     }
     return out;
@@ -180,9 +180,9 @@ auto RvFormatEntryNames(const Program& program, const Structure* root, const Rec
     }
     std::string out;
     const Structure* cur = root;
-    for (size_t idx : entry.m_FieldIndices)
+    for (const size_t k_Idx : entry.m_FieldIndices)
     {
-        if (!cur || idx >= cur->m_Fields.size())
+        if (!cur || k_Idx >= cur->m_Fields.size())
         {
             return out.empty() ? RvFormatField(root, entry.m_FieldIndices) : out;
         }
@@ -190,8 +190,8 @@ auto RvFormatEntryNames(const Program& program, const Structure* root, const Rec
         {
             out += '.';
         }
-        out += cur->m_Fields[idx].m_Name;
-        cur = RvLookupStruct(program, cur->m_Fields[idx].m_Type);
+        out += cur->m_Fields[k_Idx].m_Name;
+        cur = RvLookupStruct(program, cur->m_Fields[k_Idx].m_Type);
     }
     return out;
 }
@@ -433,7 +433,28 @@ struct RvMethodWalk
                 WalkExpr(*e.m_Args[0], exclusiveCtx);
             }
             return;
-        default:
+        case Expr::Kind::Integer:
+        case Expr::Kind::Float:
+        case Expr::Kind::Boolean:
+        case Expr::Kind::Unary:
+        case Expr::Kind::Binary:
+        case Expr::Kind::Cast:
+        case Expr::Kind::Initializer:
+        case Expr::Kind::Null:
+        case Expr::Kind::Present:
+        case Expr::Kind::OptionalTest:
+        case Expr::Kind::MethodCall:
+        case Expr::Kind::Temporary:
+        case Expr::Kind::PlaceValue:
+        case Expr::Kind::New:
+        case Expr::Kind::Variant:
+        case Expr::Kind::Match:
+        case Expr::Kind::Try:
+        case Expr::Kind::Await:
+        case Expr::Kind::ArrayLiteral:
+        case Expr::Kind::ArrayRepeat:
+        case Expr::Kind::Length:
+        case Expr::Kind::PointerMethod:
             for (const auto& a : e.m_Args)
             {
                 if (a)
@@ -573,7 +594,7 @@ void InferReceiverViews(Program& program, const ReceiverViewLookup& lookup, cons
         const size_t k_UnitIdx = order[oi];
         auto& unit = *program.m_Units[k_UnitIdx];
         auto& out = perUnit[oi];
-        auto registerFn = [&](Function& f)
+        const auto k_RegisterFn = [&](Function& f)
         {
             if (f.m_SummarySkipped)
             {
@@ -596,13 +617,13 @@ void InferReceiverViews(Program& program, const ReceiverViewLookup& lookup, cons
         };
         for (auto& f : unit.m_Module.m_Functions)
         {
-            registerFn(f);
+            k_RegisterFn(f);
         }
-        for (auto& fp : unit.m_Module.m_SynthesizedMethods)
+        for (const auto& fp : unit.m_Module.m_SynthesizedMethods)
         {
             if (fp)
             {
-                registerFn(*fp);
+                k_RegisterFn(*fp);
             }
         }
     };
@@ -631,7 +652,7 @@ void InferReceiverViews(Program& program, const ReceiverViewLookup& lookup, cons
     {
         return;
     }
-    std::unordered_map<Function*, RvSelfInfo> infoMap;
+    std::unordered_map<const Function*, RvSelfInfo> infoMap;
     infoMap.reserve(totalMethods);
     std::vector<std::tuple<size_t, Function*, const Structure*>> methods;
     methods.reserve(totalMethods);
@@ -659,17 +680,17 @@ void InferReceiverViews(Program& program, const ReceiverViewLookup& lookup, cons
             }
             for (const auto& [k_Callee, k_CallSpan] : callerInfo.m_Edges)
             {
-                auto calleeIt = infoMap.find(const_cast<Function*>(k_Callee));
-                if (calleeIt != infoMap.end())
+                const auto k_CalleeIt = infoMap.find(k_Callee);
+                if (k_CalleeIt != infoMap.end())
                 {
-                    if (calleeIt->second.m_Whole)
+                    if (k_CalleeIt->second.m_Whole)
                     {
                         callerInfo.m_Whole = true;
                         callerInfo.m_WholeSpan = k_CallSpan;
                         changed = true;
                         break;
                     }
-                    for (auto ce : calleeIt->second.m_Entries)
+                    for (auto ce : k_CalleeIt->second.m_Entries)
                     {
                         ce.m_Span = k_CallSpan;
                         if (RvMergeEntry(callerInfo.m_Entries, ce))

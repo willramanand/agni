@@ -1,6 +1,5 @@
 #include <cstddef>
 #include <cstdio>
-#include <exception>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -57,10 +56,11 @@ auto TypeIdentity() -> bool
     }
     text.m_Traits = std::make_shared<Agni::TypeTraits>();
     text.m_Traits->m_Literal = Agni::LiteralRole::Text;
-    auto result = Type::Result(k_First, text);
+    const auto k_Result = Type::Result(k_First, text);
     Agni::ResetTypeInterning();
-    return Agni::InternedTypeNameBytes() == 0 && result.m_Element && result.m_Element->m_Element == k_First.m_Element &&
-           result.m_Error && result.m_Error->StringView() && !result.m_Error->CString();
+    return Agni::InternedTypeNameBytes() == 0 && k_Result.m_Element &&
+           k_Result.m_Element->m_Element == k_First.m_Element && k_Result.m_Error && k_Result.m_Error->StringView() &&
+           !k_Result.m_Error->CString();
 }
 
 auto DeclarationIdentity() -> bool
@@ -109,14 +109,14 @@ auto ArenaLifetime() -> bool
         retained = module.m_RetainedArenas.emplace_back(std::make_shared<AstArena>());
         auto& function = module.m_Functions.emplace_back();
         {
-            Agni::AstArenaScope scope(module.m_Arena.get());
+            const Agni::AstArenaScope k_Scope(module.m_Arena.get());
             function.m_Body = Agni::MakeStmt();
             function.m_Body->m_Kind = Agni::Stmt::Kind::Return;
             function.m_Body->m_Expr = Agni::MakeExpr();
             function.m_Body->m_Expr->m_Kind = Expr::Kind::Integer;
             function.m_Body->m_Expr->m_Text = "7";
         }
-        auto* node = function.m_Body->m_Expr.Get();
+        const auto* node = function.m_Body->m_Expr.Get();
         // Heap-owned nodes must be destroyed while both arenas still exist.
         auto& root = module.m_Constants.emplace_back().m_Expr;
         root = Agni::MakeExpr();
@@ -125,7 +125,7 @@ auto ArenaLifetime() -> bool
                                                     {
                                                         releasedBeforeArenas =
                                                             !current.expired() && !retained.expired();
-                                                        delete expr;
+                                                        std::default_delete<const Expr>{}(expr);
                                                     });
         Agni::Module moved = std::move(module);
         auto& body = moved.m_Functions.front().m_Body;
@@ -141,28 +141,20 @@ auto ArenaLifetime() -> bool
 
 auto main() -> int
 {
-    try
+    if (!TypeIdentity())
     {
-        if (!TypeIdentity())
-        {
-            std::fputs("type identity or reset lifetime failed\n", stderr);
-            return 1;
-        }
-        if (!DeclarationIdentity())
-        {
-            std::fputs("declaration binding failed\n", stderr);
-            return 1;
-        }
-        if (!ArenaLifetime())
-        {
-            std::fputs("module arena lifetime failed\n", stderr);
-            return 1;
-        }
-        return 0;
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "%s\n", error.what());
+        std::fputs("type identity or reset lifetime failed\n", stderr);
         return 1;
     }
+    if (!DeclarationIdentity())
+    {
+        std::fputs("declaration binding failed\n", stderr);
+        return 1;
+    }
+    if (!ArenaLifetime())
+    {
+        std::fputs("module arena lifetime failed\n", stderr);
+        return 1;
+    }
+    return 0;
 }

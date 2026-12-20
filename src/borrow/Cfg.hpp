@@ -24,7 +24,7 @@ auto MayNeedCleanup(const Type& t) -> bool;
 // One step of a block, in evaluation order.
 struct Instruction
 {
-    enum Kind : uint8_t
+    enum class Kind : uint8_t
     {
         Evaluate, // `expr` finished: record point of `expr`, then uses `symbol`
                   // (if >= 0)
@@ -32,7 +32,7 @@ struct Instruction
         Before,   // record point before `stmt`
         After,    // record point after `stmt`
         Arm       // record point of `arm` (after its bindings), which it defines
-    } m_Kind;
+    } m_Kind = Kind::Evaluate;
     int m_Symbol = -1;
     Expr* m_Expr = nullptr;
     Stmt* m_Stmt = nullptr;
@@ -123,7 +123,7 @@ auto ChainRoot(const Expr& e) -> int;
 // then its branch decides which successors get a state.
 struct Step
 {
-    enum Kind : uint8_t
+    enum class Kind : uint8_t
     {
         Enter,        // `stmt` starts: one work unit, prune at its Before point
         Simple,       // `stmt` is a binding / assignment / expression / discard / defer
@@ -137,7 +137,7 @@ struct Step
         ReturnEval,   // L7.7: evaluate return value before running active `defer`s
         ReturnFinish, // L7.7: finish return after closing scopes and `defer`s
         End           // the body falls off its end: results must be handled
-    } m_Kind;
+    } m_Kind = Kind::Enter;
     int m_Level = 0; // scope level the step runs at
     const Stmt* m_Stmt = nullptr;
     const MatchArm* m_Arm = nullptr;
@@ -146,13 +146,13 @@ struct Step
 
 struct ForwardBlock
 {
-    enum Branch : uint8_t
+    enum class Branch : uint8_t
     {
         Goto, // every successor gets the block's state
         If,   // `stmt` If / IfLet: successors {yes, no}
         Loop, // `stmt` While / For head: successors {body} or {body, exit}
         Match // `stmt` Match: one successor per arm, in arm order
-    } m_Branch = Goto;
+    } m_Branch = Branch::Goto;
     bool m_LoopHead = false;
     // An incoming edge is the predecessor and the index of this block in its
     // successors, so the join reads the predecessor's output slot directly (a

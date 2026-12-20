@@ -49,8 +49,10 @@ constexpr std::array<std::string_view, 5> k_HookKinds = {"args", "ignore_sigpipe
 // (`spawn`) checked under S1-S2 borrow scoping outside `shipped_std`.
 constexpr std::array<std::string_view, 2> k_ScopeRoles = {"entry", "spawn"};
 constexpr unsigned k_Record = Target::k_Struct | Target::k_CStruct | Target::k_CUnion;
-constexpr unsigned k_DeprecatedTargets = Target::k_Function | Target::k_CFunction | Target::k_Struct | Target::k_CStruct | Target::k_CUnion | Target::k_Distinct | Target::k_Enum | Target::k_Variant |
-                                         Target::k_Interface | Target::k_TypeAlias | Target::k_Constant | Target::k_Static | Target::k_Field | Target::k_GpuField | Target::k_CField;
+constexpr unsigned k_DeprecatedTargets =
+    Target::k_Function | Target::k_CFunction | Target::k_Struct | Target::k_CStruct | Target::k_CUnion |
+    Target::k_Distinct | Target::k_Enum | Target::k_Variant | Target::k_Interface | Target::k_TypeAlias |
+    Target::k_Constant | Target::k_Static | Target::k_Field | Target::k_GpuField | Target::k_CField;
 // Attachment table (history.md#layout-control, D-C52 [L]).
 // Layout rows not effective yet (D695) on a target are refused (E0901): align
 // is effective on struct since H3.1b, field + c struct since H3.1b2 (c union
@@ -60,11 +62,41 @@ constexpr unsigned k_DeprecatedTargets = Target::k_Function | Target::k_CFunctio
 constexpr auto k_Table = std::to_array<Entry>({
     {"task", "local", Target::k_Function, Argument::None, {}, "async fn declarations", Target::k_Function},
     {"task", "no_share", Target::k_Function, Argument::None, {}, "async fn declarations", Target::k_Function},
-    {"task", "not_across_await", Target::k_Struct | Target::k_Enum, Argument::None, {}, "struct and enum declarations", Target::k_Struct | Target::k_Enum},
-    {"task", "fixed", Target::k_Struct | Target::k_Enum, Argument::None, {}, "struct and enum declarations", Target::k_Struct | Target::k_Enum},
-    {"target", "os", Target::k_Declaration, Argument::TargetValue, {}, "imports and declarations", Target::k_Declaration},
-    {"target", "arch", Target::k_Declaration, Argument::TargetValue, {}, "imports and declarations", Target::k_Declaration},
-    {"target", "family", Target::k_Declaration, Argument::TargetValue, {}, "imports and declarations", Target::k_Declaration},
+    {"task",
+     "not_across_await",
+     Target::k_Struct | Target::k_Enum,
+     Argument::None,
+     {},
+     "struct and enum declarations",
+     Target::k_Struct | Target::k_Enum},
+    {"task",
+     "fixed",
+     Target::k_Struct | Target::k_Enum,
+     Argument::None,
+     {},
+     "struct and enum declarations",
+     Target::k_Struct | Target::k_Enum},
+    {"target",
+     "os",
+     Target::k_Declaration,
+     Argument::TargetValue,
+     {},
+     "imports and declarations",
+     Target::k_Declaration},
+    {"target",
+     "arch",
+     Target::k_Declaration,
+     Argument::TargetValue,
+     {},
+     "imports and declarations",
+     Target::k_Declaration},
+    {"target",
+     "family",
+     Target::k_Declaration,
+     Argument::TargetValue,
+     {},
+     "imports and declarations",
+     Target::k_Declaration},
     {"layout",
      "align",
      k_Record | Target::k_Field | Target::k_Static,
@@ -72,7 +104,13 @@ constexpr auto k_Table = std::to_array<Entry>({
      {},
      "struct, c struct, c union, their fields, static",
      Target::k_Struct | Target::k_CStruct | Target::k_CUnion | Target::k_Field | Target::k_Static},
-    {"layout", "packed", Target::k_Struct | Target::k_CStruct, Argument::OptionalPowerOfTwo, {}, "struct, c struct", Target::k_Struct | Target::k_CStruct},
+    {"layout",
+     "packed",
+     Target::k_Struct | Target::k_CStruct,
+     Argument::OptionalPowerOfTwo,
+     {},
+     "struct, c struct",
+     Target::k_Struct | Target::k_CStruct},
     {"layout", "bits", Target::k_Field, Argument::BitWidth, {}, "fields of struct, c struct", Target::k_Field},
     // H3.4a: std140 / std430 / scalar check (layout::GpuCheck); `hlsl_cbuffer`
     // lands in H3.4b (Parser::AttachBuiltins refuses it, E0901).
@@ -106,25 +144,40 @@ constexpr auto k_Table = std::to_array<Entry>({
     // LC7: marks declared `@link::library(...)` on this extern as vendored C
     // archive(s) so missing vendor `DEPS` errors (E9002) instead of falling
     // back to OS `-l` system links.
-    {"link", "vendor", Target::k_CFunction | Target::k_Static, Argument::None, {}, "extern C fn, extern C let / var", Target::k_CFunction | Target::k_Static},
+    {"link",
+     "vendor",
+     Target::k_CFunction | Target::k_Static,
+     Argument::None,
+     {},
+     "extern C fn, extern C let / var",
+     Target::k_CFunction | Target::k_Static},
     // L4: compile-time file / directory embed (history.md#core-ergonomics
     // section 4); expression position only.
     {"build", "embed", Target::k_Expression, Argument::EmbedPath, {}, "expressions", Target::k_Expression},
     {"build", "embed_text", Target::k_Expression, Argument::EmbedPath, {}, "expressions", Target::k_Expression},
     {"build", "embed_dir", Target::k_Expression, Argument::EmbedPath, {}, "expressions", Target::k_Expression},
-    {"runtime", "lang_item", Target::k_Struct | Target::k_CStruct | Target::k_Enum | Target::k_Interface | Target::k_Function, Argument::Choice, k_LangItems,
-     "struct, c struct, enum, interface and fn declarations in shipped std",
+    {"runtime", "lang_item",
+     Target::k_Struct | Target::k_CStruct | Target::k_Enum | Target::k_Interface | Target::k_Function, Argument::Choice,
+     k_LangItems, "struct, c struct, enum, interface and fn declarations in shipped std",
      Target::k_Struct | Target::k_CStruct | Target::k_Enum | Target::k_Interface | Target::k_Function},
     // SA.6 slice 3 (D-C296): a bodiless shipped-std `fn` whose semantics the
     // compiler provides
     // (`std::memory` intrinsics); the checker binds calls by this marker, not
     // by a name list.
-    {"runtime", "builtin", Target::k_Function, Argument::None, {}, "fn declarations in shipped std", Target::k_Function},
+    {"runtime",
+     "builtin",
+     Target::k_Function,
+     Argument::None,
+     {},
+     "fn declarations in shipped std",
+     Target::k_Function},
     // SA.6 slice 2 (D-C295): a shipped-std print fn; a statement call
     // `f($"..")` formats into the callee module's `fmt::Handler` type made by
     // `Handler.to(k)`, k = the choice's index.
-    {"runtime", "print", Target::k_Function, Argument::Choice, k_PrintStreams, "fn declarations in shipped std", Target::k_Function},
-    {"runtime", "hook", Target::k_Function, Argument::Choice, k_HookKinds, "fn declarations in shipped std", Target::k_Function},
+    {"runtime", "print", Target::k_Function, Argument::Choice, k_PrintStreams, "fn declarations in shipped std",
+     Target::k_Function},
+    {"runtime", "hook", Target::k_Function, Argument::Choice, k_HookKinds, "fn declarations in shipped std",
+     Target::k_Function},
     {"runtime", "scope", Target::k_Function, Argument::Choice, k_ScopeRoles, "fn declarations", Target::k_Function},
     // H7.4 (spec 15 SIMD rule 7, D-H7.8): a fn compiled with these LLVM
     // per-arch features (names checked against the target's feature table,
@@ -137,11 +190,12 @@ constexpr auto k_Table = std::to_array<Entry>({
     {"runtime", "panic", Target::k_Function, Argument::None, {}, "free function", Target::k_Function},
     // UA.1 (history.md#user-annotations, D-GX.79): marks a struct as a user
     // annotation type.
-    {"meta", "annotation", Target::k_Struct, Argument::TargetList, k_AnnotationTargets, "struct declarations", Target::k_Struct},
+    {"meta", "annotation", Target::k_Struct, Argument::TargetList, k_AnnotationTargets, "struct declarations",
+     Target::k_Struct},
     // UA.6 (spec 13, D-GX.85): opts a struct into exposing non-pub fields to
     // external `meta::fields<T>()`.
-    {"meta", "fields", Target::k_Struct | Target::k_CStruct, Argument::Choice, k_MetaFieldsChoices, "struct and c struct declarations",
-     Target::k_Struct | Target::k_CStruct},
+    {"meta", "fields", Target::k_Struct | Target::k_CStruct, Argument::Choice, k_MetaFieldsChoices,
+     "struct and c struct declarations", Target::k_Struct | Target::k_CStruct},
     // Test filtering and concurrency metadata on `test "..."` declarations.
     {"test", "tag", Target::k_Test, Argument::TagList, {}, "test declarations", Target::k_Test},
     {"test", "serial", Target::k_Test, Argument::None, {}, "test declarations", Target::k_Test},

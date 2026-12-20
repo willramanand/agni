@@ -31,7 +31,7 @@ namespace Agni::BorrowInternal
 
 void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState outer)
 {
-    FullExprScope fullExpr(*this);
+    const FullExprScope k_FullExpr(*this);
     if (BorrowAborted())
     {
         return;
@@ -57,7 +57,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
             if (state.Reachable())
             {
                 auto& local = state.LocalMut(st.m_Symbol);
-                local.m_Status = Local::Moved;
+                local.m_Status = Local::Status::Moved;
                 local.m_MoveSite = {st.m_Span};
             }
             break;
@@ -90,7 +90,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
                 m_Owner.m_RestoreTargets = m_Targets;
                 m_Owner.m_RestoreMoved = m_Moved;
             }
-        } restoreScope{*this, m_RestorePlace, m_RestoreValue, m_RestoreTargets, m_RestoreMoved};
+        } const k_RestoreScope{*this, m_RestorePlace, m_RestoreValue, m_RestoreTargets, m_RestoreMoved};
         m_RestorePlace = nullptr;
         // HX1.2 (D1000): overwriting a whole local drops its old value after the
         // right side is evaluated, which already released the loans the old value
@@ -101,8 +101,8 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
         if (st.m_Op == "=" && st.m_Place->m_Kind == Expr::Kind::Name && st.m_Place->m_LinkName.Empty())
         {
             const auto* old = state.Local(st.m_Place->m_Symbol);
-            targetReady = old && old->m_Status == Local::Ready;
-            if (old && old->m_Status != Local::Moved && old->m_Type.DropReadsLoans())
+            targetReady = old && old->m_Status == Local::Status::Ready;
+            if (old && old->m_Status != Local::Status::Moved && old->m_Type.DropReadsLoans())
             {
                 overwritten = old->m_Value.m_References.Def();
             }
@@ -116,14 +116,15 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
             // superset, sound; imprecise: a sibling field's reborrow live across
             // the overwrite is E0202, debt row, seed FO1).
             const Expr* root = st.m_Place.Get();
-            while ((root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Dereference) && !root->m_Args.empty())
+            while ((root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Dereference) &&
+                   !root->m_Args.empty())
             {
                 root = root->m_Args[0].Get();
             }
             if (root->m_Kind == Expr::Kind::Name && root->m_LinkName.Empty())
             {
                 const auto* holder = state.Local(root->m_Symbol);
-                if (holder && holder->m_Status != Local::Moved)
+                if (holder && holder->m_Status != Local::Status::Moved)
                 {
                     overwritten = holder->m_Value.m_References.Def();
                 }
@@ -162,14 +163,14 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
                 {
                     return;
                 }
-                auto reservation = Borrow(*st.m_Place, handle, false, state);
+                const auto k_Reservation = Borrow(*st.m_Place, handle, false, state);
                 if (BorrowAborted())
                 {
                     return;
                 }
-                target.m_Permits.Insert(reservation.m_Loan);
-                AddParent(target, reservation.m_Loan);
-                state.Hold({reservation, target.m_Certain});
+                target.m_Permits.Insert(k_Reservation.m_Loan);
+                AddParent(target, k_Reservation.m_Loan);
+                state.Hold({k_Reservation, target.m_Certain});
             }
         }
         if (st.m_Op != "=")
@@ -218,9 +219,9 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
         }
         for (const auto& place : targets)
         {
-            for (int id : value.m_Moves)
+            for (const int k_Id : value.m_Moves)
             {
-                if (place.m_Path.m_Root == LocalRoot(id))
+                if (place.m_Path.m_Root == LocalRoot(k_Id))
                 {
                     FailBorrow(m_Source, "E0205", "overlapping move/reassignment is forbidden", st.m_Span);
                     return;
@@ -267,8 +268,8 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
         }
         else if (st.m_Place->m_Kind == Expr::Kind::Name)
         {
-            int id = st.m_Place->m_Symbol;
-            if (const auto& old = state.LocalAt(id); !old.m_PendingResults.Empty())
+            const int k_Id = st.m_Place->m_Symbol;
+            if (const auto& old = state.LocalAt(k_Id); !old.m_PendingResults.Empty())
             {
                 if (AnyResult(old.m_Type, old.m_PendingResults))
                 {
@@ -280,7 +281,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
                 }
                 if (AbandonPaths(old.m_Type, old.m_PendingResults))
                 {
-                    FailLinear(old, "a linear value cannot be overwritten before it is consumed", st.m_Span, id,
+                    FailLinear(old, "a linear value cannot be overwritten before it is consumed", st.m_Span, k_Id,
                                "overwrite");
                     return;
                 }
@@ -289,15 +290,15 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
             // propagate moves from the initializer of its base into the result.
             // Check the target's transition too, preserving refills of existing
             // holes.
-            if (value.m_Moves.Contains(id) ||
-                (targetReady && state.LocalAt(id).m_Status != Local::Ready && !NarrowsLocal(right, id)))
+            if (value.m_Moves.Contains(k_Id) ||
+                (targetReady && state.LocalAt(k_Id).m_Status != Local::Status::Ready && !NarrowsLocal(right, k_Id)))
             {
                 FailBorrow(m_Source, "E0205", "self-move and overlapping move/reassignment are forbidden", st.m_Span);
                 return;
             }
             // HX1.2 (D1000): the old value is dropped here, before the new one is
             // stored.
-            if (state.LocalAt(id).m_Status != Local::Moved)
+            if (state.LocalAt(k_Id).m_Status != Local::Status::Moved)
             {
                 DropCarried(overwritten, state, st.m_Span);
                 if (BorrowAborted())
@@ -305,8 +306,8 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
                     return;
                 }
             }
-            const int k_Level = state.LocalAt(id).m_Scope;
-            StoreLocal(state, id, st.m_Type, std::move(value), k_Level, st.m_Span, right);
+            const int k_Level = state.LocalAt(k_Id).m_Scope;
+            StoreLocal(state, k_Id, st.m_Type, std::move(value), k_Level, st.m_Span, right);
         }
         else if (st.m_Place->m_Kind == Expr::Kind::Index)
         {
@@ -444,7 +445,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
             auto& local = state.LocalMut(st.m_Expr->m_Symbol);
             if (st.m_ConsumeSelf)
             {
-                if (local.m_Status != Local::Ready)
+                if (local.m_Status != Local::Status::Ready)
                 {
                     FailLocalMoved(local, "'self' was already moved or consumed", st.m_Span);
                     return;
@@ -497,14 +498,14 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
             // none), so the destructured value ends here, root obligation included.
             AbandonPaths(local.m_Type, local.m_PendingResults);
             local.m_PendingResults = {};
-            local.m_Status = Local::Moved;
+            local.m_Status = Local::Status::Moved;
             local.m_MoveSite = {st.m_Span};
             local.m_Value.m_References.Clear();
             break;
         }
-        if (auto value = Expression(*st.m_Expr, state); st.m_Kind == Stmt::Kind::Expression && !BorrowAborted())
+        if (const auto k_Value = Expression(*st.m_Expr, state); st.m_Kind == Stmt::Kind::Expression && !BorrowAborted())
         {
-            AbandonPaths(st.m_Expr->m_Type, value.m_Results);
+            AbandonPaths(st.m_Expr->m_Type, k_Value.m_Results);
         }
         if (BorrowAborted())
         {
@@ -515,7 +516,16 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
         // L7.7: registration executes nothing eagerly; body runs at exit edges in
         // ForwardBuilder.
         break;
-    default:
+    case Stmt::Kind::Block:
+    case Stmt::Kind::If:
+    case Stmt::Kind::IfLet:
+    case Stmt::Kind::While:
+    case Stmt::Kind::For:
+    case Stmt::Kind::Return:
+    case Stmt::Kind::Break:
+    case Stmt::Kind::Continue:
+    case Stmt::Kind::Match:
+    case Stmt::Kind::ConstFor:
         FailBorrow(m_Source, "E9000", "internal error: control flow reached a simple statement", st.m_Span);
         return;
     }
@@ -534,7 +544,7 @@ void BorrowChecker::StaticDefsCheck(uint32_t block, size_t index, size_t mark)
     {
         return;
     }
-    MeterPause pause;
+    const MeterPause k_Pause;
     const auto& log = *BorrowSparse::Writes();
     std::unordered_set<int> died;
     for (size_t i = mark; i < log.size(); ++i)
@@ -586,17 +596,17 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
                 BorrowSparse::Writes() = nullptr;
             }
         }
-    } staticScope(*this);
+    } const k_StaticScope(*this);
     const auto k_BlockAt = static_cast<uint32_t>(&block - graph.m_Blocks.data());
     const auto k_Steps = graph.BlockSteps(k_BlockAt);
     size_t stepIndex = 0;
     size_t mark = 0;
-    auto startStep = [&](size_t index)
+    const auto k_StartStep = [&](size_t index)
     {
         stepIndex = index;
         mark = BorrowSparse::Writes() ? BorrowSparse::Writes()->size() : 0;
     };
-    auto defsCheck = [&]
+    const auto k_DefsCheck = [&]
     {
         StaticDefsCheck(k_BlockAt, stepIndex, mark);
     };
@@ -611,52 +621,58 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
         {
             return;
         }
-        startStep(index);
+        k_StartStep(index);
         m_Scope = step.m_Level;
         switch (step.m_Kind)
         {
-        case Step::Enter:
+        case Step::Kind::Enter:
             Charge(1);
-            Prune(state, m_Liveness->Before(step.m_Stmt));
+            if (m_Liveness.has_value())
+            {
+                Prune(state, m_Liveness->Before(step.m_Stmt));
+            }
             break;
-        case Step::Simple:
+        case Step::Kind::Simple:
             Simple(*step.m_Stmt, state);
             break;
-        case Step::Close:
+        case Step::Kind::Close:
         {
             const auto k_ScopeSyms = graph.ScopeSymbols(step.m_Scope);
             Close(state, step.m_Level, k_ScopeSyms.data(), step.m_Count);
             break;
         }
-        case Step::Prune:
-            Prune(state, m_Liveness->After(step.m_Stmt));
+        case Step::Kind::Prune:
+            if (m_Liveness.has_value())
+            {
+                Prune(state, m_Liveness->After(step.m_Stmt));
+            }
             break;
-        case Step::ClearHeld:
+        case Step::Kind::ClearHeld:
             state.ClearHeld();
             break;
-        case Step::ArmExpr:
+        case Step::Kind::ArmExpr:
         {
-            FullExprScope fullExpr(*this);
+            const FullExprScope k_FullExpr(*this);
             Expression(*step.m_Arm->m_Expr, state);
             break;
         }
-        case Step::ArmGuard:
+        case Step::Kind::ArmGuard:
             GuardExpression(*step.m_Arm, state);
             break;
-        case Step::Return:
+        case Step::Kind::Return:
         {
             const auto& st = *step.m_Stmt;
             if (st.m_Expr)
             {
-                FullExprScope fullExpr(*this);
-                auto value = Expression(*st.m_Expr, state);
+                const FullExprScope k_FullExpr(*this);
+                const auto k_Value = Expression(*st.m_Expr, state);
                 if (BorrowAborted())
                 {
                     return;
                 }
                 if (!state.Reachable())
                 {
-                    defsCheck(); // the expression's writes before it diverged
+                    k_DefsCheck(); // the expression's writes before it diverged
                     return;
                 }
                 CheckHoles(state,
@@ -665,7 +681,7 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
                 {
                     return;
                 }
-                VerifyReturn(value, st.m_Span);
+                VerifyReturn(k_Value, st.m_Span);
                 if (BorrowAborted())
                 {
                     return;
@@ -678,15 +694,15 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
             {
                 return;
             }
-            defsCheck();
+            k_DefsCheck();
             return;
         }
-        case Step::ReturnEval:
+        case Step::Kind::ReturnEval:
         {
             const auto& st = *step.m_Stmt;
             if (st.m_Expr)
             {
-                FullExprScope fullExpr(*this);
+                const FullExprScope k_FullExpr(*this);
                 auto value = Expression(*st.m_Expr, state);
                 if (BorrowAborted())
                 {
@@ -694,7 +710,7 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
                 }
                 if (!state.Reachable())
                 {
-                    defsCheck();
+                    k_DefsCheck();
                     return;
                 }
                 CheckHoles(state, st.m_Span);
@@ -712,7 +728,7 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
             state.SetHeldResults({});
             break;
         }
-        case Step::ReturnFinish:
+        case Step::Kind::ReturnFinish:
         {
             state.DropDeferredIf(
                 [](const Deferred& action)
@@ -726,23 +742,23 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
             {
                 return;
             }
-            defsCheck();
+            k_DefsCheck();
             return;
         }
-        case Step::End:
+        case Step::Kind::End:
             CheckResults(state, m_Function.m_Span, false);
             if (BorrowAborted())
             {
                 return;
             }
-            defsCheck();
+            k_DefsCheck();
             return;
         }
         if (BorrowAborted())
         {
             return;
         }
-        defsCheck();
+        k_DefsCheck();
         if (BorrowAborted())
         {
             return;
@@ -752,25 +768,25 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
     {
         return;
     }
-    startStep(k_Steps.size());
+    k_StartStep(k_Steps.size());
     m_Scope = block.m_Level;
     switch (block.m_Branch)
     {
-    case BorrowCfg::ForwardBlock::Goto:
+    case BorrowCfg::ForwardBlock::Branch::Goto:
         for (auto& out : outs)
         {
             out = state;
         }
         break;
-    case BorrowCfg::ForwardBlock::If:
+    case BorrowCfg::ForwardBlock::Branch::If:
         BranchIf(*block.m_Stmt, std::move(state), outs);
         break;
-    case BorrowCfg::ForwardBlock::Loop:
+    case BorrowCfg::ForwardBlock::Branch::Loop:
     {
         const auto& st = *block.m_Stmt;
         if (st.m_Condition)
         {
-            FullExprScope fullExpr(*this);
+            const FullExprScope k_FullExpr(*this);
             Expression(*st.m_Condition, state);
         }
         if (BorrowAborted() || !state.Reachable())
@@ -796,11 +812,11 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
         }
         break;
     }
-    case BorrowCfg::ForwardBlock::Match:
+    case BorrowCfg::ForwardBlock::Branch::Match:
         BranchMatch(*block.m_Stmt, std::move(state), outs);
         break;
     }
-    defsCheck();
+    k_DefsCheck();
 }
 
 } // namespace Agni::BorrowInternal

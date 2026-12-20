@@ -215,7 +215,7 @@ auto ClonePatternHeap(const MatchPattern* src, size_t depth, size_t maxDepth) ->
 auto CloneArmHeap(const MatchArm& src, size_t depth, size_t maxDepth) -> AstPtr<MatchArm>
 {
     CheckDepth(depth, maxDepth);
-    auto out = AstPtr<MatchArm>::FromHeap(new MatchArm{});
+    auto out = AstPtr<MatchArm>::FromHeap(std::make_unique<MatchArm>());
     out->m_Span = src.m_Span;
     out->m_Variant = src.m_Variant;
     out->m_Fields = src.m_Fields;
@@ -274,7 +274,7 @@ auto CloneArmHeap(const MatchArm& src, size_t depth, size_t maxDepth) -> AstPtr<
 auto CloneExprHeap(const Expr& src, size_t depth, size_t maxDepth) -> E
 {
     CheckDepth(depth, maxDepth);
-    auto out = AstPtr<Expr>::FromHeap(new Expr{});
+    auto out = AstPtr<Expr>::FromHeap(std::make_unique<Expr>());
     out->m_Kind = src.m_Kind;
     out->m_Span = src.m_Span;
     out->m_Text = src.m_Text;
@@ -347,7 +347,7 @@ auto CloneExprHeap(const Expr& src, size_t depth, size_t maxDepth) -> E
 auto CloneStmtHeap(const Stmt& src, size_t depth, size_t maxDepth) -> S
 {
     CheckDepth(depth, maxDepth);
-    auto out = AstPtr<Stmt>::FromHeap(new Stmt{});
+    auto out = AstPtr<Stmt>::FromHeap(std::make_unique<Stmt>());
     out->m_Kind = src.m_Kind;
     out->m_MutableBinding = src.m_MutableBinding;
     out->m_ValueFirst = src.m_ValueFirst;
@@ -414,7 +414,7 @@ auto ToSharedExpr(AstPtr<Expr>&& root) -> std::shared_ptr<Expr>
     {
         return std::shared_ptr<Expr>(root.ReleaseHeapRaw());
     }
-    AstArenaPauseGuard pause;
+    const AstArenaPauseGuard k_Pause;
     E cloned = CloneExprHeap(*root, 0, k_MaxDepth);
     root.Reset();
     return std::shared_ptr<Expr>(cloned.ReleaseHeapRaw());

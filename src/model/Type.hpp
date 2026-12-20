@@ -40,6 +40,7 @@ struct TypeFlags
     Caps m_Caps;
 };
 struct TypeFlagsMemo;
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- Public thread-local borrow-run memo hook.
 extern thread_local TypeFlagsMemo* g_ActiveTypeFlags;
 auto MemoizedTypeFlags(const Type& type) -> const TypeFlags*;
 // This thread's memo for check_borrows run `run` (emptied when the run

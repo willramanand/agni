@@ -54,10 +54,15 @@ public:
         BorrowPlace::IdPool::Iterator m_At;
 
     public:
+        // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ iterator customization point.
         using value_type = int;
+        // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ iterator customization point.
         using difference_type = std::ptrdiff_t;
+        // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ iterator customization point.
         using reference = int;
+        // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ iterator customization point.
         using pointer = void;
+        // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ iterator customization point.
         using iterator_category = std::forward_iterator_tag;
         Iterator() = default;
         explicit Iterator(BorrowPlace::IdPool::Iterator at) : m_At(std::move(at))
@@ -77,17 +82,19 @@ public:
     IdSet() = default;
     IdSet(std::initializer_list<int> items)
     {
-        for (int item : items)
+        for (const int k_Item : items)
         {
-            Insert(item);
+            Insert(k_Item);
         }
     }
     [[nodiscard]]
+    // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ range customization point.
     auto begin() const -> Iterator
     {
         return m_Id ? Iterator(BorrowPlace::IdPool::Iterator(&Ids(), m_Id)) : Iterator();
     }
     [[nodiscard]]
+    // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ range customization point.
     auto end() const -> Iterator
     {
         return {};
@@ -127,7 +134,7 @@ public:
         return result;
     }
     [[nodiscard]]
-    BorrowPlace::IdPool::Id Raw() const
+    auto Raw() const -> BorrowPlace::IdPool::Id
     {
         return m_Id;
     }
@@ -146,7 +153,7 @@ public:
 
 struct Reference
 {
-    int m_Loan;
+    int m_Loan = 0;
     IdSet m_Permits;
     // Position of the pointer inside the carried value, independent of its
     // referent path.
@@ -167,9 +174,9 @@ struct ReferenceTraits
     static auto Hash(const Reference& reference) -> size_t
     {
         size_t hash = BorrowPlace::Mix(static_cast<size_t>(reference.m_Loan), reference.m_Permits.Raw());
-        for (size_t field : reference.m_At)
+        for (const size_t k_Field : reference.m_At)
         {
-            hash = BorrowPlace::Mix(hash, field);
+            hash = BorrowPlace::Mix(hash, k_Field);
         }
         return hash;
     }
@@ -203,12 +210,14 @@ class LoanSet
 public:
     using Iterator = LoanPool::Iterator;
     [[nodiscard]]
-    Iterator begin() const
+    // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ range customization point.
+    auto begin() const -> Iterator
     {
         return m_Id ? Iterator(&LoanSets(), m_Id) : Iterator();
     }
     [[nodiscard]]
-    Iterator end() const
+    // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ range customization point.
+    auto end() const -> Iterator
     {
         return {};
     }
@@ -225,7 +234,7 @@ public:
     // The interned set's id: equal sets, equal keys (the sp6e1 region table
     // hash-conses by it).
     [[nodiscard]]
-    LoanPool::Id Key() const
+    auto Key() const -> LoanPool::Id
     {
         return m_Id;
     }
@@ -431,7 +440,7 @@ public:
     // seeds with these. sp6f H side (D414): the region handle (null when eager or
     // empty), for memos keyed by it.
     [[nodiscard]]
-    RefRegions::Handle Region() const
+    auto Region() const -> RefRegions::Handle
     {
         return m_Region;
     }
@@ -469,7 +478,7 @@ inline void NoteHolder(const RefSet& refs, int key, Agni::Borrow::NoteSite site)
 struct Loan
 {
     Path m_Path;
-    bool m_Mut;
+    bool m_Mut = false;
     Span m_Span;
     bool m_HandleRead = false;
     // CX-688: a shared loan on a raw pointer's place taken by `&*p` / `&mut *p`

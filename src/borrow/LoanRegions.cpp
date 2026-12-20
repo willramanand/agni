@@ -21,7 +21,7 @@ auto BorrowChecker::Active(const State& state, int ignoreLocal, std::optional<si
     -> BorrowChecker::Live
 {
     Live result;
-    auto add = [&](const Reference& reference, bool certain)
+    const auto k_Add = [&](const Reference& reference, bool certain)
     {
         Charge(1);
         result.m_All.Merge(reference.m_Permits);
@@ -34,13 +34,13 @@ auto BorrowChecker::Active(const State& state, int ignoreLocal, std::optional<si
     for (const int k_Id : state.Borrowers())
     {
         const auto* local = state.Local(k_Id);
-        if (!local || k_Id == ignoreLocal || local->m_Status == Local::Moved)
+        if (!local || k_Id == ignoreLocal || local->m_Status == Local::Status::Moved)
         {
             continue;
         }
         for (const auto& reference : local->m_Value.m_References.Check())
         {
-            add(reference, local->m_Status == Local::Ready && CertainReference(local->m_Value, reference));
+            k_Add(reference, local->m_Status == Local::Status::Ready && CertainReference(local->m_Value, reference));
         }
     }
     if (CloseCheck())
@@ -71,7 +71,7 @@ auto BorrowChecker::Active(const State& state, int ignoreLocal, std::optional<si
         {
             for (const auto& reference : value.m_References.Check())
             {
-                add(reference, action.m_Certain && CertainReference(value, reference));
+                k_Add(reference, action.m_Certain && CertainReference(value, reference));
             }
         }
     }
@@ -80,14 +80,14 @@ auto BorrowChecker::Active(const State& state, int ignoreLocal, std::optional<si
         const auto& held = state.Held()[i];
         if (!held.m_Value)
         {
-            add(held.m_Reference, held.m_Certain);
+            k_Add(held.m_Reference, held.m_Certain);
             continue;
         }
         // D165: certain only for a lone reference (certain_reference checks there
         // is one)
         for (const auto& reference : held.m_Value->m_References.Check())
         {
-            add(reference, held.m_Certain && CertainReference(*held.m_Value, reference));
+            k_Add(reference, held.m_Certain && CertainReference(*held.m_Value, reference));
         }
     }
     return result;
@@ -99,22 +99,22 @@ auto BorrowChecker::PermitsOf(const RefSet& refs) -> IdSet
     {
         return {};
     }
-    SiteScope siteScope(Site::Region);
+    const SiteScope k_SiteScope(Site::Region);
     const RefRegions::Handle k_Region = refs.Region();
     if (!k_Region)
     {
         return {};
     }
     IdSet result;
-    auto found = m_PermitMemo.find(k_Region);
-    if (found != m_PermitMemo.end() && found->second.m_Generation == k_Region->m_Generation)
+    const auto k_Found = m_PermitMemo.find(k_Region);
+    if (k_Found != m_PermitMemo.end() && k_Found->second.m_Generation == k_Region->m_Generation)
     {
         Charge(1);
         if (WorkStopped())
         {
             return {};
         }
-        result = found->second.m_Permits;
+        result = k_Found->second.m_Permits;
     }
     else
     {
@@ -132,7 +132,7 @@ auto BorrowChecker::PermitsOf(const RefSet& refs) -> IdSet
     // per-reference permit scan of the materialized set (E9000 on a difference).
     if (SparseCrosscheck())
     {
-        MeterPause pause;
+        const MeterPause k_Pause;
         IdSet scan;
         for (const auto& reference : refs.Check())
         {
@@ -198,7 +198,7 @@ auto BorrowChecker::PermitFold(RefRegions::Handle region) -> IdSet
 
 auto BorrowChecker::EscapeExplicit(const LoanSet& refs) -> EscapeSummary
 {
-    SiteScope siteScope(Site::Region);
+    const SiteScope k_SiteScope(Site::Region);
     EscapeSummary summary;
     const std::optional<Root> k_Origin =
         m_Function.m_BorrowSource
@@ -220,9 +220,9 @@ auto BorrowChecker::EscapeExplicit(const LoanSet& refs) -> EscapeSummary
             summary.m_Foreign || (k_Origin && root != *k_Origin && !StaticTextRoot(root) && !MoreSourceRoot(root));
         summary.m_TempResource = summary.m_TempResource || m_TemporaryResources.contains(root);
         summary.m_TempRoot = summary.m_TempRoot || m_TemporaryRoots.contains(root);
-        if (auto found = m_RootScopes.find(root); found != m_RootScopes.end())
+        if (const auto k_Found = m_RootScopes.find(root); k_Found != m_RootScopes.end())
         {
-            summary.m_MaxScope = std::max(summary.m_MaxScope, found->second);
+            summary.m_MaxScope = std::max(summary.m_MaxScope, k_Found->second);
         }
     }
     return summary;
@@ -230,19 +230,19 @@ auto BorrowChecker::EscapeExplicit(const LoanSet& refs) -> EscapeSummary
 
 auto BorrowChecker::EscapeOf(const RefSet& refs) -> EscapeSummary
 {
-    SiteScope siteScope(Site::Region);
+    const SiteScope k_SiteScope(Site::Region);
     const RefRegions::Handle k_Region = refs.Region();
     if (!k_Region)
     {
         return {};
     }
     EscapeSummary summary;
-    auto found = m_EscapeMemo.find(k_Region);
-    if (found != m_EscapeMemo.end() && found->second.m_Generation == k_Region->m_Generation &&
-        found->second.m_Scopes == m_ScopeVersion)
+    const auto k_Found = m_EscapeMemo.find(k_Region);
+    if (k_Found != m_EscapeMemo.end() && k_Found->second.m_Generation == k_Region->m_Generation &&
+        k_Found->second.m_Scopes == m_ScopeVersion)
     {
         Charge(1);
-        summary = found->second.m_Summary;
+        summary = k_Found->second.m_Summary;
     }
     else
     {
@@ -277,7 +277,7 @@ auto BorrowChecker::EscapeOf(const RefSet& refs) -> EscapeSummary
     }
     if (SparseCrosscheck())
     {
-        MeterPause pause;
+        const MeterPause k_Pause;
         if (summary != EscapeExplicit(refs.Check()))
         {
             FailBorrow(m_Source, "E9000",
@@ -309,7 +309,7 @@ auto BorrowChecker::ActiveH(const State& state, int ignoreLocal, std::optional<s
             return {};
         }
         const auto* local = state.Local(k_Id);
-        if (!local || k_Id == ignoreLocal || local->m_Status == Local::Moved)
+        if (!local || k_Id == ignoreLocal || local->m_Status == Local::Status::Moved)
         {
             continue;
         }
@@ -374,7 +374,7 @@ auto BorrowChecker::ActiveH(const State& state, int ignoreLocal, std::optional<s
     if (SparseCrosscheck() &&
         [&]
         {
-            MeterPause pause;
+            const MeterPause k_Pause;
             return all != Active(state, ignoreLocal, heldLimit).m_All;
         }())
     {
@@ -394,7 +394,7 @@ auto BorrowChecker::ActiveH(const State& state, int ignoreLocal, std::optional<s
 
 auto BorrowChecker::HeldNow(RefRegions::Handle at, const State& state, const CHolders& holders) -> bool
 {
-    SiteScope siteScope(Site::Region);
+    const SiteScope k_SiteScope(Site::Region);
     bool deferred = false;
     bool held = false;
     for (const int k_Key : at->m_Holders)
@@ -409,7 +409,7 @@ auto BorrowChecker::HeldNow(RefRegions::Handle at, const State& state, const CHo
             held = true;
         }
         else if (const auto* local = state.Local(k_Key);
-                 local && k_Key != holders.m_IgnoreLocal && local->m_Status != Local::Moved &&
+                 local && k_Key != holders.m_IgnoreLocal && local->m_Status != Local::Status::Moved &&
                  local->m_Value.m_References.Region() == at && state.Borrowers().Contains(k_Key))
         {
             return true;
@@ -447,7 +447,7 @@ auto BorrowChecker::HeldNow(RefRegions::Handle at, const State& state, const CHo
 void BorrowChecker::CheckHolderIndex(const State& state, const CHolders& holders) const
 {
     const RefRegions* table = CurrentRefRegions();
-    auto listed = [&](RefRegions::Handle region, int key)
+    const auto k_Listed = [&](RefRegions::Handle region, int key)
     {
         if (region && !table->ListsHolder(region, key))
         {
@@ -460,16 +460,16 @@ void BorrowChecker::CheckHolderIndex(const State& state, const CHolders& holders
     for (const int k_Id : state.Borrowers())
     {
         const auto* local = state.Local(k_Id);
-        if (local && k_Id != holders.m_IgnoreLocal && local->m_Status != Local::Moved)
+        if (local && k_Id != holders.m_IgnoreLocal && local->m_Status != Local::Status::Moved)
         {
-            listed(local->m_Value.m_References.Region(), k_Id);
+            k_Listed(local->m_Value.m_References.Region(), k_Id);
         }
     }
     for (const auto& action : state.Deferred())
     {
         for (const auto& value : action.m_Arguments)
         {
-            listed(value.m_References.Region(), RefRegions::k_Deferred);
+            k_Listed(value.m_References.Region(), RefRegions::k_Deferred);
         }
     }
     for (size_t i = 0; i < holders.m_HeldCount; ++i)
@@ -477,14 +477,14 @@ void BorrowChecker::CheckHolderIndex(const State& state, const CHolders& holders
         const auto& entry = state.Held()[i];
         if (entry.m_Value)
         {
-            listed(entry.m_Value->m_References.Region(), RefRegions::k_Held);
+            k_Listed(entry.m_Value->m_References.Region(), RefRegions::k_Held);
         }
     }
 }
 
 void BorrowChecker::IndexBases(const RefRegions& table)
 {
-    SiteScope siteScope(Site::Interval);
+    const SiteScope k_SiteScope(Site::Interval);
     const auto& made = table.MadeBases();
     if (m_BasesIndexed < made.size())
     {
@@ -501,7 +501,12 @@ void BorrowChecker::IndexBases(const RefRegions& table)
         {
             return;
         }
-        for (const auto& reference : *made[m_BasesIndexed]->m_Base)
+        const auto& base = made[m_BasesIndexed]->m_Base;
+        if (!base.has_value())
+        {
+            continue;
+        }
+        for (const auto& reference : *base)
         {
             BorrowUndo::NoteAppend(m_LoanBases, reference.m_Loan);
             auto& bases = m_LoanBases[reference.m_Loan];
@@ -516,11 +521,11 @@ void BorrowChecker::IndexBases(const RefRegions& table)
 auto BorrowChecker::LiveC(const std::vector<int>& candidates, const State& state, const CHolders& holders,
                           const RefRegions& table) -> IdSet
 {
-    SiteScope siteScope(Site::Region);
+    const SiteScope k_SiteScope(Site::Region);
     IdSet live;
     const std::unordered_set<int> k_Wanted(candidates.begin(), candidates.end());
     Charge(1 + candidates.size());
-    auto take = [&](const IdSet& permits)
+    const auto k_Take = [&](const IdSet& permits)
     {
         if (WorkStopped())
         {
@@ -562,7 +567,7 @@ auto BorrowChecker::LiveC(const std::vector<int>& candidates, const State& state
         const auto& entry = state.Held()[i];
         if (!entry.m_Value)
         {
-            take(entry.m_Reference.m_Permits);
+            k_Take(entry.m_Reference.m_Permits);
         }
     }
     std::vector<RefRegions::Handle> stack;
@@ -577,13 +582,13 @@ auto BorrowChecker::LiveC(const std::vector<int>& candidates, const State& state
         const int k_Loan = loansToVisit.back();
         loansToVisit.pop_back();
         Charge(1);
-        if (auto found = m_LoanBases.find(k_Loan); found != m_LoanBases.end())
+        if (const auto k_Found = m_LoanBases.find(k_Loan); k_Found != m_LoanBases.end())
         {
-            stack.insert(stack.end(), found->second.begin(), found->second.end());
+            stack.insert(stack.end(), k_Found->second.begin(), k_Found->second.end());
         }
-        if (auto children = m_LoanChildren.find(k_Loan); children != m_LoanChildren.end())
+        if (const auto k_Children = m_LoanChildren.find(k_Loan); k_Children != m_LoanChildren.end())
         {
-            for (const int k_Child : children->second)
+            for (const int k_Child : k_Children->second)
             {
                 if (closure.insert(k_Child).second)
                 {
@@ -618,7 +623,7 @@ auto BorrowChecker::LiveC(const std::vector<int>& candidates, const State& state
                 {
                     return {};
                 }
-                take(reference.m_Permits);
+                k_Take(reference.m_Permits);
             }
         }
         if (WorkStopped())
@@ -632,7 +637,7 @@ auto BorrowChecker::LiveC(const std::vector<int>& candidates, const State& state
 
 auto BorrowChecker::ActiveC(const Access& place, bool write, const State& state) -> IdSet
 {
-    SiteScope siteScope(Site::Interval);
+    const SiteScope k_SiteScope(Site::Interval);
     const RefRegions* table = CurrentRefRegions();
     const auto k_Root = m_LoansByRoot.find(place.m_Path.m_Root);
     if (!table || k_Root == m_LoansByRoot.end())
@@ -667,7 +672,7 @@ auto BorrowChecker::ActiveC(const Access& place, bool write, const State& state)
 
 auto BorrowChecker::OutlivingC(const State& state, int level, const std::vector<Root>& roots) -> const Loan*
 {
-    SiteScope siteScope(Site::Interval);
+    const SiteScope k_SiteScope(Site::Interval);
     const RefRegions* table = CurrentRefRegions();
     if (!table)
     {

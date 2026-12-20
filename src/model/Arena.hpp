@@ -38,7 +38,7 @@ class AstPtr
     auto RawPtr() const noexcept -> T*
     {
         // Mask off the arena ownership bit before restoring the pointer.
-        // NOLINTNEXTLINE(performance-no-int-to-ptr)
+        // NOLINTNEXTLINE(performance-no-int-to-ptr,cppcoreguidelines-pro-type-reinterpret-cast) -- Tagged ptr.
         return reinterpret_cast<T*>(m_Ptr & ~k_ArenaBit);
     }
 
@@ -66,12 +66,13 @@ public:
             // inside
             // `*this` (e.g. `p = std::move(p->args[0])`), calling reset() first would
             // UAF `other`.
-            T* old = RawPtr();
+            const T* old = RawPtr();
             const bool k_OldArena = IsArena();
             m_Ptr = other.m_Ptr;
             other.m_Ptr = 0;
             if (old && !k_OldArena)
             {
+                // NOLINTNEXTLINE(cppcoreguidelines-owning-memory) -- Tagged ptr owns heap when !k_OldArena.
                 delete old;
             }
         }
@@ -91,13 +92,17 @@ public:
 
     static auto FromArena(T* p) noexcept -> AstPtr
     {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Arena tag bit check.
         assert((reinterpret_cast<uintptr_t>(p) & k_ArenaBit) == 0);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Arena tag bit encoding.
         return p ? AstPtr(reinterpret_cast<uintptr_t>(p) | k_ArenaBit) : AstPtr();
     }
 
     static auto FromHeap(T* p) noexcept -> AstPtr
     {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Heap tag bit check.
         assert((reinterpret_cast<uintptr_t>(p) & k_ArenaBit) == 0);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Heap tag bit encoding.
         return AstPtr(reinterpret_cast<uintptr_t>(p));
     }
 
@@ -140,20 +145,21 @@ public:
     // `arena` and `retained_arenas` first in owning structs).
     void Reset() noexcept
     {
-        T* p = RawPtr();
+        const T* p = RawPtr();
         const bool k_Arena = IsArena();
         m_Ptr = 0;
         if (p && !k_Arena)
         {
+            // NOLINTNEXTLINE(cppcoreguidelines-owning-memory) -- Tagged raw pointer owns heap allocation when !k_Arena.
             delete p;
         }
     }
 
     // Transfers ownership of a heap-owned pointer out of AstPtr.
-    // Callers MUST ensure !is_arena().
+    // Callers MUST ensure !IsArena().
     auto ReleaseHeapRaw() noexcept -> T*
     {
-        assert(!is_arena());
+        assert(!IsArena());
         T* p = RawPtr();
         m_Ptr = 0;
         return p;
@@ -224,8 +230,9 @@ public:
             }
             m_Slabs.push_back(Slab{storage, 0});
         }
-        Slab& slab = m_Slabs.back();
-        return reinterpret_cast<T*>(slab.m_Storage) + slab.m_Used;
+        const Slab& slab = m_Slabs.back();
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Byte-offset slot in aligned slab storage.
+        return reinterpret_cast<T*>(slab.m_Storage + (static_cast<size_t>(slab.m_Used) * sizeof(T)));
     }
 
     template <typename... Args>
@@ -235,6 +242,7 @@ public:
         // AST node constructors never re-enter this pool, so committing `used`
         // post-construction preserves exception safety without leaving an
         // unconstructed slot visible to destroy_all().
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory) -- Placement new constructs inside slab-owned storage.
         T* constructed = ::new (static_cast<void*>(slot)) T(std::forward<Args>(args)...);
         ++m_Slabs.back().m_Used;
         return constructed;
@@ -244,13 +252,14 @@ public:
     {
         for (size_t s = m_Slabs.size(); s > 0; --s)
         {
-            Slab& slab = m_Slabs[s - 1];
+            const Slab& slab = m_Slabs[s - 1];
             if (slab.m_Storage)
             {
-                T* base = reinterpret_cast<T*>(slab.m_Storage);
                 for (uint32_t i = slab.m_Used; i > 0; --i)
                 {
-                    base[i - 1].~T();
+                    std::byte* slot = slab.m_Storage + (static_cast<size_t>(i - 1) * sizeof(T));
+                    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Destroy live object in slab.
+                    std::launder(reinterpret_cast<T*>(slot))->~T();
                 }
                 ::operator delete(slab.m_Storage, std::align_val_t{alignof(T)});
             }
@@ -296,6 +305,7 @@ public:
 };
 
 // Thread-local active AST arena; nullptr => heap allocation.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- Public thread-local arena scope hook.
 inline thread_local AstArena* g_CurrentAstArena = nullptr;
 
 class AstArenaScope

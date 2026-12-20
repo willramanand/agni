@@ -64,7 +64,7 @@ void BorrowChecker::AddLoan(Loan loan, bool signature)
 
 auto BorrowChecker::Conflicting(const Access& place, bool write, int id) const -> bool
 {
-    SiteScope siteScope(Site::Interval);
+    const SiteScope k_SiteScope(Site::Interval);
     const auto& loan = m_Loans.at(static_cast<size_t>(id));
     if (!Overlaps(place.m_Path, loan.m_Path) || (!write && !loan.m_Mut))
     {
@@ -101,7 +101,7 @@ void BorrowChecker::CheckAccess(const Access& place, bool write, const State& st
         // with the explicit sets on the same state, which raises the exact dense
         // diagnostic (lowest loan id, certain / may wording, E0902). A replay that
         // raises nothing = E9000.
-        auto hQuery = [&]
+        const auto k_HQuery = [&]
         {
             for (const int k_Id : ActiveH(state, place.m_IgnoreLocal, place.m_HeldLimit).Minus(place.m_Permits))
             {
@@ -122,7 +122,7 @@ void BorrowChecker::CheckAccess(const Access& place, bool write, const State& st
             return false;
         };
         // sp6g3b: H and C dovetailed, the first done decides.
-        const bool k_Hit = Dovetail(hQuery,
+        const bool k_Hit = Dovetail(k_HQuery,
                                     [&]
                                     {
                                         return !ActiveC(place, write, state).Empty();
@@ -133,9 +133,9 @@ void BorrowChecker::CheckAccess(const Access& place, bool write, const State& st
         }
         if (SparseCrosscheck())
         {
-            MeterPause pause;
+            const MeterPause k_Pause;
             const IdSet k_CSide = ActiveC(place, write, state);
-            if (hQuery() != k_Hit)
+            if (k_HQuery() != k_Hit)
             {
                 FailBorrow(m_Source, "E9000",
                            "internal error: the dovetail answer differs from the H query "
@@ -192,7 +192,7 @@ void BorrowChecker::DropCarried(const LoanSet& carried, const State& state, std:
         {
             m_On = false;
         }
-    } note{m_DropUseNote = true};
+    } const k_Note{m_DropUseNote = true};
     const Span k_At = span ? *span : m_Loans.at(static_cast<size_t>((*carried.begin()).m_Loan)).m_Span;
     CarriedAccess(carried, true, state, k_At);
 }
@@ -228,9 +228,12 @@ void BorrowChecker::LostLoopOrigin(Span span, Span loan, bool returned, const Ex
         returned ? "borrow-result" : "reborrow",
         "End the borrow in each iteration and borrow from the owner again in the "
         "next one.");
-    diagnostic.m_Facts->m_Place = DiagnosticPlace(site, span);
-    diagnostic.m_Facts->m_Origin.push_back(
-        {"loan", m_Source.Locate(loan), "this borrow site can run in more than one iteration"});
+    if (diagnostic.m_Facts.has_value())
+    {
+        diagnostic.m_Facts->m_Place = DiagnosticPlace(site, span);
+        diagnostic.m_Facts->m_Origin.push_back(
+            {"loan", m_Source.Locate(loan), "this borrow site can run in more than one iteration"});
+    }
     FailBorrow(m_Source, std::move(diagnostic));
 }
 
@@ -377,6 +380,11 @@ void BorrowChecker::Conflict(const State& state, int id, bool certain, bool writ
                                 certain ? "Finish using the borrowed value before this access."
                                         : "End the loan on every incoming path or keep the access in a "
                                           "separate branch.");
+    if (!diagnostic.m_Facts.has_value())
+    {
+        FailBorrow(m_Source, std::move(diagnostic));
+        return;
+    }
     auto& facts = *diagnostic.m_Facts;
     const auto k_Related = [&](const char* role, Span atSpan, std::string message)
     {
@@ -450,7 +458,7 @@ void BorrowChecker::Conflict(const State& state, int id, bool certain, bool writ
     for (const int k_HolderId : state.Borrowers())
     {
         const auto* local = state.Local(k_HolderId);
-        if (!local || local->m_Status == Local::Moved)
+        if (!local || local->m_Status == Local::Status::Moved)
         {
             continue;
         }
@@ -587,13 +595,13 @@ auto BorrowChecker::Borrow(const Expr& point, const Access& place, bool mut, Sta
     }
     auto& byPath = m_Identities[&point];
     auto key = std::pair{place.m_Path, mut};
-    auto found = byPath.find(key);
-    int id = found == byPath.end() ? NextLoan(point.m_Span) : found->second;
+    const auto k_Found = byPath.find(key);
+    const int k_Id = k_Found == byPath.end() ? NextLoan(point.m_Span) : k_Found->second;
     if (BorrowAborted())
     {
         return {0, {}};
     }
-    if (place.m_Permits.Contains(id))
+    if (place.m_Permits.Contains(k_Id))
     {
         // A plain shared &*r at this same site and path only reads. Reusing its
         // shared id adds no permission (it is already in r's permits). Keep the
@@ -617,7 +625,7 @@ auto BorrowChecker::Borrow(const Expr& point, const Access& place, bool mut, Sta
             return {0, {}};
         }
     }
-    if (found == byPath.end())
+    if (k_Found == byPath.end())
     {
         // The sparse addressed check can stop the oracle pass. Publish an id only
         // after its loan exists, since the checking pass reuses this table.
@@ -626,14 +634,14 @@ auto BorrowChecker::Borrow(const Expr& point, const Access& place, bool mut, Sta
         {
             return {0, {}};
         }
-        byPath[std::move(key)] = id;
+        byPath[std::move(key)] = k_Id;
         if (m_OracleLoans != SIZE_MAX)
         {
             m_OracleIndexed.resize(m_Loans.size() - m_OracleLoans, true);
         }
     }
-    else if (const auto k_At = static_cast<size_t>(id) - m_OracleLoans;
-             static_cast<size_t>(id) >= m_OracleLoans && !m_OracleIndexed[k_At])
+    else if (const auto k_At = static_cast<size_t>(k_Id) - m_OracleLoans;
+             static_cast<size_t>(k_Id) >= m_OracleLoans && !m_OracleIndexed[k_At])
     {
         // D410: an oracle-pass loan enters the place index when the sparse pass
         // first takes it, as without the oracle (the index is an access() skip
@@ -657,16 +665,16 @@ auto BorrowChecker::Borrow(const Expr& point, const Access& place, bool mut, Sta
         {
             return {0, {}};
         }
-        if (k_Parent != id && m_Policy.m_Fault != Agni::Borrow::Fault::Edges &&
+        if (k_Parent != k_Id && m_Policy.m_Fault != Agni::Borrow::Fault::Edges &&
             m_ChildEdges
-                .insert((static_cast<uint64_t>(static_cast<uint32_t>(k_Parent)) << 32) | static_cast<uint32_t>(id))
+                .insert((static_cast<uint64_t>(static_cast<uint32_t>(k_Parent)) << 32u) | static_cast<uint32_t>(k_Id))
                 .second)
         {
-            m_LoanChildren[k_Parent].push_back(id);
+            m_LoanChildren[k_Parent].push_back(k_Id);
         }
     }
-    Reference result{id, place.m_Permits};
-    result.m_Permits.Insert(id);
+    Reference result{k_Id, place.m_Permits};
+    result.m_Permits.Insert(k_Id);
     if (m_BodyEngine == Agni::Borrow::Engine::Sparse && SparseCrosscheck())
     {
         CheckPermitsClosure(result);
@@ -676,7 +684,7 @@ auto BorrowChecker::Borrow(const Expr& point, const Access& place, bool mut, Sta
 
 void BorrowChecker::CheckPermitsClosure(const Reference& reference)
 {
-    MeterPause pause;
+    const MeterPause k_Pause;
     for (const int k_Permit : reference.m_Permits)
     {
         if (k_Permit == reference.m_Loan)
@@ -690,12 +698,12 @@ void BorrowChecker::CheckPermitsClosure(const Reference& reference)
         {
             const int k_Loan = stack.back();
             stack.pop_back();
-            auto children = m_LoanChildren.find(k_Loan);
-            if (children == m_LoanChildren.end())
+            const auto k_Children = m_LoanChildren.find(k_Loan);
+            if (k_Children == m_LoanChildren.end())
             {
                 continue;
             }
-            for (const int k_Child : children->second)
+            for (const int k_Child : k_Children->second)
             {
                 found = found || k_Child == reference.m_Loan;
                 if (seen.insert(k_Child).second)

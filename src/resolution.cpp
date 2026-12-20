@@ -170,14 +170,14 @@ Span first_or(const std::vector<Span>& names, Span fallback, bool last = false) 
 SymbolReference Describe(const Unit& owner, const Function& function) {
     const auto names = KeywordPath(owner.m_Source->m_Text, function.m_Span, "fn");
     const bool method = function.m_Name.find('.') != std::string::npos;
-    return described(owner, method ? SymbolReference::Method : SymbolReference::Function,
+    return described(owner, method ? SymbolReference::Kind::Method : SymbolReference::Kind::Function,
                      first_or(names, function.m_Span, true),
                      module_line(owner.m_Module) + DisplayFunction(function),
                      function.m_PublicSymbol);
 }
 SymbolReference Describe(const Unit& owner, const Structure& structure) {
     const auto names = KeywordPath(owner.m_Source->m_Text, structure.m_Span, "struct");
-    return described(owner, SymbolReference::Structure, first_or(names, structure.m_Span),
+    return described(owner, SymbolReference::Kind::Structure, first_or(names, structure.m_Span),
                      module_line(owner.m_Module) + (structure.m_PublicSymbol ? "pub " : "") +
                          (structure.m_Linear ? "linear " : "") +
                          (structure.m_RefStruct ? "ref struct " : "struct ") + structure.m_Name,
@@ -185,7 +185,7 @@ SymbolReference Describe(const Unit& owner, const Structure& structure) {
 }
 SymbolReference Describe(const Unit& owner, const Structure& structure, const Field& field) {
     auto span = IdentifierSpan(owner.m_Source->m_Text, field.m_Span, field.m_Name);
-    return described(owner, SymbolReference::Field, span.m_End ? span : field.m_Span,
+    return described(owner, SymbolReference::Kind::Field, span.m_End ? span : field.m_Span,
                      structure.m_Name + '.' + display_field(field), field.m_PublicSymbol);
 }
 SymbolReference Describe(const Unit& owner, const Enumeration& enumeration) {
@@ -196,18 +196,18 @@ SymbolReference Describe(const Unit& owner, const Enumeration& enumeration) {
     if (enumeration.HasBackingInt()) {
         detail += ": " + DisplayType(*enumeration.m_ReprType);
     }
-    return described(owner, SymbolReference::Enumeration, first_or(names, enumeration.m_Span),
+    return described(owner, SymbolReference::Kind::Enumeration, first_or(names, enumeration.m_Span),
                      std::move(detail), enumeration.m_PublicSymbol);
 }
 SymbolReference Describe(const Unit& owner, const Enumeration& enumeration, size_t variant) {
     const auto& selected = enumeration.m_Variants.at(variant);
     auto span = IdentifierSpan(owner.m_Source->m_Text, selected.m_Span, selected.m_Name);
-    return described(owner, SymbolReference::Variant, span.m_End ? span : selected.m_Span,
+    return described(owner, SymbolReference::Kind::Variant, span.m_End ? span : selected.m_Span,
                      module_line(owner.m_Module) + display_variant(enumeration, selected));
 }
 SymbolReference Describe(const Unit& owner, const Constant& constant) {
     const auto names = KeywordPath(owner.m_Source->m_Text, constant.m_Span, "const");
-    return described(owner, SymbolReference::Constant, first_or(names, constant.m_Span),
+    return described(owner, SymbolReference::Kind::Constant, first_or(names, constant.m_Span),
                      module_line(owner.m_Module) + (constant.m_PublicSymbol ? "pub " : "") + "const " +
                          constant.m_Name + ": " + DisplayType(constant.m_Type),
                      constant.m_PublicSymbol);
@@ -227,14 +227,14 @@ SymbolReference Describe(const Unit& owner, const TypeAlias& alias) {
             }
         }
     }
-    return described(owner, SymbolReference::Alias, first_or(names, alias.m_Span), std::move(detail),
+    return described(owner, SymbolReference::Kind::Alias, first_or(names, alias.m_Span), std::move(detail),
                      alias.m_PublicSymbol);
 }
 SymbolReference DescribeModule(const Unit& owner) {
     const auto& text = owner.m_Source->m_Text;
     const auto names = KeywordPath(text, {0, text.size()}, "module");
     const Span declared = names.empty() ? Span{} : Span{names.front().m_Start, names.back().m_End};
-    return described(owner, SymbolReference::Module, declared,
+    return described(owner, SymbolReference::Kind::Module, declared,
                      "module " + DisplayName(owner.m_Module.m_Name));
 }
 void IndexDeclarations(const Program& program, size_t unit_index, ResolutionIndex& index) {
@@ -253,7 +253,7 @@ void IndexDeclarations(const Program& program, size_t unit_index, ResolutionInde
             add(Describe(unit, function));
         }
         for (const auto& parameter : function.m_Parameters) {
-            add(described(unit, SymbolReference::Local, parameter.m_Span,
+            add(described(unit, SymbolReference::Kind::Local, parameter.m_Span,
                           std::string(parameter.m_MutableBinding ? "var " : "let ") +
                               parameter.m_Name + ": " + DisplayType(parameter.m_Type)));
         }

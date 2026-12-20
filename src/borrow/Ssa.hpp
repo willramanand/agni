@@ -35,7 +35,7 @@ public:
     // Iterative throughout (no recursion over nesting); every table is O(graph)
     // and charged. Throws std::logic_error (E9000) on an irreducible loop, which
     // the builder cannot make.
-    Liveness(const BorrowCfg::Graph& graph, Charge charge);
+    Liveness(const BorrowCfg::Graph& graph, Charge meter);
 
     [[nodiscard]]
     auto Live(int symbol, uint32_t point) const -> bool;
@@ -101,11 +101,13 @@ public:
         const int* m_First = nullptr;
         const int* m_Last = nullptr;
         [[nodiscard]]
+        // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ range customization point.
         auto begin() const -> const int*
         {
             return m_First;
         }
         [[nodiscard]]
+        // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ range customization point.
         auto end() const -> const int*
         {
             return m_Last;
@@ -150,8 +152,8 @@ private:
     template <class Map, class Key>
     static auto Lookup(const Map& map, Key key) -> uint32_t
     {
-        auto found = map.find(key);
-        return found == map.end() ? k_None : found->second;
+        const auto k_Found = map.find(key);
+        return k_Found == map.end() ? k_None : k_Found->second;
     }
     [[nodiscard]]
     auto SymbolIndex(int symbol) const -> uint32_t;

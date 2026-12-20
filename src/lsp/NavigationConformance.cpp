@@ -354,7 +354,7 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
 std::vector<Location> InterfaceImplMethods(
     const std::optional<Program>& program, const SymbolReference& found) {
   std::vector<Location> out;
-  if (!program || found.m_Kind != SymbolReference::Function) {
+  if (!program || found.m_Kind != SymbolReference::Kind::Function) {
     return out;
   }
   const Interface* owner = nullptr;

@@ -57,8 +57,8 @@ void NoteFill(Map& map, const Key& key)
     {
         return;
     }
-    auto found = map.find(key);
-    if (found == map.end())
+    const auto k_Found = map.find(key);
+    if (k_Found == map.end())
     {
         undo.m_Records.push_back(
             [&map, key]
@@ -66,15 +66,15 @@ void NoteFill(Map& map, const Key& key)
                 map.erase(key);
             });
     }
-    else if constexpr (requires { found->second; })
+    else if constexpr (requires { k_Found->second; })
     {
         static_assert(std::is_nothrow_move_assignable_v<typename Map::mapped_type>);
         undo.m_Records.push_back(
-            [&map, key, old = found->second]() mutable
+            [&map, key, old = k_Found->second]() mutable
             {
-                if (auto at = map.find(key); at != map.end())
+                if (const auto k_At = map.find(key); k_At != map.end())
                 {
-                    at->second = std::move(old);
+                    k_At->second = std::move(old);
                 }
                 else
                 {
@@ -98,8 +98,8 @@ void NoteAppend(Map& map, const Key& key)
     {
         return;
     }
-    auto found = map.find(key);
-    if (found == map.end())
+    const auto k_Found = map.find(key);
+    if (k_Found == map.end())
     {
         undo.m_Records.push_back(
             [&map, key]
@@ -110,11 +110,11 @@ void NoteAppend(Map& map, const Key& key)
     else
     {
         undo.m_Records.push_back(
-            [&map, key, size = found->second.size()]
+            [&map, key, size = k_Found->second.size()]
             {
-                if (auto at = map.find(key); at != map.end() && at->second.size() > size)
+                if (const auto k_At = map.find(key); k_At != map.end() && k_At->second.size() > size)
                 {
-                    at->second.erase(at->second.begin() + static_cast<std::ptrdiff_t>(size), at->second.end());
+                    k_At->second.erase(k_At->second.begin() + static_cast<std::ptrdiff_t>(size), k_At->second.end());
                 }
             });
     }

@@ -128,8 +128,8 @@ struct Utf16Cursor {
 
 std::optional<CalleeTarget> FunctionAt(const Program& program,
                                        const SymbolReference& reference) {
-  if (reference.m_Kind != SymbolReference::Function &&
-      reference.m_Kind != SymbolReference::Method) {
+  if (reference.m_Kind != SymbolReference::Kind::Function &&
+      reference.m_Kind != SymbolReference::Kind::Method) {
     return {};
   }
   for (const auto& unit : program.m_Units) {

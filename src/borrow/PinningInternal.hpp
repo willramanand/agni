@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_BORROW_PINNING_INTERNAL_H_
-#define AGNI_SRC_BORROW_PINNING_INTERNAL_H_
+#pragma once
 
 #include <cstddef>
 #include <cstdint>
@@ -173,5 +172,3 @@ private:
 };
 
 } // namespace Agni::Pinning::Detail
-
-#endif // AGNI_SRC_BORROW_PINNING_INTERNAL_H_

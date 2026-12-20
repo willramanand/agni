@@ -202,7 +202,7 @@ auto ModuleLoader::TryRun(Program& out) -> LoadOutcome
         }
         return LoadOutcome::Stopped;
     }
-    for (auto& unit : m_Program.m_Units)
+    for (const auto& unit : m_Program.m_Units)
     {
         unit->m_RuntimePath = RuntimePath(*unit);
     }

@@ -49,7 +49,7 @@ void Parser::ParseConstDeclaration(Module& m, Function& f)
     }
     Expect(Pending::Kind::Constant, name.m_Text);
     Need(":");
-    auto ty = ParseType();
+    const auto k_Ty = ParseType();
     Need("=");
     auto value = ParseExpression();
     auto end = Need(";");
@@ -58,13 +58,13 @@ void Parser::ParseConstDeclaration(Module& m, Function& f)
         return;
     }
     m.m_Constants.push_back(
-        {name.m_Text, {}, ty, std::move(value), {f.m_Span.m_Start, end.m_Span.m_End}, f.m_PublicSymbol});
+        {name.m_Text, {}, k_Ty, std::move(value), {f.m_Span.m_Start, end.m_Span.m_End}, f.m_PublicSymbol});
     m.m_Constants.back().m_TargetConditions = std::move(f.m_TargetConditions);
 }
 
 void Parser::ParseTypeOrAssocDeclaration(Module& m, Function& f)
 {
-    auto name = ParseIdentifier();
+    const auto k_Name = ParseIdentifier();
     if (m_Stopped)
     {
         return;
@@ -73,7 +73,7 @@ void Parser::ParseTypeOrAssocDeclaration(Module& m, Function& f)
     // args (E0419 in the checker), so their tokens go through the layout as
     // type args; skip_owner_args alone moves past them unrecorded and `agni
     // fmt` dropped them.
-    auto ownerArgsAt = [&]()
+    const auto k_OwnerArgsAt = [&]()
     {
         const size_t k_OwnerStart = m_Position;
         auto args = SkipOwnerArgs();
@@ -84,7 +84,7 @@ void Parser::ParseTypeOrAssocDeclaration(Module& m, Function& f)
         }
         return args;
     };
-    auto ownerArgs = ownerArgsAt();
+    auto ownerArgs = k_OwnerArgsAt();
     if (m_Stopped)
     {
         return;
@@ -107,8 +107,8 @@ void Parser::ParseTypeOrAssocDeclaration(Module& m, Function& f)
             return;
         }
         AssociatedDefinition definition;
-        std::string owner = name.m_Text;
-        std::string written = name.m_Text;
+        std::string owner = k_Name.m_Text;
+        std::string written = k_Name.m_Text;
         while (!ownerArgs && Eat("::"))
         {
             const auto k_Part = ParseIdentifier().m_Text;
@@ -121,7 +121,7 @@ void Parser::ParseTypeOrAssocDeclaration(Module& m, Function& f)
         }
         if (!ownerArgs)
         {
-            ownerArgs = ownerArgsAt();
+            ownerArgs = k_OwnerArgsAt();
             if (m_Stopped)
             {
                 return;
@@ -167,16 +167,16 @@ void Parser::ParseTypeOrAssocDeclaration(Module& m, Function& f)
     {
         return;
     }
-    Expect(Pending::Kind::Alias, name.m_Text);
+    Expect(Pending::Kind::Alias, k_Name.m_Text);
     auto generics = ParseGenericParams();
     Need("=");
-    auto target = ParseType();
-    auto end = Need(";");
+    const auto k_Target = ParseType();
+    const auto k_End = Need(";");
     if (m_Stopped)
     {
         return;
     }
-    TypeAlias alias{name.m_Text, target, {f.m_Span.m_Start, end.m_Span.m_End}, f.m_PublicSymbol};
+    TypeAlias alias{k_Name.m_Text, k_Target, {f.m_Span.m_Start, k_End.m_Span.m_End}, f.m_PublicSymbol};
     alias.m_TargetConditions = std::move(f.m_TargetConditions);
     alias.m_Generics = std::move(generics);
     m.m_Aliases.push_back(std::move(alias));
@@ -228,12 +228,12 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linearEnum, bool 
             return;
         }
     }
-    auto open = Need("{");
+    const auto k_Open = Need("{");
     if (m_Stopped)
     {
         return;
     }
-    Mark(open, SyntaxLayout::Role::Enum);
+    Mark(k_Open, SyntaxLayout::Role::Enum);
     while (!At("}") && Peek().m_Kind != Token::Kind::End)
     {
         // H5.4b: `@build::feature("d3d12") d3d12 { .. },` gates one variant;
@@ -252,12 +252,12 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linearEnum, bool 
             }
             AttachUserAnnotations(variantUsers);
         }
-        auto name = ParseIdentifier();
+        const auto k_Name = ParseIdentifier();
         if (m_Stopped)
         {
             return;
         }
-        Variant variant{name.m_Text, name.m_Span, {}};
+        Variant variant{k_Name.m_Text, k_Name.m_Span, {}};
         if (!variantConditions.empty() || !variantUsers.empty() || !variantBuiltins.empty())
         {
             variant.m_Span.m_Start = k_VariantStart;
@@ -268,13 +268,13 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linearEnum, bool 
         {
             // R4b b3 (spec 8): contextual `name wraps E` = one field `cause:
             // E`.
-            auto keyword = Need("wraps");
-            auto cause = ParseType();
+            const auto k_Keyword = Need("wraps");
+            const auto k_Cause = ParseType();
             if (m_Stopped)
             {
                 return;
             }
-            variant.m_Fields.push_back({"cause", cause, keyword.m_Span, true});
+            variant.m_Fields.push_back({"cause", k_Cause, k_Keyword.m_Span, true});
             variant.m_Wraps = true;
         }
         else if (Eat("{"))
@@ -285,15 +285,15 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linearEnum, bool 
                 do
                 {
                     auto fieldUsers = ParseVariantFieldAnnotations();
-                    bool visible = ParseVisibility();
-                    auto field = ParseIdentifier();
+                    const bool k_Visible = ParseVisibility();
+                    const auto k_Field = ParseIdentifier();
                     Need(":");
-                    auto fieldType = ParseType();
+                    const auto k_FieldType = ParseType();
                     if (m_Stopped)
                     {
                         return;
                     }
-                    variant.m_Fields.push_back({field.m_Text, fieldType, field.m_Span, visible});
+                    variant.m_Fields.push_back({k_Field.m_Text, k_FieldType, k_Field.m_Span, k_Visible});
                     variant.m_Fields.back().m_UserAnnotations = std::move(fieldUsers);
                 } while (Eat(",") && !At("}"));
             }
@@ -306,7 +306,7 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linearEnum, bool 
         else if (Eat("="))
         {
             {
-                AstArenaPauseGuard pause;
+                const AstArenaPauseGuard k_Pause;
                 variant.m_Discriminant = ToSharedExpr(ParseExpression());
             }
             if (m_Stopped)
@@ -355,14 +355,14 @@ void Parser::ParseDistinctDeclaration(Module& m, Function& f)
     AttachBuiltins(structure.m_Annotations, Annotations::Target::k_Distinct);
     Need(":");
     const auto k_ReprStart = Peek().m_Span.m_Start;
-    auto repr = ParseType();
-    const auto end = Need(";");
+    const auto k_Repr = ParseType();
+    const auto k_End = Need(";");
     if (m_Stopped)
     {
         return;
     }
-    structure.m_Fields.push_back({"repr", repr, {k_ReprStart, end.m_Span.m_Start}, false});
-    structure.m_Span.m_End = end.m_Span.m_End;
+    structure.m_Fields.push_back({"repr", k_Repr, {k_ReprStart, k_End.m_Span.m_Start}, false});
+    structure.m_Span.m_End = k_End.m_Span.m_End;
     m.m_Structures.push_back(std::move(structure));
 }
 
@@ -420,12 +420,12 @@ void Parser::ParseCTypeDeclaration(Module& m, Function& f, bool cEnum, bool cOpa
             return;
         }
     }
-    auto open = Need("{");
+    const auto k_Open = Need("{");
     if (m_Stopped)
     {
         return;
     }
-    Mark(open, SyntaxLayout::Role::Enum);
+    Mark(k_Open, SyntaxLayout::Role::Enum);
     while (!At("}") && Peek().m_Kind != Token::Kind::End)
     {
         const auto k_Member = ParseIdentifier();
@@ -522,12 +522,12 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflectStruct, 
             return;
         }
     }
-    auto open = Need("{");
+    const auto k_Open = Need("{");
     if (m_Stopped)
     {
         return;
     }
-    Mark(open, SyntaxLayout::Role::Members);
+    Mark(k_Open, SyntaxLayout::Role::Members);
     // RF2.d.2 (F-030): field types may project the struct's params
     // (`B.Device`).
     m_TypeParameterNames.clear();
@@ -545,10 +545,10 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflectStruct, 
         std::vector<UserAnnotation> fieldUsers;
         auto fieldAnnotations = ParseFieldBuiltins(k_GpuRecord, cStruct && !cUnion, !cUnion, &fieldUsers);
         bool package = false;
-        bool visible = ParseVisibility(nullptr, &package);
+        const bool k_Visible = ParseVisibility(nullptr, &package);
         auto name = ParseIdentifier();
         Need(":");
-        auto fieldType = ParseType();
+        const auto k_FieldType = ParseType();
         if (m_Stopped)
         {
             m_TypeParameterNames.clear();
@@ -577,7 +577,7 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflectStruct, 
             m_TypeParameterNames.clear();
             return;
         }
-        structure.m_Fields.push_back({name.m_Text, fieldType, {name.m_Span.m_Start, end.m_Span.m_End}, visible});
+        structure.m_Fields.push_back({name.m_Text, k_FieldType, {name.m_Span.m_Start, end.m_Span.m_End}, k_Visible});
         structure.m_Fields.back().m_PackageOnly = package;
         structure.m_Fields.back().m_Annotations = std::move(fieldAnnotations);
         structure.m_Fields.back().m_UserAnnotations = std::move(fieldUsers);
@@ -587,7 +587,7 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflectStruct, 
             const Span k_At = defaultValue->m_Span;
             m.m_Constants.push_back({DefaultConstantName(structure.m_Name, name.m_Text),
                                      {},
-                                     fieldType,
+                                     k_FieldType,
                                      std::move(defaultValue),
                                      k_At,
                                      false});
@@ -622,9 +622,9 @@ void Parser::ParseInterfaceMember(Interface& interface)
     {
         AssociatedConst c;
         c.m_Head = m_Tokens[m_Position - 1].m_Span.m_Start;
-        auto name = ParseIdentifier();
-        c.m_Name = name.m_Text;
-        c.m_Span = name.m_Span;
+        const auto k_Name = ParseIdentifier();
+        c.m_Name = k_Name.m_Text;
+        c.m_Span = k_Name.m_Span;
         Need(":");
         c.m_Type = ParseType();
         if (m_Stopped)
@@ -706,12 +706,12 @@ void Parser::ParseInterfaceMember(Interface& interface)
         return;
     }
     Need("fn");
-    auto name = ParseIdentifier();
+    const auto k_Name = ParseIdentifier();
     if (m_Stopped)
     {
         return;
     }
-    requirement.m_Name = name.m_Text;
+    requirement.m_Name = k_Name.m_Text;
     ParseSignature(requirement);
     if (m_Stopped)
     {
@@ -776,12 +776,12 @@ void Parser::ParseInterfaceDeclaration(Module& m, Function& f, bool unsafeInterf
         return;
     }
     const size_t k_Open = m_Position;
-    auto lbrace = Need("{");
+    const auto k_Lbrace = Need("{");
     if (m_Stopped)
     {
         return;
     }
-    Mark(lbrace, SyntaxLayout::Role::Members);
+    Mark(k_Lbrace, SyntaxLayout::Role::Members);
     while (!At("}") && Peek().m_Kind != Token::Kind::End)
     {
         const size_t k_MemberStart = m_Position;
@@ -810,12 +810,12 @@ void Parser::ParseInterfaceDeclaration(Module& m, Function& f, bool unsafeInterf
         interface.m_Poisoned = interface.m_Placeholder = true;
     }
     m.m_Interfaces.push_back(std::move(interface));
-    auto rbrace = Need("}");
+    const auto k_Rbrace = Need("}");
     if (m_Stopped)
     {
         return;
     }
-    m.m_Interfaces.back().m_Span.m_End = rbrace.m_Span.m_End;
+    m.m_Interfaces.back().m_Span.m_End = k_Rbrace.m_Span.m_End;
 }
 
 } // namespace Agni::SyntaxInternal

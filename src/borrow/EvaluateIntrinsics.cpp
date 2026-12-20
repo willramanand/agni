@@ -23,8 +23,8 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
     // borrow). d4 slice 3 (D753): `own Env` -> `own Fn(..)` moves its operand
     // in the same way.
     if (e.m_Kind == Expr::Kind::Cast &&
-        (e.m_Type.InterfaceReference() ||
-         (e.m_Type.m_Form == Type::Form::Owner && e.m_Type.m_Element && e.m_Type.m_Element->m_Form == Type::Form::Interface)))
+        (e.m_Type.InterfaceReference() || (e.m_Type.m_Form == Type::Form::Owner && e.m_Type.m_Element &&
+                                           e.m_Type.m_Element->m_Form == Type::Form::Interface)))
     {
         auto result = Expression(*e.m_Args[0], state);
         if (BorrowAborted())
@@ -34,7 +34,8 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
         if (state.Reachable() && e.m_Type.m_Form == Type::Form::MutableReference && e.m_Type.InterfaceReference() &&
             e.m_Type.m_Element->FnInterfaceOnce() && e.m_Args[0]->m_Kind == Expr::Kind::Borrow &&
             !e.m_Args[0]->m_Args.empty() &&
-            (e.m_Args[0]->m_Args[0]->m_Kind == Expr::Kind::Name || e.m_Args[0]->m_Args[0]->m_Kind == Expr::Kind::Temporary) &&
+            (e.m_Args[0]->m_Args[0]->m_Kind == Expr::Kind::Name ||
+             e.m_Args[0]->m_Args[0]->m_Kind == Expr::Kind::Temporary) &&
             e.m_Args[0]->m_Args[0]->m_Symbol >= 0)
         {
             // L7.4: coercing `&mut f` to `&mut FnOnce(..)` consumes `f`
@@ -51,7 +52,7 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
                     }
                     result.m_References.Add(reference);
                 }
-                state.LocalMut(k_Id).m_Status = Local::Moved;
+                state.LocalMut(k_Id).m_Status = Local::Status::Moved;
                 state.LocalMut(k_Id).m_MoveSite = {e.m_Span, false};
                 RecordMove(m_Source, e.m_Span, e.m_Args[0]->m_Args[0]->m_Span);
                 state.LocalMut(k_Id).m_Value.m_References.Clear();
@@ -74,17 +75,17 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
     // `json::typed::Member { name: StringView }`): same loan; the index
     // operand is evaluated like any value.
     const bool k_StaticAnnotation = e.m_Kind == Expr::Kind::PointerMethod && (e.m_Text == "reflect_field_annotation" ||
-                                                                        e.m_Text == "reflect_variant_annotation");
+                                                                              e.m_Text == "reflect_variant_annotation");
     if (e.m_Kind == Expr::Kind::PointerMethod && (e.m_Args.empty() || k_StaticAnnotation) && e.m_Type.ContainsBorrow())
     {
         for (const auto& arg : e.m_Args)
         {
-            auto value = Expression(*arg, state);
+            const auto k_Value = Expression(*arg, state);
             if (BorrowAborted())
             {
                 return result;
             }
-            result.m_Moves.Insert(value.m_Moves.begin(), value.m_Moves.end());
+            result.m_Moves.Insert(k_Value.m_Moves.begin(), k_Value.m_Moves.end());
         }
         std::vector<std::pair<Projection, Type::Form>> paths;
         BorrowPaths(e.m_Type, {}, paths);
@@ -115,15 +116,15 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
     // source is E0204. H2.3b: `bytes_of[_mut](&v)` borrows its reference
     // operand the same way (an anchor). UA.5: `meta_variant_field[_mut](&e)`
     // borrows `&E` into `&F?` / `&mut F?`.
-    const bool k_BytesView =
-        e.m_Kind == Expr::Kind::PointerMethod && (e.m_Text == "bytes_of" || e.m_Text == "bytes_of_mut" ||
-                                            e.m_Text == "meta_variant_field" || e.m_Text == "meta_variant_field_mut");
+    const bool k_BytesView = e.m_Kind == Expr::Kind::PointerMethod &&
+                             (e.m_Text == "bytes_of" || e.m_Text == "bytes_of_mut" ||
+                              e.m_Text == "meta_variant_field" || e.m_Text == "meta_variant_field_mut");
     if (e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == "meta_variant_is")
     {
         const auto& arg = *e.m_Args[0];
         const bool k_Reborrow = arg.m_Kind == Expr::Kind::Name && arg.m_Type.m_Form == Type::Form::MutableReference;
-        auto target = Expression(arg, state, k_Reborrow);
-        result.m_Moves.Insert(target.m_Moves.begin(), target.m_Moves.end());
+        const auto k_Target = Expression(arg, state, k_Reborrow);
+        result.m_Moves.Insert(k_Target.m_Moves.begin(), k_Target.m_Moves.end());
         return result;
     }
     if (e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == "from_raw_parts_split")
@@ -137,20 +138,20 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
         // origins are disjoint), while the anchor itself (`view[0] = 1`, a
         // place at the anchor loan) conflicts with every live view for the
         // views' whole life, not only inside the unsafe block.
-        auto anchor = Expression(*e.m_Args[0], state, true);
+        const auto k_Anchor = Expression(*e.m_Args[0], state, true);
         if (BorrowAborted())
         {
             return result;
         }
-        result.m_Moves.Insert(anchor.m_Moves.begin(), anchor.m_Moves.end());
+        result.m_Moves.Insert(k_Anchor.m_Moves.begin(), k_Anchor.m_Moves.end());
         for (size_t i = 1; i < e.m_Args.size(); ++i)
         {
-            auto value = Expression(*e.m_Args[i], state);
+            const auto k_Value = Expression(*e.m_Args[i], state);
             if (BorrowAborted())
             {
                 return result;
             }
-            result.m_Moves.Insert(value.m_Moves.begin(), value.m_Moves.end());
+            result.m_Moves.Insert(k_Value.m_Moves.begin(), k_Value.m_Moves.end());
         }
         if (!state.Reachable())
         {
@@ -162,7 +163,7 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
             return result;
         }
         const size_t k_Origin = m_ReturnedOrigins.try_emplace(&e, m_ReturnedOrigins.size()).first->second;
-        const LoanSet k_AnchorRefs = anchor.m_References.Def();
+        const LoanSet k_AnchorRefs = k_Anchor.m_References.Def();
         for (const auto& reference : k_AnchorRefs)
         {
             // Copy the loan before borrow() can grow and reallocate the loan
@@ -200,13 +201,13 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
             const auto& arg = *e.m_Args[0];
             const bool k_Reborrow = arg.m_Kind == Expr::Kind::Name && arg.m_Type.m_Form == Type::Form::MutableReference;
             const size_t k_Start = state.Held().size();
-            auto anchor = Expression(arg, state, k_Reborrow);
+            const auto k_Anchor = Expression(arg, state, k_Reborrow);
             if (BorrowAborted())
             {
                 return result;
             }
-            result.m_Moves.Insert(anchor.m_Moves.begin(), anchor.m_Moves.end());
-            const LoanSet k_AnchorRefs = anchor.m_References.Def();
+            result.m_Moves.Insert(k_Anchor.m_Moves.begin(), k_Anchor.m_Moves.end());
+            const LoanSet k_AnchorRefs = k_Anchor.m_References.Def();
             for (const auto& reference : k_AnchorRefs)
             {
                 // Copy the loan before borrow() can grow and reallocate the loan
@@ -247,12 +248,12 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
             {
                 for (size_t i = 1; i < link->m_Args.size(); ++i)
                 {
-                    auto value = Expression(*link->m_Args[i], state);
+                    const auto k_Value = Expression(*link->m_Args[i], state);
                     if (BorrowAborted())
                     {
                         return result;
                     }
-                    result.m_Moves.Insert(value.m_Moves.begin(), value.m_Moves.end());
+                    result.m_Moves.Insert(k_Value.m_Moves.begin(), k_Value.m_Moves.end());
                 }
             }
             const auto k_Paths = Places(root ? *root : *e.m_Args[0], state);
@@ -276,12 +277,12 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
         // args[0] (anchor or pointer place) is done; the rest are plain values.
         for (size_t i = 1; i < e.m_Args.size(); ++i)
         {
-            auto value = Expression(*e.m_Args[i], state);
+            const auto k_Value = Expression(*e.m_Args[i], state);
             if (BorrowAborted())
             {
                 return result;
             }
-            result.m_Moves.Insert(value.m_Moves.begin(), value.m_Moves.end());
+            result.m_Moves.Insert(k_Value.m_Moves.begin(), k_Value.m_Moves.end());
         }
         return result;
     }
@@ -299,13 +300,14 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
     // param slice's caller loans. D780: the view is a ref struct `{ data:
     // Slice<u8> }` (D781), so the loans move between the slice's own path and
     // the view's field 0.
-    if (e.m_Kind == Expr::Kind::Cast && e.m_Args.size() == 1 && (e.m_Args[0]->m_Type.StringView() || e.m_Type.StringView()) &&
-        e.m_Type.ContainsBorrow() && e.m_Args[0]->m_Type.ContainsBorrow())
+    if (e.m_Kind == Expr::Kind::Cast && e.m_Args.size() == 1 &&
+        (e.m_Args[0]->m_Type.StringView() || e.m_Type.StringView()) && e.m_Type.ContainsBorrow() &&
+        e.m_Args[0]->m_Type.ContainsBorrow())
     {
-        auto value = Expression(*e.m_Args[0], state);
-        result.m_Moves.Insert(value.m_Moves.begin(), value.m_Moves.end());
+        const auto k_Value = Expression(*e.m_Args[0], state);
+        result.m_Moves.Insert(k_Value.m_Moves.begin(), k_Value.m_Moves.end());
         const bool k_FromView = e.m_Args[0]->m_Type.StringView();
-        for (auto reference : value.m_References.Def())
+        for (auto reference : k_Value.m_References.Def())
         {
             if (k_FromView)
             {
@@ -330,12 +332,12 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
     const bool k_Address = e.m_Kind == Expr::Kind::PointerMethod && (e.m_Text == "as_ptr" || e.m_Text == "as_mut_ptr");
     for (const auto& arg : e.m_Args)
     {
-        auto value = Expression(*arg, state, k_Address);
+        const auto k_Value = Expression(*arg, state, k_Address);
         if (BorrowAborted())
         {
             return result;
         }
-        result.m_Moves.Insert(value.m_Moves.begin(), value.m_Moves.end());
+        result.m_Moves.Insert(k_Value.m_Moves.begin(), k_Value.m_Moves.end());
     }
     return result;
 }

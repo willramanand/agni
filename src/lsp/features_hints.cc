@@ -116,8 +116,8 @@ std::shared_ptr<const HintIndex> BuildHintIndex(const Analysis& analysis) {
       continue;
     }
     index->by_end.push_back(static_cast<uint32_t>(id));
-    if (reference.m_Kind != SymbolReference::Function &&
-        reference.m_Kind != SymbolReference::Method) {
+    if (reference.m_Kind != SymbolReference::Kind::Function &&
+        reference.m_Kind != SymbolReference::Kind::Method) {
       continue;
     }
     const auto open = SkipSpace(text, reference.m_Span.m_End, text.size());
@@ -202,7 +202,7 @@ Json Server::InlayHints(Document& document, const Json& params) {
           reference.m_Target == path &&
           reference.m_Span.m_Start == reference.m_Declaration.m_Start &&
           reference.m_Span.m_End == reference.m_Declaration.m_End;
-      if (reference.m_Kind == SymbolReference::Local && declaration) {
+      if (reference.m_Kind == SymbolReference::Kind::Local && declaration) {
         if (!hint_settings_.binding_types || !inside(reference.m_Span.m_End)) {
           continue;
         }
@@ -220,8 +220,8 @@ Json Server::InlayHints(Document& document, const Json& params) {
       }
       if (declaration || !hint_settings_.parameter_names ||
           !analysis->program ||
-          (reference.m_Kind != SymbolReference::Function &&
-           reference.m_Kind != SymbolReference::Method)) {
+          (reference.m_Kind != SymbolReference::Kind::Function &&
+           reference.m_Kind != SymbolReference::Kind::Method)) {
         continue;
       }
       const auto open = SkipSpace(text, reference.m_Span.m_End, text.size());

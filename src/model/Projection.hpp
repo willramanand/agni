@@ -12,7 +12,7 @@ struct Function;
 // pointers and pointer casts; no call, check, cleanup or generics), else
 // nullptr. Valid after check(). interface_text prints a public one
 // (projection_text), so a body edit rekeys importers.
-const Expr* InlineProjection(const Function& f);
-std::string ProjectionText(const Function& f, const Expr& body);
+auto InlineProjection(const Function& f) -> const Expr*;
+auto ProjectionText(const Function& f, const Expr& body) -> std::string;
 
 } // namespace Agni

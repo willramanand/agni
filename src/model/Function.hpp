@@ -26,7 +26,7 @@ struct Parameter
     std::string m_Name;
     Type m_Type;
     Span m_Span;
-    bool m_MutableBinding;
+    bool m_MutableBinding = false;
     int m_Symbol = -1;
     // H2.1b: the body takes `&raw` of this parameter (any projection), so an
     // Indirect one may escape: lowering drops `captures(none)`

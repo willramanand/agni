@@ -175,8 +175,8 @@ auto DiagnosticName(const Program& program, const Type& type) -> std::string
                     {
                         const Source& source = *unit->m_Source;
                         const auto [k_Line, k_Column] = source.Position(root.m_Span.m_Start);
-                        auto file = source.m_Path.substr(source.m_Path.find_last_of("/\\") + 1);
-                        return "closure at " + file + ":" + std::to_string(k_Line) + ":" + std::to_string(k_Column);
+                        const auto k_File = source.m_Path.substr(source.m_Path.find_last_of("/\\") + 1);
+                        return "closure at " + k_File + ":" + std::to_string(k_Line) + ":" + std::to_string(k_Column);
                     }
                 }
                 return "closure";

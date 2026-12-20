@@ -165,7 +165,7 @@ Json Server::Completion(Document& document, const Json& params) {
       if (!result) {
         continue;  // failed (logged)
       }
-      const bool hit = result->index.m_Probe.m_Kind != CompletionProbe::None;
+      const bool hit = result->index.m_Probe.m_Kind != CompletionProbe::Kind::None;
       if (!analyzed || hit) {
         analyzed = std::move(result);
       }
@@ -323,8 +323,8 @@ Json Server::Completion(Document& document, const Json& params) {
     // modules that the scope does not already offer, each adding its `import`
     // line. Unqualified scope and type slots only, once a prefix is typed.
     const bool types_only =
-        probe.m_Kind == CompletionProbe::Type && probe.m_Module.empty();
-    if ((probe.m_Kind == CompletionProbe::Scope || types_only) &&
+        probe.m_Kind == CompletionProbe::Kind::Type && probe.m_Module.empty();
+    if ((probe.m_Kind == CompletionProbe::Kind::Scope || types_only) &&
         !prefix.empty()) {
       auto_imports(*analyzed, types_only);
       if (interrupted_) {

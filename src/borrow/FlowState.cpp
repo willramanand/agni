@@ -82,8 +82,8 @@ auto CertainReference(const Value& value, const Reference& reference) -> bool
     for (size_t i = 0; i < reference.m_At.size();)
     {
         auto tags = TagsAt(value, prefix);
-        size_t tag = reference.m_At[i] == k_OptionalPayload ? 1 : reference.m_At[i];
-        if (!tags || tags->Size() != 1 || !tags->Contains(tag))
+        const size_t k_Tag = reference.m_At[i] == k_OptionalPayload ? 1 : reference.m_At[i];
+        if (!tags || tags->Size() != 1 || !tags->Contains(k_Tag))
         {
             return false;
         }
@@ -170,7 +170,7 @@ void Unite(std::vector<MovedField>& a, const std::vector<MovedField>& b)
 
 auto Unite(State a, const State& b) -> State
 {
-    SiteScope siteScope(Site::Edge);
+    const SiteScope k_SiteScope(Site::Edge);
     return State::Unite(std::move(a), b);
 }
 

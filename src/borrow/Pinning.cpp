@@ -122,7 +122,8 @@ auto BuildFnLookup(const Program& program) -> FnLookup
 
 auto IsOperationPollFn(const Program& program, const FnLookup& lookup, const Function* f) -> bool
 {
-    if (!f || !f->m_Receiver || f->m_Parameters.empty() || f->m_Parameters[0].m_Type.m_Form != Type::Form::MutableReference)
+    if (!f || !f->m_Receiver || f->m_Parameters.empty() ||
+        f->m_Parameters[0].m_Type.m_Form != Type::Form::MutableReference)
     {
         return false;
     }
@@ -232,7 +233,7 @@ auto ComputeFixedTypes(const Program& program) -> FixedIndex
     std::vector<const Structure*> allStructs;
     std::vector<const Enumeration*> allEnums;
 
-    auto noteStruct = [&](const Structure* st)
+    const auto k_NoteStruct = [&](const Structure* st)
     {
         if (!st)
         {
@@ -247,7 +248,7 @@ auto ComputeFixedTypes(const Program& program) -> FixedIndex
             index.m_FixedStructs.insert(st);
         }
     };
-    auto noteEnum = [&](const Enumeration* en)
+    const auto k_NoteEnum = [&](const Enumeration* en)
     {
         if (!en)
         {
@@ -269,32 +270,32 @@ auto ComputeFixedTypes(const Program& program) -> FixedIndex
         }
         for (const auto& s : u->m_Module.m_Structures)
         {
-            noteStruct(&s);
+            k_NoteStruct(&s);
         }
         for (const auto& e : u->m_Module.m_Enumerations)
         {
-            noteEnum(&e);
+            k_NoteEnum(&e);
         }
     }
     for (const auto& s : program.m_StructureInstances)
     {
-        noteStruct(s.get());
+        k_NoteStruct(s.get());
     }
     for (const auto& s : program.m_TupleStructures)
     {
-        noteStruct(s.get());
+        k_NoteStruct(s.get());
     }
     for (const auto& s : program.m_ClosureEnvironments)
     {
-        noteStruct(s.get());
+        k_NoteStruct(s.get());
     }
     for (const auto& e : program.m_EnumerationInstances)
     {
-        noteEnum(e.get());
+        k_NoteEnum(e.get());
     }
     for (const auto& e : program.m_ResultShapes)
     {
-        noteEnum(e.get());
+        k_NoteEnum(e.get());
     }
 
     bool changed = true;
@@ -383,8 +384,8 @@ auto AuditFixedMutMethods(const Program& program, const PinParamOverride* overri
         }
         for (const auto& f : u->m_Module.m_Functions)
         {
-            if (!f.m_Receiver || f.m_Parameters.empty() || f.m_Parameters[0].m_Type.m_Form != Type::Form::MutableReference ||
-                !f.m_Parameters[0].m_Type.m_Element)
+            if (!f.m_Receiver || f.m_Parameters.empty() ||
+                f.m_Parameters[0].m_Type.m_Form != Type::Form::MutableReference || !f.m_Parameters[0].m_Type.m_Element)
             {
                 continue;
             }
@@ -502,7 +503,7 @@ auto CheckPinSignatures(const Program& program) -> size_t
     return totalEmitted;
 }
 
-auto CheckPinning(Program& program, Source& rootSource, const PinParamOverride* overrides) -> size_t
+auto CheckPinning(const Program& program, const Source& rootSource, const PinParamOverride* overrides) -> size_t
 {
     (void)rootSource;
     const FixedIndex k_Index = ComputeFixedTypes(program);

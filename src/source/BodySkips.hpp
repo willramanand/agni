@@ -13,6 +13,13 @@ struct Source;
 // src/model/body_summaries.h BodySummaries answers from the module summaries.
 struct BodySkips
 {
+    BodySkips() = default;
+    BodySkips(const BodySkips&) = delete;
+    auto operator=(const BodySkips&) -> BodySkips& = delete;
+    BodySkips(BodySkips&&) = delete;
+    auto operator=(BodySkips&&) -> BodySkips& = delete;
+    virtual ~BodySkips() = default;
+
     // Thread-safe: the loader's prefetch (P2 b3) asks from several worker threads
     // at once.
     [[nodiscard]]
@@ -20,9 +27,6 @@ struct BodySkips
     // source is about to be destroyed (a prefetched file the import walk never
     // took).
     virtual void ForgetSource(const Source& source) const = 0;
-
-protected:
-    ~BodySkips() = default;
 };
 
 } // namespace Agni

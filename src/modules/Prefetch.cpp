@@ -76,7 +76,7 @@ auto ModuleLoader::Fetch(Fetched& fetched) const -> bool
             fetched.m_Exists = true;
             fetched.m_Regular = true;
             fetched.m_Canonical = canonical;
-            fetched.m_Weak = canonical;
+            fetched.m_Weak = std::move(canonical);
             if (const auto k_FoundSt = m_EntryStats.find(fetched.m_Candidate.m_Package);
                 k_FoundSt != m_EntryStats.end() && (snapStat.m_FileIdLo != 0 || snapStat.m_FileIdHi != 0) &&
                 (k_FoundSt->second.m_FileIdLo != 0 || k_FoundSt->second.m_FileIdHi != 0) &&
@@ -170,11 +170,8 @@ auto ModuleLoader::Fetch(Fetched& fetched) const -> bool
     astReused = m_Reuse.m_Decode(k_BodySkips, fetched.m_Canonical, cached, *fetched.m_Source, fetched.m_Module);
     if (!astReused)
     {
-        if (!k_SourceCached && !TryValidateSource(*fetched.m_Source))
-        {
-            fetched.m_Stopped = true;
-        }
-        else if (!LexAndParse(*fetched.m_Source, fetched.m_Module, &usedSkips, k_DeclOnly))
+        if ((!k_SourceCached && !TryValidateSource(*fetched.m_Source)) ||
+            !LexAndParse(*fetched.m_Source, fetched.m_Module, &usedSkips, k_DeclOnly))
         {
             fetched.m_Stopped = true;
         }
@@ -242,12 +239,12 @@ auto ModuleLoader::Prefetch() -> LoadOutcome
     {
         return LoadOutcome::Ok;
     }
-    size_t workers = FrontendWorkers(SIZE_MAX);
-    if (workers <= 1)
+    const size_t k_Workers = FrontendWorkers(SIZE_MAX);
+    if (k_Workers <= 1)
     {
         return LoadOutcome::Ok;
     }
-    StageTimer scope(m_Observer.Timings(), "load_modules.prefetch");
+    const StageTimer k_Scope(m_Observer.Timings(), "load_modules.prefetch");
     // Initialize the shared standard root on the caller before spawning workers.
     const auto& standardRoot = StdRoot();
     if (m_SourcePlan)
@@ -325,7 +322,7 @@ auto ModuleLoader::Prefetch() -> LoadOutcome
             }
             else
             {
-                for (const Fs::directory_iterator end; !ec && dit != end; dit.increment(ec))
+                for (const Fs::directory_iterator k_End; !ec && dit != k_End; dit.increment(ec))
                 {
                     listing.m_Names.insert(dit->path().filename());
                 }
@@ -412,7 +409,7 @@ auto ModuleLoader::Prefetch() -> LoadOutcome
     };
     const auto k_ModuleDeclaresSymbol = [](const Module& mod, const std::string& sym) -> bool
     {
-        auto has = [&](const auto& decls)
+        const auto k_Has = [&](const auto& decls)
         {
             return std::ranges::any_of(decls,
                                        [&](const auto& d)
@@ -420,8 +417,8 @@ auto ModuleLoader::Prefetch() -> LoadOutcome
                                            return d.m_Name == sym;
                                        });
         };
-        return has(mod.m_Structures) || has(mod.m_Enumerations) || has(mod.m_Functions) || has(mod.m_Constants) ||
-               has(mod.m_Aliases) || has(mod.m_Interfaces) ||
+        return k_Has(mod.m_Structures) || k_Has(mod.m_Enumerations) || k_Has(mod.m_Functions) ||
+               k_Has(mod.m_Constants) || k_Has(mod.m_Aliases) || k_Has(mod.m_Interfaces) ||
                std::ranges::any_of(mod.m_Globals,
                                    [&](const auto& g)
                                    {
@@ -462,7 +459,7 @@ auto ModuleLoader::Prefetch() -> LoadOutcome
         }
         else
         {
-            (void)RunFrontendPool(std::min(workers, fetched.size()), fetched.size(),
+            (void)RunFrontendPool(std::min(k_Workers, fetched.size()), fetched.size(),
                                   [&](size_t i)
                                   {
                                       fetched[i].m_Answered = Fetch(fetched[i]);

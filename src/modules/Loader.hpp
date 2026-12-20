@@ -239,7 +239,7 @@ private:
         bool m_ShippedStd = false;
     };
     [[nodiscard]]
-    auto ResolveRequest(Unit& unit, const Import& import, const std::string& name, Request& out) -> bool;
+    auto ResolveRequest(Unit& unit, const Import& import, const std::string& name, Request& result) -> bool;
     // A shipped std file checked as the root unit (`agni check stdlib/std/...`,
     // an editor open on stdlib/) has the std privileges its imported copy has
     // (D556 primitive retypes). The canonical path decides, so a user file that

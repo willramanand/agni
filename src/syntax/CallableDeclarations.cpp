@@ -428,17 +428,17 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f, bool writtenUnsafe
             Fail("E0603", "a `@runtime::builtin` fn has no body; end it with ';'", Peek().m_Span);
             return;
         }
-        auto end = Need(";");
+        const auto k_End = Need(";");
         if (m_Stopped)
         {
             return;
         }
         auto empty = MakeStmt();
         empty->m_Kind = Stmt::Kind::Block;
-        empty->m_Span = end.m_Span;
+        empty->m_Span = k_End.m_Span;
         f.m_Body = std::move(empty);
         m_TypeParameterNames.clear();
-        f.m_Span.m_End = end.m_Span.m_End;
+        f.m_Span.m_End = k_End.m_Span.m_End;
         m.m_Functions.push_back(std::move(f));
         return;
     }
@@ -529,7 +529,8 @@ auto Parser::ParseTestDeclaration(const Module& m, size_t start, std::vector<Tar
     if (Eat("panics"))
     {
         const auto k_Code = Take();
-        const bool k_Valid = k_Code.m_Kind == Token::Kind::Word && k_Code.m_Text.size() == 5 && k_Code.m_Text[0] == 'P' &&
+        const bool k_Valid = k_Code.m_Kind == Token::Kind::Word && k_Code.m_Text.size() == 5 &&
+                             k_Code.m_Text[0] == 'P' &&
                              std::all_of(k_Code.m_Text.begin() + 1, k_Code.m_Text.end(),
                                          [](char c)
                                          {
@@ -624,7 +625,8 @@ auto Parser::BenchDeclaration(const Module& m, size_t start, std::vector<TargetP
                 m_Parser.m_LocalNames = std::move(m_Saved);
                 m_Parser.m_TypeParameterNames.clear();
             }
-        } scope{*this, m_LocalNames};
+        };
+        const BenchScope k_Scope{*this, m_LocalNames};
         m_LocalNames.push_back(f.m_Parameters[0].m_Name);
         f.m_Body = ParseBlock();
     }

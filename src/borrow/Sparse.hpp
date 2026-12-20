@@ -253,10 +253,10 @@ public:
     }
     auto Phi(Key key, std::vector<Handle> operands, bool keep) -> Handle
     {
-        auto node = m_Phis.find(key);
-        if (node != m_Phis.end())
+        const auto k_Node = m_Phis.find(key);
+        if (k_Node != m_Phis.end())
         {
-            Region* own = node->second;
+            Region* own = k_Node->second;
             const bool k_Self = std::erase(operands, own) > 0;
             if (!keep && m_Run != 0 && own->m_Run == m_Run)
             {
@@ -415,7 +415,7 @@ public:
         std::vector<Handle> open;
         std::vector<std::pair<Handle, size_t>> frames;
         uint32_t next = 0;
-        auto enter = [&](Handle at)
+        const auto k_Enter = [&](Handle at)
         {
             if (m_Charge)
             {
@@ -430,6 +430,7 @@ public:
                 BorrowUndo::NoteValue(at->m_Unseen);
                 at->m_Unseen = false;
             }
+            // NOLINTNEXTLINE(misc-const-correctness) -- Mutated via join(mine.m_Value, ...) in template lambda.
             auto& mine = info.emplace(at, Info{next, next, true, V()}).first->second;
             if (at->m_Base)
             {
@@ -439,7 +440,7 @@ public:
             open.push_back(at);
             frames.emplace_back(at, 0);
         };
-        enter(region);
+        k_Enter(region);
         if (stopped && stopped())
         {
             return V{};
@@ -468,15 +469,15 @@ public:
                     join(mine.m_Value, leaf(*sub->m_Fixed));
                     continue;
                 }
-                if (auto seen = info.find(sub); seen != info.end())
+                if (const auto k_Seen = info.find(sub); k_Seen != info.end())
                 {
-                    if (seen->second.m_Open)
+                    if (k_Seen->second.m_Open)
                     {
-                        mine.m_Low = std::min(mine.m_Low, seen->second.m_Index);
+                        mine.m_Low = std::min(mine.m_Low, k_Seen->second.m_Index);
                     }
                     else
                     {
-                        join(mine.m_Value, seen->second.m_Value);
+                        join(mine.m_Value, k_Seen->second.m_Value);
                     }
                     continue;
                 }
@@ -489,7 +490,7 @@ public:
                     join(mine.m_Value, *memo);
                     continue;
                 }
-                enter(sub);
+                k_Enter(sub);
                 continue;
             }
             const Handle k_Done = at;
@@ -681,9 +682,9 @@ private:
             {
                 continue;
             }
-            if (auto found = m_Memo.find(at); found != m_Memo.end())
+            if (const auto k_Found = m_Memo.find(at); k_Found != m_Memo.end())
             {
-                found->second.first = false;
+                k_Found->second.first = false;
             }
             at->m_Unseen = true;
             ++at->m_Generation;
@@ -711,7 +712,7 @@ private:
     // pairs spread.
     static auto Combine(size_t seed, size_t value) -> size_t
     {
-        return seed ^ (value + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2));
+        return seed ^ (value + 0x9e3779b97f4a7c15ULL + (seed << 6u) + (seed >> 2u));
     }
     struct PairHash
     {

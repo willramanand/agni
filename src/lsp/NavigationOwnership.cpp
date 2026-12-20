@@ -577,8 +577,8 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
            found.m_Declaration.m_End <= outer.m_End;
   };
   switch (found.m_Kind) {
-    case SymbolReference::Function:
-    case SymbolReference::Method: {
+    case SymbolReference::Kind::Function:
+    case SymbolReference::Kind::Method: {
       for (const auto& fn : unit->m_Module.m_Functions) {
         if (Describe(*unit, fn).m_Declaration.m_Start != found.m_Declaration.m_Start ||
             Describe(*unit, fn).m_Declaration.m_End != found.m_Declaration.m_End) {
@@ -647,7 +647,7 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
       }
       break;
     }
-    case SymbolReference::Structure:
+    case SymbolReference::Kind::Structure:
       for (const auto& st : unit->m_Module.m_Structures) {
         if (!matches_span(st.m_Span)) {
           continue;
@@ -664,7 +664,7 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
         break;
       }
       break;
-    case SymbolReference::Enumeration:
+    case SymbolReference::Kind::Enumeration:
       for (const auto& en : unit->m_Module.m_Enumerations) {
         if (!matches_span(en.m_Span)) {
           continue;
@@ -675,7 +675,7 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
         break;
       }
       break;
-    case SymbolReference::Field:
+    case SymbolReference::Kind::Field:
       for (const auto& st : unit->m_Module.m_Structures) {
         if (!matches_span(st.m_Span)) {
           continue;
@@ -694,7 +694,7 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
         break;
       }
       break;
-    case SymbolReference::Constant:
+    case SymbolReference::Kind::Constant:
       for (const auto& constant : unit->m_Module.m_Constants) {
         if (matches_span(constant.m_Span) && !constant.m_Poisoned &&
             constant.m_Expr) {
@@ -703,7 +703,7 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
         }
       }
       break;
-    case SymbolReference::Local: {
+    case SymbolReference::Kind::Local: {
       if (const auto info = FindLocalBinding(unit->m_Module, unit->m_Source->m_Text,
                                              found.m_Declaration);
           info && info->type) {

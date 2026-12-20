@@ -82,7 +82,7 @@ set_tests_properties(summary-retry PROPERTIES LABELS fast)
 
 add_executable(agni-model-tests tests/model/ModelLifetimeTests.cpp)
 target_link_libraries(agni-model-tests PRIVATE crux_frontend)
-target_compile_options(agni-model-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-model-tests)
 add_test(NAME model-lifetime COMMAND agni-model-tests)
 set_tests_properties(model-lifetime PROPERTIES LABELS fast)
 
@@ -108,10 +108,7 @@ add_executable(agni-cache-record-tests
   tests/model/SurfaceHashTests.cpp
   tests/source/InputProbeTests.cpp)
 target_include_directories(agni-cache-record-tests PRIVATE src)
-set_target_properties(agni-cache-record-tests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni-cache-record-tests PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
-set_source_files_properties(tests/platform/FileStatTests.cpp tests/source/InputProbeTests.cpp
-  PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
+agni_host_core(agni-cache-record-tests)
 add_test(NAME cache-records COMMAND agni-cache-record-tests)
 set_tests_properties(cache-records PROPERTIES LABELS fast)
 
@@ -170,7 +167,10 @@ target_link_libraries(crux-type-tests PRIVATE agni_abi agni_protocol agni_diagno
   agni_ast_arena agni_stack agni_cache_hash)
 set_target_properties(crux-type-tests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(crux-type-tests PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
-set_source_files_properties(tests/base/DepthLimitsTests.cpp PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
+set_source_files_properties(
+  tests/base/DepthLimitsTests.cpp tests/syntax/TypeParserTests.cpp
+  tests/syntax/ParserTests.cpp tests/syntax/PathSpansTests.cpp tests/syntax/AnnotationsTests.cpp
+  PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
 if(WIN32)
   target_link_options(crux-type-tests PRIVATE "LINKER:/STACK:8388608")
   target_link_libraries(crux-type-tests PRIVATE "${CRUX_BUILTINS}")
@@ -214,7 +214,7 @@ target_compile_options(crux-utf8-tests PRIVATE -Wall -Wextra -Wconversion -Wshad
 add_test(NAME utf8-core COMMAND crux-utf8-tests)
 add_executable(crux-borrow-regions-tests tests/borrow/SparseTests.cpp)
 target_include_directories(crux-borrow-regions-tests PRIVATE src)
-target_compile_options(crux-borrow-regions-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(crux-borrow-regions-tests)
 add_test(NAME borrow-regions COMMAND crux-borrow-regions-tests)
 add_executable(crux-lsp-index-tests tests/lsp_interval_index.cpp src/lsp/interval_index.cc)
 target_include_directories(crux-lsp-index-tests PRIVATE src)
@@ -232,7 +232,7 @@ add_test(NAME utf8-oracle COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURC
 # S1 slice 1 (history.md#crux-fmt-s1): Agni formatter lexer (tools/fmt-cx) vs the C++ token stream.
 add_executable(crux-lex-probe tests/syntax/LexProbeTests.cpp)
 target_link_libraries(crux-lex-probe PRIVATE crux_frontend)
-target_compile_options(crux-lex-probe PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(crux-lex-probe)
 add_test(NAME fmt-cx-lexer COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt_cx.py" "$<TARGET_FILE:agni>" "$<TARGET_FILE:crux-lex-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-cx-work")
 # T2 (D-T2.2): PROCESSORS 4 = ctest -j weight for a test with its own pool; the pools keep their own sizes
 # (fmt-cx: all CPUs, borrow-model / borrow-diff: 8 / 4): capping fmt-cx at 4 workers made G2 slower.
@@ -315,7 +315,7 @@ set_tests_properties(phase-units PROPERTIES LABELS fast)
 
 add_executable(agni-pass-reporting-tests tests/analysis/PassReportingTests.cpp)
 target_link_libraries(agni-pass-reporting-tests PRIVATE crux_frontend)
-target_compile_options(agni-pass-reporting-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-pass-reporting-tests)
 add_test(NAME pass-reporting COMMAND agni-pass-reporting-tests)
 set_tests_properties(pass-reporting PROPERTIES LABELS fast)
 
@@ -742,17 +742,17 @@ add_test(NAME snapshot-program-tables COMMAND agni-program-tables-tests)
 
 add_executable(agni-module-load-tests tests/modules/LoadTests.cpp)
 target_link_libraries(agni-module-load-tests PRIVATE crux_frontend crux_noop)
-target_compile_options(agni-module-load-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-module-load-tests)
 add_test(NAME module-load COMMAND agni-module-load-tests)
 
 add_executable(agni-embedded-inputs-tests tests/modules/EmbeddedInputsTests.cpp)
 target_link_libraries(agni-embedded-inputs-tests PRIVATE crux_frontend crux_noop)
-target_compile_options(agni-embedded-inputs-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-embedded-inputs-tests)
 add_test(NAME embedded-inputs COMMAND agni-embedded-inputs-tests)
 
 add_executable(agni-import-candidates-tests tests/modules/ImportCandidatesTests.cpp)
 target_link_libraries(agni-import-candidates-tests PRIVATE crux_frontend)
-target_compile_options(agni-import-candidates-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-import-candidates-tests)
 add_test(NAME import-candidates COMMAND agni-import-candidates-tests)
 
 add_executable(agni-snapshot-format-tests tests/cache/snapshot_format_test.cc)

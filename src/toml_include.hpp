@@ -37,5 +37,5 @@ struct TomlParseError {
 };
 // Parse TOML without propagating toml::parse_error across exception-free TUs.
 std::expected<toml::table, TomlParseError> TryParseToml(
-    std::string_view text, std::string_view source_path = {});
+    std::string_view text, std::string_view sourcePath = {});
 }  // namespace Agni

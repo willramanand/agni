@@ -38,7 +38,7 @@ void BorrowChecker::Run(bool checkCancellation, uint64_t* runCounter)
         {
             BorrowBudget() = UINT64_MAX;
         }
-    } scopeBudget(k_Budget);
+    } const k_ScopeBudget(k_Budget);
     struct Pools
     {
         BorrowPlace::IdPool* m_Ids;
@@ -54,7 +54,7 @@ void BorrowChecker::Run(bool checkCancellation, uint64_t* runCounter)
             IdPool() = m_Ids;
             CurrentLoanPool() = m_Loans;
         }
-    } scopePools(m_IdTable, m_LoanTable);
+    } const k_ScopePools(m_IdTable, m_LoanTable);
     struct Symbolic
     { // sp6e2: RefSets are region handles while this run is
       // sparse
@@ -68,8 +68,8 @@ void BorrowChecker::Run(bool checkCancellation, uint64_t* runCounter)
         {
             CurrentRegions() = m_Saved;
         }
-    } scopeSymbolic({m_Engine == Agni::Borrow::Engine::Sparse ? &m_RegionTable : nullptr, m_Policy.m_Crosscheck,
-                     m_Policy.m_SkippedSite});
+    } const k_ScopeSymbolic({m_Engine == Agni::Borrow::Engine::Sparse ? &m_RegionTable : nullptr, m_Policy.m_Crosscheck,
+                             m_Policy.m_SkippedSite});
     struct Mask
     { // D186: stale references masked while this run is sparse
         bool m_Saved;
@@ -82,7 +82,7 @@ void BorrowChecker::Run(bool checkCancellation, uint64_t* runCounter)
         {
             StaleMasked() = m_Saved;
         }
-    } scopeMask(m_Engine == Agni::Borrow::Engine::Sparse);
+    } const k_ScopeMask(m_Engine == Agni::Borrow::Engine::Sparse);
     BorrowAbort() = BorrowAbort::None;
     Analyse();
     if (BorrowAbort() == BorrowAbort::AddressedMiss)

@@ -337,7 +337,7 @@ Json Server::DumpAnalysis(Document& document, const Json& params) {
                   diagnostic.m_Message);
   }
   for (const auto& reference : analysis->index.m_References) {
-    references.push_back(std::to_string(reference.m_Kind) + '|' + reference.m_File +
+    references.push_back(std::to_string(static_cast<int>(reference.m_Kind)) + '|' + reference.m_File +
                          '|' + span(reference.m_Span) + '|' + reference.m_Target +
                          '|' + span(reference.m_Declaration) + '|' +
                          reference.m_Detail);

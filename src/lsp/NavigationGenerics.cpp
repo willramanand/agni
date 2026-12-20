@@ -212,8 +212,8 @@ std::vector<Span> GenericUses(const std::vector<Token>& tokens,
 std::optional<InstanceHover> DescribeInstance(const Analysis& analysis,
                                               size_t offset,
                                               const SymbolReference& found) {
-  if ((found.m_Kind != SymbolReference::Structure &&
-       found.m_Kind != SymbolReference::Enumeration) ||
+  if ((found.m_Kind != SymbolReference::Kind::Structure &&
+       found.m_Kind != SymbolReference::Kind::Enumeration) ||
       !analysis.program) {
     return std::nullopt;
   }
@@ -323,7 +323,7 @@ std::optional<InstanceHover> DescribeInstance(const Analysis& analysis,
            std::string_view(key).substr(open) == suffix;
   };
   std::optional<std::string> key;
-  if (found.m_Kind == SymbolReference::Structure && program.m_Structures) {
+  if (found.m_Kind == SymbolReference::Kind::Structure && program.m_Structures) {
     for (const auto& [name, structure] : *program.m_Structures) {
       if (structure->m_InstanceOf &&
           matches(name, structure->m_InstanceOf->m_Span)) {
@@ -462,8 +462,8 @@ std::optional<std::pair<Span, std::string>> Server::GenericSite(
 std::optional<std::string> MethodInstanceNote(
     const Analysis& analysis, const SymbolReference& found,
     const std::function<std::optional<SymbolReference>(size_t)>& resolve) {
-  if ((found.m_Kind != SymbolReference::Function &&
-       found.m_Kind != SymbolReference::Method) ||
+  if ((found.m_Kind != SymbolReference::Kind::Function &&
+       found.m_Kind != SymbolReference::Kind::Method) ||
       !analysis.program) {
     return std::nullopt;
   }
@@ -517,8 +517,8 @@ std::optional<std::string> MethodInstanceNote(
     }
   } else if (at[-2].m_Kind == Token::Kind::Word) {
     const auto receiver = resolve(at[-2].m_Span.m_Start);
-    if (!receiver || (receiver->m_Kind != SymbolReference::Local &&
-                      receiver->m_Kind != SymbolReference::Field)) {
+    if (!receiver || (receiver->m_Kind != SymbolReference::Kind::Local &&
+                      receiver->m_Kind != SymbolReference::Kind::Field)) {
       return std::nullopt;
     }
     const auto type_line =

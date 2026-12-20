@@ -43,29 +43,29 @@ struct SyntaxLayout
             m_Roles.push_back({byte, role});
             return;
         }
-        auto at = std::lower_bound(m_Roles.begin(), m_Roles.end(), byte,
-                                   [](const auto& entry, size_t position)
-                                   {
-                                       return entry.first < position;
-                                   });
-        if (at != m_Roles.end() && at->first == byte)
+        const auto k_At = std::lower_bound(m_Roles.begin(), m_Roles.end(), byte,
+                                           [](const auto& entry, size_t position)
+                                           {
+                                               return entry.first < position;
+                                           });
+        if (k_At != m_Roles.end() && k_At->first == byte)
         {
-            at->second = role;
+            k_At->second = role;
         }
         else
         {
-            m_Roles.insert(at, {byte, role});
+            m_Roles.insert(k_At, {byte, role});
         }
     }
     [[nodiscard]]
     auto RoleAt(size_t byte) const -> Role
     {
-        auto at = std::lower_bound(m_Roles.begin(), m_Roles.end(), byte,
-                                   [](const auto& entry, size_t position)
-                                   {
-                                       return entry.first < position;
-                                   });
-        return at != m_Roles.end() && at->first == byte ? at->second : Role::None;
+        const auto k_At = std::lower_bound(m_Roles.begin(), m_Roles.end(), byte,
+                                           [](const auto& entry, size_t position)
+                                           {
+                                               return entry.first < position;
+                                           });
+        return k_At != m_Roles.end() && k_At->first == byte ? k_At->second : Role::None;
     }
 };
 

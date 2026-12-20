@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <iterator>
@@ -103,13 +104,27 @@ auto TryValidateSource(Source& source) -> bool
         FailAndStop(source, "E0002", "source exceeds " + SourceSizeLimitText(), {0, 0});
         return false;
     }
-    const auto k_Validation =
-        crux_utf8_validate(reinterpret_cast<const unsigned char*>(source.m_Text.data()), source.m_Text.size());
-    if (!k_Validation.valid)
+    size_t offset = 0;
+    while (offset < source.m_Text.size())
     {
-        FailAndStop(source, "E0001", "source is not valid UTF-8",
-                    {k_Validation.error_offset, k_Validation.error_offset + 1});
-        return false;
+        if (static_cast<unsigned char>(source.m_Text[offset]) < 0x80U)
+        {
+            ++offset;
+            continue;
+        }
+        const size_t k_Remaining = std::min<size_t>(4U, source.m_Text.size() - offset);
+        std::array<unsigned char, 4> bytes{};
+        for (size_t i = 0; i < k_Remaining; ++i)
+        {
+            bytes[i] = static_cast<unsigned char>(source.m_Text[offset + i]);
+        }
+        const CruxUtf8Scalar k_Scalar = crux_utf8_decode(bytes.data(), k_Remaining);
+        if (k_Scalar.width == 0)
+        {
+            FailAndStop(source, "E0001", "source is not valid UTF-8", {offset, offset + 1});
+            return false;
+        }
+        offset += k_Scalar.width;
     }
     source.IndexLines();
     return true;

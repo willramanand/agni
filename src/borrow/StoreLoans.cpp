@@ -19,7 +19,8 @@
 namespace Agni::BorrowInternal
 {
 
-std::optional<std::vector<Reference>> BorrowChecker::RecordedCarried(const Root& root, const Projection& fields) const
+auto BorrowChecker::RecordedCarried(const Root& root, const Projection& fields) const
+    -> std::optional<std::vector<Reference>>
 {
     for (const auto& [k_Key, k_References] : m_DerefCarried)
     {
@@ -43,8 +44,8 @@ std::optional<std::vector<Reference>> BorrowChecker::RecordedCarried(const Root&
     return std::nullopt;
 }
 
-std::optional<std::vector<Reference>> BorrowChecker::CarriedReferences(const State& state, const Path& path,
-                                                                       const Projection& extra, const Type& type) const
+auto BorrowChecker::CarriedReferences(const State& state, const Path& path, const Projection& extra,
+                                      const Type& type) const -> std::optional<std::vector<Reference>>
 {
     Projection fields = path.m_Fields;
     fields.insert(fields.end(), extra.begin(), extra.end());
@@ -198,10 +199,10 @@ void BorrowChecker::SameLoanStore(const Expr& place, const std::vector<Access>& 
                 continue;
             }
             destinationLoan = loan.m_Span;
-            if (auto found = m_BorrowedCarried.find(k_Id); found != m_BorrowedCarried.end())
+            if (const auto k_Found = m_BorrowedCarried.find(k_Id); k_Found != m_BorrowedCarried.end())
             {
                 carried.emplace();
-                for (auto inner : found->second)
+                for (auto inner : k_Found->second)
                 {
                     if (Within(inner.m_At, extra))
                     {
@@ -283,9 +284,9 @@ void BorrowChecker::SameLoanCallStore(const Expr& e, const Reference& target, co
                                    "directly) to give it new loans";
     const auto& loan = m_Loans.at(static_cast<size_t>(target.m_Loan));
     std::optional<std::vector<Reference>> carried;
-    if (auto found = m_BorrowedCarried.find(target.m_Loan); found != m_BorrowedCarried.end())
+    if (const auto k_Found = m_BorrowedCarried.find(target.m_Loan); k_Found != m_BorrowedCarried.end())
     {
-        carried = found->second;
+        carried = k_Found->second;
     }
     else if (loan.m_Path.m_Root.IsParameter())
     {
@@ -359,9 +360,9 @@ auto BorrowChecker::StoreSourceLoans(const Expr& arg, StoreInto::Kind kind, cons
         {
             carried = SharedFields(reference, *arg.m_Type.m_Element);
         }
-        else if (auto found = m_BorrowedCarried.find(reference.m_Loan); found != m_BorrowedCarried.end())
+        else if (const auto k_Found = m_BorrowedCarried.find(reference.m_Loan); k_Found != m_BorrowedCarried.end())
         {
-            carried = found->second;
+            carried = k_Found->second;
         }
         else if (loan.m_Path.m_Root.IsParameter())
         {

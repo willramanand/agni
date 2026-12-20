@@ -38,9 +38,9 @@ void MayDefs::SlotMembers(const Stmt& st, std::vector<int>& out)
 {
     // A place through a value no reference reached (`*c_call() = 0`: class -1)
     // names no local's storage.
-    if (auto slot = m_Slots.find(&st); slot != m_Slots.end() && slot->second >= 0)
+    if (const auto k_Slot = m_Slots.find(&st); k_Slot != m_Slots.end() && k_Slot->second >= 0)
     {
-        const uint32_t k_Root = Find(static_cast<uint32_t>(slot->second));
+        const uint32_t k_Root = Find(static_cast<uint32_t>(k_Slot->second));
         AppendMembers(k_Root, out);
         // A parameter's referent is no local: its facts live on the parameter's own
         // local, so a write through a reborrow of it (`let c = &mut s.n; *c = 1`, a
@@ -68,13 +68,13 @@ void MayDefs::SlotMembers(const Stmt& st, std::vector<int>& out)
 
 void MayDefs::ReachMembers(int symbol, std::vector<int>& out)
 {
-    auto at = m_Nodes.find(symbol);
-    if (at == m_Nodes.end())
+    const auto k_At = m_Nodes.find(symbol);
+    if (k_At == m_Nodes.end())
     {
         return;
     }
     std::unordered_set<uint32_t> seen;
-    for (uint32_t c = Find(at->second); seen.insert(c).second;)
+    for (uint32_t c = Find(k_At->second); seen.insert(c).second;)
     {
         AppendMembers(c, out);
         if (m_Pointee[c] < 0)
@@ -102,11 +102,11 @@ void MayDefs::Named(const Expr& e, std::vector<int>& out)
     }
     for (const auto& arm : e.m_Arms)
     {
-        for (int symbol : arm->m_Symbols)
+        for (const int k_Symbol : arm->m_Symbols)
         {
-            if (symbol >= 0)
+            if (k_Symbol >= 0)
             {
-                out.push_back(symbol);
+                out.push_back(k_Symbol);
             }
         }
         if (arm->m_Guard)
@@ -150,9 +150,9 @@ void MayDefs::AppendMembers(uint32_t root, std::vector<int>& out)
             m_Members[Find(k_At)].push_back(k_Symbol);
         }
     }
-    if (auto found = m_Members.find(root); found != m_Members.end())
+    if (const auto k_Found = m_Members.find(root); k_Found != m_Members.end())
     {
-        out.insert(out.end(), found->second.begin(), found->second.end());
+        out.insert(out.end(), k_Found->second.begin(), k_Found->second.end());
     }
 }
 
@@ -181,9 +181,9 @@ auto MayDefs::Node(int symbol) -> int32_t
     {
         return Fresh();
     }
-    if (auto at = m_Nodes.find(symbol); at != m_Nodes.end())
+    if (const auto k_At = m_Nodes.find(symbol); k_At != m_Nodes.end())
     {
-        return static_cast<int32_t>(Find(at->second));
+        return static_cast<int32_t>(Find(k_At->second));
     }
     const int32_t k_Id = Fresh();
     m_Nodes.emplace(symbol, static_cast<uint32_t>(k_Id));
@@ -273,7 +273,30 @@ auto MayDefs::Address(const Expr& e) -> int32_t
     case Expr::Kind::Temporary:
         Value(e);
         return Node(e.m_Symbol);
-    default:
+    case Expr::Kind::Integer:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Call:
+    case Expr::Kind::Unary:
+    case Expr::Kind::Binary:
+    case Expr::Kind::Cast:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Null:
+    case Expr::Kind::Present:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Borrow:
+    case Expr::Kind::Move:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::PlaceValue:
+    case Expr::Kind::New:
+    case Expr::Kind::Variant:
+    case Expr::Kind::Match:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
+    case Expr::Kind::RawAddress:
+    case Expr::Kind::PointerMethod:
     {
         const int32_t k_Contents = Value(e);
         const int32_t k_Slot = Fresh();
@@ -292,7 +315,7 @@ auto MayDefs::Value(const Expr& e) -> int32_t
     case Expr::Kind::Borrow:
         return Address(*e.m_Args[0]);
     case Expr::Kind::Subslice: // HX1.2: a view points into its base's storage (like
-                         // a borrow)
+                               // a borrow)
         return Address(e);
     case Expr::Kind::RawAddress: // HX1.2: `&raw mut v` points to v's storage
         return Address(*e.m_Args[0]);
@@ -314,9 +337,9 @@ auto MayDefs::Value(const Expr& e) -> int32_t
         int32_t joined = -1;
         for (const auto& arm : e.m_Arms)
         {
-            for (int symbol : arm->m_Symbols)
+            for (const int k_Symbol : arm->m_Symbols)
             {
-                Bind(symbol, k_Scrutinee, e.m_Args[0]->m_Type.Reference());
+                Bind(k_Symbol, k_Scrutinee, e.m_Args[0]->m_Type.Reference());
             }
             if (arm->m_Guard)
             {
@@ -334,7 +357,27 @@ auto MayDefs::Value(const Expr& e) -> int32_t
         }
         return joined;
     }
-    default:
+    case Expr::Kind::Integer:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Call:
+    case Expr::Kind::Unary:
+    case Expr::Kind::Binary:
+    case Expr::Kind::Cast:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Null:
+    case Expr::Kind::Present:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Move:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::PlaceValue:
+    case Expr::Kind::New:
+    case Expr::Kind::Variant:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
+    case Expr::Kind::PointerMethod:
     {
         if (e.m_Kind == Expr::Kind::Integer)
         {
@@ -384,7 +427,33 @@ auto MayDefs::Indirect(const Expr& e) -> bool
     case Expr::Kind::Index:
     case Expr::Kind::Subslice:
         return e.m_Args[0]->m_Type.Reference() || Indirect(*e.m_Args[0]);
-    default:
+    case Expr::Kind::Integer:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Name:
+    case Expr::Kind::Call:
+    case Expr::Kind::Unary:
+    case Expr::Kind::Binary:
+    case Expr::Kind::Cast:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Null:
+    case Expr::Kind::Present:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Borrow:
+    case Expr::Kind::Move:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::Temporary:
+    case Expr::Kind::PlaceValue:
+    case Expr::Kind::New:
+    case Expr::Kind::Variant:
+    case Expr::Kind::Match:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
+    case Expr::Kind::Length:
+    case Expr::Kind::RawAddress:
+    case Expr::Kind::PointerMethod:
         return false;
     }
 }
@@ -425,7 +494,18 @@ void MayDefs::Statement(const Stmt& st)
         Bind(st.m_Symbol, k_V, false);
         break;
     }
-    default:
+    case Stmt::Kind::Block:
+    case Stmt::Kind::Expression:
+    case Stmt::Kind::If:
+    case Stmt::Kind::While:
+    case Stmt::Kind::For:
+    case Stmt::Kind::Return:
+    case Stmt::Kind::Break:
+    case Stmt::Kind::Continue:
+    case Stmt::Kind::Defer:
+    case Stmt::Kind::Match:
+    case Stmt::Kind::Discard:
+    case Stmt::Kind::ConstFor:
         for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place})
         {
             if (*e)
@@ -460,36 +540,39 @@ StaticDefs::StaticDefs(MayDefs& classes, const BorrowCfg::Forward& graph, bool s
             row.clear();
             switch (step.m_Kind)
             {
-            case Step::Simple:
+            case Step::Kind::Simple:
                 Statement(classes, *step.m_Stmt, row, skipM);
                 break;
-            case Step::Close:
+            case Step::Kind::Close:
             {
                 const auto k_Scope = graph.ScopeSymbols(step.m_Scope);
                 row.insert(row.end(), k_Scope.begin(), k_Scope.begin() + step.m_Count);
                 break;
             }
-            case Step::ArmExpr:
+            case Step::Kind::ArmExpr:
                 Expression(classes, *step.m_Arm->m_Expr, row, skipM);
                 break;
-            case Step::ArmGuard:
+            case Step::Kind::ArmGuard:
                 Expression(classes, *step.m_Arm->m_Guard, row, skipM);
                 break;
-            case Step::Return:
-            case Step::ReturnEval:
+            case Step::Kind::Return:
+            case Step::Kind::ReturnEval:
                 if (step.m_Stmt->m_Expr)
                 {
                     Expression(classes, *step.m_Stmt->m_Expr, row, skipM);
                 }
                 break;
-            case Step::ReturnFinish:
-            default: // Enter / Prune / ClearHeld / End: deaths only
+            case Step::Kind::ReturnFinish:
+            case Step::Kind::Enter:
+            case Step::Kind::Prune:
+            case Step::Kind::ClearHeld:
+            case Step::Kind::End: // Enter / Prune / ClearHeld / End: deaths only
                 break;
             }
             Add(row);
         }
         row.clear();
-        if (graph.m_Blocks[bi].m_Stmt && graph.m_Blocks[bi].m_Branch != BorrowCfg::ForwardBlock::Goto)
+        if (graph.m_Blocks[bi].m_Stmt && graph.m_Blocks[bi].m_Branch != BorrowCfg::ForwardBlock::Branch::Goto)
         {
             Statement(classes, *graph.m_Blocks[bi].m_Stmt, row, skipM);
         }
@@ -535,8 +618,8 @@ void StaticDefs::Calls(MayDefs& classes, const Expr& e, std::vector<int>& row)
     // sp6j slice 2: a read through a reference (`*q` of a Result) may write the
     // referent (its result obligation is observed), so a dereference reaches like
     // one too.
-    const bool k_Borrowed = (e.m_Kind == Expr::Kind::Match || e.m_Kind == Expr::Kind::Dereference) && !e.m_Args.empty() &&
-                            e.m_Args[0] && e.m_Args[0]->m_Type.Reference();
+    const bool k_Borrowed = (e.m_Kind == Expr::Kind::Match || e.m_Kind == Expr::Kind::Dereference) &&
+                            !e.m_Args.empty() && e.m_Args[0] && e.m_Args[0]->m_Type.Reference();
     if (e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall || k_Borrowed)
     {
         std::vector<int> args;
@@ -607,7 +690,7 @@ ShareForest::ShareForest(const BorrowCfg::Forward& graph, const StaticDefs& defs
     {
         rep[b] = b;
     }
-    auto find = [&](uint32_t b)
+    const auto k_Find = [&](uint32_t b)
     {
         uint32_t root = b;
         while (rep[root] != root)
@@ -632,7 +715,7 @@ ShareForest::ShareForest(const BorrowCfg::Forward& graph, const StaticDefs& defs
         stamp[h] = h;
         for (size_t i = 1; i < k_Preds.size(); ++i)
         {
-            const uint32_t k_X = find(k_Preds[i].m_From);
+            const uint32_t k_X = k_Find(k_Preds[i].m_From);
             if (stamp[k_X] != h)
             {
                 stamp[k_X] = h;
@@ -656,7 +739,7 @@ ShareForest::ShareForest(const BorrowCfg::Forward& graph, const StaticDefs& defs
             m_Units += 1 + k_XPreds.size();
             for (const auto& edge : k_XPreds)
             {
-                const uint32_t k_Y = find(edge.m_From);
+                const uint32_t k_Y = k_Find(edge.m_From);
                 if (stamp[k_Y] != h)
                 {
                     stamp[k_Y] = h;
@@ -664,7 +747,7 @@ ShareForest::ShareForest(const BorrowCfg::Forward& graph, const StaticDefs& defs
                 }
             }
         }
-        if (find(k_Preds[0].m_From) == h)
+        if (k_Find(k_Preds[0].m_From) == h)
         { // irreducible: no sharing anywhere
             m_Head.assign(k_Count, false);
             return;
@@ -759,7 +842,7 @@ ShareForest::ShareForest(const BorrowCfg::Forward& graph, const StaticDefs& defs
     // the first def's that spans the last); L's owner o != L -> o anticipates the
     // symbol's phi on its first run, so the handle the loop nest copies never
     // changes (inner heads then join into it).
-    auto loopOf = [&](uint32_t at)
+    const auto k_LoopOf = [&](uint32_t at)
     {
         const uint32_t k_B = order[at];
         return m_Head[k_B] ? k_B : innermost[k_B];
@@ -768,7 +851,7 @@ ShareForest::ShareForest(const BorrowCfg::Forward& graph, const StaticDefs& defs
     {
         for (size_t i = 0; i < k_At.size();)
         {
-            const uint32_t k_First = loopOf(k_At[i]);
+            const uint32_t k_First = k_LoopOf(k_At[i]);
             if (k_First == k_None)
             {
                 ++i;

@@ -189,9 +189,9 @@ protected:
             }
             if (t.m_Form == Type::Form::Parameter)
             {
-                for (size_t slot : LookupSlots(t))
+                for (const size_t k_Slot : LookupSlots(t))
                 {
-                    result.push_back(slot);
+                    result.push_back(k_Slot);
                 }
             }
             else if (OpenNamed(t) && seen.insert(t.m_Name.Str()).second)
@@ -225,9 +225,9 @@ public:
     template <typename Visit>
     void Each(const Type& type, Visit visit) const
     {
-        for (size_t i : LookupSlots(type))
+        for (const size_t k_I : LookupSlots(type))
         {
-            visit(m_Declarations[i]);
+            visit(m_Declarations[k_I]);
         }
     }
     // Unlike a result obligation, a mutable loan matters even behind a shared
@@ -261,13 +261,13 @@ public:
                 {
                     return false;
                 }
-                for (size_t index : found)
+                for (const size_t k_Index : found)
                 {
-                    if (!m_Declarations[index].m_Member.empty())
+                    if (!m_Declarations[k_Index].m_Member.empty())
                     {
                         return false;
                     }
-                    visit(*m_Declarations[index].m_Owner);
+                    visit(*m_Declarations[k_Index].m_Owner);
                 }
             }
             else if (OpenNamed(t) && seen.insert(t.m_Name.Str()).second)
@@ -828,7 +828,8 @@ inline void Validate(Program& program, const std::vector<Edges>& units, void (*c
             invalidBorrows.insert(edge);
             continue;
         }
-        auto& storage = bindings.try_emplace(edge->m_Caller, program, *edge->m_Caller, true, charge).first->second;
+        const auto& storage =
+            bindings.try_emplace(edge->m_Caller, program, *edge->m_Caller, true, charge).first->second;
         const bool k_Known = storage.Borrowed(use->m_Argument,
                                               [&](GenericParam& param)
                                               {
@@ -869,7 +870,8 @@ inline void Validate(Program& program, const std::vector<Edges>& units, void (*c
             {
                 return;
             }
-            auto& storage = bindings.try_emplace(edge->m_Caller, program, *edge->m_Caller, true, charge).first->second;
+            const auto& storage =
+                bindings.try_emplace(edge->m_Caller, program, *edge->m_Caller, true, charge).first->second;
             storage.Each(type,
                          [&](const Slot& slot)
                          {

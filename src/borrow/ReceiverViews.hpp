@@ -40,7 +40,7 @@ struct ReceiverViewLookup
     mutable std::unordered_map<const Source*, std::string> m_EditHashes;
     auto EditHash(const Source& source) const -> std::string
     {
-        std::lock_guard guard(m_EditHashLock);
+        const std::lock_guard k_Guard(m_EditHashLock);
         const auto [k_Entry, k_Inserted] = m_EditHashes.try_emplace(&source);
         if (k_Inserted)
         {
@@ -79,8 +79,8 @@ struct ReceiverViewLookup
 
     auto TaskEffect(const Expr& e) const -> TaskEffect
     {
-        if (!m_TaskNew || !m_TaskSpawn || !m_TaskRun || !m_TaskTake || e.m_Kind != Expr::Kind::Call || e.m_DynSlot != -1 ||
-            e.m_Args.empty())
+        if (!m_TaskNew || !m_TaskSpawn || !m_TaskRun || !m_TaskTake || e.m_Kind != Expr::Kind::Call ||
+            e.m_DynSlot != -1 || e.m_Args.empty())
         {
             return TaskEffect::None;
         }

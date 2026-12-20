@@ -115,12 +115,12 @@ auto ModuleDeclarationPath(const std::string& text) -> std::vector<Span>
 }
 auto IdentifierSpan(const std::string& text, Span within, const std::string& name) -> Span
 {
-    const auto end = std::min(within.m_End, text.size());
+    const auto k_End = std::min(within.m_End, text.size());
     auto at = within.m_Start;
-    while (at < end)
+    while (at < k_End)
     {
-        at = SkipPathTrivia(text, at, end);
-        if (at >= end)
+        at = SkipPathTrivia(text, at, k_End);
+        if (at >= k_End)
         {
             break;
         }
@@ -128,7 +128,7 @@ auto IdentifierSpan(const std::string& text, Span within, const std::string& nam
         if (k_C == '"')
         {
             ++at;
-            while (at < end && text[at] != '"')
+            while (at < k_End && text[at] != '"')
             {
                 at += text[at] == '\\' ? 2 : 1;
             }
@@ -136,7 +136,7 @@ auto IdentifierSpan(const std::string& text, Span within, const std::string& nam
         }
         else if (IdentifierStart(k_C))
         {
-            const auto k_Finish = IdentifierEnd(text, at, end);
+            const auto k_Finish = IdentifierEnd(text, at, k_End);
             if (text.compare(at, k_Finish - at, name) == 0 && k_Finish - at == name.size())
             {
                 return {at, k_Finish};
@@ -145,7 +145,7 @@ auto IdentifierSpan(const std::string& text, Span within, const std::string& nam
         }
         else if (k_C >= '0' && k_C <= '9')
         {
-            at = IdentifierEnd(text, at, end);
+            at = IdentifierEnd(text, at, k_End);
         }
         else
         {
@@ -157,20 +157,20 @@ auto IdentifierSpan(const std::string& text, Span within, const std::string& nam
 auto IdentifierBefore(const std::string& text, size_t before, char separator) -> Span
 {
     auto at = std::min(before, text.size());
-    auto back = [&]
+    const auto k_Back = [&]
     {
         while (at > 0 && (text[at - 1] == ' ' || text[at - 1] == '\t' || text[at - 1] == '\r' || text[at - 1] == '\n'))
         {
             --at;
         }
     };
-    back();
+    k_Back();
     if (at == 0 || text[at - 1] != separator)
     {
         return {};
     }
     --at;
-    back();
+    k_Back();
     const auto k_Finish = at;
     while (at > 0 && IdentifierPart(text[at - 1]))
     {

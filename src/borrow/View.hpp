@@ -63,6 +63,7 @@ public:
 
     // Locals. Reads never unshare the CoW trie; local_mut copies the shared path
     // and leaf.
+    [[nodiscard]]
     auto Local(int id) const -> const LocalEntry*
     {
         return m_Storage.Find(id);
@@ -72,6 +73,7 @@ public:
     {
         return m_Storage.Contains(id);
     }
+    [[nodiscard]]
     auto LocalAt(int id) const -> const LocalEntry&
     {
         return m_Storage.At(id);
@@ -113,6 +115,7 @@ public:
     }
 
     // Holder index: a superset of the locals that may hold references.
+    [[nodiscard]]
     auto Borrowers() const -> const Ids&
     {
         return m_Borrowers;
@@ -127,6 +130,7 @@ public:
     }
     // Pending index: a superset of the locals whose pending_results may be
     // non-empty.
+    [[nodiscard]]
     auto Pending() const -> const Ids&
     {
         return m_Pending;
@@ -175,6 +179,7 @@ public:
         Ids m_Slots;
         auto operator==(const HeldResultsState&) const -> bool = default;
     };
+    [[nodiscard]]
     auto HeldResults() const -> HeldResultsState
     {
         return m_HeldResults;

@@ -142,10 +142,10 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
         std::visit(
             [&](auto* item) {
                 each_field(*item, [&](const Type& f) { collect_type_tmpls(f, ti); });
-                if constexpr (requires { item->async_fn; }) {
-                    if (item->async_fn) {
-                        for (const auto& p : item->async_fn->parameters) {
-                            collect_type_tmpls(p.type, ti);
+                if constexpr (requires { item->m_AsyncFn; }) {
+                    if (item->m_AsyncFn) {
+                        for (const auto& p : item->m_AsyncFn->m_Parameters) {
+                            collect_type_tmpls(p.m_Type, ti);
                         }
                     }
                 }

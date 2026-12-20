@@ -53,6 +53,11 @@ auto BorrowChecker::ReturnedBelow(int loan, int held) const -> bool
 auto BorrowChecker::FieldReferences(const Expr& e, const Value& sourceValue, const State& state,
                                     bool& fieldComplete) const -> LoanSet
 {
+    if (!e.m_BorrowSource.has_value())
+    {
+        fieldComplete = false;
+        return {};
+    }
     const Type* type = &e.m_Args[*e.m_BorrowSource]->m_Type;
     const bool k_Through = type->Reference();
     if (k_Through)
@@ -83,10 +88,10 @@ auto BorrowChecker::FieldReferences(const Expr& e, const Value& sourceValue, con
             continue;
         }
         std::optional<std::vector<Reference>> carried;
-        if (auto found = m_BorrowedCarried.find(reference.m_Loan); found != m_BorrowedCarried.end())
+        if (const auto k_Found = m_BorrowedCarried.find(reference.m_Loan); k_Found != m_BorrowedCarried.end())
         {
             carried.emplace();
-            for (auto inner : found->second)
+            for (auto inner : k_Found->second)
             {
                 if (Within(inner.m_At, e.m_BorrowField))
                 {
@@ -247,6 +252,7 @@ void BorrowChecker::BorrowPaths(const Type& type, Projection prefix,
 
 auto BorrowChecker::ReferenceType(const Type& type, const Projection& path) const -> const Type&
 {
+    static const Type k_Empty{};
     const Type* current = &type;
     for (size_t i = 0; i < path.size();)
     {
@@ -279,7 +285,7 @@ auto BorrowChecker::ReferenceType(const Type& type, const Projection& path) cons
             {
                 FailBorrow(m_Source, "E9000", "internal error: invalid carried-reference type projection",
                            m_Function.m_Span);
-                return type;
+                return k_Empty;
             }
             current = &variants[path[i]].m_Fields[path[i + 1]].m_Type;
             i += 2;
@@ -294,7 +300,7 @@ auto BorrowChecker::ReferenceType(const Type& type, const Projection& path) cons
         {
             FailBorrow(m_Source, "E9000", "internal error: invalid carried-reference type projection",
                        m_Function.m_Span);
-            return type;
+            return k_Empty;
         }
     }
     while (current->m_Form == Type::Form::Array)
@@ -307,7 +313,7 @@ auto BorrowChecker::ReferenceType(const Type& type, const Projection& path) cons
     {
         FailBorrow(m_Source, "E9000", "internal error: carried-reference projection is not a reference",
                    m_Function.m_Span);
-        return type;
+        return k_Empty;
     }
     return *current;
 }
@@ -341,8 +347,9 @@ auto BorrowChecker::BorrowSourceLocal(const Expr& call, size_t index) -> const E
     }
     const Expr* root = call.m_Args[index].Get();
     bool borrowed = false; // `&x` of a local: a loan, whatever x's type
-    while ((root->m_Kind == Expr::Kind::Borrow || root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Present ||
-            root->m_Kind == Expr::Kind::Index || root->m_Kind == Expr::Kind::Subslice || root->m_Kind == Expr::Kind::Dereference ||
+    while ((root->m_Kind == Expr::Kind::Borrow || root->m_Kind == Expr::Kind::Member ||
+            root->m_Kind == Expr::Kind::Present || root->m_Kind == Expr::Kind::Index ||
+            root->m_Kind == Expr::Kind::Subslice || root->m_Kind == Expr::Kind::Dereference ||
             root->m_Kind == Expr::Kind::Move) &&
            !root->m_Args.empty() && root->m_Args[0])
     {
@@ -482,8 +489,8 @@ void BorrowChecker::FilterResults(Value& value) const
         {
             if (Within(path, k_Prefix) && path.size() > k_Prefix.size())
             {
-                auto tag = path[k_Prefix.size()] == k_OptionalPayload ? 1 : path[k_Prefix.size()];
-                if (!k_Tags.Contains(tag))
+                const auto k_Tag = path[k_Prefix.size()] == k_OptionalPayload ? 1 : path[k_Prefix.size()];
+                if (!k_Tags.Contains(k_Tag))
                 {
                     active = false;
                     break;
@@ -596,6 +603,11 @@ void BorrowChecker::VerifyReturn(const Value& value, Span span)
                                       "view of self or declare the intended input with `from`."
                                     : "Return a view of an allowed input or review the result's "
                                       "source contract.");
+            if (!diagnostic.m_Facts.has_value())
+            {
+                FailBorrow(m_Source, std::move(diagnostic));
+                return;
+            }
             auto& facts = *diagnostic.m_Facts;
             if (k_Certain && k_Root.IsParameter())
             {

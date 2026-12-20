@@ -50,6 +50,7 @@ class alignas(16) WideConstant
             }
             else
             {
+                // NOLINTNEXTLINE(cppcoreguidelines-owning-memory) -- Union member owns HeapWide when m_State == 2.
                 m_BigValue = new HeapWide{v};
                 m_State = 2;
             }
@@ -71,6 +72,7 @@ public:
         }
         else if (other.m_State == 2)
         {
+            // NOLINTNEXTLINE(cppcoreguidelines-owning-memory) -- Union member owns HeapWide when m_State == 2.
             m_BigValue = new HeapWide{other.m_BigValue->m_Value};
             m_State = 2;
         }
@@ -174,7 +176,7 @@ auto RoundFloating(double value, const Type& type) -> double;
 auto HalfMax(const Type& type) -> std::optional<double>;
 auto HalfMidpoint(double value, const Type& type) -> bool;
 auto IntegerToFloating(Wide value, const Type& type) -> double;
-auto FloatingInIntegerRange(double value, const Type& integerType) -> bool;
+auto FloatingInIntegerRange(double value, const Type& type) -> bool;
 auto FloatingBits(double value) -> std::string;
 
 } // namespace Agni

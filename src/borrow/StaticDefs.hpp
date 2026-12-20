@@ -103,8 +103,8 @@ public:
     template <class F>
     void EachSymbol(uint32_t block, F&& f) const
     {
-        const size_t end = block + 1 < m_FirstRow.size() ? m_FirstRow[block + 1] : m_Offsets.size() - 1;
-        for (size_t row = m_FirstRow[block]; row < end; ++row)
+        const size_t k_End = block + 1 < m_FirstRow.size() ? m_FirstRow[block + 1] : m_Offsets.size() - 1;
+        for (size_t row = m_FirstRow[block]; row < k_End; ++row)
         {
             for (uint32_t i = m_Offsets[row]; i < m_Offsets[row + 1]; ++i)
             {

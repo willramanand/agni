@@ -53,7 +53,7 @@ auto ValidCanonicalConstArg(std::string_view sv) -> bool
         return false;
     }
     using UnsignedWide = unsigned _BitInt(256);
-    constexpr UnsignedWide k_SignBit = UnsignedWide{1} << 255;
+    constexpr UnsignedWide k_SignBit = UnsignedWide{1} << 255u;
     const UnsignedWide k_Limit = k_Negative ? k_SignBit : (k_SignBit - 1);
     UnsignedWide acc = 0;
     for (const char k_Ch : k_Digits)
@@ -80,7 +80,7 @@ auto DecodeMemoTypeFrom(const Program& program, std::string_view& cur, size_t de
     }
     const char k_Tag = cur.front();
     cur.remove_prefix(1);
-    auto decodeList = [&](size_t n) -> std::optional<std::vector<Type>>
+    const auto k_DecodeList = [&](size_t n) -> std::optional<std::vector<Type>>
     {
         if (n > k_SummaryEffectArgLimit)
         {
@@ -159,7 +159,7 @@ auto DecodeMemoTypeFrom(const Program& program, std::string_view& cur, size_t de
         {
             return std::nullopt;
         }
-        auto elems = decodeList(*k_Count);
+        auto elems = k_DecodeList(*k_Count);
         if (!elems || !program.m_Structures)
         {
             return std::nullopt;
@@ -179,7 +179,7 @@ auto DecodeMemoTypeFrom(const Program& program, std::string_view& cur, size_t de
         {
             return std::nullopt;
         }
-        auto elems = decodeList(*k_Count);
+        auto elems = k_DecodeList(*k_Count);
         if (!elems || elems->size() < 2)
         {
             return std::nullopt;
@@ -201,7 +201,7 @@ auto DecodeMemoTypeFrom(const Program& program, std::string_view& cur, size_t de
         {
             return std::nullopt;
         }
-        auto args = decodeList(*k_Count);
+        auto args = k_DecodeList(*k_Count);
         if (!args)
         {
             return std::nullopt;
@@ -290,7 +290,7 @@ auto DecodeMemoTypeFrom(const Program& program, std::string_view& cur, size_t de
         {
             return std::nullopt;
         }
-        auto params = decodeList(*k_Count);
+        auto params = k_DecodeList(*k_Count);
         auto res = DecodeMemoTypeFrom(program, cur, depth + 1);
         if (!params || !res)
         {
@@ -306,7 +306,7 @@ auto DecodeMemoTypeFrom(const Program& program, std::string_view& cur, size_t de
         {
             return std::nullopt;
         }
-        auto params = decodeList(*k_Count);
+        auto params = k_DecodeList(*k_Count);
         auto res = DecodeMemoTypeFrom(program, cur, depth + 1);
         if (!params || !res)
         {

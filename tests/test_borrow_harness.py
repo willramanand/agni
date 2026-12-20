@@ -717,33 +717,34 @@ class CrosscheckTests(unittest.TestCase):
 
 
 def check_state_access(case, root):
-    # State's private and pre-sp4 fields. A method call such as x.held() is fine.
-    member = re.compile(r"(?:\.|->)(?:storage|borrowers_?|pending_?|held_?|deferred_?|touched_?|held_results_?|reachable_?)"
+    # State's private and pre-sp4 fields. A method call such as x.Held() is fine.
+    member = re.compile(r"(?:\.|->)(?:m_Storage|m_Borrowers|m_Pending|m_Held|m_Deferred|m_Touched|m_HeldResults|m_Reachable|"
+                        r"storage|borrowers_?|pending_?|held_?|deferred_?|touched_?|held_results_?|reachable_?)"
                         r"\b(?!\()|\blocals\(\)")
     aliases = 0
     for path in borrow_sources(root):
         source = compact(path.read_text(encoding="utf-8"))
-        aliases += source.count("using State=borrow_view::Dense<StateTraits>;")
+        aliases += source.count("using State=BorrowView::Dense<StateTraits>;")
         case.assertIsNone(re.search(r"\b(?:struct|class) State\b", source), str(path))
         # Only the dense view itself owns these fields. A nested file
         # with the same basename is still a consumer.
         if path == root / "borrow/View.hpp":
             continue
         if hit := member.search(source):
-            case.fail(f"{path}: State member use outside borrow/view.h: {hit[0]}")
+            case.fail(f"{path}: State member use outside borrow/View.hpp: {hit[0]}")
     case.assertEqual(aliases, 1, "expected the borrow view's State alias")
 
 
 def check_fact_hooks(case, root):
     sources = [path.read_text(encoding="utf-8") for path in borrow_sources(root)]
-    include = re.compile(r'^\s*#\s*include\s*"borrow/facts\.h"\s*$', re.M)
+    include = re.compile(r'^\s*#\s*include\s*"borrow/Facts\.hpp"\s*$', re.M)
     case.assertTrue(any(include.search(without_comments(text)) for text in sources))
     code = "\n".join(map(compact, sources))
-    case.assertEqual(code.count("record_move(source,e.span,e.args[0]->span);"), 2)  # whole + field
-    case.assertEqual(code.count("record_loan(source,loan.span,loan.mut);"), 1)
-    case.assertIn("record_loan_use(source,loan.span,loan.mut,e.span);", code)
-    case.assertIn("fail_local_moved(", code)
-    case.assertRegex(code, r"void check_borrows\([^)]*BorrowFacts\*facts(?:,const PassReport\*report)?\)\{")
+    case.assertEqual(code.count("RecordMove(m_Source,e.m_Span,e.m_Args[0]->m_Span);"), 2)  # whole + field
+    case.assertEqual(code.count("RecordLoan(m_Source,loan.m_Span,loan.m_Mut);"), 1)
+    case.assertIn("RecordLoanUse(m_Source,loan.m_Span,loan.m_Mut,e.m_Span);", code)
+    case.assertIn("FailLocalMoved(", code)
+    case.assertRegex(code, r"void CheckBorrows\([^)]*BorrowFacts\*facts(?:,const PassReport\*report)?\)\{")
 
 
 class BorrowSourceTests(unittest.TestCase):
@@ -789,21 +790,21 @@ class BorrowSourceTests(unittest.TestCase):
             nested = src / "borrow/engine"
             nested.mkdir(parents=True)
             (src / "borrow/check_borrows.cc").write_text(
-                '#include "borrow/Facts.hpp"\nvoid check_borrows(BorrowFacts* facts) {}', encoding="utf-8")
+                '#include "borrow/Facts.hpp"\nvoid CheckBorrows(BorrowFacts* facts) {}', encoding="utf-8")
             state = nested / "state.h"
-            alias = "using State = borrow_view::Dense<StateTraits>;"
+            alias = "using State = BorrowView::Dense<StateTraits>;"
             state.write_text(alias, encoding="utf-8")
             visitor = nested / "transfer.cc"
-            move = "record_move(source,\ne.span, e.args[0]->span);"
-            loan = ("record_loan(source, loan.span, loan.mut);\n"
-                    "record_loan_use(source, loan.span, loan.mut, e.span);\nfail_local_moved();\n")
+            move = "RecordMove(m_Source,\ne.m_Span, e.m_Args[0]->m_Span);"
+            loan = ("RecordLoan(m_Source, loan.m_Span, loan.m_Mut);\n"
+                    "RecordLoanUse(m_Source, loan.m_Span, loan.m_Mut, e.m_Span);\nFailLocalMoved();\n")
             visitor.write_text(loan + move * 2, encoding="utf-8")
             owner = src / "borrow/View.hpp"
-            owner.write_text("return access.held_;", encoding="utf-8")
+            owner.write_text("return access.m_Held;", encoding="utf-8")
             check_state_access(self, src)
-            nested_view = nested / "view.h"
+            nested_view = nested / "View.hpp"
             nested_view.write_text(owner.read_text(encoding="utf-8"), encoding="utf-8")
-            with self.assertRaisesRegex(AssertionError, "view.h"):
+            with self.assertRaisesRegex(AssertionError, "View.hpp"):
                 check_state_access(self, src)
             nested_view.unlink()
             check_fact_hooks(self, src)
@@ -812,7 +813,7 @@ class BorrowSourceTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 check_fact_hooks(self, src)
             entry.write_text(entry.read_text(encoding="utf-8").removeprefix("// "), encoding="utf-8")
-            state.write_text(alias + "\nreturn access . held_ ;", encoding="utf-8")
+            state.write_text(alias + "\nreturn access . m_Held ;", encoding="utf-8")
             with self.assertRaises(AssertionError):
                 check_state_access(self, src)
             visitor.write_text(loan + move + "// " + move.replace("\n", " "), encoding="utf-8")
@@ -821,13 +822,13 @@ class BorrowSourceTests(unittest.TestCase):
 
 
 class SeamTests(unittest.TestCase):
-    """sp4 (D156): rule code reaches a flow state only through borrow/view.h's methods."""
+    """sp4 (D156): rule code reaches a flow state only through borrow/View.hpp's methods."""
 
     def test_borrow_seam(self):
         check_state_access(self, ROOT / "src")
         view = (ROOT / "src" / "borrow/View.hpp").read_text(encoding="utf-8")
         private = compact(view).split("private:", 1)[1].split("public:", 1)[0]
-        for member in ("Locals storage;", "Ids borrowers_;", "std::vector<Held> held_;", "bool reachable_"):
+        for member in ("Locals m_Storage;", "Ids m_Borrowers;", "std::vector<HeldEntry> m_Held;", "bool m_Reachable"):
             self.assertIn(compact(member), private)
 
 

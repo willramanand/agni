@@ -301,7 +301,7 @@ struct Program
     size_t m_TypeNameBytesPrior = 0;
     size_t m_TypeNameBytesSpent = 0;
     size_t m_TypeNameBytesFull = 0;
-    static constexpr size_t k_MinimumTypeNameBudget = size_t{1} << 26;
+    static constexpr size_t k_MinimumTypeNameBudget = size_t{1} << 26u;
     static constexpr size_t k_TypeNameBytesPerSourceByte = 16;
     size_t m_TypeNameBudget = k_MinimumTypeNameBudget;
     // R4c c5: bytes of the generic instance names made so far (spent from the
@@ -326,7 +326,7 @@ struct Program
     // / definition still reach them; checking never sees it set.
     bool m_Navigating = false;
     bool m_StrictCapabilityPromises = false;
-    static constexpr size_t k_MinimumAliasResultBudget = size_t{1} << 22;
+    static constexpr size_t k_MinimumAliasResultBudget = size_t{1} << 22u;
     size_t m_AliasResultBudget = k_MinimumAliasResultBudget;
     // Result positions per distinct type, by TypeName::memo_key() (the TypeName
     // keeps LongTypeName* alive). Behind a pointer (created on first use), like

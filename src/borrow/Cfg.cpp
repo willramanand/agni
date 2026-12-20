@@ -34,7 +34,14 @@ auto MayNeedCleanup(const Type& t) -> bool
         return t.m_Element && MayNeedCleanup(*t.m_Element);
     case Type::Form::Result:
         return (t.m_Element && MayNeedCleanup(*t.m_Element)) || (t.m_Error && MayNeedCleanup(*t.m_Error));
-    default:
+    case Type::Form::SharedReference:
+    case Type::Form::MutableReference:
+    case Type::Form::Owner:
+    case Type::Form::Pointer:
+    case Type::Form::ConstPointer:
+    case Type::Form::Interface:
+    case Type::Form::FnPointer:
+    case Type::Form::Tuple:
         return false;
     }
 }
@@ -42,7 +49,8 @@ auto MayNeedCleanup(const Type& t) -> bool
 auto ChainRoot(const Expr& e) -> int
 {
     const Expr* at = &e;
-    while ((at->m_Kind == Expr::Kind::Member || at->m_Kind == Expr::Kind::Index || at->m_Kind == Expr::Kind::Dereference) &&
+    while ((at->m_Kind == Expr::Kind::Member || at->m_Kind == Expr::Kind::Index ||
+            at->m_Kind == Expr::Kind::Dereference) &&
            !at->m_Args.empty() && at->m_Args[0])
     {
         at = at->m_Args[0].Get();
@@ -69,7 +77,8 @@ void ReferentRoots(const Expr& e, const std::vector<std::vector<int>>& referents
     if ((e.m_Kind == Expr::Kind::Borrow || e.m_Kind == Expr::Kind::Subslice) && !e.m_Args.empty() && e.m_Args[0])
     {
         const Expr* root = e.m_Args[0].Get();
-        while ((root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Index || root->m_Kind == Expr::Kind::Subslice) &&
+        while ((root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Index ||
+                root->m_Kind == Expr::Kind::Subslice) &&
                !root->m_Args.empty() && root->m_Args[0])
         {
             root = root->m_Args[0].Get();
@@ -116,8 +125,8 @@ void ReferentSources(Stmt& st, std::vector<std::pair<int, const Expr*>>& out)
     {
         out.emplace_back(st.m_Symbol, st.m_Expr.Get());
     }
-    else if (st.m_Kind == Stmt::Kind::Assign && st.m_Place && st.m_Place->m_Kind == Expr::Kind::Name && st.m_Place->m_Symbol >= 0 &&
-             st.m_Expr && st.m_Place->m_Type.ContainsBorrow())
+    else if (st.m_Kind == Stmt::Kind::Assign && st.m_Place && st.m_Place->m_Kind == Expr::Kind::Name &&
+             st.m_Place->m_Symbol >= 0 && st.m_Expr && st.m_Place->m_Type.ContainsBorrow())
     {
         out.emplace_back(st.m_Place->m_Symbol, st.m_Expr.Get());
     }

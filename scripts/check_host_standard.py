@@ -21,6 +21,18 @@ FILES = {"HostProfileTests.cpp": "cpp_test", "CallingConventionTests.cpp": "cpp_
          "JsonProtocolTests.cpp": "cpp_test"}
 MODULES = {
     "src/abi": {"CallingConvention.cpp": "cpp_source", "CallingConvention.hpp": "cpp_header"},
+    "src/analysis": {
+        "BodyRecheck.cpp": "cpp_source",
+        "BorrowPass.cpp": "cpp_source",
+        "BorrowPolicy.cpp": "cpp_source",
+        "BorrowPolicy.hpp": "cpp_header",
+        "ModuleAdmission.cpp": "cpp_source",
+        "ModuleAdmission.hpp": "cpp_header",
+        "PassReport.hpp": "cpp_header",
+        "Recheck.hpp": "cpp_header",
+        "Resolution.hpp": "cpp_header",
+        "ResolutionIndex.hpp": "cpp_header",
+    },
     "src/base": {
         "Cancellation.cpp": "cpp_source",
         "Cancellation.hpp": "cpp_header",
@@ -41,6 +53,59 @@ MODULES = {
         "concurrency/WorkerLimits.hpp": "cpp_header",
         "concurrency/WorkerPool.cpp": "cpp_source",
         "concurrency/WorkerPool.hpp": "cpp_header",
+    },
+    "src/borrow": {
+        "Access.cpp": "cpp_source",
+        "BranchJoin.cpp": "cpp_source",
+        "Cfg.cpp": "cpp_source",
+        "Cfg.hpp": "cpp_header",
+        "CfgBackward.cpp": "cpp_source",
+        "CfgForward.cpp": "cpp_source",
+        "CfgInternal.hpp": "cpp_header",
+        "Check.hpp": "cpp_header",
+        "Engine.hpp": "cpp_header",
+        "Evaluate.cpp": "cpp_source",
+        "EvaluateCalls.cpp": "cpp_source",
+        "EvaluateIntrinsics.cpp": "cpp_source",
+        "EvaluatePlaces.cpp": "cpp_source",
+        "Facts.hpp": "cpp_header",
+        "FlowState.cpp": "cpp_source",
+        "FlowState.hpp": "cpp_header",
+        "LoanRegions.cpp": "cpp_source",
+        "LoanSet.cpp": "cpp_source",
+        "LoanSet.hpp": "cpp_header",
+        "LocalState.cpp": "cpp_source",
+        "Moves.cpp": "cpp_source",
+        "Pinning.cpp": "cpp_source",
+        "Pinning.hpp": "cpp_header",
+        "PinningContracts.cpp": "cpp_source",
+        "PinningFlow.cpp": "cpp_source",
+        "PinningInternal.hpp": "cpp_header",
+        "PlaceIndex.cpp": "cpp_source",
+        "PlaceIndex.hpp": "cpp_header",
+        "Places.cpp": "cpp_source",
+        "Places.hpp": "cpp_header",
+        "ReceiverViews.cpp": "cpp_source",
+        "ReceiverViews.hpp": "cpp_header",
+        "Replay.cpp": "cpp_source",
+        "Replay.hpp": "cpp_header",
+        "ResultPaths.cpp": "cpp_source",
+        "Results.hpp": "cpp_header",
+        "ReturnLoans.cpp": "cpp_source",
+        "Run.cpp": "cpp_source",
+        "ScopeExit.cpp": "cpp_source",
+        "Sparse.hpp": "cpp_header",
+        "Ssa.cpp": "cpp_source",
+        "Ssa.hpp": "cpp_header",
+        "StaticDefs.cpp": "cpp_source",
+        "StaticDefs.hpp": "cpp_header",
+        "StoreLoans.cpp": "cpp_source",
+        "StoreValues.cpp": "cpp_source",
+        "Tables.hpp": "cpp_header",
+        "Transfer.cpp": "cpp_source",
+        "Undo.hpp": "cpp_header",
+        "View.hpp": "cpp_header",
+        "Work.hpp": "cpp_header",
     },
     "src/borrow/options": {"BorrowOptions.cpp": "cpp_source", "BorrowOptions.hpp": "cpp_header"},
     "src/diagnostics": {
@@ -72,6 +137,77 @@ MODULES = {
         "LangItems.hpp": "cpp_header",
         "capabilities.inc": "inc_fragment",
         "feature_inventory.inc": "inc_fragment",
+    },
+    "src/model": {
+        "Annotation.hpp": "cpp_header",
+        "Arena.cpp": "cpp_source",
+        "Arena.hpp": "cpp_header",
+        "Ast.hpp": "cpp_header",
+        "BodyChecks.hpp": "cpp_header",
+        "BodyEffects.cpp": "cpp_source",
+        "BodyEffects.hpp": "cpp_header",
+        "BodySummaries.cpp": "cpp_source",
+        "BodySummaries.hpp": "cpp_header",
+        "BodySummary.hpp": "cpp_header",
+        "BorrowTraits.hpp": "cpp_header",
+        "Clone.hpp": "cpp_header",
+        "Declarations.hpp": "cpp_header",
+        "DeferredChecks.hpp": "cpp_header",
+        "Display.hpp": "cpp_header",
+        "Function.hpp": "cpp_header",
+        "GenericParam.hpp": "cpp_header",
+        "Interface.hpp": "cpp_header",
+        "LinkName.hpp": "cpp_header",
+        "Module.hpp": "cpp_header",
+        "Program.hpp": "cpp_header",
+        "Projection.hpp": "cpp_header",
+        "QualifiedMember.hpp": "cpp_header",
+        "ReturnMove.hpp": "cpp_header",
+        "StatementQueries.cpp": "cpp_source",
+        "StatementQueries.hpp": "cpp_header",
+        "StorageLayout.hpp": "cpp_header",
+        "StorePlan.hpp": "cpp_header",
+        "SummaryStale.hpp": "cpp_header",
+        "SurfaceHash.hpp": "cpp_header",
+        "Traits.hpp": "cpp_header",
+        "Type.cpp": "cpp_source",
+        "Type.hpp": "cpp_header",
+        "TypeDecoding.cpp": "cpp_source",
+        "TypeDisplay.cpp": "cpp_source",
+        "TypeEncoding.cpp": "cpp_source",
+        "TypeEncoding.hpp": "cpp_header",
+        "TypeFacts.hpp": "cpp_header",
+        "TypeIdentity.cpp": "cpp_source",
+        "TypeIdentity.hpp": "cpp_header",
+        "TypeName.hpp": "cpp_header",
+        "Unit.hpp": "cpp_header",
+        "WideConstant.cpp": "cpp_source",
+        "WideConstant.hpp": "cpp_header",
+        "WideDecimal.hpp": "cpp_header",
+    },
+    "src/modules": {
+        "Candidate.hpp": "cpp_header",
+        "Discovery.cpp": "cpp_source",
+        "Discovery.hpp": "cpp_header",
+        "EmbeddedInputs.cpp": "cpp_source",
+        "EmbeddedInputs.hpp": "cpp_header",
+        "Exports.cpp": "cpp_source",
+        "ImportCandidates.cpp": "cpp_source",
+        "ImportCandidates.hpp": "cpp_header",
+        "ImportWalk.cpp": "cpp_source",
+        "InputLog.hpp": "cpp_header",
+        "Load.hpp": "cpp_header",
+        "LoadObserver.hpp": "cpp_header",
+        "Loader.hpp": "cpp_header",
+        "OpenUnit.cpp": "cpp_source",
+        "PackageSpelling.cpp": "cpp_source",
+        "PathScope.hpp": "cpp_header",
+        "Paths.cpp": "cpp_source",
+        "Prefetch.cpp": "cpp_source",
+        "SnapshotProvider.hpp": "cpp_header",
+        "SourcePlan.cpp": "cpp_source",
+        "SourcePlan.hpp": "cpp_header",
+        "SourceProvider.hpp": "cpp_header",
     },
     "src/platform": {
         "CacheLocation.cpp": "cpp_source",
@@ -131,10 +267,48 @@ MODULES = {
     },
     "src/support/count": {"ParseCount.cpp": "cpp_source", "ParseCount.hpp": "cpp_header"},
     "src/support/json_escape": {"JsonEscape.cpp": "cpp_source", "JsonEscape.hpp": "cpp_header"},
+    "src/syntax": {
+        "AnnotationParser.cpp": "cpp_source",
+        "Annotations.cpp": "cpp_source",
+        "Annotations.hpp": "cpp_header",
+        "CallableDeclarations.cpp": "cpp_source",
+        "Declarations.cpp": "cpp_source",
+        "Entry.cpp": "cpp_source",
+        "Entry.hpp": "cpp_header",
+        "Expressions.cpp": "cpp_source",
+        "Identifier.hpp": "cpp_header",
+        "Layout.hpp": "cpp_header",
+        "Lexer.cpp": "cpp_source",
+        "Lexer.hpp": "cpp_header",
+        "LexerInternal.hpp": "cpp_header",
+        "Literals.cpp": "cpp_source",
+        "Literals.hpp": "cpp_header",
+        "MatchPatterns.cpp": "cpp_source",
+        "Parser.cpp": "cpp_source",
+        "Parser.hpp": "cpp_header",
+        "ParserCursor.cpp": "cpp_source",
+        "ParserInternal.hpp": "cpp_header",
+        "PathSpans.cpp": "cpp_source",
+        "PathSpans.hpp": "cpp_header",
+        "PrimaryExpressions.cpp": "cpp_source",
+        "Selection.cpp": "cpp_source",
+        "Selection.hpp": "cpp_header",
+        "Statements.cpp": "cpp_source",
+        "Token.hpp": "cpp_header",
+        "Trivia.hpp": "cpp_header",
+        "TypeDeclarations.cpp": "cpp_source",
+        "Types.cpp": "cpp_source",
+    },
     "src/target": {
         "ObjectFormat.hpp": "cpp_header",
         "arch_intrinsics.inc": "inc_fragment",
         "arch_intrinsics_aarch64.inc": "inc_fragment",
+    },
+    "src/transform": {
+        "AsyncTransform.hpp": "cpp_header",
+    },
+    "tests/analysis": {
+        "PassReportingTests.cpp": "cpp_test",
     },
     "tests/base": {
         "CancellationTests.cpp": "cpp_test",
@@ -144,9 +318,23 @@ MODULES = {
         "StringHashTests.cpp": "cpp_test",
         "concurrency/WorkerContractTests.cpp": "cpp_test",
     },
+    "tests/borrow": {
+        "CheckBorrowsTests.cpp": "cpp_test",
+        "OptionsTests.cpp": "cpp_test",
+        "SparseTests.cpp": "cpp_test",
+    },
     "tests/diagnostics": {
         "DiagnosticTests.cpp": "cpp_test",
         "SemanticOptionsTests.cpp": "cpp_test",
+    },
+    "tests/model": {
+        "ModelLifetimeTests.cpp": "cpp_test",
+        "SurfaceHashTests.cpp": "cpp_test",
+    },
+    "tests/modules": {
+        "EmbeddedInputsTests.cpp": "cpp_test",
+        "ImportCandidatesTests.cpp": "cpp_test",
+        "LoadTests.cpp": "cpp_test",
     },
     "tests/platform": {
         "CacheLocationTests.cpp": "cpp_test",
@@ -159,6 +347,13 @@ MODULES = {
         "InputProbeTests.cpp": "cpp_test",
         "SourceFileTests.cpp": "cpp_test",
         "SpanTests.cpp": "cpp_test",
+    },
+    "tests/syntax": {
+        "AnnotationsTests.cpp": "cpp_test",
+        "LexProbeTests.cpp": "cpp_test",
+        "ParserTests.cpp": "cpp_test",
+        "PathSpansTests.cpp": "cpp_test",
+        "TypeParserTests.cpp": "cpp_test",
     },
 }
 NAMES = {
@@ -417,8 +612,19 @@ def _header_only_rows(path, commands_by_file, consumers_by_header, owned_units):
         test_path = (ROOT / "tests" / rel.with_name(path.stem + "Tests.cpp")).resolve()
         if test_path.is_file():
             candidates.append(test_path)
-    for consumer in sorted(consumers_by_header.get(path.resolve(), ())):
-        candidates.append(consumer.resolve())
+    pending = [path.resolve()]
+    visited_headers = set()
+    while pending:
+        current = pending.pop()
+        if current in visited_headers:
+            continue
+        visited_headers.add(current)
+        for consumer in sorted(consumers_by_header.get(current, ())):
+            resolved_consumer = consumer.resolve()
+            if resolved_consumer in commands_by_file:
+                candidates.append(resolved_consumer)
+            else:
+                pending.append(resolved_consumer)
     for candidate in candidates:
         for row in commands_by_file.get(candidate, ()):
             flags_key = (row["directory"], tuple(style.header_flags(path, row)))
@@ -620,11 +826,11 @@ def check(build, config, report, *, jobs=None, use_cache=True):
                     results[rel] = future.result()
                 except Exception as exc:  # noqa: BLE001
                     errors.append(f"{rel}: {exc}")
-        if errors:
-            raise RuntimeError("\n".join(sorted(errors)))
         stamp_out = {}
         cached_count = 0
         for path, _, rel, _, _, _ in tasks:
+            if rel not in results:
+                continue
             _, cmd_count, key, was_cached = results[rel]
             report["units"].append({"file": rel, "commands": cmd_count})
             if key is not None:
@@ -633,6 +839,8 @@ def check(build, config, report, *, jobs=None, use_cache=True):
                 cached_count += 1
         if use_cache:
             cache_path.write_text(json.dumps(stamp_out, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        if errors:
+            raise RuntimeError("\n".join(sorted(errors)))
     print(f"Agni 1.1 host profile: {len(files)} files ({len(files) - cached_count} checked, {cached_count} cached), "
           f"{len(enabled)} checks")
 

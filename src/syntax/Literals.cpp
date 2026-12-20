@@ -226,16 +226,16 @@ auto TryDecodeText(Source& source, const Token& token, std::string& out) -> bool
             while (i + 1 < token.m_Text.size() && token.m_Text[i] != '}')
             {
                 c = token.m_Text[i];
-                uint32_t digit = c >= '0' && c <= '9'   ? static_cast<uint32_t>(c - '0')
-                                 : c >= 'a' && c <= 'f' ? static_cast<uint32_t>(c - 'a' + 10)
-                                 : c >= 'A' && c <= 'F' ? static_cast<uint32_t>(c - 'A' + 10)
-                                                        : 16;
-                if (digit == 16 || ++digits > 6)
+                const uint32_t k_Digit = c >= '0' && c <= '9'   ? static_cast<uint32_t>(c - '0')
+                                         : c >= 'a' && c <= 'f' ? static_cast<uint32_t>(c - 'a' + 10)
+                                         : c >= 'A' && c <= 'F' ? static_cast<uint32_t>(c - 'A' + 10)
+                                                                : 16;
+                if (k_Digit == 16 || ++digits > 6)
                 {
                     FailLiteral(source, "E0007", "invalid Unicode escape", k_Where(i));
                     return false;
                 }
-                point = point * 16 + digit;
+                point = point * 16 + k_Digit;
                 ++i;
             }
             std::array<unsigned char, 4> encoded{};
@@ -245,7 +245,10 @@ auto TryDecodeText(Source& source, const Token& token, std::string& out) -> bool
                 FailLiteral(source, "E0007", "Unicode escape must contain a valid scalar", k_Where(i));
                 return false;
             }
-            result.append(reinterpret_cast<const char*>(encoded.data()), k_Width);
+            for (size_t k = 0; k < k_Width; ++k)
+            {
+                result.push_back(static_cast<char>(encoded[k]));
+            }
         }
         else
         {
@@ -383,18 +386,18 @@ auto TryScanCharLiteral(Source& source, size_t& at, uint32_t& out) -> bool
     const bool k_Byte = text[at] == 'b';
     at += k_Byte ? 2 : 1;
     const char* what = k_Byte ? "byte literal" : "char literal";
-    auto fail = [&](const std::string& message)
+    const auto k_Fail = [&](const std::string& message)
     {
         FailLiteral(source, "E0008", message, {k_Start, std::min(at + 1, text.size())});
     };
     if (at >= text.size() || text[at] == '\n' || text[at] == '\r')
     {
-        fail(std::string("unterminated ") + what);
+        k_Fail(std::string("unterminated ") + what);
         return false;
     }
     if (text[at] == '\'')
     {
-        fail(std::string("empty ") + what + "; it holds exactly one scalar");
+        k_Fail(std::string("empty ") + what + "; it holds exactly one scalar");
         return false;
     }
     uint32_t value = 0;
@@ -404,7 +407,7 @@ auto TryScanCharLiteral(Source& source, size_t& at, uint32_t& out) -> bool
     {
         if (++at >= text.size())
         {
-            fail(std::string("unterminated ") + what);
+            k_Fail(std::string("unterminated ") + what);
             return false;
         }
         const char k_C = text[at++];
@@ -435,7 +438,7 @@ auto TryScanCharLiteral(Source& source, size_t& at, uint32_t& out) -> bool
             const uint32_t k_Low = at + 1 < text.size() ? HexDigit(text[at + 1]) : 16;
             if (k_High == 16 || k_Low == 16)
             {
-                fail("a byte escape is \\x and exactly two hex digits");
+                k_Fail("a byte escape is \\x and exactly two hex digits");
                 return false;
             }
             value = k_High * 16 + k_Low;
@@ -447,7 +450,7 @@ auto TryScanCharLiteral(Source& source, size_t& at, uint32_t& out) -> bool
             escapedScalar = true;
             if (at >= text.size() || text[at] != '{')
             {
-                fail("Unicode escapes require \\u{HEX}");
+                k_Fail("Unicode escapes require \\u{HEX}");
                 return false;
             }
             ++at;
@@ -457,7 +460,7 @@ auto TryScanCharLiteral(Source& source, size_t& at, uint32_t& out) -> bool
                 const uint32_t k_Digit = HexDigit(text[at]);
                 if (k_Digit == 16 || ++digits > 6)
                 {
-                    fail("invalid Unicode escape: 1 to 6 hex digits inside \\u{...}");
+                    k_Fail("invalid Unicode escape: 1 to 6 hex digits inside \\u{...}");
                     return false;
                 }
                 value = value * 16 + k_Digit;
@@ -465,29 +468,36 @@ auto TryScanCharLiteral(Source& source, size_t& at, uint32_t& out) -> bool
             }
             if (at >= text.size() || digits == 0)
             {
-                fail("invalid Unicode escape: 1 to 6 hex digits inside \\u{...}");
+                k_Fail("invalid Unicode escape: 1 to 6 hex digits inside \\u{...}");
                 return false;
             }
             ++at;
             if (value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff))
             {
-                fail("Unicode escape is not a scalar value (surrogate or above "
-                     "0x10FFFF)");
+                k_Fail("Unicode escape is not a scalar value (surrogate or above "
+                       "0x10FFFF)");
                 return false;
             }
         }
         else
         {
-            fail(std::string("unknown escape in ") + what);
+            k_Fail(std::string("unknown escape in ") + what);
             return false;
         }
     }
     else
     {
-        const auto k_Decoded = crux_utf8_decode(reinterpret_cast<const unsigned char*>(&text[at]), text.size() - at);
+        std::array<unsigned char, 4> chunk{};
+        const size_t k_Remaining = text.size() - at;
+        const size_t k_Count = k_Remaining < chunk.size() ? k_Remaining : chunk.size();
+        for (size_t k = 0; k < k_Count; ++k)
+        {
+            chunk[k] = static_cast<unsigned char>(text[at + k]);
+        }
+        const auto k_Decoded = crux_utf8_decode(chunk.data(), k_Count);
         if (k_Decoded.width == 0)
         {
-            fail(std::string(what) + " is not valid UTF-8");
+            k_Fail(std::string(what) + " is not valid UTF-8");
             return false;
         }
         value = k_Decoded.value;
@@ -497,16 +507,16 @@ auto TryScanCharLiteral(Source& source, size_t& at, uint32_t& out) -> bool
     {
         // AX (D-C250): `'a` followed by a non-quote reads as a Rust lifetime: name
         // the Agni form.
-        auto word = [](char c)
+        const auto k_Word = [](char c)
         {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
         };
         size_t end = at;
-        while (end < text.size() && word(text[end]))
+        while (end < text.size() && k_Word(text[end]))
         {
             ++end;
         }
-        if (!k_Byte && !escapedScalar && value < 0x80 && word(static_cast<char>(value)) &&
+        if (!k_Byte && !escapedScalar && value < 0x80 && k_Word(static_cast<char>(value)) &&
             (end >= text.size() || text[end] != '\''))
         {
             const Span k_Span{k_Start, std::min(at + 1, text.size())};
@@ -518,7 +528,7 @@ auto TryScanCharLiteral(Source& source, size_t& at, uint32_t& out) -> bool
             RecordFailure(source, std::move(diagnostic));
             return false;
         }
-        fail(std::string(what) + " holds exactly one scalar; use a text literal for more");
+        k_Fail(std::string(what) + " holds exactly one scalar; use a text literal for more");
         return false;
     }
     ++at;

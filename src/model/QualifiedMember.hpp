@@ -14,7 +14,7 @@ namespace Agni
 // method, so `Self` / method_type work) and declares / links as
 // `Vec3.Mul<f32>.mul`. The written spelling of an interface qualifier with its
 // args (`Mul<f32>`).
-inline std::string QualifierText(const Type& q)
+inline auto QualifierText(const Type& q) -> std::string
 {
     std::string text = DisplayType(q);
     if (q.m_Args && !q.m_Args->empty() && text.find('<') == std::string::npos)
@@ -27,7 +27,7 @@ inline std::string QualifierText(const Type& q)
     }
     return text;
 }
-inline std::string QualifiedMemberName(const Function& f)
+inline auto QualifiedMemberName(const Function& f) -> std::string
 {
     const auto k_Dot = f.m_Name.rfind('.');
     return f.m_Name.substr(0, k_Dot) + '.' + QualifierText(*f.m_ConformanceQualifier) + f.m_Name.substr(k_Dot);

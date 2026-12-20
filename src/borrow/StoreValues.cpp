@@ -16,7 +16,7 @@ namespace Agni::BorrowInternal
 
 void BorrowChecker::Store(State& state, int id, Type type, Value value, int level, Span span, bool tempStore)
 {
-    SiteScope siteScope(Site::Version);
+    const SiteScope k_SiteScope(Site::Version);
     if (BorrowAborted() || !state.Reachable())
     {
         return;
@@ -99,8 +99,8 @@ void BorrowChecker::StoreScan(const LoanSet& checked, int level, Span span, bool
                              "the borrowed value originates here"}});
             return;
         }
-        auto root = m_RootScopes.find(path.m_Root);
-        if (root != m_RootScopes.end() && root->second > level)
+        const auto k_Root = m_RootScopes.find(path.m_Root);
+        if (k_Root != m_RootScopes.end() && k_Root->second > level)
         {
             FailBorrowRule(m_Source, diagnostic_rules::borrow_storage_escape, span,
                            "a reference cannot escape the lifetime of its source storage", "retain-reference",
@@ -189,7 +189,7 @@ void BorrowChecker::DeferScan(const LoanSet& checked, Span span)
 
 void BorrowChecker::StoreValue(State& state, int id, Type type, Value value, int level)
 {
-    SiteScope siteScope(Site::Version);
+    const SiteScope k_SiteScope(Site::Version);
     value.m_Moves.Clear();
     // Mutable callees can change scalar optional storage. Do not retain stale tag
     // facts.
@@ -208,8 +208,13 @@ void BorrowChecker::StoreValue(State& state, int id, Type type, Value value, int
     {
         state.AddPending(id);
     }
-    state.SetLocal(
-        id, {Local::Ready, std::move(type), std::move(value), level, Local::k_UnknownExecutor, std::move(pending), {}});
+    state.SetLocal(id, {Local::Status::Ready,
+                        std::move(type),
+                        std::move(value),
+                        level,
+                        Local::k_UnknownExecutor,
+                        std::move(pending),
+                        {}});
     if (auto [at, added] = m_RootScopes.try_emplace(LocalRoot(id), level); added || at->second != level)
     {
         at->second = level;

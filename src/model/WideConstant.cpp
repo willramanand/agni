@@ -27,30 +27,35 @@ void FailNonIntegerRange() noexcept
 }
 } // namespace
 
-auto Minimum(const Type& t) -> Wide
+auto Minimum(const Type& type) -> Wide
 {
-    int bits = t.Bits();
-    if (bits < 1 || bits > 128 || (!t.Integer() && t.m_Name != "bool"))
+    const int k_Bits = type.Bits();
+    if (k_Bits < 1 || k_Bits > 128 || (!type.Integer() && type.m_Name != "bool"))
     {
         FailNonIntegerRange();
     }
-    return t.SignedInt() ? -(Wide{1} << (bits - 1)) : 0;
+    using UnsignedWide = unsigned _BitInt(256);
+    const auto k_Shift = static_cast<unsigned>(k_Bits - 1);
+    return type.SignedInt() ? -static_cast<Wide>(UnsignedWide{1} << k_Shift) : Wide{0};
 }
-auto Maximum(const Type& t) -> Wide
+auto Maximum(const Type& type) -> Wide
 {
-    int bits = t.Bits();
-    if (bits < 1 || bits > 128 || (!t.Integer() && t.m_Name != "bool"))
+    const int k_Bits = type.Bits();
+    if (k_Bits < 1 || k_Bits > 128 || (!type.Integer() && type.m_Name != "bool"))
     {
         FailNonIntegerRange();
     }
-    return (Wide{1} << (bits - (t.SignedInt() ? 1 : 0))) - 1;
+    using UnsignedWide = unsigned _BitInt(256);
+    const auto k_Shift = static_cast<unsigned>(k_Bits - (type.SignedInt() ? 1 : 0));
+    return static_cast<Wide>(UnsignedWide{1} << k_Shift) - 1;
 }
 // |v| >= 2^128 - 2^103 rounds to +-inf as f32 (halfway past FLT_MAX). One
 // threshold for the double path (round_floating) and the constant integer path
 // (checker, D51).
 auto F32OverflowInteger() -> const Wide&
 {
-    static const Wide k_Threshold = (Wide{1} << 128) - (Wide{1} << 103);
+    using UnsignedWide = unsigned _BitInt(256);
+    static const Wide k_Threshold = static_cast<Wide>((UnsignedWide{1} << 128u) - (UnsignedWide{1} << 103u));
     return k_Threshold;
 }
 namespace
@@ -124,9 +129,9 @@ auto RoundFloating(double value, const Type& type) -> double
     if (std::isfinite(value) && std::abs(value) > std::numeric_limits<float>::max())
     {
         const double k_Threshold = std::ldexp(1.0, 128) - std::ldexp(1.0, 103);
-        double rounded = std::abs(value) >= k_Threshold ? std::numeric_limits<double>::infinity()
-                                                        : std::numeric_limits<float>::max();
-        return std::copysign(rounded, value);
+        const double k_Rounded = std::abs(value) >= k_Threshold ? std::numeric_limits<double>::infinity()
+                                                                : std::numeric_limits<float>::max();
+        return std::copysign(k_Rounded, value);
     }
     return static_cast<double>(static_cast<float>(value));
 }
@@ -136,13 +141,15 @@ auto IntegerToFloating(Wide value, const Type& type) -> double
     {
         // D900: round to odd at 53 bits (sticky bit), exact as a double, then one
         // RNE rounding: 53 >= 8 + 2, so no double rounding even for 128-bit values.
-        Wide magnitude = value < 0 ? -value : value;
+        using UnsignedWide = unsigned _BitInt(256);
+        UnsignedWide magnitude =
+            value < 0 ? (UnsignedWide{0} - static_cast<UnsignedWide>(value)) : static_cast<UnsignedWide>(value);
         int shift = 0;
-        while ((magnitude >> 53) != 0)
+        while ((magnitude >> 53u) != 0)
         {
-            const bool k_Sticky = (magnitude & 1) != 0;
-            magnitude >>= 1;
-            magnitude |= k_Sticky ? 1 : 0;
+            const bool k_Sticky = (magnitude & UnsignedWide{1}) != 0;
+            magnitude >>= 1u;
+            magnitude |= k_Sticky ? UnsignedWide{1} : UnsignedWide{0};
             ++shift;
         }
         const double k_Exact = std::ldexp(static_cast<double>(magnitude), shift);

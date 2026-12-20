@@ -178,12 +178,12 @@ void BorrowChecker::Reinstate(const Path& path, const Type& referent, State& sta
             type = &rootType;
         }
     }
-    auto fresh = Unknown(*type);
-    Embed(local->m_Value, prefix, fresh);
+    const auto k_Fresh = Unknown(*type);
+    Embed(local->m_Value, prefix, k_Fresh);
     RefreshPresence(local->m_Value, local->m_Type);
     NoteHolder(local->m_Value.m_References, path.m_Root.Symbol(),
                Agni::Borrow::NoteSite::Reinstate); // a narrower region
-    ReplaceResults(local->m_PendingResults, prefix, fresh.m_Results);
+    ReplaceResults(local->m_PendingResults, prefix, k_Fresh.m_Results);
     if (!local->m_PendingResults.Empty())
     {
         state.AddPending(path.m_Root.Symbol());
@@ -192,17 +192,17 @@ void BorrowChecker::Reinstate(const Path& path, const Type& referent, State& sta
 
 auto BorrowChecker::WholeParameter(const Path& path, const Type& type) const -> std::optional<size_t>
 {
-    auto found = m_ParameterRoots.find(path.m_Root);
-    if (found != m_ParameterRoots.end() && (path.m_Fields.empty() || ReturnedOrigin(path.m_Fields.front())))
+    const auto k_Found = m_ParameterRoots.find(path.m_Root);
+    if (k_Found != m_ParameterRoots.end() && (path.m_Fields.empty() || ReturnedOrigin(path.m_Fields.front())))
     {
-        const Type* input = &m_Function.m_Parameters[found->second].m_Type;
+        const Type* input = &m_Function.m_Parameters[k_Found->second].m_Type;
         while (input->m_Form == Type::Form::Optional)
         {
             input = input->m_Element.get();
         }
         if (input->Reference())
         {
-            return *input->m_Element == type ? std::optional<size_t>{found->second} : std::optional<size_t>{};
+            return *input->m_Element == type ? std::optional<size_t>{k_Found->second} : std::optional<size_t>{};
         }
         std::vector<std::pair<Projection, Type::Form>> paths;
         BorrowPaths(*input, {}, paths);
@@ -212,7 +212,7 @@ auto BorrowChecker::WholeParameter(const Path& path, const Type& type) const -> 
             const auto& carried = ReferenceType(*input, k_At);
             if (k_Kind == Type::Form::MutableReference && carried.m_Element && *carried.m_Element == type)
             {
-                return found->second;
+                return k_Found->second;
             }
         }
     }
@@ -238,7 +238,10 @@ void BorrowChecker::PathMove(Span span, Span moved, const std::string& message, 
             const auto k_Dot = part.find('.');
             if (k_Dot == std::string_view::npos)
             {
-                diagnostic.m_Facts->m_Place = k_Place;
+                if (diagnostic.m_Facts.has_value())
+                {
+                    diagnostic.m_Facts->m_Place = k_Place;
+                }
                 break;
             }
             part.remove_prefix(k_Dot + 1);
@@ -248,14 +251,17 @@ void BorrowChecker::PathMove(Span span, Span moved, const std::string& message, 
     {
         const auto& [k_At, k_Note] =
             diagnostic.m_Related.emplace_back(m_Source.Locate(moved), field ? "field moved here" : "moved here");
-        diagnostic.m_Facts->m_Origin.push_back({"move", k_At, k_Note});
+        if (diagnostic.m_Facts.has_value())
+        {
+            diagnostic.m_Facts->m_Origin.push_back({"move", k_At, k_Note});
+        }
     }
     FailBorrow(m_Source, std::move(diagnostic));
 }
 
 void BorrowChecker::FailLocalMoved(const Local& local, const std::string& message, Span span) const
 {
-    if (local.m_Status != Local::Moved)
+    if (local.m_Status != Local::Status::Moved)
     {
         PathMove(span, local.m_MoveSite.m_Span, message, false);
         return;
@@ -272,7 +278,7 @@ void BorrowChecker::FailLocalMoved(const Local& local, const std::string& messag
 
 void BorrowChecker::RequireReady(const Local& local, Span span)
 {
-    if (local.m_Status != Local::Ready)
+    if (local.m_Status != Local::Status::Ready)
     {
         FailLocalMoved(local, "noncopyable value was moved on an incoming control-flow path", span);
         return;
@@ -293,7 +299,7 @@ void BorrowChecker::RequireReady(const Local& local, Span span)
 
 void BorrowChecker::Retain(State& state, const Value& value)
 {
-    SiteScope siteScope(Site::Version);
+    const SiteScope k_SiteScope(Site::Version);
     if (m_Engine == Agni::Borrow::Engine::Sparse)
     {
         if (value.m_References.Empty())

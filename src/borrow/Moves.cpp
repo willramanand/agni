@@ -81,21 +81,21 @@ auto BorrowChecker::FieldName(const Type& type, const Projection& path) const ->
 {
     std::string out;
     const Type* current = type.Reference() ? &*type.m_Element : &type; // a referent's holes
-    for (size_t index : path)
+    for (const size_t k_Index : path)
     {
-        auto found = m_Program.m_Structures->find(current->m_Name);
-        if (found == m_Program.m_Structures->end() || index >= found->second->m_Fields.size())
+        const auto k_Found = m_Program.m_Structures->find(current->m_Name);
+        if (k_Found == m_Program.m_Structures->end() || k_Index >= k_Found->second->m_Fields.size())
         {
             return out.empty() ? "?" : out;
         }
-        const auto& field = found->second->m_Fields[index];
+        const auto& field = k_Found->second->m_Fields[k_Index];
         out += (out.empty() ? "" : ".") + field.m_Name;
         current = &field.m_Type;
     }
     return out;
 }
 
-std::vector<Access> BorrowChecker::PlacePaths(const Expr& e, State& state, bool overwrite)
+auto BorrowChecker::PlacePaths(const Expr& e, State& state, bool overwrite) -> std::vector<Access>
 {
     switch (e.m_Kind)
     {
@@ -110,7 +110,7 @@ std::vector<Access> BorrowChecker::PlacePaths(const Expr& e, State& state, bool 
         }
         if (const auto* local = state.Local(e.m_Symbol))
         {
-            if (!overwrite && local->m_Status != Local::Ready)
+            if (!overwrite && local->m_Status != Local::Status::Ready)
             {
                 FailLocalMoved(*local, "place was moved", e.m_Span);
                 return {};
@@ -237,7 +237,32 @@ std::vector<Access> BorrowChecker::PlacePaths(const Expr& e, State& state, bool 
         }
         return {{{k_Root, {}}, {}, true, true}};
     }
-    default:
+    case Expr::Kind::Integer:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Call:
+    case Expr::Kind::Unary:
+    case Expr::Kind::Binary:
+    case Expr::Kind::Cast:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Null:
+    case Expr::Kind::Present:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Borrow:
+    case Expr::Kind::Move:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::PlaceValue:
+    case Expr::Kind::New:
+    case Expr::Kind::Variant:
+    case Expr::Kind::Match:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
+    case Expr::Kind::Length:
+    case Expr::Kind::Subslice:
+    case Expr::Kind::RawAddress:
+    case Expr::Kind::PointerMethod:
         FailBorrowRule(m_Source, diagnostic_rules::place_origin, e.m_Span, "place provenance could not be established",
                        "locate-place", "Bind the owner to a local before borrowing it.", {},
                        {{"expression", e.m_Span, "no tracked storage for this expression"}});
@@ -245,10 +270,10 @@ std::vector<Access> BorrowChecker::PlacePaths(const Expr& e, State& state, bool 
     }
 }
 
-std::vector<Access> BorrowChecker::DerefPlaces(const Expr& pointerExpr, const Type& referentType, Span span,
-                                               State& state)
+auto BorrowChecker::DerefPlaces(const Expr& pointerExpr, const Type& referentType, Span span, State& state)
+    -> std::vector<Access>
 {
-    auto value = Expression(pointerExpr, state, true);
+    const auto k_Value = Expression(pointerExpr, state, true);
     if (BorrowAborted())
     {
         return {};
@@ -257,7 +282,7 @@ std::vector<Access> BorrowChecker::DerefPlaces(const Expr& pointerExpr, const Ty
     // D1031: `*r` names only the pointer's own loans, not those its referent
     // carries.
     LoanSet valueRefs;
-    for (const auto& reference : value.m_References.Def())
+    for (const auto& reference : k_Value.m_References.Def())
     {
         if (reference.m_At.empty() || reference.m_At[0] != k_CarriedLoans)
         {
@@ -297,7 +322,7 @@ std::vector<Access> BorrowChecker::DerefPlaces(const Expr& pointerExpr, const Ty
     // D1031: the loans a fresh referent carries, for the value read / reborrow of
     // this place (fresh_carried_at).
     std::vector<Reference> carried;
-    for (const auto& reference : value.m_References.Def())
+    for (const auto& reference : k_Value.m_References.Def())
     {
         if (!reference.m_At.empty() && reference.m_At[0] == k_CarriedLoans)
         {
@@ -347,7 +372,7 @@ auto BorrowChecker::BorrowPlaces(const Expr& point, const Type& referentType, co
                 return value;
             }
         }
-        auto reference = Borrow(point, place, mut, state);
+        const auto k_Reference = Borrow(point, place, mut, state);
         if (BorrowAborted())
         {
             return value;
@@ -356,7 +381,7 @@ auto BorrowChecker::BorrowPlaces(const Expr& point, const Type& referentType, co
         {
             // t may die right after (its references pruned): the loan remembers them
             // for a `from p.field` result (the union over every pass through here).
-            auto& slot = m_BorrowedCarried[reference.m_Loan];
+            auto& slot = m_BorrowedCarried[k_Reference.m_Loan];
             for (const auto& inner : *carried)
             {
                 if (std::find(slot.begin(), slot.end(), inner) == slot.end())
@@ -398,7 +423,7 @@ auto BorrowChecker::BorrowPlaces(const Expr& point, const Type& referentType, co
                 }
             }
         }
-        value.m_References.Add(reference);
+        value.m_References.Add(k_Reference);
     }
     return value;
 }
@@ -419,7 +444,8 @@ auto BorrowChecker::NarrowsLocal(const Expr& right, int id) -> bool
         }
         view = base.m_Args[0].Get();
     } while (view->m_Kind == Expr::Kind::Subslice);
-    return view->m_Kind == Expr::Kind::Move && view->m_Args[0]->m_Kind == Expr::Kind::Name && view->m_Args[0]->m_Symbol == id;
+    return view->m_Kind == Expr::Kind::Move && view->m_Args[0]->m_Kind == Expr::Kind::Name &&
+           view->m_Args[0]->m_Symbol == id;
 }
 
 auto BorrowChecker::Subslice(const Expr& e, State& state) -> Value
@@ -516,13 +542,13 @@ auto BorrowChecker::ScrutineeValue(const Expr& arg, State& state) -> Value
         return Expression(arg, state);
     }
     const size_t k_Held = state.Held().size();
-    auto parent = Expression(arg, state, true);
+    const auto k_Parent = Expression(arg, state, true);
     if (BorrowAborted())
     {
         return Unknown(arg.m_Type);
     }
     auto result = Unknown(arg.m_Type);
-    const LoanSet k_ParentRefs = parent.m_References.Def();
+    const LoanSet k_ParentRefs = k_Parent.m_References.Def();
     for (const auto& reference : k_ParentRefs)
     {
         const auto k_Loan = m_Loans.at(static_cast<size_t>(reference.m_Loan));
@@ -593,8 +619,8 @@ void BorrowChecker::GuardExpression(const MatchArm& arm, State& state)
         {
             m_Active = m_Previous;
         }
-    } guardScope{m_CheckingGuard, std::exchange(m_CheckingGuard, true)};
-    FullExprScope fullExpr(*this);
+    } const k_GuardScope{m_CheckingGuard, std::exchange(m_CheckingGuard, true)};
+    const FullExprScope k_FullExpr(*this);
     Expression(*arm.m_Guard, state);
     if (BorrowAborted())
     {
@@ -658,7 +684,7 @@ auto BorrowChecker::BorrowedPayload(const Expr& arg, const Value& scrutinee, con
 
 void BorrowChecker::MoveField(const Expr& e, const Value& movedValue, State& state)
 {
-    SiteScope siteScope(Site::Version);
+    const SiteScope k_SiteScope(Site::Version);
     Projection path;
     const Expr* at = e.m_Args[0].Get();
     bool through = false;
@@ -688,9 +714,9 @@ void BorrowChecker::MoveField(const Expr& e, const Value& movedValue, State& sta
             }
         }
         const Type& owner = base.Reference() ? *base.m_Element : base;
-        auto found = owner.m_Form == Type::Form::Owner ? m_Program.m_Structures->end()
-                                                       : m_Program.m_Structures->find(owner.m_Name);
-        if (found == m_Program.m_Structures->end())
+        const auto k_Found = owner.m_Form == Type::Form::Owner ? m_Program.m_Structures->end()
+                                                               : m_Program.m_Structures->find(owner.m_Name);
+        if (k_Found == m_Program.m_Structures->end())
         {
             FailBorrow(m_Source, "E0901",
                        "partial moves through references or owned allocations are not "
@@ -700,10 +726,10 @@ void BorrowChecker::MoveField(const Expr& e, const Value& movedValue, State& sta
         }
         const bool k_Destructuring =
             at->m_Args[0]->m_Kind == Expr::Kind::Name && m_Destructured.contains(at->m_Args[0]->m_Symbol);
-        if (found->second->HasDestructor() && !k_Destructuring)
+        if (k_Found->second->HasDestructor() && !k_Destructuring)
         {
             FailBorrow(m_Source, "E0206",
-                       "cannot move a field out of '" + found->second->m_Name +
+                       "cannot move a field out of '" + k_Found->second->m_Name +
                            "': it has a custom destructor (move the whole value instead)",
                        e.m_Span);
             return;
@@ -760,20 +786,20 @@ void BorrowChecker::MoveField(const Expr& e, const Value& movedValue, State& sta
         return;
     }
     auto& moved = state.LocalMut(at->m_Symbol).m_MovedFields;
-    auto slot = MovedAt(moved, path);
+    const auto k_Slot = MovedAt(moved, path);
     // The insert shifts every later entry: charged, so moves in reverse field
     // order stay within the work budget (R4a.8 security review). A path already
     // moved is replaced in place (nothing shifts): 1 unit.
-    const bool k_Replaces = slot != moved.end() && slot->m_Path == path;
-    Charge(1 + (k_Replaces ? 0 : static_cast<uint64_t>(moved.end() - slot)));
+    const bool k_Replaces = k_Slot != moved.end() && k_Slot->m_Path == path;
+    Charge(1 + (k_Replaces ? 0 : static_cast<uint64_t>(moved.end() - k_Slot)));
     RecordMove(m_Source, e.m_Span, e.m_Args[0]->m_Span); // R3d.5 facts hook (D260)
     if (k_Replaces)
     {
-        *slot = {std::move(path), true, e.m_Span};
+        *k_Slot = {std::move(path), true, e.m_Span};
     }
     else
     {
-        moved.insert(slot, {std::move(path), true, e.m_Span});
+        moved.insert(k_Slot, {std::move(path), true, e.m_Span});
     }
 }
 
@@ -996,7 +1022,7 @@ void BorrowChecker::LeavingArm(const Stmt& body, State& branch)
         }
         if (st->m_Expr)
         {
-            auto value = Expression(*st->m_Expr, branch);
+            const auto k_Value = Expression(*st->m_Expr, branch);
             if (BorrowAborted())
             {
                 return;
@@ -1010,7 +1036,7 @@ void BorrowChecker::LeavingArm(const Stmt& body, State& branch)
             {
                 return;
             }
-            VerifyReturn(value, st->m_Span);
+            VerifyReturn(k_Value, st->m_Span);
             if (BorrowAborted())
             {
                 return;
@@ -1068,7 +1094,34 @@ auto BorrowChecker::SamePlace(const Expr& a, const Expr& b) -> bool
         return a.m_FieldIndices == b.m_FieldIndices && SamePlace(*a.m_Args[0], *b.m_Args[0]);
     case Expr::Kind::Dereference:
         return SamePlace(*a.m_Args[0], *b.m_Args[0]);
-    default:
+    case Expr::Kind::Integer:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Call:
+    case Expr::Kind::Unary:
+    case Expr::Kind::Binary:
+    case Expr::Kind::Cast:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Null:
+    case Expr::Kind::Present:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Borrow:
+    case Expr::Kind::Move:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::Temporary:
+    case Expr::Kind::PlaceValue:
+    case Expr::Kind::New:
+    case Expr::Kind::Variant:
+    case Expr::Kind::Match:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
+    case Expr::Kind::Index:
+    case Expr::Kind::Length:
+    case Expr::Kind::Subslice:
+    case Expr::Kind::RawAddress:
+    case Expr::Kind::PointerMethod:
         return false;
     }
 }

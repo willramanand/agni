@@ -1,10 +1,9 @@
 #include <cstddef>
 #include <cstdint>
-#include <exception>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -41,7 +40,8 @@ void Require(bool condition, const char* message)
 {
     if (!condition)
     {
-        throw std::runtime_error(message);
+        std::cerr << "failed " << message << "\n";
+        std::exit(1);
     }
 }
 
@@ -130,17 +130,9 @@ auto main() -> int
          363, 264, 1}};
     for (const auto& test : k_Cases)
     {
-        for (bool dense : {false, true})
+        for (const bool k_Dense : {false, true})
         {
-            try
-            {
-                Agni::Run(test, dense);
-            }
-            catch (const std::exception& error)
-            {
-                std::cerr << (dense ? "dense" : "sparse") << " failed " << error.what() << "\n" << test.m_Text << "\n";
-                return 1;
-            }
+            Agni::Run(test, k_Dense);
         }
     }
     Agni::SetBorrowEngineForTesting(std::nullopt);

@@ -29,7 +29,7 @@ using Charge = void (*)(uint64_t);
 
 inline auto Mix(size_t seed, size_t value) -> size_t
 {
-    return seed ^ (value + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2));
+    return seed ^ (value + 0x9e3779b97f4a7c15ULL + (seed << 6u) + (seed >> 2u));
 }
 
 // Placeholder item of a plain key set: one per key.
@@ -82,6 +82,7 @@ public:
     SetPool(const SetPool&) = delete;
     auto operator=(const SetPool&) -> SetPool& = delete;
 
+    [[nodiscard]]
     auto NodeAt(Id id) const -> const Node&
     {
         return m_Nodes[id];
@@ -150,9 +151,9 @@ public:
         const auto k_Key = a < b ? std::pair{a, b} : std::pair{b, a};
         // A memo hit is O(1) and only reached from a charged miss (at most two
         // each) or a charged caller: a unit per miss bounds the whole walk.
-        if (auto found = m_Unions.find(k_Key); found != m_Unions.end())
+        if (const auto k_Found = m_Unions.find(k_Key); k_Found != m_Unions.end())
         {
-            return found->second;
+            return k_Found->second;
         }
         m_Charge(1);
         const Id k_Result = Merge(a, b);
@@ -172,10 +173,10 @@ public:
         {
             return 0;
         }
-        const uint64_t k_Key = (static_cast<uint64_t>(a) << 32) | b;
-        if (auto found = m_Differences.find(k_Key); found != m_Differences.end())
+        const uint64_t k_Key = (static_cast<uint64_t>(a) << 32u) | b;
+        if (const auto k_Found = m_Differences.find(k_Key); k_Found != m_Differences.end())
         {
-            return found->second;
+            return k_Found->second;
         }
         m_Charge(1);
         const Id k_Result = Subtract(a, b);
@@ -238,10 +239,15 @@ public:
         }
 
     public:
+        // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ iterator customization point.
         using value_type = Item;
+        // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ iterator customization point.
         using difference_type = std::ptrdiff_t;
+        // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ iterator customization point.
         using reference = const Item&;
+        // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ iterator customization point.
         using pointer = const Item*;
+        // NOLINTNEXTLINE(readability-identifier-naming) -- Standard C++ iterator customization point.
         using iterator_category = std::forward_iterator_tag;
         Iterator() = default;
         Iterator(const SetPool* pool, Id set) : m_Pool(pool)
@@ -322,12 +328,12 @@ private:
 
     static auto Match(uint32_t key, uint32_t prefix, uint32_t mask) -> bool
     {
-        const uint64_t k_High = ~((static_cast<uint64_t>(mask) << 1) - 1);
+        const uint64_t k_High = ~((static_cast<uint64_t>(mask) << 1u) - 1u);
         return (key & k_High) == prefix;
     }
     static auto PrefixAbove(uint32_t key, uint32_t mask) -> uint32_t
     {
-        const uint64_t k_High = ~((static_cast<uint64_t>(mask) << 1) - 1);
+        const uint64_t k_High = ~((static_cast<uint64_t>(mask) << 1u) - 1u);
         return static_cast<uint32_t>(key & k_High);
     }
     auto Intern(Node candidate) -> Id
@@ -511,21 +517,21 @@ struct Root
     [[nodiscard]]
     auto IsLocal() const -> bool
     {
-        return (m_Key & 3) == 0;
+        return (m_Key & 3u) == 0;
     }
     [[nodiscard]]
     auto IsParameter() const -> bool
     {
-        return (m_Key & 3) == 1;
+        return (m_Key & 3u) == 1;
     }
     [[nodiscard]]
     auto Symbol() const -> int
     {
-        return static_cast<int>(static_cast<uint32_t>(m_Key >> 2));
+        return static_cast<int>(static_cast<uint32_t>(m_Key >> 2u));
     }
     static auto Make(int symbol, uint64_t kind) -> Root
     {
-        return {(static_cast<uint64_t>(static_cast<uint32_t>(symbol)) << 2) | kind};
+        return {(static_cast<uint64_t>(static_cast<uint32_t>(symbol)) << 2u) | kind};
     }
     auto operator==(const Root&) const -> bool = default;
     auto operator<(const Root& other) const -> bool

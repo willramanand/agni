@@ -42,13 +42,16 @@ void FailRuleAndStop(Source& source, diagnostic_rules::Rule rule, Span span, std
 {
     auto diagnostic =
         diagnostic_rules::error(source, rule, span, std::move(message), std::move(operation), std::move(note));
-    auto& facts = *diagnostic.m_Facts;
-    facts.m_Place = std::move(place);
-    for (const auto& item : origins)
+    if (diagnostic.m_Facts)
     {
-        if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size())
+        auto& facts = *diagnostic.m_Facts;
+        facts.m_Place = std::move(place);
+        for (const auto& item : origins)
         {
-            facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
+            if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size())
+            {
+                facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
+            }
         }
     }
     RecordFailure(source, std::move(diagnostic));
@@ -60,7 +63,7 @@ auto ModuleLoader::ResolveSymbol(Unit& unit, const Import& import, size_t depend
 {
     const auto& target = m_Program.m_Units[dependency]->m_Module;
     std::optional<Unit::ImportedSymbol> result;
-    auto find = [&](const auto& declarations, Unit::ImportedSymbol::Kind kind) -> bool
+    const auto k_Find = [&](const auto& declarations, Unit::ImportedSymbol::Kind kind) -> bool
     {
         for (const auto& declaration : declarations)
         {
@@ -80,12 +83,12 @@ auto ModuleLoader::ResolveSymbol(Unit& unit, const Import& import, size_t depend
         }
         return true;
     };
-    if (!find(target.m_Structures, Unit::ImportedSymbol::Kind::Structure) ||
-        !find(target.m_Enumerations, Unit::ImportedSymbol::Kind::Enumeration) ||
-        !find(target.m_Functions, Unit::ImportedSymbol::Kind::Function) ||
-        !find(target.m_Constants, Unit::ImportedSymbol::Kind::Constant) ||
-        !find(target.m_Aliases, Unit::ImportedSymbol::Kind::Alias) ||
-        !find(target.m_Interfaces, Unit::ImportedSymbol::Kind::Interface))
+    if (!k_Find(target.m_Structures, Unit::ImportedSymbol::Kind::Structure) ||
+        !k_Find(target.m_Enumerations, Unit::ImportedSymbol::Kind::Enumeration) ||
+        !k_Find(target.m_Functions, Unit::ImportedSymbol::Kind::Function) ||
+        !k_Find(target.m_Constants, Unit::ImportedSymbol::Kind::Constant) ||
+        !k_Find(target.m_Aliases, Unit::ImportedSymbol::Kind::Alias) ||
+        !k_Find(target.m_Interfaces, Unit::ImportedSymbol::Kind::Interface))
     { // D733: `import std::ops::Add;`
         return false;
     }
@@ -130,7 +133,11 @@ auto ModuleLoader::ResolveSymbol(Unit& unit, const Import& import, size_t depend
                             import.m_Span);
                 return false;
             }
-            result = Unit::ImportedSymbol{Unit::ImportedSymbol::Kind::Static, dependency, name, global.m_Span, import.m_Span,
+            result = Unit::ImportedSymbol{Unit::ImportedSymbol::Kind::Static,
+                                          dependency,
+                                          name,
+                                          global.m_Span,
+                                          import.m_Span,
                                           import.m_PublicSymbol};
         }
     }
@@ -140,9 +147,9 @@ auto ModuleLoader::ResolveSymbol(Unit& unit, const Import& import, size_t depend
         // declaration itself (same unit + name, never a copy); Follow() visited the
         // dependency first.
         const auto& bound = m_Program.m_Units[dependency]->m_ImportedSymbols;
-        if (auto found = bound.find(name); found != bound.end())
+        if (const auto k_Found = bound.find(name); k_Found != bound.end())
         {
-            if (!found->second.m_Reexported)
+            if (!k_Found->second.m_Reexported)
             {
                 FailAndStop(*unit.m_Source, "E0110",
                             "module '" + target.m_Name + "' imports '" + name +
@@ -151,7 +158,7 @@ auto ModuleLoader::ResolveSymbol(Unit& unit, const Import& import, size_t depend
                             import.m_Span);
                 return false;
             }
-            result = found->second;
+            result = k_Found->second;
             result->m_ImportSpan = import.m_Span;
             result->m_Reexported = import.m_PublicSymbol;
         }
@@ -170,10 +177,10 @@ auto ModuleLoader::ResolveSymbol(Unit& unit, const Import& import, size_t depend
 
 auto ModuleLoader::EnterUnit(size_t index) -> ModuleLoader::Frame
 {
-    auto& unit = *m_Program.m_Units[index];
+    const auto& unit = *m_Program.m_Units[index];
     m_Active.insert(index);
     Frame frame{index, std::make_unique<Introduced>(), 0};
-    auto declarations = [&](const auto& members)
+    const auto k_Declarations = [&](const auto& members)
     {
         for (const auto& declaration : members)
         {
@@ -181,11 +188,11 @@ auto ModuleLoader::EnterUnit(size_t index) -> ModuleLoader::Frame
                                         std::pair{declaration.m_Span, "declaration '" + declaration.m_Name + "'"});
         }
     };
-    declarations(unit.m_Module.m_Functions);
-    declarations(unit.m_Module.m_Enumerations);
-    declarations(unit.m_Module.m_Structures);
-    declarations(unit.m_Module.m_Constants);
-    declarations(unit.m_Module.m_Aliases);
+    k_Declarations(unit.m_Module.m_Functions);
+    k_Declarations(unit.m_Module.m_Enumerations);
+    k_Declarations(unit.m_Module.m_Structures);
+    k_Declarations(unit.m_Module.m_Constants);
+    k_Declarations(unit.m_Module.m_Aliases);
     return frame;
 }
 
@@ -193,14 +200,14 @@ auto ModuleLoader::Follow(Unit& unit, const Import& import, Introduced& introduc
                           bool& deferred) -> bool
 {
     deferred = false;
-    if (auto previous = introduced.find(import.m_Alias); previous != introduced.end())
+    if (const auto k_Previous = introduced.find(import.m_Alias); k_Previous != introduced.end())
     {
         Diagnostic diagnostic{"E0101",
                               "import '" + ImportSpelling(import.m_Path) + "' introduces conflicting name '" +
                                   import.m_Alias + "'; use 'as Alias' or a qualified name",
                               import.m_Span, unit.m_Source->Locate(import.m_Span)};
         diagnostic.m_Related.push_back(
-            {unit.m_Source->Locate(previous->second.first), "conflicts with " + previous->second.second});
+            {unit.m_Source->Locate(k_Previous->second.first), "conflicts with " + k_Previous->second.second});
         RecordFailure(*unit.m_Source, std::move(diagnostic));
         return false;
     }
@@ -333,8 +340,8 @@ auto ModuleLoader::Follow(Unit& unit, const Import& import, Introduced& introduc
     if (member.empty())
     {
         unit.m_Imports[import.m_Alias] = dependency;
-        if (auto existing = unit.m_ImportPaths.find(import.m_Path);
-            existing != unit.m_ImportPaths.end() && existing->second != dependency)
+        if (const auto k_Existing = unit.m_ImportPaths.find(import.m_Path);
+            k_Existing != unit.m_ImportPaths.end() && k_Existing->second != dependency)
         {
             FailAndStop(*unit.m_Source, "E0112", "one imported module path selects two identities", import.m_Span);
             return false;
@@ -414,9 +421,9 @@ auto ModuleLoader::VisitImports(size_t rootIndex) -> LoadOutcome
         }
         const auto k_Before = LastFailure().m_Count;
         bool deferred = false;
-        bool followed = Follow(unit, import, *frame.m_Introduced, stack, deferred);
+        const bool k_Followed = Follow(unit, import, *frame.m_Introduced, stack, deferred);
         bool fatalStop = false;
-        if (!followed)
+        if (!k_Followed)
         {
             const auto k_Mark = LastFailure();
             if (k_Mark.m_Count == k_Before || k_Mark.m_Source != unit.m_Source ||
@@ -436,7 +443,7 @@ auto ModuleLoader::VisitImports(size_t rootIndex) -> LoadOutcome
         {
             return LoadOutcome::Stopped;
         }
-        if (!followed)
+        if (!k_Followed)
         {
             Forget(unit, import, k_Loaded, k_AliasTaken);
         }

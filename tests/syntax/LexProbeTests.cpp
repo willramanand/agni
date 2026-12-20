@@ -96,29 +96,29 @@ auto ModuleEnds(const Agni::Module& module) -> std::vector<size_t>
     {
         ExpressionEnds(*constant.m_Expr, ends);
     }
-    auto annotationEnds = [&](const auto& declarations)
+    const auto k_AnnotationEnds = [&](const auto& declarations)
     {
         for (const auto& declaration : declarations)
         {
-            if constexpr (requires { declaration.target_conditions; })
+            if constexpr (requires { declaration.m_TargetConditions; })
             {
-                for (const auto& condition : declaration.target_conditions)
+                for (const auto& condition : declaration.m_TargetConditions)
                 {
-                    ends.push_back(condition.span.m_End);
+                    ends.push_back(condition.m_Span.m_End);
                 }
             }
-            if constexpr (requires { declaration.annotations; })
+            if constexpr (requires { declaration.m_Annotations; })
             {
-                for (const auto& annotation : declaration.annotations)
+                for (const auto& annotation : declaration.m_Annotations)
                 {
-                    ends.push_back(annotation.span.m_End);
+                    ends.push_back(annotation.m_Span.m_End);
                 }
             }
-            if constexpr (requires { declaration.user_annotations; })
+            if constexpr (requires { declaration.m_UserAnnotations; })
             {
-                for (const auto& annotation : declaration.user_annotations)
+                for (const auto& annotation : declaration.m_UserAnnotations)
                 {
-                    ends.push_back(annotation.span.m_End);
+                    ends.push_back(annotation.m_Span.m_End);
                 }
             }
         }
@@ -127,14 +127,14 @@ auto ModuleEnds(const Agni::Module& module) -> std::vector<size_t>
     {
         ends.push_back(condition.m_Span.m_End);
     }
-    annotationEnds(module.m_Imports);
-    annotationEnds(module.m_Functions);
-    annotationEnds(module.m_Structures);
+    k_AnnotationEnds(module.m_Imports);
+    k_AnnotationEnds(module.m_Functions);
+    k_AnnotationEnds(module.m_Structures);
     for (const auto& structure : module.m_Structures)
     {
-        annotationEnds(structure.m_Fields);
+        k_AnnotationEnds(structure.m_Fields);
     }
-    annotationEnds(module.m_Enumerations);
+    k_AnnotationEnds(module.m_Enumerations);
     for (const auto& enumeration : module.m_Enumerations)
     {
         for (const auto& variant : enumeration.m_Variants)
@@ -152,10 +152,10 @@ auto ModuleEnds(const Agni::Module& module) -> std::vector<size_t>
             }
         }
     }
-    annotationEnds(module.m_Constants);
-    annotationEnds(module.m_Globals);
-    annotationEnds(module.m_Aliases);
-    annotationEnds(module.m_Interfaces);
+    k_AnnotationEnds(module.m_Constants);
+    k_AnnotationEnds(module.m_Globals);
+    k_AnnotationEnds(module.m_Aliases);
+    k_AnnotationEnds(module.m_Interfaces);
     // IS1 C2: conformance statements + `type T.Name` items (list items repeat
     // their struct's).
     for (const auto& conformance : module.m_Conformances)
@@ -168,8 +168,8 @@ auto ModuleEnds(const Agni::Module& module) -> std::vector<size_t>
             }
         }
     }
-    annotationEnds(module.m_AssociatedDefinitions);
-    annotationEnds(module.m_StaticAsserts);
+    k_AnnotationEnds(module.m_AssociatedDefinitions);
+    k_AnnotationEnds(module.m_StaticAsserts);
     for (const auto& global : module.m_Globals)
     {
         if (global.m_Initializer)
@@ -205,9 +205,9 @@ auto DumpRoles(Agni::Source& source) -> int
     }
     // `e <byte>` (S1 slice 5): statement ends, sorted, duplicates dropped (impl
     // methods repeat their impl's annotation ends).
-    for (const size_t end : ModuleEnds(module))
+    for (const size_t k_End : ModuleEnds(module))
     {
-        std::printf("e %zu\n", end);
+        std::printf("e %zu\n", k_End);
     }
     for (const auto& [k_Byte, k_Role] : layout.m_Roles)
     {
@@ -229,10 +229,8 @@ auto DumpRoles(Agni::Source& source) -> int
 }
 } // namespace
 
-// A throw (iostream, allocation) is a clean failure, never an escaped exception
-// (clang-tidy bugprone-exception-escape).
+// NOLINTNEXTLINE(misc-const-correctness)
 auto main(int argc, char** argv) -> int
-try
 {
     const bool k_Roles = argc == 3 && std::string_view(argv[1]) == "--roles";
     if (argc != 2 && !k_Roles)
@@ -285,14 +283,4 @@ try
         std::printf("%d %zu %zu\n", static_cast<int>(token.m_Kind), token.m_Span.m_Start, token.m_Span.m_End);
     }
     return 0;
-}
-catch (const std::exception& error)
-{
-    std::fprintf(stderr, "crux-lex-probe: %s\n", error.what());
-    return 2;
-}
-catch (...)
-{
-    std::fprintf(stderr, "crux-lex-probe: unknown exception\n");
-    return 2;
 }

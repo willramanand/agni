@@ -1,7 +1,8 @@
 #include "borrow/options/BorrowOptions.hpp"
 
+#include <cstdlib>
+#include <iostream>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -21,7 +22,8 @@ void Require(bool pass, const char* message)
 {
     if (!pass)
     {
-        throw std::runtime_error(message);
+        std::cerr << "FAIL " << message << "\n";
+        std::exit(1);
     }
 }
 

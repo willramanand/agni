@@ -108,7 +108,7 @@ struct BodySummaries final : BodySkips
     BodySummaries() = default;
     BodySummaries(const BodySummaries&) = delete;
     auto operator=(const BodySummaries&) -> BodySummaries& = delete;
-    ~BodySummaries() = default;
+    ~BodySummaries() override = default;
     // Optional L4.2 effect replay hook invoked per recorded effect when applying
     // a unit summary.
     std::function<bool(const RecordedEffect&)> m_ReplayEffect;

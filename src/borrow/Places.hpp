@@ -30,7 +30,7 @@ struct Path
 // INT32_MAX - 1 bytes), so the two ranges never meet. The span is a
 // representation bound, checked where an origin is allocated.
 inline constexpr size_t k_ReturnedProjection = static_cast<size_t>(-3);
-inline constexpr size_t k_ReturnedOriginSpan = size_t{1} << 62;
+inline constexpr size_t k_ReturnedOriginSpan = size_t{1} << 62u;
 inline auto ReturnedOrigin(size_t field) -> bool
 {
     return field <= k_ReturnedProjection && field > k_ReturnedProjection - k_ReturnedOriginSpan;
@@ -42,7 +42,7 @@ inline auto ReturnedOrigin(size_t field) -> bool
 // verify_return), so results of different calls are disjoint by construction:
 // two split origins at one position never overlap (each still overlaps the
 // loaned place, its prefixes and every other origin, like any returned origin).
-inline constexpr size_t k_SplitOriginSpan = k_ReturnedOriginSpan >> 1;
+inline constexpr size_t k_SplitOriginSpan = k_ReturnedOriginSpan >> 1u;
 inline constexpr size_t k_SplitProjection = k_ReturnedProjection - k_SplitOriginSpan;
 inline auto SplitOrigin(size_t field) -> bool
 {
@@ -59,7 +59,7 @@ inline constexpr size_t k_CarriedUseOrigin = k_SplitProjection - (k_SplitOriginS
 // R4b b7 (D745): a `&R` parameter's carried loans (the loans its ref struct
 // referent holds) root at {parameter, [carried_loans, field..]}: below 2^62
 // origins, above every real field index.
-inline constexpr size_t k_CarriedLoans = size_t{1} << 40;
+inline constexpr size_t k_CarriedLoans = size_t{1} << 40u;
 // R5.6a (D838): a sealed fresh-loan call's result (`Arena.create`) roots at
 // {input place, [fresh_origin + call origin, ..]}: disjoint from the input
 // place itself and from every other fresh origin, so results of different calls
@@ -67,7 +67,7 @@ inline constexpr size_t k_CarriedLoans = size_t{1} << 40;
 // / move still conflict through the input's shared loan, which the result's
 // permits keep live. The range [2^62, 2^63) lies above carried_loans and below
 // the returned origins.
-inline constexpr size_t k_FreshOrigin = size_t{1} << 62;
+inline constexpr size_t k_FreshOrigin = size_t{1} << 62u;
 inline auto FreshField(size_t field) -> bool
 {
     return field >= k_FreshOrigin && field < k_FreshOrigin + k_ReturnedOriginSpan;
@@ -81,10 +81,10 @@ inline auto FreshField(size_t field) -> bool
 // loan, which the reborrows' permits keep live. Loan ids are ints, so the range
 // [2^63, 2^63 + 2^61) lies above the fresh origins and below the returned
 // origins.
-inline constexpr size_t k_PointeeOrigin = size_t{1} << 63;
+inline constexpr size_t k_PointeeOrigin = size_t{1} << 63u;
 inline auto PointeeField(size_t field) -> bool
 {
-    return field >= k_PointeeOrigin && field < k_PointeeOrigin + (size_t{1} << 61);
+    return field >= k_PointeeOrigin && field < k_PointeeOrigin + (size_t{1} << 61u);
 }
 // A field that names new storage outside every place below its prefix (fresh /
 // pointee).

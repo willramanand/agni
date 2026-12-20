@@ -12,22 +12,27 @@ namespace Agni
 namespace
 {
 // D424: an individual differential test can explicitly select either engine.
-thread_local std::optional<bool> g_DenseOverride;
+auto DenseOverrideSlot() -> std::optional<bool>&
+{
+    thread_local std::optional<bool> denseOverride;
+    return denseOverride;
+}
 } // namespace
 
 void SetBorrowEngineForTesting(std::optional<bool> dense)
 {
-    g_DenseOverride = dense;
+    DenseOverrideSlot() = dense;
 }
 
 auto ReadBorrowOptions() -> Agni::Borrow::BorrowOptions
 {
     Agni::Borrow::BorrowOptions options;
-    options.m_Forced = g_DenseOverride.has_value();
+    const auto k_Override = DenseOverrideSlot();
+    options.m_Forced = k_Override.has_value();
     bool dense = false;
-    if (options.m_Forced)
+    if (k_Override)
     {
-        dense = *g_DenseOverride;
+        dense = *k_Override;
     }
     else
     {

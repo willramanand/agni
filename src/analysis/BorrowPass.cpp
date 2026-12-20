@@ -51,7 +51,11 @@ namespace Agni::BorrowInternal
 {
 namespace
 {
-std::atomic<uint64_t> g_BorrowRuns{0};
+auto BorrowRunsCounter() -> std::atomic<uint64_t>&
+{
+    static std::atomic<uint64_t> borrowRuns{0};
+    return borrowRuns;
+}
 
 auto RunCounter(const Program& program, size_t unit, OriginCounters counters) -> uint64_t*
 {
@@ -84,7 +88,7 @@ public:
     // stand).
     void Record(const Source& source, const Function& function, size_t first, uint64_t units, const Replay& replay)
     {
-        std::lock_guard guard(m_Lock);
+        const std::lock_guard k_Guard(m_Lock);
         auto [found, fresh] = m_Hashes.try_emplace(&source);
         if (fresh)
         {
@@ -138,9 +142,11 @@ public:
 #ifdef _WIN32
         const auto k_Pid = static_cast<unsigned long long>(_getpid());
 #else
-        const auto pid = static_cast<unsigned long long>(getpid());
+        const auto k_Pid = static_cast<unsigned long long>(getpid());
 #endif
-        m_Out.open(k_Folder / (std::to_string(k_Pid) + ".jsonl"), std::ios::app | std::ios::binary);
+        const auto k_Mode = static_cast<std::ios::openmode>(static_cast<unsigned>(std::ios::app) |
+                                                            static_cast<unsigned>(std::ios::binary));
+        m_Out.open(k_Folder / (std::to_string(k_Pid) + ".jsonl"), k_Mode);
     }
 
 private:
@@ -236,9 +242,9 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
     {
         // Count package-internal cross-unit receiver-view edges deterministically.
         uint64_t pkgEdges = 0;
-        for (size_t u : order)
+        for (const size_t k_U : order)
         {
-            const auto& unit = *program.m_Units[u];
+            const auto& unit = *program.m_Units[k_U];
             for (const auto& f : unit.m_Module.m_Functions)
             {
                 if (f.m_InferredReceiverView.m_Active)
@@ -265,7 +271,7 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
         auto& unit = *program.m_Units[index];
         const PassStep k_Step(progress, unit.m_Module.m_Name);
         const bool k_Skipped = k_Summaries && k_Summaries->Skips(index);
-        auto checkFn = [&](Function& function)
+        const auto k_CheckFn = [&](Function& function)
         {
             if (function.m_CAbi == Function::CAbi::Extern || function.m_Builtin ||
                 (unit.m_ShippedStd && function.m_LazyBody.m_End != 0))
@@ -313,15 +319,15 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
         };
         for (auto& function : unit.m_Module.m_Functions)
         {
-            checkFn(function);
+            k_CheckFn(function);
             if (BorrowAborted() || HasThreadBail())
             {
                 return;
             }
         }
-        for (auto& function : unit.m_Module.m_SynthesizedMethods)
+        for (const auto& function : unit.m_Module.m_SynthesizedMethods)
         {
-            checkFn(*function);
+            k_CheckFn(*function);
             if (BorrowAborted() || HasThreadBail())
             {
                 return;
@@ -350,11 +356,11 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
         };
         std::vector<Mark> marks;
         marks.reserve(order.size());
-        for (size_t index : order)
+        for (const size_t k_Index : order)
         {
-            const auto& source = *program.m_Units[index]->m_Source;
+            const auto& source = *program.m_Units[k_Index]->m_Source;
             marks.push_back({source.m_Diagnostics.size(), source.m_Warnings.size(),
-                             k_Summaries ? k_Summaries->m_Tainted[index] : uint8_t{0}});
+                             k_Summaries ? k_Summaries->m_Tainted[k_Index] : uint8_t{0}});
         }
         std::vector<uint64_t> spent(order.size(), 0);
         // LPT scheduling: dispatch heaviest units first so large stdlib modules do
@@ -446,7 +452,7 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
         {
             progress->Reset(order.size()); // The serial retry counts every unit again.
         }
-        for (size_t index : order)
+        for (const size_t k_Index : order)
         {
             uint64_t spent = 0;
             struct Add
@@ -458,7 +464,7 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
                     m_Work = m_Spent > UINT64_MAX - m_Work ? UINT64_MAX : m_Work + m_Spent;
                 }
             } const k_Add{work, spent};
-            k_CheckUnit(index, spent, RunCounter(program, index, k_Counters));
+            k_CheckUnit(k_Index, spent, RunCounter(program, k_Index, k_Counters));
             if (BorrowAborted() || HasThreadBail())
             {
                 return false;
@@ -516,7 +522,7 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
     for (size_t index = 0; index < program.m_Units.size(); ++index)
     {
         const auto& unit = program.m_Units[index];
-        auto noteEdges = [&](Function& function)
+        const auto k_NoteEdges = [&](Function& function)
         {
             for (size_t i = 0; i < function.m_ReplacesParameters.size(); ++i)
             {
@@ -537,11 +543,11 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
         };
         for (auto& function : unit->m_Module.m_Functions)
         {
-            noteEdges(function);
+            k_NoteEdges(function);
         }
-        for (auto& function : unit->m_Module.m_SynthesizedMethods)
+        for (const auto& function : unit->m_Module.m_SynthesizedMethods)
         {
-            noteEdges(*function);
+            k_NoteEdges(*function);
         }
     }
     // Every parameter bit changes at most once, including through mutually
@@ -549,12 +555,12 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
     for (size_t i = 0; i < pending.size(); ++i)
     {
         auto [callee, parameter] = pending[i];
-        auto found = callers.find({std::string_view(callee->m_LinkName), parameter});
-        if (found == callers.end())
+        const auto k_Found = callers.find({std::string_view(callee->m_LinkName), parameter});
+        if (k_Found == callers.end())
         {
             continue;
         }
-        for (const auto& caller : found->second)
+        for (const auto& caller : k_Found->second)
         {
             if (!caller.m_Function->m_ReplacesParameters[caller.m_Parameter])
             {
@@ -598,10 +604,10 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
 namespace Agni
 {
 using BorrowInternal::BorrowAbort;
+using BorrowInternal::BorrowRunsCounter;
 using BorrowInternal::BorrowWork;
 using BorrowInternal::CheckBorrowFunctions;
 using BorrowInternal::FailBorrow;
-using BorrowInternal::g_BorrowRuns;
 using BorrowInternal::ReceiverViewLookup;
 using BorrowInternal::RecoverBorrow;
 using BorrowInternal::Replay;
@@ -734,7 +740,7 @@ auto TryCheckBorrows(Program& program, uint64_t& work, bool rootOnly, BorrowFact
         uint64_t m_Outer;
         explicit Run(Program& p) : m_Program(p), m_Outer(p.m_BorrowRun)
         {
-            m_Program.m_BorrowRun = ++g_BorrowRuns;
+            m_Program.m_BorrowRun = ++BorrowRunsCounter();
         }
         Run(const Run&) = delete;
         auto operator=(const Run&) -> Run& = delete;
@@ -789,7 +795,7 @@ auto TryCheckBorrowsUnits(Program& program, const std::vector<size_t>& units, ui
         uint64_t m_Outer;
         explicit Run(Program& p) : m_Program(p), m_Outer(p.m_BorrowRun)
         {
-            m_Program.m_BorrowRun = ++g_BorrowRuns;
+            m_Program.m_BorrowRun = ++BorrowRunsCounter();
         }
         Run(const Run&) = delete;
         auto operator=(const Run&) -> Run& = delete;
