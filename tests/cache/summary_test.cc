@@ -4,7 +4,10 @@
 #include <memory>
 
 #include "model/arena.h"
+#include "model/body_effects.h"
 #include "model/body_summaries.h"
+#include "model/body_summary.h"
+#include "model/function.h"
 #include "model/program.h"
 #include "model/summary_stale.h"
 #include "model/unit.h"
@@ -14,6 +17,73 @@
 #include "syntax/parser.h"
 
 namespace {
+bool CheckEffectCommit() {
+  crux::BodySummaries summaries;
+  summaries.recorded.resize(1);
+  summaries.recorded_keys.resize(1);
+  const crux::RecordedEffect first{
+      crux::SummaryEffect::kGenericCall, "fn", "", {"ab", "c"}};
+  const crux::RecordedEffect other{
+      crux::SummaryEffect::kGenericCall, "fn", "", {"a", "bc"}};
+  summaries.pending_effects = {first, first, other};
+  if (!summaries.CommitPendingEffects(0) ||
+      !summaries.pending_effects.empty() || summaries.recorded[0].size() != 2 ||
+      summaries.recorded[0][0] != first || summaries.recorded[0][1] != other) {
+    return false;
+  }
+  summaries.pending_effects.push_back(first);
+  if (!summaries.CommitPendingEffects(0) || summaries.recorded[0].size() != 2) {
+    return false;
+  }
+  auto invalid = first;
+  invalid.kind = crux::SummaryEffect::kDiagnostic;
+  summaries.pending_effects.push_back(invalid);
+  if (summaries.CommitPendingEffects(0) || !summaries.pending_effects.empty() ||
+      summaries.recorded[0].size() != 2) {
+    return false;
+  }
+  summaries.pending_effects.push_back(first);
+  return !summaries.CommitPendingEffects(1) &&
+         summaries.pending_effects.empty();
+}
+
+bool CheckBorrowReplay() {
+  crux::UnitSummary saved;
+  crux::BodySummaries summaries;
+  crux::Program program;
+  auto& unit = *program.units.emplace_back(std::make_unique<crux::Unit>());
+  auto& function = unit.module.functions.emplace_back();
+  function.link_name = "f";
+  function.parameters.resize(2);
+  function.replacement_calls.emplace_back();
+  auto& record = saved.functions.emplace_back();
+  record.replaces = {false, true};
+  auto& view = saved.inferred_views.emplace_back();
+  view.link_name = "wrong";
+  view.view.active = true;
+  program.body_summaries = &summaries;
+  summaries.used = {nullptr};
+  crux::ApplySummaryBits(program);
+  if (!function.replaces_parameters.empty() ||
+      function.replacement_calls.empty()) {
+    return false;
+  }
+  summaries.used[0] = &saved;
+  crux::ApplySummaryBits(program);
+  if (function.replaces_parameters != record.replaces ||
+      function.replacement_spans.size() != 2 ||
+      !function.replacement_calls.empty() ||
+      function.inferred_receiver_view.active) {
+    return false;
+  }
+  record.replaces.clear();
+  view.link_name = function.link_name;
+  crux::ApplySummaryBits(program);
+  return function.inferred_receiver_view.active &&
+         function.replaces_parameters.size() == 2 &&
+         !function.replaces_parameters[0] && !function.replaces_parameters[1];
+}
+
 bool CheckSourceReuse() {
   crux::Source source{"m.agni", "abcdefg", {}};
   crux::BodySummaries summaries;
@@ -89,6 +159,14 @@ bool CheckLazyBodies() {
 }  // namespace
 
 int main() {
+  if (!CheckEffectCommit()) {
+    std::cerr << "summary effect commit changed\n";
+    return 1;
+  }
+  if (!CheckBorrowReplay()) {
+    std::cerr << "summary replacement or receiver replay changed\n";
+    return 1;
+  }
   if (CheckSourceReuse() && CheckLazyBodies()) return 0;
   std::cerr << "summary span selection or deferred parsing changed\n";
   return 1;
