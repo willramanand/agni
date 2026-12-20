@@ -7413,7 +7413,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         // R4b b7 (D745) + DF.3b slice 3 (D765, spec 6): a reference to any borrow-carrying
         // value (`& &T`, `&Slice<T>`, `&mut &T`, a ref struct) carries two-level loans;
         // a borrow stored through `&mut` must carry the loans the referent already holds there
-        // (DF.2, D128; K8 E0204 in borrowing.cpp).
+        // (DF.2, D128; K8 E0204 in src/borrow).
         return Type::compose(type.form, std::move(element));
     }
     if (type.pointer()) {
@@ -14313,7 +14313,7 @@ class Checker {
     // R4d d3 slice 3 (D748): `&c` / `&mut c` of a capturing closure -> `&Fn(A): R` /
     // `&mut FnMut(A): R`: a d1 Cast whose one-slot vtable holds the closure's fn (it takes the
     // env pointer first, so the data pointer is its `$env`). Loans: the Cast passes its source's
-    // through like any `&I` (borrowing.cpp), so the env stays borrowed while the ref lives.
+    // through like any `&I` (src/borrow), so the env stays borrowed while the ref lives.
     void fn_interface_coercion(E& e, const Type& target) {
         const Type& sig = *target.element;
         const Type concrete = e->type.fn_pointer() ? e->type : *e->type.element;
@@ -17630,7 +17630,7 @@ class Checker {
             }
             // DF.3b slice 5 (D766): a noncopyable `ref F` value (an `Fn..`-bounded parameter)
             // is captured by reference like an owned value (`&f` / `&mut f` env field); its
-            // opaque loans sit one carried level below the env's (borrowing.cpp, D767).
+            // opaque loans sit one carried level below the env's (src/borrow/engine.h, D767).
             if (c.consumed && !b.type.copyable() && (!b.type.contains_borrow() || opaque)) {
                 s.fail("E0205",
                        "closure moves captured '" + c.name +
@@ -24894,7 +24894,7 @@ class Checker {
                 e->text.clear();
                 e->type = string_view_type(program, s, e->span);
                 e->cast_type = e->type;
-                // D776: the view keeps the slice's bytes and its loans (borrowing.cpp Cast).
+                // D776: the view keeps the slice's bytes and its loans (src/borrow/evaluate.cc).
                 break;
             }
             if (e->kind == Expr::Call &&
@@ -26911,7 +26911,7 @@ class Checker {
             }
             st.type = st.place->type;
             // DF.2 (D128): a borrow stored through a reference to a ref struct may carry only
-            // the loans the referent already holds there; borrowing.cpp checks it (E0204).
+            // the loans the referent already holds there; src/borrow checks it (E0204).
             st.value_first = through_index_mut(st.place.get());
             if (st.op != "=") {
                 auto bin = make_expr();
