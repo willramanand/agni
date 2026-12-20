@@ -1,0 +1,697 @@
+#include "lsp/ActionsInternal.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
+#include <filesystem>
+#include <optional>
+#include <ranges>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "analysis/resolution_index.h"
+#include "diagnostic_rules.hpp"
+#include "diagnostics/diagnostic.h"
+#include "lsp/documents.h"
+#include "lsp/positions.h"
+#include "lsp/reviewed_edit.h"
+#include "lsp/server.h"
+#include "lsp/text_scan.h"
+#include "lsp/workspace.h"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/display.h"
+#include "model/interface.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "sema/name_lookup.h"
+#include "source/package_spelling.h"
+#include "source/source_file.h"
+#include "source/span.h"
+
+namespace crux::lsp {
+
+void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
+                            const Document& document, const Unit* root,
+                            const Diagnostic& diagnostic,
+                            const ReviewedFix* facade,
+                            std::optional<TextScan>& scan) {
+  const auto& source = *analysis.source;
+  const auto& text = source.text;
+  const auto span = diagnostic.span;
+
+  if (diagnostic.code == "E0310" && root) {
+    const Expr* match = nullptr;
+    for (const auto& function : root->module.functions) {
+      match = MatchAt(function.body.get(), span);
+      if (match) {
+        break;
+      }
+    }
+    if (!match || match->args.empty() || match->arms.empty()) {
+      return;
+    }
+    const auto& scrutinee = match->args[0]->type;
+    const auto& type = scrutinee.reference() && scrutinee.element
+                           ? *scrutinee.element
+                           : scrutinee;
+    const auto found = analysis.program->enumerations->find(type.name);
+    if (type.form == Type::Result ||
+        found == analysis.program->enumerations->end()) {
+      return;
+    }
+    std::set<std::string> covered;
+    bool wildcard = false;
+    for (const auto& arm : match->arms) {
+      wildcard = wildcard || arm->wildcard;
+      covered.insert(arm->variant);
+    }
+    // A value match needs a value per arm: copy a binding-free arm's
+    // expression.
+    std::string value;
+    if (!match->statement_match) {
+      for (const auto& arm : match->arms) {
+        if (arm->wildcard || !arm->bindings.empty() || !arm->expr ||
+            arm->span.end > text.size()) {
+          continue;
+        }
+        const auto arm_text =
+            text.substr(arm->span.start, arm->span.end - arm->span.start);
+        const auto arrow = arm_text.find("=>");
+        if (arrow != std::string::npos) {
+          auto rest = Trimmed(arm_text.substr(arrow + 2));
+          if (rest.ends_with(',')) {
+            rest.pop_back();
+          }
+          value = Trimmed(rest);
+        }
+        break;
+      }
+      if (value.empty()) {
+        return;
+      }
+    }
+    if (wildcard) {
+      return;
+    }
+    const auto& last = *match->arms.back();
+    const auto indent = LineIndent(text, last.span.start);
+    std::string inserted;
+    size_t missing = 0;
+    bool unhandled = false;
+    for (const auto& variant : found->second->variants) {
+      if (covered.contains('.' + variant.name)) {
+        continue;
+      }
+      ++missing;
+      // c-debt-batch5: an owned scrutinee's result-bearing payload field
+      // cannot be omitted (E0301), so the arm binds it and discards it
+      // explicitly.
+      std::vector<std::string> results;
+      if (!scrutinee.reference()) {
+        for (const auto& field : variant.fields) {
+          if (field.type.contains_result()) {
+            results.push_back(field.name);
+          }
+        }
+      }
+      inserted += '\n' + indent + '.' + variant.name;
+      for (size_t i = 0; i < results.size(); ++i) {
+        inserted += (i ? ", " : " { ") + results[i];
+      }
+      inserted += results.empty() ? " => " : " } => ";
+      if (!match->statement_match) {
+        unhandled = unhandled || !results.empty();
+        inserted += value + ',';
+        continue;
+      }
+      std::string body;
+      for (const auto& name : results) {
+        body += " discard " + name + ";";
+      }
+      inserted += body.empty() ? std::string("{}") : "{" + body + " }";
+    }
+    // A value arm has no statement to discard the payload in: offer nothing
+    // rather than an edit that is E0301.
+    if (!missing || unhandled) {
+      return;
+    }
+    sink.emit(missing == 1 ? "Add the missing match arm"
+                           : "Add the missing match arms",
+              source.path, text,
+              {{Span{last.span.end, last.span.end}, std::move(inserted)}},
+              true);
+  } else if (diagnostic.code == "E0100") {
+    // The standard facade is a suggestion. A workspace declaration
+    // with the same name is still a valid alternative.
+    if (!root || !diagnostic.facts ||
+        !PlainIdentifier(diagnostic.facts->place) ||
+        !can_import_name(*root, diagnostic.facts->place) ||
+        source.text != document.text) {
+      return;
+    }
+    const auto& name = diagnostic.facts->place;
+    const auto index = sink.workspace();
+    if (!index) {
+      return;
+    }
+    std::set<std::string> paths;
+    const auto place = FindImportInsertion(text, analysis.imports);
+    if (place.top || place.at > span.start) {
+      return;
+    }
+    std::set<std::string> imported;
+    for (const auto& [path, where] : analysis.imports) {
+      (void)where;
+      // The parser stores dotted paths, including aliased imports.
+      imported.insert(display_name(path));
+    }
+    for (const auto& symbol : index->symbols) {
+      if (symbol.name != name || !symbol.public_symbol ||
+          symbol.module.empty() || symbol.module == root->module.name ||
+          !ImportCandidate(*diagnostic.facts, symbol.kind)) {
+        continue;
+      }
+      const auto path = ImportModulePath(symbol.module, symbol.package_entry);
+      if (!path) {
+        continue;
+      }
+      const auto item = *path + "::" + name;
+      if ((facade &&
+           facade->edits.front().second == place.line("import " + item + ';')) ||
+          imported.contains(item)) {
+        continue;
+      }
+      paths.insert(item);
+      if (paths.size() + (facade ? 1 : 0) >= kMaxImportCandidates) {
+        break;
+      }
+    }
+    for (const auto& path : paths) {
+      sink.emit("Import " + path, source.path, text,
+                {{Span{place.at, place.at}, place.line("import " + path + ';')}},
+                !facade && paths.size() == 1);
+    }
+  } else if (root && diagnostic.facts &&
+             (diagnostic.facts->rule ==
+                  diagnostic_rules::missing_unsafe.name ||
+              diagnostic.facts->rule ==
+                  diagnostic_rules::missing_storage_unsafe.name) &&
+             source.text == document.text) {
+    const auto found = FindStmtInModule(root->module, span, text);
+    if (!found || !found->stmt || !found->function ||
+        found->function->expression_body || found->in_unsafe ||
+        UnsafeWrapHidesBinding(*found, analysis.layout.tokens)) {
+      return;
+    }
+    const auto stmt_span = found->stmt->span;
+    if (stmt_span.start >= stmt_span.end || stmt_span.end > text.size()) {
+      return;
+    }
+    const std::string_view stmt_view(text.data() + stmt_span.start,
+                                     stmt_span.end - stmt_span.start);
+    if (stmt_view.starts_with("unsafe") && stmt_view.size() > 6 &&
+        !ActionIdentifierChar(stmt_view[6])) {
+      return;
+    }
+    auto before = stmt_span.start;
+    while (before > 0 &&
+           std::isspace(static_cast<unsigned char>(text[before - 1]))) {
+      --before;
+    }
+    if (before > 0 && text[before - 1] == '{' &&
+        KeywordBefore(text, before - 1, "unsafe")) {
+      return;
+    }
+    sink.emit("Wrap statement in 'unsafe { ... }'", source.path, text,
+              UnsafeWrapEdits(text, stmt_span), false);
+  } else if (diagnostic.facts && root &&
+             diagnostic.facts->rule ==
+                 diagnostic_rules::ambiguous_function.name) {
+    for (const auto& function : root->module.functions) {
+      if (function.span.start != span.start ||
+          function.span.end != span.end || !function.body ||
+          function.closure || function.partial_body ||
+          function.body->span.start > text.size()) {
+        continue;
+      }
+      // Comments before `{` are skipped, so the edit lands after the
+      // signature (c-debt-batch1); one scan per request, floored at the
+      // function (c-debt-batch2).
+      if (!scan) {
+        scan = ScanText(text);
+      }
+      if (scan->truncated) {
+        break;
+      }
+      const auto at = scan->CodeEndBefore(text, function.body->span.start,
+                                          function.span.start);
+      // A candidate alone gives no evidence of a return path.
+      // Offer the complete set of direct inputs as one reviewed choice.
+      std::set<size_t> direct;
+      for (const auto& origin : diagnostic.facts->origin) {
+        if (origin.role == "direct-input") {
+          direct.insert(origin.location.bytes.start);
+        }
+      }
+      std::string list;
+      size_t listed = 0;
+      for (const auto& parameter : function.parameters) {
+        if (!parameter.type.contains_borrow() ||
+            !PlainIdentifier(parameter.name)) {
+          continue;
+        }
+        if (direct.contains(parameter.span.start)) {
+          list += (list.empty() ? "" : ", ") + parameter.name;
+          ++listed;
+        }
+      }
+      if (!direct.empty() && listed == direct.size()) {
+        sink.emit("Return a borrow from '" + list + "'", source.path, text,
+                  {{Span{at, at}, " from " + list}}, false);
+      }
+      break;
+    }
+  } else if (diagnostic.code == "E0104") {
+    const auto found = sink.resolve_at(span.start);
+    if (!found || found->kind != SymbolReference::Local ||
+        PathKey(fs::path(found->target)) != PathKey(source.path) ||
+        found->declaration.start > text.size()) {
+      return;
+    }
+    auto at = found->declaration.start;
+    while (at > 0 && std::isspace(static_cast<unsigned char>(text[at - 1]))) {
+      --at;
+    }
+    if (at < 3 || text.compare(at - 3, 3, "let") != 0 ||
+        (at > 3 && ActionIdentifierChar(text[at - 4]))) {
+      return;
+    }
+    // `if let` / `while let` bind patterns, not `let` statements.
+    if (KeywordBefore(text, at - 3, "if") ||
+        KeywordBefore(text, at - 3, "while")) {
+      return;
+    }
+    sink.emit(
+        "Make '" +
+            text.substr(found->declaration.start,
+                        found->declaration.end - found->declaration.start) +
+            "' mutable (var)",
+        source.path, text, {{Span{at - 3, at}, "var"}}, true);
+  } else if (diagnostic.code == "E0108" && root) {
+    // D278: a `return` stub of the result type's zero value before the body's
+    // `}`; types with no obvious zero get no action.
+    for (const auto& function : root->module.functions) {
+      if (function.span.start != span.start ||
+          function.span.end != span.end || !function.body) {
+        continue;
+      }
+      const auto& result = function.result;
+      std::string value;
+      if (result.form == Type::Optional) {
+        value = "null";
+      } else if (result.form == Type::Named && result.integer()) {
+        value = "0";
+      } else if (result.form == Type::Named && result.floating()) {
+        value = "0.0";
+      } else if (result.form == Type::Named && result.name == "bool") {
+        value = "false";
+      }
+      auto close = std::min(function.body->span.end, text.size());
+      while (close > 0 &&
+             std::isspace(static_cast<unsigned char>(text[close - 1]))) {
+        --close;
+      }
+      if (value.empty() || close == 0 || text[close - 1] != '}') {
+        break;
+      }
+      --close;  // the `}`
+      auto line = close;
+      while (line > 0 && (text[line - 1] == ' ' || text[line - 1] == '\t')) {
+        --line;
+      }
+      const bool own_line = line == 0 || text[line - 1] == '\n';
+      const auto stub = "return " + value + ";";
+      if (own_line) {
+        sink.emit("Add a 'return " + value + ";' stub", source.path, text,
+                  {{Span{line, line},
+                    LineIndent(text, close) + "    " + stub + "\n"}},
+                  true);
+      } else {
+        sink.emit("Add a 'return " + value + ";' stub", source.path, text,
+                  {{Span{close, close}, stub + " "}}, true);
+      }
+      break;
+    }
+  } else if (diagnostic.code == "E0101" &&
+             std::get_if<DuplicateBinding>(diagnostic.subject.get())) {
+    // D278: the fix is a choice of name, so the action starts the editor's
+    // rename on the binding (`editor.action.rename`, a client command; no
+    // `executeCommand` here, D265).
+    sink.emit_command("Rename the duplicate name", "editor.action.rename");
+  } else if (diagnostic.code == "E0110") {
+    // D278: import the module the workspace knows under the written path.
+    const auto* missing = std::get_if<MissingModule>(diagnostic.subject.get());
+    if (!missing || missing->path.empty() || !root) {
+      return;
+    }
+    const auto index = sink.workspace();
+    if (!index) {
+      return;
+    }
+    const auto written = display_name(missing->path);
+    std::set<std::string> paths;
+    for (const auto& symbol : index->symbols) {
+      if (symbol.module.empty() || symbol.module == root->module.name) {
+        continue;
+      }
+      const auto path = ImportModulePath(symbol.module, symbol.package_entry);
+      if (path && *path == written) {
+        paths.insert(*path);
+      }
+    }
+    const auto place = FindImportInsertion(text, analysis.imports);
+    for (const auto& path : paths) {
+      sink.emit("Import " + path, source.path, text,
+                {{Span{place.at, place.at}, place.line("import " + path + ';')}},
+                paths.size() == 1);
+    }
+  } else if (diagnostic.code == "E0311" && span.start < span.end) {
+    // The arm span runs to its trailing comma; an arm alone on its line(s)
+    // takes the whole lines with it.
+    auto start = span.start;
+    auto end = span.end;
+    while (end < text.size() && (text[end] == ' ' || text[end] == '\t')) {
+      ++end;
+    }
+    auto line_start = start;
+    while (line_start > 0 &&
+           (text[line_start - 1] == ' ' || text[line_start - 1] == '\t')) {
+      --line_start;
+    }
+    const bool own_line_before =
+        line_start == 0 || text[line_start - 1] == '\n';
+    size_t line_after = end;
+    // A trailing block comment closed on the same line (`.a => 1, /* why */`)
+    // belongs to the arm's line too; one spanning lines stays.
+    while (own_line_before && text.compare(line_after, 2, "/*") == 0) {
+      const auto close = text.find("*/", line_after + 2);
+      if (close == std::string::npos ||
+          text.find_first_of("\r\n", line_after) < close) {
+        break;
+      }
+      line_after = close + 2;
+      while (line_after < text.size() &&
+             (text[line_after] == ' ' || text[line_after] == '\t')) {
+        ++line_after;
+      }
+    }
+    // A trailing line comment (`.a => 1, // why`) belongs to the arm's line.
+    if (own_line_before && text.compare(line_after, 2, "//") == 0) {
+      while (line_after < text.size() && text[line_after] != '\n' &&
+             text[line_after] != '\r') {
+        ++line_after;
+      }
+    }
+    if (line_after < text.size() && text[line_after] == '\r') {
+      ++line_after;
+    }
+    const bool own_line_after =
+        line_after >= text.size() || text[line_after] == '\n';
+    if (own_line_before && own_line_after) {
+      const std::string_view indent(text.data() + line_start,
+                                    start - line_start);
+      start = line_start;
+      end = std::min(text.size(), line_after + 1);
+      // `//` comment lines right above the arm (no blank line between)
+      // describe it: they go too (D356). Only lines at the arm's own indent
+      // that are not code: a commented-out arm (`// .b => 2,`) or a
+      // less-indented note stays (D359).
+      while (start > 0) {
+        const size_t newline = start - 1;
+        size_t begin = newline;
+        while (begin > 0 && text[begin - 1] != '\n') {
+          --begin;
+        }
+        size_t first = begin;
+        while (first < newline && (text[first] == ' ' || text[first] == '\t')) {
+          ++first;
+        }
+        // c-debt-batch1: a one-line `/* note */` (the whole line) counts too.
+        std::string_view content(text.data() + first, newline - first);
+        while (!content.empty() &&
+               (content.back() == '\r' || content.back() == ' ' ||
+                content.back() == '\t')) {
+          content.remove_suffix(1);
+        }
+        const bool block_line = content.size() >= 4 &&
+                                content.starts_with("/*") &&
+                                content.ends_with("*/") &&
+                                content.find("*/") == content.size() - 2;
+        if ((!content.starts_with("//") && !block_line) ||
+            std::string_view(text.data() + begin, first - begin) != indent ||
+            content.find("=>") != std::string_view::npos) {
+          break;
+        }
+        start = begin;
+      }
+    } else if (own_line_after) {
+      // The last arm on a line shared with another arm: the spacing before it
+      // goes, so no trailing whitespace is left (D356).
+      start = line_start;
+    }
+    sink.emit("Remove the unreachable match arm", source.path, text,
+              {{Span{start, end}, ""}}, true);
+  } else if (diagnostic.code == "E0412" && root && analysis.program) {
+    const auto* subject =
+        std::get_if<MissingRequirement>(diagnostic.subject.get());
+    if (!subject) {
+      return;
+    }
+    const auto& name = subject->member;
+    // Statement conformances (`u32 impl Hash;`) validate their target
+    // spelling so compound / generic / parser-recovered targets get no stub.
+    const auto matched =
+        std::ranges::find_if(root->module.conformances, [&](const auto& c) {
+          return c.span.start <= span.start && span.start < c.span.end;
+        });
+    if (matched == root->module.conformances.end()) {
+      return;
+    }
+    std::string owner;
+    if (matched->statement) {
+      if (matched->target_span.start >= matched->target_span.end ||
+          matched->target_span.end > text.size()) {
+        return;
+      }
+      // c-debt-batch6/7/8: only a plain or `a::B` path target gets a stub;
+      // a compound (`[4]u8`, `&T`) or generic instance (`Holder<u8>`) target
+      // gets none.
+      auto before = matched->target_span.start;
+      while (before > 0 && (text[before - 1] == ' ' ||
+                            text[before - 1] == '\t' ||
+                            text[before - 1] == '\r')) {
+        --before;
+      }
+      const bool item_start =
+          before == 0 || text[before - 1] == '\n' || text[before - 1] == ';' ||
+          text[before - 1] == '}' ||
+          (before >= 2 && text[before - 1] == '/' && text[before - 2] == '*');
+      if (!item_start || matched->target.form != Type::Named ||
+          (matched->target.args && !matched->target.args->empty())) {
+        return;
+      }
+      for (const char ch : std::string_view(text).substr(
+               matched->target_span.start,
+               matched->target_span.end - matched->target_span.start)) {
+        if (ActionIdentifierChar(ch) || ch == ':') {
+          owner += ch;
+        } else if (!std::isspace(static_cast<unsigned char>(ch))) {
+          owner.clear();
+          break;
+        }
+      }
+      if (owner.empty()) {
+        return;
+      }
+    } else {
+      owner = subject->owner;
+      if (!PlainIdentifier(owner)) {
+        return;
+      }
+    }
+    // Resolve the checked interface, including imports under an alias.
+    const Unit* home = nullptr;
+    const Interface* declared = nullptr;
+    for (const auto& unit : analysis.program->units) {
+      if (unit->module.name != subject->module) {
+        continue;
+      }
+      for (const auto& interface : unit->module.interfaces) {
+        if (interface.name == subject->interface_name) {
+          declared = &interface;
+          home = unit.get();
+          break;
+        }
+      }
+      break;
+    }
+    if (!declared) {
+      return;
+    }
+    // After the struct / enum whose list holds the item, else after the
+    // statement.
+    const auto insertion_at = [&]() {
+      size_t at = std::string::npos;
+      for (const auto& s : root->module.structures) {
+        if (s.span.start <= span.start && span.end <= s.span.end) {
+          at = s.span.end;
+        }
+      }
+      for (const auto& e : root->module.enumerations) {
+        if (e.span.start <= span.start && span.end <= e.span.end) {
+          at = e.span.end;
+        }
+      }
+      if (at == std::string::npos) {
+        const auto semicolon = text.find(';', span.end);
+        at = semicolon == std::string::npos ? text.size() : semicolon + 1;
+      }
+      return at;
+    };
+    auto member = owner;
+    member.append(".").append(name);
+    if (subject->kind == MissingRequirement::Kind::AssocType) {
+      const bool has_type = std::ranges::any_of(
+          declared->types,
+          [&](const AssociatedType& r) { return r.name == name; });
+      if (!has_type) {
+        return;
+      }
+      const auto at = insertion_at();
+      sink.emit("Add `type " + member + "` stub", source.path, text,
+                {{Span{at, at}, "\n\ntype " + member + " = i32;"}}, true);
+      return;
+    }
+    if (subject->kind == MissingRequirement::Kind::AssocConst) {
+      const AssociatedConst* assoc_const = nullptr;
+      for (const auto& r : declared->constants) {
+        if (r.name == name) {
+          assoc_const = &r;
+          break;
+        }
+      }
+      if (!assoc_const) {
+        return;
+      }
+      const auto stub =
+          AssocConstStub(*analysis.program, *root, *home, assoc_const->type);
+      if (!stub) {
+        return;
+      }
+      const auto at = insertion_at();
+      auto declaration = "\n\nconst " + member;
+      declaration.append(": ").append(*stub).append(";");
+      sink.emit("Add `const " + member + "` stub", source.path, text,
+                {{Span{at, at}, std::move(declaration)}}, true);
+      return;
+    }
+    const Function* requirement = nullptr;
+    for (const auto& r : declared->requirements) {
+      if (r.name == name) {
+        requirement = &r;
+      }
+    }
+    if (!requirement) {
+      return;
+    }
+    const auto signature =
+        RequirementSignature(*analysis.program, *root, *home, *declared,
+                             *matched, *requirement, owner);
+    if (!signature) {
+      return;
+    }
+    const auto at = insertion_at();
+    sink.emit("Add `fn " + member + "` stub", source.path, text,
+              {{Span{at, at}, "\n\n" + *signature + " {\n}"}}, true);
+  } else if (diagnostic.code == "E0419" && span.start < span.end &&
+             span.end <= text.size() && text[span.start] == '<' &&
+             text[span.end - 1] == '>') {
+    // IS1 A8 (D727): a generic owner's params are implicit; drop the written
+    // `<..>`.
+    sink.emit("Remove the owner's parameters", source.path, text,
+              {{Span{span.start, span.end}, ""}}, true);
+  } else if (diagnostic.code == "E0006") {
+    sink.emit("Close the block comment", source.path, text,
+              {{Span{text.size(), text.size()}, "*/"}}, true);
+  } else if (diagnostic.code == "E0111" && analysis.program) {
+    const auto* item =
+        std::get_if<PrivateDeclaration>(diagnostic.subject.get());
+    if (!item || !PlainIdentifier(item->name)) {
+      return;
+    }
+    for (const auto& unit : analysis.program->units) {
+      if (unit->module.name != item->module) {
+        continue;
+      }
+      const auto& unit_text = unit->source->text;
+      const auto key = PathKey(fs::path(unit->source->path));
+      if (item->span.start >= item->span.end ||
+          item->span.end > unit_text.size() ||
+          !sink.can_make_public(key, unit_text)) {
+        break;
+      }
+      // Other declarations may share the line. Start at the checked
+      // declaration.
+      auto at = item->span.start;
+      const auto blanks = [&] {
+        while (at < unit_text.size() &&
+               std::isspace(static_cast<unsigned char>(unit_text[at]))) {
+          ++at;
+        }
+      };
+      blanks();
+      // `pub` goes after leading annotations (`@target::os("linux") fn f`),
+      // never before the `@` (c-debt-batch2). The declaration span starts at
+      // its first annotation.
+      while (at < item->span.end && unit_text[at] == '@') {
+        ++at;
+        while (at < unit_text.size() &&
+               (ActionIdentifierChar(unit_text[at]) || unit_text[at] == ':')) {
+          ++at;
+        }
+        if (at < unit_text.size() && unit_text[at] == '(') {
+          size_t depth = 0;
+          for (bool quoted = false; at < unit_text.size(); ++at) {
+            const char c = unit_text[at];
+            if (quoted) {
+              if (c == '\\') {
+                ++at;
+              } else if (c == '"') {
+                quoted = false;
+              }
+            } else if (c == '"') {
+              quoted = true;
+            } else if (c == '(') {
+              ++depth;
+            } else if (c == ')' && --depth == 0) {
+              ++at;
+              break;
+            }
+          }
+        }
+        blanks();
+      }
+      sink.emit("Make '" + item->name + "' public", unit->source->path,
+                unit_text, {{Span{at, at}, "pub "}}, true);
+      break;
+    }
+  }
+}
+
+}  // namespace crux::lsp

@@ -229,6 +229,10 @@ src/lsp/docs.hpp,src/lsp/docs.h,lsp,src/lsp/docs.h,3,all,,relocated
 src/lsp/documents.cpp,src/lsp/documents.cc,lsp,src/lsp/documents.cc,3,all,crux_tool,relocated
 src/lsp/documents.hpp,src/lsp/documents.h,lsp,src/lsp/documents.h,3,all,,relocated
 src/lsp/features_actions.cpp,src/lsp/features_actions.cc,lsp,src/lsp/features_actions.cc,3,all,crux_tool,relocated
+src/lsp/features_actions.cpp,src/lsp/ActionsInternal.hpp,lsp,src/lsp/ActionsInternal.hpp,6,all,,shared code action sink helpers and emit entry points
+src/lsp/features_actions.cpp,src/lsp/ActionsAnalysis.cpp,lsp,src/lsp/ActionsAnalysis.cpp,6,all,crux_tool,code action requirement signature match enclosing stmt and unsafe wrap analysis
+src/lsp/features_actions.cpp,src/lsp/ActionsQuickFix.cpp,lsp,src/lsp/ActionsQuickFix.cpp,6,all,crux_tool,code action diagnostic quick fixes for match import unsafe borrow mutability and conformance
+src/lsp/features_actions.cpp,src/lsp/ActionsRefactor.cpp,lsp,src/lsp/ActionsRefactor.cpp,6,all,crux_tool,code action lint doc warning fixes and inferred receiver view edits
 src/lsp/features_builtins.cpp,src/lsp/features_builtins.cc,lsp,src/lsp/features_builtins.cc,3,all,crux_tool,relocated
 src/lsp/features_completion.cpp,src/lsp/features_completion.cc,lsp,src/lsp/features_completion.cc,3,all,crux_tool,relocated
 src/lsp/features_completion.cpp,src/lsp/CompletionInternal.hpp,lsp,src/lsp/CompletionInternal.hpp,6,all,,shared completion candidate slot probe and lexical declarations

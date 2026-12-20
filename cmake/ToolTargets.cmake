@@ -66,6 +66,9 @@ add_library(agni_lsp STATIC
   src/lsp/docs.cc
   src/lsp/documents.cc
   src/lsp/features_actions.cc
+  src/lsp/ActionsAnalysis.cpp
+  src/lsp/ActionsQuickFix.cpp
+  src/lsp/ActionsRefactor.cpp
   src/lsp/features_builtins.cc
   src/lsp/features_completion.cc
   src/lsp/CompletionProbes.cpp
