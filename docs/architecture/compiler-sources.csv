@@ -642,3 +642,4 @@ src/checker.cpp,src/sema/passes/c_signatures.h,sema,src/sema/passes/c_signatures
 src/checker.cpp,src/sema/passes/c_signatures.cc,sema,src/sema/passes/c_signatures.cc,6,all,crux_frontend,check C calling conventions storage and signatures
 src/main.cpp,src/driver/emit_unit.cc,driver,src/driver/emit_unit.cc,5,all,,emit one LLVM unit with isolated results and fault gates
 src/main.cpp,src/driver/emit_unit.h,driver,src/driver/emit_unit.h,5,all,,emit one LLVM unit with isolated results and fault gates
+src/main.cpp,src/driver/cgu_artifacts.h,driver,src/driver/cgu_artifacts.h,5,all,,own per-unit products from cache validation through publication

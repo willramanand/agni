@@ -34,6 +34,7 @@
 #include "diagnostic_render.hpp"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
+#include "driver/cgu_artifacts.h"
 #include "driver/checked_actions.h"
 #include "driver/coff_cache.h"
 #include "driver/dependencies.h"
@@ -291,13 +292,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         StatIndex stat_index(secret, fs::absolute(file_request.cache_root / "stat-index.v1"),
                              file_request.no_incremental || !use_store || stat_index_bypassed());
         const ObjectStore store(object_directory, secret);
-        std::vector<Digest> keys, digests(cgu_count);
-        std::vector<uint64_t> sizes(cgu_count, 0);
-        // Where each CGU's object is for the link: the store (reused) or staging (built).
-        std::vector<fs::path> objects(cgu_count);
-        std::vector<bool> reused(cgu_count, false);
-        std::vector<bool> std_reused(cgu_count, false);
-        std::vector<size_t> misses;
+        CguArtifacts artifacts(cgu_count);
         // The slot's previous manifest (verified), if any: its earlier entries are carried into
         // the new one (D60), so reverting an edit reuses the objects built before it.
         std::optional<Manifest> manifest;
@@ -346,15 +341,14 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         // referenced (`<slot>/copies`); a CGU without a record always rebuilds.
         const bool copying = cgus.cross_unit_inline;
         const auto copies_file = cache / "copies";
-        std::vector<Digest> base_keys;
-        std::vector<std::optional<std::vector<std::string>>> callees(copying ? cgu_count : 0);
+        if (copying) artifacts.callees.resize(cgu_count);
         std::optional<std::vector<CopyRecord>> copy_records;
         std::string cgu_explain;
         fs::path placed_dev_deps_runtime;
         std::optional<FileDigest> placed_dev_deps_digest;
         const fs::path dev_deps_sidecar_file = cache / "dev-deps-sidecar";
         const bool hit = timings.measure("artifact_validation", [&] {
-            keys = cgu_keys(
+            artifacts.keys = cgu_keys(
                 secret,
                 {build_identity.compiler_identity, build_identity.llvm_identity, target_description_json(*file_plan.selected), file_plan.triple,
                  file_plan.option, file_request.trace_resources, file_request.emit_llvm, file_plan.debug_name, file_plan.remap_text, file_plan.sanitize_key,
@@ -368,7 +362,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 manifest = read_manifest(secret, manifest_file, manifest_read_entries(cgu_count));
             }
             if (copying) {
-                base_keys = keys;
+                artifacts.base_keys = artifacts.keys;
                 if (use_store && !file_request.no_incremental) { // P2 b8: as the manifest
                     copy_records = read_copies(secret, copies_file, copies_size_bound(cgu_count));
                 }
@@ -379,23 +373,23 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     }
                 }
                 for (size_t i = 0; i < cgu_count; ++i) {
-                    if (const auto found = by_base.find(base_keys[i]); found != by_base.end()) {
-                        callees[i] = found->second->callees;
+                    if (const auto found = by_base.find(artifacts.base_keys[i]); found != by_base.end()) {
+                        artifacts.callees[i] = found->second->callees;
                         const size_t cgu_unit =
                             (cgus.cgus[i].whole_program || cgus.cgus[i].instances)
                                 ? SIZE_MAX
                                 : cgus.cgus[i].unit;
-                        keys[i] = copy_key(secret, base_keys[i], program, cgus, *callees[i],
+                        artifacts.keys[i] = copy_key(secret, artifacts.base_keys[i], program, cgus, *artifacts.callees[i],
                                            unit_input, cgu_unit);
                     } else if (use_store && !file_request.no_incremental && snapshots.std_cache && snapshots.std_cache->enabled() &&
                                is_std_cache_eligible(program, cgus, i)) {
-                        if (auto std_callees = snapshots.std_cache->get_callees(base_keys[i])) {
-                            callees[i] = std::move(*std_callees);
+                        if (auto std_callees = snapshots.std_cache->get_callees(artifacts.base_keys[i])) {
+                            artifacts.callees[i] = std::move(*std_callees);
                             const size_t cgu_unit =
                                 (cgus.cgus[i].whole_program || cgus.cgus[i].instances)
                                     ? SIZE_MAX
                                     : cgus.cgus[i].unit;
-                            keys[i] = copy_key(secret, base_keys[i], program, cgus, *callees[i],
+                            artifacts.keys[i] = copy_key(secret, artifacts.base_keys[i], program, cgus, *artifacts.callees[i],
                                                unit_input, cgu_unit);
                         }
                     }
@@ -411,10 +405,10 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             // under 2s racily-clean guard); P2 b1: verified on the pool (-j) in CGU order.
             std::vector<const ManifestEntry*> entries(cgu_count, nullptr);
             for (size_t i = 0; i < cgu_count; ++i) {
-                const auto found = recorded.find(keys[i]);
+                const auto found = recorded.find(artifacts.keys[i]);
                 // P2 a4: a copying CGU reuses only under the key of its recorded callees.
                 entries[i] =
-                    found == recorded.end() || (copying && !callees[i]) ? nullptr : found->second;
+                    found == recorded.end() || (copying && !artifacts.callees[i]) ? nullptr : found->second;
             }
             std::vector<char> present(cgu_count, 0);
             // Each worker writes only its own slot. A global std lookup can follow a local miss.
@@ -423,7 +417,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 run_pool(file_request.jobs ? std::min(file_request.jobs, cgu_count) : default_workers(cgu_count), cgu_count,
                          [&](size_t i) {
                              present[i] =
-                                 entries[i] && store.get(keys[i], entries[i]->digest,
+                                 entries[i] && store.get(artifacts.keys[i], entries[i]->digest,
                                                          entries[i]->size, &stat_index, &reads[i])
                                      ? 1
                                      : 0;
@@ -439,7 +433,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             if (use_store && !file_request.no_incremental && snapshots.std_cache && snapshots.std_cache->enabled()) {
                 std::vector<size_t> std_candidates;
                 for (size_t i = 0; i < cgu_count; ++i) {
-                    if (present[i] == 0 && (!copying || callees[i]) &&
+                    if (present[i] == 0 && (!copying || artifacts.callees[i]) &&
                         is_std_cache_eligible(program, cgus, i)) {
                         std_candidates.push_back(i);
                     }
@@ -451,7 +445,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         run_pool(std_workers, std_candidates.size(), [&](size_t idx) {
                             const size_t i = std_candidates[idx];
                             std_hits[i] = snapshots.std_cache->materialize_object(
-                                keys[i], store.path(keys[i]), &reads[i].bytes_streamed);
+                                artifacts.keys[i], store.path(artifacts.keys[i]), &reads[i].bytes_streamed);
                             return true;
                         });
                     for (const auto& error : std_escaped) {
@@ -467,32 +461,32 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             const bool stale_fault = EnvironmentValue("AGNI_INTERNAL_CACHE_FAULT") ==
                                      std::optional<std::string>("stale-object");
             for (size_t i = 0; i < cgu_count; ++i) {
-                const auto found = recorded.find(keys[i]);
+                const auto found = recorded.find(artifacts.keys[i]);
                 if (present[i] != 0) {
-                    reused[i] = true;
-                    digests[i] = found->second->digest;
-                    sizes[i] = found->second->size;
-                    objects[i] = store.path(keys[i]);
+                    artifacts.reused[i] = true;
+                    artifacts.digests[i] = found->second->digest;
+                    artifacts.sizes[i] = found->second->size;
+                    artifacts.objects[i] = store.path(artifacts.keys[i]);
                 } else if (std_hits[i]) {
-                    reused[i] = true;
-                    std_reused[i] = true;
-                    digests[i] = std_hits[i]->digest;
-                    sizes[i] = std_hits[i]->size;
-                    objects[i] = store.path(keys[i]);
+                    artifacts.reused[i] = true;
+                    artifacts.std_reused[i] = true;
+                    artifacts.digests[i] = std_hits[i]->digest;
+                    artifacts.sizes[i] = std_hits[i]->size;
+                    artifacts.objects[i] = store.path(artifacts.keys[i]);
                 } else if (const ManifestEntry* old =
                                stale_fault && manifest && i < manifest->cgus.size()
                                    ? &manifest->cgus[i]
                                    : nullptr;
                            old && store.get(old->key, old->digest, old->size, nullptr, &reads[i])) {
-                    reused[i] = true;
-                    digests[i] = old->digest;
-                    sizes[i] = old->size;
-                    objects[i] = store.path(old->key);
+                    artifacts.reused[i] = true;
+                    artifacts.digests[i] = old->digest;
+                    artifacts.sizes[i] = old->size;
+                    artifacts.objects[i] = store.path(old->key);
                 } else {
-                    misses.push_back(i);
+                    artifacts.misses.push_back(i);
                 }
-                if (reused[i]) {
-                    timings.counters.object_bytes_reused += sizes[i];
+                if (artifacts.reused[i]) {
+                    timings.counters.object_bytes_reused += artifacts.sizes[i];
                 }
                 timings.counters.object_digest_hits += reads[i].digest_hit ? 1 : 0;
                 timings.counters.object_bytes_streamed += reads[i].bytes_streamed;
@@ -508,10 +502,10 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 }
                 return name;
             };
-            if (!misses.empty() || !manifest) {
+            if (!artifacts.misses.empty() || !manifest) {
                 if (file_request.explain_cache) {
                     for (size_t i = 0; i < cgu_count; ++i) {
-                        if (std_reused[i]) {
+                        if (artifacts.std_reused[i]) {
                             cgu_explain += "[cache] cgu " + std::to_string(i) + " (" +
                                            cgu_label(i) + ") reused from global stdlib cache\n";
                         }
@@ -523,15 +517,15 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             "[cache] cgu cache disabled (emit-llvm or fault injection)\n";
                     } else if (!manifest) {
                         cgu_explain += "[cache] no cgu manifest (rebuilding " +
-                                       std::to_string(misses.size()) + " of " +
+                                       std::to_string(artifacts.misses.size()) + " of " +
                                        std::to_string(cgu_count) + " cgus)\n";
                     } else {
-                        for (const size_t i : misses) {
-                            if (copying && !callees[i]) {
+                        for (const size_t i : artifacts.misses) {
+                            if (copying && !artifacts.callees[i]) {
                                 cgu_explain += "[cache] cgu " + std::to_string(i) + " (" +
                                                cgu_label(i) +
                                                ") copy callees changed (no copy record)\n";
-                            } else if (recorded.find(keys[i]) == recorded.end()) {
+                            } else if (recorded.find(artifacts.keys[i]) == recorded.end()) {
                                 cgu_explain += "[cache] cgu " + std::to_string(i) + " (" +
                                                cgu_label(i) + ") key miss" +
                                                (copying ? " or copy callees changed\n" : "\n");
@@ -548,7 +542,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             // identity, these keys in link order, its bytes) is the one the manifest vouches for.
             // A deleted PDB of a Windows debug build relinks (H1.3a), as does a deleted import
             // library of a Windows DLL (RF2.a2).
-            const auto record = executable_record(secret, build_identity.link_identity, keys, file_request.output);
+            const auto record = executable_record(secret, build_identity.link_identity, artifacts.keys, file_request.output);
             const bool exe_match = record && digest_equal(*record, manifest->executable);
             const bool lib_missing =
                 library_products_missing(*file_plan.selected, file_request.library_kind, "", file_plan.debug_name, file_request.output);
@@ -605,7 +599,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         });
         // P2 b4: a skipped unit has no checked plain bodies to lower; its CGUs must all hit.
         if (summaries) {
-            for (const auto i : misses) {
+            for (const auto i : artifacts.misses) {
                 // P2 b7: an instance CGU lowers generic bodies, which are always checked.
                 const auto& cgu = cgus.cgus[i];
                 if (cgu.whole_program || (!cgu.instances && summaries->skips(cgu.unit))) {
@@ -619,7 +613,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 }
             }
         } else if (warm.reused && warm.cached) {
-            for (const auto i : misses) {
+            for (const auto i : artifacts.misses) {
                 const auto& cgu = cgus.cgus[i];
                 if (cgu.whole_program ||
                     (!cgu.instances && cgu.unit < warm.cached->unit_had_skipped_bodies.size() &&
@@ -641,7 +635,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             const progress::Hold quiet;
             std::cerr << '[' << tool_name << "] target=" << file_request.target << " opt=" << file_request.opt_level
                       << " debug=" << file_plan.debug_name << " lto=" << (file_plan.lto_key.empty() ? "off" : file_plan.lto_key)
-                      << " cgus=" << misses.size() << '/' << cgu_count << " rebuilt\n";
+                      << " cgus=" << artifacts.misses.size() << '/' << cgu_count << " rebuilt\n";
         }
         if (!hit) {
             active = "code_generation";
@@ -734,7 +728,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             // CGU requires LLVM!
             std::optional<CrashGuard> crash_guard;
             std::optional<LlvmFatalScope> fatal_scope;
-            if (!misses.empty()) {
+            if (!artifacts.misses.empty()) {
                 StageScope setup("lowering_setup");
                 crash_guard.emplace(std::move(envelope));
                 settle_lowering_memos(program);
@@ -763,9 +757,9 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             const auto build_cgu = [&](size_t cgu, bool run_slow_spin) {
                 return emission.EmitLlvm(cgu, options_for(cgu), run_slow_spin, outcomes[cgu]);
             };
-            const progress::Scope codegen_stage(progress::Stage::codegen, misses.size());
-            progress::add(progress::state.cached, cgu_count - misses.size());
-            if (!misses.empty()) {
+            const progress::Scope codegen_stage(progress::Stage::codegen, artifacts.misses.size());
+            progress::add(progress::state.cached, cgu_count - artifacts.misses.size());
+            if (!artifacts.misses.empty()) {
                 // R10.3: schedule missed CGUs in Longest Processing Time first (LPT) order across
                 // all opt levels so heavy instance shards or large modules never tail the pool.
                 const auto cgu_weight = [&](size_t cgu_index) -> uint64_t {
@@ -784,10 +778,10 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     return weight;
                 };
                 std::vector<uint64_t> miss_weights(cgus.cgus.size(), 0);
-                for (const size_t cgu : misses) {
+                for (const size_t cgu : artifacts.misses) {
                     miss_weights[cgu] = cgu_weight(cgu);
                 }
-                std::stable_sort(misses.begin(), misses.end(), [&](size_t a, size_t b) {
+                std::stable_sort(artifacts.misses.begin(), artifacts.misses.end(), [&](size_t a, size_t b) {
                     return miss_weights[a] > miss_weights[b];
                 });
 
@@ -797,7 +791,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 const bool allow_fast = file_plan.backend_key == "fast" && fault == IrFault::None;
                 std::vector<size_t> fast_candidates;
                 std::vector<size_t> llvm_misses;
-                for (const size_t cgu : misses) {
+                for (const size_t cgu : artifacts.misses) {
                     if (allow_fast &&
                         FastX64Eligible(*file_plan.selected, file_request.opt_level, options_for(cgu), cgus.cgus[cgu],
                                           file_request.emit_llvm, file_plan.thin_lto, check_sinks_enabled)) {
@@ -820,7 +814,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                 auto res = EmitCguFastX64(program, cgus, cgu, options_for(cgu));
                                 if (res.supported) {
                                     double spin_ms = 0.0;
-                                    if (cgu == misses.front()) {
+                                    if (cgu == artifacts.misses.front()) {
                                         const auto spin_started = std::chrono::steady_clock::now();
                                         RunSlowIrHook();
                                         spin_ms = ElapsedMs(spin_started);
@@ -846,7 +840,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                 escaped_by_cgu[cgu] = fast_escaped[idx];
                             } else if (!outcomes[cgu].fast_used) {
                                 llvm_misses.push_back(cgu);
-                            } else if (cgu == misses.front()) {
+                            } else if (cgu == artifacts.misses.front()) {
                                 slow_spin_done = true;
                             }
                         }
@@ -889,8 +883,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         }
                     }
                 });
-                for (size_t miss = 0; miss < misses.size(); ++miss) {
-                    const size_t cgu = misses[miss];
+                for (size_t miss = 0; miss < artifacts.misses.size(); ++miss) {
+                    const size_t cgu = artifacts.misses[miss];
                     const auto& outcome = outcomes[cgu];
                     timings.stages["llvm_ir"] += outcome.llvm_ir_ms;
                     timings.stages["object_generation"] += outcome.object_generation_ms;
@@ -939,9 +933,9 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                         " was not built; please report",
                                     {0, 0});
                     }
-                    digests[cgu] = outcome.digest;
-                    sizes[cgu] = outcome.size;
-                    objects[cgu] = staging.path / ObjectName(cgu);
+                    artifacts.digests[cgu] = outcome.digest;
+                    artifacts.sizes[cgu] = outcome.size;
+                    artifacts.objects[cgu] = staging.path / ObjectName(cgu);
                     ++timings.counters.cgus_built;
                     if (outcome.fast_used) {
                         ++timings.counters.fast_cgus;
@@ -950,12 +944,12 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     }
                     if (copying) {
                         // What this lowering referenced, answered against this program state.
-                        callees[cgu] = outcome.counts.cross_unit_callees;
+                        artifacts.callees[cgu] = outcome.counts.cross_unit_callees;
                         const size_t cgu_unit =
                             (cgus.cgus[cgu].whole_program || cgus.cgus[cgu].instances)
                                 ? SIZE_MAX
                                 : cgus.cgus[cgu].unit;
-                        keys[cgu] = copy_key(secret, base_keys[cgu], program, cgus, *callees[cgu],
+                        artifacts.keys[cgu] = copy_key(secret, artifacts.base_keys[cgu], program, cgus, *artifacts.callees[cgu],
                                              unit_input, cgu_unit);
                     }
                 }
@@ -965,7 +959,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                               << " fast_cgus=" << timings.counters.fast_cgus
                               << " llvm_cgus=" << timings.counters.llvm_cgus
                               << " llvm_loaded=" << (native_tools::IsLlvmMapped() ? "1" : "0") << '\n';
-                    for (const size_t cgu : misses) {
+                    for (const size_t cgu : artifacts.misses) {
                         if (!outcomes[cgu].fast_fallback_reason.empty()) {
                             std::cerr << "[cache] cgu " << cgu << " fast_x64 fallback -> llvm: "
                                       << outcomes[cgu].fast_fallback_reason << '\n';
@@ -978,8 +972,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             // Built objects go to the store (D40) before the link; one that cannot be stored
             // is linked from staging.
             if (use_store) {
-                for (const size_t cgu : misses) {
-                    objects[cgu] = store.put(keys[cgu], objects[cgu], digests[cgu], sizes[cgu]);
+                for (const size_t cgu : artifacts.misses) {
+                    artifacts.objects[cgu] = store.put(artifacts.keys[cgu], artifacts.objects[cgu], artifacts.digests[cgu], artifacts.sizes[cgu]);
                 }
                 // Phase 3A: best-effort atomic publish of freshly built `shipped_std` CGUs into
                 // the global shared stdlib cache (never user/project units).
@@ -995,10 +989,10 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         }
                     }
                     auto callees_pure_std = [&](size_t cgu_idx) {
-                        if (!copying || !callees[cgu_idx]) {
+                        if (!copying || !artifacts.callees[cgu_idx]) {
                             return true;
                         }
-                        for (const auto& entry : *callees[cgu_idx]) {
+                        for (const auto& entry : *artifacts.callees[cgu_idx]) {
                             const auto name = decode_cross_unit_callee(entry).name;
                             const auto fit = cgus.functions.find(name);
                             if (fit == cgus.functions.end()) {
@@ -1017,7 +1011,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         return true;
                     };
                     std::vector<size_t> std_built;
-                    for (const size_t cgu : misses) {
+                    for (const size_t cgu : artifacts.misses) {
                         if (is_std_cache_eligible(program, cgus, cgu) && callees_pure_std(cgu)) {
                             std_built.push_back(cgu);
                         }
@@ -1027,16 +1021,16 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                                         : default_workers(std_built.size());
                         (void)run_pool(pub_workers, std_built.size(), [&](size_t idx) {
                             const size_t cgu = std_built[idx];
-                            snapshots.std_cache->publish_object(keys[cgu], objects[cgu], sizes[cgu]);
-                            if (copying && callees[cgu]) {
-                                snapshots.std_cache->publish_callees(base_keys[cgu], *callees[cgu]);
+                            snapshots.std_cache->publish_object(artifacts.keys[cgu], artifacts.objects[cgu], artifacts.sizes[cgu]);
+                            if (copying && artifacts.callees[cgu]) {
+                                snapshots.std_cache->publish_callees(artifacts.base_keys[cgu], *artifacts.callees[cgu]);
                             }
                             return true;
                         });
                     }
                 }
             }
-            timings.counters.cgus_reused += cgu_count - misses.size();
+            timings.counters.cgus_reused += cgu_count - artifacts.misses.size();
             checks[active] = "passed";
             active = "link";
             const bool use_persistent_link_cache = use_store && !file_request.no_incremental;
@@ -1167,8 +1161,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             continue;
                         }
                         CoffSymbolSummary sum;
-                        const std::string key_str = "o:" + to_hex(digests[i]);
-                        if (!InspectCachedCoff(key_str, objects[i], object_size_limit, false,
+                        const std::string key_str = "o:" + to_hex(artifacts.digests[i]);
+                        if (!InspectCachedCoff(key_str, artifacts.objects[i], object_size_limit, false,
                                                  sum)) {
                             exe_ok = false;
                         } else {
@@ -1209,7 +1203,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             }
                             cand_cgu_idx.push_back(i);
                             all_cand_key.std_members.push_back(
-                                StdBundleMember{keys[i], digests[i], objects[i]});
+                                StdBundleMember{artifacts.keys[i], artifacts.digests[i], artifacts.objects[i]});
                         }
                         bool all_vendor_digests_ok = true;
                         for (size_t v = 0; v < vendored.archives.size(); ++v) {
@@ -1242,9 +1236,9 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             for (const size_t i : cand_cgu_idx) {
                                 DevDepsCandidate cand;
                                 cand.kind = DevDepsCandidate::Kind::kStdCgu;
-                                const std::string key_str = "o:" + to_hex(digests[i]);
+                                const std::string key_str = "o:" + to_hex(artifacts.digests[i]);
                                 cand.eligible = InspectCachedCoff(
-                                    key_str, objects[i], object_size_limit, false, cand.symbols);
+                                    key_str, artifacts.objects[i], object_size_limit, false, cand.symbols);
                                 candidates.push_back(std::move(cand));
                             }
                             const size_t vendor_start = candidates.size();
@@ -1290,7 +1284,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                     if (k < vendor_start) {
                                         const size_t cgu_i = cand_cgu_idx[k];
                                         key_in.std_members.push_back(StdBundleMember{
-                                            keys[cgu_i], digests[cgu_i], objects[cgu_i]});
+                                            artifacts.keys[cgu_i], artifacts.digests[cgu_i], artifacts.objects[cgu_i]});
                                     } else if (k < vendor_start + cand_vendor_idx.size()) {
                                         const size_t v = cand_vendor_idx[k - vendor_start];
                                         key_in.vendor_members.push_back(DevDepsVendorMember{
@@ -1387,7 +1381,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 std::vector<StdBundleMember> std_members;
                 for (size_t i = 0; i < cgu_count; ++i) {
                     if (is_std_cache_eligible(program, cgus, i) && !in_dev_deps_cgu[i]) {
-                        std_members.push_back(StdBundleMember{keys[i], digests[i], objects[i]});
+                        std_members.push_back(StdBundleMember{artifacts.keys[i], artifacts.digests[i], artifacts.objects[i]});
                     }
                 }
                 if (std_members.size() >= kStdBundleMinObjects) {
@@ -1424,7 +1418,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     }
                     continue;
                 }
-                link_inputs.push_back(objects[i].string());
+                link_inputs.push_back(artifacts.objects[i].string());
             }
             if (!dev_deps_result || !dev_deps_result->includes_runtime) {
                 link_inputs.push_back(linked_runtime.string());
@@ -1442,7 +1436,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 link_inputs.push_back(dev_deps_result->link_input.string());
             }
             link_inputs.push_back(linked_int128.string());
-            for (const size_t size : sizes) {
+            for (const size_t size : artifacts.sizes) {
                 timings.counters.link_input_bytes += size;
             }
             timings.counters.link_input_bytes += file_plan.runtime_bytes.size() + file_plan.int128_bytes.size();
@@ -1679,7 +1673,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             linked = timings.measure("exe_record", [&] {
                 FileDigest product;
                 auto record =
-                    executable_record(secret, build_identity.link_identity, keys, staged_output.path, &product);
+                    executable_record(secret, build_identity.link_identity, artifacts.keys, staged_output.path, &product);
                 if (record) {
                     linked_product = product;
                 }
@@ -1992,8 +1986,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             if (cgu.buckets > 1) {
                 name += '#' + std::to_string(cgu.bucket);
             }
-            const std::string key_hex = to_hex(keys[i]);
-            const std::string digest_hex = to_hex(digests[i]);
+            const std::string key_hex = to_hex(artifacts.keys[i]);
+            const std::string digest_hex = to_hex(artifacts.digests[i]);
             if (i) {
                 metadata.push_back(',');
             }
@@ -2004,13 +1998,13 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             metadata += "\",\"digest\":\"";
             metadata += digest_hex;
             metadata += "\",\"reused\":";
-            metadata += reused[i] ? "true" : "false";
+            metadata += artifacts.reused[i] ? "true" : "false";
             metadata.push_back('}');
             if (build_record) {
                 // Where the linked object is kept: the store (a built one that could not be
                 // stored stays in staging, removed below; the verifier then copies nothing).
-                *build_record += build_record_cgu(i, name, key_hex, digest_hex, reused[i],
-                                                  reused[i] ? objects[i] : store.path(keys[i]));
+                *build_record += build_record_cgu(i, name, key_hex, digest_hex, artifacts.reused[i],
+                                                  artifacts.reused[i] ? artifacts.objects[i] : store.path(artifacts.keys[i]));
             }
         }
         metadata += "]}\n";
@@ -2034,8 +2028,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 std::vector<CopyRecord> current;
                 current.reserve(cgu_count);
                 for (size_t i = 0; i < cgu_count; ++i) {
-                    if (callees[i]) {
-                        current.push_back({base_keys[i], *callees[i]});
+                    if (artifacts.callees[i]) {
+                        current.push_back({artifacts.base_keys[i], *artifacts.callees[i]});
                     }
                 }
                 const auto next =
@@ -2054,7 +2048,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             std::vector<ManifestEntry> current;
             current.reserve(cgu_count);
             for (size_t i = 0; i < cgu_count; ++i) {
-                current.push_back({keys[i], digests[i], sizes[i]});
+                current.push_back({artifacts.keys[i], artifacts.digests[i], artifacts.sizes[i]});
             }
             // The test-only AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT lowers the bound, so the
             // not-written branch below runs on a small program.
@@ -2089,7 +2083,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         }
         if (!warm.reused) {
             summary_plan.Publish(file_request, snapshots, timings,
-                                 {program, cgus, callees, inputs.unit_inputs, inputs.summary_reach_file,
+                                 {program, cgus, artifacts.callees, inputs.unit_inputs, inputs.summary_reach_file,
                                   inputs.summary_reach ? &*inputs.summary_reach : nullptr,
                                   inputs.std_reach ? &*inputs.std_reach : nullptr, use_store});
         }
