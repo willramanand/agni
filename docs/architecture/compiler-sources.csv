@@ -489,3 +489,5 @@ src/checker.cpp,src/sema/incremental/stage_bodies.cc,sema,src/sema/incremental/s
 src/checker.cpp,src/sema/incremental/stage_bodies.h,sema,src/sema/incremental/stage_bodies.h,6,all,,stage source edits before body checks
 src/project_main.cpp,src/cli/doc_command.cc,cli,src/cli/doc_command.cc,5,all,,extract doc command
 src/project_main.cpp,src/cli/doc_command.h,cli,src/cli/doc_command.h,5,all,,extract doc command
+src/project_main.cpp,src/cli/project_plan.cc,cli,src/cli/project_plan.cc,5,all,,extract project plan
+src/project_main.cpp,src/cli/project_plan.h,cli,src/cli/project_plan.h,5,all,,extract project plan

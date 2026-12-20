@@ -1,15 +1,12 @@
-#include "c_source.hpp"
 #include "cli/bench_runner.h"
-#include "cli/c_interop.h"
 #include "cli/clean_command.h"
-#include "cli/compiler_inputs.h"
 #include "cli/compiler_transport.h"
 #include "cli/doc_command.h"
 #include "cli/fix_command.h"
-#include "cli/manifest_bindings.h"
 #include "cli/package_command.h"
 #include "cli/project_build.h"
 #include "cli/project_options.h"
+#include "cli/project_plan.h"
 #include "cli/project_report.h"
 #include "cli/project_request.h"
 #include "cli/relay.h"
@@ -22,7 +19,6 @@
 #include "diagnostic_render.hpp"
 #include "diagnostics/stop.h"
 #include "hash.hpp"
-#include "integrations/veyl/project_build.h"
 #include "lint_policy.hpp"
 #include "noop.hpp"
 #include "platform/environment.h"
@@ -214,235 +210,17 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             throw cp::Error("PKG0901", "command is not implemented; consult " +
                                            std::string(crux::tool_name) + " capabilities");
         }
-        fs::path logical_root;
-        const auto root = cp::discover(options.manifest, &logical_root);
-        const bool prepare = report.command == "fetch" || report.command == "build" ||
-                             report.command == "run" || report.command == "test" || bench_cmd ||
-                             fuzz || options.vendor;
-        // D-B20: a workspace root without [package] only fetches (the lock of every member);
-        // refused before resolve, which would write agni.lock first.
-        if (report.command != "fetch" && cp::virtual_workspace_root(root)) {
-            throw cp::Error("PKG0001", report.command +
-                                           " needs a package; run it in a workspace member "
-                                           "(--manifest-path MEMBER/" +
-                                           std::string("agni.toml") + ")");
-        }
-        auto start = std::chrono::steady_clock::now();
-        report.graph = cp::resolve(root, report.locked, prepare, report.offline, logical_root);
-        // H5.3a: the root package's profile chain (custom profiles inherit dev / release,
-        // D-H5.7) and every package's feature set (slice 2: dependents' requests + the CLI's
-        // root choice, closed over [features] entries); both reach the compiler in plan v2.
-        std::vector<std::string> profile_chain;
-        cp::FeatureSets feature_sets;
-        {
-            const auto& own = report.graph->packages.at(report.graph->entry);
-            if (!options.build.profile.empty() && options.build.profile != "dev" &&
-                options.build.profile != "release") {
-                const auto found = own.profile_inherits.find(options.build.profile);
-                if (found == own.profile_inherits.end()) {
-                    throw cp::Error("PKG0001", "--profile names no profile of the root package");
-                }
-                options.build.release = found->second == "release";
-                profile_chain = {options.build.profile, found->second};
-            }
-            feature_sets = cp::resolve_features(*report.graph, {options.build.requested_features,
-                                                                !options.build.no_default_features,
-                                                                options.build.all_features});
-        }
-        report.phases.push_back(
-            {report.graph->reused_lock ? "locked_graph_validation" : "local_resolution",
-             crux::cli::ElapsedMilliseconds(start), report.graph->reused_lock});
-        if (report.command == "fetch") {
-            const auto cs_fetch = cp::prepare_c_sources(
-                *report.graph, feature_sets, *selected,
-                profile_chain.empty() ? (options.build.release ? "release" : "dev")
-                                      : profile_chain.front(),
-                options.build.release ? 2 : 0, options.build.release ? "none" : "full",
-                report.offline ? cp::GitFetch::offline : cp::GitFetch::allowed, false);
-            cp::record_c_source_lock(root, cs_fetch.lock_rows, report.locked);
+        const ProjectPlan plan(options, report, custom_cache_root, check_or_lint);
+        if (plan.action == ProjectAction::kComplete) {
             report.Emit(0);
             return 0;
         }
-        for (const auto& [id, package] : report.graph->packages) {
-            if (id != report.graph->entry &&
-                (!package.build_dir.empty() || !package.copy_to.empty())) {
-                throw cp::Error("PKG0001", "[build] is root package only; dependency " +
-                                               package.name + " sets it");
-            }
-        }
-        const auto& entry_build_pkg = report.graph->packages.at(report.graph->entry);
-        const fs::path effective_build_root =
-            crux::cli::ResolveBuildRoot(root, options.build.build_dir,
-                               entry_build_pkg.build_dir_path.empty()
-                                   ? std::nullopt
-                                   : std::optional<fs::path>(entry_build_pkg.build_dir_path));
-        const fs::path effective_copy_to =
-            !options.build.copy_to.empty() ? fs::absolute(options.build.copy_to).lexically_normal()
-                                           : entry_build_pkg.copy_to_path;
-        if (report.command == "plan") {
-            report.Emit(0);
-            return 0;
-        }
-        // VG G3a (PK.2): prepare active [c-source.*] entries across the package graph.
-        const auto& cs_entry_pkg = report.graph->packages.at(report.graph->entry);
-        const int cs_manifest_opt =
-            options.build.release ? cs_entry_pkg.opt_level_release : cs_entry_pkg.opt_level_dev;
-        const int cs_opt = !options.build.opt_level.empty() ? (options.build.opt_level[0] - '0')
-                           : cs_manifest_opt >= 0           ? cs_manifest_opt
-                                                            : (options.build.release ? 2 : 0);
-        const auto& cs_manifest_dbg =
-            options.build.release ? cs_entry_pkg.debug_release : cs_entry_pkg.debug_dev;
-        const std::string cs_dbg = !options.build.debug.empty() ? options.build.debug
-                                   : !cs_manifest_dbg.empty()   ? cs_manifest_dbg
-                                   : options.build.release      ? "none"
-                                                                : "full";
-        const auto cs_build = cp::prepare_c_sources(
-            *report.graph, feature_sets, *selected,
-            profile_chain.empty() ? (options.build.release ? "release" : "dev")
-                                  : profile_chain.front(),
-            cs_opt, cs_dbg,
-            !prepare         ? cp::GitFetch::unprepared
-            : report.offline ? cp::GitFetch::offline
-                             : cp::GitFetch::allowed,
-            prepare, custom_cache ? &custom_cache_root : nullptr);
-        if (prepare || !cs_build.lock_rows.empty()) {
-            cp::record_c_source_lock(root, cs_build.lock_rows, report.locked);
-        }
-        // G0.3 Phase 2A: prepare `[c-interop]` headers + source-scanned `import c` / `@import_c`
-        // across check (unless --locked), build, run, test, bench, fuzz, and vendor.
-        std::vector<fs::path> interop_test_files;
-        if (report.command == "test" ||
-            (check_or_lint && (options.check.check_tests || options.check.lint_check)) ||
-            (report.command == "fix" && options.check.check_tests)) {
-            interop_test_files = CollectTestPrograms(root);
-        }
-        const auto exe_dir = crux::ExecutablePath().parent_path();
-        const bool allow_interop_generate = prepare || (check_or_lint && !report.locked);
-        const std::vector<std::string> eff_profile_chain =
-            profile_chain.empty()
-                ? std::vector<std::string>{options.build.release ? "release" : "dev"}
-                : profile_chain;
-        const CInteropRequest interop{
-            .graph = *report.graph,
-            .target = *selected,
-            .feature_sets = feature_sets,
-            .profile_chain = eff_profile_chain,
-            .root = root,
-            .exe_dir = exe_dir,
-            .test_files = interop_test_files,
-            .allow_generate = allow_interop_generate,
-            .locked = report.locked,
-            .vendor = options.vendor,
-            .test_command = report.command == "test",
-        };
-        const auto interop_build = interop.Prepare();
-        std::vector<cp::CImport> combined_synthetic_imports = cs_build.synthetic_c_imports;
-        combined_synthetic_imports.insert(combined_synthetic_imports.end(),
-                                          interop_build.entry_c_imports.begin(),
-                                          interop_build.entry_c_imports.end());
-        // R6a.9e: build / run / test / fuzz run bind-c for each `[c-import.*]` (its manifest
-        // cache makes an unchanged header a no-op that never loads libclang); check / doc only
-        // read the cache.
-        const ManifestBindings bindings{
-            .package = report.graph->packages.at(report.graph->entry),
-            .target = *selected,
-            .extra_known_names = interop_build.lock_names,
-        };
-        if (prepare) {
-            bindings.Generate(report.locked, options.vendor, cs_build.synthetic_c_imports);
-        } else if (report.locked) {
-            bindings.CheckLock();
-        }
-        if ((prepare || report.locked) && !interop_build.lock_rows.empty()) {
-            const auto& root_for_lock = report.graph->packages.at(report.graph->entry);
-            auto all_lock_rows = cp::read_c_import_lock(root);
-            std::vector<cp::CImportLock> target_rows;
-            for (const auto& r : all_lock_rows) {
-                if (r.target == selected->name && root_for_lock.c_imports.contains(r.name)) {
-                    target_rows.push_back(r);
-                }
-            }
-            for (const auto& r : interop_build.lock_rows) {
-                target_rows.push_back(r);
-            }
-            cp::record_c_import_lock(root, root_for_lock, selected->name, target_rows,
-                                     report.locked, interop_build.lock_names);
-        }
-        if (options.vendor) {
-            report.Emit(0);
-            return 0;
-        }
-        cp::attach_c_imports(*report.graph, combined_synthetic_imports,
-                             interop_build.per_pkg_c_imports);
-        std::optional<cp::ProjectArtifacts> ui;
-        if (report.graph->project_inputs.contains(report.graph->entry)) {
-            const auto began = std::chrono::steady_clock::now();
-            ui = cp::PrepareProjectInputs(*report.graph, options.build.release, selected->name);
-            report.phases.push_back({ui->phase, crux::cli::ElapsedMilliseconds(began), ui->cached});
-        }
-        const auto compiler = crux::ExecutablePath();
-        bool strict_build = false;
-        if (report.command == "build" &&
-            (fs::exists(fs::symlink_status(root / "agni-lint.toml")) ||
-             (report.graph->root != root &&
-              fs::exists(fs::symlink_status(report.graph->root / "agni-lint.toml"))))) {
-            try {
-                crux::LintResolver resolver({}, cp::kGeneratedSourceTree);
-                strict_build = resolver.resolve(root / "agni.toml").build_checks();
-            } catch (const std::runtime_error& error) {
-                throw cp::Error("PKG0001", "invalid lint policy: " + std::string(error.what()));
-            }
-        }
-        // RF1.h (F-002, D-B6): a library package (entry `lib.agni`, the `agni new --lib` layout)
-        // has no `main`, so `build` checks it (no executable) instead of failing E0107.
-        // RF2.a2 (history.md#library-output): a `[lib]` table makes `build` link that library
-        // instead.
-        const auto& root_package = report.graph->packages.at(report.graph->entry);
-        const std::string& lib_kind = root_package.lib_kind;
-        if (!lib_kind.empty() && (report.command == "run" || report.command == "fuzz")) {
-            throw cp::Error("PKG0001",
-                            "a [lib] package builds a library: " + std::string(crux::tool_name) +
-                                " " + report.command + " has nothing to run");
-        }
-        const bool library_build =
-            report.command == "build" && lib_kind.empty() && root_package.entry.stem() == "lib";
-        if (library_build && (!options.build.output.empty() || !options.build.timings.empty() ||
-                              !options.build.copy_to.empty())) {
-            throw cp::Error("PKG0001", "a library package builds no executable (build checks it): "
-                                       "-o / --timings / --copy-to do not apply");
-        }
-        // CI.2 (project-link-inputs.md): every package's `[target.<selected>] libraries`, split
-        // into system names and project library files found in its own confined
-        // `library-dirs`; resolved once, before any compiler process starts (PKG0001 spawns none),
-        // and the files' digests recorded in / checked against the lock. Commands that link only:
-        // check / fetch / a library package's check never read link inputs.
-        cp::LinkInputs project_links;
-        if (prepare && report.command != "fetch" && !library_build) {
-            const auto links_state_dir = std::string(".agni");
-            if (!custom_cache) {
-                crux::RequireNoLinks(root, fs::path(links_state_dir) / "compiler",
-                                     "cache directory");
-            }
-            project_links = cp::resolve_link_inputs(
-                *report.graph, *selected,
-                custom_cache ? custom_cache_root : (root / links_state_dir / "compiler"));
-            cp::record_link_library_lock(root, *report.graph, selected->name, project_links.files,
-                                         report.locked);
-            for (const auto& linked : project_links.files) {
-                if (linked.dynamic_crt) {
-                    // D-CI2-5: lld-link takes both CRTs without an error; say so, once.
-                    std::cerr << "warning: [target." << selected->name << "] libraries "
-                              << linked.name
-                              << " was built for the dynamic C runtime (/MD, msvcrt) but "
-                                 "programs link the static one (/MT, libcmt); the executable "
-                                 "would carry both. Rebuild it /MT (Rust: -C "
-                                 "target-feature=+crt-static)\n";
-                }
-            }
-        }
+        const auto& feature_sets = plan.feature_sets;
+        const auto& root = plan.root;
+        const auto& profile_chain = plan.profile_chain;
         std::mutex verbose_mu;
         const CompilerTransport transport{
-            .compiler = compiler,
+            .compiler = plan.compiler,
             .started = invocation.started,
             .progress_environment = progress_environment,
             .diag_environment = diag_environment,
@@ -456,19 +234,19 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             .package_graph = *report.graph,
             .command = report.command,
             .json = report.json,
-            .checking = check_or_lint || library_build,
-            .strict_build = strict_build,
+            .checking = check_or_lint || plan.library_build,
+            .strict_build = plan.strict_build,
             .root = root,
             .custom_cache_root = custom_cache_root,
-            .effective_build_root = effective_build_root,
-            .effective_copy_to = effective_copy_to,
+            .effective_build_root = plan.effective_build_root,
+            .effective_copy_to = plan.effective_copy_to,
             .profile_chain = profile_chain,
             .selected = *selected,
-            .project_links = project_links,
-            .cs_build = cs_build,
-            .interop_libraries = interop_build.link_libraries,
-            .interop_archives = interop_build.link_archives,
-            .integration = ui ? &*ui : nullptr,
+            .project_links = plan.project_links,
+            .cs_build = plan.cs_build,
+            .interop_libraries = plan.interop_libraries,
+            .interop_archives = plan.interop_archives,
+            .integration = plan.integration ? &*plan.integration : nullptr,
             .fuzz_directory = fuzz_directory,
             .fuzz_target = fuzz_target,
             .transport = transport,
