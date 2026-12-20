@@ -1444,18 +1444,21 @@ Function Parser::bench_declaration(const Module& m, size_t start,
            "void",
            literal.span);
   }
-  const auto saved_locals = local_names;
-  local_names.push_back(f.parameters[0].name);
   const size_t resyncs_before = resyncs;
-  try {
+  {
+    // Keep the parameter visible only inside the bench. Restoring the
+    // previous vector must not allocate while unwinding a failed body.
+    struct BenchScope {
+      Parser& parser;
+      std::vector<std::string> saved;
+      ~BenchScope() {
+        parser.local_names = std::move(saved);
+        parser.type_parameter_names.clear();
+      }
+    } scope{*this, local_names};
+    local_names.push_back(f.parameters[0].name);
     f.body = block();
-  } catch (...) {
-    local_names = saved_locals;
-    type_parameter_names.clear();
-    throw;
   }
-  local_names = saved_locals;
-  type_parameter_names.clear();
   f.partial_body = resyncs != resyncs_before;
   f.span.end = f.body->span.end;
   return f;
