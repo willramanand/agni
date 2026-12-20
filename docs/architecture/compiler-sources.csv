@@ -601,6 +601,9 @@ src/borrowing.cpp,src/borrow/scope_exit.cc,borrow,src/borrow/scope_exit.cc,6,all
 src/borrowing.cpp,src/borrow/store_values.cc,borrow,src/borrow/store_values.cc,6,all,crux_frontend,split by responsibility
 src/borrowing.cpp,src/borrow/moves.cc,borrow,src/borrow/moves.cc,6,all,crux_frontend,split by responsibility
 src/borrowing.cpp,src/borrow/evaluate.cc,borrow,src/borrow/evaluate.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/EvaluateCalls.cpp,borrow,src/borrow/EvaluateCalls.cpp,6,all,crux_frontend,call evaluation two-phase reborrows receiver views and return loans
+src/borrowing.cpp,src/borrow/EvaluatePlaces.cpp,borrow,src/borrow/EvaluatePlaces.cpp,6,all,crux_frontend,place move borrow evaluation and move or discard diagnostics
+src/borrowing.cpp,src/borrow/EvaluateIntrinsics.cpp,borrow,src/borrow/EvaluateIntrinsics.cpp,6,all,crux_frontend,cast raw view static annotation and pointer intrinsic evaluation
 src/borrowing.cpp,src/borrow/transfer.cc,borrow,src/borrow/transfer.cc,6,all,crux_frontend,split by responsibility
 src/borrowing.cpp,src/borrow/branch_join.cc,borrow,src/borrow/branch_join.cc,6,all,crux_frontend,split by responsibility
 src/borrowing.cpp,src/borrow/replay.h,borrow,src/borrow/replay.h,6,all,,split by responsibility

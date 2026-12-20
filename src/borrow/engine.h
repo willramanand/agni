@@ -1122,6 +1122,11 @@ class BorrowChecker {
   void reject_discard(const Expr& e, const Local& local,
                       const char* message) const;
   Value evaluate(const Expr& e, State& state, bool inspect);
+  Value evaluate_borrow(const Expr& e, State& state);
+  Value evaluate_move(const Expr& e, State& state);
+  Value evaluate_place(const Expr& e, State& state, bool inspect);
+  Value evaluate_call(const Expr& e, State& state);
+  Value evaluate_cast_and_intrinsics(const Expr& e, State& state);
   // The static-text root's name (D427): no link name contains a space.
   static constexpr const char* static_text_name = "static text";
   void store_local(State& state, int id, const Type& type, Value value,

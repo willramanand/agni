@@ -165,7 +165,7 @@ target_sources(crux_frontend PRIVATE src/borrow/places.cc)
 target_sources(crux_frontend PRIVATE src/borrow/loan_set.cc)
 target_sources(crux_frontend PRIVATE src/borrow/flow_state.cc)
 target_sources(crux_frontend PRIVATE src/borrow/static_defs.cc)
-target_sources(crux_frontend PRIVATE src/borrow/access.cc src/borrow/result_paths.cc src/borrow/store_loans.cc src/borrow/return_loans.cc src/borrow/local_state.cc src/borrow/loan_regions.cc src/borrow/scope_exit.cc src/borrow/store_values.cc src/borrow/moves.cc src/borrow/evaluate.cc src/borrow/transfer.cc src/borrow/branch_join.cc)
+target_sources(crux_frontend PRIVATE src/borrow/access.cc src/borrow/result_paths.cc src/borrow/store_loans.cc src/borrow/return_loans.cc src/borrow/local_state.cc src/borrow/loan_regions.cc src/borrow/scope_exit.cc src/borrow/store_values.cc src/borrow/moves.cc src/borrow/evaluate.cc src/borrow/EvaluateCalls.cpp src/borrow/EvaluatePlaces.cpp src/borrow/EvaluateIntrinsics.cpp src/borrow/transfer.cc src/borrow/branch_join.cc)
 target_sources(crux_frontend PRIVATE src/borrow/replay.cc)
 target_link_libraries(crux_frontend PRIVATE agni_snapshot_format agni_syntax_codec
   agni_cache_hash agni_ast_arena agni_stack)
