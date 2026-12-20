@@ -83,6 +83,7 @@
 #include "sema/generics/owner.h"
 #include "sema/generics/instance_borrows.h"
 #include "sema/generics/instance_bounds.h"
+#include "sema/generics/settle_instances.h"
 #include "sema/generics/parameters.h"
 #include "sema/generics/structural_bounds.h"
 #include "sema/generics/type_parameters.h"
@@ -3791,29 +3792,10 @@ std::string linear_hint_text(const Program& program, const Type& type) {
 }
 const GenericParam* associated_type_bound_in(Program& program, Unit& owner,
                                              const AssociatedType& a);
-// Lays out / storage-checks the instances queued in Program::unsettled_instances (checker.cpp,
-// after validate_array_storage); poisons the group when one fails.
-void settle_pending_instances(Program& program);
 Type expand_generic_alias(Program& program, Unit& owner, const TypeAlias& alias,
                           std::vector<Type> args, const Type& use);
 TypeAlias* find_generic_alias(Program& program, Unit& unit, const std::string& name, Module** owner,
                               bool any = false);
-// Poisons the queued instances without laying them out (their group failed to resolve).
-void discard_pending_instances(Program& program) {
-    for (const auto& name : ActiveUnsettledInstances(program)) {
-        if (auto found = program.structures->find(name); found != program.structures->end()) {
-            found->second->poisoned = true;
-        } else if (auto e = program.enumerations->find(name); e != program.enumerations->end()) {
-            e->second->poisoned = true;
-        }
-    }
-    ActiveUnsettledInstances(program).clear();
-    ActiveDeferredStorage(program).clear();
-    if (program.traits_final) {
-        ActiveDeferredCopy(program).clear();
-        ActiveDeferredBounds(program).clear();
-    }
-}
 // While an instance's fields resolve, their storage checks wait (resolve_type).
 class InstanceNesting {
     Program& program;
@@ -5132,13 +5114,13 @@ Type InstantiateType(Program& program, const Structure* structure, const Enumera
                 settle();
                 ActiveUnsettledInstances(program).push_back(name);
                 if (ActiveInstanceNesting(program) == 0) {
-                    settle_pending_instances(program);
+                    SettlePendingInstances(program);
                 }
             }
         } catch (...) {
             poisoned = true;
             if (ActiveInstanceNesting(program) == 0) {
-                discard_pending_instances(program);
+                DiscardPendingInstances(program);
             }
             throw;
         }
@@ -5401,7 +5383,7 @@ Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements, Span spa
     if (program.traits_final) {
         program.unsettled_instances.push_back(name);
         if (program.instance_nesting == 0) {
-            settle_pending_instances(program);
+            SettlePendingInstances(program);
         }
     }
     return instance.type;
@@ -6033,7 +6015,7 @@ Type ResolveType(Program& program, Unit& unit, const Type& type, Span span,
     if (program.traits_final && !program.navigating) {
         if (ActiveInstanceNesting(program) > 0) {
             // A field of an instance being made: its layout (and `own L<T>?` reaches the
-            // pointee's) is not measured yet, settle_pending_instances checks it.
+            // pointee's) is not measured yet, SettlePendingInstances checks it.
             ActiveDeferredStorage(program).push_back(
                 {resolved, span, &unit, UninitLinearArrayScope::Enabled()});
             return resolved;
@@ -6899,129 +6881,6 @@ bool contains_array(const Program& program, const Type& type) {
     return nominal_contains_array(program, type.name, type.traits && type.traits->enumeration);
 }
 namespace {
-bool structure_has_no_padding(const Program& program, const Structure& s) {
-    if (s.type.traits && (s.type.traits->parametric || s.type.traits->never_drops)) {
-        return false;
-    }
-    if (s.has_destructor() || s.c_union || s.c_opaque || s.closure || s.async_fn ||
-        (s.instance_of && (s.instance_of->closure || s.instance_of->async_fn)) || s.poisoned ||
-        !program.nominal_layouts) {
-        return false;
-    }
-    const auto lookup_nominal_layout = [&](const std::string& name) -> const StorageLayout* {
-        if (auto* ctx = active_body_ctx) {
-            if (auto it = ctx->layout_cache.layouts.find(name);
-                it != ctx->layout_cache.layouts.end()) {
-                return &it->second;
-            }
-        }
-        const auto it = program.nominal_layouts->find(name);
-        return it != program.nominal_layouts->end() ? &it->second : nullptr;
-    };
-    const auto* whole = lookup_nominal_layout(s.type.name.str());
-    if (!whole) {
-        return false;
-    }
-    const uint64_t size = whole->size;
-    auto nominal_size = [&](const Type& named) -> StorageLayout {
-        if (named.name == "void" && named.form == Type::Named) {
-            return StorageLayout{0, 1};
-        }
-        const auto* it = lookup_nominal_layout(named.name.str());
-        return it ? *it : StorageLayout{0, 1};
-    };
-    if (layout::HasBitfields(s)) {
-        uint64_t bits = 0;
-        for (const auto& field : s.fields) {
-            const auto width = layout::BitWidth(field);
-            if (width != 0) {
-                bits += width;
-            } else {
-                bits += layout::LayoutWith(field.type, nominal_size).size * 8;
-            }
-        }
-        return bits == size * 8;
-    }
-    uint64_t packed = 0;
-    for (const auto& field : s.fields) {
-        packed += layout::LayoutWith(field.type, nominal_size).size;
-    }
-    return size == packed;
-}
-
-// R4c c5: the instances made in a body (traits_final) get their layout once the outermost one
-// has every field resolved, through the same measure_layout the layouts pass uses (a by-value
-// cycle is E0102, the size and depth limits E0002), then the storage checks of the field types
-// resolved meanwhile run. A failure poisons the whole group (D201) and rethrows.
-void settle_pending_instances(Program& program) {
-    const auto names = std::move(ActiveUnsettledInstances(program));
-    const auto checks = std::move(ActiveDeferredStorage(program));
-    const auto bounds = std::move(ActiveDeferredBounds(program));
-    bool revisit = names.size() > 1;
-    ActiveUnsettledInstances(program).clear();
-    ActiveDeferredStorage(program).clear();
-    ActiveDeferredCopy(program).clear();
-    ActiveDeferredBounds(program).clear();
-    try {
-        std::set<std::string> active;
-        CapabilityGraph graph;
-        graph.set_strict_promises(program.strict_capability_promises);
-        std::vector<Structure*> pending_structs;
-        for (const auto& name : names) {
-            const Type* type = nullptr;
-            const Unit* owner = nullptr;
-            Span span;
-            if (auto found = program.structures->find(name); found != program.structures->end()) {
-                type = &found->second->type;
-                owner = found->second->tuple ? found->second->generic_unit
-                                             : found->second->instance_of->generic_unit;
-                span = found->second->span;
-                // A legal self edge crosses indirection, so it cannot
-                // affect Copy or cleanup. The presence bits feed only
-                // themselves, except a struct destructor can release a
-                // linear duty through an optional owner of Self.
-                revisit = revisit || (type->traits->destructor && type->traits->linear);
-                pending_structs.push_back(found->second);
-            } else {
-                auto& made = *program.enumerations->at(name);
-                type = &made.type;
-                owner = made.instance_of->generic_unit;
-                span = made.span;
-                if (revisit) {
-                    graph.add(made);
-                }
-            }
-            active.clear();
-            MeasureLayout(program, ActiveWorkerLayouts(), active, *type, *owner->source, span);
-        }
-        if (revisit) {
-            for (Structure* s : pending_structs) {
-                graph.add(*s, false, structure_has_no_padding(program, *s));
-            }
-            graph.settle();
-        } else {
-            for (Structure* s : pending_structs) {
-                const bool no_pad = structure_has_no_padding(program, *s);
-                if (s->tuple) {
-                    settle_fields(*s, no_pad, program.strict_capability_promises);
-                } else if (s->instance_of) {
-                    settle_instance_traits(*s, no_pad, program.strict_capability_promises);
-                }
-            }
-        }
-        for (const auto& check : bounds) {
-            RecheckBounds(program, check);
-        }
-        for (const auto& check : checks) {
-            const UninitLinearArrayScope uninit_scope(check.allow_uninit);
-            ValidateArrayStorage(program, *check.unit->source, check.type, check.span);
-        }
-    } catch (...) {
-        program.unsettled_instances = names;
-        discard_pending_instances(program);
-        throw;
-    }
-}
 // `T.from_le_bytes([..])` / `from_be_bytes` / `from_ne_bytes` on an integer T: an array literal
 // argument that folds to a scalar (H7.1), so it is no composite constant.
 static bool int_bytes_call(const Expr& e) {
@@ -28926,7 +28785,7 @@ std::string verify_plain_promise(const Program& program, const Structure& decl) 
                        display_diagnostic_type(program, field.type) + "`: " + inner;
             }
         }
-        if (!structure_has_no_padding(program, decl)) {
+        if (!StructureHasNoPadding(program, decl)) {
             std::set<std::string> open;
             std::string why;
             plain_rule(program, decl.type, open, &why);
@@ -33335,7 +33194,7 @@ class Phases {
             for (auto& structure : unit->module.structures) {
                 if (!structure.poisoned && !structure.snapshot_hydrated) {
                     graph.add(structure, program.is_lang_item(LangItem::InteriorMut, &structure),
-                              structure_has_no_padding(program, structure));
+                              StructureHasNoPadding(program, structure));
                 }
             }
             for (auto& enumeration : unit->module.enumerations) {
@@ -33346,7 +33205,7 @@ class Phases {
         }
         for (auto& instance : program.structure_instances) {
             if (!instance->poisoned && !instance->snapshot_hydrated) {
-                graph.add(*instance, false, structure_has_no_padding(program, *instance));
+                graph.add(*instance, false, StructureHasNoPadding(program, *instance));
             }
         }
         for (auto& instance : program.enumeration_instances) {
@@ -33356,12 +33215,12 @@ class Phases {
         }
         for (auto& tuple : program.tuple_structures) {
             if (!tuple->poisoned && !tuple->snapshot_hydrated) {
-                graph.add(*tuple, false, structure_has_no_padding(program, *tuple));
+                graph.add(*tuple, false, StructureHasNoPadding(program, *tuple));
             }
         }
         for (auto& closure : program.closure_environments) {
             if (!closure->poisoned && !closure->snapshot_hydrated) {
-                graph.add(*closure, false, structure_has_no_padding(program, *closure));
+                graph.add(*closure, false, StructureHasNoPadding(program, *closure));
             }
         }
         graph.settle();
