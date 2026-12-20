@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "checked_module.h"
+#include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "model/arena.h"
 #include "model/ast.h"
@@ -46,12 +47,10 @@ void TestArithmetic() {
   Require(FoldLength(program, unit, *valid, nullptr) == 32,
           "binary and hex literal folding changed");
   auto reject = [&](E expr, const char* code) {
-    bool stopped = false;
-    try {
-      FoldLength(program, unit, *expr, nullptr);
-    } catch (const Stop&) {
-      stopped = true;
-    }
+    ClearThreadBail();
+    FoldLength(program, unit, *expr, nullptr);
+    const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+    ClearThreadBail();
     Require(stopped && unit.source->diagnostics.back().code == code,
             "wrong length diagnostic");
   };
@@ -102,12 +101,10 @@ void TestSubstitution() {
   Require(!final_type.length_expr && final_type.length == 7,
           "full substitution missed the length binding");
   args[0] = Type{"1"};
-  bool rejected = false;
-  try {
-    SubstituteGeneric(program, function, array, args);
-  } catch (const Stop&) {
-    rejected = true;
-  }
+  ClearThreadBail();
+  SubstituteGeneric(program, function, array, args);
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(rejected && unit.source->diagnostics.back().code == "E0501",
           "negative instantiated array size accepted");
 }

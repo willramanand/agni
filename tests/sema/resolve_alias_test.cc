@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/generic_param.h"
 #include "model/program.h"
@@ -51,24 +51,20 @@ void TestAliasScope() {
   broken.name = "Broken";
   broken.span = {0, 1};
   broken.target = Type{"NoSuchType"};
-  bool failed = false;
-  try {
-    ResolveAlias(program, unit, broken);
-  } catch (const Stop&) {
-    failed = true;
-  }
+  ClearThreadBail();
+  ResolveAlias(program, unit, broken);
+  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(failed && broken.poisoned && !broken.active && !broken.resolved &&
               ActiveTypeParameters(program) == &outer &&
               ActiveAliasLevel(program) == 5 &&
               ActiveAliasTargetsResolving(program) == 0,
           "failed alias left active state behind");
   const auto count = unit.source->diagnostics.size();
-  bool poisoned = false;
-  try {
-    ResolveAlias(program, unit, broken);
-  } catch (const Poisoned&) {
-    poisoned = true;
-  }
+  ClearThreadBail();
+  ResolveAlias(program, unit, broken);
+  const bool poisoned = CurrentThreadBail() == ThreadBailKind::kPoisoned;
+  ClearThreadBail();
   Require(poisoned && unit.source->diagnostics.size() == count,
           "poisoned alias rediagnosed as a cycle");
 }
@@ -118,12 +114,10 @@ void TestTypeBudget() {
   exhausted.name = "Overflow";
   exhausted.target = Type{"u32"};
   exhausted.span = {0, 1};
-  bool failed = false;
-  try {
-    ResolveAlias(program, unit, exhausted);
-  } catch (const Stop&) {
-    failed = true;
-  }
+  ClearThreadBail();
+  ResolveAlias(program, unit, exhausted);
+  const bool failed = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(failed && unit.source->diagnostics.back().code == "E0002" &&
               exhausted.poisoned && !exhausted.active &&
               ActiveTypeNesting(program) == 0 &&

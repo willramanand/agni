@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "diagnostics/recovery.h"
 #include "language/lang_items.h"
 #include "model/declarations.h"
 #include "model/program.h"
@@ -18,15 +19,20 @@ const Structure* RequireLangStruct(const Program& program, LangItem id,
   const auto* declaration = program.lang_struct(id);
   const auto& spec = lang_item_spec(id);
   if (!declaration || declaration->type.literal_role() != spec.literal) {
-    source.fail("E0801",
-                "missing shipped lang item '" + std::string(spec.name()) + "'",
-                span);
+    RecordThreadStop(
+        source, "E0801",
+        "missing shipped lang item '" + std::string(spec.name()) + "'", span);
+    return nullptr;
   }
   return declaration;
 }
 Type LangItemType(const Program& program, LangItem id, Source& source,
                   Span span) {
-  return RequireLangStruct(program, id, source, span)->type;
+  const auto* declaration = RequireLangStruct(program, id, source, span);
+  if (HasThreadBail() || !declaration) {
+    return Type{};
+  }
+  return declaration->type;
 }
 Type StringViewType(const Program& program, Source& source, Span span) {
   return LangItemType(program, LangItem::StringView, source, span);

@@ -3,6 +3,7 @@
 #include <string>
 #include <string_view>
 
+#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/module.h"
 #include "model/program.h"
@@ -26,11 +27,12 @@ void RefusePackageInternal(const Program& program, const Unit& from,
   }
   if (const auto* home = FindDeclaringUnit(program, target);
       home && !same_package(*home, from)) {
-    ActiveUnitSource(from).fail(
-        "E0111",
+    RecordThreadStop(
+        ActiveUnitSource(from), "E0111",
         "'" + shown + "' is package-internal (pub(pkg)) in module " +
             target.name,
         span);
+    return;
   }
 }
 }  // namespace
@@ -59,11 +61,11 @@ void RequireVisibleMember(const Program& program, const Unit& from,
                           const std::string& shown, Span span) {
   if (!from.shipped_std && &target != &from.module &&
       target.is_std_only(member)) {
-    ActiveUnitSource(from).fail("E0111",
-                                "'" + shown +
-                                    "' is std-internal (pub(std)) in module " +
-                                    target.name + "; use the public std API",
-                                span);
+    RecordThreadStop(ActiveUnitSource(from), "E0111",
+                     "'" + shown + "' is std-internal (pub(std)) in module " +
+                         target.name + "; use the public std API",
+                     span);
+    return;
   }
   RefusePackageInternal(program, from, target, member, shown, span);
 }

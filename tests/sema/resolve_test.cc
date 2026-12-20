@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/deferred_checks.h"
 #include "model/generic_param.h"
@@ -66,12 +66,10 @@ void TestSimd() {
   }
   Require(!ShadowsSimd(program, unit, "u8x8"),
           "vector fallback remained shadowed");
-  bool stopped = false;
-  try {
-    SimdType(*unit.source, Type{"u8"}, 65, {1, 2});
-  } catch (const Stop&) {
-    stopped = true;
-  }
+  ClearThreadBail();
+  SimdType(*unit.source, Type{"u8"}, 65, {1, 2});
+  const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(stopped && unit.source->diagnostics.back().code == "E0850",
           "invalid lane count accepted");
 }
@@ -88,12 +86,10 @@ void TestWorkerStorage() {
   const auto pending = program.deferred_storage.size();
   {
     const ScopedWorkerContext worker(context);
-    bool stopped = false;
-    try {
-      ResolveType(program, unit, Type{"u32"}, {1, 2});
-    } catch (const Stop&) {
-      stopped = true;
-    }
+    ClearThreadBail();
+    ResolveType(program, unit, Type{"u32"}, {1, 2});
+    const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+    ClearThreadBail();
     Require(stopped && task.diagnostics.size() == 1 &&
                 task.diagnostics.front().code == "E0002" &&
                 context.type_nesting == std::numeric_limits<size_t>::max() &&

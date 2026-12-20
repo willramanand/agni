@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "base/depth_limits.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "ir/record_layout.h"
 #include "ir/type_storage.h"
 #include "model/declarations.h"
@@ -32,11 +32,17 @@ MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
                              Source& source, Span span) {
   const size_t aggregate_limit = GetDepthLimits().aggregate;
   const auto check = [&](const MeasuredLayout& measured) {
+    if (HasThreadBail()) {
+      return measured;
+    }
     if (measured.first.size > storage_limit) {
-      source.fail("E0002", "aggregate layout exceeds 1 MiB", span);
+      RecordThreadStop(source, "E0002", "aggregate layout exceeds 1 MiB", span);
+      return measured;
     }
     if (measured.second > aggregate_limit) {
-      source.fail("E0002", AggregateMessage(aggregate_limit), span);
+      RecordThreadStop(source, "E0002", AggregateMessage(aggregate_limit),
+                       span);
+      return measured;
     }
     return measured;
   };
@@ -44,6 +50,9 @@ MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
       !type.null_niche()) {  // H4.2c: a niche `T*?` is a word
     auto [inner, depth] =
         MeasureLayout(program, worker, active, *type.element, source, span);
+    if (HasThreadBail()) {
+      return {};
+    }
     StorageLayout out{1, 1};
     layout::AppendField(out, inner);
     return check({layout::FinishRecord(out), depth + 1});
@@ -58,6 +67,9 @@ MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
   if (type.form == Type::Array) {
     auto [inner, depth] =
         MeasureLayout(program, worker, active, *type.element, source, span);
+    if (HasThreadBail()) {
+      return {};
+    }
     auto size =
         inner.size != 0 && type.length > layout::kSaturatedSize / inner.size
             ? layout::kSaturatedSize
@@ -71,12 +83,14 @@ MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
   }
   // A by-value use of a type that failed poisons the containing layout (D201).
   if (IsPoisonedNominal(program, type)) {
-    throw Poisoned{};
+    RecordThreadPoisoned();
+    return {};
   }
   if (active.contains(type.name)) {
-    source.fail("E0102",
-                "recursive by-value struct layout involving " + type.name,
-                span);
+    RecordThreadStop(source, "E0102",
+                     "recursive by-value struct layout involving " + type.name,
+                     span);
+    return {};
   }
   if (auto found = program.nominal_layouts->find(type.name);
       found != program.nominal_layouts->end()) {
@@ -89,7 +103,8 @@ MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
     }
   }
   if (active.size() >= aggregate_limit) {
-    source.fail("E0002", AggregateMessage(aggregate_limit), span);
+    RecordThreadStop(source, "E0002", AggregateMessage(aggregate_limit), span);
+    return {};
   }
   active.insert(type.name);
   size_t depth = 1;
@@ -101,6 +116,9 @@ MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
     for (const auto& field : fields) {
       auto [inner, field_depth] = check(
           MeasureLayout(program, worker, active, field.type, source, span));
+      if (HasThreadBail()) {
+        return StorageLayout{};
+      }
       // H3.1b2: a field `@layout::align(N)` raises the field's alignment, not
       // its size; H3.2a / H3.2b: a packed record caps it (clang pack rule per
       // target, L13).
@@ -111,6 +129,9 @@ MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
       layout::AppendField(out, own.back());
       depth = std::max(depth, field_depth + 1);
       check({out, depth});
+      if (HasThreadBail()) {
+        return StorageLayout{};
+      }
     }
     // H3.3a: bitfields share units by the target's C rule
     // (src/ir/record_layout.cc).
@@ -125,13 +146,22 @@ MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
     if (en.repr_type) {
       auto [inner, repr_depth] = check(
           MeasureLayout(program, worker, active, *en.repr_type, source, span));
+      if (HasThreadBail()) {
+        return {};
+      }
       result = inner;
       depth = std::max(depth, repr_depth);
     } else {
       result = {4, 4};
       for (const auto& variant : en.variants) {
         layout::AppendField(result, record(variant.fields, nullptr));
+        if (HasThreadBail()) {
+          return {};
+        }
         check({result, depth});
+        if (HasThreadBail()) {
+          return {};
+        }
       }
       result = layout::FinishRecord(result);
     }
@@ -145,6 +175,9 @@ MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
       for (const auto& field : structure.fields) {
         auto [inner, field_depth] = check(
             MeasureLayout(program, worker, active, field.type, source, span));
+        if (HasThreadBail()) {
+          return {};
+        }
         members.push_back(layout::FieldAligned(
             inner, layout::RecordAlignment(field.annotations)));
         depth = std::max(depth, field_depth + 1);
@@ -152,6 +185,9 @@ MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
       natural = layout::UnionOf(members);
     } else {
       natural = record(structure.fields, &structure);
+      if (HasThreadBail()) {
+        return {};
+      }
     }
     // H3.1b: `@layout::align(N)` raises the record (one engine rule,
     // src/ir/record_layout.cc).
@@ -159,6 +195,9 @@ MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
                              layout::RecordAlignment(structure.annotations));
   }
   check({result, depth});
+  if (HasThreadBail()) {
+    return {};
+  }
   active.erase(type.name);
   if (worker) {
     worker->layouts[type.name] = result;

@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "diagnostics/recovery.h"
 #include "model/generic_param.h"
 #include "model/program.h"
 #include "model/storage_layout.h"
@@ -131,11 +132,15 @@ void RejectLinearArrays(const Program& program, Source& source,
                         const Type& type, Span span) {
   if (!UninitLinearArrayScope::Enabled() && type.form == Type::Array &&
       HoldsLinearParameter(program, *type.element)) {
-    source.fail("E0901", "arrays of linear elements are not implemented yet",
-                span);
+    RecordThreadStop(source, "E0901",
+                     "arrays of linear elements are not implemented yet", span);
+    return;
   }
   if (type.element) {
     RejectLinearArrays(program, source, *type.element, span);
+    if (HasThreadBail()) {
+      return;
+    }
   }
   if (type.error) {
     RejectLinearArrays(program, source, *type.error, span);
@@ -151,11 +156,11 @@ void CheckArrayResult(const Program& program, Source& source, const Type& type,
   }
   TypeFacts ephemeral;
   if (LookupTypeFacts(program, *type.element, ephemeral).caps.results) {
-    source.fail(
-        "E0301",
-        "an array element cannot hold a result: handle each result where it "
-        "is made",
-        span);
+    RecordThreadStop(source, "E0301",
+                     "an array element cannot hold a result: handle each "
+                     "result where it is made",
+                     span);
+    return;
   }
 }
 
@@ -169,9 +174,15 @@ void CheckFieldArrays(const Program& program, Source& source, const Type& type,
   for (const Type* part = &type; part; part = part->element.get()) {
     if (part->form == Type::Array) {
       CheckArrayResult(program, source, *part, span);
+      if (HasThreadBail()) {
+        return;
+      }
     }
     if (part->error) {
       CheckFieldArrays(program, source, *part->error, span);
+      if (HasThreadBail()) {
+        return;
+      }
     }
   }
 }
@@ -186,15 +197,17 @@ void ValidateArrayStorage(const Program& program, Source& source,
   }
   if (!UninitLinearArrayScope::Enabled() && type.form == Type::Array &&
       HoldsLinearParameter(program, *type.element)) {
-    source.fail("E0901", "arrays of linear elements are not implemented yet",
-                span);
+    RecordThreadStop(source, "E0901",
+                     "arrays of linear elements are not implemented yet", span);
+    return;
   }
   // DF.1b: a view of any other element type is allowed; the per-name memo below
   // would skip the referent array (`Slice<T>` names every `T`), so check it
   // here.
   if (type.slice() && HoldsLinearParameter(program, *type.element->element)) {
-    source.fail("E0901", "views of linear elements are not implemented yet",
-                span);
+    RecordThreadStop(source, "E0901",
+                     "views of linear elements are not implemented yet", span);
+    return;
   }
   TypeFacts ephemeral;
   auto& facts = LookupTypeFacts(program, type, ephemeral);
@@ -203,19 +216,29 @@ void ValidateArrayStorage(const Program& program, Source& source,
   }
   if (type.form == Type::Array) {
     CheckArrayResult(program, source, type, span);
+    if (HasThreadBail()) {
+      return;
+    }
   }
   if (type.element) {
     ValidateArrayStorage(program, source, *type.element, span);
+    if (HasThreadBail()) {
+      return;
+    }
   }
   if (type.error) {
     ValidateArrayStorage(program, source, *type.error, span);
+    if (HasThreadBail()) {
+      return;
+    }
   }
   if (!type.reference() && type.form != Type::Owner &&
       MemoizedLayout(program, type).size > storage_limit) {
-    source.fail("E0002",
-                "implementation limit: a value may occupy at most 1 MiB (" +
-                    std::to_string(storage_limit) + " bytes)",
-                span);
+    RecordThreadStop(source, "E0002",
+                     "implementation limit: a value may occupy at most 1 MiB (" +
+                         std::to_string(storage_limit) + " bytes)",
+                     span);
+    return;
   }
   if (!UninitLinearArrayScope::Enabled()) {
     facts.storage_valid =

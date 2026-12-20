@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "base/depth_limits.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/generic_param.h"
 #include "model/module.h"
@@ -87,18 +87,23 @@ void FinishAlias(Program& program, Unit& owner, TypeAlias& alias,
         alias.target.form == Type::Named && !alias.target.args;
     return ResolveType(program, owner, alias.target, alias.span);
   }();
+  if (HasThreadBail()) {
+    return;
+  }
   alias.level = ActiveAliasLevel(program) + 1;
   ActiveAliasLevel(program) = outer_level;
   if (const auto limit = GetDepthLimits().alias; alias.level > limit) {
-    owner.source->fail(
-        "E0002",
+    RecordThreadStop(
+        *owner.source, "E0002",
         "type alias chain exceeds the compiler's stack-derived limit of " +
             std::to_string(limit),
         alias.span);
+    return;
   }
   alias.depth = TypeDepth(resolved);
   if (alias.depth > GetDepthLimits().type) {
-    owner.source->fail("E0002", TypeNestingMessage(), alias.span);
+    RecordThreadStop(*owner.source, "E0002", TypeNestingMessage(), alias.span);
+    return;
   }
   resolved.spelling.clear();
   alias.result_positions = ResultPositions(program, resolved);
@@ -117,11 +122,13 @@ void ResolveAlias(Program& program, Unit& owner, TypeAlias& alias) {
     DeferNonInstanceTask();
   }
   if (alias.active) {
-    owner.source->fail("E0102", "cyclic type alias '" + alias.name + "'",
-                       alias.span);
+    RecordThreadStop(*owner.source, "E0102",
+                     "cyclic type alias '" + alias.name + "'", alias.span);
+    return;
   }
   if (alias.poisoned) {
-    throw Poisoned{};
+    RecordThreadPoisoned();
+    return;
   }
   alias.active = true;
   const auto outer_level = std::exchange(ActiveAliasLevel(program), 0);
@@ -142,6 +149,9 @@ void ResolveAlias(Program& program, Unit& owner, TypeAlias& alias) {
     }
   } guard{program, alias, outer_level};
   FinishAlias(program, owner, alias, outer_level);
+  if (HasThreadBail()) {
+    return;
+  }
   guard.active = false;
 }
 // R4c c5 slice 2 (D474): `V<u8>` with `type V<T> = Pair<T, T>;` re-resolves the
@@ -159,6 +169,9 @@ Type ExpandGenericAlias(Program& program, Unit& owner, const TypeAlias& alias,
   const DeprecatedSuppressGuard dep_guard(true);
   ActiveAliasLevel(program) = std::max(ActiveAliasLevel(program), alias.level);
   auto expanded = ResolveType(program, owner, alias.target, alias.span);
+  if (HasThreadBail()) {
+    return Type{};
+  }
   expanded.spelling = use.name;
   return expanded;
 }

@@ -12,7 +12,7 @@
 #include "base/depth_limits.h"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "language/lang_items.h"
 #include "model/borrow_traits.h"
 #include "model/declarations.h"
@@ -73,13 +73,20 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     std::vector<Type> params;
     for (const auto& param : *type.params) {
       auto resolved = ResolveType(program, unit, param, span, locals);
+      if (HasThreadBail()) {
+        return Type{};
+      }
       if (resolved.name == "void") {
         VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                             ValueRequirement::FunctionParameter);
+        return Type{};
       }
       params.push_back(std::move(resolved));
     }
     auto result = ResolveType(program, unit, *type.element, span, locals);
+    if (HasThreadBail()) {
+      return Type{};
+    }
     if (type.c_fn_pointer()) {
       // R6a.7: the parts of a C pointer cross the C boundary (R6a.1 / R6a.6
       // rule). `spelled` is the written part: native `bool` is refused,
@@ -97,15 +104,16 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
           return;
         }
         if (t.is_tuple_type()) {
-          ActiveUnitSource(unit).fail(
-              "E0609",
+          RecordThreadStop(
+              ActiveUnitSource(unit), "E0609",
               "tuple type '" + display_diagnostic_type(program, t) +
                   "' cannot be exposed in a C function pointer type; "
                   "use a `c struct`",
               span);
+          return;
         }
-        ActiveUnitSource(unit).fail(
-            "E0609",
+        RecordThreadStop(
+            ActiveUnitSource(unit), "E0609",
             "native type '" + display_name(t.name.str()) +
                 "' cannot be exposed in a C function pointer type; use "
                 "C scalars, raw pointers or c struct",
@@ -113,10 +121,19 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
       };
       for (size_t i = 0; i < params.size(); ++i) {
         c_part(params[i], (*type.params)[i], false);
+        if (HasThreadBail()) {
+          return Type{};
+        }
       }
       c_part(result, *type.element, true);
+      if (HasThreadBail()) {
+        return Type{};
+      }
       CheckCallingConvention(program, ActiveUnitSource(unit), type.fn_abi(),
                              span);
+      if (HasThreadBail()) {
+        return Type{};
+      }
     }
     auto made = Type::function_pointer(std::move(params), std::move(result),
                                        type.c_fn_pointer(), type.c_variadic(),
@@ -140,15 +157,17 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     // params via map_signature); an `extern C fn(T)` stays E0901: its C type
     // check needs concrete parts.
     if (made.c_fn_pointer() && mentions(mentions, made)) {
-      ActiveUnitSource(unit).fail("E0901",
-                                  "C function pointer types over generic "
-                                  "parameters are not implemented",
-                                  span);
+      RecordThreadStop(ActiveUnitSource(unit), "E0901",
+                       "C function pointer types over generic "
+                       "parameters are not implemented",
+                       span);
+      return Type{};
     }
     if (made.element->contains_borrow()) {
-      ActiveUnitSource(unit).fail(
-          "E0901", "a function pointer returning a borrow is not implemented",
-          span);
+      RecordThreadStop(
+          ActiveUnitSource(unit), "E0901",
+          "a function pointer returning a borrow is not implemented", span);
+      return Type{};
     }
     return made;
   }
@@ -158,15 +177,23 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     // D907).
     const auto& written = *type.args;
     if (written.size() != 2 || written[0].value || !written[1].value) {
-      ActiveUnitSource(unit).fail(
-          "E0102", "Simd takes a lane type and a lane count: Simd<T, N>", span);
+      RecordThreadStop(
+          ActiveUnitSource(unit), "E0102",
+          "Simd takes a lane type and a lane count: Simd<T, N>", span);
+      return Type{};
     }
     auto lane =
         ResolveType(program, unit, written[0].type, written[0].span, locals);
+    if (HasThreadBail()) {
+      return Type{};
+    }
     Wide lanes = 0;
     {
       const PlaceholderScope placeholder_scope;
       lanes = FoldLengthValue(program, unit, *written[1].value, locals);
+    }
+    if (HasThreadBail()) {
+      return Type{};
     }
     return SimdType(ActiveUnitSource(unit), lane, lanes, written[1].span);
   }
@@ -185,9 +212,13 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     if (type.params) {
       for (const auto& elem : *type.params) {
         auto part = ResolveType(program, unit, elem, span, locals);
+        if (HasThreadBail()) {
+          return Type{};
+        }
         if (part.name == "void") {
           VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                               ValueRequirement::TupleElement);
+          return Type{};
         }
         resolved.push_back(std::move(part));
       }
@@ -196,19 +227,30 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
   }
   if (type.form == Type::Result) {
     auto value = ResolveType(program, unit, *type.element, span, locals);
+    if (HasThreadBail()) {
+      return Type{};
+    }
     auto error = ResolveType(program, unit, *type.error, span, locals);
+    if (HasThreadBail()) {
+      return Type{};
+    }
     if (error.name == "void") {
       VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                           ValueRequirement::ResultError);
+      return Type{};
     }
     auto result = Type::result(std::move(value), std::move(error));
     return ResolveResultShape(program, unit, result, span);
   }
   if (type.form == Type::Array) {
     auto element = ResolveType(program, unit, *type.element, span, locals);
+    if (HasThreadBail()) {
+      return Type{};
+    }
     if (element.name == "void") {
       VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                           ValueRequirement::ArrayElement);
+      return Type{};
     }
     // PF1.b (D1036): arrays and slices of borrowed elements (`StringView[N]`,
     // `Slice<StringView>`) are values whose loans are the join of their
@@ -227,19 +269,24 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
   }
   if (type.form == Type::Optional) {
     auto element = ResolveType(program, unit, *type.element, span, locals);
+    if (HasThreadBail()) {
+      return Type{};
+    }
     if (element.name == "void") {
       VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                           ValueRequirement::OptionalPayload);
+      return Type{};
     }
     return Type::compose(Type::Optional, std::move(element));
   }
   if (type.fn_interface()) {
-    ActiveUnitSource(unit).fail(
-        "E0901",
+    RecordThreadStop(
+        ActiveUnitSource(unit), "E0901",
         "a closure type " + DisplayWithAlias(program, type) +
             " is only usable behind `&` / `&mut` / `own`; for static "
             "dispatch write a bound `<F: Fn(..)>`",
         span);
+    return Type{};
   }
   if ((type.reference() || type.form == Type::Owner) &&
       type.element->fn_interface()) {
@@ -250,11 +297,12 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     const std::string& spelled = type.element->name.str();
     const std::string kind = spelled.substr(0, spelled.find('('));
     if (kind == "FnOnce" && type.form == Type::SharedReference) {
-      ActiveUnitSource(unit).fail(
-          "E0901",
+      RecordThreadStop(
+          ActiveUnitSource(unit), "E0901",
           "`&FnOnce(..)` is not implemented (FnOnce consumes its closure: "
           "take `&mut FnOnce(..)` or `own FnOnce(..)`)",
           span);
+      return Type{};
     }
     const bool transfer = type.element->fn_interface_transfer();
     std::string tail = spelled.substr(kind.size());
@@ -268,6 +316,9 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     pointer.form = Type::FnPointer;
     pointer.name = "fn" + tail;
     auto resolved = ResolveType(program, unit, pointer, span, locals);
+    if (HasThreadBail()) {
+      return Type{};
+    }
     if (!resolved.fn_pointer()) {
       return resolved;
     }
@@ -285,10 +336,17 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
       referent.form = Type::Interface;
       return Type::compose(type.form, std::move(referent));
     }
+    if (HasThreadBail()) {
+      return Type{};
+    }
     auto element = ResolveType(program, unit, *type.element, span, locals);
+    if (HasThreadBail()) {
+      return Type{};
+    }
     if (element.name == "void") {
       VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                           ValueRequirement::ReferencePayload);
+      return Type{};
     }
     // R4b b7 (D745) + DF.3b slice 3 (D765, spec 6): a reference to any
     // borrow-carrying value (`& &T`, `&Slice<T>`, `&mut &T`, a ref struct)
@@ -301,8 +359,11 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     // `void*` / `const void*` are opaque pointers; any pointee is allowed
     // (H2.1a), a `c opaque` one too (only here: R6a.7 slice 3).
     ActiveOpaquePointee(program) = true;
-    return Type::compose(
-        type.form, ResolveType(program, unit, *type.element, span, locals));
+    auto element = ResolveType(program, unit, *type.element, span, locals);
+    if (HasThreadBail()) {
+      return Type{};
+    }
+    return Type::compose(type.form, std::move(element));
   }
   if (type.form == Type::Owner) {
     if (const auto* interface =
@@ -311,24 +372,38 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
       referent.form = Type::Interface;
       return Type::compose(Type::Owner, std::move(referent));
     }
+    if (HasThreadBail()) {
+      return Type{};
+    }
     auto element = ResolveType(program, unit, *type.element, span, locals);
+    if (HasThreadBail()) {
+      return Type{};
+    }
     if (element.contains_ref_struct()) {
-      diagnostic_rules::fail(
-          ActiveUnitSource(unit), diagnostic_rules::storage_owned_ref_struct,
-          span,
-          "a ref struct cannot be placed in owned storage" +
-              BorrowedInstanceNote(program, element),
-          "declare-owner",
-          "Store an owned value and borrow it locally when needed.");
+      RecordThreadStop(
+          ActiveUnitSource(unit),
+          diagnostic_rules::error(
+              ActiveUnitSource(unit), diagnostic_rules::storage_owned_ref_struct,
+              span,
+              "a ref struct cannot be placed in owned storage" +
+                  BorrowedInstanceNote(program, element),
+              "declare-owner",
+              "Store an owned value and borrow it locally when needed."));
+      return Type{};
     } else if (stores_borrow(element)) {
-      diagnostic_rules::fail(
-          ActiveUnitSource(unit), diagnostic_rules::storage_owned_borrow, span,
-          "owned storage cannot contain borrowed references", "declare-owner",
-          "Store an owned value and borrow it locally when needed.");
+      RecordThreadStop(
+          ActiveUnitSource(unit),
+          diagnostic_rules::error(
+              ActiveUnitSource(unit), diagnostic_rules::storage_owned_borrow,
+              span, "owned storage cannot contain borrowed references",
+              "declare-owner",
+              "Store an owned value and borrow it locally when needed."));
+      return Type{};
     }
     if (element.name == "void") {
       VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                           ValueRequirement::OwnerPayload);
+      return Type{};
     }
     return Type::compose(Type::Owner, std::move(element));
   }
@@ -346,8 +421,9 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     }
   }
   if (type.form == Type::Named && type.name == "never") {
-    ActiveUnitSource(unit).fail(
-        "E0102", "`never` is valid only as a function result type", span);
+    RecordThreadStop(ActiveUnitSource(unit), "E0102",
+                     "`never` is valid only as a function result type", span);
+    return Type{};
   }
   if (const auto builtin = unit.builtin_types.find(type.name.str());
       builtin != unit.builtin_types.end()) {
@@ -447,7 +523,8 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
         message += "': no interface in its bounds declares `type ";
         message += name;
         message += ";`";
-        ActiveUnitSource(unit).fail("E0100", message, span);
+        RecordThreadStop(ActiveUnitSource(unit), "E0100", message, span);
+        return Type{};
       }
       if (name == "Output" &&
           std::ranges::any_of(parameter.interfaces, [&](const auto& i) {
@@ -465,46 +542,61 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     target = selected->first;
     member = selected->second;
   } else if (member.find('.') != std::string::npos) {
-    ActiveUnitSource(unit).fail(
-        "E0110",
+    RecordThreadStop(
+        ActiveUnitSource(unit), "E0110",
         "unknown module qualification '" + member +
             "'; '::' selects modules and '.' selects type members",
         span);
+    return Type{};
   }
   if (TypeAlias* found_alias = FindAlias(*target, member)) {
     TypeAlias& alias = *found_alias;
     // Poison gates checking only: an editor lookup still reaches a resolved
     // target (D224).
     if (alias.poisoned && !(program.navigating && alias.resolved)) {
-      throw Poisoned{};
+      RecordThreadPoisoned();
+      return Type{};
     }
     if (!alias.generics.empty()) {
       // A generic alias expands per use (instantiate_type); its parametric
       // template target is no type of its own.
       if (program.navigating) {
-        throw Poisoned{};
+        RecordThreadPoisoned();
+        return Type{};
       }
-      ActiveUnitSource(unit).fail(
-          "E0102",
+      RecordThreadStop(
+          ActiveUnitSource(unit), "E0102",
           "generic type alias '" + type.name.str() + "' needs type arguments",
           span);
+      return Type{};
     }
     if (target != &unit.module && !alias.public_symbol) {
       auto& src = ActiveUnitSource(unit);
-      src.fail(diagnostic_rules::with_subject(
-          src, "E0111",
-          "type alias '" + type.name + "' is private to module " + target->name,
-          span, PrivateDeclaration{target->name, alias.name, alias.span}));
+      RecordThreadStop(
+          src,
+          diagnostic_rules::with_subject(
+              src, "E0111",
+              "type alias '" + type.name + "' is private to module " +
+                  target->name,
+              span, PrivateDeclaration{target->name, alias.name, alias.span}));
+      return Type{};
     }
     RequireVisibleMember(program, unit, *target, member, type.name.str(), span);
+    if (HasThreadBail()) {
+      return Type{};
+    }
     if (!alias.resolved) {
       // Navigation reads checker state only: resolving here would report into
       // the alias's unit and poison or level it outside checking. Checking that
       // stopped before the alias resolved leaves the path blank.
       if (program.navigating) {
-        throw Poisoned{};
+        RecordThreadPoisoned();
+        return Type{};
       }
       ResolveAlias(program, OwnerUnit(program, *target), alias);
+      if (HasThreadBail() || !alias.resolved) {
+        return Type{};
+      }
     }
     if (const auto& owner = OwnerUnit(program, *target); owner.source) {
       annotations::DeprecationInfo info;
@@ -518,42 +610,55 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     ActiveAliasLevel(program) =
         std::max(ActiveAliasLevel(program), alias.level);
     if (ActiveTypeNesting(program) + alias.depth > GetDepthLimits().type) {
-      ActiveUnitSource(unit).fail("E0002", TypeNestingMessage(), span);
+      RecordThreadStop(ActiveUnitSource(unit), "E0002", TypeNestingMessage(),
+                       span);
+      return Type{};
     }
     if (ActiveAliasTargetsResolving(program) == 0) {
       SpendResultPositions(program, ActiveUnitSource(unit),
                            alias.result_positions);
     }
     if (ActiveAliasResultPositions(program) > program.alias_result_budget) {
-      ActiveUnitSource(unit).fail(
-          "E0002",
+      RecordThreadStop(
+          ActiveUnitSource(unit), "E0002",
           "type alias uses expand to more nested result positions than one "
           "per source byte (at least 4 Mi); results are tracked per position",
           span);
+      return Type{};
     }
     auto resolved = *alias.resolved;
     resolved.spelling = type.name;
     return resolved;
   }
   RequireVisibleMember(program, unit, *target, member, type.name.str(), span);
+  if (HasThreadBail()) {
+    return Type{};
+  }
   auto found = program.structures->find(target->name + "." + member);
   auto enumeration = program.enumerations->find(target->name + "." + member);
   if (enumeration != program.enumerations->end()) {
     if (target != &unit.module && !enumeration->second->public_symbol) {
       auto& src = ActiveUnitSource(unit);
-      src.fail(diagnostic_rules::with_subject(
-          src, "E0111",
-          "type '" + type.name + "' is private to module " + target->name, span,
-          PrivateDeclaration{target->name, enumeration->second->name,
-                             enumeration->second->span}));
+      RecordThreadStop(src,
+                       diagnostic_rules::with_subject(
+                           src, "E0111",
+                           "type '" + type.name + "' is private to module " +
+                               target->name,
+                           span,
+                           PrivateDeclaration{target->name,
+                                              enumeration->second->name,
+                                              enumeration->second->span}));
+      return Type{};
     }
     if (enumeration->second->poisoned && !program.navigating) {
-      throw Poisoned{};
+      RecordThreadPoisoned();
+      return Type{};
     }
     if (!enumeration->second->generics.empty() && !program.navigating) {
-      ActiveUnitSource(unit).fail(
-          "E0102", "generic enum '" + type.name + "' needs type arguments",
-          span);
+      RecordThreadStop(
+          ActiveUnitSource(unit), "E0102",
+          "generic enum '" + type.name + "' needs type arguments", span);
+      return Type{};
     }
     {
       const Enumeration& base = enumeration->second->instance_of
@@ -572,6 +677,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
       // an unqualified import cannot repair a qualified use.
       FailLookup(program, unit, member, span, MissingLookup::kType,
                  type.name.str());
+      return Type{};
     }
     if (auto* probe = OpenProbe(program, unit, type.name.str())) {
       probe->kind = CompletionProbe::Type;
@@ -583,32 +689,40 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
       if (interface.name == member) {
         // Spec 11: `&I` / `&mut I` dispatch dynamically (R4d d1); an owned
         // interface object is not implemented.
-        ActiveUnitSource(unit).fail(
-            "E0901",
+        RecordThreadStop(
+            ActiveUnitSource(unit), "E0901",
             "interface '" + type.name +
                 "' used as an owned value type is not implemented; "
                 "borrow it as `&" +
                 type.name + "` or use a generic bound `T: " + type.name + "`",
             span);
+        return Type{};
       }
     }
     FailLookup(program, unit, type.name.str(), span, MissingLookup::kType);
+    return Type{};
   }
   if (target != &unit.module && !found->second->public_symbol) {
     auto& src = ActiveUnitSource(unit);
-    src.fail(diagnostic_rules::with_subject(
-        src, "E0111",
-        "type '" + type.name + "' is private to module " + target->name, span,
-        PrivateDeclaration{target->name, found->second->name,
-                           found->second->span}));
+    RecordThreadStop(
+        src, diagnostic_rules::with_subject(
+                 src, "E0111",
+                 "type '" + type.name + "' is private to module " +
+                     target->name,
+                 span,
+                 PrivateDeclaration{target->name, found->second->name,
+                                    found->second->span}));
+    return Type{};
   }
   if (found->second->poisoned && !program.navigating) {
-    throw Poisoned{};
+    RecordThreadPoisoned();
+    return Type{};
   }
   if (!found->second->generics.empty() && !program.navigating) {
-    ActiveUnitSource(unit).fail(
-        "E0102", "generic struct '" + type.name + "' needs type arguments",
-        span);
+    RecordThreadStop(
+        ActiveUnitSource(unit), "E0102",
+        "generic struct '" + type.name + "' needs type arguments", span);
+    return Type{};
   }
   {
     const Structure& base = found->second->instance_of
@@ -631,7 +745,9 @@ Type ResolveType(Program& program, Unit& unit, const Type& type, Span span,
                  const LocalNames* locals) {
   const bool pointee = std::exchange(ActiveOpaquePointee(program), false);
   if (ActiveTypeNesting(program) >= GetDepthLimits().type) {
-    ActiveUnitSource(unit).fail("E0002", TypeNestingMessage(), span);
+    RecordThreadStop(ActiveUnitSource(unit), "E0002", TypeNestingMessage(),
+                     span);
+    return Type{};
   }
   struct Nesting {
     size_t& depth;
@@ -641,27 +757,31 @@ Type ResolveType(Program& program, Unit& unit, const Type& type, Span span,
     ~Nesting() { --depth; }
   } nesting{ActiveTypeNesting(program)};
   auto resolved = ResolveTypeShape(program, unit, type, span, locals);
+  if (HasThreadBail()) {
+    return Type{};
+  }
   if (!pointee && resolved.form == Type::Named && !resolved.args) {
     // R6a.7 slice 3 (spec 14): a `c opaque` type has no size or value; only
     // `N*`.
     if (auto found = program.structures->find(resolved.name);
         found != program.structures->end() && found->second->c_opaque) {
-      ActiveUnitSource(unit).fail(
-          "E0607",
-          "c opaque type '" + found->second->name +
-              "' has no size or value; use it behind a pointer ('" +
-              found->second->name + "*')",
-          span);
+      RecordThreadStop(ActiveUnitSource(unit), "E0607",
+                       "c opaque type '" + found->second->name +
+                           "' has no size or value; use it behind a pointer ('" +
+                           found->second->name + "*')",
+                       span);
+      return Type{};
     }
   }
   if (TypeNamesSpent(program) > program.type_name_budget) {
-    ActiveUnitSource(unit).fail(
-        "E0002",
+    RecordThreadStop(
+        ActiveUnitSource(unit), "E0002",
         "distinct type names exceed " +
             std::to_string(Program::type_name_bytes_per_source_byte) +
             " bytes per source byte (at least 64 MiB); type aliases expand "
             "into names that spell the whole type",
         span);
+    return Type{};
   }
   // Navigation only names the type: storage rules are checking's (a poisoned
   // type has no layout to check them against).
@@ -675,11 +795,17 @@ Type ResolveType(Program& program, Unit& unit, const Type& type, Span span,
     }
     auto& src = ActiveUnitSource(unit);
     ValidateArrayStorage(program, src, resolved, span);
+    if (HasThreadBail()) {
+      return Type{};
+    }
     // One charge per spelled use: the outermost frame, not inside an alias
     // target.
     if (ActiveTypeNesting(program) == 1 &&
         ActiveAliasTargetsResolving(program) == 0) {
       ChargeNominalResults(program, src, resolved, span);
+      if (HasThreadBail()) {
+        return Type{};
+      }
     }
   }
   return resolved;

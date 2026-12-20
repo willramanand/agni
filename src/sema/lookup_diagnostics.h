@@ -28,10 +28,9 @@ Span GenericNameSpan(const Source& source, const Expr& expression);
 bool StringImportName(std::string_view name);
 
 enum class MissingLookup { kType, kNullaryGenericCall, kFunction };
-[[noreturn]] void FailLookup(Program& program, Unit& unit,
-                             const std::string& name, Span span,
-                             MissingLookup lookup,
-                             const std::string& written = {});
+void FailLookup(Program& program, Unit& unit, const std::string& name,
+                Span span, MissingLookup lookup,
+                const std::string& written = {});
 
 }  // namespace crux
 

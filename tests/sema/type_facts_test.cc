@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/generic_param.h"
 #include "model/program.h"
 #include "model/storage_layout.h"
@@ -118,8 +118,8 @@ void TestLinearScope() {
   std::vector<GenericParam> parameters(1);
   parameters.front().type = param;
   parameters.front().linear = true;
-  bool rejected = false;
-  try {
+  ClearThreadBail();
+  {
     const TypeParameters scope(program, parameters);
     Require(HoldsLinearParameter(program, array),
             "linear argument not visible");
@@ -127,11 +127,12 @@ void TestLinearScope() {
       const UninitLinearArrayScope storage(true);
       const UninitLinearArrayScope inner(false);
       RejectLinearArrays(program, source, array, {});
+      Require(!HasThreadBail(), "uninit linear array scope rejected array");
     }
     RejectLinearArrays(program, source, array, {});
-  } catch (const Stop&) {
-    rejected = true;
   }
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(rejected && source.diagnostics.size() == 1 &&
               source.diagnostics[0].code == "E0901",
           "lost linear array diagnostic");

@@ -16,7 +16,7 @@
 #include "const_eval.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "ir/builder.h"
 #include "ir/checked_shape.h"
 #include "model/arena.h"
@@ -111,18 +111,21 @@ Wide EvalLengthBinary(Wide a, Wide b, std::string_view op,
   if (op == "+") {
     if (a + b > limit) {
       invalid("overflow");
+      return 0;
     }
     return a + b;
   }
   if (op == "-") {
     if (a < b) {
       invalid("negative result");
+      return 0;
     }
     return a - b;
   }
   if (op == "*") {
     if (b != 0 && a > limit / b) {
       invalid("overflow");
+      return 0;
     }
     return a * b;
   }
@@ -138,7 +141,8 @@ LengthFold SubstituteLengthNode(
   auto invalid = [&](const std::string& what) -> void {
     const std::string msg = "invalid array length arithmetic: " + what;
     if (source) {
-      source->fail("E0501", msg, e.span);
+      RecordThreadStop(*source, "E0501", msg, e.span);
+      return;
     }
     std::fprintf(stderr, "internal error: %s\n", msg.c_str());
     std::fflush(stderr);
@@ -153,6 +157,7 @@ LengthFold SubstituteLengthNode(
           const Wide value = const_argument_value(*bound);
           if (value < 0) {
             invalid("const parameter '" + e.text + "' is negative");
+            return {};
           }
           return {value, nullptr};
         }
@@ -163,17 +168,27 @@ LengthFold SubstituteLengthNode(
       return {1, MakeLengthName(e.text, e.span)};
     case Expr::Unary: {
       LengthFold inner = SubstituteLengthNode(*e.args[0], lookup, source);
+      if (HasThreadBail()) {
+        return {};
+      }
       if (inner.expr) {
         return {0, MakeLengthUnary(e.text, std::move(inner.expr), e.span)};
       }
       if (inner.value != 0) {
         invalid("negative result");
+        return {};
       }
       return {0, nullptr};
     }
     case Expr::Binary: {
       LengthFold a = SubstituteLengthNode(*e.args[0], lookup, source);
+      if (HasThreadBail()) {
+        return {};
+      }
       LengthFold b = SubstituteLengthNode(*e.args[1], lookup, source);
+      if (HasThreadBail()) {
+        return {};
+      }
       if (a.expr || b.expr) {
         auto lhs = a.expr ? std::move(a.expr)
                           : MakeLengthInt(a.value, e.args[0]->span);
@@ -222,10 +237,11 @@ std::optional<Wide> FindCheckedIntConstant(Program& program, Unit& unit,
     if (!require_found) {
       return std::nullopt;
     }
-    source.fail("E0102",
-                std::string(context) + " name const items; '" + root +
-                    "' is a local binding",
-                span);
+    RecordThreadStop(source, "E0102",
+                     std::string(context) + " name const items; '" + root +
+                         "' is a local binding",
+                     span);
+    return std::nullopt;
   }
   if (name.find('.') != std::string::npos) {
     bool parameter = false;
@@ -236,13 +252,14 @@ std::optional<Wide> FindCheckedIntConstant(Program& program, Unit& unit,
       if (!require_found) {
         return std::nullopt;
       }
-      source.fail(
-          "E0901",
+      RecordThreadStop(
+          source, "E0901",
           "an associated constant '" + name +
               "' as an array length in a generic body is not supported yet "
               "(lengths fold before instances); use a concrete type's "
               "constant, or a slice",
           span);
+      return std::nullopt;
     }
   }
   Module* target = &unit.module;
@@ -255,10 +272,11 @@ std::optional<Wide> FindCheckedIntConstant(Program& program, Unit& unit,
       if (!require_found) {
         return std::nullopt;
       }
-      source.fail("E0110",
-                  std::string("unknown module qualification in ") + context +
-                      " '" + name + "'",
-                  span);
+      RecordThreadStop(source, "E0110",
+                       std::string("unknown module qualification in ") +
+                           context + " '" + name + "'",
+                       span);
+      return std::nullopt;
     }
     // R4-11: a concrete conformance's `const S.N` is a module constant named
     // "S.N".
@@ -266,26 +284,37 @@ std::optional<Wide> FindCheckedIntConstant(Program& program, Unit& unit,
   if (const Constant* found = LookupConstantOrAbort(*target, member)) {
     const Constant& constant = *found;
     if (target != &unit.module && !constant.public_symbol) {
-      source.fail(diagnostic_rules::with_subject(
-          source, "E0111",
-          "constant '" + name + "' is private to module " + target->name, span,
-          PrivateDeclaration{target->name, constant.name, constant.span}));
+      RecordThreadStop(
+          source,
+          diagnostic_rules::with_subject(
+              source, "E0111",
+              "constant '" + name + "' is private to module " + target->name,
+              span,
+              PrivateDeclaration{target->name, constant.name, constant.span}));
+      return std::nullopt;
     }
     RequireVisibleMember(program, unit, *target, member, name, span);
+    if (HasThreadBail()) {
+      return std::nullopt;
+    }
     if (constant.poisoned) {
-      throw Poisoned{};
+      RecordThreadPoisoned();
+      return std::nullopt;
     }
     if (!constant.expr->constant) {
-      source.fail("E0102",
-                  std::string(context) + " constant '" + name +
-                      "' must be declared before use with an integer value",
-                  span);
+      RecordThreadStop(
+          source, "E0102",
+          std::string(context) + " constant '" + name +
+              "' must be declared before use with an integer value",
+          span);
+      return std::nullopt;
     }
     if (!constant.type.integer()) {
-      source.fail("E0102",
-                  std::string(context) + " constant '" + name +
-                      "' must have an integer type",
-                  span);
+      RecordThreadStop(source, "E0102",
+                       std::string(context) + " constant '" + name +
+                           "' must have an integer type",
+                       span);
+      return std::nullopt;
     }
     for (const auto& u : program.units) {
       if (&u->module == target && u->source) {
@@ -302,9 +331,11 @@ std::optional<Wide> FindCheckedIntConstant(Program& program, Unit& unit,
     return *constant.expr->constant;
   }
   if (require_found) {
-    source.fail(MissingName(
-        source, diagnostic_rules::unknown_constant, name, span,
-        "unknown constant '" + name + "' in " + context, "resolve-constant"));
+    RecordThreadStop(
+        source, MissingName(source, diagnostic_rules::unknown_constant, name,
+                            span,
+                            "unknown constant '" + name + "' in " + context,
+                            "resolve-constant"));
   }
   return std::nullopt;
 }
@@ -312,7 +343,8 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
                           const LocalNames* locals) {
   auto& source = ActiveUnitSource(unit);
   auto invalid = [&](const std::string& what) {
-    source.fail("E0501", "invalid array length arithmetic: " + what, e.span);
+    RecordThreadStop(source, "E0501", "invalid array length arithmetic: " + what,
+                     e.span);
   };
   const Wide limit = (Wide{1} << 64) - 1;
   switch (e.kind) {
@@ -322,18 +354,20 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
           e.literal == Expr::Literal::CText ||
           e.literal == Expr::Literal::WText ||
           e.literal == Expr::Literal::DirEntries) {
-        source.fail("E0102",
-                    "an array length must be an integer, not a string literal",
-                    e.span);
+        RecordThreadStop(
+            source, "E0102",
+            "an array length must be an integer, not a string literal", e.span);
+        return {};
       }
       // HX1.4: a char / byte literal is not a count (its scalar was folded as
       // the length).
       if (e.literal == Expr::Literal::Char ||
           e.literal == Expr::Literal::Byte) {
-        source.fail(
-            "E0102",
+        RecordThreadStop(
+            source, "E0102",
             "an array length must be an integer, not a character literal",
             e.span);
+        return {};
       }
       const auto& text = e.text;
       unsigned base = 10;
@@ -343,7 +377,9 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
         at = 2;
       }
       if (at == text.size()) {
-        source.fail("E0003", "integer literal requires digits", e.span);
+        RecordThreadStop(source, "E0003", "integer literal requires digits",
+                         e.span);
+        return {};
       }
       Wide value = 0;
       bool previous_digit = false;
@@ -351,8 +387,10 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
         const char c = text[at];
         if (c == '_') {
           if (!previous_digit || at + 1 == text.size()) {
-            source.fail("E0003", "numeric separators must occur between digits",
-                        e.span);
+            RecordThreadStop(source, "E0003",
+                             "numeric separators must occur between digits",
+                             e.span);
+            return {};
           }
           previous_digit = false;
           continue;
@@ -363,11 +401,14 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
             : c >= 'A' && c <= 'F' ? static_cast<unsigned>(c - 'A' + 10)
                                    : 99;
         if (digit >= base) {
-          source.fail("E0003", "invalid array length literal", e.span);
+          RecordThreadStop(source, "E0003", "invalid array length literal",
+                           e.span);
+          return {};
         }
         value = value * base + digit;
         if (value > limit) {
           invalid("literal exceeds 2^64 - 1");
+          return {};
         }
         previous_digit = true;
       }
@@ -385,13 +426,19 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
         const Wide value = const_argument_value(p->type);
         if (value < 0) {
           invalid("const parameter '" + e.text + "' is negative");
+          return {};
         }
         return {value, nullptr};
       }
-      const Wide value = *FindCheckedIntConstant(program, unit, e.text, e.span,
-                                                 locals, "array length", true);
+      const auto found = FindCheckedIntConstant(program, unit, e.text, e.span,
+                                                locals, "array length", true);
+      if (HasThreadBail() || !found) {
+        return {};
+      }
+      const Wide value = *found;
       if (value < 0) {
         invalid("constant '" + e.text + "' is negative");
+        return {};
       }
       return {value, nullptr};
     }
@@ -401,11 +448,15 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
         LengthFold child = FoldLengthNode(program, unit, *e.args[0], locals);
         const bool parametric = fold_placeholder;
         fold_placeholder = outer || parametric;
+        if (HasThreadBail()) {
+          return {};
+        }
         if (child.expr) {
           return {0, MakeLengthUnary("-", std::move(child.expr), e.span)};
         }
         if (child.value != 0 && !parametric) {
           invalid("negative result");
+          return {};
         }
         return {0, nullptr};
       }
@@ -417,9 +468,16 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
       }
       const bool outer = std::exchange(fold_placeholder, false);
       LengthFold a = FoldLengthNode(program, unit, *e.args[0], locals);
+      if (HasThreadBail()) {
+        fold_placeholder = outer;
+        return {};
+      }
       LengthFold b = FoldLengthNode(program, unit, *e.args[1], locals);
       const bool parametric = fold_placeholder;
       fold_placeholder = outer || parametric;
+      if (HasThreadBail()) {
+        return {};
+      }
       if (a.expr || b.expr) {
         auto lhs = a.expr ? std::move(a.expr)
                           : MakeLengthInt(a.value, e.args[0]->span);
@@ -439,37 +497,50 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
         // layout yet.
         if (program.checking_phase == Program::phase_constants ||
             program.checking_phase == Program::phase_signatures) {
-          source.fail(
-              "E0901",
+          RecordThreadStop(
+              source, "E0901",
               "memory::" + *query +
                   " in a struct field or signature array length is not "
                   "implemented (fields resolve before layouts); use it in a "
                   "body or a const item",
               e.span);
+          return {};
         }
         if (const auto* code = BuiltinArgumentError(e, 1)) {
-          source.fail(code, "memory::" + *query + " takes one type argument",
-                      e.span);
+          RecordThreadStop(source, code,
+                           "memory::" + *query + " takes one type argument",
+                           e.span);
+          return {};
         }
         const Type t = ResolveType(program, unit, (*e.type_args)[0].type,
                                    (*e.type_args)[0].span, locals);
+        if (HasThreadBail()) {
+          return {};
+        }
         if (*query == "offset_of") {
-          return {Wide(OffsetPath(program, unit, t, e)), nullptr};
+          const uint64_t offset = OffsetPath(program, unit, t, e);
+          if (HasThreadBail()) {
+            return {};
+          }
+          return {Wide(offset), nullptr};
         }
         if (!e.args.empty()) {
-          source.fail("E0127", "memory::" + *query + "<T>() takes no arguments",
-                      e.span);
+          RecordThreadStop(source, "E0127",
+                           "memory::" + *query + "<T>() takes no arguments",
+                           e.span);
+          return {};
         }
         lowering::IrTypes types;
         std::set<std::string> open;
         const auto laid = CheckedIrShape(types, program, t, open);
         if (!laid) {
-          source.fail("E0102",
-                      "memory::" + *query + "<" +
-                          display_diagnostic_type(program, t) +
-                          ">() is not a constant here (a sized, concrete type "
-                          "is needed)",
-                      e.span);
+          RecordThreadStop(source, "E0102",
+                           "memory::" + *query + "<" +
+                               display_diagnostic_type(program, t) +
+                               ">() is not a constant here (a sized, concrete "
+                               "type is needed)",
+                           e.span);
+          return {};
         }
         return {Wide(*query == "size_of" ? types.alloc_size(*laid)
                                          : types.alignment(*laid)),
@@ -483,21 +554,27 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
         // L-7 slice 3: a const fn whose body is checked runs here (body-local
         // types).
         if (e.args.size() != f->parameters.size()) {
-          source.fail("E0102",
-                      "const fn '" + f->name + "' takes " +
-                          std::to_string(f->parameters.size()) + " arguments",
-                      e.span);
+          RecordThreadStop(source, "E0102",
+                           "const fn '" + f->name + "' takes " +
+                               std::to_string(f->parameters.size()) +
+                               " arguments",
+                           e.span);
+          return {};
         }
         std::vector<Wide> values;
         values.reserve(e.args.size());
         for (const auto& arg : e.args) {
           LengthFold folded = FoldLengthNode(program, unit, *arg, locals);
+          if (HasThreadBail()) {
+            return {};
+          }
           if (folded.expr) {
-            source.fail(
-                "E0901",
+            RecordThreadStop(
+                source, "E0901",
                 "const fn calls in array lengths cannot depend on a const "
                 "generic parameter yet",
                 arg->span);
+            return {};
           }
           values.push_back(folded.value);
         }
@@ -507,23 +584,28 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
         std::vector<Type> type_args;
         const size_t written = e.type_args ? e.type_args->size() : 0;
         if (written != f->generics.size()) {
-          source.fail("E0102",
-                      "const fn '" + f->name + "' takes " +
-                          std::to_string(f->generics.size()) +
-                          " type argument" +
-                          (f->generics.size() == 1 ? "" : "s") + ", got " +
-                          std::to_string(written),
-                      e.span);
+          RecordThreadStop(source, "E0102",
+                           "const fn '" + f->name + "' takes " +
+                               std::to_string(f->generics.size()) +
+                               " type argument" +
+                               (f->generics.size() == 1 ? "" : "s") + ", got " +
+                               std::to_string(written),
+                           e.span);
+          return {};
         }
         for (size_t i = 0; i < written; ++i) {
           const auto& arg = (*e.type_args)[i];
           if (arg.value) {
-            source.fail("E0102",
-                        "const fn '" + f->name + "' takes types, not values",
-                        arg.span);
+            RecordThreadStop(
+                source, "E0102",
+                "const fn '" + f->name + "' takes types, not values", arg.span);
+            return {};
           }
-          type_args.push_back(
-              ResolveType(program, unit, arg.type, arg.span, locals));
+          auto resolved = ResolveType(program, unit, arg.type, arg.span, locals);
+          if (HasThreadBail()) {
+            return {};
+          }
+          type_args.push_back(std::move(resolved));
         }
         lowering::IrTypes types;
         const auto hooks = ConstGenericsOf(program, types, unit.module.name);
@@ -534,25 +616,31 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
             },
             &hooks, std::move(type_args));
         if (!outcome.value) {
-          source.fail("E0835", "array length: " + outcome.error, e.span);
+          RecordThreadStop(source, "E0835", "array length: " + outcome.error,
+                           e.span);
+          return {};
         }
         return {*outcome.value, nullptr};
       }
       [[fallthrough]];
     case Expr::MethodCall:
-      source.fail("E0901",
-                  "array lengths call only a `const fn` whose body is checked "
-                  "(a body-local "
-                  "type); this call cannot run at compile time",
-                  e.span);
+      RecordThreadStop(
+          source, "E0901",
+          "array lengths call only a `const fn` whose body is checked "
+          "(a body-local "
+          "type); this call cannot run at compile time",
+          e.span);
+      return {};
     default:
       break;
   }
-  source.fail("E0102",
-              "array length must be a constant expression of integer literals, "
-              "const names and "
-              "+ - * /",
-              e.span);
+  RecordThreadStop(
+      source, "E0102",
+      "array length must be a constant expression of integer literals, "
+      "const names and "
+      "+ - * /",
+      e.span);
+  return {};
 }
 Wide FoldLengthValue(Program& program, Unit& unit, const Expr& e,
                      const LocalNames* locals) {
@@ -562,11 +650,15 @@ uint64_t FoldLength(Program& program, Unit& unit, const Expr& e,
                     const LocalNames* locals) {
   const PlaceholderScope placeholder_scope;
   const Wide value = FoldLengthValue(program, unit, e, locals);
+  if (HasThreadBail()) {
+    return 0;
+  }
   // Representation bound: lowering indexes and counts elements in i64.
   if (value > Wide{INT64_MAX}) {
-    ActiveUnitSource(unit).fail(
-        "E0002", "array length exceeds 2^63 - 1 elements (64-bit signed index)",
-        e.span);
+    RecordThreadStop(
+        ActiveUnitSource(unit), "E0002",
+        "array length exceeds 2^63 - 1 elements (64-bit signed index)", e.span);
+    return 0;
   }
   return static_cast<uint64_t>(value);
 }
@@ -577,6 +669,9 @@ Type ResolveArrayType(Program& program, Unit& unit, Type element,
     AstArenaPauseGuard pause;
     return FoldLengthNode(program, unit, length_expr, locals);
   }();
+  if (HasThreadBail()) {
+    return Type{};
+  }
   if (folded.expr) {
     std::shared_ptr<const Expr> shared_expr =
         to_shared_expr(std::move(folded.expr));
@@ -586,9 +681,11 @@ Type ResolveArrayType(Program& program, Unit& unit, Type element,
     return made;
   }
   if (folded.value > Wide{INT64_MAX}) {
-    ActiveUnitSource(unit).fail(
-        "E0002", "array length exceeds 2^63 - 1 elements (64-bit signed index)",
+    RecordThreadStop(
+        ActiveUnitSource(unit), "E0002",
+        "array length exceeds 2^63 - 1 elements (64-bit signed index)",
         length_expr.span);
+    return Type{};
   }
   return Type::array(std::move(element), static_cast<uint64_t>(folded.value));
 }
@@ -656,6 +753,9 @@ Type substitute_array_length(
     AstArenaPauseGuard pause;
     return SubstituteLengthNode(*array_type.length_expr, lookup, err_source);
   }();
+  if (HasThreadBail()) {
+    return Type{};
+  }
   if (folded.expr) {
     std::shared_ptr<const Expr> shared_expr =
         to_shared_expr(std::move(folded.expr));
@@ -668,7 +768,8 @@ Type substitute_array_length(
     const std::string msg =
         "array length exceeds 2^63 - 1 elements (64-bit signed index)";
     if (err_source) {
-      err_source->fail("E0002", msg, use_span);
+      RecordThreadStop(*err_source, "E0002", msg, use_span);
+      return Type{};
     }
     std::fprintf(stderr, "internal error: %s\n", msg.c_str());
     std::fflush(stderr);

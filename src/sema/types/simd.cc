@@ -7,6 +7,7 @@
 #include <string>
 #include <utility>
 
+#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/generic_param.h"
@@ -90,17 +91,19 @@ bool SimdTemplate(Program& program, Unit& unit, const std::string& name) {
 Type SimdType(Source& source, const Type& lane, Wide lanes, Span span) {
   if (lane.form != Type::Named || !(lane.integer() || lane.floating()) ||
       lane.character()) {
-    source.fail(
-        "E0850",
+    RecordThreadStop(
+        source, "E0850",
         "Simd lane type must be an integer, float, f16 or bf16 type, found " +
             display_type(lane),
         span);
+    return Type{};
   }
   if (lanes < 1 || lanes > 64) {
-    source.fail(
-        "E0850",
+    RecordThreadStop(
+        source, "E0850",
         "Simd lane count must be 1 to 64, found " + const_argument_text(lanes),
         span);
+    return Type{};
   }
   return Type::simd_of(lane, static_cast<uint64_t>(lanes));
 }

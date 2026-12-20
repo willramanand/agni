@@ -10,6 +10,7 @@
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
 #include "import_insertion.hpp"
+#include "diagnostics/recovery.h"
 #include "language/lang_items.h"
 #include "model/ast.h"
 #include "model/program.h"
@@ -135,9 +136,8 @@ bool StringImportName(std::string_view name) {
   return name == "String" ||
          name == lang_item_spec(LangItem::StringView).name();
 }
-[[noreturn]] void FailLookup(Program& program, Unit& unit,
-                             const std::string& name, Span span,
-                             MissingLookup lookup, const std::string& written) {
+void FailLookup(Program& program, Unit& unit, const std::string& name,
+                Span span, MissingLookup lookup, const std::string& written) {
   auto& source = ActiveUnitSource(unit);
   const bool type = lookup == MissingLookup::kType;
   const auto facade = lookup == MissingLookup::kFunction
@@ -168,7 +168,7 @@ bool StringImportName(std::string_view name) {
       diagnostic.facts->reviews.push_back(std::move(*fix));
     }
   }
-  source.fail(std::move(diagnostic));
+  RecordThreadStop(source, std::move(diagnostic));
 }
 
 }  // namespace crux

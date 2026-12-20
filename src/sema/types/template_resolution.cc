@@ -8,7 +8,7 @@
 
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "language/lang_items.h"
 #include "model/borrow_traits.h"
 #include "model/declarations.h"
@@ -81,9 +81,13 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
     auto& src = ActiveUnitSource(unit);
     const auto at = GenericNameSpan(src, type.name.str(), written, span);
     ResolveType(program, unit, Type{type.name}, at, locals);
-    src.fail("E0102",
-             "type '" + type.name + "' is not generic; drop the type arguments",
-             at);
+    if (HasThreadBail()) {
+      return Type{};
+    }
+    RecordThreadStop(
+        src, "E0102",
+        "type '" + type.name + "' is not generic; drop the type arguments", at);
+    return Type{};
   }
   const bool is_public = structure     ? structure->public_symbol
                          : enumeration ? enumeration->public_symbol
@@ -91,27 +95,40 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
   if (target != &unit.module && !is_public) {
     auto& src = ActiveUnitSource(unit);
     if (alias) {
-      src.fail(diagnostic_rules::with_subject(
-          src, "E0111",
-          "type alias '" + type.name + "' is private to module " + target->name,
-          span, PrivateDeclaration{target->name, alias->name, alias->span}));
+      RecordThreadStop(
+          src,
+          diagnostic_rules::with_subject(
+              src, "E0111",
+              "type alias '" + type.name + "' is private to module " +
+                  target->name,
+              span, PrivateDeclaration{target->name, alias->name, alias->span}));
+      return Type{};
     }
-    src.fail(diagnostic_rules::with_subject(
-        src, "E0111",
-        "type '" + type.name + "' is private to module " + target->name, span,
-        PrivateDeclaration{target->name,
-                           structure ? structure->name : enumeration->name,
-                           structure ? structure->span : enumeration->span}));
+    RecordThreadStop(
+        src, diagnostic_rules::with_subject(
+                 src, "E0111",
+                 "type '" + type.name + "' is private to module " +
+                     target->name,
+                 span,
+                 PrivateDeclaration{
+                     target->name,
+                     structure ? structure->name : enumeration->name,
+                     structure ? structure->span : enumeration->span}));
+    return Type{};
   }
   if (const auto selected = FindModuleMember(program, unit, type.name.str())) {
     RequireVisibleMember(program, unit, *target, selected->second,
                          type.name.str(), span);
+    if (HasThreadBail()) {
+      return Type{};
+    }
   }
   const bool poisoned = structure     ? structure->poisoned
                         : enumeration ? enumeration->poisoned
                                       : alias->poisoned;
   if (poisoned && !program.navigating) {
-    throw Poisoned{};
+    RecordThreadPoisoned();
+    return Type{};
   }
   if (alias) {
     if (const auto& owner = OwnerUnit(program, *target); owner.source) {
@@ -146,20 +163,25 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
     // The template check (cycles, unknown names) runs once, before any
     // expansion; navigation never resolves (see resolve_type's alias path).
     if (program.navigating) {
-      throw Poisoned{};
+      RecordThreadPoisoned();
+      return Type{};
     }
     ResolveAlias(program, OwnerUnit(program, *target), *alias);
+    if (HasThreadBail()) {
+      return Type{};
+    }
   }
   const auto& generics = structure     ? structure->generics
                          : enumeration ? enumeration->generics
                                        : alias->generics;
   if (written.size() != generics.size()) {
     auto& src = ActiveUnitSource(unit);
-    src.fail("E0102",
-             "type '" + type.name + "' takes " +
-                 std::to_string(generics.size()) + " type argument(s), got " +
-                 std::to_string(written.size()),
-             GenericNameSpan(src, type.name.str(), written, span));
+    RecordThreadStop(
+        src, "E0102",
+        "type '" + type.name + "' takes " + std::to_string(generics.size()) +
+            " type argument(s), got " + std::to_string(written.size()),
+        GenericNameSpan(src, type.name.str(), written, span));
+    return Type{};
   }
   std::vector<Type> args;
   for (size_t i = 0; i < written.size(); ++i) {
@@ -167,41 +189,54 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
     if (param.const_type) {
       args.push_back(ConstTypeArgument(program, unit, param, type.name.str(),
                                        written[i], locals));
+      if (HasThreadBail()) {
+        return Type{};
+      }
       continue;
     }
     if (written[i].value) {
-      ActiveUnitSource(unit).fail("E0102",
-                                  "type parameter '" + param.name + "' of '" +
-                                      type.name +
-                                      "' takes a type, not a constant",
-                                  written[i].span);
+      RecordThreadStop(ActiveUnitSource(unit), "E0102",
+                       "type parameter '" + param.name + "' of '" + type.name +
+                           "' takes a type, not a constant",
+                       written[i].span);
+      return Type{};
     }
     const bool uninit_arg = program.is_lang_item(LangItem::Uninit, structure);
     const UninitLinearArrayScope uninit_scope(uninit_arg);
     auto arg = written[i].resolved ? written[i].type
                                    : ResolveType(program, unit, written[i].type,
                                                  written[i].span, locals);
+    if (HasThreadBail()) {
+      return Type{};
+    }
     if (arg.name == "void") {
       VoidResultUse::Fail(program, ActiveUnitSource(unit), written[i].span,
                           ValueRequirement::TypeArgument);
+      return Type{};
     }
     if (!param.ref && !param.owned_bound && !param.fn_signature &&
         stores_borrow(arg)) {
       RejectBorrowedArgument(program, ActiveUnitSource(unit), written[i].span,
                              param, arg, type.name.str(),
                              BoundOwner(program, generics), false);
+      if (HasThreadBail()) {
+        return Type{};
+      }
     } else if (!param.ref && param.fn_signature && param.transfer_bound &&
                stores_borrow(arg)) {
-      diagnostic_rules::fail(
-          ActiveUnitSource(unit), diagnostic_rules::borrow_transfer_capture,
-          written[i].span,
-          "closure for '" + param.name + "' in '" + type.name.str() +
-              "' borrows its captures, but a Transfer closure may outlive this "
-              "frame (move them in with `fn [move x, ..]`)",
-          "pass-closure",
-          "Pass a closure whose captures own their data for the lifetime of "
-          "the task.",
-          param.name);
+      RecordThreadStop(
+          ActiveUnitSource(unit),
+          diagnostic_rules::make_diagnostic(
+              ActiveUnitSource(unit), diagnostic_rules::borrow_transfer_capture,
+              written[i].span,
+              "closure for '" + param.name + "' in '" + type.name.str() +
+                  "' borrows its captures, but a Transfer closure may outlive "
+                  "this frame (move them in with `fn [move x, ..]`)",
+              "pass-closure",
+              "Pass a closure whose captures own their data for the lifetime "
+              "of the task.",
+              param.name));
+      return Type{};
     }
     // HX1.4 (L1418): a `<linear U>` parameter of the enclosing body counts too
     // (`let s: Shared<U>? = ..`, a `Box<U>` parameter), not only a linear
@@ -218,7 +253,9 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
       message += "' does not admit linear types (declare `<linear ";
       message += param.name;
       message += ">`)";
-      ActiveUnitSource(unit).fail("E0126", message, written[i].span);
+      RecordThreadStop(ActiveUnitSource(unit), "E0126", message,
+                       written[i].span);
+      return Type{};
     }
     args.push_back(std::move(arg));
   }
@@ -238,6 +275,9 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
     if (bounded && !program.navigating) {
       if (!concrete || program.instance_bounds_ready) {
         CheckInstanceBounds(program, generics, args, alias->name, unit, span);
+        if (HasThreadBail()) {
+          return Type{};
+        }
       } else {
         if (active_body_ctx && active_body_ctx->speculative) {
           DeferNonInstanceTask();

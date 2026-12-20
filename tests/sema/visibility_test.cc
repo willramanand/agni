@@ -8,7 +8,7 @@
 #include <string>
 
 #include "checked_module.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "language/lang_items.h"
 #include "model/declarations.h"
 #include "model/module.h"
@@ -52,13 +52,12 @@ void TestVisibility() {
   context.program = &program;
   const ScopedWorkerContext worker(context);
   auto hidden = [&]() {
-    try {
-      RequireVisibleMember(program, caller, owner.module, "item", "defs.item",
-                           {0, 4});
-    } catch (const Stop&) {
-      return true;
-    }
-    return false;
+    ClearThreadBail();
+    RequireVisibleMember(program, caller, owner.module, "item", "defs.item",
+                         {0, 4});
+    const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+    ClearThreadBail();
+    return stopped;
   };
   Require(hidden() && worker_source.diagnostics.back().code == "E0111" &&
               worker_source.diagnostics.back().message.find("pub(pkg)") !=
@@ -97,12 +96,10 @@ void TestInterfaceLookup() {
               !InterfaceOf(program, spelled),
           "interface referent did not require a module");
   iface.generics.emplace_back();
-  bool rejected = false;
-  try {
-    ReferenceInterface(program, unit, spelled, {0, 1});
-  } catch (const Stop&) {
-    rejected = true;
-  }
+  ClearThreadBail();
+  ReferenceInterface(program, unit, spelled, {0, 1});
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(rejected && unit.source->diagnostics.back().code == "E0901" &&
               FindWrittenInterface(program, unit, spelled) == &iface,
           "registration and dynamic dispatch policies were conflated");
@@ -118,12 +115,10 @@ void TestLiteralRole() {
   program.lang_structs[static_cast<size_t>(LangItem::StringView)] = &view;
   Source source;
   source.text = "x";
-  bool rejected = false;
-  try {
-    StringViewType(program, source, {0, 1});
-  } catch (const Stop&) {
-    rejected = true;
-  }
+  ClearThreadBail();
+  StringViewType(program, source, {0, 1});
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(rejected && source.diagnostics.at(0).code == "E0801",
           "accepted declaration with the wrong literal role");
   view.type.traits = std::make_shared<TypeTraits>();

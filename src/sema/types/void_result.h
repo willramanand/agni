@@ -36,8 +36,8 @@ struct VoidResultUse {
   VoidResultUse& operator=(const VoidResultUse&) = delete;
   ~VoidResultUse() { current = previous; }
 
-  [[noreturn]] static void Fail(const Program& program, Source& source,
-                                Span span, ValueRequirement::Kind kind);
+  static void Fail(const Program& program, Source& source, Span span,
+                   ValueRequirement::Kind kind);
 };
 
 }  // namespace crux

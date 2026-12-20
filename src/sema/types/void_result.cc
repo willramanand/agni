@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "model/generic_param.h"
 #include "source/source_file.h"
 #include "source/span.h"
@@ -36,12 +37,13 @@ const char* Explanation(ValueRequirement::Kind kind) {
 }
 
 }  // namespace
-[[noreturn]] void VoidResultUse::Fail(const Program& p, Source& source,
-                                      Span span, ValueRequirement::Kind kind) {
+void VoidResultUse::Fail(const Program& p, Source& source, Span span,
+                         ValueRequirement::Kind kind) {
   std::string reason = Explanation(kind);
   const auto* site = current;
   if (!site || &site->program != &p) {
-    source.fail("E0102", std::move(reason), span);
+    RecordThreadStop(source, "E0102", std::move(reason), span);
+    return;
   }
   const std::string message = site->callback
                                   ? "this callback returns `void`. Return a "
@@ -57,7 +59,7 @@ const char* Explanation(ValueRequirement::Kind kind) {
          "callable bound declared here"});
   }
   diagnostic.related.push_back({source.locate(span), std::move(reason)});
-  site->caller.fail(std::move(diagnostic));
+  RecordThreadStop(site->caller, std::move(diagnostic));
 }
 
 }  // namespace crux

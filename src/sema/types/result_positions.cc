@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "diagnostics/recovery.h"
 #include "model/program.h"
 #include "model/type.h"
 #include "model/type_facts.h"
@@ -176,13 +177,13 @@ void ChargeNominalResults(Program& program, Source& source, const Type& type,
   }
   SpendResultPositions(program, source, NominalResultPositions(program, type));
   if (ActiveAliasResultPositions(program) > program.alias_result_budget) {
-    source.fail("E0002",
-                "type uses reach more nested result positions (through "
-                "aliases, struct fields "
-                "and enum payloads) than one per source byte (at least 4 Mi); "
-                "results are "
-                "tracked per position",
-                span);
+    RecordThreadStop(
+        source, "E0002",
+        "type uses reach more nested result positions (through aliases, struct "
+        "fields and enum payloads) than one per source byte (at least 4 Mi); "
+        "results are tracked per position",
+        span);
+    return;
   }
 }
 // Values whose type is never spelled where they appear (inferred lets, call
@@ -203,13 +204,13 @@ void ChargeValueResults(Program& program, Source& source, const Type& type,
                        SaturatingAdd(ResultPositions(program, type),
                                      NominalResultPositions(program, type)));
   if (ActiveAliasResultPositions(program) > program.alias_result_budget) {
-    source.fail("E0002",
-                "values reach more nested result positions (through aliases, "
-                "struct fields "
-                "and enum payloads) than one per source byte (at least 4 Mi); "
-                "results are "
-                "tracked per position",
-                span);
+    RecordThreadStop(
+        source, "E0002",
+        "values reach more nested result positions (through aliases, struct "
+        "fields and enum payloads) than one per source byte (at least 4 Mi); "
+        "results are tracked per position",
+        span);
+    return;
   }
 }
 

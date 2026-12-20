@@ -18,6 +18,7 @@
 #include "ir/type_shape.h"
 #include "language/builtin_roles.h"
 #include "model/ast.h"
+#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/module.h"
@@ -120,9 +121,10 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
                     const Expr& call) {
   auto& source = ActiveUnitSource(unit);
   if (call.args.size() != 1) {
-    source.fail("E0834",
-                "memory::offset_of<T>(.field.path) takes one field path",
-                call.span);
+    RecordThreadStop(source, "E0834",
+                     "memory::offset_of<T>(.field.path) takes one field path",
+                     call.span);
+    return 0;
   }
   std::vector<std::pair<std::string, Span>> path;
   const Expr* step = call.args[0].get();
@@ -132,8 +134,10 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
   }
   if (step->kind != Expr::Variant || !step->text.starts_with('.') ||
       !step->args.empty() || step->parenthesized) {
-    source.fail("E0834", "offset_of needs a field path `.field.path`",
-                call.args[0]->span);
+    RecordThreadStop(source, "E0834",
+                     "offset_of needs a field path `.field.path`",
+                     call.args[0]->span);
+    return 0;
   }
   path.emplace_back(step->text.substr(1), step->span);
   std::reverse(path.begin(), path.end());
@@ -145,13 +149,14 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
                            ? program.structures->find(at.name)
                            : program.structures->end();
     if (found == program.structures->end()) {
-      source.fail("E0834",
-                  "offset_of path steps into `" +
-                      display_diagnostic_type(program, at) +
-                      "`, which is not a struct; the path never goes through "
-                      "references, "
-                      "pointers, views, enums or arrays",
-                  span);
+      RecordThreadStop(source, "E0834",
+                       "offset_of path steps into `" +
+                           display_diagnostic_type(program, at) +
+                           "`, which is not a struct; the path never goes "
+                           "through references, "
+                           "pointers, views, enums or arrays",
+                       span);
+      return 0;
     }
     const auto& structure = *found->second;
     const auto& fields = structure.fields;
@@ -159,24 +164,27 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
         std::find_if(fields.begin(), fields.end(),
                      [&](const Field& f) { return f.name == name; });
     if (field == fields.end()) {
-      source.fail("E0834",
-                  "offset_of path: unknown field '" + name + "' on " +
-                      display_diagnostic_type(program, at),
-                  span);
+      RecordThreadStop(source, "E0834",
+                       "offset_of path: unknown field '" + name + "' on " +
+                           display_diagnostic_type(program, at),
+                       span);
+      return 0;
     }
     if (structure.module_name != unit.module.name &&
         (!structure.public_symbol || !field->public_symbol ||
          PackageHidden(program, unit, *field, structure.module_name))) {
-      source.fail(
-          "E0111",
+      RecordThreadStop(
+          source, "E0111",
           "field '" + name + "' is private to module " + structure.module_name,
           span);
+      return 0;
     }
     if (layout::BitWidth(*field) != 0) {
-      source.fail("E0834",
-                  "offset_of path names bitfield '" + name +
-                      "', which has no byte offset of its own",
-                  span);
+      RecordThreadStop(source, "E0834",
+                       "offset_of path names bitfield '" + name +
+                           "', which has no byte offset of its own",
+                       span);
+      return 0;
     }
     indices.push_back(static_cast<size_t>(field - fields.begin()));
     parents.push_back(at);
@@ -186,13 +194,14 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
   std::set<std::string> open;
   const auto laid = CheckedIrShape(types, program, root, open);
   if (!laid) {
-    source.fail("E0834",
-                "offset_of needs a laid-out struct; `" +
-                    display_diagnostic_type(program, root) +
-                    "` is not one here (a generic parameter answers per "
-                    "instance only for "
-                    "size_of / align_of)",
-                call.span);
+    RecordThreadStop(source, "E0834",
+                     "offset_of needs a laid-out struct; `" +
+                         display_diagnostic_type(program, root) +
+                         "` is not one here (a generic parameter answers per "
+                         "instance only for "
+                         "size_of / align_of)",
+                     call.span);
+    return 0;
   }
   // H3.3a: a bitfield record's bytes are opaque to FieldOffset; the engine
   // places its fields.

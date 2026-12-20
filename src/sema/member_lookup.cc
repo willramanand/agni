@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "language/lang_items.h"
+#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/module.h"
 #include "model/program.h"
@@ -201,17 +202,18 @@ const Interface* ReferenceInterface(Program& program, Unit& unit,
   }
   const auto& candidate = *found;
   if (home != &unit.module && !candidate.public_symbol) {
-    ActiveUnitSource(unit).fail(
-        "E0111",
+    RecordThreadStop(
+        ActiveUnitSource(unit), "E0111",
         "interface '" + written.name + "' is private to module " + home->name,
         span);
+    return nullptr;
   }
   if (!candidate.generics.empty() || written.args) {
-    ActiveUnitSource(unit).fail("E0901",
-                                "a reference to generic interface '" +
-                                    written.name +
-                                    "' (dynamic dispatch) is not implemented",
-                                span);
+    RecordThreadStop(ActiveUnitSource(unit), "E0901",
+                     "a reference to generic interface '" + written.name +
+                         "' (dynamic dispatch) is not implemented",
+                     span);
+    return nullptr;
   }
   if (const auto info = FindDeprecation(candidate.annotations)) {
     EmitDeprecationWarning(program, unit, ActiveUnitSource(unit), span,

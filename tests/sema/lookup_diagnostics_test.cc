@@ -8,7 +8,7 @@
 
 #include "checked_module.h"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/program.h"
@@ -31,12 +31,13 @@ void TestLookup() {
   const auto diagnose = [&](const std::string& name,
                             const std::string& written) -> const Diagnostic& {
     const auto at = source.text.find(name);
-    try {
-      FailLookup(program, unit, name, {at, at + name.size()},
-                 MissingLookup::kType, written);
-    } catch (const Stop&) {
-      return source.diagnostics.back();
-    }
+    ClearThreadBail();
+    FailLookup(program, unit, name, {at, at + name.size()},
+               MissingLookup::kType, written);
+    Require(CurrentThreadBail() == ThreadBailKind::kStop,
+            "lookup did not record stop bail");
+    ClearThreadBail();
+    return source.diagnostics.back();
   };
   const auto& unknown = diagnose("ArrayList", "");
   Require(unknown.code == "E0100" && unknown.facts &&
@@ -105,12 +106,10 @@ void TestLayout() {
   Require(OffsetPath(program, unit, Type{"test.Outer"}, call) == 8,
           "nested layout lost one record offset");
   call.args.front()->text = "missing";
-  bool rejected = false;
-  try {
-    OffsetPath(program, unit, Type{"test.Outer"}, call);
-  } catch (const Stop&) {
-    rejected = true;
-  }
+  ClearThreadBail();
+  OffsetPath(program, unit, Type{"test.Outer"}, call);
+  const bool rejected = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(rejected && unit.source->diagnostics.back().code == "E0834",
           "unknown field accepted in layout query");
 }
