@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_SEMA_TYPES_CONSTRUCTION_H_
 #define AGNI_SRC_SEMA_TYPES_CONSTRUCTION_H_
 
+#include <string>
 #include <vector>
 
 #include "source/span.h"
@@ -22,6 +23,13 @@ struct Enumeration;
 Type InstantiateType(Program& program, const Structure* structure,
                      const Enumeration* enumeration, std::vector<Type> args,
                      Unit* use = nullptr, Span use_span = {});
+
+// Refresh annotations after a template's delayed annotation pass.
+void CopyInstanceAnnotations(Structure& instance, const Structure& generic);
+void CopyInstanceAnnotations(Enumeration& instance, const Enumeration& generic);
+
+// Empty for supported atomic values and unresolved parameters.
+std::string AtomicLockFree(const Program& program, const Type& value);
 
 Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements,
                Span span);

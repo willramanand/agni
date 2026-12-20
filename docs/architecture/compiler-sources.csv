@@ -913,3 +913,4 @@ src/checker.cpp,src/sema/types/resolve.h,sema,src/sema/types/resolve.h,6,all,,se
 src/checker.cpp,src/sema/generics/instance_bounds.h,sema,src/sema/generics/instance_bounds.h,6,all,,expose initial and deferred generic bound validation
 src/checker.cpp,src/sema/generics/settle_instances.h,sema,src/sema/generics/settle_instances.h,6,all,,settle concrete instance groups and poison failed layouts
 src/checker.cpp,src/sema/generics/settle_instances.cc,sema,src/sema/generics/settle_instances.cc,6,all,crux_frontend,settle concrete instance groups and poison failed layouts
+src/checker.cpp,src/sema/generics/instantiate.cc,sema,src/sema/generics/instantiate.cc,6,all,crux_frontend,instantiate concrete nominal and tuple types

@@ -1,0 +1,147 @@
+#include <cstddef>
+#include <exception>
+#include <iostream>
+#include <memory>
+#include <vector>
+
+#include "checked_module.h"
+#include "diagnostics/stop.h"
+#include "model/declarations.h"
+#include "model/generic_param.h"
+#include "model/program.h"
+#include "model/traits.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "sema/body/worker_context.h"
+#include "sema/generics/instance_bounds.h"
+#include "sema/generics/settle_instances.h"
+#include "sema/passes/deprecation_scope.h"
+#include "sema/types/construction.h"
+#include "sema/types/void_result.h"
+#include "source/source_file.h"
+
+namespace crux {
+namespace {
+using testing::Require;
+void TestConstruction() {
+  auto program = testing::CheckModule(
+      "struct Box<T: Copy>{field:T;} enum Maybe<T: Copy>{some{field:T},none}");
+  auto& unit = *program.units.at(0);
+  auto& box = unit.module.structures.at(0);
+  auto& maybe = unit.module.enumerations.at(0);
+  const Type arg{"u32"};
+  const Type record = InstantiateType(program, &box, nullptr, {arg}, &unit, {});
+  const Type variant =
+      InstantiateType(program, nullptr, &maybe, {arg}, &unit, {});
+  const size_t bytes = program.instance_name_bytes;
+  Require(InstantiateType(program, &box, nullptr, {arg}, &unit, {}) == record &&
+              InstantiateType(program, nullptr, &maybe, {arg}, &unit, {}) ==
+                  variant &&
+              program.instance_name_bytes == bytes,
+          "repeated instantiation changed identity");
+  auto* structure = program.structures->at(record.name.str());
+  auto* enumeration = program.enumerations->at(variant.name.str());
+  Require(structure->fields.at(0).type == arg &&
+              enumeration->variants.at(0).fields.at(0).type == arg &&
+              StructureHasNoPadding(program, *structure),
+          "failed to settle substituted fields");
+  Require(!program.type_parameters && !program.instance_nesting &&
+              program.unsettled_instances.empty(),
+          "unfinished instance escaped");
+  BodyCheckContext context;
+  context.speculative = true;
+  bool deferred = false;
+  try {
+    const ScopedWorkerContext worker(context);
+    InstantiateType(program, &box, nullptr, {Type{"u64"}}, &unit, {});
+  } catch (const DeferBodyTask&) {
+    deferred = true;
+  }
+  Require(deferred && context.miss_request &&
+              context.miss_request->args.at(0).name == "u64" &&
+              program.instance_name_bytes == bytes,
+          "worker did not defer new instance");
+  program.unsettled_instances = {record.name.str(), variant.name.str()};
+  DiscardPendingInstances(program);
+  Require(structure->poisoned && enumeration->poisoned &&
+              program.unsettled_instances.empty(),
+          "discard did not poison entire group");
+  bool poisoned = false;
+  try {
+    InstantiateType(program, &box, nullptr, {arg}, &unit, {});
+  } catch (const Poisoned&) {
+    poisoned = true;
+  }
+  Require(poisoned, "reused poisoned instance");
+}
+void TestDeferredBounds() {
+  Program program;
+  auto unit = testing::ParseModule("", "test", false);
+  std::vector<GenericParam> generics(2);
+  generics[1].name = "T";
+  generics[1].copy_bound = true;
+  Type value{"test.Later"};
+  value.traits = std::make_shared<TypeTraits>();
+  CheckInstanceBounds(program, generics, {Type{"u32"}, value}, "Holder", *unit,
+                      {2, 3});
+  Require(program.deferred_bounds.size() == 1 &&
+              program.deferred_bounds[0].param_indices.size() == 1 &&
+              program.deferred_bounds[0].param_indices[0] == 1,
+          "wrong deferred arguments");
+  program.traits_final = true;
+  RecheckBounds(program, program.deferred_bounds[0]);
+  Require(
+      program.deferred_bounds.size() == 1 && unit->source->diagnostics.empty(),
+      "successful retry deferred again");
+}
+void TestFailureContext() {
+  Program program;
+  Source source;
+  Source caller;
+  source.text = "field";
+  caller.text = "use";
+  bool stopped = false;
+  try {
+    const DeprecatedOwnerGuard owner(&source);
+    const DeprecatedOwnerGuard nested(nullptr);
+    const DeprecatedSuppressGuard suppress;
+    const DeprecatedSuppressGuard keep(false);
+    Require(DeprecatedOwnerGuard::Owner() == &source &&
+                DeprecatedSuppressGuard::Suppressed(),
+            "nested owner lost");
+    const VoidResultUse callback(program, caller, {1, 2}, nullptr, nullptr);
+    VoidResultUse::Fail(program, source, {2, 3}, ValueRequirement::Field);
+  } catch (const Stop&) {
+    stopped = true;
+  }
+  Require(stopped && !DeprecatedSuppressGuard::Suppressed() &&
+              !DeprecatedOwnerGuard::Owner(),
+          "deprecation scope leak");
+  Require(caller.diagnostics.size() == 1 &&
+              caller.diagnostics.at(0).span.start == 1 &&
+              caller.diagnostics[0].related.size() == 1 &&
+              source.diagnostics.empty(),
+          "error routed to wrong site");
+  stopped = false;
+  try {
+    VoidResultUse::Fail(program, source, {2, 3}, ValueRequirement::Field);
+  } catch (const Stop&) {
+    stopped = true;
+  }
+  Require(stopped && source.diagnostics.size() == 1 &&
+              source.diagnostics[0].message ==
+                  "struct fields cannot have type void",
+          "caller context escaped");
+}
+}  // namespace
+}  // namespace crux
+int main() {
+  try {
+    crux::TestConstruction();
+    crux::TestDeferredBounds();
+    crux::TestFailureContext();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}
