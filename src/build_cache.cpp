@@ -4238,12 +4238,6 @@ namespace {
 constexpr std::string_view surface_deps_header = "crux-surface-deps 1\n";
 constexpr std::string_view surface_deps_mac_domain = "crux-surface-deps-mac-1\n";
 
-Digest hash_surface_facet(std::string_view domain, std::string_view text) {
-    Hasher hasher;
-    hasher.update(domain).update(text);
-    return hasher.digest();
-}
-
 std::optional<size_t> parse_strict_decimal(std::string_view sv, size_t min_val, size_t max_val) {
     if (sv.empty() || sv.size() > 20 || (sv.size() > 1 && sv.front() == '0')) {
         return std::nullopt;
@@ -4260,18 +4254,6 @@ std::optional<size_t> parse_strict_decimal(std::string_view sv, size_t min_val, 
 size_t surface_dep_size_bound(size_t entries) {
     const uint64_t scaled = 256 + static_cast<uint64_t>(entries) * 340;
     return static_cast<size_t>(std::min<uint64_t>(scaled, surface_dep_max_bytes));
-}
-
-SplitSurfaceHash compute_split_surface_hash(std::string_view decl_text,
-                                            std::string_view layout_text,
-                                            std::string_view borrow_text,
-                                            std::string_view inline_text) {
-    SplitSurfaceHash out;
-    out.decl = hash_surface_facet("crux-surface-decl-1\n", decl_text);
-    out.layout = hash_surface_facet("crux-surface-layout-1\n", layout_text);
-    out.borrow_export = hash_surface_facet("crux-surface-borrow-1\n", borrow_text);
-    out.inline_body = hash_surface_facet("crux-surface-inline-1\n", inline_text);
-    return out;
 }
 
 uint8_t split_surface_changed_mask(const SplitSurfaceHash& prev, const SplitSurfaceHash& next) {
