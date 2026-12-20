@@ -47,6 +47,7 @@
 #include "driver/output_plan.h"
 #include "driver/pinning_report.h"
 #include "driver/snapshot_plan.h"
+#include "driver/summary_plan.h"
 #include "driver/summary_retry.h"
 #include "driver/warm_recheck.h"
 #include "driver/warm_store.h"
@@ -210,7 +211,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                               file_plan.lto_key);
         };
         std::optional<FileLock> output_lock;
-        const auto request_slot = slot_for(build_identity.request.requested_output);
+        auto initial_slot = slot_for(build_identity.request.requested_output);
         const auto input_manifest_file = noop_manifest_file(build_identity.request);
         NoopProbe input_probe(file_request, build_identity.request, timings, fault);
         // Policy edits never invalidate native products. Validate before returning a cached build.
@@ -267,72 +268,11 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                    {is_exec, retry, syntax_failed, fault});
         SnapshotPlan snapshots(file_request, file_plan, build_identity, input_probe, timings,
                                {warm.reused, retry, syntax_failed, fault});
-        // P2 b4 (src/summary.hpp): module summaries on builds that reach the CGU store; every
-        // mode that reads checked bodies elsewhere (layout / lint / docs / header / emit-obj /
-        // panic gate / borrow facts / O2's whole-program CGU) runs without them. P2 a4b
-        // (D-P2.32): --release too, keeping the bodies O2 per-module CGUs copied checked.
-        std::optional<BodySummaries> summaries;
-        const auto summary_file = fs::absolute(file_request.cache_root / request_slot / "summaries");
-        const auto summary_size_file = fs::absolute(file_request.cache_root / request_slot / "summaries.size");
-        if (!warm.reused && file_request.command != "check" && !(file_plan.optimize && o2_cgus() == O2Cgus::whole) &&
-            !file_request.emit_obj && !file_request.emit_llvm && fault == IrFault::None && !file_plan.library && file_request.header_path.empty() &&
-            file_request.layout_path.empty() && !file_request.lint_check && !file_request.doc_check && !file_request.check_conventions &&
-            !file_request.doc_command && !file_plan.fuzzer && file_request.panic_gate.entries.empty() &&
-            file_request.panic_gate.allowlist_path.empty() && file_request.test_modules_path.empty() &&
-            !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS") &&
-            EnvironmentValue("AGNI_INTERNAL_SUMMARIES") != "off") {
-            summaries.emplace();
-            summaries->read = !retry && !file_request.no_incremental; // still recorded
-            summaries->trace = file_request.explain_cache || !file_request.timings_path.empty();
-            if (!summaries->read) {
-                summaries->miss = retry ? "stale_retry" : "bypassed";
-            }
-            summaries->context =
-                build_identity.compiler_identity + "\n" + target_description_json(*file_plan.selected) +
-                "\ncommand=" + file_request.command + (file_request.test_build ? " test" : "") +
-                (file_request.bench_build ? " bench" : "") + "\nconditions=" + build_conditions_key(file_plan.build) +
-                "\nsanitize=" + file_plan.sanitize_key + "\nunsafe=" + file_plan.unsafe_checks_key +
-                "\nrelease=" + (file_plan.optimize ? o2_cgus_name(o2_cgus()) : "0") +
-                (file_request.opt_level == 1 || file_request.opt_level == 3 ? "\nopt=" + file_plan.option : std::string()) +
-                (file_plan.lto_key.empty() ? std::string() : "\nlto=" + file_plan.lto_key);
-            // Every input-manifest context field too (borrow-work-scale, limits, stack size):
-            // what can change a check's outcome must change the prediction.
-            for (const auto& field : noop_context_fields(build_identity.request)) {
-                summaries->context += '\n' + std::to_string(field.size()) + ':' + field;
-            }
-            summaries->secret = input_probe.secret_value ? *input_probe.secret_value : cache_secret();
-            summaries->std_context = StdSummaryContext(file_request, file_plan, build_identity);
-            snapshots.EnsureStdCache(file_request, summaries->secret);
-            snapshots.std_ctx_key =
-                StdlibCache::summary_context_key(summaries->secret, summaries->std_context);
-            // Slice 2: read before the load, so recorded body spans can skip lexing.
-            if (summaries->read) {
-                timings.measure("summary_read", [&] {
-                    check_cache_links(file_request.cache_root, request_slot);
-                    if (auto cached_sum =
-                            daemon_lookup_summary_file(summary_file, summaries->secret)) {
-                        summaries->loaded = std::move(*cached_sum);
-                    } else if (auto file = read_summaries(summaries->secret, summary_file,
-                                                          summary_size_file)) {
-                        daemon_store_summary_file(summary_file, summaries->secret, *file);
-                        summaries->loaded = std::move(*file);
-                    } else if (summaries->trace) {
-                        std::error_code ec;
-                        summaries->miss =
-                            !fs::exists(summary_file, ec) && !ec ? "missing_file" : "invalid_file";
-                    }
-                    // When `std.cxmod` snapshot is active, leave `std_loaded` off so any
-                    // unhydrated stdlib units check with complete bodies and publish a 100%
-                    // self-contained snapshot (avoiding partial/skipped bodies in `std.cxmod`).
-                    if (snapshots.std_cache && snapshots.std_cache->enabled() && !snapshots.std_snapshot_want) {
-                        if (auto std_sum = snapshots.std_cache->load_summaries(snapshots.std_ctx_key)) {
-                            summaries->std_loaded = std::move(*std_sum);
-                        }
-                    }
-                });
-            }
-            summaries->index();
-        }
+        SummaryPlan summary_plan(file_request.cache_root, std::move(initial_slot));
+        const auto& request_slot = summary_plan.request_slot;
+        summary_plan.Read(file_request, file_plan, build_identity, input_probe, snapshots,
+                          timings, {warm.reused, retry, fault});
+        auto& summaries = summary_plan.bodies;
         if (!file_request.file_export.selector.empty()) {
             models = exporter.open(source, file_request.file_export.selector);
         }
@@ -2909,60 +2849,11 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 ReplaceFileContents(file_request.header_path, header_text);
             }
         }
-        // P2 b4: this build's summaries (every unit no plain body tainted), beside the input
-        // manifest's slot; unchanged bytes are left alone.
-        if (summaries && !warm.reused) {
-            timings.measure("summary_write", [&] {
-                check_cache_links(file_request.cache_root, request_slot);
-                // a4b: what this build's O2 CGUs copied (built or recorded) stays checked.
-                const auto copied = summary_copies(program, cgus, callees);
-                const auto collected_sum = collect_summaries(program, unit_inputs, &copied);
-                if (summaries->trace) {
-                    auto report = summaries->report(program, file_request.explain_cache);
-                    timings.counters.units_tainted = report.units_tainted;
-                    timings.counters.fns_tainted = report.fns_tainted;
-                    timings.summary_json = std::move(report.json);
-                    if (file_request.explain_cache) {
-                        const progress::Hold quiet;
-                        std::cerr << report.explanation;
-                    }
-                }
-                const auto text = format_summaries(summaries->secret, collected_sum);
-                const auto current = ReadBounded(summary_file, text.size() + 1);
-                if (current.status != BoundedRead::kOk || current.text != text) {
-                    fs::create_directories(summary_file.parent_path());
-                    ReplaceFileContents(summary_file, text);
-                }
-                daemon_store_summary_file(summary_file, summaries->secret, collected_sum);
-                // The size sidecar bounds the next build's pre-load read (summary.hpp).
-                const auto size_text = format_summary_size(summaries->secret, text.size());
-                const auto sized = ReadBounded(summary_size_file, size_text.size() + 1);
-                if (sized.status != BoundedRead::kOk || sized.text != size_text) {
-                    ReplaceFileContents(summary_size_file, size_text);
-                }
-                const auto reach_text =
-                    format_summary_reach(summaries->secret, program, *summaries,
-                                         summary_reach ? &*summary_reach : nullptr);
-                const auto reached = ReadBounded(summary_reach_file, reach_text.size() + 1);
-                if (reached.status != BoundedRead::kOk || reached.text != reach_text) {
-                    ReplaceFileContents(summary_reach_file, reach_text);
-                }
-                if (auto parsed_reach =
-                        parse_summary_reach(summaries->secret, reach_text, reach_text.size() + 1)) {
-                    daemon_store_summary_reach(summary_reach_file, summaries->secret,
-                                               *parsed_reach);
-                }
-                if (use_store && snapshots.std_cache && snapshots.std_cache->enabled()) {
-                    const auto fresh_std_sum =
-                        collect_std_summaries(program, cgus, unit_inputs, &copied);
-                    if (!fresh_std_sum.units.empty()) {
-                        const auto fresh_std_reach = collect_std_summary_reach(
-                            program, *summaries, summary_reach ? &*summary_reach : nullptr,
-                            std_reach ? &*std_reach : nullptr);
-                        snapshots.std_cache->publish_summaries(snapshots.std_ctx_key, fresh_std_sum, fresh_std_reach);
-                    }
-                }
-            });
+        if (!warm.reused) {
+            summary_plan.Publish(file_request, snapshots, timings,
+                                 {program, cgus, callees, unit_inputs, summary_reach_file,
+                                  summary_reach ? &*summary_reach : nullptr,
+                                  std_reach ? &*std_reach : nullptr, use_store});
         }
         std::vector<Digest> saved_source_digests;
         // P1c 15 (D42): the input manifest, written last: it vouches for the CGU manifest and

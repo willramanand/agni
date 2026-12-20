@@ -1,0 +1,192 @@
+#include "driver/summary_plan.h"
+
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <system_error>
+#include <utility>
+
+#include "backend/ir_failure.h"
+#include "codegen/cgu.hpp"
+#include "codegen/reachability.hpp"
+#include "daemon_cache.hpp"
+#include "driver/build_identity.h"
+#include "driver/file_plan.h"
+#include "driver/file_request.h"
+#include "driver/noop_probe.h"
+#include "driver/snapshot_plan.h"
+#include "hash.hpp"
+#include "noop.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
+#include "progress.hpp"
+#include "stdlib_cache.hpp"
+#include "summary.hpp"
+#include "target.hpp"
+
+namespace crux {
+namespace fs = std::filesystem;
+
+SummaryPlan::SummaryPlan(const fs::path& cache_root, fs::path slot)
+    : request_slot(std::move(slot)),
+      summary_file(fs::absolute(cache_root / request_slot / "summaries")),
+      summary_size_file(
+          fs::absolute(cache_root / request_slot / "summaries.size")) {}
+
+void SummaryPlan::Read(const FileRequest& file_request,
+                       const FilePlan& file_plan,
+                       const BuildIdentity& build_identity,
+                       const NoopProbe& input_probe, SnapshotPlan& snapshots,
+                       Timings& timings, SummaryOptions options) {
+  auto& summaries = bodies;
+  // P2 b4 (src/summary.hpp): module summaries on builds that reach the CGU
+  // store; every mode that reads checked bodies elsewhere (layout / lint / docs
+  // / header / emit-obj / panic gate / borrow facts / O2's whole-program CGU)
+  // runs without them. P2 a4b (D-P2.32): --release too, keeping the bodies O2
+  // per-module CGUs copied checked.
+  if (!options.warm && file_request.command != "check" &&
+      !(file_plan.optimize && o2_cgus() == O2Cgus::whole) &&
+      !file_request.emit_obj && !file_request.emit_llvm &&
+      options.fault == IrFault::None && !file_plan.library &&
+      file_request.header_path.empty() && file_request.layout_path.empty() &&
+      !file_request.lint_check && !file_request.doc_check &&
+      !file_request.check_conventions && !file_request.doc_command &&
+      !file_plan.fuzzer && file_request.panic_gate.entries.empty() &&
+      file_request.panic_gate.allowlist_path.empty() &&
+      file_request.test_modules_path.empty() &&
+      !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS") &&
+      EnvironmentValue("AGNI_INTERNAL_SUMMARIES") != "off") {
+    summaries.emplace();
+    summaries->read =
+        !options.retry && !file_request.no_incremental;  // still recorded
+    summaries->trace =
+        file_request.explain_cache || !file_request.timings_path.empty();
+    if (!summaries->read) {
+      summaries->miss = options.retry ? "stale_retry" : "bypassed";
+    }
+    summaries->context =
+        build_identity.compiler_identity + "\n" +
+        target_description_json(*file_plan.selected) +
+        "\ncommand=" + file_request.command +
+        (file_request.test_build ? " test" : "") +
+        (file_request.bench_build ? " bench" : "") +
+        "\nconditions=" + build_conditions_key(file_plan.build) +
+        "\nsanitize=" + file_plan.sanitize_key +
+        "\nunsafe=" + file_plan.unsafe_checks_key +
+        "\nrelease=" + (file_plan.optimize ? o2_cgus_name(o2_cgus()) : "0") +
+        (file_request.opt_level == 1 || file_request.opt_level == 3
+             ? "\nopt=" + file_plan.option
+             : std::string()) +
+        (file_plan.lto_key.empty() ? std::string()
+                                   : "\nlto=" + file_plan.lto_key);
+    // Every input-manifest context field too (borrow-work-scale, limits, stack
+    // size): what can change a check's outcome must change the prediction.
+    for (const auto& field : noop_context_fields(build_identity.request)) {
+      summaries->context += '\n' + std::to_string(field.size()) + ':' + field;
+    }
+    summaries->secret =
+        input_probe.secret_value ? *input_probe.secret_value : cache_secret();
+    summaries->std_context =
+        StdSummaryContext(file_request, file_plan, build_identity);
+    snapshots.EnsureStdCache(file_request, summaries->secret);
+    snapshots.std_ctx_key = StdlibCache::summary_context_key(
+        summaries->secret, summaries->std_context);
+    // Slice 2: read before the load, so recorded body spans can skip lexing.
+    if (summaries->read) {
+      timings.measure("summary_read", [&] {
+        check_cache_links(file_request.cache_root, request_slot);
+        if (auto cached_sum =
+                daemon_lookup_summary_file(summary_file, summaries->secret)) {
+          summaries->loaded = std::move(*cached_sum);
+        } else if (auto file = read_summaries(summaries->secret, summary_file,
+                                              summary_size_file)) {
+          daemon_store_summary_file(summary_file, summaries->secret, *file);
+          summaries->loaded = std::move(*file);
+        } else if (summaries->trace) {
+          std::error_code ec;
+          summaries->miss = !fs::exists(summary_file, ec) && !ec
+                                ? "missing_file"
+                                : "invalid_file";
+        }
+        // When `std.cxmod` snapshot is active, leave `std_loaded` off so any
+        // unhydrated stdlib units check with complete bodies and publish a 100%
+        // self-contained snapshot (avoiding partial/skipped bodies in
+        // `std.cxmod`).
+        if (snapshots.std_cache && snapshots.std_cache->enabled() &&
+            !snapshots.std_snapshot_want) {
+          if (auto std_sum =
+                  snapshots.std_cache->load_summaries(snapshots.std_ctx_key)) {
+            summaries->std_loaded = std::move(*std_sum);
+          }
+        }
+      });
+    }
+    summaries->index();
+  }
+}
+void SummaryPlan::Publish(const FileRequest& file_request,
+                          SnapshotPlan& snapshots, Timings& timings,
+                          const SummaryProducts& products) {
+  // P2 b4: this build's summaries (every unit no plain body tainted), beside
+  // the input manifest's slot; unchanged bytes are left alone.
+  if (!bodies) return;
+  auto& summaries = bodies;
+  timings.measure("summary_write", [&] {
+    check_cache_links(file_request.cache_root, request_slot);
+    // a4b: what this build's O2 CGUs copied (built or recorded) stays checked.
+    const auto copied =
+        summary_copies(products.program, products.cgus, products.callees);
+    const auto collected_sum =
+        collect_summaries(products.program, products.unit_inputs, &copied);
+    if (summaries->trace) {
+      auto report =
+          summaries->report(products.program, file_request.explain_cache);
+      timings.counters.units_tainted = report.units_tainted;
+      timings.counters.fns_tainted = report.fns_tainted;
+      timings.summary_json = std::move(report.json);
+      if (file_request.explain_cache) {
+        const progress::Hold quiet;
+        std::cerr << report.explanation;
+      }
+    }
+    const auto text = format_summaries(summaries->secret, collected_sum);
+    const auto current = ReadBounded(summary_file, text.size() + 1);
+    if (current.status != BoundedRead::kOk || current.text != text) {
+      fs::create_directories(summary_file.parent_path());
+      ReplaceFileContents(summary_file, text);
+    }
+    daemon_store_summary_file(summary_file, summaries->secret, collected_sum);
+    // The size sidecar bounds the next build's pre-load read (summary.hpp).
+    const auto size_text = format_summary_size(summaries->secret, text.size());
+    const auto sized = ReadBounded(summary_size_file, size_text.size() + 1);
+    if (sized.status != BoundedRead::kOk || sized.text != size_text) {
+      ReplaceFileContents(summary_size_file, size_text);
+    }
+    const auto reach_text =
+        format_summary_reach(summaries->secret, products.program, *summaries,
+                             products.summary_reach);
+    const auto reached =
+        ReadBounded(products.summary_reach_file, reach_text.size() + 1);
+    if (reached.status != BoundedRead::kOk || reached.text != reach_text) {
+      ReplaceFileContents(products.summary_reach_file, reach_text);
+    }
+    if (auto parsed_reach = parse_summary_reach(summaries->secret, reach_text,
+                                                reach_text.size() + 1)) {
+      daemon_store_summary_reach(products.summary_reach_file, summaries->secret,
+                                 *parsed_reach);
+    }
+    if (products.use_store && snapshots.std_cache &&
+        snapshots.std_cache->enabled()) {
+      const auto fresh_std_sum = collect_std_summaries(
+          products.program, products.cgus, products.unit_inputs, &copied);
+      if (!fresh_std_sum.units.empty()) {
+        const auto fresh_std_reach = collect_std_summary_reach(
+            products.program, *summaries, products.summary_reach,
+            products.std_reach);
+        snapshots.std_cache->publish_summaries(snapshots.std_ctx_key,
+                                               fresh_std_sum, fresh_std_reach);
+      }
+    }
+  });
+}
+}  // namespace crux
