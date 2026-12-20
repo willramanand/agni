@@ -32,9 +32,17 @@ else()
 endif()
 find_package(Threads REQUIRED)
 
+# Apply the C++23 profile only after checking the target and its dependencies.
+function(agni_host_core target)
+  set_target_properties(${target} PROPERTIES
+    CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+  target_compile_options(${target} PRIVATE
+    -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow -Wswitch-enum -Werror)
+endfunction()
+
 add_library(agni_abi STATIC src/abi/CallingConvention.cpp)
 target_include_directories(agni_abi PUBLIC src)
-target_compile_options(agni_abi PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_abi)
 
 # Small shared value types can be linked and tested without the compiler.
 add_library(agni_base STATIC src/base/digest.cc src/base/interner.cc src/base/cancellation.cc)

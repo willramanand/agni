@@ -1,13 +1,11 @@
 add_executable(agni-calling-convention-tests tests/host/CallingConventionTests.cpp)
+agni_host_core(agni-calling-convention-tests)
 target_link_libraries(agni-calling-convention-tests PRIVATE agni_abi)
 add_test(NAME calling-convention COMMAND agni-calling-convention-tests)
 set_tests_properties(calling-convention PROPERTIES LABELS fast)
 
 add_executable(agni-host-profile-tests tests/host/HostProfileTests.cpp)
-set_target_properties(agni-host-profile-tests PROPERTIES
-  CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni-host-profile-tests PRIVATE
-  -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow -Wswitch-enum -Werror)
+agni_host_core(agni-host-profile-tests)
 add_test(NAME host-profile COMMAND agni-host-profile-tests)
 set_tests_properties(host-profile PROPERTIES LABELS fast)
 
