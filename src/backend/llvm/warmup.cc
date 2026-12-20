@@ -21,7 +21,11 @@ void WarmLlvmParallelEmit(const EmitOptions& options, LlvmPoolPolicy pool) {
   }
   static std::once_flag once;
   std::call_once(once, [&] {
-    const LlvmApi& api = GetLlvmApi();
+    const auto api_res = TryGetLlvmApi();
+    if (!api_res) {
+      return;
+    }
+    const LlvmApi& api = **api_res;
     if (!InitializeLlvmTarget(options.triple)) {
       return;
     }

@@ -8,6 +8,7 @@
 #include <iostream>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -279,7 +280,11 @@ void EmissionBatch::Run(FileSession& session,
         // Lazy LLVM-C.dll load + target setup ONLY when needed!
         {
           StageScope llvm_setup("cgu_codegen.llvm_setup");
-          fatal_scope.emplace(GetLlvmApi());
+          const auto api_res = TryGetLlvmApi();
+          if (!api_res) {
+            throw std::runtime_error(api_res.error());
+          }
+          fatal_scope.emplace(**api_res);
           InitializeLlvmTarget(file_plan.triple);
           if (file_plan.fuzzer) {
             // D81: the `sancov-module` options are process-global cl::opts.

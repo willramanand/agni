@@ -206,10 +206,10 @@ void Instantiator::CloneMemoBody(Function& f, const Function& g,
   current_depth_ = 1;
   current_unit_ = owner_unit;
   next_symbol_ = next_sym_val;
-  active_partial_moves_ = &f.partial_moves;
   if (Bailed() || !g.body) {
     return;
   }
+  active_partial_moves_ = &f.partial_moves;
   f.body = Clone(*g.body);
   active_partial_moves_ = nullptr;
 }

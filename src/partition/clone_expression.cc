@@ -332,6 +332,9 @@ E Instantiator::Clone(const Expr& e) {
     }
     c->args.push_back(Clone(*e.args[i]));
     preserve_place_ = false;
+    if (Bailed()) {
+      return make_expr();
+    }
   }
   if (StdOpsCall(e) && !StatementConformance(e, *c)) {
     const bool is_eq = program_.is_lang_item(LangItem::Eq, e.bound_interface) &&

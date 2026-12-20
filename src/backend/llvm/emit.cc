@@ -65,8 +65,13 @@ void InitializeCoffAsanOptions(const LlvmApi& api) {
 }  // namespace
 EmitResult EmitObject(LLVMModuleRef module, const EmitOptions& options,
                       LlvmPoolPolicy pool) {
-  const LlvmApi& api = GetLlvmApi();
   EmitResult result;
+  const auto api_res = TryGetLlvmApi();
+  if (!api_res) {
+    result.error = api_res.error();
+    return result;
+  }
+  const LlvmApi& api = **api_res;
   if (!InitializeLlvmTarget(options.triple)) {
     result.error = "no LLVM target for " + options.triple;
     return result;

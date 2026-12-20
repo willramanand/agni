@@ -7,6 +7,7 @@
 #include <expected>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "backend/x64/bytes.h"

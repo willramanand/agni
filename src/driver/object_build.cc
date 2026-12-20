@@ -80,7 +80,11 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
     if (llvm_ready) {
       return;
     }
-    emit_obj_fatal.emplace(GetLlvmApi());
+    const auto api_res = TryGetLlvmApi();
+    if (!api_res) {
+      source.fail("E9000", api_res.error(), {0, 0});
+    }
+    emit_obj_fatal.emplace(**api_res);
     if (!InitializeLlvmTarget(file_plan.triple)) {
       source.fail("E9001",
                   "LLVM object generation failed: no LLVM target for " +
@@ -110,9 +114,17 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
       }
     }
     ensure_llvm_ready();
-    LlvmModule built(GetLlvmApi());
-    built.module = LowerToLlvm(program, cgus, cgu, lowering_options,
+    const auto api_res = TryGetLlvmApi();
+    if (!api_res) {
+      source.fail("E9000", api_res.error(), {0, 0});
+    }
+    LlvmModule built(**api_res);
+    auto lowered = LowerToLlvm(program, cgus, cgu, lowering_options,
                                built.context, false, nullptr);
+    if (!lowered) {
+      source.fail("E9000", lowered.error(), {0, 0});
+    }
+    built.module = *lowered;
     char* message = nullptr;
     if (built.api.LLVMVerifyModule(built.module, LLVMReturnStatusAction,
                                    &message)) {

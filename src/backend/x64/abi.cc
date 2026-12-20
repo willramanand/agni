@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <expected>
 #include <string>
+#include <utility>
 
 #include "backend/x64/registers.h"
 #include "backend/x64/value_types.h"

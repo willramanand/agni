@@ -247,7 +247,13 @@ void FunctionEncoder::EmitInstruction(const FastInst& inst, uint32_t bi) {
 
 EncodedFunction FunctionEncoder::Encode() {
   const auto frame_size = PlanFrame();
+  if (HasError()) {
+    return {{}, {}, {}, error_.empty() ? assembler_.Error() : error_};
+  }
   EmitPrologue(frame_size);
+  if (HasError()) {
+    return {{}, {}, {}, error_.empty() ? assembler_.Error() : error_};
+  }
   // Allocate assembler labels for every basic block
   block_labels_.resize(function_.blocks.size());
   for (size_t b = 0; b < function_.blocks.size(); ++b) {

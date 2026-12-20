@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <string>
 
 #include "backend/ir_failure.h"
@@ -70,14 +71,22 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
   std::optional<LlvmModule> built;
   auto started = std::chrono::steady_clock::now();
   {
-    built.emplace(GetLlvmApi());
+    const auto api_res = TryGetLlvmApi();
+    if (!api_res) {
+      throw std::runtime_error(api_res.error());
+    }
+    built.emplace(**api_res);
     const auto& api = built->api;
     if (fault == IrFault::Text && cgu == 0) {
       fault_plan.ParseText(cgu, program, cgus, options, staged_ir, *built,
                            outcome.faulted_text, outcome.parse_error);
     } else {
-      built->module = LowerToLlvm(program, cgus, cgu, options, built->context,
-                                  false, &outcome.counts);
+      auto lowered = LowerToLlvm(program, cgus, cgu, options, built->context,
+                                 false, &outcome.counts);
+      if (!lowered) {
+        throw std::runtime_error(lowered.error());
+      }
+      built->module = *lowered;
     }
     // Once per build: in the first CGU it rebuilds (reused ones never lower).
     if (run_slow_spin) {

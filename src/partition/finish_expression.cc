@@ -40,8 +40,14 @@
 namespace crux {
 
 E Instantiator::FinishClone(const Expr& e, E c) {
+  if (Bailed()) {
+    return make_expr();
+  }
   for (const auto& arm : e.arms) {
     c->arms.push_back(Clone(*arm));
+    if (Bailed()) {
+      return make_expr();
+    }
   }
   c->count = e.count;
   c->type = Substitute(e.type);

@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <cwchar>
+#include <exception>
+#include <expected>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -751,6 +753,22 @@ ProcessOutput CaptureImpl(
   return result;
 }
 }  // namespace
+
+std::expected<ProcessOutput, std::string> TryCaptureProcess(
+    const std::vector<std::string>& arguments, size_t limit, bool tail,
+    unsigned timeout_ms, const std::string* input,
+    const std::vector<std::string>* unset_environment,
+    const std::vector<std::pair<std::string, std::string>>* set_environment,
+    const std::function<void(std::string_view)>* watch, bool tune_priority,
+    bool user_program) {
+  try {
+    return CaptureImpl(arguments, limit, tail, timeout_ms, input,
+                       unset_environment, set_environment, watch, tune_priority,
+                       user_program, 0);
+  } catch (const std::exception& error) {
+    return std::unexpected(std::string(error.what()));
+  }
+}
 
 ProcessOutput CaptureProcess(
     const std::vector<std::string>& arguments, size_t limit, bool tail,

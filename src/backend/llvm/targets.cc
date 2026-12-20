@@ -51,7 +51,11 @@ bool InitializeTarget(const LlvmApi& api, std::string_view triple) {
 }
 }  // namespace
 void ReadLlvmHostCpu(std::string& name, std::string& features) {
-  const auto& api = GetLlvmApi();
+  const auto api_res = TryGetLlvmApi();
+  if (!api_res) {
+    return;
+  }
+  const auto& api = **api_res;
   if (char* value = api.LLVMGetHostCPUName()) {
     name = TakeLlvmMessage(api, value);
   }
@@ -61,11 +65,19 @@ void ReadLlvmHostCpu(std::string& name, std::string& features) {
 }
 
 bool InitializeLlvmTarget(std::string_view triple) {
-  return InitializeTarget(GetLlvmApi(), triple);
+  const auto api_res = TryGetLlvmApi();
+  if (!api_res) {
+    return false;
+  }
+  return InitializeTarget(**api_res, triple);
 }
 void InitializeFuzzerCoverage() {
   static std::once_flag once;
   std::call_once(once, [] {
+    const auto api_res = TryGetLlvmApi();
+    if (!api_res) {
+      return;
+    }
     // clang -fsanitize=fuzzer: edge coverage, inline 8-bit counters, PC table,
     // trace-cmp (SanitizerCoverage.cpp cl::opts; history.md#debug-sanitizers
     // audit "Sanitizer runtimes").
@@ -73,7 +85,7 @@ void InitializeFuzzerCoverage() {
         tool_name.data(), "-sanitizer-coverage-level=3",
         "-sanitizer-coverage-inline-8bit-counters",
         "-sanitizer-coverage-pc-table", "-sanitizer-coverage-trace-compares"};
-    GetLlvmApi().LLVMParseCommandLineOptions(
+    (*api_res)->LLVMParseCommandLineOptions(
         static_cast<int>(std::size(kArguments)), kArguments, nullptr);
   });
 }

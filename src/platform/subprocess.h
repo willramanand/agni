@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -43,6 +44,16 @@ struct ProcessOutput {
 // even from a lowered pool worker thread (RunAtProcessPriority). Other
 // children (clang, git, llvm-symbolizer, ...) inherit the calling thread's
 // priority as before, so --priority keeps lowering them.
+[[nodiscard]] std::expected<ProcessOutput, std::string> TryCaptureProcess(
+    const std::vector<std::string>& arguments, size_t limit = SIZE_MAX,
+    bool tail = false, unsigned timeout_ms = 0,
+    const std::string* input = nullptr,
+    const std::vector<std::string>* unset_environment = nullptr,
+    const std::vector<std::pair<std::string, std::string>>* set_environment =
+        nullptr,
+    const std::function<void(std::string_view)>* watch = nullptr,
+    bool tune_priority = false, bool user_program = false);
+
 ProcessOutput CaptureProcess(
     const std::vector<std::string>& arguments, size_t limit = SIZE_MAX,
     bool tail = false, unsigned timeout_ms = 0,

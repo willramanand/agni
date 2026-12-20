@@ -4,6 +4,8 @@
 #include <llvm-c/Types.h>
 
 #include <cstddef>
+#include <expected>
+#include <string>
 
 namespace crux {
 
@@ -17,10 +19,10 @@ struct IrCounts;
 // `context` through an LlvmSink (`keep_names`: as above); `counts`, when given,
 // receives what lowering emitted. Keep the LLVM C API types local to the sink
 // interface.
-LLVMModuleRef LowerToLlvm(const Program& program, const Partition& partition,
-                          std::size_t cgu, const LoweringOptions& options,
-                          LLVMContextRef context, bool keep_names,
-                          lowering::IrCounts* counts = nullptr);
+[[nodiscard]] std::expected<LLVMModuleRef, std::string> LowerToLlvm(
+    const Program& program, const Partition& partition, std::size_t cgu,
+    const LoweringOptions& options, LLVMContextRef context, bool keep_names,
+    lowering::IrCounts* counts = nullptr);
 
 }  // namespace crux
 

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <string_view>
@@ -83,7 +85,9 @@ size_t MemoBodyJobs::RunParallel(Program& program, Partition& result,
   });
   for (const auto& error : escaped) {
     if (error) {
-      std::rethrow_exception(error);
+      std::fputs("internal error: parallel memo worker failed unexpectedly\n",
+                 stderr);
+      std::abort();
     }
   }
   for (size_t w = 0; w < workers; ++w) {

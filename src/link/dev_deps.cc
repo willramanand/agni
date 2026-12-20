@@ -242,9 +242,9 @@ std::optional<DevDepsResult> PrepareDevDeps(
   if (spawned_linker) {
     *spawned_linker = true;
   }
-  const auto link_res = CaptureProcess(*cmd, 1U << 20U, false, 0, nullptr,
-                                       nullptr, nullptr, nullptr, true);
-  if (link_res.exit_code != 0) {
+  const auto link_res = TryCaptureProcess(*cmd, 1U << 20U, false, 0, nullptr,
+                                          nullptr, nullptr, nullptr, true);
+  if (!link_res || link_res->exit_code != 0) {
     cleanup_staged();
     return std::nullopt;
   }

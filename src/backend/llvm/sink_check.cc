@@ -61,12 +61,20 @@ std::string SinkMismatch(const LlvmApi& api, const std::string& text,
 std::string CheckSinks(const Program& program, const Partition& partition,
                        std::size_t cgu, const LoweringOptions& options,
                        const std::string& text) {
-  const auto& api = GetLlvmApi();
+  const auto api_res = TryGetLlvmApi();
+  if (!api_res) {
+    return api_res.error();
+  }
+  const auto& api = **api_res;
   // Module before context, on every path (an early exit from lowering
   // included: the LlvmSink inside LowerToLlvm disposes its own module first).
   LlvmModule owned(api);
-  owned.module =
+  auto lowered =
       LowerToLlvm(program, partition, cgu, options, owned.context, true);
+  if (!lowered) {
+    return lowered.error();
+  }
+  owned.module = *lowered;
   if (options.debug != LoweringOptions::Debug::None) {
     // D75: TextSink prints no metadata; compare the instructions without it.
     api.LLVMStripModuleDebugInfo(owned.module);
