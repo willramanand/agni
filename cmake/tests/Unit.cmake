@@ -423,6 +423,12 @@ target_compile_options(agni-llvm-ownership-tests PRIVATE -Wall -Wextra -Wconvers
 add_test(NAME llvm-ownership COMMAND agni-llvm-ownership-tests)
 set_tests_properties(llvm-ownership PROPERTIES LABELS fast)
 
+add_executable(agni-llvm-emission-tests tests/backend/llvm/emission_test.cc)
+target_link_libraries(agni-llvm-emission-tests PRIVATE crux_codegen)
+target_compile_options(agni-llvm-emission-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME llvm-emission COMMAND agni-llvm-emission-tests)
+set_tests_properties(llvm-emission PROPERTIES LABELS fast)
+
 add_executable(crux-llvm-smoke tests/llvm_smoke.cpp)
 target_link_libraries(crux-llvm-smoke PRIVATE agni_link crux_frontend crux_codegen)
 target_compile_options(crux-llvm-smoke PRIVATE -Wall -Wextra -Wconversion -Wshadow)
