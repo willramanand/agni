@@ -1,5 +1,7 @@
 # Fast x64 emission
 
+> Status — implemented. Reviewed at `79c559ca0`.
+
 The `agni_fast_x64` library emits COFF for Windows x64 and ELF64 for Linux x64.
 Its [driver API](../../src/backend/x64/emit_x64.h) accepts one code generation
 unit (CGU) at a time. The driver chooses the backend, manages cache entries

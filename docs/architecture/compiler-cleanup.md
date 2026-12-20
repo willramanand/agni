@@ -114,6 +114,10 @@ retires the worker. A disconnected stream is a valid original state.
 | --- | --- | --- |
 | File flags, information commands, backend selection and cache inputs in one function | `driver/file_request`, `driver/information`, `driver/file_plan`, `driver/build_identity` | `file-request` exercises the installed-tool and bootstrap entry points |
 | Link scratch paths and output checks in local lambdas | `driver/link_staging`, `driver/output_guard` | `link-staging`, `file-request`, `l1-4-emit-deps` |
+| Separate daemon publication paths for check and build | `driver/warm_recheck` owns temporary leases and rollback. `driver/warm_store` publishes checked programs and any build hashes. | Root, non-root and arena recovery tests |
+| Local standard and package caches | `driver/snapshot_plan` owns the snapshots and the index of borrowed package views | Standard and package snapshot round trips, freshness and dependency edits |
+| COFF memoization embedded in file execution | `driver/coff_cache` manages successful inspections and daemon eviction | Windows shared-dependency and incremental linking tests |
+| Combined object writing and instruction encoding | [Fast x64](fast-x64.md) separates object layout, calling conventions and emission | `fast-x64-contract`, LLVM comparisons and mixed CGU fallback |
 | Nested project compilation and runner closures | `cli/project_build`, `cli/test_command`, `cli/program_run` and `cli/package_command` | `project-dispatch`, project and C++ artifact tests |
 | Single parser implementation | Syntax entry, lexer, cursor, declarations, expressions, statements, annotations and types | `type-parser`, diagnostic and language inventories, AST codec |
 | Implicit owner substitution state and ad hoc phase iteration | Scoped owner rewrites under `sema/generics` and unit selection under `sema/passes` | Signature, declaration index, interface and phase visit tests |
@@ -137,6 +141,11 @@ These are intermediate results. Repeat the affected checks after integration.
 | File requests | 1,181 literal values preserved across extraction. Eight malformed requests checked at both baseline entry points. | The request captures early diagnostic settings and preserves original validation order. |
 | Driver | Linux passed 74 focused tests at `f3a180965`. Windows passed 72 of 73 at `96133ea72` and the isolated formatter rerun passed. | Windows exceeded a 60-second subprocess limit during concurrent work. |
 | Parser | Linux comparisons matched all 37 original probe lines and 14 scan lines. Recovery checks matched 97 lines and 30 scan counts. | The separate AST codec test needed a direct layout include after the split. |
+| Parser, checker and codec at `966e5592e` | Linux passed 81 focused tests. Windows passed 80 and the isolated formatter rerun passed with two workers. | Release. Keep subprocess concurrency bounded under load. |
+| Intrinsic dispatch | 936 differential records matched including result types, casts, diagnostics and budget charges. | A regression test caught 18 rejected calls where array interning had moved past the arity check. Restoring the original order fixed the discrepancy. |
+| [Borrowing](borrow-analysis.md) | 300 Linux programs, 2,474 bodies. The audit matched decisions, work and diagnostics across 77 accepted and 223 rejected programs. | Scratch comparison with the original implementation. |
+| Fast x64 | 22 Linux programs compared with LLVM. The focused emitter checks also exercised variadics, fallback, debug lines and incremental backend changes. | The Windows style pilot covered 36 backend and test files. Integrated application tests remain pending. |
+| Registry at `1e2f1db4e` | Windows Release configured 603 tracked compiler files, 124 targets, 397 commands and 926 identity inputs. | Source checks found 579 inputs, 41 owners, 3,043 edges and 50 explicit migration exceptions. Verify resolved dependencies after building. |
 | Output protection | Both Windows entry points previously replaced an embedded asset with a depfile. The corrected scratch builds preserved it, an imported file and its hard link. | A distinct existing file of equal size remained writable. Repeat after integration. |
 | C++ project cache | The project probe added a second C++ marker to the sanitizer key. The file compiler already records linkage independently. | Affected Windows and Linux tests reproduced the missed hit and missing sidecar. Focused relinks passed after removing the extra marker. |
 
@@ -162,7 +171,7 @@ Paired wall-clock samples are pending a quiet host.
 | 4 | Partial | Built-in Veyl integration | Link core alone. Compare model bytes, UI edits, navigation and both SDK modes. |
 | 5 | Partial | CLI, driver, package and daemon | Typed requests, lock ownership, retries, cancellation, publication and cleanup. |
 | 6 | Partial | Syntax, semantics, borrow, analysis, scheduling | Compare success and error surfaces, incremental facts, dense and sparse results. Move workers last. |
-| 7 | Pending | Storage, layout, specialization, lowering, backends and link | Preserve golden formats, debugger behavior and ABI. Compare fast x64 and LLVM. |
+| 7 | Partial | Storage, layout, specialization, lowering, backends and link | Preserve golden formats, debugger behavior and ABI. Compare fast x64 and LLVM. |
 | 8 | Pending | Compiler maintainers | Retire migration exceptions, review control signals, run the complete matrix and paired timings. |
 
 Isolate a regression to its move, formatting, naming or extraction commit.
