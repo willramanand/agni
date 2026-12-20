@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <set>
@@ -110,6 +111,24 @@ crux::E crux::clone_constant_expr(const Expr& e, Span span) {
     return c;
 }
 namespace crux {
+
+namespace {
+void record_rule_failure(Checker& checker, Source& source, diagnostic_rules::Rule rule, Span span,
+                         std::string message, std::string operation, std::string note,
+                         std::string place = {},
+                         std::initializer_list<diagnostic_rules::LocalOrigin> origins = {}) {
+    auto diagnostic = diagnostic_rules::error(source, rule, span, std::move(message),
+                                              std::move(operation), std::move(note));
+    auto& facts = *diagnostic.facts;
+    facts.place = std::move(place);
+    for (const auto& item : origins) {
+        if (item.span.start < item.span.end && item.span.end <= source.text.size()) {
+            facts.origin.push_back({item.role, source.locate(item.span), item.message});
+        }
+    }
+    checker.record_stop(source, std::move(diagnostic));
+}
+}  // namespace
 // L4: the type of `@build::embed(...)`: a shared view of static bytes.
 Type embed_bytes_type() {
     return Type::compose(Type::SharedReference, Type::array(Type{"u8"}, Type::unsized));
@@ -543,11 +562,12 @@ void Checker::target_feature_declaration(const Function& f) {
         names.insert(names.end(), a.more_texts.begin(), a.more_texts.end());
         for (const auto& name : names) {
             if (!known_target_feature(*program.target, name)) {
-                s.fail("E0802",
-                       "@codegen::target_feature: unknown feature '" + name + "' for target " +
-                           std::string(program.target->name) +
-                           " (names are LLVM's: `avx2`, `fma`, `neon`, ..)",
-                       a.span);
+                fail_nonthrowing(s, "E0802",
+                                 "@codegen::target_feature: unknown feature '" + name +
+                                     "' for target " + std::string(program.target->name) +
+                                     " (names are LLVM's: `avx2`, `fma`, `neon`, ..)",
+                                 a.span);
+                return;
             }
         }
     }
@@ -559,12 +579,14 @@ void Checker::target_feature_declaration(const Function& f) {
         std::ranges::any_of(program.conformance_methods,
                             [&](const auto& entry) { return entry.second.first == &f; });
     if (meets) {
-        s.fail("E0851",
-               "@codegen::target_feature on '" + f.name +
-                   "', which meets an interface requirement: `&dyn` and bound-generic "
-                   "calls cannot be guarded; note: keep the method plain and call a "
-                   "@codegen::target_feature fn from it inside an `arch::has_feature` guard",
-               f.span);
+        fail_nonthrowing(
+            s, "E0851",
+            "@codegen::target_feature on '" + f.name +
+                "', which meets an interface requirement: `&dyn` and bound-generic "
+                "calls cannot be guarded; note: keep the method plain and call a "
+                "@codegen::target_feature fn from it inside an `arch::has_feature` guard",
+            f.span);
+        return;
     }
     // A Simd over 16 bytes travels in YMM / ZMM registers only with the callee's features,
     // so a caller without them passes it differently (crash). Refused until the Agni ABI
@@ -575,11 +597,12 @@ void Checker::target_feature_declaration(const Function& f) {
         refused = refused || wide(p.type);
     }
     if (refused) {
-        s.fail("E0901",
-               "a @codegen::target_feature fn cannot take or return a Simd over 16 bytes "
-               "by value yet; note: pass a slice or a "
-               "reference, or split into 16-byte vectors",
-               f.span);
+        fail_nonthrowing(s, "E0901",
+                         "a @codegen::target_feature fn cannot take or return a Simd over 16 bytes "
+                         "by value yet; note: pass a slice or a "
+                         "reference, or split into 16-byte vectors",
+                         f.span);
+        return;
     }
 }
 // H7.4: E0851 unless every feature `f` needs is enabled here: an `unsafe { }` block, the
@@ -631,13 +654,15 @@ void Checker::target_feature_need(const std::vector<std::string>& features, cons
         guard += (guard.empty() ? "arch::has_feature(\"" : " && arch::has_feature(\"") + name +
                  "\")";
     }
-    s.fail("E0851",
-           std::string(use) + " '" + callee + "' needs target features not enabled here (" +
-               missing + "); note: guard it with `if (" + guard +
-               ") { .. }`, call it from a fn with @codegen::target_feature of a superset, "
-               "raise the profile's `cpu` / `features`, or assert CPU support in "
-               "`unsafe { }`",
-           span);
+    fail_nonthrowing(
+        s, "E0851",
+        std::string(use) + " '" + callee + "' needs target features not enabled here (" +
+            missing + "); note: guard it with `if (" + guard +
+            ") { .. }`, call it from a fn with @codegen::target_feature of a superset, "
+            "raise the profile's `cpu` / `features`, or assert CPU support in "
+            "`unsafe { }`",
+        span);
+    return;
 }
 // H7.4: the literal names a has_feature `&&` chain proves (empty when it is no such chain).
 void Checker::feature_guard_names(const Expr& e, std::vector<std::string>& names) {
@@ -706,9 +731,11 @@ Type Checker::vendor_type(const Module& owner, std::string_view spelled, Span sp
             !decl->distinct || decl->poisoned || decl->fields.size() != 1 ||
             decl->fields.front().type !=
                 Type::simd_of(canonical_type(repr->first), repr->second)) {
-            s.fail("E0801",
-                   "missing or invalid shipped vendor vector '" + std::string(spelled) + "'",
-                   span);
+            fail_nonthrowing(s, "E0801",
+                             "missing or invalid shipped vendor vector '" + std::string(spelled) +
+                                 "'",
+                             span);
+            return Type{};
         }
         t = decl->type;
     } else if (const auto alias = SimdAlias(std::string(spelled))) {
@@ -726,12 +753,13 @@ void Checker::vendor_immediate(const ArchIntrinsic& row, const std::string& name
     if (known && arch_immediate_body(row, static_cast<long long>(*arg.constant))) {
         return;
     }
-    s.fail("E0852",
-           name + " argument " + std::to_string(index + 1) + " is an immediate: " +
-               (arg.constant ? std::string("this value is not accepted")
-                             : std::string("it must be a constant expression")) +
-               " (accepted: " + arch_immediate_values(row) + ")",
-           arg.span);
+    fail_nonthrowing(s, "E0852",
+                     name + " argument " + std::to_string(index + 1) + " is an immediate: " +
+                         (arg.constant ? std::string("this value is not accepted")
+                                       : std::string("it must be a constant expression")) +
+                         " (accepted: " + arch_immediate_values(row) + ")",
+                     arg.span);
+    return;
 }
 bool Checker::vendor_intrinsic(E& e) {
     const auto selected = vendor_row(*e);
@@ -742,47 +770,67 @@ bool Checker::vendor_intrinsic(E& e) {
     const std::string arch(row->arch); // the vendor module, set per table
     const std::string name = arch + "::" + std::string(row->name);
     if (std::string_view{program.target->arch} != arch) {
-        s.fail("E0802",
-               "std::arch::" + name + " needs " +
-                   (arch == "x86_64" ? "an x86-64" : "an AArch64") + " target (this is " +
-                   std::string(program.target->name) +
-                   "); note: guard the module use with "
-                   "a target condition",
-               e->span);
+        fail_nonthrowing(s, "E0802",
+                         "std::arch::" + name + " needs " +
+                             (arch == "x86_64" ? "an x86-64" : "an AArch64") +
+                             " target (this is " + std::string(program.target->name) +
+                             "); note: guard the module use with "
+                             "a target condition",
+                         e->span);
+        return true;
     }
 
     const auto params = split_arch_list(row->params);
     if (e->args.size() != params.size()) {
-        s.fail("E0127",
-               name + " takes " + std::to_string(params.size()) + " argument(s) (" +
-                   std::string(row->params) + ")",
-               e->span);
+        fail_nonthrowing(s, "E0127",
+                         name + " takes " + std::to_string(params.size()) + " argument(s) (" +
+                             std::string(row->params) + ")",
+                         e->span);
+        return true;
     }
     bool pointer_taking = false;
     for (size_t i = 0; i < e->args.size() && i < params.size(); ++i) {
         const Type want = vendor_type(selected->owner, params[i], e->span);
+        if (aborted()) {
+            return true;
+        }
         pointer_taking = pointer_taking || want.pointer();
         expression(e->args[i], want);
+        if (aborted()) {
+            return true;
+        }
         if (static_cast<int>(i) == row->imm) {
             vendor_immediate(*row, name, i, *e->args[i]);
+            if (aborted()) {
+                return true;
+            }
         }
     }
     if (pointer_taking && unsafe_depth == 0) {
-        diagnostic_rules::require_unsafe(
-            s,
+        record_rule_failure(
+            *this, s, diagnostic_rules::missing_unsafe, e->span,
             "call to pointer-taking vendor intrinsic '" + name +
                 "' requires an `unsafe { }` block (the pointer must cover the bytes it "
                 "reads or writes)",
-            e->span);
+            "unsafe-operation",
+            "Verify the operation's safety requirements before introducing an unsafe block.");
+        return true;
     }
     std::vector<std::string> features;
     for (const auto feature : split_arch_list(row->features)) {
         features.emplace_back(feature);
     }
     target_feature_need(features, name, e->span, "call to");
+    if (aborted()) {
+        return true;
+    }
+    const Type result_type = vendor_type(selected->owner, row->result, e->span);
+    if (aborted()) {
+        return true;
+    }
     e->kind = Expr::PointerMethod;
     e->text = "arch.vendor." + std::string(row->name);
-    e->type = vendor_type(selected->owner, row->result, e->span);
+    e->type = result_type;
     e->is_place = false;
     return true;
 }
@@ -817,7 +865,11 @@ bool Checker::fast_math_operand(const Type& t) {
 // (an unsuffixed literal is f32 here).
 Type Checker::fast_math_type(const E& e) {
     if (!e->args.empty()) {
-        if (const auto h = hint(e->args[0]); h && fast_math_operand(simd_receiver(*h))) {
+        const auto h = hint(e->args[0]);
+        if (aborted()) {
+            return Type{"f32"};
+        }
+        if (h && fast_math_operand(simd_receiver(*h))) {
             return simd_receiver(*h);
         }
     }
@@ -831,24 +883,39 @@ bool Checker::fast_math_call(E& e) {
     const size_t arity = row->arity;
     const std::string op(row->name);
     const Type t = fast_math_type(e);
+    if (aborted()) {
+        return true;
+    }
     if (e->args.size() != arity) {
-        s.fail("E0127",
-               "fast::" + op + " takes " + (arity == 1 ? "one" : "two") +
-                   " f32 / Simd<f32, N> argument" + (arity == 1 ? "" : "s of one type"),
-               e->span);
+        fail_nonthrowing(s, "E0127",
+                         "fast::" + op + " takes " + (arity == 1 ? "one" : "two") +
+                             " f32 / Simd<f32, N> argument" + (arity == 1 ? "" : "s of one type"),
+                         e->span);
+        return true;
     }
     for (auto& arg : e->args) {
         expression(arg, t);
+        if (aborted()) {
+            return true;
+        }
         dereference(arg);
+        if (aborted()) {
+            return true;
+        }
         if (!fast_math_operand(arg->type) || !(arg->type == t)) {
-            s.fail("E0102",
-                   "fast::" + op + " expects " + display_type(t) +
-                       " (f32 or Simd<f32, N>), found " + display_type(arg->type),
-                   arg->span);
+            fail_nonthrowing(s, "E0102",
+                             "fast::" + op + " expects " + display_type(t) +
+                                 " (f32 or Simd<f32, N>), found " + display_type(arg->type),
+                             arg->span);
+            return true;
         }
     }
+    const Type result_type = op == "sin_cos" ? MakeTuple(program, &unit, {t, t}, e->span) : t;
+    if (aborted()) {
+        return true;
+    }
     e->kind = Expr::PointerMethod;
-    e->type = op == "sin_cos" ? MakeTuple(program, &unit, {t, t}, e->span) : t;
+    e->type = result_type;
     e->cast_type = t;
     e->is_place = false;
     e->text = "fast." + op;
@@ -860,28 +927,39 @@ void Checker::has_feature_call(E& e) {
     const bool wrong_count = e->type_args || e->args.size() != 1;
     if (wrong_count || e->args[0]->kind != Expr::Integer ||
         e->args[0]->literal != Expr::Literal::Text) {
-        s.fail(wrong_count ? "E0127" : "E0102",
-               "arch::has_feature takes one feature name text literal "
-               "(`arch::has_feature(\"avx2\")`)",
-               e->span);
+        fail_nonthrowing(s, wrong_count ? "E0127" : "E0102",
+                         "arch::has_feature takes one feature name text literal "
+                         "(`arch::has_feature(\"avx2\")`)",
+                         e->span);
+        return;
     }
     const auto& name = e->args[0]->text;
     if (!known_target_feature(*program.target, name)) {
-        s.fail("E0802",
-               "arch::has_feature: unknown feature '" + name + "' for target " +
-                   std::string(program.target->name) +
-                   " (names are LLVM's: `avx2`, `fma`, `neon`, ..)",
-               e->args[0]->span);
+        fail_nonthrowing(s, "E0802",
+                         "arch::has_feature: unknown feature '" + name + "' for target " +
+                             std::string(program.target->name) +
+                             " (names are LLVM's: `avx2`, `fma`, `neon`, ..)",
+                         e->args[0]->span);
+        return;
     }
     // A name the profile lacks and the runtime cannot detect would fold to false: refuse.
     if (!program.build.target_feature(name) && runtime_feature_bit(*program.target, name) < 0) {
-        s.fail("E0802",
-               "arch::has_feature: feature '" + name + "' cannot be detected at run time on " +
-                   std::string(program.target->name) +
-                   "; note: enable it in the profile's `cpu` / `features` instead",
-               e->args[0]->span);
+        fail_nonthrowing(
+            s, "E0802",
+            "arch::has_feature: feature '" + name + "' cannot be detected at run time on " +
+                std::string(program.target->name) +
+                "; note: enable it in the profile's `cpu` / `features` instead",
+            e->args[0]->span);
+        return;
     }
-    expression(e->args[0], StringViewType(program, s, e->span));
+    const Type sv = StringViewType(program, s, e->span);
+    if (aborted()) {
+        return;
+    }
+    expression(e->args[0], sv);
+    if (aborted()) {
+        return;
+    }
     e->kind = Expr::PointerMethod;
     e->text = "arch.has_feature";
     e->type = Type{"bool"};
@@ -904,11 +982,12 @@ void Checker::raw_value_check(Expr& e) {
     }
     e.raw_value_read = true;
     if (stores_borrow(e.type)) {
-        s.fail("E0102",
-               "`*p` copies `" + display_type(e.type) +
-                   "` out of raw memory with no lifetime; a pointee holding a borrow cannot "
-                   "be read by value; reborrow a field with `&(*p).f` instead",
-               e.span);
+        fail_nonthrowing(s, "E0102",
+                         "`*p` copies `" + display_type(e.type) +
+                             "` out of raw memory with no lifetime; a pointee holding a borrow "
+                             "cannot be read by value; reborrow a field with `&(*p).f` instead",
+                         e.span);
+        return;
     }
 }
 // D110: `move local.f..` of a field that needs cleanup -> record its path for lowering's
@@ -955,6 +1034,9 @@ Enumeration* Checker::enum_named(const std::string& name, Span span,
         Type written{name};
         written.args = std::move(args);
         auto type = ResolveType(program, unit, written, span);
+        if (aborted()) {
+            return nullptr;
+        }
         auto aliased = program.enumerations->find(type.name);
         return aliased == program.enumerations->end() ? nullptr : aliased->second;
     }
@@ -963,13 +1045,20 @@ Enumeration* Checker::enum_named(const std::string& name, Span span,
         return nullptr;
     }
     if (target != &module && !found->second->public_symbol) {
-        s.fail(diagnostic_rules::with_subject(
-            s, "E0111", "enum '" + name + "' is private to module " + target->name, span,
-            PrivateDeclaration{target->name, found->second->name, found->second->span}));
+        record_stop(s, diagnostic_rules::with_subject(
+                           s, "E0111", "enum '" + name + "' is private to module " + target->name,
+                           span,
+                           PrivateDeclaration{target->name, found->second->name,
+                                              found->second->span}));
+        return nullptr;
     }
     RequireVisibleMember(program, unit, *target, member, name, span);
+    if (aborted()) {
+        return nullptr;
+    }
     if (found->second->poisoned) {
-        throw Poisoned{};
+        record_poisoned();
+        return nullptr;
     }
     return found->second;
 }
@@ -986,11 +1075,16 @@ std::optional<std::pair<Enumeration*, size_t>> Checker::variant_named(const std:
             enumeration = program.enumerations->at(expected->name);
         }
         if (!enumeration) {
-            s.fail("E0102", "a contextual enum variant requires an expected enum type", span);
+            fail_nonthrowing(s, "E0102",
+                             "a contextual enum variant requires an expected enum type", span);
+            return std::nullopt;
         }
     } else {
         enumeration = enum_named(name.substr(0, dot), span,
                                  path && path->type_args_on_type ? path->type_args : nullptr);
+        if (aborted()) {
+            return std::nullopt;
+        }
     }
     if (!enumeration) {
         return {};
@@ -1002,17 +1096,21 @@ std::optional<std::pair<Enumeration*, size_t>> Checker::variant_named(const std:
             Type written{name.substr(0, dot)};
             written.args = path->type_args;
             auto instance = ResolveType(program, unit, written, span);
+            if (aborted()) {
+                return std::nullopt;
+            }
             enumeration = program.enumerations->at(instance.name);
         } else if (auto e = expected ? program.enumerations->find(expected->name)
                                      : program.enumerations->end();
                    e != program.enumerations->end() && e->second->instance_of == enumeration) {
             enumeration = e->second;
         } else {
-            s.fail("E0102",
-                   "generic enum '" + name.substr(0, dot) +
-                       "' needs type arguments here: write " + name.substr(0, dot) + "<..>." +
-                       name.substr(dot + 1) + " or give an expected type",
-                   span);
+            fail_nonthrowing(s, "E0102",
+                             "generic enum '" + name.substr(0, dot) +
+                                 "' needs type arguments here: write " + name.substr(0, dot) +
+                                 "<..>." + name.substr(dot + 1) + " or give an expected type",
+                             span);
+            return std::nullopt;
         }
     }
     auto tag = name.substr(dot + 1);
@@ -1026,14 +1124,16 @@ std::optional<std::pair<Enumeration*, size_t>> Checker::variant_named(const std:
                 message.append(" ").append(TargetAnnotationText(condition));
             }
             message.append(")");
-            s.fail("E0100", message, span);
+            fail_nonthrowing(s, "E0100", message, span);
+            return std::nullopt;
         }
         if (variant.name == tag) {
             return std::pair{enumeration, i};
         }
     }
     ProbeVariant(program, unit, *enumeration, tag);
-    s.fail("E0100", "unknown enum variant '" + tag + "'", span);
+    fail_nonthrowing(s, "E0100", "unknown enum variant '" + tag + "'", span);
+    return std::nullopt;
 }
 std::pair<const Field*, size_t> Checker::variant_field(const Enumeration& enumeration, size_t variant,
                                               const std::string& name, Span span) {
@@ -1041,31 +1141,51 @@ std::pair<const Field*, size_t> Checker::variant_field(const Enumeration& enumer
     for (size_t i = 0; i < fields.size(); ++i) {
         if (fields[i].name == name) {
             if (!fields[i].public_symbol && enumeration.module_name != module.name) {
-                s.fail("E0111", "enum payload field '" + name + "' is private", span);
+                fail_nonthrowing(s, "E0111", "enum payload field '" + name + "' is private", span);
+                return {nullptr, 0};
             }
             return {&fields[i], i};
         }
     }
-    s.fail("E0100", "unknown enum payload field '" + name + "'", span);
+    fail_nonthrowing(s, "E0100", "unknown enum payload field '" + name + "'", span);
+    return {nullptr, 0};
 }
 std::vector<MatchArm::FieldTest::Range>
 Checker::validate_subpattern_values(const Type& type, std::vector<MatchValuePattern>& values) {
     if (!type.integer() && !type.character()) {
-        s.fail("E0102",
-               "literal and range patterns need an integer or char, found " +
-                   display_type(type),
-               values.front().span);
+        fail_nonthrowing(s, "E0102",
+                         "literal and range patterns need an integer or char, found " +
+                             display_type(type),
+                         values.front().span);
+        return {};
     }
     std::vector<MatchArm::FieldTest::Range> ranges;
     ranges.reserve(values.size());
     for (auto& pattern : values) {
-        auto bound = [&](E& value) {
+        auto bound = [&](E& value) -> Wide {
             expression(value, type);
-            return PatternConstant(program, s, type, *value);
+            if (aborted()) {
+                return Wide{0};
+            }
+            const Wide c = PatternConstant(program, s, type, *value);
+            if (aborted()) {
+                return Wide{0};
+            }
+            return c;
         };
         const Wide low = bound(pattern.low);
+        if (aborted()) {
+            return {};
+        }
         const Wide high = pattern.high ? bound(pattern.high) : low;
-        ranges.push_back(SubpatternRange(s, pattern, low, high));
+        if (aborted()) {
+            return {};
+        }
+        auto range = SubpatternRange(s, pattern, low, high);
+        if (aborted()) {
+            return {};
+        }
+        ranges.push_back(std::move(range));
     }
     return ranges;
 }

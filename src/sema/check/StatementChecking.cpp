@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -15,6 +16,24 @@
 #include <vector>
 
 namespace crux {
+
+namespace {
+void record_rule_failure(Checker& checker, Source& source, diagnostic_rules::Rule rule, Span span,
+                         std::string message, std::string operation, std::string note,
+                         std::string place = {},
+                         std::initializer_list<diagnostic_rules::LocalOrigin> origins = {}) {
+    auto diagnostic = diagnostic_rules::error(source, rule, span, std::move(message),
+                                              std::move(operation), std::move(note));
+    auto& facts = *diagnostic.facts;
+    facts.place = std::move(place);
+    for (const auto& item : origins) {
+        if (item.span.start < item.span.end && item.span.end <= source.text.size()) {
+            facts.origin.push_back({item.role, source.locate(item.span), item.message});
+        }
+    }
+    checker.record_stop(source, std::move(diagnostic));
+}
+}  // namespace
 
 // SA.6 slice 2 (D-C295): the stream kind fn `leaf` of `home` declares by
 // `@runtime::print("kind")` (the choice's index), none when it carries no such annotation.
@@ -305,9 +324,11 @@ void Checker::for_in_form(Stmt& st, size_t at, const std::optional<Type>& told) 
     const bool inclusive = program.is_lang_item(LangItem::RangeInclusive, range_type);
     if (inclusive || program.is_lang_item(LangItem::Range, range_type)) {
         if (range_type->instance_args.size() != 1 || !range_type->instance_args[0].integer()) {
-            s.fail("E0102",
-                   "a `for` over a range needs integer bounds, found " + display_type(*told),
-                   st.statements[at]->span);
+            fail_nonthrowing(
+                s, "E0102",
+                "a `for` over a range needs integer bounds, found " + display_type(*told),
+                st.statements[at]->span);
+            return;
         }
         range_value_form(st, at, inclusive, told->reference());
         return;
@@ -356,12 +377,13 @@ void Checker::for_in_form(Stmt& st, size_t at, const std::optional<Type>& told) 
     } else if (const char* iter = exclusive ? "iter_mut" : "iter"; has_method(base, iter)) {
         iterator = method_call(std::move(receiver), iter, head);
     } else {
-        s.fail("E0102",
-               "cannot iterate over " + display_type(*told) +
-                   ": a `for` takes a range, an array, a view, a container with `" +
-                   (exclusive ? "as_mut_slice" : "as_slice") +
-                   "()` or a std::iter::Iterator (`next(self: &mut Self): Self.Item?`)",
-               head);
+        fail_nonthrowing(s, "E0102",
+                         "cannot iterate over " + display_type(*told) +
+                             ": a `for` takes a range, an array, a view, a container with `" +
+                             (exclusive ? "as_mut_slice" : "as_slice") +
+                             "()` or a std::iter::Iterator (`next(self: &mut Self): Self.Item?`)",
+                         head);
+        return;
     }
     const std::string view_name = view.name;
     const std::string index_name = st.statements[at + 1]->name;
@@ -515,17 +537,34 @@ void Checker::reject_ignored_result(const Stmt& st,
             offer("Discard the result", "discard ");
         }
     }
-    s.fail(std::move(diagnostic));
+    record_stop(s, std::move(diagnostic));
+    return;
 }
 bool Checker::statement(Stmt& st, bool own_scope) {
     if (print_statement(st)) {
+        if (aborted()) {
+            return false;
+        }
         return statement(st, own_scope);
+    }
+    if (aborted()) {
+        return false;
     }
     switch (st.kind) {
     case Stmt::Block: {
+        struct ScopePop {
+            decltype(scopes)& s;
+            bool active;
+            ~ScopePop() {
+                if (active) {
+                    s.Pop();
+                }
+            }
+        };
         if (own_scope) {
             scopes.Push();
         }
+        const ScopePop block_scope{scopes, own_scope};
         // Restored on every exit, a failed check (Stop) included (R2.5 debt row).
         const DepthRestore depth(unsafe_depth, unsafe_depth + (st.unsafe_block ? 1 : 0));
         // H7.4 slice 2: an early-exit guard (`if (!arch::has_feature("x")) { return ..; }`)
@@ -606,7 +645,11 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                             return true;
                         }
                         bool idx_type_usize = true;
-                        if (const auto base_hint = hint(ex->args[0])) {
+                        const auto base_hint = hint(ex->args[0]);
+                        if (aborted()) {
+                            return false;
+                        }
+                        if (base_hint) {
                             Type base = *base_hint;
                             while (base.reference() || base.form == Type::Owner) {
                                 base = *base.element;
@@ -707,7 +750,12 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                            stmt_uses_idx(snode->otherwise.get()) ||
                            stmt_uses_idx(snode->increment.get());
                 };
-                if (stmt_uses_idx(st.statements.back()->body->statements[1].get())) {
+                const bool uses_idx =
+                    stmt_uses_idx(st.statements.back()->body->statements[1].get());
+                if (aborted()) {
+                    return false;
+                }
+                if (uses_idx) {
                     st.statements[0]->annotation = Type{"usize"};
                     st.statements[1]->annotation = Type{"usize"};
                 }
@@ -715,14 +763,27 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         }
         for (size_t i = 0; i < st.statements.size(); ++i) {
             if (st.for_in && i == 0 && !st.statements[0]->name.starts_with("$a")) {
-                for_in_form(st, 0, hint(st.statements[0]->expr->args[0]->args[0]));
+                const auto iter_hint = hint(st.statements[0]->expr->args[0]->args[0]);
+                if (aborted()) {
+                    return false;
+                }
+                for_in_form(st, 0, iter_hint);
+                if (aborted()) {
+                    return false;
+                }
             } else if (st.for_in && i == 1) {
                 for_in_form(st, 1, st.statements[0]->type);
+                if (aborted()) {
+                    return false;
+                }
             }
             auto& child = st.statements[i];
             exit_guard.clear();
             const size_t form_mark = statement_forms.size();
             bool r = statement(*child);
+            if (aborted()) {
+                return false;
+            }
             returned = returned || r;
             if (child->destructure && child->destructure->allow_ref &&
                 child->type.reference()) {
@@ -760,10 +821,11 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                 // L1 (D-C264): a range `for` counts in one integer type; the second bound
                 // takes the first one's (the parser puts a literal bound second).
                 if (!child->type.integer()) {
-                    s.fail("E0102",
-                           "a range `for` needs integer bounds, found " +
-                               display_type(child->type),
-                           child->span);
+                    fail_nonthrowing(s, "E0102",
+                                     "a range `for` needs integer bounds, found " +
+                                         display_type(child->type),
+                                     child->span);
+                    return false;
                 }
                 if (!st.statements[1]->annotation) {
                     st.statements[1]->annotation = child->type;
@@ -771,24 +833,31 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             }
             if (statement_forms.size() > form_mark) {
                 i = if_statement_form(st, i, form_mark);
+                if (aborted()) {
+                    return false;
+                }
             }
-        }
-        if (own_scope) {
-            scopes.Pop();
         }
         return returned;
     }
     case Stmt::Binding:
         if (st.async_let) {
             if (!current_function || !current_function->async_function) {
-                s.fail("E0920", "`async let` is allowed only in an `async fn`", st.span);
+                fail_nonthrowing(s, "E0920", "`async let` is allowed only in an `async fn`",
+                                 st.span);
+                return false;
             }
             if (defer_depth > 0) {
-                s.fail("E0901", "`async let` is not allowed inside `defer`", st.span);
+                fail_nonthrowing(s, "E0901", "`async let` is not allowed inside `defer`",
+                                 st.span);
+                return false;
             }
         }
         if (st.annotation) {
             st.annotation = ResolveLocalType(program, unit, scopes, *st.annotation, st.span);
+            if (aborted()) {
+                return false;
+            }
         }
         if (!st.expr) {
             // D1121: a `let` set by the statement form of its `if` initializer (an
@@ -798,17 +867,23 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             break;
         }
         expression(st.expr, st.async_let ? std::nullopt : st.annotation);
+        if (aborted()) {
+            return false;
+        }
         st.type = st.expr->type;
         if (st.destructure) {
             CheckDestructure(program, unit, s, scopes, st);
+            if (aborted()) {
+                return false;
+            }
         }
         // DF.3b slice 7 (D769): a local may hold a reference to a borrow-carrying value
         // (`let rr = &r`); each use of rr reads r's loans (borrow_cfg referents). Nested
         // forms (`(&R)?`, `&R[2]`, `& &R`) stay E0902 (D745: two-level loans at the top).
         if (ReferencesBorrowing(st.type) && !(st.type.reference() && st.type.element &&
                                                !ReferencesBorrowing(*st.type.element))) {
-            diagnostic_rules::fail(
-                s, diagnostic_rules::nested_binding, st.span,
+            record_rule_failure(
+                *this, s, diagnostic_rules::nested_binding, st.span,
                 "a reference to a ref struct can only be held at the top level", "bind",
                 "The checker cannot track the inner loans of a nested reference. Keep "
                 "the reference in a top-level local (for example, `let r = &v;`) and "
@@ -816,6 +891,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                 st.name,
                 {{"expression", st.expr->span,
                   "this initializer nests a reference to a value carrying borrows"}});
+            return false;
         }
         if (st.async_let) {
             Type out_type;
@@ -823,23 +899,31 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             std::shared_ptr<const InstanceCall> out_call;
             resolve_operation(st.type, st.span, st.expr->span, "async let", out_type, out_link,
                               out_call);
+            if (aborted()) {
+                return false;
+            }
             if (out_type.contains_linear() || HoldsLinearParameter(program, out_type)) {
                 FailUnconsumed(program, s,
                     out_type,
                     "`async let` cannot bind an operation whose output is linear; `await` it "
                     "directly",
                     st.expr->span, st.expr.get(), "async let");
+                return false;
             }
             if (st.annotation && out_type != *st.annotation) {
-                s.fail("E0102",
-                       "expected " + display_type(*st.annotation) + ", found " +
-                           display_type(out_type),
-                       st.expr->span);
+                fail_nonthrowing(s, "E0102",
+                                 "expected " + display_type(*st.annotation) + ", found " +
+                                     display_type(out_type),
+                                 st.expr->span);
+                return false;
             }
             st.symbol = symbols_.Bind(st.name, st.type, st.mutable_binding, st.span);
             async_let_polls[st.symbol] = out_link;
             st.condition = make_async_let_condition(std::move(out_type), out_link,
                                                     std::move(out_call), st.span);
+            if (aborted()) {
+                return false;
+            }
             break;
         }
         st.symbol = symbols_.Bind(st.name, st.type, st.mutable_binding, st.span);
@@ -856,14 +940,19 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         assert_statement = st.expr.get();
         expression(st.expr);
         assert_statement = nullptr;
+        if (aborted()) {
+            return false;
+        }
         if (inferred_return.site == &st && st.expr->type.name != "void") {
             if (inferred_return.void_return) {
-                s.fail("E0102", "return requires a " + display_type(st.expr->type) + " value",
-                       *inferred_return.void_return);
+                fail_nonthrowing(s, "E0102",
+                                 "return requires a " + display_type(st.expr->type) + " value",
+                                 *inferred_return.void_return);
+                return false;
             }
             if (st.expr->type.contains_borrow()) {
-                diagnostic_rules::fail(
-                    s, diagnostic_rules::borrow_closure_result, st.span,
+                record_rule_failure(
+                    *this, s, diagnostic_rules::borrow_closure_result, st.span,
                     "a closure returning a borrow needs an explicit result type "
                     "and a source for the returned borrow",
                     "return",
@@ -871,41 +960,58 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                     "value.",
                     {},
                     {{"loan", st.expr->span, "this expression produces the borrowed result"}});
+                return false;
             }
             current_function->result = st.expr->type;
             move_return_value(st.expr);
+            if (aborted()) {
+                return false;
+            }
             st.kind = Stmt::Return;
             return true;
         }
         if (st.expr->type.contains_result()) {
             reject_ignored_result(st, try_group_end);
+            return false;
         } else if (st.expr->type.contains_linear()) {
             FailUnconsumed(program, s, st.expr->type, "a linear value is never consumed", st.span,
                             st.expr.get(), "ignore");
+            return false;
         }
         // H2.1d: a statement call to a `never` fn ends the path, like `while (true)`.
         return st.expr->kind == Expr::Call && st.expr->terminates;
     }
     case Stmt::Discard:
         expression(st.expr);
+        if (aborted()) {
+            return false;
+        }
         if (st.consume_self) {
             if (current_function && current_function->async_function) {
-                s.fail("E0901", "'consume self;' is not supported inside an async function",
-                       st.span);
+                fail_nonthrowing(s, "E0901",
+                                 "'consume self;' is not supported inside an async function",
+                                 st.span);
+                return false;
             }
             if (!current_function || !current_function->receiver ||
                 st.expr->kind != Expr::Name || st.expr->text != "self") {
-                s.fail("E0102", "'consume self;' requires a by-value 'self' receiver", st.span);
+                fail_nonthrowing(s, "E0102",
+                                 "'consume self;' requires a by-value 'self' receiver", st.span);
+                return false;
             }
             const Type& self_type = st.expr->type;
             if (self_type.reference() || self_type.form != Type::Named ||
                 self_type.form == Type::Owner) {
-                s.fail("E0102", "'consume self;' requires an owned by-value 'self' receiver",
-                       st.span);
+                fail_nonthrowing(s, "E0102",
+                                 "'consume self;' requires an owned by-value 'self' receiver",
+                                 st.span);
+                return false;
             }
             const auto found = program.structures->find(self_type.name.str());
             if (found == program.structures->end() || found->second->tuple) {
-                s.fail("E0102", "'consume self;' requires a struct receiver", st.span);
+                fail_nonthrowing(s, "E0102", "'consume self;' requires a struct receiver",
+                                 st.span);
+                return false;
             }
             const Structure& structure = *found->second;
             if (structure.module_name != module.name) {
@@ -914,11 +1020,13 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                         self_type,
                         "'consume self;' is only allowed in the type's defining module",
                         st.span);
+                    return false;
                 }
-                s.fail("E0206",
-                       "'consume self;' on '" + structure.name +
-                           "' would skip its destructor; only its defining module may",
-                       st.span);
+                fail_nonthrowing(s, "E0206",
+                                 "'consume self;' on '" + structure.name +
+                                     "' would skip its destructor; only its defining module may",
+                                 st.span);
+                return false;
             }
             break;
         }
@@ -927,27 +1035,44 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             // DF.4a (spec 9 Linear): only a move ends a linear value.
             FailUnconsumed(program, s, st.expr->type, "`discard` cannot end a linear value", st.span,
                             st.expr.get(), "discard");
+            return false;
         }
         break;
     case Stmt::Match:
         check_match(*st.expr, {}, true);
+        if (aborted()) {
+            return false;
+        }
         if (st.expr->type.contains_result()) {
             reject_ignored_result(st);
+            return false;
         } else if (st.expr->type.contains_linear()) {
             FailUnconsumed(program, s, st.expr->type, "the linear value of this match is never consumed",
                             st.span, st.expr.get(), "ignore-match");
+            return false;
         }
         return st.expr->terminates;
     case Stmt::Defer: {
         if (!st.body) {
             return false;
         }
-        const size_t saved_depth = defer_depth;
-        const size_t saved_loop_floor = defer_loop_floor;
-        defer_depth = saved_depth + 1;
+        struct DeferRestore {
+            size_t& depth;
+            size_t saved_depth;
+            size_t& loop_floor;
+            size_t saved_floor;
+            ~DeferRestore() {
+                depth = saved_depth;
+                loop_floor = saved_floor;
+            }
+        } defer_restore{defer_depth, defer_depth, defer_loop_floor, defer_loop_floor};
+        defer_depth = defer_restore.saved_depth + 1;
         defer_loop_floor = loop_breaks.size();
         const size_t form_mark = statement_forms.size();
         statement(*st.body);
+        if (aborted()) {
+            return false;
+        }
         if (statement_forms.size() > form_mark) {
             if (st.body->kind != Stmt::Block) {
                 auto wrapper = make_stmt();
@@ -957,9 +1082,10 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                 st.body = std::move(wrapper);
             }
             if_statement_form(*st.body, 0, form_mark);
+            if (aborted()) {
+                return false;
+            }
         }
-        defer_depth = saved_depth;
-        defer_loop_floor = saved_loop_floor;
         break;
     }
     case Stmt::Assign: {
@@ -967,8 +1093,13 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             PlaceMark target{place_operands, st.place.get()};
             expression(st.place);
         }
+        if (aborted()) {
+            return false;
+        }
         if (!st.place->is_place) {
-            s.fail("E0106", "assignment requires an addressable place", st.place->span);
+            fail_nonthrowing(s, "E0106", "assignment requires an addressable place",
+                             st.place->span);
+            return false;
         }
         // c7 slice 4: `a[i] = v` / `a[i] op= v` write through `a.index_mut(i)`.
         if (!st.place->mutable_place && !mutable_index(*st.place)) {
@@ -979,23 +1110,30 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             }
             if (root->kind == Expr::Dereference &&
                 root->args[0]->type.form == Type::ConstPointer) {
-                s.fail("E0104", "cannot write through a `const T*`; use a `T*`",
-                       st.place->span);
+                fail_nonthrowing(s, "E0104", "cannot write through a `const T*`; use a `T*`",
+                                 st.place->span);
+                return false;
             }
             if (foreign_root(*st.place) >= 0) {
-                s.fail("E0602",
-                       "cannot assign to read-only C storage (`extern C let`); declare it "
-                       "`extern C var`",
-                       st.place->span);
+                fail_nonthrowing(
+                    s, "E0602",
+                    "cannot assign to read-only C storage (`extern C let`); declare it "
+                    "`extern C var`",
+                    st.place->span);
+                return false;
             }
             if (root->kind == Expr::Name && root->link_name.starts_with("crux_static_")) {
                 // H4.3 (spec 4): no `static mut`; T's own API mutates it.
-                s.fail("E0862",
-                       "a static is never assigned; mutate it through its type's API "
-                       "(`Atomic`, `Mutex`, ..)",
-                       st.place->span);
+                fail_nonthrowing(
+                    s, "E0862",
+                    "a static is never assigned; mutate it through its type's API "
+                    "(`Atomic`, `Mutex`, ..)",
+                    st.place->span);
+                return false;
             }
-            s.fail("E0104", "cannot assign through an immutable place", st.place->span);
+            fail_nonthrowing(s, "E0104", "cannot assign through an immutable place",
+                             st.place->span);
+            return false;
         }
         st.type = st.place->type;
         // DF.2 (D128): a borrow stored through a reference to a ref struct may carry only
@@ -1015,6 +1153,9 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             st.expr = std::move(bin);
         }
         expression(st.expr, st.type);
+        if (aborted()) {
+            return false;
+        }
         // `f |= x` on a c enum: distinct_compare wrapped the Binary back into the enum type
         // (checked above). The compound statement (borrowing, lowering) reads args[1] of a
         // Binary and the old value from the place, so it keeps the repr-typed Binary: the
@@ -1027,30 +1168,51 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             st.expr->operands_first = true; // `a[i] op= v` on a user type: v before the place
         }
         bit_constant(st.place->bit_width, st.type, *st.expr);
+        if (aborted()) {
+            return false;
+        }
         break;
     }
     case Stmt::Return:
         if (defer_depth > 0) {
-            s.fail("E0106", "`return` cannot leave a `defer`", st.span);
+            fail_nonthrowing(s, "E0106", "`return` cannot leave a `defer`", st.span);
+            return false;
         }
         if (current_function && current_function->never_result) {
-            s.fail("E0815", "a `never` function cannot return", st.span);
+            fail_nonthrowing(s, "E0815", "a `never` function cannot return", st.span);
+            return false;
         }
         if (inferred_return.site && !inferred_return.void_return) {
             inferred_return.void_return = st.span;
         }
         if (wrap_return(st)) {
+            if (aborted()) {
+                return false;
+            }
             return statement(st);
+        }
+        if (aborted()) {
+            return false;
         }
         if (st.expr) {
             site_expression(st.expr, result);
+            if (aborted()) {
+                return false;
+            }
             move_return_value(st.expr);
+            if (aborted()) {
+                return false;
+            }
         } else if (result.name != "void") {
-            s.fail("E0102", "return requires a " + result.name + " value", st.span);
+            fail_nonthrowing(s, "E0102", "return requires a " + result.name + " value", st.span);
+            return false;
         }
         return true;
     case Stmt::If: {
         expression(st.condition, Type{"bool"});
+        if (aborted()) {
+            return false;
+        }
         // H7.4: `if (arch::has_feature("x") && ..)` enables x in its then-block only.
         std::vector<std::string> guard;
         feature_guard_names(*st.condition, guard);
@@ -1068,11 +1230,17 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             }
         } fg{feature_guards, guarded};
         bool a = statement(*st.body);
+        if (aborted()) {
+            return false;
+        }
         if (guarded) {
             feature_guards.pop_back();
             fg.active = false;
         }
         bool b = st.otherwise ? statement(*st.otherwise) : false;
+        if (aborted()) {
+            return false;
+        }
         // H7.4 slice 2: the then-block never falls through, so the rest of the enclosing
         // block runs only with the condition false (read by Stmt::Block).
         exit_guard.clear();
@@ -1083,57 +1251,109 @@ bool Checker::statement(Stmt& st, bool own_scope) {
     }
     case Stmt::IfLet: {
         expression(st.condition);
+        if (aborted()) {
+            return false;
+        }
         const auto& scrutinee = st.condition->type;
         // Spec l.263: a borrowed scrutinee (`&opt`, `&mut opt`, or any `&T?` / `&mut T?`
         // value) binds the payload as `&T` / `&mut T`; a value scrutinee binds it by value.
         const bool borrowed =
             scrutinee.reference() && scrutinee.element->form == Type::Optional;
         if (scrutinee.form != Type::Optional && !borrowed) {
-            s.fail("E0102", "if let requires an optional scrutinee", st.condition->span);
+            fail_nonthrowing(s, "E0102", "if let requires an optional scrutinee",
+                             st.condition->span);
+            return false;
         }
         scopes.Push();
+        struct ScopePop {
+            decltype(scopes)& s;
+            bool active = true;
+            ~ScopePop() {
+                if (active) {
+                    s.Pop();
+                }
+            }
+        } iflet_scope{scopes};
         st.type = borrowed ? Type::compose(scrutinee.form, *scrutinee.element->element)
                            : *scrutinee.element;
         ChargeValueResults(program, s, st.type, st.span);
+        if (aborted()) {
+            return false;
+        }
         st.symbol = symbols_.Bind(st.name, st.type, false, st.span);
         bool a = statement(*st.body, false);
+        if (aborted()) {
+            return false;
+        }
         scopes.Pop();
+        iflet_scope.active = false;
         bool b = st.otherwise ? statement(*st.otherwise) : false;
+        if (aborted()) {
+            return false;
+        }
         return a && b;
     }
     case Stmt::While:
     case Stmt::For: {
         scopes.Push();
+        struct ScopePop {
+            decltype(scopes)& s;
+            ~ScopePop() { s.Pop(); }
+        } loop_scope{scopes};
         if (st.init) {
             statement(*st.init);
+            if (aborted()) {
+                return false;
+            }
         }
         if (st.condition) {
             expression(st.condition, Type{"bool"});
+            if (aborted()) {
+                return false;
+            }
         }
         if (!st.label.empty()) {
             for (const auto& frame : loop_breaks) {
                 if (frame.label == st.label) {
-                    s.fail("E0911",
-                           "label '" + st.label + "' shadows the label of an enclosing loop",
-                           st.span);
+                    fail_nonthrowing(
+                        s, "E0911",
+                        "label '" + st.label + "' shadows the label of an enclosing loop",
+                        st.span);
+                    return false;
                 }
             }
         }
         loop_breaks.push_back({false, false, st.label});
+        struct LoopPop {
+            decltype(loop_breaks)& breaks;
+            bool active = true;
+            ~LoopPop() {
+                if (active) {
+                    breaks.pop_back();
+                }
+            }
+        } loop_pop{loop_breaks};
         statement(*st.body);
+        if (aborted()) {
+            return false;
+        }
         if (st.increment) {
             statement(*st.increment);
+            if (aborted()) {
+                return false;
+            }
         }
         const bool broke = loop_breaks.back().broke;
         const bool used = loop_breaks.back().label_used;
         loop_breaks.pop_back();
+        loop_pop.active = false;
         if (!st.label.empty() && !used) {
-            s.fail("E0912",
-                   "label '" + st.label +
-                       "' is never used; remove it or name it in a 'break' / 'continue'",
-                   st.span);
+            fail_nonthrowing(s, "E0912",
+                             "label '" + st.label +
+                                 "' is never used; remove it or name it in a 'break' / 'continue'",
+                             st.span);
+            return false;
         }
-        scopes.Pop();
         // Only a literal `while (true)` (parentheses allowed) without a break targeting it
         // never completes normally; other constant conditions are not inferred.
         return st.kind == Stmt::While && st.condition && st.condition->kind == Expr::Boolean &&
@@ -1187,11 +1407,13 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                     is_variant_fields ? ConstForHandle::Variant : ConstForHandle::Method;
                 if (!found_var || !const_for_symbols.contains(found_var->id) ||
                     const_for_symbols.at(found_var->id) != want_handle) {
-                    s.fail("E0805",
-                           "`const for` iterable must be `meta::fields<T>()`, "
-                           "`meta::variants<E>()`, `v.fields()`, `meta::methods<T>()`, or "
-                           "`m.match_fn*()`",
-                           st.expr->span);
+                    fail_nonthrowing(
+                        s, "E0805",
+                        "`const for` iterable must be `meta::fields<T>()`, "
+                        "`meta::variants<E>()`, `v.fields()`, `meta::methods<T>()`, or "
+                        "`m.match_fn*()`",
+                        st.expr->span);
+                    return false;
                 }
                 if (st.expr->kind == Expr::Call) {
                     auto obj = make_expr();
@@ -1209,29 +1431,39 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         if (match_fn_arity >= 0) {
             if (const auto* code =
                     BuiltinArgumentError(*st.expr, static_cast<size_t>(match_fn_arity))) {
-                s.fail(code,
-                       "meta::Method.match_fn" + std::to_string(match_fn_arity) + " takes " +
-                           std::to_string(match_fn_arity) + " type argument" +
-                           (match_fn_arity == 1 ? "" : "s"),
-                       st.expr->span);
+                fail_nonthrowing(
+                    s, code,
+                    "meta::Method.match_fn" + std::to_string(match_fn_arity) + " takes " +
+                        std::to_string(match_fn_arity) + " type argument" +
+                        (match_fn_arity == 1 ? "" : "s"),
+                    st.expr->span);
+                return false;
             }
             if (st.const_for->bounds.empty()) {
-                s.fail("E0805",
-                       "`const for` over `m.match_fn*()` requires at least a return type "
-                       "parameter `<R>`",
-                       st.span);
+                fail_nonthrowing(
+                    s, "E0805",
+                    "`const for` over `m.match_fn*()` requires at least a return type "
+                    "parameter `<R>`",
+                    st.span);
+                return false;
             }
             std::vector<Type> resolved_prefixes;
             resolved_prefixes.reserve(static_cast<size_t>(match_fn_arity));
             if (st.expr->type_args) {
                 for (const auto& ta : *st.expr->type_args) {
                     resolved_prefixes.push_back(ResolveLocalType(program, unit, scopes, ta.type, ta.span));
+                    if (aborted()) {
+                        return false;
+                    }
                 }
             }
             for (auto& p : st.const_for->bounds) {
                 p.type = ScopedParameter(unit, st.span, p.name);
             }
             ResolveBounds(program, unit, st.const_for->bounds, BoundSite::kLocal);
+            if (aborted()) {
+                return false;
+            }
             std::vector<GenericParam> loop_params;
             if (const auto* active_params = ActiveTypeParameters(program)) {
                 loop_params = *active_params;
@@ -1262,10 +1494,12 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             if (!st.label.empty()) {
                 for (const auto& frame : loop_breaks) {
                     if (frame.label == st.label) {
-                        s.fail("E0911",
-                               "label '" + st.label +
-                                   "' shadows the label of an enclosing loop",
-                               st.span);
+                        fail_nonthrowing(
+                            s, "E0911",
+                            "label '" + st.label +
+                                "' shadows the label of an enclosing loop",
+                            st.span);
+                        return false;
                     }
                 }
             }
@@ -1298,14 +1532,20 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             } loop_scope_guard{scopes, loop_breaks};
             loop_breaks.push_back({false, false, st.label});
             statement(*st.body);
+            if (aborted()) {
+                return false;
+            }
             const bool used = loop_breaks.back().label_used;
             loop_breaks.pop_back();
             loop_scope_guard.active = false;
             if (!st.label.empty() && !used) {
-                s.fail("E0912",
-                       "label '" + st.label +
-                           "' is never used; remove it or name it in a 'break' / 'continue'",
-                       st.span);
+                fail_nonthrowing(
+                    s, "E0912",
+                    "label '" + st.label +
+                        "' is never used; remove it or name it in a 'break' / 'continue'",
+                    st.span);
+                scopes.Pop();
+                return false;
             }
             scopes.Pop();
             return false;
@@ -1316,9 +1556,11 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         Type target;
         if (is_variant_fields) {
             if (st.const_for->bounds.size() > 1) {
-                s.fail("E0805",
-                       "`const for` takes at most one field-type parameter `<F: Bounds>`",
-                       st.const_for->bounds[1].span);
+                fail_nonthrowing(
+                    s, "E0805",
+                    "`const for` takes at most one field-type parameter `<F: Bounds>`",
+                    st.const_for->bounds[1].span);
+                return false;
             }
             parent_variant_symbol = found_var->id;
             target = const_for_variant_enums.at(parent_variant_symbol);
@@ -1327,11 +1569,13 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         } else {
             if (!st.expr || st.expr->kind != Expr::Call || !st.expr->args.empty() ||
                 scopes.HasLocalRoot(st.expr->text)) {
-                s.fail("E0805",
-                       "`const for` iterable must be `meta::fields<T>()`, "
-                       "`meta::variants<E>()`, `v.fields()`, `meta::methods<T>()`, or "
-                       "`m.match_fn*()`",
-                       st.expr ? st.expr->span : st.span);
+                fail_nonthrowing(
+                    s, "E0805",
+                    "`const for` iterable must be `meta::fields<T>()`, "
+                    "`meta::variants<E>()`, `v.fields()`, `meta::methods<T>()`, or "
+                    "`m.match_fn*()`",
+                    st.expr ? st.expr->span : st.span);
+                return false;
             }
             const auto selected = FindModuleMember(program, unit, st.expr->text);
             if (!selected ||
@@ -1339,69 +1583,97 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                     BuiltinFamily::Meta ||
                 (selected->second != "fields" && selected->second != "variants" &&
                  selected->second != "methods")) {
-                s.fail("E0805",
-                       "`const for` iterable must be `meta::fields<T>()`, "
-                       "`meta::variants<E>()`, `v.fields()`, `meta::methods<T>()`, or "
-                       "`m.match_fn*()`",
-                       st.expr->span);
+                fail_nonthrowing(
+                    s, "E0805",
+                    "`const for` iterable must be `meta::fields<T>()`, "
+                    "`meta::variants<E>()`, `v.fields()`, `meta::methods<T>()`, or "
+                    "`m.match_fn*()`",
+                    st.expr->span);
+                return false;
             }
             is_variants = selected->second == "variants";
             is_methods = selected->second == "methods";
             if (is_variants) {
                 if (!st.const_for->bounds.empty()) {
-                    s.fail("E0805",
-                           "`const for` over `meta::variants<E>()` takes no field-type "
-                           "parameter",
-                           st.const_for->bounds[0].span);
+                    fail_nonthrowing(
+                        s, "E0805",
+                        "`const for` over `meta::variants<E>()` takes no field-type "
+                        "parameter",
+                        st.const_for->bounds[0].span);
+                    return false;
                 }
                 if (const auto* code = BuiltinArgumentError(*st.expr, 1)) {
-                    s.fail(code, "meta::variants<E>() takes one type argument", st.expr->span);
+                    fail_nonthrowing(s, code, "meta::variants<E>() takes one type argument",
+                                     st.expr->span);
+                    return false;
                 }
                 target =
                     ResolveLocalType(program, unit, scopes, (*st.expr->type_args)[0].type, (*st.expr->type_args)[0].span);
+                if (aborted()) {
+                    return false;
+                }
                 if (!is_meta_enum(program, target) && !is_self_enum_ok(target)) {
-                    s.fail("E0102",
-                           "type " + display_type(target) +
-                               " does not implement meta::Enum (expected an `enum`)",
-                           st.expr->span);
+                    fail_nonthrowing(s, "E0102",
+                                     "type " + display_type(target) +
+                                         " does not implement meta::Enum (expected an `enum`)",
+                                     st.expr->span);
+                    return false;
                 }
                 st.const_for->kind = Stmt::ConstForInfo::Kind::Variants;
             } else if (is_methods) {
                 if (!st.const_for->bounds.empty()) {
-                    s.fail("E0805",
-                           "`const for` over `meta::methods<T>()` takes no type parameter",
-                           st.const_for->bounds[0].span);
+                    fail_nonthrowing(
+                        s, "E0805",
+                        "`const for` over `meta::methods<T>()` takes no type parameter",
+                        st.const_for->bounds[0].span);
+                    return false;
                 }
                 if (const auto* code = BuiltinArgumentError(*st.expr, 1)) {
-                    s.fail(code, "meta::methods<T>() takes one type argument", st.expr->span);
+                    fail_nonthrowing(s, code, "meta::methods<T>() takes one type argument",
+                                     st.expr->span);
+                    return false;
                 }
                 target =
                     ResolveLocalType(program, unit, scopes, (*st.expr->type_args)[0].type, (*st.expr->type_args)[0].span);
+                if (aborted()) {
+                    return false;
+                }
                 if (!is_meta_record(program, target) && !is_self_record_ok(target)) {
-                    s.fail("E0102",
-                           "type " + display_type(target) +
-                               " does not implement meta::Record (expected a `struct` or `c "
-                               "struct`)",
-                           st.expr->span);
+                    fail_nonthrowing(
+                        s, "E0102",
+                        "type " + display_type(target) +
+                            " does not implement meta::Record (expected a `struct` or `c "
+                            "struct`)",
+                        st.expr->span);
+                    return false;
                 }
                 st.const_for->kind = Stmt::ConstForInfo::Kind::Methods;
             } else {
                 if (st.const_for->bounds.size() > 1) {
-                    s.fail("E0805",
-                           "`const for` takes at most one field-type parameter `<F: Bounds>`",
-                           st.const_for->bounds[1].span);
+                    fail_nonthrowing(
+                        s, "E0805",
+                        "`const for` takes at most one field-type parameter `<F: Bounds>`",
+                        st.const_for->bounds[1].span);
+                    return false;
                 }
                 if (const auto* code = BuiltinArgumentError(*st.expr, 1)) {
-                    s.fail(code, "meta::fields<T>() takes one type argument", st.expr->span);
+                    fail_nonthrowing(s, code, "meta::fields<T>() takes one type argument",
+                                     st.expr->span);
+                    return false;
                 }
                 target =
                     ResolveLocalType(program, unit, scopes, (*st.expr->type_args)[0].type, (*st.expr->type_args)[0].span);
+                if (aborted()) {
+                    return false;
+                }
                 if (!is_meta_record(program, target) && !is_self_record_ok(target)) {
-                    s.fail("E0102",
-                           "type " + display_type(target) +
-                               " does not implement meta::Record (expected a `struct` or `c "
-                               "struct`)",
-                           st.expr->span);
+                    fail_nonthrowing(
+                        s, "E0102",
+                        "type " + display_type(target) +
+                            " does not implement meta::Record (expected a `struct` or `c "
+                            "struct`)",
+                        st.expr->span);
+                    return false;
                 }
                 st.const_for->kind = Stmt::ConstForInfo::Kind::Fields;
             }
@@ -1411,17 +1683,25 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         if (!st.label.empty()) {
             for (const auto& frame : loop_breaks) {
                 if (frame.label == st.label) {
-                    s.fail("E0911",
-                           "label '" + st.label + "' shadows the label of an enclosing loop",
-                           st.span);
+                    fail_nonthrowing(
+                        s, "E0911",
+                        "label '" + st.label + "' shadows the label of an enclosing loop",
+                        st.span);
+                    return false;
                 }
             }
         }
         if (is_methods) {
             const auto* method_template =
                 RequireLangStruct(program, LangItem::Method, s, st.span);
+            if (aborted() || !method_template) {
+                return false;
+            }
             const Type meth_type =
                 InstantiateType(program, method_template, nullptr, {target}, &unit, st.span);
+            if (aborted()) {
+                return false;
+            }
             st.const_for->field_type = meth_type;
             scopes.Push();
             st.name = st.const_for->var_name;
@@ -1451,14 +1731,20 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             } loop_scope_guard{scopes, loop_breaks};
             loop_breaks.push_back({false, false, st.label});
             statement(*st.body);
+            if (aborted()) {
+                return false;
+            }
             const bool used = loop_breaks.back().label_used;
             loop_breaks.pop_back();
             loop_scope_guard.active = false;
             if (!st.label.empty() && !used) {
-                s.fail("E0912",
-                       "label '" + st.label +
-                           "' is never used; remove it or name it in a 'break' / 'continue'",
-                       st.span);
+                fail_nonthrowing(
+                    s, "E0912",
+                    "label '" + st.label +
+                        "' is never used; remove it or name it in a 'break' / 'continue'",
+                    st.span);
+                scopes.Pop();
+                return false;
             }
             scopes.Pop();
             return false;
@@ -1466,8 +1752,14 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         if (is_variants) {
             const auto* variant_template =
                 RequireLangStruct(program, LangItem::Variant, s, st.span);
+            if (aborted() || !variant_template) {
+                return false;
+            }
             const Type var_type =
                 InstantiateType(program, variant_template, nullptr, {target}, &unit, st.span);
+            if (aborted()) {
+                return false;
+            }
             st.const_for->field_type = var_type;
             scopes.Push();
             st.name = st.const_for->var_name;
@@ -1497,14 +1789,20 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             } loop_scope_guard{scopes, loop_breaks};
             loop_breaks.push_back({false, false, st.label});
             statement(*st.body);
+            if (aborted()) {
+                return false;
+            }
             const bool used = loop_breaks.back().label_used;
             loop_breaks.pop_back();
             loop_scope_guard.active = false;
             if (!st.label.empty() && !used) {
-                s.fail("E0912",
-                       "label '" + st.label +
-                           "' is never used; remove it or name it in a 'break' / 'continue'",
-                       st.span);
+                fail_nonthrowing(
+                    s, "E0912",
+                    "label '" + st.label +
+                        "' is never used; remove it or name it in a 'break' / 'continue'",
+                    st.span);
+                scopes.Pop();
+                return false;
             }
             scopes.Pop();
             return false;
@@ -1514,6 +1812,9 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                 p.type = ScopedParameter(unit, st.span, p.name);
             }
             ResolveBounds(program, unit, st.const_for->bounds, BoundSite::kLocal);
+            if (aborted()) {
+                return false;
+            }
         }
         GenericParam field_param;
         if (!st.const_for->bounds.empty()) {
@@ -1550,12 +1851,14 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                                 if (const auto why = const_for_bound_miss(
                                         program, st.const_for->bounds[0], field.type);
                                     !why.empty()) {
-                                    s.fail("E0806",
-                                           "variant '" + variant.name + "' field '" +
-                                               field.name + "' of " + display_type(target) +
-                                               " does not satisfy `const for` bound '" +
-                                               st.const_for->bounds[0].name + "': " + why,
-                                           st.span);
+                                    fail_nonthrowing(
+                                        s, "E0806",
+                                        "variant '" + variant.name + "' field '" + field.name +
+                                            "' of " + display_type(target) +
+                                            " does not satisfy `const for` bound '" +
+                                            st.const_for->bounds[0].name + "': " + why,
+                                        st.span);
+                                    return false;
                                 }
                             }
                         }
@@ -1570,11 +1873,13 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                             if (const auto why = const_for_bound_miss(
                                     program, st.const_for->bounds[0], field.type);
                                 !why.empty()) {
-                                s.fail("E0806",
-                                       "field '" + field.name + "' of " + display_type(target) +
-                                           " does not satisfy `const for` bound '" +
-                                           st.const_for->bounds[0].name + "': " + why,
-                                       st.span);
+                                fail_nonthrowing(
+                                    s, "E0806",
+                                    "field '" + field.name + "' of " + display_type(target) +
+                                        " does not satisfy `const for` bound '" +
+                                        st.const_for->bounds[0].name + "': " + why,
+                                    st.span);
+                                return false;
                             }
                         }
                     }
@@ -1585,6 +1890,9 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             }
         }
         const auto* field_template = RequireLangStruct(program, LangItem::Field, s, st.span);
+        if (aborted() || !field_template) {
+            return false;
+        }
         std::vector<GenericParam> loop_params;
         if (const auto* active_params = ActiveTypeParameters(program)) {
             loop_params = *active_params;
@@ -1600,6 +1908,9 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         SetActiveTypeParameters(program, &loop_params);
         const Type field_type = InstantiateType(program, field_template, nullptr,
                                               {target, field_param.type}, &unit, st.span);
+        if (aborted()) {
+            return false;
+        }
         st.const_for->field_type = field_type;
         scopes.Push();
         st.name = st.const_for->var_name;
@@ -1636,14 +1947,20 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         } loop_scope_guard{scopes, loop_breaks};
         loop_breaks.push_back({false, false, st.label});
         statement(*st.body);
+        if (aborted()) {
+            return false;
+        }
         const bool used = loop_breaks.back().label_used;
         loop_breaks.pop_back();
         loop_scope_guard.active = false;
         if (!st.label.empty() && !used) {
-            s.fail("E0912",
-                   "label '" + st.label +
-                       "' is never used; remove it or name it in a 'break' / 'continue'",
-                   st.span);
+            fail_nonthrowing(
+                s, "E0912",
+                "label '" + st.label +
+                    "' is never used; remove it or name it in a 'break' / 'continue'",
+                st.span);
+            scopes.Pop();
+            return false;
         }
         scopes.Pop();
         return false;
@@ -1651,11 +1968,13 @@ bool Checker::statement(Stmt& st, bool own_scope) {
     case Stmt::Break:
     case Stmt::Continue:
         if (loop_breaks.empty()) {
-            s.fail("E0105", "break/continue requires an enclosing loop", st.span);
+            fail_nonthrowing(s, "E0105", "break/continue requires an enclosing loop", st.span);
+            return false;
         }
         if (st.label.empty()) {
             if (defer_depth > 0 && loop_breaks.size() <= defer_loop_floor) {
-                s.fail("E0106", "break/continue cannot leave a `defer`", st.span);
+                fail_nonthrowing(s, "E0106", "break/continue cannot leave a `defer`", st.span);
+                return false;
             }
             st.loop_depth = -1;
             if (st.kind == Stmt::Break) {
@@ -1669,10 +1988,13 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                 --target;
             }
             if (target == 0) {
-                s.fail("E0910", "no enclosing loop is labeled '" + st.label + "'", st.span);
+                fail_nonthrowing(s, "E0910", "no enclosing loop is labeled '" + st.label + "'",
+                                 st.span);
+                return false;
             }
             if (defer_depth > 0 && target - 1 < defer_loop_floor) {
-                s.fail("E0106", "break/continue cannot leave a `defer`", st.span);
+                fail_nonthrowing(s, "E0106", "break/continue cannot leave a `defer`", st.span);
+                return false;
             }
             auto& frame = loop_breaks[target - 1];
             frame.label_used = true;

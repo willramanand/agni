@@ -1485,8 +1485,8 @@ class Checker : private FunctionContext {
     void range_value_form(Stmt& st, size_t at, bool inclusive, bool borrowed);
     static void promote_loop_element_borrow_mut(Stmt& st);
     void for_in_form(Stmt& st, size_t at, const std::optional<Type>& told);
-    [[noreturn]] void reject_ignored_result(const Stmt& st,
-                                            std::optional<size_t> try_group_end = {});
+    void reject_ignored_result(const Stmt& st,
+                               std::optional<size_t> try_group_end = {});
     bool statement(Stmt& st, bool own_scope = true);
 
     // `base.field` once `base` is checked (the Member case; CI.3 a fn-pointer field callee).
