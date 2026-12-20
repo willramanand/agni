@@ -308,7 +308,8 @@ void BorrowChecker::store_into_local(const Path& path, const LoanSet& stored,
   if (!local->value.references.empty()) {
     state.add_borrower(path.root.symbol());
     state.touch(path.root.symbol());
-    note_holder(local->value.references, path.root.symbol(), NoteSite::field);
+    note_holder(local->value.references, path.root.symbol(),
+                Agni::Borrow::NoteSite::Field);
   }
 }
 

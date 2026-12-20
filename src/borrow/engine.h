@@ -49,7 +49,7 @@ class BorrowChecker {
   Source& source;
   Function& function;
   Program& program;
-  const BorrowOptions& policy;
+  const Agni::Borrow::BorrowOptions& policy;
   const ReceiverViewLookup* receiver_views = nullptr;
   const Expr* current_call = nullptr;
   size_t current_unit = SIZE_MAX;
@@ -208,12 +208,13 @@ class BorrowChecker {
   // whose outs differed from phase 1 (stale snapshot: phase 1 resumes; eager =
   // 0).
   bool region_checks = true;
-  Engine engine;  // this run's engine: check_body replays a sparse reject with
+  Agni::Borrow::Engine
+      engine;  // this run's engine: check_body replays a sparse reject with
                   // the dense one
   // The engine the body runs under (the D188 A guard): `engine` reads dense
   // while the oracle-first crosscheck runs its dense pass inside a sparse body
   // (D410).
-  Engine body_engine;
+  Agni::Borrow::Engine body_engine;
   // D410: the dense oracle pass hands its fixpoint block entries out here
   // (eager sets).
   std::vector<std::optional<State>>* oracle_sink = nullptr;
@@ -691,7 +692,7 @@ class BorrowChecker {
   // holder costs 1 unit while its region is unchanged (not 1 per reference). No
   // `certain` set: wording is a message, computed by the replay (D165).
   bool h_side() const {
-    return engine == Engine::sparse && ref_regions() != nullptr;
+    return engine == Agni::Borrow::Engine::Sparse && ref_regions() != nullptr;
   }
   IdSet permits_of(const RefSet& refs);
   // D432: a miss folds the region DAG (one entry per region visited, each a
@@ -773,7 +774,7 @@ class BorrowChecker {
   // sp6g2: a direct parent of the loans taken through `place`; sparse bodies
   // only (the set is interned and charged, so the dense oracle pays nothing).
   void add_parent(Access& place, int loan) {
-    if (body_engine == Engine::sparse) {
+    if (body_engine == Agni::Borrow::Engine::Sparse) {
       place.parents.insert(loan);
     }
   }
@@ -1204,7 +1205,8 @@ class BorrowChecker {
   // `spent` = units this body already used (a dense replay of a sparse reject,
   // D182): the meter starts there, so the two runs share one budget.
   BorrowChecker(Source& source, Function& function, Program& program,
-                const BorrowOptions& settings, Engine engine,
+                const Agni::Borrow::BorrowOptions& settings,
+                Agni::Borrow::Engine engine,
                 uint64_t spent = 0,
                 const ReceiverViewLookup* receiver_views = nullptr,
                 size_t current_unit = SIZE_MAX,
@@ -1237,7 +1239,7 @@ class BorrowChecker {
   // Test hook (history.md#r4-foundations a3): AGNI_INTERNAL_LIVENESS_WORK=1
   // prints the liveness work per function on stderr, so a test can show it
   // stays linear in the body.
-  bool liveness_work_report() const { return policy.liveness_report; }
+  bool liveness_work_report() const { return policy.m_LivenessReport; }
   // Test hook (a5): AGNI_INTERNAL_CLOSE_CHECK=1 makes close() verify its
   // no-loan shortcut with the full E0204 scan, prune() its death-list walk with
   // a scan of every holder, and the sparse liveness its own invariants
@@ -1247,9 +1249,9 @@ class BorrowChecker {
   // (static defs, index, permits, region invariants), all off the meter
   // (mismatch -> E9000). Test / A-B hook (sp6i, D422):
   // AGNI_INTERNAL_BORROW_SHARE=0 turns shared head phis off.
-  bool share_disabled() const { return policy.share_disabled; }
-  bool sparse_crosscheck() const { return policy.crosscheck; }
-  bool close_check() const { return policy.close_check; }
+  bool share_disabled() const { return policy.m_ShareDisabled; }
+  bool sparse_crosscheck() const { return policy.m_Crosscheck; }
+  bool close_check() const { return policy.m_CloseCheck; }
   // Loop forest + intervals + death lists (history.md#borrow-sparse sp3, D155),
   // charged as it builds.
   void compute_liveness();

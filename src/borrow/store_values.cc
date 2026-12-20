@@ -29,11 +29,11 @@ void BorrowChecker::store(State& state, int id, Type type, Value value,
       const bool escape_only = !summary.temp_resource && !summary.temp_root;
       const bool hit = summary.temp_resource || summary.temp_root ||
                        summary.max_scope > level;
-      if (hit && escape_only && policy.fault == Fault::close &&
+      if (hit && escape_only && policy.m_Fault == Agni::Borrow::Fault::Close &&
           !close_fault_store) {
         close_fault_store = span.start;
       }
-      if (hit && !(escape_only && policy.fault == Fault::close &&
+      if (hit && !(escape_only && policy.m_Fault == Agni::Borrow::Fault::Close &&
                    close_fault_store == span.start)) {
         store_scan(value.references.check(), level, span, temp_store);
         if (!temp_store || summary.max_scope > level) {
@@ -176,7 +176,7 @@ void BorrowChecker::store_value(State& state, int id, Type type, Value value,
   if (!value.references.empty()) {
     state.add_borrower(id);
     state.touch(id);
-    note_holder(value.references, id, NoteSite::store);
+    note_holder(value.references, id, Agni::Borrow::NoteSite::Store);
   }
   if (!pending.empty()) {
     state.add_pending(id);

@@ -489,7 +489,7 @@ struct StateTraits {
           target.arguments[i] =
               unite(std::move(target.arguments[i]), action.arguments[i]);
           note_holder(target.arguments[i].references, RefRegions::kDeferred,
-                      NoteSite::join_deferred);
+                      Agni::Borrow::NoteSite::JoinDeferred);
         }
       }
     }
@@ -506,7 +506,7 @@ struct StateTraits {
     const JoinSlot slot(id);
     join_local(mine, theirs);
     note_holder(mine.value.references, id,
-                NoteSite::join_local);  // the joined handle (keyed phi / union)
+                Agni::Borrow::NoteSite::JoinLocal);  // the joined handle (keyed phi / union)
   }
   static void join_local(Local& mine, const Local& theirs) {
     if (mine.task_executor != theirs.task_executor) {

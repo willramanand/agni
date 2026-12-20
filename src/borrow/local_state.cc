@@ -159,7 +159,7 @@ void BorrowChecker::reinstate(const Path& path, const Type& referent,
   embed(local->value, prefix, fresh);
   refresh_presence(local->value, local->type);
   note_holder(local->value.references, path.root.symbol(),
-              NoteSite::reinstate);  // a narrower region
+              Agni::Borrow::NoteSite::Reinstate);  // a narrower region
   replace_results(local->pending_results, prefix, fresh.results);
   if (!local->pending_results.empty()) {
     state.add_pending(path.root.symbol());
@@ -266,7 +266,7 @@ void BorrowChecker::require_ready(const Local& local, Span span) {
 
 void BorrowChecker::retain(State& state, const Value& value) {
   SiteScope site_scope(Site::version);
-  if (engine == Engine::sparse) {
+  if (engine == Agni::Borrow::Engine::Sparse) {
     if (value.references.empty()) {
       return;
     }
@@ -276,7 +276,8 @@ void BorrowChecker::retain(State& state, const Value& value) {
     kept.absences = value.absences;
     kept.tags = value.tags;
     kept.terminal = value.terminal;
-    note_holder(kept.references, RefRegions::kHeld, NoteSite::retain);
+    note_holder(kept.references, RefRegions::kHeld,
+                Agni::Borrow::NoteSite::Retain);
     state.hold({Reference{}, true, std::move(kept)});
     return;
   }

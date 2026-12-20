@@ -1,9 +1,16 @@
 #include "borrow/options/BorrowOptions.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <string_view>
 
-namespace crux::borrow_internal {
+namespace Agni::Borrow
+{
+
+namespace
+{
+constexpr std::uint64_t k_DefaultSmallBodyBytes = 2048;
+} // namespace
 
 // sp6g2b: lists holder `key` (a local symbol, RefRegions::kDeferred / kHeld)
 // under `refs`' region in the region -> holders index the C side reads (sparse
@@ -12,16 +19,40 @@ namespace crux::borrow_internal {
 // every index note from that one call site, so CROSSCHECK's
 // `check_holder_index` (E9000 'a live holder is missing') is shown firing per
 // site (test_sparse_holder_index_fault).
-NoteSite ParseSkippedNote(std::string_view value) {
-  return value == "note_join_deferred" ? NoteSite::join_deferred
-         : value == "note_join_local"  ? NoteSite::join_local
-         : value == "note_reinstate"   ? NoteSite::reinstate
-         : value == "note_retain"      ? NoteSite::retain
-         : value == "note_store"       ? NoteSite::store
-         : value == "note_defer"       ? NoteSite::defer
-         : value == "note_field"       ? NoteSite::field
-                                       : NoteSite::none;
+[[nodiscard]]
+auto ParseSkippedNote(std::string_view value) noexcept -> NoteSite
+{
+    if (value == "note_join_deferred")
+    {
+        return NoteSite::JoinDeferred;
+    }
+    if (value == "note_join_local")
+    {
+        return NoteSite::JoinLocal;
+    }
+    if (value == "note_reinstate")
+    {
+        return NoteSite::Reinstate;
+    }
+    if (value == "note_retain")
+    {
+        return NoteSite::Retain;
+    }
+    if (value == "note_store")
+    {
+        return NoteSite::Store;
+    }
+    if (value == "note_defer")
+    {
+        return NoteSite::Defer;
+    }
+    if (value == "note_field")
+    {
+        return NoteSite::Field;
+    }
+    return NoteSite::None;
 }
+
 // Test hook (sp6b): AGNI_INTERNAL_BORROW_SPARSE_FAULT=1 makes the sparse engine
 // raise E9000 on every body whose analyse() returned without an error, so a
 // harness test can show `borrow_diff --oracle` sees a difference. A body
@@ -54,46 +85,82 @@ NoteSite ParseSkippedNote(std::string_view value) {
 // review): every borrowed call result drops its loans before availability is
 // judged, so a test shows the lost-loan guard (E9000) firing, for a whole
 // result and for a pruned variant; no forced E9000 otherwise. Both engines.
-Fault ParseFault(std::string_view value) {
-  return value == "1"             ? Fault::on
-         : value == "replay"      ? Fault::replay
-         : value == "replay_stop" ? Fault::replay_stop
-         : value == "addressed"   ? Fault::addressed
-         : value == "close"       ? Fault::close
-         : value == "edges"       ? Fault::edges
-         : value == "static_m"    ? Fault::static_m
-         : value == "permit_fold" ? Fault::permit_fold
-         : value == "oracle"      ? Fault::oracle
-         : value == "lost"        ? Fault::lost
-                                  : Fault::off;
+[[nodiscard]]
+auto ParseFault(std::string_view value) noexcept -> Fault
+{
+    if (value == "1")
+    {
+        return Fault::On;
+    }
+    if (value == "replay")
+    {
+        return Fault::Replay;
+    }
+    if (value == "replay_stop")
+    {
+        return Fault::ReplayStop;
+    }
+    if (value == "addressed")
+    {
+        return Fault::Addressed;
+    }
+    if (value == "close")
+    {
+        return Fault::Close;
+    }
+    if (value == "edges")
+    {
+        return Fault::Edges;
+    }
+    if (value == "static_m")
+    {
+        return Fault::StaticM;
+    }
+    if (value == "permit_fold")
+    {
+        return Fault::PermitFold;
+    }
+    if (value == "oracle")
+    {
+        return Fault::Oracle;
+    }
+    if (value == "lost")
+    {
+        return Fault::Lost;
+    }
+    return Fault::Off;
 }
+
 // The env value that selected `fault` (the forced E9000 message names it).
-const char* fault_name(Fault fault) {
-  switch (fault) {
-    case Fault::off:
-      return "off";
-    case Fault::on:
-      return "1";
-    case Fault::replay:
-      return "replay";
-    case Fault::replay_stop:
-      return "replay_stop";
-    case Fault::addressed:
-      return "addressed";
-    case Fault::close:
-      return "close";
-    case Fault::edges:
-      return "edges";
-    case Fault::static_m:
-      return "static_m";
-    case Fault::permit_fold:
-      return "permit_fold";
-    case Fault::oracle:
-      return "oracle";
-    case Fault::lost:
-      return "lost";
-  }
-  return "?";
+[[nodiscard]]
+auto FaultName(Fault fault) noexcept -> const char*
+{
+    switch (fault)
+    {
+    case Fault::Off:
+        return "off";
+    case Fault::On:
+        return "1";
+    case Fault::Replay:
+        return "replay";
+    case Fault::ReplayStop:
+        return "replay_stop";
+    case Fault::Addressed:
+        return "addressed";
+    case Fault::Close:
+        return "close";
+    case Fault::Edges:
+        return "edges";
+    case Fault::StaticM:
+        return "static_m";
+    case Fault::PermitFold:
+        return "permit_fold";
+    case Fault::Oracle:
+        return "oracle";
+    case Fault::Lost:
+        return "lost";
+    }
+    return "?";
 }
 
 // D452 (R4a+ perf carry, D177 fallback): a body of at most this many source
@@ -105,22 +172,31 @@ const char* fault_name(Fault fault) {
 // sets the cutoff (0 = off: every body sparse, what the sparse-engine tests
 // pin). Off while a sparse test hook runs (CROSSCHECK, SPARSE_FAULT) or an
 // engine is forced (DENSE=1, the fuzz override).
-uint64_t ParseSmallBodyBytes(std::string_view value) {
-  if (value.empty()) return 2048;
-  uint64_t parsed = 0;
-  for (const char c : value) {
-    if (c < '0' || c > '9' || parsed > UINT64_MAX / 10 - 1) {
-      return uint64_t{2048};
+[[nodiscard]]
+auto ParseSmallBodyBytes(std::string_view value) noexcept -> std::uint64_t
+{
+    if (value.empty())
+    {
+        return k_DefaultSmallBodyBytes;
     }
-    parsed = parsed * 10 + static_cast<uint64_t>(c - '0');
-  }
-  return parsed;
+    constexpr std::uint64_t k_MaxPrefix = (std::numeric_limits<std::uint64_t>::max() / 10U) - 1U;
+    std::uint64_t parsed = 0;
+    for (const char k_Character : value)
+    {
+        if (k_Character < '0' || k_Character > '9' || parsed > k_MaxPrefix)
+        {
+            return k_DefaultSmallBodyBytes;
+        }
+        parsed = (parsed * 10U) + static_cast<std::uint64_t>(k_Character - '0');
+    }
+    return parsed;
 }
 
-bool BorrowOptions::UseDenseForSmallBody(uint64_t bytes) const {
-  return !crosscheck && fault == Fault::off && !forced &&
-         engine == Engine::sparse && small_body_bytes > 0 &&
-         bytes <= small_body_bytes;
+[[nodiscard]]
+auto BorrowOptions::UseDenseForSmallBody(std::uint64_t bytes) const noexcept -> bool
+{
+    return !m_Crosscheck && m_Fault == Fault::Off && !m_Forced && m_Engine == Engine::Sparse && m_SmallBodyBytes > 0 &&
+           bytes <= m_SmallBodyBytes;
 }
 
-}  // namespace crux::borrow_internal
+} // namespace Agni::Borrow

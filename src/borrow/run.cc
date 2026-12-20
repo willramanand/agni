@@ -49,15 +49,16 @@ void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {
     Symbolic(const Symbolic&) = delete;
     Symbolic& operator=(const Symbolic&) = delete;
     ~Symbolic() { CurrentRegions() = saved; }
-  } scope_symbolic({engine == Engine::sparse ? &region_table : nullptr,
-                    policy.crosscheck, policy.skipped_site});
+  } scope_symbolic(
+      {engine == Agni::Borrow::Engine::Sparse ? &region_table : nullptr,
+       policy.m_Crosscheck, policy.m_SkippedSite});
   struct Mask {  // D186: stale references masked while this run is sparse
     bool saved;
     explicit Mask(bool on) : saved(std::exchange(stale_masked(), on)) {}
     Mask(const Mask&) = delete;
     Mask& operator=(const Mask&) = delete;
     ~Mask() { stale_masked() = saved; }
-  } scope_mask(engine == Engine::sparse);
+  } scope_mask(engine == Agni::Borrow::Engine::Sparse);
   try {
     analyse();
     generic_results.publish(source);
@@ -75,13 +76,16 @@ void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {
   // rejected body keeps its own error. Raising it before analyse() would leave
   // replaces_parameters unsized, and the E0210 destructor pass indexes [0]
   // (history.md#hardening-debt, sp6b).
-  if (engine == Engine::sparse && policy.fault != Fault::off &&
-      policy.fault != Fault::addressed && policy.fault != Fault::close &&
-      policy.fault != Fault::oracle && policy.fault != Fault::lost) {
+  if (engine == Agni::Borrow::Engine::Sparse &&
+      policy.m_Fault != Agni::Borrow::Fault::Off &&
+      policy.m_Fault != Agni::Borrow::Fault::Addressed &&
+      policy.m_Fault != Agni::Borrow::Fault::Close &&
+      policy.m_Fault != Agni::Borrow::Fault::Oracle &&
+      policy.m_Fault != Agni::Borrow::Fault::Lost) {
     source.fail("E9000",
                 "internal error: forced sparse borrow-engine fault in '" +
                     function.name + "' (AGNI_INTERNAL_BORROW_SPARSE_FAULT=" +
-                    fault_name(policy.fault) + ")",
+                    Agni::Borrow::FaultName(policy.m_Fault) + ")",
                 function.span);
   }
 }

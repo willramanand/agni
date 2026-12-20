@@ -268,7 +268,7 @@ void BorrowChecker::simple(const Stmt& st, State& state,
               state.add_borrower(target.path.root.symbol());
               state.touch(target.path.root.symbol());
               note_holder(local->value.references, target.path.root.symbol(),
-                          NoteSite::field);
+                          Agni::Borrow::NoteSite::Field);
             }
           }
         }
@@ -344,7 +344,7 @@ void BorrowChecker::simple(const Stmt& st, State& state,
             state.add_borrower(target.path.root.symbol());
             state.touch(target.path.root.symbol());
             note_holder(local->value.references, target.path.root.symbol(),
-                        NoteSite::field);
+                        Agni::Borrow::NoteSite::Field);
           }
           replace_results(local->pending_results, target.path.fields,
                           value.results);

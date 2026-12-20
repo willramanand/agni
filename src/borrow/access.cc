@@ -39,7 +39,7 @@ void BorrowChecker::add_loan(Loan loan, bool signature) {
   // (check_body); CLOSE_CHECK turns it into E9000. Globals carry no local
   // state; signature loans are not `&` sites.
   const Root root = loan.path.root;
-  if (body_engine == Engine::sparse && !signature &&
+  if (body_engine == Agni::Borrow::Engine::Sparse && !signature &&
       (root.is_local() || root.is_parameter()) && liveness &&
       !liveness->addressed(root.symbol())) {
     if (close_check()) {
@@ -53,7 +53,7 @@ void BorrowChecker::add_loan(Loan loan, bool signature) {
   }
   place_index.add_loan(loan.path.root, loan.path.fields, loan.mut);
   if (body_engine ==
-      Engine::sparse) {  // the C side's index: the dense oracle pays nothing
+      Agni::Borrow::Engine::Sparse) {  // the C side's index: the dense oracle pays nothing
     loans_by_root[loan.path.root].push_back(static_cast<int>(loans.size()));
   }
   record_loan(source, loan.span, loan.mut);  // R3d.5 facts hook (D260)
@@ -541,9 +541,9 @@ Reference BorrowChecker::borrow(const Expr& point, const Access& place,
   // too: extra edges only widen C's candidates, which the exact permits check
   // filters), one unit per parent.
   for (const int parent :
-       body_engine == Engine::sparse ? place.parents : IdSet()) {
+       body_engine == Agni::Borrow::Engine::Sparse ? place.parents : IdSet()) {
     charge(1);
-    if (parent != id && policy.fault != Fault::edges &&
+    if (parent != id && policy.m_Fault != Agni::Borrow::Fault::Edges &&
         child_edges
             .insert(
                 (static_cast<uint64_t>(static_cast<uint32_t>(parent)) << 32) |
@@ -554,7 +554,7 @@ Reference BorrowChecker::borrow(const Expr& point, const Access& place,
   }
   Reference result{id, place.permits};
   result.permits.insert(id);
-  if (body_engine == Engine::sparse && sparse_crosscheck()) {
+  if (body_engine == Agni::Borrow::Engine::Sparse && sparse_crosscheck()) {
     check_permits_closure(result);
   }
   return result;

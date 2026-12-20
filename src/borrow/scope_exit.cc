@@ -105,13 +105,13 @@ void BorrowChecker::prune(State& state, uint32_t point) {
     // is what the old clear left behind: nothing to drop. Re-dropping it per
     // later death / touch cost IdSet inserts + index minus (chain +5% units).
     if (local && !local->value.references.empty() &&
-        (engine != Engine::sparse || liveness->addressed(id) ||
+        (engine != Agni::Borrow::Engine::Sparse || liveness->addressed(id) ||
          state.borrowers().contains(id))) {
       // sp6d4 (D186): the sparse engine drops a holder outside A from the index
       // only; its references stay as stale storage the view masks (unite,
       // local_mut, ==), so the trie is not unshared per death. A loan root (A)
       // keeps the clear: loan paths read its references without the index.
-      if (engine != Engine::sparse || liveness->addressed(id)) {
+      if (engine != Agni::Borrow::Engine::Sparse || liveness->addressed(id)) {
         state.local_mut(id).value.references.clear();
       }
       borrow_sparse::died(id);
@@ -130,7 +130,7 @@ void BorrowChecker::prune(State& state, uint32_t point) {
       // Dense clears each dead holder; an operand prune logs its drops
       // (prune_log): both walk the plain list per id. Sparse elsewhere: the
       // memo (sp6d5).
-      if (engine != Engine::sparse || prune_log) {
+      if (engine != Agni::Borrow::Engine::Sparse || prune_log) {
         for (const int id : liveness->full_plain(h)) {
           visit(id);
         }

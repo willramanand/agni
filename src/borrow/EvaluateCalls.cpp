@@ -625,7 +625,8 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
     }
     state.drop_deferred_if(
         [&](const Deferred& action) { return action.site == site.get(); });
-    note_holder(held.references, RefRegions::kDeferred, NoteSite::defer);
+    note_holder(held.references, RefRegions::kDeferred,
+                Agni::Borrow::NoteSite::Defer);
     std::vector<Value> holding;
     holding.push_back(std::move(held));
     state.defer({site.get(), 0, std::move(holding)});
@@ -646,7 +647,7 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
     }
     for (const auto& argument : arguments) {
       note_holder(argument.references, RefRegions::kDeferred,
-                  NoteSite::defer);
+                  Agni::Borrow::NoteSite::Defer);
     }
     state.defer({registering_defer, scope, std::move(arguments)});
   } else {
@@ -924,7 +925,7 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
         result.references.add(output);
       }
     }
-    if (policy.fault == Fault::lost) {
+    if (policy.m_Fault == Agni::Borrow::Fault::Lost) {
       result.references = {};  // test hook: the result's loans are lost
     }
     const bool was_reachable = state.reachable();

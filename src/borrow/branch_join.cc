@@ -150,7 +150,8 @@ void BorrowChecker::forward(State start) {
   if (sparse_crosscheck()) {
     MeterPause pause;
     def_classes.emplace(function, program);
-    defs.emplace(*def_classes, graph, policy.fault == Fault::static_m);
+    defs.emplace(*def_classes, graph,
+                 policy.m_Fault == Agni::Borrow::Fault::StaticM);
     static_def_count = defs->size();
   }
   struct DefsScope {
@@ -235,7 +236,8 @@ void BorrowChecker::forward(State start) {
   // oracle-first (the dense pass runs first, its fixpoint entries are compared
   // at this one's fixpoint).
   std::vector<std::optional<State>> oracle;
-  const bool oracle_first = engine == Engine::sparse && sparse_crosscheck();
+  const bool oracle_first =
+      engine == Agni::Borrow::Engine::Sparse && sparse_crosscheck();
   if (oracle_first) {
     ++oracle_runs;
     oracle = oracle_pass(start);
@@ -247,7 +249,7 @@ void BorrowChecker::forward(State start) {
   // clean pass). Different (a stale region snapshot; never with eager sets) ->
   // keep the new outs, enqueue the successors and resume phase 1, then validate
   // again.
-  const bool phased = engine == Engine::sparse;
+  const bool phased = engine == Agni::Borrow::Engine::Sparse;
   std::vector<uint32_t> order;
   if (phased) {
     region_checks = false;
@@ -352,7 +354,7 @@ void BorrowChecker::forward(State start) {
           if (joined->local(symbol)) {
             auto& references = joined->local_mut(symbol).value.references;
             references.anticipate(at, symbol);
-            note_holder(references, symbol, NoteSite::join_local);
+            note_holder(references, symbol, Agni::Borrow::NoteSite::JoinLocal);
           }
         }
       }
@@ -418,13 +420,13 @@ std::vector<std::optional<State>> BorrowChecker::oracle_pass(
     bool masked = std::exchange(stale_masked(), false);
     explicit Dense(BorrowChecker& self, std::vector<std::optional<State>>& sink)
         : self(self) {
-      self.engine = Engine::dense;
+      self.engine = Agni::Borrow::Engine::Dense;
       self.oracle_sink = &sink;
     }
     Dense(const Dense&) = delete;
     Dense& operator=(const Dense&) = delete;
     ~Dense() {
-      self.engine = Engine::sparse;
+      self.engine = Agni::Borrow::Engine::Sparse;
       self.oracle_sink = nullptr;
       ref_regions() = regions;
       stale_masked() = masked;
@@ -532,7 +534,8 @@ void BorrowChecker::oracle_verify(
           return;
         }
         const Local* other = b.local(id);
-        if (!other || !same(local, *other) || policy.fault == Fault::oracle) {
+        if (!other || !same(local, *other) ||
+            policy.m_Fault == Agni::Borrow::Fault::Oracle) {
           fail(at, id);
         }
       });
@@ -557,7 +560,8 @@ void BorrowChecker::compute_liveness() {
   }
   addressed.erase(std::unique(addressed.begin(), addressed.end()),
                   addressed.end());
-  if (engine == Engine::sparse && policy.fault == Fault::addressed) {
+  if (engine == Agni::Borrow::Engine::Sparse &&
+      policy.m_Fault == Agni::Borrow::Fault::Addressed) {
     addressed.clear();  // test fault: A = {} (D188)
   }
   liveness.emplace(cfg, charge);

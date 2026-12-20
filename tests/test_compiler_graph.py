@@ -394,28 +394,37 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
 
     def test_borrow_options_boundary(self):
         archive = "agni_borrow_options_core"
+        probe = "agni-borrow-options-core-tests"
         unit = "src/borrow/options/BorrowOptions.cpp"
+        test_source = "tests/host/BorrowOptionsTests.cpp"
         owners = {unit: [archive]}
 
         def fixture():
             return {
                 archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=[]),
                 "agni_borrow_options": dict(dependencies=[archive]),
+                probe: dict(sources=[test_source], dependencies=[archive],
+                            libraries=[f'"path with spaces/lib{archive}.a"']),
             }
 
         gate.check_borrow_options(fixture(), owners)
         for target, field, value, pattern in (
             (archive, "dependencies", "agni_borrow_options", f"{archive} dependencies"),
             (archive, "sources", "src/analysis/borrow_policy.cc", f"{archive} sources"),
+            (probe, "dependencies", "agni_borrow_options", f"{archive} test dependencies"),
+            (probe, "sources", "tests/borrow/options_test.cc", f"{archive} test sources"),
+            (probe, "libraries", "agni_borrow_options.lib", f"{archive} linked libraries"),
+            (probe, "libraries", "/usr/lib/libLLVMCore.a", f"{archive} linked libraries"),
         ):
             with self.subTest(target=target, field=field, value=value), self.assertRaisesRegex(ValueError, pattern):
                 graph = fixture()
                 graph[target][field].append(value)
                 gate.check_borrow_options(graph, owners)
-        with self.assertRaisesRegex(ValueError, "agni_borrow_options missing"):
-            graph = fixture()
-            graph["agni_borrow_options"]["dependencies"].clear()
-            gate.check_borrow_options(graph, owners)
+        for target, field in (("agni_borrow_options", "dependencies"), (probe, "libraries")):
+            with self.subTest(missing=target), self.assertRaises(ValueError):
+                graph = fixture()
+                graph[target][field].clear()
+                gate.check_borrow_options(graph, owners)
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_borrow_options(fixture(), {unit: [archive, "agni_borrow_options"]})
 

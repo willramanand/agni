@@ -17,28 +17,28 @@ void set_borrow_engine_for_testing(std::optional<bool> dense) {
   dense_override = dense;
 }
 
-borrow_internal::BorrowOptions ReadBorrowOptions() {
-  borrow_internal::BorrowOptions options;
-  options.forced = dense_override.has_value();
+Agni::Borrow::BorrowOptions ReadBorrowOptions() {
+  Agni::Borrow::BorrowOptions options;
+  options.m_Forced = dense_override.has_value();
   const bool dense =
-      options.forced ? *dense_override
-                     : EnvironmentValue("AGNI_INTERNAL_BORROW_DENSE") == "1";
-  options.engine =
-      dense ? borrow_internal::Engine::dense : borrow_internal::Engine::sparse;
+      options.m_Forced ? *dense_override
+                       : EnvironmentValue("AGNI_INTERNAL_BORROW_DENSE") == "1";
+  options.m_Engine =
+      dense ? Agni::Borrow::Engine::Dense : Agni::Borrow::Engine::Sparse;
   const auto fault =
       EnvironmentValue("AGNI_INTERNAL_BORROW_SPARSE_FAULT").value_or("");
-  options.fault = borrow_internal::ParseFault(fault);
-  options.skipped_site = borrow_internal::ParseSkippedNote(fault);
-  options.small_body_bytes = borrow_internal::ParseSmallBodyBytes(
+  options.m_Fault = Agni::Borrow::ParseFault(fault);
+  options.m_SkippedSite = Agni::Borrow::ParseSkippedNote(fault);
+  options.m_SmallBodyBytes = Agni::Borrow::ParseSmallBodyBytes(
       EnvironmentValue("AGNI_INTERNAL_BORROW_SMALL").value_or(""));
-  options.crosscheck =
+  options.m_Crosscheck =
       EnvironmentValue("AGNI_INTERNAL_SPARSE_CROSSCHECK") == "1";
-  options.liveness_report =
+  options.m_LivenessReport =
       EnvironmentValue("AGNI_INTERNAL_LIVENESS_WORK") == "1";
-  options.share_disabled =
+  options.m_ShareDisabled =
       EnvironmentValue("AGNI_INTERNAL_BORROW_SHARE") == "0";
-  options.close_check = EnvironmentValue("AGNI_INTERNAL_CLOSE_CHECK") == "1";
-  options.log_directory = EnvironmentValue("AGNI_INTERNAL_BORROW_LOG");
+  options.m_CloseCheck = EnvironmentValue("AGNI_INTERNAL_CLOSE_CHECK") == "1";
+  options.m_LogDirectory = EnvironmentValue("AGNI_INTERNAL_BORROW_LOG");
   return options;
 }
 

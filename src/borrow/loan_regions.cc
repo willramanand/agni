@@ -45,7 +45,7 @@ BorrowChecker::Live BorrowChecker::active(
     // outside A; sp6d4 D186).
     state.for_each_local([&](int id, const Local& local) {
       if (!local.value.references.empty() && !state.borrowers().contains(id) &&
-          (engine != Engine::sparse || liveness->addressed(id))) {
+          (engine != Agni::Borrow::Engine::Sparse || liveness->addressed(id))) {
         throw std::logic_error(
             "internal error: a reference holder is missing from the holder "
             "index");
@@ -90,7 +90,7 @@ IdSet BorrowChecker::permits_of(const RefSet& refs) {
     result = found->second.permits;
   } else {
     result = permit_fold(region);
-    if (policy.fault == Fault::permit_fold) {
+    if (policy.m_Fault == Agni::Borrow::Fault::PermitFold) {
       result.insert(INT32_MAX);  // no body reaches that loan id
     }
   }

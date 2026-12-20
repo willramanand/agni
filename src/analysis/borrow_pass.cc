@@ -120,14 +120,16 @@ class BorrowLog {
           ",\"miss\":true,\"partial\":" + std::to_string(replay.miss_partial);
     }
     line += ",\"units\":" + std::to_string(units) + ",\"engine\":" +
-            (engine_ == Engine::sparse && !replay.small ? "\"sparse\""
-                                                        : "\"dense\"") +
+            (engine_ == Agni::Borrow::Engine::Sparse && !replay.small
+                 ? "\"sparse\""
+                 : "\"dense\"") +
             (replay.small ? ",\"small\":true" : "") + "}\n";
     out << line;
     out.flush();
   }
 
-  explicit BorrowLog(const std::string& directory, Engine chosen)
+  explicit BorrowLog(const std::string& directory,
+                     Agni::Borrow::Engine chosen)
       : engine_(chosen) {
     const std::filesystem::path folder(directory);
     std::error_code ignored;
@@ -142,7 +144,7 @@ class BorrowLog {
   }
 
  private:
-  Engine engine_;
+  Agni::Borrow::Engine engine_;
   std::mutex lock;
   std::ofstream out;
   std::unordered_map<const Source*, std::string> hashes;
@@ -158,10 +160,11 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
                             const std::vector<size_t>* only_units = nullptr) {
   const auto* progress = report ? report->m_Progress : nullptr;
   const auto counters = report ? report->m_Work : OriginCounters{};
-  const BorrowOptions policy = ReadBorrowOptions();
+  const Agni::Borrow::BorrowOptions policy = ReadBorrowOptions();
   std::unique_ptr<BorrowLog> log;
-  if (policy.log_directory && !policy.log_directory->empty()) {
-    log = std::make_unique<BorrowLog>(*policy.log_directory, policy.engine);
+  if (policy.m_LogDirectory && !policy.m_LogDirectory->empty()) {
+    log =
+        std::make_unique<BorrowLog>(*policy.m_LogDirectory, policy.m_Engine);
   }
   std::vector<uint8_t> visit_mask;
   if (only_units) {
@@ -300,7 +303,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
   const PassScope stage(progress, AnalysisPass::Borrow, order.size());
   const size_t workers = FrontendWorkers(order.size());
   const bool parallel = workers > 1 && !log && !borrow_facts_sink() &&
-                        !policy.forced && !policy.liveness_report &&
+                        !policy.m_Forced && !policy.m_LivenessReport &&
                         !thread_scopes_bound();
   bool done = false;
   if (parallel) {
@@ -506,7 +509,7 @@ void check_frame_cancellation(Program& program, Source& source,
 }
 
 static void recheck_instance_borrows(
-    Program& program, size_t unit, const borrow_internal::BorrowOptions& policy,
+    Program& program, size_t unit, const Agni::Borrow::BorrowOptions& policy,
     Function& instance, const ReceiverViewLookup& views,
     uint64_t* work, OriginCounters counters) {
   auto& source = *program.units[unit]->source;

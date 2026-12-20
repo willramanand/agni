@@ -6,7 +6,7 @@
 namespace crux {
 
 // Resolve test overrides on the initiating thread, before worker dispatch.
-borrow_internal::BorrowOptions ReadBorrowOptions();
+Agni::Borrow::BorrowOptions ReadBorrowOptions();
 
 }  // namespace crux
 

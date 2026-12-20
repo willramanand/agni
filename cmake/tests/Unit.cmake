@@ -16,6 +16,12 @@ target_link_libraries(agni-json-escape-tests PRIVATE agni_json_escape)
 add_test(NAME json-escape COMMAND agni-json-escape-tests)
 set_tests_properties(json-escape PROPERTIES LABELS fast)
 
+add_executable(agni-borrow-options-core-tests tests/host/BorrowOptionsTests.cpp)
+agni_host_core(agni-borrow-options-core-tests)
+target_link_libraries(agni-borrow-options-core-tests PRIVATE agni_borrow_options_core)
+add_test(NAME borrow-options-core COMMAND agni-borrow-options-core-tests)
+set_tests_properties(borrow-options-core PROPERTIES LABELS fast)
+
 add_executable(agni-host-profile-tests tests/host/HostProfileTests.cpp)
 agni_host_core(agni-host-profile-tests)
 add_test(NAME host-profile COMMAND agni-host-profile-tests)

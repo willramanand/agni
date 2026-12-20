@@ -186,7 +186,7 @@ using RefRegions = borrow_sparse::Regions<LoanSet, RegionOps>;
 struct RegionContext {
   RefRegions* table = nullptr;
   bool crosscheck = false;
-  NoteSite skipped_site = NoteSite::none;
+  Agni::Borrow::NoteSite skipped_site = Agni::Borrow::NoteSite::None;
 };
 
 inline RegionContext& CurrentRegions() {
@@ -326,7 +326,8 @@ class RefSet {
   }
 };
 
-inline void note_holder(const RefSet& refs, int key, NoteSite site) {
+inline void note_holder(const RefSet& refs, int key,
+                        Agni::Borrow::NoteSite site) {
   if (site == CurrentRegions().skipped_site) {
     return;
   }

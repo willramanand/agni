@@ -54,9 +54,7 @@ agni_host_core(agni_json_escape)
 
 add_library(agni_borrow_options_core STATIC src/borrow/options/BorrowOptions.cpp)
 target_include_directories(agni_borrow_options_core PUBLIC src)
-target_compile_features(agni_borrow_options_core PRIVATE cxx_std_23)
-set_target_properties(agni_borrow_options_core PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_borrow_options_core PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_borrow_options_core)
 
 # Small shared value types can be linked and tested without the compiler.
 add_library(agni_base STATIC src/base/digest.cc src/base/interner.cc src/base/cancellation.cc)

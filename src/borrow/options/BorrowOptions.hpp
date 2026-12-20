@@ -1,59 +1,74 @@
-#ifndef AGNI_SRC_BORROW_OPTIONS_H_
-#define AGNI_SRC_BORROW_OPTIONS_H_
+#pragma once
 
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
 
-namespace crux::borrow_internal {
+namespace Agni::Borrow
+{
 
-enum class NoteSite {
-  none,
-  join_deferred,
-  join_local,
-  reinstate,
-  retain,
-  store,
-  defer,
-  field
+enum class NoteSite
+{
+    None,
+    JoinDeferred,
+    JoinLocal,
+    Reinstate,
+    Retain,
+    Store,
+    Defer,
+    Field
 };
-enum class Engine : uint8_t { dense, sparse };
-enum class Fault {
-  off,
-  on,
-  replay,
-  replay_stop,
-  addressed,
-  close,
-  edges,
-  static_m,
-  permit_fold,
-  oracle,
-  lost
+
+enum class Engine : std::uint8_t
+{
+    Dense,
+    Sparse
+};
+
+enum class Fault
+{
+    Off,
+    On,
+    Replay,
+    ReplayStop,
+    Addressed,
+    Close,
+    Edges,
+    StaticM,
+    PermitFold,
+    Oracle,
+    Lost
 };
 
 // One policy is shared by every worker, including dense retries, in a pass.
-struct BorrowOptions {
-  Engine engine = Engine::sparse;
-  Fault fault = Fault::off;
-  NoteSite skipped_site = NoteSite::none;
-  uint64_t small_body_bytes = 2048;
-  bool forced = false;
-  bool crosscheck = false;
-  bool liveness_report = false;
-  bool share_disabled = false;
-  bool close_check = false;
-  std::optional<std::string> log_directory;
+struct BorrowOptions
+{
+    Engine m_Engine = Engine::Sparse;
+    Fault m_Fault = Fault::Off;
+    NoteSite m_SkippedSite = NoteSite::None;
+    std::uint64_t m_SmallBodyBytes = 2048;
+    bool m_Forced = false;
+    bool m_Crosscheck = false;
+    bool m_LivenessReport = false;
+    bool m_ShareDisabled = false;
+    bool m_CloseCheck = false;
+    std::optional<std::string> m_LogDirectory;
 
-  bool UseDenseForSmallBody(uint64_t bytes) const;
+    [[nodiscard]]
+    auto UseDenseForSmallBody(std::uint64_t bytes) const noexcept -> bool;
 };
 
-NoteSite ParseSkippedNote(std::string_view value);
-Fault ParseFault(std::string_view value);
-const char* fault_name(Fault fault);
-uint64_t ParseSmallBodyBytes(std::string_view value);
+[[nodiscard]]
+auto ParseSkippedNote(std::string_view value) noexcept -> NoteSite;
 
-}  // namespace crux::borrow_internal
+[[nodiscard]]
+auto ParseFault(std::string_view value) noexcept -> Fault;
 
-#endif  // AGNI_SRC_BORROW_OPTIONS_H_
+[[nodiscard]]
+auto FaultName(Fault fault) noexcept -> const char*;
+
+[[nodiscard]]
+auto ParseSmallBodyBytes(std::string_view value) noexcept -> std::uint64_t;
+
+} // namespace Agni::Borrow
