@@ -815,6 +815,9 @@ S Parser::ParseDestructure(bool semicolon) {
 }
 
 S Parser::ParseSimpleStatement(bool semicolon) {
+  if (stopped_) {
+    return {};
+  }
   if (DestructureFollows()) {
     return ParseDestructure(semicolon);
   }
@@ -1081,14 +1084,23 @@ S Parser::ParseStatement() {
       st->init = ParseSimpleStatement(false);
     }
     Need(";");
+    if (stopped_) {
+      return {};
+    }
     if (!At(";")) {
       st->condition = ParseExpression();
     }
     Need(";");
+    if (stopped_) {
+      return {};
+    }
     if (!At(")")) {
       st->increment = ParseSimpleStatement(false);
     }
     Need(")");
+    if (stopped_) {
+      return {};
+    }
     st->body = ParseBlock();
   } else if (At("const") && position_ + 1 < tokens_.size() &&
              tokens_[position_ + 1].text == "for") {
