@@ -13,7 +13,7 @@ struct PartitionMemo;
 // uses it (after the CGU's own functions), records the CGU's providing units and marks the
 // non-generic functions of units declaring generics as exported (D116). Diagnostics: E0002 when
 // instantiation nests past the type nesting limit (polymorphic recursion, D117).
-void place_instances(const Program& program, Partition& result);
+void place_instances(Program& program, Partition& result);
 
 struct ReachableInstances;
 struct ReachablePlan {
@@ -27,13 +27,13 @@ struct ReachablePlan {
 
 // Phase 2: computes whole-program reachability with demand-driven generic instantiation and
 // `const for` expansion.
-ReachablePlan plan_reachable_instances(const Program& program, Partition& result,
+ReachablePlan plan_reachable_instances(Program& program, Partition& result,
                                        const ReachabilityOptions& opts,
                                        const ReachabilityReplay& replay);
 
 // Phase 2: after CGUs are partitioned from `plan.reach`, computes per-CGU instance roots,
 // providers, layout_types, and instance shards (or whole-program / copy placement).
-void finalize_reachable_instances(const Program& program, Partition& result, ReachablePlan& plan,
+void finalize_reachable_instances(Program& program, Partition& result, ReachablePlan& plan,
                                   const ReachabilityReplay& replay,
                                   uint64_t* borrow_work = nullptr);
 
@@ -41,6 +41,6 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
 bool instance_recheck_forced();
 bool capture_partition_memo(const Program& program, const Partition& result,
                             const ReachablePlan* plan, PartitionMemo& memo);
-bool materialize_partition_memo(const Program& program, const PartitionMemo& memo,
+bool materialize_partition_memo(Program& program, const PartitionMemo& memo,
                                 Partition& result);
 } // namespace crux

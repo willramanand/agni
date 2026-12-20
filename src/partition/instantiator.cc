@@ -64,17 +64,24 @@ static_assert(sizeof(Function) == 1504,
               "the borrow "
               "check or lowering reads it on instances");
 #endif
-Instantiator::Instantiator(const Program& program, Partition& result,
-                           InstanceCounters counters, bool memo_replay,
-                           bool memo_bail_on_write)
+Program& Instantiator::MutableProgram() const {
+  if (!writable_program_) {
+    throw MemoNeedsSerial{};
+  }
+  return *writable_program_;
+}
+
+Instantiator::Instantiator(Program& program, Partition& result,
+                           InstanceCounters counters, Mode mode)
     : program_(program),
+      writable_program_(mode == Mode::kParallelReplay ? nullptr : &program),
       result_(result),
       counters_(counters),
-      expanding_(memo_replay ? std::unordered_set<const Function*>{}
-                             : ExpandingGenerics(program)),
-      memo_replay_(memo_replay),
-      memo_bail_on_write_(memo_bail_on_write) {
-  if (memo_replay) {
+      expanding_(mode == Mode::kInstantiate
+                     ? ExpandingGenerics(program)
+                     : std::unordered_set<const Function*>{}),
+      memo_replay_(mode != Mode::kInstantiate) {
+  if (memo_replay_) {
     return;
   }
   for (size_t u = 0; u < program.units.size(); ++u) {

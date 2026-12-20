@@ -113,11 +113,11 @@ InstancePlacement instance_placement() {
     return value;
 }
 
-Partition partition(const Program& program, int opt_level) {
+Partition partition(Program& program, int opt_level) {
     return partition(program, opt_level, ReachabilityOptions{});
 }
 
-Partition partition(const Program& program, int opt_level, const ReachabilityOptions& reach_opts,
+Partition partition(Program& program, int opt_level, const ReachabilityOptions& reach_opts,
                     const SummaryReachMap* summary_reach, uint64_t* borrow_work) {
     namespace fs = std::filesystem;
     const bool optimize = opt_level > 0;

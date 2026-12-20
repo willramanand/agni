@@ -272,7 +272,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
           std::any_of(c->args.begin() + 1, c->args.end(), [](const E& arg) {
             return arg->type.contains_released_linear();
           })) {
-        if (memo_bail_on_write_) {
+        if (!writable_program_) {
           throw MemoNeedsSerial{"unsafe"};
         }
         diagnostic_rules::require_unsafe(*program_.units[current_unit_]->source,

@@ -37,7 +37,7 @@ namespace crux {
 namespace fs = std::filesystem;
 
 int EmitObjects(FileSession& session, const FilePlan& file_plan,
-                const Program& program, const BodySummaries* summaries) {
+                Program& program, const BodySummaries* summaries) {
   const auto& file_request = session.file_request;
   auto& source = session.source;
   auto& timings = session.timings;

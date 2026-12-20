@@ -68,7 +68,7 @@ void Instantiator::CheckStorage(const Type& type, size_t unit,
 Type Instantiator::SubstituteProjection(const GenericParam& owner,
                                         const Type& argument, const Type& t,
                                         const std::string& path) const {
-  if (memo_bail_on_write_) {
+  if (!writable_program_) {
     throw MemoNeedsSerial{"proj"};
   }
   const auto step = [&](const GenericParam& bound, const Type& receiver,
@@ -179,7 +179,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
     return t;
   }
   if (t.traits && t.traits->parametric) {
-    if (memo_bail_on_write_) {
+    if (!writable_program_) {
       auto try_read_only = [&]() -> std::optional<Type> {
         const auto try_existing_args = [&](const std::vector<Type>& inst_args,
                                            std::string_view base,
@@ -249,8 +249,8 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
     // R4c c5 (D473): `Pair<T, u8>` -> the concrete instance (the checker makes
     // it once; partition runs on one thread before lowering reads the type
     // maps).
-    Type made = substitute_instance_type(
-        const_cast<Program&>(program_), t, [&](const Type& arg) {
+    Type made =
+        substitute_instance_type(MutableProgram(), t, [&](const Type& arg) {
           return SubstituteIn(arg, g, args, use_meta_scopes);
         });
     // H4.2: `Atomic<T>` formed in a generic body, T bound to a non-lock-free
@@ -271,7 +271,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
   if (t.form == Type::Result) {
     Type made = Type::result(std::move(element),
                              SubstituteIn(*t.error, g, args, use_meta_scopes));
-    if (memo_bail_on_write_) {
+    if (!writable_program_) {
       if (!TypeMentionsAnyParameter(made)) {
         if (const Enumeration* found = FindEnumeration(made.name)) {
           return found->type;
@@ -281,8 +281,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
       return made;
     }
     if (!TypeMentionsAnyParameter(made)) {
-      made = instance_result_shape(const_cast<Program&>(program_),
-                                   request_unit_, made);
+      made = instance_result_shape(MutableProgram(), request_unit_, made);
     }
     return made;
   }
@@ -291,7 +290,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
         !t.length_expr
             ? Type::array(std::move(element), t.length, t.length_text)
             : [&] {
-                if (memo_bail_on_write_) {
+                if (!writable_program_) {
                   throw MemoNeedsSerial{"arr"};
                 }
                 return substitute_array_length(
@@ -326,7 +325,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
 [[noreturn]] void Instantiator::Fail(size_t unit, const std::string& code,
                                      const std::string& message,
                                      Span span) const {
-  if (memo_bail_on_write_) {
+  if (!writable_program_) {
     throw MemoNeedsSerial{};
   }
   program_.units[unit]->source->fail(code, message, span);

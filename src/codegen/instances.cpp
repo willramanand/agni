@@ -692,7 +692,7 @@ void own_instances(const Program& program, const Instantiator& instantiator, Par
         emit_instance_shard(instantiator, result, members, bucket, buckets, false);
     }
 }
-void place_instances_in(const Program& program, Partition& result);
+void place_instances_in(Program& program, Partition& result);
 
 void mark_generic_unit_exports(const Program& program, Partition& result) {
     for (size_t u = 0; u < program.units.size(); ++u) {
@@ -721,14 +721,13 @@ void mark_generic_unit_exports(const Program& program, Partition& result) {
     }
 }
 
-void run_recheck_mode(const Program& program, const Partition& result,
+void run_recheck_mode(Program& program, const Partition& result,
                       const std::vector<uint8_t>* need_recheck = nullptr,
                       uint64_t* borrow_work = nullptr) {
     if (RecheckDisabled()) {
         return;
     }
-    const auto recheck_borrows =
-        instance_borrow_checker(const_cast<Program&>(program), borrow_work);
+    const auto recheck_borrows = instance_borrow_checker(program, borrow_work);
     for (size_t i = 0; i < result.instances.size(); ++i) {
         if (need_recheck && i < need_recheck->size() && !(*need_recheck)[i]) {
             continue;
@@ -1800,7 +1799,7 @@ void write_verdict_json_report(const fs::path& path, const InstanceVerdictStats&
     }
 }
 
-void run_verdict_and_recheck(const Program& program, const Instantiator& inst,
+void run_verdict_and_recheck(Program& program, const Instantiator& inst,
                              Partition& result, uint64_t* borrow_work = nullptr) {
     std::vector<uint8_t> need_recheck;
     std::optional<Digest> slot_key;
@@ -1849,7 +1848,7 @@ void run_verdict_and_recheck(const Program& program, const Instantiator& inst,
 // (a std unit, another module); only the entry source is reported, so the diagnostics move
 // there as the borrow check does (D202), or the build exits 1 with no diagnostic. Merged on
 // success too, like check_borrows, so a diagnostic recorded without a Stop is not dropped.
-void place_instances(const Program& program, Partition& result) {
+void place_instances(Program& program, Partition& result) {
     if (program.units.empty()) {
         place_instances_in(program, result);
         return;
@@ -1859,7 +1858,7 @@ void place_instances(const Program& program, Partition& result) {
 }
 
 namespace {
-void place_instances_in(const Program& program, Partition& result) {
+void place_instances_in(Program& program, Partition& result) {
     AstArenaScope arena_scope(ensure_arena(result).get());
     bool any = false;
     for (size_t u = 0; u < program.units.size(); ++u) {
@@ -2068,7 +2067,7 @@ ReachablePlan::~ReachablePlan() = default;
 ReachablePlan::ReachablePlan(ReachablePlan&&) noexcept = default;
 ReachablePlan& ReachablePlan::operator=(ReachablePlan&&) noexcept = default;
 
-ReachablePlan plan_reachable_instances(const Program& program, Partition& result,
+ReachablePlan plan_reachable_instances(Program& program, Partition& result,
                                        const ReachabilityOptions& opts,
                                        const ReachabilityReplay& replay) {
     AstArenaScope arena_scope(ensure_arena(result).get());
@@ -2184,7 +2183,7 @@ void collect_generic_destructors_for_fn(
 }
 } // namespace
 
-void finalize_reachable_instances(const Program& program, Partition& result, ReachablePlan& plan,
+void finalize_reachable_instances(Program& program, Partition& result, ReachablePlan& plan,
                                   const ReachabilityReplay& replay, uint64_t* borrow_work) {
     if (!plan.state || !plan.state->instantiator) {
         return;
@@ -2462,7 +2461,7 @@ bool capture_partition_memo(const Program& program, const Partition& result,
     return true;
 }
 
-bool materialize_partition_memo(const Program& program, const PartitionMemo& memo,
+bool materialize_partition_memo(Program& program, const PartitionMemo& memo,
                                 Partition& result) {
     const size_t n_units = program.units.size();
     if (memo.unit_placements.size() != n_units || memo.instances_owned != result.instances_owned ||
@@ -2546,7 +2545,8 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
     bool materialized = false;
     auto run_materialize = [&] {
         AstArenaScope arena_scope(ensure_arena(result).get());
-        Instantiator instantiator(program, result, CurrentInstanceCounters(), true);
+        Instantiator instantiator(program, result, CurrentInstanceCounters(),
+                                  Instantiator::Mode::kReplay);
         for (const auto& inst : memo.instances) {
             if (inst.is_async_poll) {
                 instantiator.SetHasGenericFrames(true);
@@ -2833,7 +2833,8 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
                     auto arena = std::make_shared<AstArena>();
                     AstArenaScope scope(arena.get());
                     auto w_inst = std::make_unique<Instantiator>(
-                        program, result, CurrentInstanceCounters(), true, true);
+                        program, result, CurrentInstanceCounters(),
+                        Instantiator::Mode::kParallelReplay);
                     w_inst->SetHasGenericFrames(instantiator.GetHasGenericFrames());
                     for (size_t j = lo; j < hi; ++j) {
                         const auto& job = parallel_jobs[j];

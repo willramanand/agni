@@ -177,8 +177,8 @@ struct Partition {
 // bucket). Dead units (with 0 reachable non-generic functions and 0 reachable statics, except unit
 // 0) emit 0 CGUs when reachability pruning is active; live summary-eligible units retain all their
 // non-generic functions/statics stably so module summaries and CGU keys stay caller-independent.
-Partition partition(const Program& program, int opt_level);
-Partition partition(const Program& program, int opt_level, const ReachabilityOptions& reach_opts,
+Partition partition(Program& program, int opt_level);
+Partition partition(Program& program, int opt_level, const ReachabilityOptions& reach_opts,
                     const SummaryReachMap* summary_reach = nullptr,
                     uint64_t* borrow_work = nullptr);
 // Whether `f`'s own unit CGU (of `buckets` buckets) defines it `hidden` (other CGUs may call it)

@@ -32,11 +32,11 @@ namespace crux {
 std::unique_ptr<Function> Instantiator::MakeAsyncInstance(
     Function& f, const Structure& op_template, const Function& poll,
     const std::vector<Type>& args) {
-  auto& mutable_program = const_cast<Program&>(program_);
+  auto& mutable_program = MutableProgram();
   mutable_program.partition_mutated_async = true;
   const Type op_type =
       operation_instance_type(mutable_program, op_template, args);
-  auto& op = const_cast<Structure&>(*program_.structures->at(op_type.name));
+  auto& op = *mutable_program.structures->at(op_type.name);
   auto made = std::make_unique<Function>();
   auto& p = *made;
   p.name = poll.name;
@@ -64,7 +64,7 @@ void Instantiator::FinishFrameLayouts() {
   if (frames_.empty()) {
     return;
   }
-  auto& mutable_program = const_cast<Program&>(program_);
+  auto& mutable_program = MutableProgram();
   mutable_program.partition_mutated_async = true;
   remeasure_async_frames(mutable_program, frames_);
   for (const auto& [name, storage] : structural_storage_) {

@@ -171,7 +171,7 @@ std::string trim(std::string_view text) {
 }
 } // namespace
 
-void check_panic_reachability(const Program& program, Source& report,
+void check_panic_reachability(Program& program, Source& report,
                               const PanicGateOptions& options) {
     // Display names (D1004): a C function by its symbol, any other as `module::name`;
     // generic instances (`<link>$g<hash>`) show their generic's name.

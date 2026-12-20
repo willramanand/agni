@@ -189,7 +189,7 @@ E Instantiator::RewriteMetaMethodCall(const Expr& e, const std::string& method,
 }
 
 void Instantiator::CheckDeferredAssert(const Expr& e) {
-  if (memo_bail_on_write_) {
+  if (!writable_program_) {
     throw MemoNeedsSerial{};
   }
   struct ConcreteGuard {
@@ -201,8 +201,7 @@ void Instantiator::CheckDeferredAssert(const Expr& e) {
   const E condition = Clone(*e.args[0]);
   const const_eval::Generics hooks{
       [this](const Function& f, const std::vector<Type>& args, const Type& t) {
-        return substitute_type_params(const_cast<Program&>(program_),
-                                      f.generics, args, t);
+        return substitute_type_params(MutableProgram(), f.generics, args, t);
       },
       [this](const std::string& query, const Type& t) -> std::optional<Wide> {
         if (t.name == "void" ||

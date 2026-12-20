@@ -57,9 +57,9 @@ class Instantiator {
     explicit MemoNeedsSerial(const char* why = "") noexcept : why(why) {}
     const char* what() const noexcept override { return why; }
   };
-  Instantiator(const Program& program, Partition& result,
-               InstanceCounters counters, bool memo_replay = false,
-               bool memo_bail_on_write = false);
+  enum class Mode { kInstantiate, kReplay, kParallelReplay };
+  Instantiator(Program& program, Partition& result, InstanceCounters counters,
+               Mode mode = Mode::kInstantiate);
   void SetHasGenericFrames(bool v);
   bool GetHasGenericFrames() const;
   struct ParamWarmSpec {
@@ -106,7 +106,12 @@ class Instantiator {
   const Function* ExpandConcrete(const Function& g, size_t unit);
 
  private:
+  // Workers inspect the checked program. Only serial passes may extend its
+  // type maps or create async frames. A worker encountering a missing type
+  // falls back to the same serial replay path as any other deferred job.
   const Program& program_;
+  Program* const writable_program_;
+  Program& MutableProgram() const;
   Partition& result_;
   InstanceCounters counters_;
   std::unordered_set<const Function*> expanding_;
@@ -124,7 +129,6 @@ class Instantiator {
   std::pair<Span, size_t> root_request_{};
   bool expanding_concrete_ = false;
   bool memo_replay_ = false;
-  bool memo_bail_on_write_ = false;
   bool preserve_place_ = false;
   bool in_unsafe_block_ = false;
   std::unordered_map<const Function*, int> max_sym_cache_;
