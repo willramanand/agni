@@ -415,7 +415,7 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
             const auto report = progress::CurrentPassReport();
             timings.measure("reference_loans", [&] {
               check_borrows(*candidate->program, timings.counters.borrow_work,
-                            true);
+                            true, nullptr, &report);
             });
             ReportPinning(*candidate->program, source);
             async_transform(*candidate->program, true, report.m_Work);

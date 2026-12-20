@@ -49,5 +49,4 @@ driver = "cache/products driver/exports driver/link analysis backend backend/llv
 # Each exception has a single responsible module (the source file's owner),
 # a specific dependency path and a removal condition. Never match by basename.
 [debt]
-"analysis/borrow_pass.cc" = { "progress.hpp" = "Supply reporting observer", "work_counts.hpp" = "Inject counters" }
 "checker.cpp" = { "borrow/check.h" = "Move borrow scheduling into the pass coordinator" }

@@ -14,6 +14,7 @@ class LayersTest(unittest.TestCase):
     def test_forbidden_includes_through_textual_inputs(self):
         for source, target in (("model", "integrations/veyl"), ("syntax", "backend/llvm"),
                                ("lsp", "link"), ("model", "cache"),
+                               ("sema", "driver"), ("analysis", "driver"),
                                ("backend/x64", "backend/llvm"), ("backend/x64", "link"),
                                ("link", "backend/x64"), ("link", "backend/llvm"), ("link", "driver"),
                                ("link", "cache"), ("cache/products", "cache"),

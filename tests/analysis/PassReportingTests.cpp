@@ -86,7 +86,7 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
             const auto k_Report = crux::progress::CurrentPassReport();
             crux::check(program, false, nullptr, &k_Report);
             std::uint64_t work = 0;
-            crux::check_borrows(program, work);
+            crux::check_borrows(program, work, false, nullptr, &k_Report);
         }
         catch (const crux::Stop&)
         {

@@ -194,13 +194,15 @@ void CheckOwnership(Program& program, Source& source, Timings& timings) {
     // fails.
     const auto facts_file = EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
     if (!facts_file) {
-      check_borrows(program, timings.counters.borrow_work);
+      check_borrows(program, timings.counters.borrow_work, false, nullptr,
+                    &report);
       return;
     }
     BorrowFacts facts;
     const auto write = [&] { WriteBorrowFacts(*facts_file, facts); };
     try {
-      check_borrows(program, timings.counters.borrow_work, false, &facts);
+      check_borrows(program, timings.counters.borrow_work, false, &facts,
+                    &report);
     } catch (const Stop&) {
       write();
       throw;

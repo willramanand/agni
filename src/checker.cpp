@@ -25128,7 +25128,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
     const auto borrow_t0 = std::chrono::steady_clock::now();
     bool borrow_stopped = false;
     try {
-        check_borrows_units(program, ordered_dirty, borrow_work);
+        check_borrows_units(program, ordered_dirty, borrow_work, report);
     } catch (const Stop&) {
         borrow_stopped = true;
     }

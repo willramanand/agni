@@ -451,7 +451,8 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
           dep_program.library_build = true;
           const auto report = progress::CurrentPassReport();
           check_package_for_snapshot(dep_program, &report);
-          check_borrows(dep_program, timings.counters.borrow_work);
+          check_borrows(dep_program, timings.counters.borrow_work, false,
+                        nullptr, &report);
           ReportPinning(dep_program, dep_source, PinningFailure::kCollect);
           async_transform(dep_program, false, report.m_Work);
           bool dep_units_clean =

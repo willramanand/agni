@@ -11,6 +11,7 @@
 
 namespace crux {
 
+struct PassReport;
 struct Program;
 struct Source;
 struct Function;
@@ -23,12 +24,13 @@ struct Function;
 // body checked; a failing body's facts stop at its error.
 struct BorrowFacts;
 void check_borrows(Program& program, uint64_t& work, bool root_only = false,
-                   BorrowFacts* facts = nullptr);
+                   BorrowFacts* facts = nullptr,
+                   const PassReport* report = nullptr);
 // Phase 7A: borrow-checks ONLY the specified `units` subset (in `program.order`
 // order), leaving all other units' borrow state untouched; valid only while
 // `program.borrows_checked` is true.
 void check_borrows_units(Program& program, const std::vector<size_t>& units,
-                         uint64_t& work);
+                         uint64_t& work, const PassReport* report = nullptr);
 // Recheck pending linear obligations in actual frame order, after lifting
 // suspensions.
 void check_frame_cancellation(Program& program, Source& source,

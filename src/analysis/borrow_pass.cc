@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "analysis/PassReport.hpp"
 #include "analysis/borrow_policy.h"
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
@@ -37,12 +38,10 @@
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "progress.hpp"
 #include "protocol/json_string.h"
 #include "source/source_file.h"
 #include "source/source_limits.h"
 #include "source/span.h"
-#include "work_counts.hpp"
 #ifdef _WIN32
 #include <process.h>
 #else
@@ -58,11 +57,6 @@ uint64_t* RunCounter(const Program& program, size_t unit,
   if (unit >= program.units.size()) return nullptr;
   auto* work = counters.ForUnit(program.units[unit]->shipped_std);
   return work ? &work->borrow_runs : nullptr;
-}
-
-uint64_t* RunCounter(const Program& program, size_t unit) {
-  if (!active_work || unit >= program.units.size()) return nullptr;
-  return &active_work->for_unit(program.units[unit]->shipped_std).borrow_runs;
 }
 }  // namespace
 
@@ -160,7 +154,10 @@ class BorrowLog {
 // units[0] (nothing imports the root), so only the root's bits can still
 // change.
 void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
+                            const PassReport* report,
                             const std::vector<size_t>* only_units = nullptr) {
+  const auto* progress = report ? report->m_Progress : nullptr;
+  const auto counters = report ? report->m_Work : OriginCounters{};
   const BorrowOptions policy = ReadBorrowOptions();
   std::unique_ptr<BorrowLog> log;
   if (policy.log_directory && !policy.log_directory->empty()) {
@@ -228,7 +225,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
   }
   // One unit's bodies in order; `spent` sums their meter readings (saturating).
   std::vector<borrow_results::Edges> result_calls(program.units.size());
-  const auto check_unit = [&](size_t index, uint64_t& spent) {
+  const auto check_unit = [&](size_t index, uint64_t& spent, uint64_t* runs) {
     result_calls[index].clear();
     if (summaries && summaries->trace) {
       summaries->observations[index].borrow_reports.clear();
@@ -238,7 +235,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
                                                  : spent + borrow_work();
     };
     auto& unit = *program.units[index];
-    const progress::Step step(&unit.module.name);
+    const PassStep step(progress, unit.module.name);
     const bool skipped = summaries && summaries->Skips(index);
     auto check_fn = [&](Function& function) {
       if (function.c_abi == Function::CAbi::Extern || function.builtin ||
@@ -269,9 +266,8 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
       Replay replay;
       try {
         recover(*unit.source, [&] {
-          check_body(*unit.source, function, program, policy,
-                     RunCounter(program, index), replay, &rv_lookup, index,
-                     false, &result_calls[index]);
+          check_body(*unit.source, function, program, policy, runs, replay,
+                     &rv_lookup, index, false, &result_calls[index]);
         });
       } catch (const Stop&) {
         taint();
@@ -301,7 +297,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
   // and bound thread scopes (editor cancellation, spellings). Any escape (error
   // limit Stop, internal error) rolls the units back and the serial loop reruns
   // them, so the outcome is always the serial one.
-  const progress::Scope stage(progress::Stage::borrow, order.size());
+  const PassScope stage(progress, AnalysisPass::Borrow, order.size());
   const size_t workers = FrontendWorkers(order.size());
   const bool parallel = workers > 1 && !log && !borrow_facts_sink() &&
                         !policy.forced && !policy.liveness_report &&
@@ -338,20 +334,14 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
       }
       return a < b;
     });
-    const bool trace = active_work != nullptr;
+    const bool trace = counters.user || counters.standard;
     const auto errors = RunFrontendPool(workers, order.size(), [&](size_t k) {
       const size_t i = work_order[k];
-      if (trace) {
-        // Only adopt a successful worker pass. A serial retry counts its own
-        // runs.
-        BuildWork local;
-        const WorkScope scope(&local);
-        check_unit(order[i], spent[i]);
-        marks[i].runs =
-            local.for_unit(program.units[order[i]]->shipped_std).borrow_runs;
-      } else {
-        check_unit(order[i], spent[i]);
-      }
+      // Publish worker counts only on success. A serial retry counts its own
+      // runs, even if a worker ran on the coordinator's thread.
+      uint64_t runs = 0;
+      check_unit(order[i], spent[i], trace ? &runs : nullptr);
+      if (trace) marks[i].runs = runs;
       return true;
     });
     done = std::ranges::none_of(
@@ -361,9 +351,8 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
       if (done) {
         adopt_failures(source,
                        marks[i].diagnostics);  // renumbered in unit order
-        if (active_work) {
-          active_work->for_unit(program.units[order[i]]->shipped_std)
-              .borrow_runs += marks[i].runs;
+        if (auto* runs = RunCounter(program, order[i], counters)) {
+          *runs += marks[i].runs;
         }
         work = spent[i] > UINT64_MAX - work ? UINT64_MAX : work + spent[i];
         continue;
@@ -381,8 +370,9 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     }
   }
   if (!done) {
-    progress::reset_counts(
-        order.size());  // the serial rerun counts every unit again
+    if (progress) {
+      progress->Reset(order.size());  // The serial retry counts every unit again.
+    }
     for (size_t index : order) {
       uint64_t spent = 0;
       struct Add {
@@ -390,7 +380,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
         uint64_t& spent;
         ~Add() { work = spent > UINT64_MAX - work ? UINT64_MAX : work + spent; }
       } const add{work, spent};
-      check_unit(index, spent);
+      check_unit(index, spent, RunCounter(program, index, counters));
     }
   }
   if (summaries && summaries->trace) {
@@ -564,7 +554,7 @@ std::function<void(size_t, Function&)> instance_borrow_checker(
 }
 
 void check_borrows(Program& program, uint64_t& work, bool root_only,
-                   BorrowFacts* facts) {
+                   BorrowFacts* facts, const PassReport* report) {
   // R3d.5 (D260): the facts sink for this check; one fact per site after the
   // fixpoints.
   struct Sink {
@@ -613,7 +603,8 @@ void check_borrows(Program& program, uint64_t& work, bool root_only,
     if (!root_only) {
       program.borrows_checked = false;
     }
-    check_borrow_functions(program, work, root_only && program.borrows_checked);
+    check_borrow_functions(program, work, root_only && program.borrows_checked,
+                           report);
     program.borrows_checked = true;
   } catch (const Stop&) {
     merge_diagnostics(entry, entry_start, starts);
@@ -628,7 +619,7 @@ void check_borrows(Program& program, uint64_t& work, bool root_only,
 }
 
 void check_borrows_units(Program& program, const std::vector<size_t>& units,
-                         uint64_t& work) {
+                         uint64_t& work, const PassReport* report) {
   if (units.empty() || program.units.empty()) {
     return;
   }
@@ -650,7 +641,7 @@ void check_borrows_units(Program& program, const std::vector<size_t>& units,
     starts.emplace_back(unit->source, unit->source->diagnostics.size());
   }
   try {
-    check_borrow_functions(program, work, false, &units);
+    check_borrow_functions(program, work, false, report, &units);
   } catch (const Stop&) {
     merge_diagnostics(entry, entry_start, starts);
     spell_item_paths(program, entry, entry_start);
