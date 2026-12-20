@@ -20,15 +20,16 @@ import sys
 from pathlib import Path
 
 PATTERNS = {
-    "assume": re.compile(r"\bAddr\s*::\s*assume\s*\("),
-    "constant": re.compile(r"\.\s*constant\s*\("),
-    "raw": re.compile(r"(?<![\w.>])(?:fn\s*\.\s*)?(?:line|instruction|frame_line|frame_slot|frame_flag)\s*\(|"
+    "assume": re.compile(r"\bAddr\s*::\s*[aA]ssume\s*\("),
+    "constant": re.compile(r"(?:\.|->)\s*[cC]onstant\s*\("),
+    "raw": re.compile(r"\b(?:[lL]ine|[iI]nstruction|frame_line|frame_slot|frame_flag|FrameLine|FrameSlot|FrameFlag)\s*\(|"
                       r"\b(?:code|globals|declarations)\s*<<"),
     # Value{} (no value) has no comma and is not counted. A braced argument counts when its
     # second element is an SSA name literal and its first is not a string (a parameter pair).
     "value": re.compile(r"\bValue\s*(?:\w+\s*)?\{[^{}]*,|\(\s*\{\s*[^\"{}\s][^{}]*,\s*\"%"),
 }
 
+# Count both naming conventions together throughout the API migration.
 # Per file: the most escapes of each kind allowed (`value` is 0 everywhere since fast-builds 9a).
 MAXIMUM = {
     # Assume: an `&I` vtable pointer (R4d d1), the [N x ptr] table its {data, vtable} pair erases.

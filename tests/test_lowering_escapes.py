@@ -85,6 +85,13 @@ class LoweringEscapesTests(unittest.TestCase):
         self.write("nested/extra.cc", "Addr::\n  assume (ptr);")
         self.check("nested/extra.cc: escapes")
 
+    def test_old_and_new_spellings_share_one_allowance(self):
+        self.write("abi.cc", "Addr::assume(p); Addr::Assume(q);")
+        self.write("types.cc", "fn.Constant(v); sink->constant(v); other.Line(t); "
+                   "fn.FrameFlag(r); sink->instruction(t);")
+        self.check("abi.cc: assume 2 exceeds the maximum 1", "types.cc: constant 2 exceeds",
+                   "types.cc: raw 3 exceeds")
+
     def test_comments_and_literals_do_not_hide_or_invent_escapes(self):
         self.write("function_state.cc", 'auto url = "https://example"; Addr::assume(ptr);\n'
                    'return/* comment */Addr::assume(ptr);\n'
