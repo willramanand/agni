@@ -25,10 +25,10 @@
 #include "cache/snapshot/snapshot_writer.h"
 #include "cache/snapshot/source_stamp.h"
 #include "cache/surface_dependencies.h"
-#include "capability_graph.hpp"
 #include "daemon.hpp"
 #include "daemon/snapshot_cache.h"
 #include "hash.hpp"
+#include "language/capabilities.h"
 #include "model/program.h"
 #include "model/surface_hash.h"
 #include "model/unit.h"
@@ -81,7 +81,7 @@ Digest package_snapshot_context_digest(
       .update(":")
       .update(root_str)
       .update("\n");
-  if (strict_capability_promises_enabled()) {
+  if (kStrictCapabilityPromises) {
     h.update("strict_cap_promises=1\n");
   }
   const Digest surface_ctx = package_surface_context_digest(

@@ -24,10 +24,10 @@
 #include "cache/snapshot/references.h"
 #include "cache/snapshot/source_stamp.h"
 #include "cache/stat_index.h"
-#include "capability_graph.hpp"
 #include "daemon.hpp"
 #include "daemon/snapshot_cache.h"
 #include "hash.hpp"
+#include "language/capabilities.h"
 #include "model/arena.h"
 #include "model/module.h"
 #include "platform/environment.h"
@@ -128,7 +128,7 @@ Digest std_snapshot_context_digest(std::string_view std_summary_context,
       .update(":")
       .update(root_str)
       .update("\n");
-  if (strict_capability_promises_enabled()) {
+  if (kStrictCapabilityPromises) {
     h.update("strict_cap_promises=1\n");
   }
   return h.digest();

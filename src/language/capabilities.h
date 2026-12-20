@@ -11,6 +11,9 @@
 
 namespace crux {
 
+// Shared by checking, exported surfaces and serialized snapshot contexts.
+inline constexpr bool kStrictCapabilityPromises = true;
+
 struct Type;
 
 // Rules for the bits describing the storage of a value. A nominal type

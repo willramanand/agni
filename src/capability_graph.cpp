@@ -2470,10 +2470,6 @@ bool marker_override_is_redundant(const Enumeration& item, CapProp prop) {
     return marker_override_is_redundant_impl(item, prop);
 }
 
-bool strict_capability_promises_enabled() {
-    return true;
-}
-
 bool preview_capability_promises_enabled() {
     const auto val = AgniEnv("PREVIEW_CAPABILITY_PROMISES");
     return val && (*val == "1" || *val == "on" || *val == "true");

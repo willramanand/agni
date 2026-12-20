@@ -20,7 +20,6 @@ void settle_instance_traits(Enumeration& instance, bool strict_promises = false)
 void settle_fields(Structure& structure, bool no_padding = false, bool strict_promises = false);
 bool marker_override_is_redundant(const Structure& item, CapProp prop);
 bool marker_override_is_redundant(const Enumeration& item, CapProp prop);
-bool strict_capability_promises_enabled();
 bool preview_capability_promises_enabled();
 
 // One signature phase, after layout validation and before body workers.

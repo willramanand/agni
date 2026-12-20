@@ -15,7 +15,6 @@
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/references.h"
-#include "capability_graph.hpp"
 #include "language/capabilities.h"
 #include "language/lang_items.h"
 #include "model/annotation.h"

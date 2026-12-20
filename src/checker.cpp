@@ -32504,7 +32504,7 @@ class Phases {
     }
     // Nominal traits are shared by every resolved use, including forward signatures.
     void traits() {
-        program.strict_capability_promises = strict_capability_promises_enabled();
+        program.strict_capability_promises = kStrictCapabilityPromises;
         CapabilityGraph graph;
         graph.set_strict_promises(program.strict_capability_promises);
         if (!program.cap_formulas) {

@@ -10,7 +10,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include "capability_graph.hpp"
 #include "language/capabilities.h"
 #include "model/annotation.h"
 #include "model/ast.h"
@@ -432,7 +431,7 @@ SplitInterfaceText DescribeInterface(const Program& program, size_t unit_idx) {
     parts.borrow_export += " reload_safe=";
     AppendBool(parts.borrow_export, storage.reload_safe);
     parts.borrow_export += " strict_promises=";
-    AppendBool(parts.borrow_export, strict_capability_promises_enabled());
+    AppendBool(parts.borrow_export, kStrictCapabilityPromises);
     if (is_generic && formulas.valid) {
       parts.borrow_export += " formulas=";
       parts.borrow_export += formulas.canonical_text();
@@ -1015,7 +1014,7 @@ std::string interface_text(const Module& module) {
     out += " zero_valid=";
     AppendBool(out, storage.zero_valid);
     out += " strict_promises=";
-    AppendBool(out, strict_capability_promises_enabled());
+    AppendBool(out, kStrictCapabilityPromises);
     if (is_generic && formulas.valid) {
       out += " formulas=";
       out += formulas.canonical_text();
