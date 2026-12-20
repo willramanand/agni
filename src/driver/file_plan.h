@@ -23,18 +23,18 @@ struct FilePlan {
   void ResolveNativeCpu();
 
   bool library;
-  const TargetDescription* selected;
   bool optimize = false;
   bool thin_lto = false;
-  std::string lto_key;
   bool dev_shared_deps_active = false;
-  BuildConfig build;
   bool fuzzer = false;
   bool address_sanitizer = false;
   bool thread_sanitizer = false;
+  bool unsafe_checks = false;
+  const TargetDescription* selected;
+  std::string lto_key;
+  BuildConfig build;
   std::string sanitize_key;
   std::vector<std::string> test_modules;
-  bool unsafe_checks = false;
   std::string unsafe_checks_key;
   std::string_view runtime_bytes;
   std::string_view int128_bytes;
