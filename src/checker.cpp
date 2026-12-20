@@ -113,6 +113,7 @@
 #include "sema/types/construction.h"
 #include "sema/types/facts.h"
 #include "sema/types/nominal_layout.h"
+#include "sema/types/resolve.h"
 #include "sema/types/result_positions.h"
 #include "sema/types/void_result.h"
 #include "sema/surface/dependencies.h"
@@ -658,10 +659,6 @@ static E synthesize_caller(Span span, const Type& caller_type, const Function* c
     call->is_place = false;
     return call;
 }
-// Answers whether a plain name is a local binding where a type is resolved inside a body.
-using LocalNames = std::function<bool(const std::string&)>;
-Type resolve_type(Program& program, Unit& unit, const Type& type, Span span,
-                  const LocalNames* locals);
 // H3.1b3 (D702, D692 leftover): folds the named const arguments of `directives` (`@layout::
 // align(PAGE)`) into `number` with the parser's literal range rules; E0802 when the name is no
 // folded non-negative integer const of the argument's range. Constants are checked first.
@@ -2699,7 +2696,7 @@ LengthFold fold_length_node(Program& program, Unit& unit, const Expr& e, const L
                 source.fail(code, "memory::" + *query + " takes one type argument", e.span);
             }
             const Type t =
-                resolve_type(program, unit, (*e.type_args)[0].type, (*e.type_args)[0].span, locals);
+                ResolveType(program, unit, (*e.type_args)[0].type, (*e.type_args)[0].span, locals);
             if (*query == "offset_of") {
                 return {Wide(offset_path(program, unit, t, e)), nullptr};
             }
@@ -2759,7 +2756,7 @@ LengthFold fold_length_node(Program& program, Unit& unit, const Expr& e, const L
                     source.fail("E0102", "const fn '" + f->name + "' takes types, not values",
                                 arg.span);
                 }
-                type_args.push_back(resolve_type(program, unit, arg.type, arg.span, locals));
+                type_args.push_back(ResolveType(program, unit, arg.type, arg.span, locals));
             }
             lowering::IrTypes types;
             const auto hooks = const_generics_of(program, types, unit.module.name);
@@ -2818,8 +2815,6 @@ Type resolve_array_type(Program& program, Unit& unit, Type element, const Expr& 
     }
     return Type::array(std::move(element), static_cast<uint64_t>(folded.value));
 }
-Type resolve_type(Program& program, Unit& unit, const Type& type, Span span,
-                  const LocalNames* locals = nullptr);
 // Aliases make short source expand to large types, so resolved types are bounded: structural
 // depth and resolve_type recursion (lazy alias chains nest resolutions) and alias chain length
 // by stack-derived guards (depth_limits), and the text of distinct type names (which spell out
@@ -3531,7 +3526,7 @@ void finish_alias(Program& program, Unit& owner, TypeAlias& alias, size_t outer_
         // HX1.5 (L622): `type H = Op;` only names a c opaque type, like `Op` does in `Op*`: a
         // value use of H is refused where it resolves (E0607), `H*` is a pointer like `Op*`.
         ActiveOpaquePointee(program) = alias.target.form == Type::Named && !alias.target.args;
-        return resolve_type(program, owner, alias.target, alias.span);
+        return ResolveType(program, owner, alias.target, alias.span);
     }();
     alias.level = ActiveAliasLevel(program) + 1;
     ActiveAliasLevel(program) = outer_level;
@@ -4024,7 +4019,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
         // unsupported interface values keep their ordinary diagnostics.
         auto& src = ActiveUnitSource(unit);
         const auto at = generic_name_span(src, type.name.str(), written, span);
-        resolve_type(program, unit, Type{type.name}, at, locals);
+        ResolveType(program, unit, Type{type.name}, at, locals);
         src.fail("E0102", "type '" + type.name + "' is not generic; drop the type arguments", at);
     }
     const bool is_public = structure     ? structure->public_symbol
@@ -4113,7 +4108,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
         const UninitLinearArrayScope uninit_scope(uninit_arg);
         auto arg = written[i].resolved
                        ? written[i].type
-                       : resolve_type(program, unit, written[i].type, written[i].span, locals);
+                       : ResolveType(program, unit, written[i].type, written[i].span, locals);
         if (arg.name == "void") {
             VoidResultUse::Fail(program, ActiveUnitSource(unit), written[i].span,
                                 ValueRequirement::TypeArgument);
@@ -4199,7 +4194,7 @@ Type expand_generic_alias(Program& program, Unit& owner, const TypeAlias& alias,
     } scope(program, &bound);
     const DeprecatedSuppressGuard dep_guard(true);
     ActiveAliasLevel(program) = std::max(ActiveAliasLevel(program), alias.level);
-    auto expanded = resolve_type(program, owner, alias.target, alias.span);
+    auto expanded = ResolveType(program, owner, alias.target, alias.span);
     expanded.spelling = use.name;
     return expanded;
 }
@@ -5223,7 +5218,7 @@ Type InstantiateType(Program& program, const Structure* structure, const Enumera
                 const UninitLinearArrayScope uninit_scope(instance.type.traits->never_drops);
                 for (size_t i = 0; i < structure->fields.size(); ++i) {
                     const auto& field = structure->fields[i];
-                    auto resolved = resolve_type(program, *structure->generic_unit,
+                    auto resolved = ResolveType(program, *structure->generic_unit,
                                                  structure->written_fields.at(i), field.span);
                     // Match the declaration check after substitution. A generic result may
                     // be void, but storing it in an ordinary struct field would emit a
@@ -5281,7 +5276,7 @@ Type InstantiateType(Program& program, const Structure* structure, const Enumera
                 for (size_t i = 0; i < variant.fields.size(); ++i) {
                     const auto& field = variant.fields[i];
                     auto resolved =
-                        resolve_type(program, *enumeration->generic_unit,
+                        ResolveType(program, *enumeration->generic_unit,
                                      enumeration->written_fields.at(v).at(i), field.span);
                     copy.fields.push_back({field.name, std::move(resolved), field.span,
                                            field.public_symbol, field.package_only, field.doc});
@@ -5486,14 +5481,14 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         // R4d d2 (spec 11 Function pointers): a thin `ptr` to code with this signature.
         std::vector<Type> params;
         for (const auto& param : *type.params) {
-            auto resolved = resolve_type(program, unit, param, span, locals);
+            auto resolved = ResolveType(program, unit, param, span, locals);
             if (resolved.name == "void") {
                 VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                                     ValueRequirement::FunctionParameter);
             }
             params.push_back(std::move(resolved));
         }
-        auto result = resolve_type(program, unit, *type.element, span, locals);
+        auto result = ResolveType(program, unit, *type.element, span, locals);
         if (type.c_fn_pointer()) {
             // R6a.7: the parts of a C pointer cross the C boundary (R6a.1 / R6a.6 rule).
             // `spelled` is the written part: native `bool` is refused, `c_bool` (which resolves
@@ -5565,7 +5560,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             ActiveUnitSource(unit).fail(
                 "E0102", "Simd takes a lane type and a lane count: Simd<T, N>", span);
         }
-        auto lane = resolve_type(program, unit, written[0].type, written[0].span, locals);
+        auto lane = ResolveType(program, unit, written[0].type, written[0].span, locals);
         Wide lanes = 0;
         {
             const PlaceholderScope placeholder_scope;
@@ -5587,7 +5582,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         resolved.reserve(type.params ? type.params->size() : 0);
         if (type.params) {
             for (const auto& elem : *type.params) {
-                auto part = resolve_type(program, unit, elem, span, locals);
+                auto part = ResolveType(program, unit, elem, span, locals);
                 if (part.name == "void") {
                     VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                                         ValueRequirement::TupleElement);
@@ -5598,8 +5593,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         return MakeTuple(program, &unit, std::move(resolved), span);
     }
     if (type.form == Type::Result) {
-        auto value = resolve_type(program, unit, *type.element, span, locals);
-        auto error = resolve_type(program, unit, *type.error, span, locals);
+        auto value = ResolveType(program, unit, *type.element, span, locals);
+        auto error = ResolveType(program, unit, *type.error, span, locals);
         if (error.name == "void") {
             VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                                 ValueRequirement::ResultError);
@@ -5608,7 +5603,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         return ResolveResultShape(program, unit, result, span);
     }
     if (type.form == Type::Array) {
-        auto element = resolve_type(program, unit, *type.element, span, locals);
+        auto element = ResolveType(program, unit, *type.element, span, locals);
         if (element.name == "void") {
             VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                                 ValueRequirement::ArrayElement);
@@ -5626,7 +5621,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                                 : Type::array(std::move(element), type.length);
     }
     if (type.form == Type::Optional) {
-        auto element = resolve_type(program, unit, *type.element, span, locals);
+        auto element = ResolveType(program, unit, *type.element, span, locals);
         if (element.name == "void") {
             VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                                 ValueRequirement::OptionalPayload);
@@ -5664,7 +5659,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         Type pointer = *type.element;
         pointer.form = Type::FnPointer;
         pointer.name = "fn" + tail;
-        auto resolved = resolve_type(program, unit, pointer, span, locals);
+        auto resolved = ResolveType(program, unit, pointer, span, locals);
         if (!resolved.fn_pointer()) {
             return resolved;
         }
@@ -5679,7 +5674,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             referent.form = Type::Interface;
             return Type::compose(type.form, std::move(referent));
         }
-        auto element = resolve_type(program, unit, *type.element, span, locals);
+        auto element = ResolveType(program, unit, *type.element, span, locals);
         if (element.name == "void") {
             VoidResultUse::Fail(program, ActiveUnitSource(unit), span,
                                 ValueRequirement::ReferencePayload);
@@ -5694,7 +5689,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         // `void*` / `const void*` are opaque pointers; any pointee is allowed (H2.1a), a
         // `c opaque` one too (only here: R6a.7 slice 3).
         ActiveOpaquePointee(program) = true;
-        return Type::compose(type.form, resolve_type(program, unit, *type.element, span, locals));
+        return Type::compose(type.form, ResolveType(program, unit, *type.element, span, locals));
     }
     if (type.form == Type::Owner) {
         if (const auto* interface = reference_interface(program, unit, *type.element, span)) {
@@ -5702,7 +5697,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             referent.form = Type::Interface;
             return Type::compose(Type::Owner, std::move(referent));
         }
-        auto element = resolve_type(program, unit, *type.element, span, locals);
+        auto element = ResolveType(program, unit, *type.element, span, locals);
         if (element.contains_ref_struct()) {
             diagnostic_rules::fail(
                 ActiveUnitSource(unit), diagnostic_rules::storage_owned_ref_struct, span,
@@ -5992,9 +5987,11 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     return found->second->type;
 }
 
+}  // namespace
+
 // Once nominal traits are final, every resolved type (including optional/result wrappers) is
 // checked against array element rules and the prototype value-size bound.
-Type resolve_type(Program& program, Unit& unit, const Type& type, Span span,
+Type ResolveType(Program& program, Unit& unit, const Type& type, Span span,
                   const LocalNames* locals) {
     const bool pointee = std::exchange(ActiveOpaquePointee(program), false);
     if (ActiveTypeNesting(program) >= type_nesting_limit()) {
@@ -6049,6 +6046,8 @@ Type resolve_type(Program& program, Unit& unit, const Type& type, Span span,
     return resolved;
 }
 
+namespace {
+
 // R9 step 1: `Self` / `Self.Name` inside a requirement's type arguments
 // (`Poll<Self.Output>`) resolve with `Self` as one more type parameter, bound by
 // `interface`, whose type is `self` (a bound parameter `T` -> projections `T.Name`).
@@ -6077,7 +6076,7 @@ Type resolve_self_args(Program& program, Unit& unit, const Interface* interface,
     }
     scope.push_back(std::move(stand_in));
     const TypeParameters guard(program, scope);
-    return resolve_type(program, unit, want, span);
+    return ResolveType(program, unit, want, span);
 }
 // R4c c5: a generic struct / enum template's own fields resolve with its parameters opaque.
 class TemplateFields {
@@ -6114,7 +6113,7 @@ bool async_requirement_borrows(Program& program, Unit* owner, const Interface& i
             return true;
         }
         if (!spells_self(t)) {
-            return owner && resolve_type(program, *owner, t, r.span).contains_borrow();
+            return owner && ResolveType(program, *owner, t, r.span).contains_borrow();
         }
         if (t.form == Type::Named) {
             if (t.name.starts_with("Self.")) {
@@ -6409,7 +6408,7 @@ Type project_associated(const Program& program, const GenericParam& parameter, c
                                                 }
                                             }
                                         }
-                                        return owner ? resolve_type(const_cast<Program&>(program),
+                                        return owner ? ResolveType(const_cast<Program&>(program),
                                                                     *owner, t, base.span)
                                                      : t;
                                     }
@@ -7501,9 +7500,9 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
                 }
                 std::vector<Type> params;
                 for (const auto& t : *p.fn_bound->params) {
-                    params.push_back(resolve_type(program, unit, t, p.span));
+                    params.push_back(ResolveType(program, unit, t, p.span));
                 }
-                const Type fn_res = resolve_type(program, unit, *p.fn_bound->element, p.span);
+                const Type fn_res = ResolveType(program, unit, *p.fn_bound->element, p.span);
                 ValidateFnBoundLending(source, p, path, fn_res);
                 p.fn_signature = Type::function_pointer(std::move(params), fn_res, false);
                 p.fn_bound_mutable = path == "FnMut";
@@ -7618,7 +7617,7 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
                 if (argument.value) {
                     source.fail("E0102", "interface type arguments are types", argument.span);
                 }
-                auto resolved = resolve_type(program, unit, argument.type, argument.span);
+                auto resolved = ResolveType(program, unit, argument.type, argument.span);
                 if (TypeMentionsParameter(resolved)) {
                     source.fail("E0901",
                                 "a bound argument naming a type parameter is not implemented; "
@@ -8648,7 +8647,7 @@ class Checker {
             // alias takes the path's args (`OptA<u8>.some`, D477).
             Type written{name};
             written.args = std::move(args);
-            auto type = resolve_type(program, unit, written, span);
+            auto type = ResolveType(program, unit, written, span);
             auto aliased = program.enumerations->find(type.name);
             return aliased == program.enumerations->end() ? nullptr : aliased->second;
         }
@@ -8695,7 +8694,7 @@ class Checker {
             if (path && path->type_args && path->type_args_on_type) {
                 Type written{name.substr(0, dot)};
                 written.args = path->type_args;
-                auto instance = resolve_type(program, unit, written, span);
+                auto instance = ResolveType(program, unit, written, span);
                 enumeration = program.enumerations->at(instance.name);
             } else if (auto e = expected ? program.enumerations->find(expected->name)
                                          : program.enumerations->end();
@@ -10255,7 +10254,7 @@ class Checker {
     }
     Type resolve_local(const Type& type, Span span) {
         const LocalNames locals = local_names();
-        return resolve_type(program, unit, type, span, &locals);
+        return ResolveType(program, unit, type, span, &locals);
     }
     // These shortcuts take one unqualified type and a member. The parser keeps
     // both separators as dots in text, but `::` always requires module lookup.
@@ -10475,7 +10474,7 @@ class Checker {
         Type written{e.text};
         if (e.type_args && !e.type_args_on_type) {
             written.args = e.type_args;
-            return resolve_type(program, unit, written, e.span);
+            return ResolveType(program, unit, written, e.span);
         }
         Module* owner = nullptr;
         if (auto* generic = find_template(program, unit, e.text, &owner).first;
@@ -10485,7 +10484,7 @@ class Checker {
                 return *expected;
             }
         }
-        return resolve_type(program, unit, written, e.span);
+        return ResolveType(program, unit, written, e.span);
     }
     bool template_path(const Expr& e) {
         if (e.kind != Expr::Name && e.kind != Expr::Initializer) {
@@ -10882,7 +10881,7 @@ class Checker {
                 if (static_cast<size_t>(std::ranges::count(path, '.')) == e->module_segments) {
                     Type owner{path};
                     owner.args = e->type_args;
-                    resolve_type(program, unit, owner, at);
+                    ResolveType(program, unit, owner, at);
                     if (path.size() < e->text.size() && !e->type_args->empty()) {
                         const auto member = e->text.substr(path.size() + 1);
                         const auto where = IdentifierSpan(
@@ -11206,7 +11205,7 @@ class Checker {
                     }
                 } restore{program, scope};
                 const_cast<AssociatedConst*>(declared)->resolved =
-                    resolve_type(program, *declared_unit, declared->type, declared->span);
+                    ResolveType(program, *declared_unit, declared->type, declared->span);
             }
             if (index) {
                 index_name(e);
@@ -11347,7 +11346,7 @@ class Checker {
                            span);
                 }
             } else {
-                resolve_type(program, unit, Type{prefix}, span);
+                ResolveType(program, unit, Type{prefix}, span);
             }
         }
         const auto* body_index =
@@ -11441,7 +11440,7 @@ class Checker {
                                      span); // `Poll<Self.Output>`
         }
         if (want.form == Type::Named || !(want.element && mentions_self(want))) {
-            return resolve_type(program, owner, want, span);
+            return ResolveType(program, owner, want, span);
         }
         auto element = bound_signature_type(*want.element, self, owner, span, bound);
         if (want.form == Type::Result) {
@@ -11804,10 +11803,10 @@ class Checker {
             Unit& owner = interface_unit(*interface);
             for (size_t i = 0; i < requirement->parameters.size(); ++i) {
                 auto copy = requirement->parameters[i];
-                copy.type = i == 0 ? receiver : resolve_type(program, owner, copy.type, span);
+                copy.type = i == 0 ? receiver : ResolveType(program, owner, copy.type, span);
                 f->parameters.push_back(std::move(copy));
             }
-            f->result = resolve_type(program, owner, requirement->result, span);
+            f->result = ResolveType(program, owner, requirement->result, span);
         }
         requirement_borrow_sources(*f, *requirement);
         f->replaces_parameters.assign(f->parameters.size(), false);
@@ -16434,7 +16433,7 @@ class Checker {
             }
         }
         e->type = dot == 0 ? *expected
-                           : resolve_type(program, unit, Type{e->text.substr(0, dot)}, e->span);
+                           : ResolveType(program, unit, Type{e->text.substr(0, dot)}, e->span);
         e->kind = Expr::PointerMethod;
         e->text = "distinct_repr";
         e->args.clear();
@@ -16533,7 +16532,7 @@ class Checker {
                                                         from && !local_root(e.text) &&
                                                         !functions.contains(e.text)) {
             Type d =
-                resolve_type(program, unit, Type{e.text.substr(0, e.text.size() - from)}, e.span);
+                ResolveType(program, unit, Type{e.text.substr(0, e.text.size() - from)}, e.span);
             if (conversion_fits(DistinctStructure(program, d), raw)) {
                 return d;
             }
@@ -16577,7 +16576,7 @@ class Checker {
         if (const auto from = from_suffix(e->text, raw); e->kind == Expr::Call && !e->type_args &&
                                                          from && !local_root(e->text) &&
                                                          !functions.contains(e->text)) {
-            const Type d = resolve_type(program, unit,
+            const Type d = ResolveType(program, unit,
                                         Type{e->text.substr(0, e->text.size() - from)}, e->span);
             if (const auto* backed = raw ? backed_enumeration(program, d) : nullptr) {
                 if (backed->module_name != module.name && !backed->public_symbol) {
@@ -16694,7 +16693,7 @@ class Checker {
             coerce(e->args[1], enum_type);
         } else if (e->kind == Expr::Call && static_eq_candidate(e)) {
             const Type d =
-                resolve_type(program, unit, Type{e->text.substr(0, e->text.size() - 3)}, e->span);
+                ResolveType(program, unit, Type{e->text.substr(0, e->text.size() - 3)}, e->span);
             backed = backed_enumeration(program, d);
             if (!backed || enum_method(d, "eq", e->span) || impl_method(d, "eq", e->span, true)) {
                 return false;
@@ -20425,7 +20424,7 @@ class Checker {
             }
             if (e->kind == Expr::Name && dot != std::string::npos &&
                 c_enum_member(e->text, {}).first) {
-                return resolve_type(program, unit, Type{e->text.substr(0, dot)}, e->span);
+                return ResolveType(program, unit, Type{e->text.substr(0, dot)}, e->span);
             }
             if (auto variant = variant_named(e->text, e->span, {}, e.get())) {
                 return variant->first->type;
@@ -20597,7 +20596,7 @@ class Checker {
                 return {};
             }
             if (static_eq_candidate(e)) {
-                const Type d = resolve_type(program, unit,
+                const Type d = ResolveType(program, unit,
                                             Type{e->text.substr(0, e->text.size() - 3)}, e->span);
                 if (backed_enumeration(program, d) && !enum_method(d, "eq", e->span) &&
                     !impl_method(d, "eq", e->span, true)) {
@@ -21550,7 +21549,7 @@ class Checker {
             if (e->args[0]->kind == Expr::Call &&
                 (e->args[0]->text == "ok" || e->args[0]->text == "err")) {
                 auto target = Type::result(expected.value_or(*result.element), *result.error);
-                target = resolve_type(program, unit, target, e->span);
+                target = ResolveType(program, unit, target, e->span);
                 expression(e->args[0], target);
             } else if (e->args[0]->kind == Expr::New) {
                 // RF1.l (spec 6): `try new T { .. }` = the fallible `new`, whose operand is
@@ -26754,7 +26753,7 @@ class Checker {
         if (functions.contains(c.name)) {
             s.fail("E0101", "constant conflicts with function '" + c.name + "'", c.span);
         }
-        c.type = resolve_type(program, unit, c.type, c.span);
+        c.type = ResolveType(program, unit, c.type, c.span);
         if (static_view_literal(c)) {
             // RF1.c (D1029): static read-only data; each use is the literal itself.
             constant_initializer = true;
@@ -29592,7 +29591,7 @@ class Phases {
     void static_signature(Unit& unit, GlobalDeclaration& g, size_t index) {
         const DeprecatedSuppressGuard dep_guard(find_deprecation(g.annotations).has_value());
         g.unit = index;
-        g.type = resolve_type(program, unit, *g.annotation, g.span);
+        g.type = ResolveType(program, unit, *g.annotation, g.span);
         if (g.type.contains_ref_struct()) {
             diagnostic_rules::fail(
                 *unit.source, diagnostic_rules::storage_static_ref_struct, g.span,
@@ -29616,7 +29615,7 @@ class Phases {
         g.link_name = CSymbolTable::LinkName(g.annotations, g.name);
         c_symbols.RegisterGlobal(unit, g);
         const Type& spelled = *g.annotation;
-        g.type = resolve_type(program, unit, spelled, g.span);
+        g.type = ResolveType(program, unit, spelled, g.span);
         if (!CStorageFits(program, unit, g.type, spelled)) {
             if (g.type.is_tuple_type()) {
                 unit.source->fail("E0609",
@@ -29765,7 +29764,7 @@ class Phases {
                             unit->source->fail("E0101", "duplicate field '" + field.name + "'",
                                                field.span);
                         }
-                        field.type = resolve_type(program, *unit, field.type, field.span);
+                        field.type = ResolveType(program, *unit, field.type, field.span);
                         // R4b b6 (spec 6): borrowed fields only in a `ref struct`; a ref
                         // struct value only in another ref struct (E0207).
                         const auto fail_ref_struct_field = [&](diagnostic_rules::Rule rule,
@@ -29898,7 +29897,7 @@ class Phases {
                                            enumeration.span);
                     }
                     if (enumeration.repr_type) {
-                        *enumeration.repr_type = resolve_type(
+                        *enumeration.repr_type = ResolveType(
                             program, *unit, *enumeration.repr_type, enumeration.repr_span);
                         if (!is_backing_integer(*enumeration.repr_type)) {
                             unit->source->fail("E0102",
@@ -29958,7 +29957,7 @@ class Phases {
                                 unit->source->fail("E0101", "duplicate enum payload field",
                                                    field.span);
                             }
-                            field.type = resolve_type(program, *unit, field.type, field.span);
+                            field.type = ResolveType(program, *unit, field.type, field.span);
                             if (variant.wraps) {
                                 CheckWrapTarget(*unit->source, field);
                             }
@@ -30184,7 +30183,7 @@ class Phases {
                             continue;
                         }
                         parameter.type =
-                            resolve_type(program, *unit, parameter.type, parameter.span);
+                            ResolveType(program, *unit, parameter.type, parameter.span);
                         if (parameter.type.name == "void") {
                             unit->source->fail("E0102", "parameters cannot have type void",
                                                parameter.span);
@@ -30212,7 +30211,7 @@ class Phases {
                     } else if (f.closure && f.result.form == Type::Named && f.result.name.empty()) {
                         // Omitted block closure result type: filled at literal use site.
                     } else {
-                        f.result = resolve_type(program, *unit, f.result, f.span);
+                        f.result = ResolveType(program, *unit, f.result, f.span);
                     }
                     // LC5 (D1032 / D1034): sealed FreshLoan / CarriedView results carry the
                     // referent's loans without needing a named-module special case.
@@ -30446,7 +30445,7 @@ class Phases {
                                         TypeArgument{Type{f.generics[i].name}, nullptr, f.span});
                                 }
                                 shape.args = std::move(args);
-                                f.method_type = resolve_type(program, *unit, shape, f.span);
+                                f.method_type = ResolveType(program, *unit, shape, f.span);
                             }
                             for (const auto& field : enumeration ? no_fields : structure->fields) {
                                 if (field.name == method) {
@@ -31099,9 +31098,9 @@ class Phases {
                     // which a `fn(..)` pointer type may not (E0901).
                     std::vector<Type> params;
                     for (const auto& t : *p.fn_bound->params) {
-                        params.push_back(resolve_type(program, unit, t, p.span));
+                        params.push_back(ResolveType(program, unit, t, p.span));
                     }
-                    const Type fn_res = resolve_type(program, unit, *p.fn_bound->element, p.span);
+                    const Type fn_res = ResolveType(program, unit, *p.fn_bound->element, p.span);
                     ValidateFnBoundLending(source, p, path, fn_res);
                     p.fn_signature = Type::function_pointer(std::move(params), fn_res, false);
                     p.fn_bound_mutable = path == "FnMut";
@@ -31232,7 +31231,7 @@ class Phases {
                     if (argument.value) {
                         source.fail("E0102", "interface type arguments are types", argument.span);
                     }
-                    auto resolved = resolve_type(program, unit, argument.type, argument.span);
+                    auto resolved = ResolveType(program, unit, argument.type, argument.span);
                     if (TypeMentionsParameter(resolved)) {
                         source.fail("E0901",
                                     "a bound argument naming a type parameter is not "
@@ -31362,7 +31361,7 @@ class Phases {
     void requirement_type(Unit& unit, const Interface& interface, const Type& t, Span span) {
         if (!mentions_self(interface, t)) {
             requirement_parts.insert_or_assign({&interface, &t},
-                                               resolve_type(program, unit, t, span));
+                                               ResolveType(program, unit, t, span));
             return;
         }
         if (t.form == Type::Named) {
@@ -31424,7 +31423,7 @@ class Phases {
             auto found = requirement_parts.find({c.interface, &want});
             return (found != requirement_parts.end()
                         ? found->second
-                        : resolve_type(program, *c.owner, want, span)) == got;
+                        : ResolveType(program, *c.owner, want, span)) == got;
         }
         if (want.form == Type::Named && want.args) {
             // R9 step 1: `Poll<Self.Output>`: resolve over an opaque Self, then map Self and
@@ -31531,7 +31530,7 @@ class Phases {
             written.form == Type::Named ? find_template(program, unit, written.name.str(), &owner)
                                         : std::pair<Structure*, Enumeration*>{};
         if (!structure && !enumeration) {
-            return resolve_type(program, unit, written, written_span);
+            return ResolveType(program, unit, written, written_span);
         }
         if (owner != &unit.module) {
             unit.source->fail("E0901",
@@ -31554,7 +31553,7 @@ class Phases {
         }
         shape.args = std::move(args);
         const TypeParameters scope(program, generics);
-        return resolve_type(program, unit, shape, written_span);
+        return ResolveType(program, unit, shape, written_span);
     }
     Type statement_target(Unit& unit, const StatementRecord& impl) {
         if (!impl.statement_generics.empty()) {
@@ -31624,7 +31623,7 @@ class Phases {
                 }
                 shape.args = std::move(args);
                 const TypeParameters scope(program, generics);
-                return resolve_type(program, unit, shape, impl.target_span);
+                return ResolveType(program, unit, shape, impl.target_span);
             }
         }
         return conformance_target(unit, impl.target, impl.target_span);
@@ -31849,7 +31848,7 @@ class Phases {
             if (argument.value) {
                 source.fail("E0102", "interface type arguments are types", span);
             }
-            auto resolved = resolve_type(program, unit, argument.type, span);
+            auto resolved = ResolveType(program, unit, argument.type, span);
             instance_arguments.push_back(resolved);
             if (auto s = program.structures->find(resolved.name); s != program.structures->end()) {
                 local_argument = local_argument || s->second->module_name == module.name;
@@ -31878,7 +31877,7 @@ class Phases {
                         declaring = u.get();
                     }
                 }
-                resolved = resolve_type(program, *declaring, fallback, span);
+                resolved = ResolveType(program, *declaring, fallback, span);
             }
             instance_arguments.push_back(resolved);
             arguments.emplace(interface->generics[i].name, std::move(resolved));
@@ -31976,7 +31975,7 @@ class Phases {
             }
             const auto found = requirement_parts.find({c.interface, &t});
             return (found != requirement_parts.end() ? found->second
-                                                     : resolve_type(program, *c.owner, t, r.span))
+                                                     : ResolveType(program, *c.owner, t, r.span))
                 .contains_borrow();
         };
         auto from = [&](const Function& g) -> std::optional<size_t> {
@@ -32056,7 +32055,7 @@ class Phases {
                                        r.name + "` a concrete scalar type",
                                    r.span);
             }
-            slot.resolved = resolve_type(program, owner, r.type, r.span);
+            slot.resolved = ResolveType(program, owner, r.type, r.span);
         }
         return *slot.resolved;
     }
@@ -32382,7 +32381,7 @@ class Phases {
                                     "'" + a.name + "' is not an associated type of " + path,
                                     a.span);
                     }
-                    auto assoc_type = resolve_type(program, unit, *a.type, a.span);
+                    auto assoc_type = ResolveType(program, unit, *a.type, a.span);
                     a.resolved = assoc_type;
                     if (!c.types.emplace(a.name, assoc_type).second) {
                         source.fail("E0101", "duplicate associated type '" + a.name + "'", a.span);
@@ -33042,7 +33041,7 @@ class Phases {
                 const auto& scope_generics =
                     structure ? structure->generics : (enumeration ? enumeration->generics : none);
                 const TypeParameters scope(program, scope_generics);
-                d.resolved = resolve_type(program, unit, d.type, d.span);
+                d.resolved = ResolveType(program, unit, d.type, d.span);
                 // A bound's `T.Name` maps the template's parameters (bare `T` or compound
                 // `Pair<T>`) to the instance's arguments (project_associated, is1-a7).
                 if (!entry.c.types.emplace(d.name, *d.resolved).second ||
@@ -36152,7 +36151,7 @@ std::optional<SymbolReference> resolve_type_reference(Program& program, size_t u
         if (const auto found = FindVisibleAlias(program, unit, name); found && found->alias.resolved) {
             return describe(found->owner, found->alias);
         }
-        const auto type = resolve_type(program, unit, Type{name}, {0, 0});
+        const auto type = ResolveType(program, unit, Type{name}, {0, 0});
         if (type.form != Type::Named) {
             return {};
         }
