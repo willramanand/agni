@@ -144,12 +144,14 @@ class Style(unittest.TestCase):
                  "src/backend/llvm/sample.cc", "tests/backend/llvm/sample_test.cc",
                  "src/backend/x64/sample.cc", "tests/backend/x64/sample_test.cc",
                  "src/link/sample.cc", "tests/link/sample_test.cc", "src/partition/sample.cc",
-                 "tests/partition/sample_test.cc", "src/daemon/sample.cc", "tests/daemon/sample_test.cc")
+                 "tests/partition/sample_test.cc", "src/daemon/sample.cc", "tests/daemon/sample_test.cc",
+                 "src/cache/sample.cc", "src/cache/snapshot/sample.cc", "tests/cache/sample_test.cc")
         sources = [self.source, self.test]
         for relative in extra:
             source = self.root / relative
             source.parent.mkdir(parents=True)
-            source.with_name(".clang-format").write_bytes(self.header.with_name(".clang-format").read_bytes())
+            if source.parent.relative_to(self.root).as_posix() in style.PILOTS:
+                source.with_name(".clang-format").write_bytes(self.header.with_name(".clang-format").read_bytes())
             source.write_bytes(b"int Value() { return 1; }\n")
             sources.append(source)
         self.expected = ["src/base/sample.cc", "src/base/sample.h", "tests/base/sample_test.cc", *extra]
@@ -230,7 +232,8 @@ class Style(unittest.TestCase):
                    "tests/package", "tests/driver", "src/cli", "tests/cli", "src/syntax", "tests/syntax",
                    "src/backend/llvm", "tests/backend/llvm",
                    "src/backend/x64", "tests/backend/x64", "src/link", "tests/link", "src/partition",
-                   "tests/partition", "src/daemon", "tests/daemon")
+                   "tests/partition", "src/daemon", "tests/daemon",
+                   "src/cache", "tests/cache")
         for i, directory in enumerate(headers):
             header = self.root / directory / "sample.h"
             header.parent.mkdir(parents=True)
