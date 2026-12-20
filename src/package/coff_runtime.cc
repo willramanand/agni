@@ -937,7 +937,7 @@ namespace crux::project::internal {
 // case-insensitively across read chunks) OR when a COFF `!<arch>\n` object
 // member holds an undefined (`IMAGE_SYM_UNDEFINED`) reference to an `__imp_`
 // UCRT/vcruntime symbol.
-std::optional<std::string> BoundedFileDigest(const fs::path& file,
+std::optional<std::string> BoundedFileDigest(const std::filesystem::path& file,
                                              uintmax_t limit,
                                              bool* dynamic_crt) {
   std::ifstream in(file, std::ios::binary);
