@@ -20,8 +20,8 @@
 
 namespace crux::project {
 namespace fs = std::filesystem;
-using lsp::Json;
-using lsp::TryParseJson;
+using Agni::Protocol::Json;
+using Agni::Protocol::TryParseJson;
 namespace veyl_cache {
 bool CompatibleVersion(const std::string& version) {
   const auto parsed = parse_semver(version);
@@ -113,10 +113,10 @@ std::filesystem::path AttachProjectCache(
     RequireNoLinks(owner.root, pointer.lexically_relative(owner.root),
                    "Veyl build cache");
     const auto published_outcome = TryParseJson(ReadWholeFile(pointer, 16384));
-    if (!published_outcome.value) {
-      throw std::runtime_error(published_outcome.error);
+    if (!published_outcome.m_Value) {
+      throw std::runtime_error(published_outcome.m_Error);
     }
-    const auto& published = *published_outcome.value;
+    const auto& published = *published_outcome.m_Value;
     const auto revision = veyl_cache::Generation(cache, published, "revision");
     const auto sources = veyl_cache::Generation(cache, published, "sources");
     const auto sdk_version = published.StringAt("sdk_version");

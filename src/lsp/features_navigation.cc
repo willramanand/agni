@@ -32,6 +32,7 @@
 #include "syntax/token.h"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 // Interval indexes over this document's references and type paths, built once
 // per analysis.
 void Server::IndexPositions(Analysis& analysis) {

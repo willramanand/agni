@@ -496,11 +496,11 @@ std::string body_error_hint(const HttpResponse& resp) {
     }
     const std::string text(reinterpret_cast<const char*>(resp.body.data()),
                            std::min(resp.body.size(), size_t{4096}));
-    auto parsed = crux::lsp::TryParseJson(text);
-    if (!parsed.value) {
+    auto parsed = Agni::Protocol::TryParseJson(text);
+    if (!parsed.m_Value) {
         return shown(text);
     }
-    const auto& j = *parsed.value;
+    const auto& j = *parsed.m_Value;
     if (j.IsObject()) {
         if (const auto* m = j.StringAt("message"); m && !m->empty()) {
             return shown(*m);
@@ -523,11 +523,11 @@ void hydrate_config_json(RegistryConfig& cfg, bool offline, bool allow_remote, b
 
     const auto apply_json = [&](const std::string& raw) -> bool {
         try {
-            auto parsed = crux::lsp::TryParseJson(raw);
-            if (!parsed.value || !parsed.value->IsObject()) {
+            auto parsed = Agni::Protocol::TryParseJson(raw);
+            if (!parsed.m_Value || !parsed.m_Value->IsObject()) {
                 return false;
             }
-            const auto& j = *parsed.value;
+            const auto& j = *parsed.m_Value;
             if (fill_api) {
                 if (const auto* api = j.StringAt("api"); api && !api->empty()) {
                     if (!valid_registry_url(*api)) {

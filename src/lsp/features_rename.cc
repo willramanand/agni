@@ -32,6 +32,7 @@
 #include "syntax/identifier.h"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 namespace {
 std::string Spelled(const std::string& text, Span span) {
   return span.end <= text.size() && span.start < span.end

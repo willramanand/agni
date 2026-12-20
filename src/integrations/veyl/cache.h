@@ -19,9 +19,9 @@ std::string TreeHash(const std::filesystem::path& root);
 std::string Attach(Graph& graph, const std::string& sdk_version,
                    const std::filesystem::path& src);
 std::optional<std::filesystem::path> Generation(
-    const std::filesystem::path& cache, const lsp::Json& current,
+    const std::filesystem::path& cache, const Agni::Protocol::Json& current,
     const char* key);
-bool Matches(const lsp::Json& current, const char* field,
+bool Matches(const Agni::Protocol::Json& current, const char* field,
              const std::string& value);
 }  // namespace veyl_cache
 

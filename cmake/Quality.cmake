@@ -35,8 +35,9 @@ add_custom_target(host-standard
   COMMAND "$<TARGET_FILE:agni-json-escape-tests>"
   COMMAND "$<TARGET_FILE:agni-borrow-options-core-tests>"
   COMMAND "$<TARGET_FILE:agni-markdown-recovery-tests>"
+  COMMAND "$<TARGET_FILE:agni-json-tests>"
   DEPENDS agni-host-profile-tests agni-calling-convention-tests agni-count-tests agni-json-escape-tests
-    agni-borrow-options-core-tests agni-markdown-recovery-tests
+    agni-borrow-options-core-tests agni-markdown-recovery-tests agni-json-tests
   VERBATIM)
 add_custom_target(cpp-style
   COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cpp_style.py"

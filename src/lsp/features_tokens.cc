@@ -26,6 +26,7 @@
 #include "syntax/token.h"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 namespace {
 // Legend order is the wire encoding: the index into these arrays.
 enum TokenType : uint32_t {

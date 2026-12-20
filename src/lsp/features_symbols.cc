@@ -20,6 +20,7 @@
 #include "syntax/path_spans.h"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 Json Server::Symbol(const std::string& name, int kind,
                     const std::string& detail, const LineIndex& lines,
                     Span range, Span selection, bool utf8_positions) {

@@ -18,6 +18,8 @@
 #include "source/span.h"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
+using Agni::Protocol::TryParseJson;
 namespace {
 std::optional<Span> VeylSpan(const Json& site) {
   auto first = site.IntegerAt("start");
@@ -68,10 +70,10 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
   };
   try {
     auto parsed = TryParseJson(ReadWholeFile(index, 16 * size_t{1024} * 1024));
-    if (!parsed.value) {
+    if (!parsed.m_Value) {
       return std::nullopt;
     }
-    auto& data = *parsed.value;
+    auto& data = *parsed.m_Value;
     const auto* symbols = data.Get("symbols");
     const auto* hashes = data.Get("sha256");
     if (data.IntegerAt("format") != 1 || !symbols || !symbols->IsArray() ||

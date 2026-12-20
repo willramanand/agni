@@ -49,11 +49,11 @@ std::vector<RegistryIndexVersion> parse_sparse_ndjson(std::string_view raw,
         if (line.empty()) {
             continue;
         }
-        auto obj_outcome = crux::lsp::TryParseJson(line);
-        if (!obj_outcome.value) {
+        auto obj_outcome = Agni::Protocol::TryParseJson(line);
+        if (!obj_outcome.m_Value) {
             fail("PKG0007", "invalid JSON in registry sparse index for " + shown(expected_pkg));
         }
-        const auto& obj = *obj_outcome.value;
+        const auto& obj = *obj_outcome.m_Value;
         if (!obj.IsObject()) {
             fail("PKG0007", "sparse index line is not a JSON object");
         }

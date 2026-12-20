@@ -94,7 +94,7 @@ struct TransportHooks {
   void (*internal_error)(const std::string& what) = nullptr;
 };
 extern TransportHooks transport_hooks;
-void Send(const Json& message);
+void Send(const Agni::Protocol::Json& message);
 void Log(const std::string& message);
 }  // namespace crux::lsp
 

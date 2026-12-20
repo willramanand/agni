@@ -28,7 +28,7 @@ namespace crux::lsp {
 class Server {
   Inbox& inbox_;
   struct Pending {
-    Json message;
+    Agni::Protocol::Json message;
     std::string error;
     bool eof = false;
     std::string fatal;
@@ -105,14 +105,14 @@ class Server {
   } stats_;
 
   // ----- inbox -----
-  void RememberCancellation(const Json& id);
+  void RememberCancellation(const Agni::Protocol::Json& id);
   void Pull(bool wait,
             std::optional<std::chrono::steady_clock::time_point> deadline =
                 std::nullopt);
-  bool TakeCancellation(const Json& id);
+  bool TakeCancellation(const Agni::Protocol::Json& id);
   bool ChangePending(const std::string& uri) const;
   // ----- documents -----
-  Document* find(const Json* params);
+  Document* find(const Agni::Protocol::Json* params);
   size_t OpenBytes() const;
   void Invalidate(Document& document, bool own_change);
   // `disk`: the file at `key` changed on disk (watched-file event); the
@@ -129,8 +129,9 @@ class Server {
   void CollectOverlays(Overlays& result) const;
   const std::string* Refusal(const std::string& file) const;
   Analysis* Current(Document& document);
-  std::optional<Json> ProjectRequest(Document& document, const Json& params,
-                                     NavigationKind kind);
+  std::optional<Agni::Protocol::Json> ProjectRequest(
+      Document& document, const Agni::Protocol::Json& params,
+      NavigationKind kind);
   // ----- analysis worker (D212) -----
   // The one job the worker holds, as the main thread submitted it.
   struct InFlight {
@@ -148,7 +149,7 @@ class Server {
   };
   std::optional<InFlight> in_flight_;
   uint64_t tickets_ = 0, generations_ = 0;
-  const Json* serving_ =
+  const Agni::Protocol::Json* serving_ =
       nullptr;  // id of the request being answered: its waits can be cancelled
   // The served request was cancelled while it waited; request() answers
   // RequestCancelled.
@@ -226,8 +227,8 @@ class Server {
   bool WorkspaceDue(
       std::chrono::steady_clock::time_point now,
       std::optional<std::chrono::steady_clock::time_point>& deadline) const;
-  void SetFolders(const Json& params);
-  void DidChangeWorkspaceFolders(const Json& params);
+  void SetFolders(const Agni::Protocol::Json& params);
+  void DidChangeWorkspaceFolders(const Agni::Protocol::Json& params);
   // One site of a declaration: file key, path, identifier bytes and the text
   // they index.
   struct Site {
@@ -239,7 +240,8 @@ class Server {
                                      const SymbolReference& found,
                                      bool include_declaration,
                                      const WorkspaceIndex* index) const;
-  Json References(Document& document, const Json& params);
+  Agni::Protocol::Json References(Document& document,
+                                  const Agni::Protocol::Json& params);
   // IS1 C3: a requirement (`found` = a bound call / its declaration, or the
   // requirement name under `offset` when nothing resolved) -> the requirement
   // first, then every `fn T.m` meeting it; empty when the cursor names no
@@ -260,23 +262,28 @@ class Server {
     std::string name;
     bool alias = false;
   };
-  std::optional<RenameTarget> FindRenameTarget(Document& document,
-                                               const Json& params);
+  std::optional<RenameTarget> FindRenameTarget(
+      Document& document, const Agni::Protocol::Json& params);
   bool Editable(const std::string& path_key_text) const;
-  Json PrepareRename(Document& document, const Json& params);
-  Json Rename(Document& document, const Json& params);
-  Json DocumentHighlight(Document& document, const Json& params);
-  std::optional<Json> LoanRegion(const Analysis& analysis, size_t offset,
-                                 const LineIndex& lines);
-  Json WorkspaceSymbols(const Json& params);
+  Agni::Protocol::Json PrepareRename(Document& document,
+                                     const Agni::Protocol::Json& params);
+  Agni::Protocol::Json Rename(Document& document,
+                              const Agni::Protocol::Json& params);
+  Agni::Protocol::Json DocumentHighlight(Document& document,
+                                         const Agni::Protocol::Json& params);
+  std::optional<Agni::Protocol::Json> LoanRegion(const Analysis& analysis,
+                                                 size_t offset,
+                                                 const LineIndex& lines);
+  Agni::Protocol::Json WorkspaceSymbols(const Agni::Protocol::Json& params);
   // ----- diagnostics -----
   const std::string* UnitText(const Analysis& analysis,
                               const std::string& file) const;
   using LocationLines = std::map<std::string, LineIndex>;
-  Json LocationJson(const Analysis& analysis, const Location& where,
-                    LocationLines* indices = nullptr) const;
+  Agni::Protocol::Json LocationJson(const Analysis& analysis,
+                                    const Location& where,
+                                    LocationLines* indices = nullptr) const;
   Span ForeignAnchor(const Analysis& analysis, const std::string& file) const;
-  Json Diagnostics(const Analysis& analysis) const;
+  Agni::Protocol::Json Diagnostics(const Analysis& analysis) const;
   std::string ManualUri(const std::string& file) const;
   void ForgetManualUris();  // a watched-file event: docs/manual may have come
                             // or gone (D357)
@@ -285,18 +292,19 @@ class Server {
   void Publish(Document& document);
   void PublishRefused(Document& document);
   // ----- notifications -----
-  void DidOpen(const Json& params);
-  void DidChange(const Json& params);
-  void DidClose(const Json& params);
-  void DidChangeConfiguration(const Json& params);
-  void DidChangeWatchedFiles(const Json& params);
+  void DidOpen(const Agni::Protocol::Json& params);
+  void DidChange(const Agni::Protocol::Json& params);
+  void DidClose(const Agni::Protocol::Json& params);
+  void DidChangeConfiguration(const Agni::Protocol::Json& params);
+  void DidChangeWatchedFiles(const Agni::Protocol::Json& params);
   void RegisterWatchers();
   // ----- requests -----
-  Json Initialize(const Json& params);
-  static Json Symbol(const std::string& name, int kind,
-                     const std::string& detail, const LineIndex& lines,
-                     Span range, Span selection, bool utf8_positions);
-  Json DocumentSymbols(Document& document) const;
+  Agni::Protocol::Json Initialize(const Agni::Protocol::Json& params);
+  static Agni::Protocol::Json Symbol(const std::string& name, int kind,
+                                     const std::string& detail,
+                                     const LineIndex& lines, Span range,
+                                     Span selection, bool utf8_positions);
+  Agni::Protocol::Json DocumentSymbols(Document& document) const;
   void IndexPositions(Analysis& analysis);
   std::optional<SymbolReference> ResolveAt(Analysis& analysis, size_t offset);
   std::optional<std::pair<Span, std::string>> NewSite(Analysis& analysis,
@@ -312,28 +320,37 @@ class Server {
   // features_builtins.cpp's table + a manual link.
   std::optional<std::pair<Span, std::string>> BuiltinSite(Analysis& analysis,
                                                           size_t offset);
-  Json Hover(Document& document, const Json& params);
-  Json Definition(Document& document, const Json& params);
-  Json TypeDefinition(Document& document, const Json& params);
+  Agni::Protocol::Json Hover(Document& document,
+                             const Agni::Protocol::Json& params);
+  Agni::Protocol::Json Definition(Document& document,
+                                  const Agni::Protocol::Json& params);
+  Agni::Protocol::Json TypeDefinition(Document& document,
+                                      const Agni::Protocol::Json& params);
   std::optional<std::string> Formatted(const Document& document);
-  Json Formatting(const Document& document);
+  Agni::Protocol::Json Formatting(const Document& document);
   static std::vector<std::string> SplitLines(const std::string& text);
-  Json RangeFormatting(const Document& document, const Json& params);
+  Agni::Protocol::Json RangeFormatting(const Document& document,
+                                       const Agni::Protocol::Json& params);
   static size_t LineStart(const std::string& text, size_t offset);
   static size_t LineRest(const std::string& text, size_t offset);
-  Json Completion(Document& document, const Json& params);
-  Json SignatureHelp(Document& document, const Json& params);
-  Json FoldingRanges(
+  Agni::Protocol::Json Completion(Document& document,
+                                  const Agni::Protocol::Json& params);
+  Agni::Protocol::Json SignatureHelp(Document& document,
+                                     const Agni::Protocol::Json& params);
+  Agni::Protocol::Json FoldingRanges(
       Document& document);  // counts + announces its own truncation
-  Json SelectionRanges(Document& document, const Json& params) const;
+  Agni::Protocol::Json SelectionRanges(
+      Document& document, const Agni::Protocol::Json& params) const;
   // ----- semantic tokens (R3c.5, D220, D251) -----
   uint64_t token_results_ = 0;  // resultIds handed out
-  static Json SemanticTokensLegend();
+  static Agni::Protocol::Json SemanticTokensLegend();
   std::optional<std::vector<uint32_t>> SemanticData(Document& document,
                                                     size_t from, size_t to);
-  Json SemanticTokensFull(Document& document);
-  Json SemanticTokensDelta(Document& document, const Json& params);
-  Json SemanticTokensRange(Document& document, const Json& params);
+  Agni::Protocol::Json SemanticTokensFull(Document& document);
+  Agni::Protocol::Json SemanticTokensDelta(Document& document,
+                                           const Agni::Protocol::Json& params);
+  Agni::Protocol::Json SemanticTokensRange(Document& document,
+                                           const Agni::Protocol::Json& params);
   // ----- inlay hints (R3c.5 slice 2, D221, D252) -----
   struct HintSettings {
     bool binding_types = true, parameter_names = true, borrow_sources = true,
@@ -349,24 +366,31 @@ class Server {
   uint64_t hint_refreshes_ =
       0;  // workspace/inlayHint/refresh requests sent (their ids)
   // Applies the hint switches the settings name; true when one changed.
-  bool ApplyHintSettings(const Json* settings);
-  Json InlayHints(Document& document, const Json& params);
+  bool ApplyHintSettings(const Agni::Protocol::Json* settings);
+  Agni::Protocol::Json InlayHints(Document& document,
+                                  const Agni::Protocol::Json& params);
   // ----- code actions (R3c.6, D215, D253) -----
-  Json CodeActions(Document& document, const Json& params);
+  Agni::Protocol::Json CodeActions(Document& document,
+                                   const Agni::Protocol::Json& params);
   // ----- call hierarchy (R3c.6, D254) -----
-  Json PrepareCallHierarchy(Document& document, const Json& params);
-  Json CallHierarchy(const Json& params, bool incoming);
-  Json StatsResult(const Json& params);
+  Agni::Protocol::Json PrepareCallHierarchy(Document& document,
+                                            const Agni::Protocol::Json& params);
+  Agni::Protocol::Json CallHierarchy(const Agni::Protocol::Json& params,
+                                     bool incoming);
+  Agni::Protocol::Json StatsResult(const Agni::Protocol::Json& params);
   // agni/dumpAnalysis (testing only, D244): the document's analysis as
   // comparable state; with `full`, a fresh full analysis of its current text
   // that is never installed.
-  Json DumpAnalysis(Document& document, const Json& params);
+  Agni::Protocol::Json DumpAnalysis(Document& document,
+                                    const Agni::Protocol::Json& params);
   // ----- dispatch -----
   struct RequestSpec;
   static const std::vector<RequestSpec>& RequestTable();
-  Json Capped(const RequestSpec& spec, Json result);
-  void Request(const Json& id, const std::string& method, const Json& params);
-  void Notify(const std::string& method, const Json& params);
+  Agni::Protocol::Json Capped(const RequestSpec& spec,
+                              Agni::Protocol::Json result);
+  void Request(const Agni::Protocol::Json& id, const std::string& method,
+               const Agni::Protocol::Json& params);
+  void Notify(const std::string& method, const Agni::Protocol::Json& params);
   void Dispatch(Pending& item);
 
   // Last member: destroyed first, so the worker stops before anything it

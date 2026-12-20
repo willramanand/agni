@@ -27,8 +27,8 @@
 namespace crux::project {
 namespace fs = std::filesystem;
 namespace {
-using lsp::Json;
-using lsp::TryParseJson;
+using Agni::Protocol::Json;
+using Agni::Protocol::TryParseJson;
 using Names = std::map<std::string, std::string>;
 using Position = std::tuple<std::string, size_t, size_t>;
 
@@ -317,10 +317,10 @@ struct Index {
 
   void Metadata(const fs::path& path) {
     const auto meta_outcome = TryParseJson(ReadWholeFile(path));
-    if (!meta_outcome.value) {
-      throw std::runtime_error(meta_outcome.error);
+    if (!meta_outcome.m_Value) {
+      throw std::runtime_error(meta_outcome.m_Error);
     }
-    const auto& meta = *meta_outcome.value;
+    const auto& meta = *meta_outcome.m_Value;
     const auto host = Value(meta, "component");
     if (host.empty()) {
       return;
@@ -394,10 +394,10 @@ struct Index {
       return;
     }
     const auto origins_outcome = TryParseJson(ReadWholeFile(map));
-    if (!origins_outcome.value) {
-      throw std::runtime_error(origins_outcome.error);
+    if (!origins_outcome.m_Value) {
+      throw std::runtime_error(origins_outcome.m_Error);
     }
-    const auto& origins = *origins_outcome.value;
+    const auto& origins = *origins_outcome.m_Value;
     for (const auto& decl : List(origins, "declarations")) {
       const auto key = Value(decl, "id");
       const auto it = symbols.find(key);
@@ -745,10 +745,10 @@ bool IndexSymbols(const Package& owner, std::string_view module,
                   const fs::path& revision, const fs::path& src) {
   Index index(owner, module);
   auto deps_outcome = TryParseJson(ReadWholeFile(revision / "inputs.json"));
-  if (!deps_outcome.value) {
-    throw std::runtime_error(deps_outcome.error);
+  if (!deps_outcome.m_Value) {
+    throw std::runtime_error(deps_outcome.m_Error);
   }
-  auto& deps = *deps_outcome.value;
+  auto& deps = *deps_outcome.m_Value;
   for (const auto& dep : List(deps, "inputs")) {
     if (!dep.IsString()) {
       continue;
@@ -806,11 +806,12 @@ bool IndexSymbols(const Package& owner, std::string_view module,
 
 std::string BindingNotes(const fs::path& revision, const fs::path& src,
                          std::string_view diagnostics) {
-  const auto index_outcome = TryParseJson(ReadWholeFile(revision / "symbols.json"));
-  if (!index_outcome.value) {
-    throw std::runtime_error(index_outcome.error);
+  const auto index_outcome =
+      TryParseJson(ReadWholeFile(revision / "symbols.json"));
+  if (!index_outcome.m_Value) {
+    throw std::runtime_error(index_outcome.m_Error);
   }
-  const auto& index = *index_outcome.value;
+  const auto& index = *index_outcome.m_Value;
   std::map<std::string, std::string> texts;
   const auto position = [&](const Json& location) {
     const auto path = Value(location, "file");

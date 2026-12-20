@@ -30,11 +30,11 @@ int run(int argc, char** argv) {
     }
     std::stringstream text;
     text << in.rdbuf();
-    auto data_outcome = crux::lsp::TryParseJson(text.str());
-    if (!data_outcome.value) {
-        throw std::runtime_error(data_outcome.error);
+    auto data_outcome = Agni::Protocol::TryParseJson(text.str());
+    if (!data_outcome.m_Value) {
+        throw std::runtime_error(data_outcome.m_Error);
     }
-    auto& data = *data_outcome.value;
+    auto& data = *data_outcome.m_Value;
     Agni::Doc::MarkdownOptions options;
     for (const auto& name : data.Get("known")->Items()) {
         options.m_Known.insert(name.Text());

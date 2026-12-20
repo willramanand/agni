@@ -26,6 +26,7 @@
 #include "protocol/Json.hpp"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 namespace {
 bool Callable(const WorkspaceIndex::Symbol& symbol) {
   return (symbol.kind == 12 || symbol.kind == 6) &&

@@ -25,7 +25,7 @@
 namespace crux::doc {
 namespace {
 
-using lsp::Json;
+using Agni::Protocol::Json;
 
 // Light / dark tokens shared with the manual site (scripts/build_manual.py
 // STYLE).
@@ -811,8 +811,10 @@ class Renderer {
       if (url == urls_.end() || url->second.empty()) {
         continue;
       }
-      out += "[" + Agni::Support::JsonString(entry.path) + "," + Agni::Support::JsonString(entry.kind) + "," +
-             Agni::Support::JsonString(entry.summary) + "," + Agni::Support::JsonString(url->second) + "],\n";
+      out += "[" + Agni::Support::JsonString(entry.path) + "," +
+             Agni::Support::JsonString(entry.kind) + "," +
+             Agni::Support::JsonString(entry.summary) + "," +
+             Agni::Support::JsonString(url->second) + "],\n";
     }
     return out + "];\n";
   }
@@ -982,15 +984,15 @@ std::string ModuleStem(std::string_view module_id) {
 
 Site RenderSite(std::string_view doc_json, const SourceTexts& sources) {
   Site site;
-  lsp::JsonLimits limits;
-  limits.max_array = limits.max_nodes = size_t{1} << 26;
-  limits.max_string = size_t{1} << 28;
-  auto parsed = lsp::TryParseJson(doc_json, limits);
-  if (!parsed.value) {
-    site.error = "malformed doc JSON: " + parsed.error;
+  Agni::Protocol::JsonLimits limits;
+  limits.m_MaxArray = limits.m_MaxNodes = size_t{1} << 26;
+  limits.m_MaxString = size_t{1} << 28;
+  auto parsed = Agni::Protocol::TryParseJson(doc_json, limits);
+  if (!parsed.m_Value) {
+    site.error = "malformed doc JSON: " + parsed.m_Error;
     return site;
   }
-  auto& root = *parsed.value;
+  auto& root = *parsed.m_Value;
   std::string package = "docs", version;
   if (const auto* info = root.Get("package"); info && info->StringAt("name")) {
     package = *info->StringAt("name");

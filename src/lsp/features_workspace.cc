@@ -28,6 +28,7 @@
 #include "syntax/token.h"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 namespace {
 std::string Lowered(std::string text) {
   for (auto& c : text) {

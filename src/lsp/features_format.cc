@@ -11,6 +11,7 @@
 #include "protocol/Json.hpp"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 Json Server::Formatting(const Document& document) {
   auto result = Formatted(document);
   if (!result || *result == document.text) {

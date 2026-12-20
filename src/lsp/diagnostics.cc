@@ -29,6 +29,7 @@
 #include "support/tool_name.h"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 const std::string* Server::UnitText(const Analysis& analysis,
                                     const std::string& file) const {
   if (analysis.program) {

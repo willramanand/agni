@@ -23,6 +23,7 @@
 #include "support/tool_name.h"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 namespace {
 size_t ReadInput(char* buffer, size_t size) {
 #ifdef _WIN32

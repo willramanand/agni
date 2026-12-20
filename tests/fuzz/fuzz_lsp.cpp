@@ -30,7 +30,7 @@
 #endif
 
 namespace {
-using crux::lsp::Json;
+using Agni::Protocol::Json;
 namespace fs = std::filesystem;
 
 const char* const util_text = "module util;\n"
@@ -133,11 +133,11 @@ bool outside(const Json& value) {
     return false;
 }
 bool names_outside(const std::string& body) {
-    const auto parsed = crux::lsp::TryParseJson(body);
-    if (!parsed.value) {
+    const auto parsed = Agni::Protocol::TryParseJson(body);
+    if (!parsed.m_Value) {
         return false; // the server rejects it unread
     }
-    return outside(*parsed.value);
+    return outside(*parsed.m_Value);
 }
 
 [[noreturn]] void crash(const char* what, const std::string& detail) {

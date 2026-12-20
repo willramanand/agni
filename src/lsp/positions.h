@@ -50,7 +50,7 @@ class LineIndex {
     }
     return end;
   }
-  Json Position(size_t byte, bool utf8) const {
+  Agni::Protocol::Json Position(size_t byte, bool utf8) const {
     byte = std::min(byte, text_.size());
     const auto line = static_cast<size_t>(
         std::upper_bound(starts_.begin(), starts_.end(), byte) -
@@ -62,12 +62,13 @@ class LineIndex {
       units += utf8 ? width : (width == 4 ? 2 : 1);
       at += width;
     }
-    return Json::Object()
-        .Set("line", Json::Number(static_cast<int64_t>(line)))
-        .Set("character", Json::Number(static_cast<int64_t>(units)));
+    return Agni::Protocol::Json::Object()
+        .Set("line", Agni::Protocol::Json::Number(static_cast<int64_t>(line)))
+        .Set("character",
+             Agni::Protocol::Json::Number(static_cast<int64_t>(units)));
   }
-  Json Range(Span span, bool utf8) const {
-    return Json::Object()
+  Agni::Protocol::Json Range(Span span, bool utf8) const {
+    return Agni::Protocol::Json::Object()
         .Set("start", Position(span.start, utf8))
         .Set("end", Position(std::max(span.start, span.end), utf8));
   }
@@ -96,7 +97,8 @@ class LineIndex {
     }
     return at;
   }
-  std::optional<size_t> Offset(const Json* position, bool utf8) const {
+  std::optional<size_t> Offset(const Agni::Protocol::Json* position,
+                               bool utf8) const {
     if (!position || !position->IsObject()) {
       return {};
     }

@@ -33,8 +33,8 @@
 namespace crux::project {
 namespace fs = std::filesystem;
 namespace {
-using lsp::Json;
-using lsp::TryParseJson;
+using Agni::Protocol::Json;
+using Agni::Protocol::TryParseJson;
 
 struct Sdk {
   fs::path cli, runtime, veneer, version;
@@ -156,10 +156,10 @@ std::string Inputs(const Package& package, const ProjectInputs& options,
     }
   }
   auto deps_outcome = TryParseJson(ReadWholeFile(revision / "inputs.json"));
-  if (!deps_outcome.value) {
-    throw std::runtime_error(deps_outcome.error);
+  if (!deps_outcome.m_Value) {
+    throw std::runtime_error(deps_outcome.m_Error);
   }
-  auto& deps = *deps_outcome.value;
+  auto& deps = *deps_outcome.m_Value;
   auto paths = deps.Get("inputs");
   if (deps.IntegerAt("format") != 1 || !paths || !paths->IsArray() ||
       paths->Items().empty()) {
@@ -211,10 +211,10 @@ std::string Facade(const fs::path& revision, bool embed) {
     }
     name.resize(name.size() - std::string_view(".meta.json").size());
     auto meta_outcome = TryParseJson(ReadWholeFile(file.path()));
-    if (!meta_outcome.value) {
-      throw std::runtime_error(meta_outcome.error);
+    if (!meta_outcome.m_Value) {
+      throw std::runtime_error(meta_outcome.m_Error);
     }
-    auto& meta = *meta_outcome.value;
+    auto& meta = *meta_outcome.m_Value;
     auto component = meta.StringAt("component");
     if (!component ||
         !fs::is_regular_file(revision / "src" / (name + ".agni"))) {
@@ -419,10 +419,10 @@ ProjectArtifacts PrepareProjectInputs(Graph& graph, bool release,
   if (fs::is_regular_file(pointer)) {
     try {
       auto current_outcome = TryParseJson(ReadWholeFile(pointer, 16384));
-      if (!current_outcome.value) {
-        throw std::runtime_error(current_outcome.error);
+      if (!current_outcome.m_Value) {
+        throw std::runtime_error(current_outcome.m_Error);
       }
-      current = std::move(*current_outcome.value);
+      current = std::move(*current_outcome.m_Value);
       revision = veyl_cache::Generation(cache, current, "revision");
       previous = veyl_cache::Generation(cache, current, "sources");
       if (revision) {

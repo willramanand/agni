@@ -863,18 +863,18 @@ class FallbackTranslator {
     }
 
     // 4. Parse AST JSON.
-    crux::lsp::JsonLimits jlim;
-    jlim.max_depth = 256;
-    jlim.max_string = size_t{32} * 1024 * 1024;
-    jlim.max_array = 500000;
-    jlim.max_members = 16384;
-    jlim.max_nodes = 5000000;
-    auto tu_outcome = crux::lsp::TryParseJson(ast_proc.out, jlim);
-    if (!tu_outcome.value) {
-      throw std::runtime_error(tu_outcome.error);
+    Agni::Protocol::JsonLimits jlim;
+    jlim.m_MaxDepth = 256;
+    jlim.m_MaxString = size_t{32} * 1024 * 1024;
+    jlim.m_MaxArray = 500000;
+    jlim.m_MaxMembers = 16384;
+    jlim.m_MaxNodes = 5000000;
+    auto tu_outcome = Agni::Protocol::TryParseJson(ast_proc.out, jlim);
+    if (!tu_outcome.m_Value) {
+      throw std::runtime_error(tu_outcome.m_Error);
     }
-    const crux::lsp::Json& tu = *tu_outcome.value;
-    const crux::lsp::Json* inner = tu.Get("inner");
+    const Agni::Protocol::Json& tu = *tu_outcome.m_Value;
+    const Agni::Protocol::Json* inner = tu.Get("inner");
     if (!inner || !inner->IsArray()) {
       throw std::runtime_error("clang AST JSON missing top-level inner array");
     }
@@ -955,7 +955,7 @@ class FallbackTranslator {
   std::map<std::string, std::string> enum_const_values_;
   std::set<std::string> complete_records_;
   std::vector<std::string> opaque_order_;
-  std::map<std::string, crux::lsp::Json> anon_records_;
+  std::map<std::string, Agni::Protocol::Json> anon_records_;
   std::map<std::string, std::string> typedefs_;
   std::set<std::string> seen_fns_;
   bool uses_cstr_ = false;
@@ -1064,13 +1064,13 @@ class FallbackTranslator {
     return true;
   }
 
-  void UpdateLocFile(const crux::lsp::Json& node) {
-    const crux::lsp::Json* loc = node.Get("loc");
+  void UpdateLocFile(const Agni::Protocol::Json& node) {
+    const Agni::Protocol::Json* loc = node.Get("loc");
     if (!loc || !loc->IsObject()) {
       return;
     }
-    const crux::lsp::Json* expansion = loc->Get("expansionLoc");
-    const crux::lsp::Json* target_loc =
+    const Agni::Protocol::Json* expansion = loc->Get("expansionLoc");
+    const Agni::Protocol::Json* target_loc =
         (expansion && expansion->IsObject()) ? expansion : loc;
     if (const std::string* file = target_loc->StringAt("file")) {
       cur_file_ = CanonicalConfinedPath(fs::path(*file));
@@ -1252,16 +1252,16 @@ class FallbackTranslator {
     return {};
   }
 
-  std::string FnProtoFromNode(const crux::lsp::Json& proto,
+  std::string FnProtoFromNode(const Agni::Protocol::Json& proto,
                               std::string& reason_out) const {
-    const crux::lsp::Json* inner = proto.Get("inner");
+    const Agni::Protocol::Json* inner = proto.Get("inner");
     if (!inner || !inner->IsArray() || inner->Items().empty()) {
       reason_out = "function prototype missing return type";
       return {};
     }
-    const crux::lsp::Json& ret_node = inner->Items()[0];
+    const Agni::Protocol::Json& ret_node = inner->Items()[0];
     const std::string* ret_qt = nullptr;
-    if (const crux::lsp::Json* ty = ret_node.Get("type")) {
+    if (const Agni::Protocol::Json* ty = ret_node.Get("type")) {
       ret_qt = ty->StringAt("qualType");
     }
     if (!ret_qt) {
@@ -1277,7 +1277,7 @@ class FallbackTranslator {
       if (i > 1) {
         out += ", ";
       }
-      const crux::lsp::Json* pty = inner->Items()[i].Get("type");
+      const Agni::Protocol::Json* pty = inner->Items()[i].Get("type");
       const std::string* pqt = pty ? pty->StringAt("qualType") : nullptr;
       if (!pqt) {
         reason_out = "function prototype parameter missing type";
@@ -1296,8 +1296,8 @@ class FallbackTranslator {
     return out;
   }
 
-  void CollectAst(const crux::lsp::Json& nodes) {
-    for (const crux::lsp::Json& node : nodes.Items()) {
+  void CollectAst(const Agni::Protocol::Json& nodes) {
+    for (const Agni::Protocol::Json& node : nodes.Items()) {
       if (!node.IsObject()) {
         continue;
       }
@@ -1324,7 +1324,7 @@ class FallbackTranslator {
     }
   }
 
-  void HandleRecord(const crux::lsp::Json& node,
+  void HandleRecord(const Agni::Protocol::Json& node,
                     std::string_view typedef_alias = {}) {
     const std::string* name_ptr = node.StringAt("name");
     const std::string name = (!typedef_alias.empty())
@@ -1358,9 +1358,9 @@ class FallbackTranslator {
       os << " impl Copy";
     }
     os << " {\n";
-    if (const crux::lsp::Json* inner = node.Get("inner");
+    if (const Agni::Protocol::Json* inner = node.Get("inner");
         inner && inner->IsArray()) {
-      for (const crux::lsp::Json& member : inner->Items()) {
+      for (const Agni::Protocol::Json& member : inner->Items()) {
         const std::string* mkind = member.StringAt("kind");
         if (!mkind) {
           continue;
@@ -1379,7 +1379,7 @@ class FallbackTranslator {
           return;
         }
         const std::string* fname = member.StringAt("name");
-        const crux::lsp::Json* fty = member.Get("type");
+        const Agni::Protocol::Json* fty = member.Get("type");
         const std::string* fqt = fty ? fty->StringAt("qualType") : nullptr;
         if (!fname || fname->empty() || !fqt) {
           AddSkip(tag_kw, name, "anonymous or untyped record member");
@@ -1400,11 +1400,11 @@ class FallbackTranslator {
     }
   }
 
-  void HandleEnum(const crux::lsp::Json& node) {
+  void HandleEnum(const Agni::Protocol::Json& node) {
     const std::string* name_ptr = node.StringAt("name");
     const std::string raw_name = name_ptr ? *name_ptr : "";
     std::string underlying = windows_ ? "c_int" : "c_uint";
-    if (const crux::lsp::Json* fut = node.Get("fixedUnderlyingType")) {
+    if (const Agni::Protocol::Json* fut = node.Get("fixedUnderlyingType")) {
       if (const std::string* fqt = fut->StringAt("qualType")) {
         std::string r;
         const std::string mapped = MapQualType(*fqt, false, r);
@@ -1415,9 +1415,9 @@ class FallbackTranslator {
     }
     std::vector<std::pair<std::string, std::string>> entries;
     int64_t next_val = 0;
-    if (const crux::lsp::Json* inner = node.Get("inner");
+    if (const Agni::Protocol::Json* inner = node.Get("inner");
         inner && inner->IsArray()) {
-      for (const crux::lsp::Json& ec : inner->Items()) {
+      for (const Agni::Protocol::Json& ec : inner->Items()) {
         const std::string* ekind = ec.StringAt("kind");
         if (!ekind || *ekind != "EnumConstantDecl") {
           continue;
@@ -1427,7 +1427,7 @@ class FallbackTranslator {
           continue;
         }
         std::string val_text = std::to_string(next_val);
-        if (const crux::lsp::Json* c_inner = ec.Get("inner");
+        if (const Agni::Protocol::Json* c_inner = ec.Get("inner");
             c_inner && c_inner->IsArray() && !c_inner->Items().empty()) {
           if (const std::string* ev = c_inner->Items()[0].StringAt("value")) {
             val_text = *ev;
@@ -1479,9 +1479,9 @@ class FallbackTranslator {
     items_.push_back(os.str());
   }
 
-  void HandleTypedef(const crux::lsp::Json& node) {
+  void HandleTypedef(const Agni::Protocol::Json& node) {
     const std::string* name_ptr = node.StringAt("name");
-    const crux::lsp::Json* ty = node.Get("type");
+    const Agni::Protocol::Json* ty = node.Get("type");
     const std::string* qt = ty ? ty->StringAt("qualType") : nullptr;
     if (!name_ptr || name_ptr->empty() || !qt) {
       return;
@@ -1490,15 +1490,15 @@ class FallbackTranslator {
     const std::string cname = FbCruxName(raw_name);
     // Check PointerType -> ParenType -> FunctionProtoType inside `inner` for fn
     // pointers.
-    if (const crux::lsp::Json* inner = node.Get("inner");
+    if (const Agni::Protocol::Json* inner = node.Get("inner");
         inner && inner->IsArray() && !inner->Items().empty()) {
-      const crux::lsp::Json* cur = &inner->Items()[0];
+      const Agni::Protocol::Json* cur = &inner->Items()[0];
       if (cur->StringAt("kind") && *cur->StringAt("kind") == "PointerType") {
-        if (const crux::lsp::Json* pi = cur->Get("inner");
+        if (const Agni::Protocol::Json* pi = cur->Get("inner");
             pi && pi->IsArray() && !pi->Items().empty()) {
-          const crux::lsp::Json* p0 = &pi->Items()[0];
+          const Agni::Protocol::Json* p0 = &pi->Items()[0];
           if (p0->StringAt("kind") && *p0->StringAt("kind") == "ParenType") {
-            if (const crux::lsp::Json* ppi = p0->Get("inner");
+            if (const Agni::Protocol::Json* ppi = p0->Get("inner");
                 ppi && ppi->IsArray() && !ppi->Items().empty() &&
                 ppi->Items()[0].StringAt("kind") &&
                 *ppi->Items()[0].StringAt("kind") == "FunctionProtoType") {
@@ -1522,11 +1522,11 @@ class FallbackTranslator {
 
     // Bind `typedef struct { ... } Name;` anonymous record if inner RecordType
     // refers to one.
-    if (const crux::lsp::Json* inner = node.Get("inner");
+    if (const Agni::Protocol::Json* inner = node.Get("inner");
         inner && inner->IsArray() && !inner->Items().empty()) {
-      const crux::lsp::Json& first = inner->Items()[0];
+      const Agni::Protocol::Json& first = inner->Items()[0];
       if (first.StringAt("kind") && *first.StringAt("kind") == "RecordType") {
-        if (const crux::lsp::Json* decl = first.Get("decl")) {
+        if (const Agni::Protocol::Json* decl = first.Get("decl")) {
           if (const std::string* did = decl->StringAt("id")) {
             if (const auto anon_it = anon_records_.find(*did);
                 anon_it != anon_records_.end()) {
@@ -1566,7 +1566,7 @@ class FallbackTranslator {
     }
   }
 
-  void HandleFunction(const crux::lsp::Json& node) {
+  void HandleFunction(const Agni::Protocol::Json& node) {
     const std::string* name_ptr = node.StringAt("name");
     if (!name_ptr || name_ptr->empty()) {
       return;
@@ -1589,7 +1589,7 @@ class FallbackTranslator {
     if (!seen_fns_.insert(raw_name).second) {
       return;
     }
-    const crux::lsp::Json* ty = node.Get("type");
+    const Agni::Protocol::Json* ty = node.Get("type");
     const std::string* qt = ty ? ty->StringAt("qualType") : nullptr;
     if (!qt) {
       AddSkip("function", raw_name, "missing function type spelling");
@@ -1616,16 +1616,16 @@ class FallbackTranslator {
       return;
     }
     std::vector<std::pair<std::string, std::string>> params;
-    if (const crux::lsp::Json* inner = node.Get("inner");
+    if (const Agni::Protocol::Json* inner = node.Get("inner");
         inner && inner->IsArray()) {
       size_t arg_idx = 0;
-      for (const crux::lsp::Json& child : inner->Items()) {
+      for (const Agni::Protocol::Json& child : inner->Items()) {
         if (!child.StringAt("kind") ||
             *child.StringAt("kind") != "ParmVarDecl") {
           continue;
         }
         const std::string* pname = child.StringAt("name");
-        const crux::lsp::Json* pty = child.Get("type");
+        const Agni::Protocol::Json* pty = child.Get("type");
         const std::string* pqt = pty ? pty->StringAt("qualType") : nullptr;
         if (!pqt) {
           AddSkip("function", raw_name, "parameter missing type");

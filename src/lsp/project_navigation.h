@@ -31,7 +31,7 @@ struct OpenSnapshot {
 // the server knows the document store and client capabilities.
 struct NavigationQuery {
   NavigationKind kind;
-  const Json& params;
+  const Agni::Protocol::Json& params;
   const std::filesystem::path& path;
   std::string_view key, text;
   bool utf8, document_changes;
@@ -45,8 +45,8 @@ struct NavigationQuery {
 // calls refuse and returns a handled JSON null, preventing fallback.
 struct ProjectNavigation {
   std::filesystem::path index;
-  std::optional<Json> (*request)(const std::filesystem::path&,
-                                 const NavigationQuery&);
+  std::optional<Agni::Protocol::Json> (*request)(const std::filesystem::path&,
+                                                 const NavigationQuery&);
 };
 
 std::optional<ProjectNavigation> LoadProjectNavigation(

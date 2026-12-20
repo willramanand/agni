@@ -492,11 +492,11 @@ std::string body_error_hint(const fs::path& body_path) {
     }
     in.read(text.data(), static_cast<std::streamsize>(n));
     text.resize(static_cast<size_t>(in.gcount()));
-    auto parsed = crux::lsp::TryParseJson(text);
-    if (!parsed.value) {
+    auto parsed = Agni::Protocol::TryParseJson(text);
+    if (!parsed.m_Value) {
         return shown(text);
     }
-    const auto& j = *parsed.value;
+    const auto& j = *parsed.m_Value;
     if (j.IsObject()) {
         if (const auto* m = j.StringAt("message"); m && !m->empty()) {
             return shown(*m);
@@ -1050,11 +1050,11 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
     }
 
     const std::string release_body = read_file_bounded(json_path, max_api_response_bytes);
-    auto rel_outcome = crux::lsp::TryParseJson(release_body);
-    if (!rel_outcome.value) {
+    auto rel_outcome = Agni::Protocol::TryParseJson(release_body);
+    if (!rel_outcome.m_Value) {
         fail("PKG0007", "malformed JSON in release metadata from " + shown(api_url));
     }
-    const auto& rel_json = *rel_outcome.value;
+    const auto& rel_json = *rel_outcome.m_Value;
     if (!rel_json.IsObject()) {
         fail("PKG0007", "release metadata response is not a JSON object");
     }

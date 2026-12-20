@@ -10,6 +10,7 @@
 #include "lsp/project_navigation.h"
 #include "model/program.h"
 #include "modules/source_provider.h"
+#include "protocol/Json.hpp"
 #include "source/package_plan.h"
 #include "source/package_spelling.h"
 #include "syntax/layout.h"
@@ -133,7 +134,7 @@ struct Document {
   uint64_t active_tick = 0;  // when it last became the active document (D342)
   // Outline of the last text that parsed; answers documentSymbol while the
   // current text has no syntax tree (D227).
-  std::optional<Json> symbols;
+  std::optional<Agni::Protocol::Json> symbols;
   // Inlay hints per function ("fn name" / "method name") while a syntax error
   // hides the borrow facts (D375, history.md#editor-r3d "Last-good inlay
   // hints").

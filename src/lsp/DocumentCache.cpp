@@ -19,6 +19,7 @@
 #include "source/package_spelling.h"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 
 Document* Server::find(const Json* params) {
   const auto* document = params ? params->Get("textDocument") : nullptr;

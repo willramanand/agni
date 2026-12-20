@@ -32,6 +32,7 @@
 #include "sema/reflection.h"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 namespace {
 bool Space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 size_t SkipSpace(const std::string& text, size_t at, size_t end) {

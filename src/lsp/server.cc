@@ -39,6 +39,8 @@
 #include "target.hpp"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
+using Agni::Protocol::TryParseJson;
 // Only ids a request may carry (integer, or a string of at most 256 bytes) are
 // remembered; any other id could never match, and long ones would hold up to
 // 4096 x 16 MiB.
@@ -69,10 +71,10 @@ void Server::Pull(
     item.fatal = std::move(frame.fatal);
     if (!item.eof && item.fatal.empty()) {
       auto parsed = TryParseJson(frame.body);
-      if (!parsed.value) {
-        item.error = std::move(parsed.error);
+      if (!parsed.m_Value) {
+        item.error = std::move(parsed.m_Error);
       } else {
-        item.message = std::move(*parsed.value);
+        item.message = std::move(*parsed.m_Value);
       }
       if (item.message.IsObject()) {
         const auto* method = item.message.StringAt("method");

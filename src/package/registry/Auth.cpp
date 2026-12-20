@@ -182,11 +182,11 @@ std::string registry_whoami(const RegistryConfig& cfg, const std::string& token)
                             std::to_string(resp.status) + "): " + body_error_hint(resp));
     }
     try {
-        auto parsed = crux::lsp::TryParseJson(json_text_view(resp.body));
-        if (!parsed.value) {
-            fail("PKG0002", std::string("malformed JSON from registry owners: ") + parsed.error);
+        auto parsed = Agni::Protocol::TryParseJson(json_text_view(resp.body));
+        if (!parsed.m_Value) {
+            fail("PKG0002", std::string("malformed JSON from registry owners: ") + parsed.m_Error);
         }
-        const auto& j = *parsed.value;
+        const auto& j = *parsed.m_Value;
         if (const auto* login = j.StringAt("github_login"); login && !login->empty()) {
             return *login;
         }
@@ -352,15 +352,15 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
     ::send(cli, ok_html.data(), ok_html.size(), 0);
 #endif
 
-    auto body = crux::lsp::Json::Object();
-    body.Set("code", crux::lsp::Json::String(code));
-    body.Set("code_verifier", crux::lsp::Json::String(verifier));
-    body.Set("loopback_port", crux::lsp::Json::Number(port));
-    body.Set("token_name", crux::lsp::Json::String("agni-cli"));
-    auto scopes = crux::lsp::Json::Array();
-    scopes.Push(crux::lsp::Json::String("publish"));
-    scopes.Push(crux::lsp::Json::String("yank"));
-    scopes.Push(crux::lsp::Json::String("owner"));
+    auto body = Agni::Protocol::Json::Object();
+    body.Set("code", Agni::Protocol::Json::String(code));
+    body.Set("code_verifier", Agni::Protocol::Json::String(verifier));
+    body.Set("loopback_port", Agni::Protocol::Json::Number(port));
+    body.Set("token_name", Agni::Protocol::Json::String("agni-cli"));
+    auto scopes = Agni::Protocol::Json::Array();
+    scopes.Push(Agni::Protocol::Json::String("publish"));
+    scopes.Push(Agni::Protocol::Json::String("yank"));
+    scopes.Push(Agni::Protocol::Json::String("owner"));
     body.Set("scopes", std::move(scopes));
     const std::string body_s = body.Dump();
     const std::vector<uint8_t> body_bytes(body_s.begin(), body_s.end());
@@ -372,12 +372,12 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
         fail("PKG0002", "PKCE exchange failed (HTTP " + std::to_string(ex.status) +
                             "): " + body_error_hint(ex));
     }
-    auto parsed_outcome = crux::lsp::TryParseJson(json_text_view(ex.body));
-    if (!parsed_outcome.value) {
+    auto parsed_outcome = Agni::Protocol::TryParseJson(json_text_view(ex.body));
+    if (!parsed_outcome.m_Value) {
         fail("PKG0002",
-             std::string("malformed JSON from registry exchange: ") + parsed_outcome.error);
+             std::string("malformed JSON from registry exchange: ") + parsed_outcome.m_Error);
     }
-    const auto& parsed = *parsed_outcome.value;
+    const auto& parsed = *parsed_outcome.m_Value;
     const auto* tok = parsed.StringAt("token");
     if (!tok || tok->empty()) {
         fail("PKG0002", "registry exchange response did not contain token");
@@ -398,12 +398,12 @@ std::string registry_login_device(const RegistryConfig& cfg) {
         fail("PKG0002", "device login start failed (HTTP " + std::to_string(start.status) +
                             "): " + body_error_hint(start));
     }
-    auto sj_outcome = crux::lsp::TryParseJson(json_text_view(start.body));
-    if (!sj_outcome.value) {
+    auto sj_outcome = Agni::Protocol::TryParseJson(json_text_view(start.body));
+    if (!sj_outcome.m_Value) {
         fail("PKG0002",
-             std::string("malformed JSON from registry device flow start: ") + sj_outcome.error);
+             std::string("malformed JSON from registry device flow start: ") + sj_outcome.m_Error);
     }
-    const auto& sj = *sj_outcome.value;
+    const auto& sj = *sj_outcome.m_Value;
     const auto* dev_code = sj.StringAt("device_code");
     const auto* user_code = sj.StringAt("user_code");
     const auto* verify_uri = sj.StringAt("verification_uri");
@@ -414,9 +414,9 @@ std::string registry_login_device(const RegistryConfig& cfg) {
     std::cerr << "Visit " << shown(*verify_uri) << " and enter code: " << shown(*user_code) << "\n";
 
     for (int attempt = 0; attempt < 60; ++attempt) {
-        auto pj = crux::lsp::Json::Object();
-        pj.Set("device_code", crux::lsp::Json::String(*dev_code));
-        pj.Set("token_name", crux::lsp::Json::String("agni-cli"));
+        auto pj = Agni::Protocol::Json::Object();
+        pj.Set("device_code", Agni::Protocol::Json::String(*dev_code));
+        pj.Set("token_name", Agni::Protocol::Json::String("agni-cli"));
         const std::string p_str = pj.Dump();
         const std::vector<uint8_t> p_bytes(p_str.begin(), p_str.end());
 
@@ -424,12 +424,12 @@ std::string registry_login_device(const RegistryConfig& cfg) {
             http_request("POST", cfg.api_url + "/auth/device/poll",
                          {{"Content-Type", "application/json"}}, &p_bytes, size_t{64} * 1024);
         if (poll.status == 200) {
-            auto res_outcome = crux::lsp::TryParseJson(json_text_view(poll.body));
-            if (!res_outcome.value) {
+            auto res_outcome = Agni::Protocol::TryParseJson(json_text_view(poll.body));
+            if (!res_outcome.m_Value) {
                 fail("PKG0002", std::string("malformed JSON from registry device flow poll: ") +
-                                    res_outcome.error);
+                                    res_outcome.m_Error);
             }
-            const auto& res = *res_outcome.value;
+            const auto& res = *res_outcome.m_Value;
             if (const auto* tok = res.StringAt("token"); tok && !tok->empty()) {
                 save_registry_token(cfg, *tok);
                 if (const auto* login = res.StringAt("github_login"); login && !login->empty()) {

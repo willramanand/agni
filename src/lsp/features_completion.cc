@@ -25,6 +25,7 @@
 #include "source/span.h"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 
 Json Server::Completion(Document& document, const Json& params) {
   const auto& text = document.text;

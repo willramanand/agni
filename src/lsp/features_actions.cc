@@ -45,6 +45,7 @@
 #include "source/span.h"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 
 std::optional<std::string> ImportModulePath(const std::string& module,
                                             bool package_entry) {

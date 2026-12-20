@@ -20,6 +20,7 @@
 #include "source/span.h"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 namespace {
 bool Blank(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 bool IdentifierChar(char c) {

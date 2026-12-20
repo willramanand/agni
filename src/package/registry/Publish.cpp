@@ -170,9 +170,9 @@ void registry_yank(const RegistryConfig& cfg, const std::string& pkg_name,
     }
     const std::string url = cfg.api_url + "/packages/" + url_encode(pkg_name) + "/" +
                             url_encode(version) + (undo ? "/unyank" : "/yank");
-    auto body = crux::lsp::Json::Object();
+    auto body = Agni::Protocol::Json::Object();
     if (!reason.empty() && !undo) {
-        body.Set("reason", crux::lsp::Json::String(reason));
+        body.Set("reason", Agni::Protocol::Json::String(reason));
     }
     const std::string body_s = body.Dump();
     const std::vector<uint8_t> body_bytes(body_s.begin(), body_s.end());
@@ -200,11 +200,11 @@ std::vector<std::pair<std::string, std::string>> registry_owners(const RegistryC
         fail("PKG0002", "failed to list owners for '" + pkg_name + "' (HTTP " +
                             std::to_string(resp.status) + "): " + body_error_hint(resp));
     }
-    auto j_outcome = crux::lsp::TryParseJson(json_text_view(resp.body));
-    if (!j_outcome.value) {
-        fail("PKG0002", std::string("malformed JSON from registry owners: ") + j_outcome.error);
+    auto j_outcome = Agni::Protocol::TryParseJson(json_text_view(resp.body));
+    if (!j_outcome.m_Value) {
+        fail("PKG0002", std::string("malformed JSON from registry owners: ") + j_outcome.m_Error);
     }
-    const auto& j = *j_outcome.value;
+    const auto& j = *j_outcome.m_Value;
     std::vector<std::pair<std::string, std::string>> out;
     const auto* arr = j.IsArray() ? &j : j.Get("owners");
     if (arr && arr->IsArray()) {
@@ -232,8 +232,8 @@ void registry_owner_mutate(const RegistryConfig& cfg, const std::string& pkg_nam
         fail("PKG0002", "not logged in to " + cfg.canonical_url + "; run `agni login`");
     }
     if (add) {
-        auto body = crux::lsp::Json::Object();
-        body.Set("github_login", crux::lsp::Json::String(github_login));
+        auto body = Agni::Protocol::Json::Object();
+        body.Set("github_login", Agni::Protocol::Json::String(github_login));
         const std::string body_s = body.Dump();
         const std::vector<uint8_t> body_bytes(body_s.begin(), body_s.end());
         const auto resp = http_request(

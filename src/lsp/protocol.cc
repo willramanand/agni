@@ -9,6 +9,7 @@
 #include "protocol/Json.hpp"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 Json ErrorResponse(const Json& id, int code, const std::string& message) {
   return Json::Object()
       .Set("jsonrpc", Json::String("2.0"))

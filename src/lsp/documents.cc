@@ -25,6 +25,7 @@
 #include "target.hpp"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 
 void Server::DidOpen(const Json& params) {
   const auto* document = params.Get("textDocument");

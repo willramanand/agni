@@ -330,7 +330,7 @@ struct ParsedMigrationDiagnostics {
   std::size_t machine_fix_groups = 0;
 };
 ParsedMigrationDiagnostics CollectMigrationDiagnostics(
-    const crux::lsp::Json& diagnostics, const fs::path& root,
+    const Agni::Protocol::Json& diagnostics, const fs::path& root,
     const fs::path& norm_root, const fs::path& norm_root_raw,
     const std::vector<fs::path>& excluded_roots,
     std::string_view migrate_target) {
@@ -550,7 +550,7 @@ int FixRequest::RunMigration(const ProjectFixOptions& options,
                        "'; valid ids: " +
                        crux::diagnostic_rules::valid_migration_targets_list());
   }
-  crux::lsp::Json parsed;
+  Agni::Protocol::Json parsed;
   if (!diagnostics_json_path.empty()) {
     const auto abs_diag =
         fs::absolute(diagnostics_json_path).lexically_normal();
@@ -559,19 +559,19 @@ int FixRequest::RunMigration(const ProjectFixOptions& options,
       throw project::Error(
           "PKG0002", "cannot read diagnostics json: " + abs_diag.string());
     }
-    auto outcome = crux::lsp::TryParseJson(read.text);
-    if (!outcome.value) {
-      throw std::runtime_error(outcome.error);
+    auto outcome = Agni::Protocol::TryParseJson(read.text);
+    if (!outcome.m_Value) {
+      throw std::runtime_error(outcome.m_Error);
     }
-    parsed = std::move(*outcome.value);
+    parsed = std::move(*outcome.m_Value);
   } else {
     auto checked = Check(graph, feature_sets, "1.2");
     report.compiler = std::move(checked);
-    auto outcome = crux::lsp::TryParseJson(report.compiler->out);
-    if (!outcome.value) {
-      throw std::runtime_error(outcome.error);
+    auto outcome = Agni::Protocol::TryParseJson(report.compiler->out);
+    if (!outcome.m_Value) {
+      throw std::runtime_error(outcome.m_Error);
     }
-    parsed = std::move(*outcome.value);
+    parsed = std::move(*outcome.m_Value);
   }
   const auto* diagnostics = parsed.Get("diagnostics");
   if (!diagnostics || !diagnostics->IsArray()) {
@@ -660,11 +660,11 @@ int FixRequest::RunMigration(const ProjectFixOptions& options,
     if (diagnostics_json_path.empty()) {
       if (!planned_files.empty()) {
         auto recheck = Check(graph, feature_sets, "1.2");
-        const auto recheck_outcome = crux::lsp::TryParseJson(recheck.out);
-        if (!recheck_outcome.value) {
-          throw std::runtime_error(recheck_outcome.error);
+        const auto recheck_outcome = Agni::Protocol::TryParseJson(recheck.out);
+        if (!recheck_outcome.m_Value) {
+          throw std::runtime_error(recheck_outcome.m_Error);
         }
-        const auto& recheck_parsed = *recheck_outcome.value;
+        const auto& recheck_parsed = *recheck_outcome.m_Value;
         const auto* recheck_diags = recheck_parsed.Get("diagnostics");
         if (!recheck_diags || !recheck_diags->IsArray()) {
           throw project::Error(
@@ -738,11 +738,11 @@ int FixRequest::RunFix(bool dry_run, const std::set<std::string>& code_filters,
   std::map<fs::path, std::vector<FixEdit>> by_file;
   auto collect_from_check = [&](const crux::ProcessOutput& checked) -> bool {
     report.compiler = checked;
-    const auto parsed_outcome = crux::lsp::TryParseJson(checked.out);
-    if (!parsed_outcome.value) {
-      throw std::runtime_error(parsed_outcome.error);
+    const auto parsed_outcome = Agni::Protocol::TryParseJson(checked.out);
+    if (!parsed_outcome.m_Value) {
+      throw std::runtime_error(parsed_outcome.m_Error);
     }
-    const auto& parsed = *parsed_outcome.value;
+    const auto& parsed = *parsed_outcome.m_Value;
     const auto* status = parsed.StringAt("status");
     const auto* diagnostics = parsed.Get("diagnostics");
     // Strict findings still carry the same machine-applicable edits. Never

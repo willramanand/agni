@@ -28,6 +28,7 @@
 #include "source/span.h"
 
 namespace crux::lsp {
+using Agni::Protocol::Json;
 namespace {
 bool IdentifierChar(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
