@@ -31,6 +31,8 @@ bool ConstHeadParamMatches(const GenericParam& declaration,
 void MergeOwnerBounds(const Function& function, const std::string& owner,
                       std::vector<GenericParam>& generics, Source* source);
 
+// Substitution visits every parameter list, including unresolved shapes.
+bool NeedsSubstitution(const Type& type);
 }  // namespace crux
 
 #endif  // AGNI_SRC_SEMA_GENERICS_PARAMETERS_H_

@@ -1300,14 +1300,6 @@ struct PlaceholderScope {
 // R4c c3 slice 2: generic substitution, shared by the checker's generic calls and the const fn
 // hooks of an array length (L-7 slice 6 review).
 using Bindings = std::vector<std::optional<Type>>;
-bool mentions_type_parameter(const Type& t) {
-    return t.form == Type::Parameter || (t.traits && t.traits->parametric) ||
-           (t.form == Type::Array && t.length_expr != nullptr) ||
-           (t.element && mentions_type_parameter(*t.element)) ||
-           (t.error && mentions_type_parameter(*t.error)) ||
-           (t.params && std::ranges::any_of(
-                            *t.params, [](const Type& p) { return mentions_type_parameter(p); }));
-}
 std::optional<size_t> generic_parameter_index(const std::vector<GenericParam>& generics,
                                               const Type& t) {
     // A projection `T.Name` belongs to T (bound once T is; never bound by itself).
@@ -1334,7 +1326,7 @@ Type substitute_generic_params(Program& program, const std::vector<GenericParam>
                    ? project_associated(program, generics[*index], *bound[*index], t)
                    : *bound[*index];
     }
-    if (!mentions_type_parameter(t)) {
+    if (!NeedsSubstitution(t)) {
         return t;
     }
     if (t.form == Type::Named) {
@@ -9874,7 +9866,7 @@ class Checker {
         // d1b: `&T` with T a type parameter (or an instance naming one) inside a generic body:
         // the instance clone picks the vtable of the substituted type (empty link_name here).
         // field_names marks each slot: "" = not callable through `&I`, "?" = to resolve.
-        if (mentions_parameter(concrete)) {
+        if (NeedsSubstitution(concrete)) {
             for (const auto& r : interface->requirements) {
                 cast->field_names.emplace_back(dyn_refusal(r).empty() ? "?" : "");
             }
@@ -9947,9 +9939,6 @@ class Checker {
     // R4c c3 slice 2 (D115, D459-D461): a call to a generic fn. Each type parameter binds from
     // the explicit `f<..>` arguments, else the expected result type, else the arguments (left to
     // right); each binding must satisfy its bounds. Returns the substituted result type.
-    static bool mentions_parameter(const Type& t) {
-        return mentions_type_parameter(t);
-    }
     static std::optional<size_t> parameter_index(const Function& f, const Type& t) {
         return generic_parameter_index(f, t);
     }
@@ -10040,7 +10029,7 @@ class Checker {
             }
             return *bound[*index] == actual || match_default_self_types(*bound[*index], actual);
         }
-        if (!mentions_parameter(pattern)) {
+        if (!NeedsSubstitution(pattern)) {
             return true; // checked against the argument by the ordinary rules
         }
         if (pattern.form == Type::Named) {
@@ -10333,7 +10322,7 @@ class Checker {
                 return false;
             }
             const auto* g = find_function(arg->text, arg->span);
-            return g && !g->generics.empty() && mentions_parameter(g->result);
+            return g && !g->generics.empty() && NeedsSubstitution(g->result);
         };
         const auto infer_from = [&](size_t i, bool deferrable) {
             const Type& pattern = f.parameters[i].type;
@@ -10723,7 +10712,7 @@ class Checker {
         bool concrete = true;
         for (const auto& argument : bound) {
             call->args.push_back(argument.value_or(Type{}));
-            concrete = concrete && !mentions_parameter(call->args.back());
+            concrete = concrete && !NeedsSubstitution(call->args.back());
         }
         if (concrete) {
             e->link_name = instance_link_name(f.link_name, call->args);
@@ -10742,7 +10731,7 @@ class Checker {
             e->instance_call = std::move(call);
         }
         Type made = substitute_call_result(*e, f, bound);
-        if (!mentions_parameter(made) && !f.generics.empty()) {
+        if (!NeedsSubstitution(made) && !f.generics.empty()) {
             validate_instantiated_borrow_result(program, s, e->span, f, made);
         }
         // R8.1: `R fails E` with R bound here names a result shape nothing spelled yet
@@ -12474,7 +12463,7 @@ class Checker {
                     }
                     p.type = fill;
                     filled = true;
-                    if (current_function && f.generics.empty() && mentions_parameter(p.type)) {
+                    if (current_function && f.generics.empty() && NeedsSubstitution(p.type)) {
                         f.generics = current_function->generics;
                     }
                 }
@@ -12619,7 +12608,7 @@ class Checker {
         }
         // An outer T can occur solely in the expected result, as in
         // `let f: fn(): T? = fn() => null;`. Its pointer still needs substitution.
-        if (output && current_function && f.generics.empty() && mentions_parameter(*output)) {
+        if (output && current_function && f.generics.empty() && NeedsSubstitution(*output)) {
             f.generics = current_function->generics;
         }
         const ClosureScope scope(*this);
@@ -16542,7 +16531,7 @@ class Checker {
         if (!f) {
             return {};
         }
-        if (!f->generics.empty() && mentions_parameter(f->result)) {
+        if (!f->generics.empty() && NeedsSubstitution(f->result)) {
             if (!receiver || f->parameters.empty()) {
                 return {};
             }
@@ -17685,7 +17674,7 @@ class Checker {
             instance->generic = write;
             bool concrete = true;
             for (const auto& argument : instance->args) {
-                concrete = concrete && !mentions_parameter(argument);
+                concrete = concrete && !NeedsSubstitution(argument);
             }
             if (concrete) {
                 call.link_name = instance_link_name(write->link_name, instance->args);
@@ -18284,7 +18273,7 @@ class Checker {
             // A generic result binds only at the checked call. Shape hints (`T?` vs a payload)
             // keep the unsubstituted result, but while inferring an outer generic call or when the
             // callee takes explicit `f<..>` arguments we substitute them here.
-            if (f && !f->generics.empty() && mentions_parameter(f->result)) {
+            if (f && !f->generics.empty() && NeedsSubstitution(f->result)) {
                 size_t explicit_generics = 0;
                 for (const auto& gp : f->generics) {
                     if (!gp.name.starts_with("$Fn")) {
@@ -29111,7 +29100,7 @@ class Phases {
                     }
                     return t.name == "Self" ? *c.self : t;
                 }
-                if (t.form == Type::Named && mentions_type_parameter(t)) {
+                if (t.form == Type::Named && NeedsSubstitution(t)) {
                     return substitute_instance_type(program, t, map);
                 }
                 if (t.element && t.form != Type::Named && !t.signature_leaf()) {
@@ -30313,7 +30302,7 @@ class Phases {
             }
             return substitute_generic(program, tmpl, t, bound);
         }
-        if (!mentions_type_parameter(t)) {
+        if (!NeedsSubstitution(t)) {
             return t;
         }
         if (t.form == Type::Named) {

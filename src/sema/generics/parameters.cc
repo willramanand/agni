@@ -193,4 +193,14 @@ void MergeOwnerBounds(const Function& f, const std::string& owner,
   }
 }
 
+bool NeedsSubstitution(const Type& t) {
+  return t.form == Type::Parameter || (t.traits && t.traits->parametric) ||
+         (t.form == Type::Array && t.length_expr != nullptr) ||
+         (t.element && NeedsSubstitution(*t.element)) ||
+         (t.error && NeedsSubstitution(*t.error)) ||
+         (t.params && std::ranges::any_of(*t.params, [](const Type& p) {
+            return NeedsSubstitution(p);
+          }));
+}
+
 }  // namespace crux
