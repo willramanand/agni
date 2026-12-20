@@ -1083,3 +1083,4 @@ src/modules.cpp,src/modules/prefetch.cc,modules,src/modules/prefetch.cc,5,all,cr
 src/modules.cpp,src/modules/discovery.cc,modules,src/modules/discovery.cc,5,all,crux_frontend,split by responsibility
 src/modules.cpp,src/modules/loader.h,modules,src/modules/loader.h,5,all,,split by responsibility
 src/target.hpp,src/abi/CallingConvention.hpp,abi,src/abi/CallingConvention.hpp,3,all,,stable calling convention values
+src/checker.cpp,src/sema/InstanceTypes.cpp,sema,src/sema/InstanceTypes.cpp,6,all,crux_frontend,materialize substituted type instances and check concrete atomic and cast operands
