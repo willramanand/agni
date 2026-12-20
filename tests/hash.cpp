@@ -202,7 +202,9 @@ Digest key_from(const std::string& text) {
 }
 
 int vectors(const fs::path& file) {
-    Scanner scan{ReadWholeFile(file), 0};
+    auto text = TryReadWholeFile(file);
+    require(text.has_value(), "vectors: cannot read " + file.string());
+    Scanner scan{std::move(*text), 0};
     const auto key = key_from(scan.string_value("key"));
     const auto context = scan.string_value("context_string");
     size_t cases = 0;
@@ -283,7 +285,9 @@ int stream(const fs::path& scratch) {
         std::ofstream out(file, std::ios::binary);
         out.write(big.data(), static_cast<std::streamsize>(big.size()));
     }
-    require(file_fingerprint(file) == fingerprint(big), "file_fingerprint != fingerprint");
+    const auto fp = try_file_fingerprint(file);
+    require(fp.has_value(), "try_file_fingerprint failed");
+    require(*fp == fingerprint(big), "try_file_fingerprint != fingerprint");
     require(fingerprint(big).size() == 64, "fingerprint must be 64 hex digits");
     std::cout << "ok stream " << checks + 2 << " checks\n";
     return 0;
@@ -1882,7 +1886,9 @@ int manifest(const fs::path& directory) {
 int deep(const fs::path& entry_path) {
     Source source;
     source.path = entry_path.string();
-    source.text = ReadWholeFile(entry_path);
+    auto text = TryReadWholeFile(entry_path);
+    require(text.has_value(), "deep: cannot read " + entry_path.string());
+    source.text = std::move(*text);
     try {
         source.validate();
         auto tokens = Lex(source);
@@ -2442,8 +2448,12 @@ int stdlib_cache_tests(const fs::path& scratch) {
     require(!ResolveStdlibCacheDir(false, true).has_value(),
             "stdlib-cache: must disable under --verify-incremental");
     {
-        const auto saved_agni = EnvironmentValue("AGNI_STD_CACHE_MAX_MIB");
-        const auto saved_crux = EnvironmentValue("CRUX_STD_CACHE_MAX_MIB");
+        const auto saved_agni_res = TryEnvironmentValue("AGNI_STD_CACHE_MAX_MIB");
+        const auto saved_crux_res = TryEnvironmentValue("CRUX_STD_CACHE_MAX_MIB");
+        require(saved_agni_res.has_value(), "stdlib-cache: reading AGNI_STD_CACHE_MAX_MIB failed");
+        require(saved_crux_res.has_value(), "stdlib-cache: reading CRUX_STD_CACHE_MAX_MIB failed");
+        const auto& saved_agni = *saved_agni_res;
+        const auto& saved_crux = *saved_crux_res;
         set_env_var("CRUX_STD_CACHE_MAX_MIB", nullptr);
         set_env_var("AGNI_STD_CACHE_MAX_MIB", nullptr);
         require(ResolveStdlibCacheMaxBytes() == kStdCacheDefaultMaxBytes,

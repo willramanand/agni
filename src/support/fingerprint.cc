@@ -7,7 +7,6 @@
 #include <fstream>
 #include <ios>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -57,13 +56,6 @@ std::expected<std::string, std::string> try_file_fingerprint(
     return std::unexpected("cannot read " + path.string());
   }
   return hasher.GetHexDigest();
-}
-std::string file_fingerprint(const std::filesystem::path& path) {
-  auto result = try_file_fingerprint(path);
-  if (!result) {
-    throw std::runtime_error(result.error());
-  }
-  return std::move(*result);
 }
 std::string lock_fingerprint(const std::string& text) {
   // Unpadded legacy spelling, frozen by agni.lock format_version 1 package

@@ -20,9 +20,6 @@ std::string fingerprint(std::string_view text);
 // string if it cannot be read.
 [[nodiscard]] std::expected<std::string, std::string> try_file_fingerprint(
     const std::filesystem::path& path);
-// fingerprint() of a file's bytes, streamed (no size limit); throws if it
-// cannot be read.
-std::string file_fingerprint(const std::filesystem::path& path);
 // Legacy variable-width spelling persisted in agni.lock (format_version 1); do
 // not change.
 std::string lock_fingerprint(const std::string& text);

@@ -34,7 +34,6 @@
 
 #include <algorithm>
 #include <expected>
-#include <stdexcept>
 #include <array>
 #include <cstddef>
 #include <filesystem>
@@ -508,7 +507,15 @@ struct Linter {
 } // namespace
 
 std::vector<Diagnostic> lint(const Program& program, const Source* only, bool check_format) {
-    return lint_with_policy(program, only, check_format, nullptr);
+    auto result = try_lint_with_policy(program, only, check_format, nullptr);
+    if (!result) {
+        Diagnostic diag;
+        diag.code = "E9000";
+        diag.message = std::move(result.error());
+        diag.lint_level = LintLevel::Error;
+        return {std::move(diag)};
+    }
+    return std::move(*result);
 }
 
 std::expected<std::vector<Diagnostic>, std::string> try_lint_with_policy(
@@ -605,17 +612,6 @@ std::expected<std::vector<Diagnostic>, std::string> try_lint_with_policy(
         }
     }
     return out;
-}
-
-// Wave R6: remove once cli/lsp use try_lint_with_policy
-std::vector<Diagnostic> lint_with_policy(const Program& program, const Source* only,
-                                         bool check_format, const SourcePlan* plan,
-                                         std::string_view generated_tree) {
-    auto result = try_lint_with_policy(program, only, check_format, plan, generated_tree);
-    if (!result) {
-        throw std::runtime_error(result.error());
-    }
-    return std::move(*result);
 }
 
 } // namespace crux
