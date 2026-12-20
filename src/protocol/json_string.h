@@ -5,6 +5,8 @@
 
 namespace crux {
 
+// Append one quoted JSON string. The input must be distinct from the output.
+void AppendJsonString(std::string& out, const std::string& value);
 std::string JsonString(const std::string& value);
 
 }  // namespace crux

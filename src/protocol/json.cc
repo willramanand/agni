@@ -10,6 +10,7 @@
 #include <system_error>
 #include <utility>
 
+#include "protocol/json_string.h"
 #include "utf8.h"
 
 namespace crux::lsp {
@@ -86,35 +87,7 @@ Json& Json::Push(Json value) {
   items_.push_back(std::move(value));
   return *this;
 }
-namespace {
-void DumpString(std::string& out, const std::string& value) {
-  static constexpr std::array<char, 16> kHex = {'0', '1', '2', '3', '4', '5',
-                                                '6', '7', '8', '9', 'a', 'b',
-                                                'c', 'd', 'e', 'f'};
-  out += '"';
-  for (char raw : value) {
-    const auto c = static_cast<unsigned char>(raw);
-    if (c == '"') {
-      out += "\\\"";
-    } else if (c == '\\') {
-      out += "\\\\";
-    } else if (c == '\n') {
-      out += "\\n";
-    } else if (c == '\r') {
-      out += "\\r";
-    } else if (c == '\t') {
-      out += "\\t";
-    } else if (c < 0x20) {
-      out += "\\u00";
-      out += kHex[c >> 4U];
-      out += kHex[c & 0xfU];
-    } else {
-      out += raw;
-    }
-  }
-  out += '"';
-}
-}  // namespace
+
 void Json::Dump(std::string& out) const {
   switch (kind_) {
     case kNull:
@@ -127,7 +100,7 @@ void Json::Dump(std::string& out) const {
       out += text_;
       break;
     case kString:
-      DumpString(out, text_);
+      AppendJsonString(out, text_);
       break;
     case kArray:
       out += '[';
@@ -145,7 +118,7 @@ void Json::Dump(std::string& out) const {
         if (i) {
           out += ',';
         }
-        DumpString(out, members_[i].first);
+        AppendJsonString(out, members_[i].first);
         out += ':';
         members_[i].second.Dump(out);
       }

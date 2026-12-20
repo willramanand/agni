@@ -1,8 +1,9 @@
 #ifndef AGNI_SRC_PROTOCOL_JSON_H_
 #define AGNI_SRC_PROTOCOL_JSON_H_
 
-// Small bounded JSON value, parser and serializer for the language server.
+// Small bounded JSON value, parser and serializer for editor and tool messages.
 // Every limit is enforced while parsing untrusted client input.
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
