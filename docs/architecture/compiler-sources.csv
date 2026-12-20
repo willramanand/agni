@@ -855,3 +855,6 @@ src/checker.cpp,src/sema/types/facts.h,sema,src/sema/types/facts.h,6,all,,resolv
 src/checker.cpp,src/sema/types/facts.cc,sema,src/sema/types/facts.cc,6,all,crux_frontend,resolve settled type facts and worker-local storage layouts
 src/checker.cpp,src/sema/types/result_positions.h,sema,src/sema/types/result_positions.h,6,all,,count and charge result positions in serial and speculative checks
 src/checker.cpp,src/sema/types/result_positions.cc,sema,src/sema/types/result_positions.cc,6,all,crux_frontend,count and charge result positions in serial and speculative checks
+src/checker.cpp,src/sema/generics/type_parameters.h,sema,src/sema/generics/type_parameters.h,6,all,,restore active generic and uninitialized array scopes and validate storage
+src/checker.cpp,src/sema/types/array_storage.h,sema,src/sema/types/array_storage.h,6,all,,restore active generic and uninitialized array scopes and validate storage
+src/checker.cpp,src/sema/types/array_storage.cc,sema,src/sema/types/array_storage.cc,6,all,crux_frontend,restore active generic and uninitialized array scopes and validate storage

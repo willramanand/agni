@@ -368,6 +368,12 @@ target_compile_options(agni-wave-diagnostics-tests PRIVATE -Wall -Wextra -Wconve
 add_test(NAME wave-diagnostics COMMAND agni-wave-diagnostics-tests)
 set_tests_properties(wave-diagnostics PROPERTIES LABELS fast)
 
+add_executable(agni-type-facts-tests tests/sema/type_facts_test.cc)
+target_link_libraries(agni-type-facts-tests PRIVATE crux_frontend)
+target_compile_options(agni-type-facts-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME type-facts COMMAND agni-type-facts-tests)
+set_tests_properties(type-facts PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)

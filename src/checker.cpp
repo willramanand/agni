@@ -81,6 +81,7 @@
 #include "sema/effects/replay.h"
 #include "sema/generics/owner.h"
 #include "sema/generics/parameters.h"
+#include "sema/generics/type_parameters.h"
 #include "sema/imported_symbols.h"
 #include "sema/incremental/stage_bodies.h"
 #include "sema/instance_types.h"
@@ -102,6 +103,7 @@
 #include "sema/reflection.h"
 #include "sema/substitution.h"
 #include "sema/types/aliases.h"
+#include "sema/types/array_storage.h"
 #include "sema/types/c_representation.h"
 #include "sema/types/construction.h"
 #include "sema/types/facts.h"
@@ -689,7 +691,6 @@ static E synthesize_caller(Span span, const Type& caller_type, const Function* c
     call->is_place = false;
     return call;
 }
-void validate_array_storage(const Program& program, Source& source, const Type& type, Span span);
 // Answers whether a plain name is a local binding where a type is resolved inside a body.
 using LocalNames = std::function<bool(const std::string&)>;
 Type resolve_type(Program& program, Unit& unit, const Type& type, Span span,
@@ -2293,20 +2294,6 @@ const GenericParam* const_parameter(const Program& program, std::string_view nam
 // Set when a fold reached a template's own const parameter (placeholder 1): arithmetic over it
 // is checked per instance, not on the template (`u8[N - 2]` is valid for N >= 2).
 thread_local bool fold_placeholder = false;
-// Set when resolving `std::memory::Uninit<T>`'s type argument or field (`never_drops = true`):
-// `Uninit<T[N]>` provides uninitialized raw storage without ever constructing or dropping a
-// linear-element array value.
-thread_local bool allow_uninit_linear_array = false;
-struct UninitLinearArrayScope {
-    bool saved;
-    explicit UninitLinearArrayScope(bool enable)
-        : saved(std::exchange(allow_uninit_linear_array, allow_uninit_linear_array || enable)) {}
-    UninitLinearArrayScope(const UninitLinearArrayScope&) = delete;
-    UninitLinearArrayScope& operator=(const UninitLinearArrayScope&) = delete;
-    ~UninitLinearArrayScope() {
-        allow_uninit_linear_array = saved;
-    }
-};
 // A generic result can require storage several fields into another unit's template.
 // Keep the caller available only while substituting that result. A bare void result,
 // including a scope body that returns nothing, needs no such storage.
@@ -4161,7 +4148,6 @@ enum class MissingLookup { Type, NullaryGenericCall, Function };
     }
     source.fail(std::move(diagnostic));
 }
-bool holds_linear_parameter(const Program& program, const Type& type);
 void check_instance_bounds(Program& program, const std::vector<GenericParam>& generics,
                            const std::vector<Type>& args, const std::string& name, Unit& use,
                            Span span);
@@ -4288,7 +4274,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
         }
         // HX1.4 (L1418): a `<linear U>` parameter of the enclosing body counts too
         // (`let s: Shared<U>? = ..`, a `Box<U>` parameter), not only a linear struct.
-        if (!param.linear && (arg.contains_linear() || holds_linear_parameter(program, arg))) {
+        if (!param.linear && (arg.contains_linear() || HoldsLinearParameter(program, arg))) {
             // DF.4a (D824 for types): a plain `T` may drop or leak a linear argument.
             std::string message = "type ";
             message += display_diagnostic_type(program, arg);
@@ -6683,11 +6669,11 @@ Type resolve_type(Program& program, Unit& unit, const Type& type, Span span,
             // A field of an instance being made: its layout (and `own L<T>?` reaches the
             // pointee's) is not measured yet, settle_pending_instances checks it.
             ActiveDeferredStorage(program).push_back(
-                {resolved, span, &unit, allow_uninit_linear_array});
+                {resolved, span, &unit, UninitLinearArrayScope::Enabled()});
             return resolved;
         }
         auto& src = ActiveUnitSource(unit);
-        validate_array_storage(program, src, resolved, span);
+        ValidateArrayStorage(program, src, resolved, span);
         // One charge per spelled use: the outermost frame, not inside an alias target.
         if (ActiveTypeNesting(program) == 1 && ActiveAliasTargetsResolving(program) == 0) {
             ChargeNominalResults(program, src, resolved, span);
@@ -6696,29 +6682,6 @@ Type resolve_type(Program& program, Unit& unit, const Type& type, Span span,
     return resolved;
 }
 
-// R4c c3 (D115): while a generic fn's signature or body resolves, its type parameter names
-// resolve to their opaque types (resolve_type_shape). Restores the outer scope on exit / Stop.
-class TypeParameters {
-    Program& program;
-    const std::vector<GenericParam>* outer;
-
-  public:
-    TypeParameters(Program& owner, const Function& f)
-        : program(owner), outer(ActiveTypeParameters(owner)) {
-        if (!f.generics.empty()) {
-            SetActiveTypeParameters(program, &f.generics);
-        }
-    }
-    TypeParameters(Program& owner, const std::vector<GenericParam>& generics)
-        : program(owner), outer(ActiveTypeParameters(owner)) {
-        SetActiveTypeParameters(program, &generics);
-    }
-    TypeParameters(const TypeParameters&) = delete;
-    TypeParameters& operator=(const TypeParameters&) = delete;
-    ~TypeParameters() {
-        SetActiveTypeParameters(program, outer);
-    }
-};
 // R9 step 1: `Self` / `Self.Name` inside a requirement's type arguments
 // (`Poll<Self.Output>`) resolve with `Self` as one more type parameter, bound by
 // `interface`, whose type is `self` (a bound parameter `T` -> projections `T.Name`).
@@ -7568,182 +7531,6 @@ bool contains_array(const Program& program, const Type& type) {
     return nominal_contains_array(program, type.name, type.traits && type.traits->enumeration);
 }
 namespace {
-// DF.1a (D-DF8): whether `type` is, or by value holds, a `<linear T>` parameter of the body
-// being checked: through optional / result / array wrappers and the fields of a generic struct
-// or enum instance (the walk of the checker's holds_linear; `seen` stops recursive instances).
-// A parameter-free type answers from its memoized TypeFacts; a type naming a parameter is
-// walked each time, since the same spelling `T` names other parameters elsewhere.
-bool holds_linear_parameter(const Program& program, const Type& type,
-                            std::optional<std::unordered_set<std::string_view>>& seen) {
-    if (type.pointer() || type.reference() || type.signature_leaf()) {
-        return false;
-    }
-    if (program.type_facts) {
-        // O(1) per distinct parameter-free type (its facts do not depend on the body being
-        // checked): Type::contains_linear walks the whole element chain, and
-        // validate_array_storage asks this per level of a deep alias (D^3 otherwise). Past
-        // that, the walk below only finds a parameter or a parametric instance.
-        TypeFacts ephemeral;
-        const auto& facts = LookupTypeFacts(program, type, ephemeral);
-        if (facts.parameter_free) {
-            return facts.caps.linear; // DF.4a: a `linear struct` value (or one holding it)
-        }
-    }
-    if (type.contains_linear()) {
-        return true; // DF.4a: a `linear struct` value (or one holding it)
-    }
-    if (type.form == Type::Parameter) {
-        const auto* active_params = ActiveTypeParameters(program);
-        return active_params &&
-               std::ranges::any_of(*active_params, [&](const GenericParam& parameter) {
-                   return (parameter.linear || parameter.linear_bound) && parameter.type == type;
-               });
-    }
-    if ((type.element && holds_linear_parameter(program, *type.element, seen)) ||
-        (type.error && holds_linear_parameter(program, *type.error, seen))) {
-        return true;
-    }
-    if (type.form != Type::Named || !type.traits || !type.traits->parametric ||
-        type.traits->never_drops) {
-        return false;
-    }
-    if (!seen) {
-        seen.emplace();
-    }
-    if (!seen->insert(type.name.str()).second) {
-        return false;
-    }
-    // D869: a `<linear T>` argument makes the instance linear, field or no field.
-    const auto linear_argument = [&](const auto& instance) {
-        if (!instance.instance_of) {
-            return false;
-        }
-        const auto& declared = instance.instance_of->generics;
-        for (size_t i = 0; i < declared.size() && i < instance.instance_args.size(); ++i) {
-            if (declared[i].linear &&
-                holds_linear_parameter(program, instance.instance_args[i], seen)) {
-                return true;
-            }
-        }
-        return false;
-    };
-    if (program.structures) {
-        if (auto structure = program.structures->find(type.name);
-            structure != program.structures->end()) {
-            // Only capture fields own values in a generated closure.
-            if (!structure->second->closure && linear_argument(*structure->second)) {
-                return true;
-            }
-            for (const auto& field : structure->second->fields) {
-                if (holds_linear_parameter(program, field.type, seen)) {
-                    return true;
-                }
-            }
-        }
-    }
-    if (program.enumerations) {
-        if (auto enumeration = program.enumerations->find(type.name);
-            enumeration != program.enumerations->end()) {
-            if (linear_argument(*enumeration->second)) {
-                return true;
-            }
-            for (const auto& variant : enumeration->second->variants) {
-                for (const auto& field : variant.fields) {
-                    if (holds_linear_parameter(program, field.type, seen)) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    return false;
-}
-bool holds_linear_parameter(const Program& program, const Type& type) {
-    std::optional<std::unordered_set<std::string_view>> seen;
-    return holds_linear_parameter(program, type, seen);
-}
-// E0901 for an array whose element holds a `<linear T>` parameter, anywhere inside `type`.
-void reject_linear_arrays(const Program& program, Source& source, const Type& type, Span span) {
-    if (!allow_uninit_linear_array && type.form == Type::Array &&
-        holds_linear_parameter(program, *type.element)) {
-        source.fail("E0901", "arrays of linear elements are not implemented yet", span);
-    }
-    if (type.element) {
-        reject_linear_arrays(program, source, *type.element, span);
-    }
-    if (type.error) {
-        reject_linear_arrays(program, source, *type.error, span);
-    }
-}
-// A result belongs at its handling site, never in an indexed slot (D-DF8).
-void check_array_result(const Program& program, Source& source, const Type& type, Span span) {
-    if (!active_body_ctx && !program.type_facts) {
-        program.type_facts = std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
-    }
-    TypeFacts ephemeral;
-    if (LookupTypeFacts(program, *type.element, ephemeral).caps.results) {
-        source.fail("E0301",
-                    "an array element cannot hold a result: handle each result where it "
-                    "is made",
-                    span);
-    }
-}
-
-// Signature instances already have layouts. Check just the Result rule
-// on their substituted fields, following the same wrappers as storage
-// validation. Each nominal record is visited separately, never through
-// a recursive owner.
-void check_field_arrays(const Program& program, Source& source, const Type& type, Span span) {
-    for (const Type* part = &type; part; part = part->element.get()) {
-        if (part->form == Type::Array) {
-            check_array_result(program, source, *part, span);
-        }
-        if (part->error) {
-            check_field_arrays(program, source, *part->error, span);
-        }
-    }
-}
-
-// Trait-dependent array checks run once nominal traits are settled.
-// Memoized per distinct type: a type that passed once is not walked again.
-void validate_array_storage(const Program& program, Source& source, const Type& type, Span span) {
-    if (!active_body_ctx && !program.type_facts) {
-        program.type_facts = std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
-    }
-    if (!allow_uninit_linear_array && type.form == Type::Array &&
-        holds_linear_parameter(program, *type.element)) {
-        source.fail("E0901", "arrays of linear elements are not implemented yet", span);
-    }
-    // DF.1b: a view of any other element type is allowed; the per-name memo below would skip
-    // the referent array (`Slice<T>` names every `T`), so check it here.
-    if (type.slice() && holds_linear_parameter(program, *type.element->element)) {
-        source.fail("E0901", "views of linear elements are not implemented yet", span);
-    }
-    TypeFacts ephemeral;
-    auto& facts = LookupTypeFacts(program, type, ephemeral);
-    if (facts.storage_valid) {
-        return;
-    }
-    if (type.form == Type::Array) {
-        check_array_result(program, source, type, span);
-    }
-    if (type.element) {
-        validate_array_storage(program, source, *type.element, span);
-    }
-    if (type.error) {
-        validate_array_storage(program, source, *type.error, span);
-    }
-    if (!type.reference() && type.form != Type::Owner &&
-        MemoizedLayout(program, type).size > storage_limit) {
-        source.fail("E0002",
-                    "implementation limit: a value may occupy at most 1 MiB (" +
-                        std::to_string(storage_limit) + " bytes)",
-                    span);
-    }
-    if (!allow_uninit_linear_array) {
-        facts.storage_valid = true; // unordered_map references survive the rehashes above
-    }
-}
 bool structure_has_no_padding(const Program& program, const Structure& s) {
     if (s.type.traits && (s.type.traits->parametric || s.type.traits->never_drops)) {
         return false;
@@ -7859,7 +7646,7 @@ void settle_pending_instances(Program& program) {
         }
         for (const auto& check : checks) {
             const UninitLinearArrayScope uninit_scope(check.allow_uninit);
-            validate_array_storage(program, *check.unit->source, check.type, check.span);
+            ValidateArrayStorage(program, *check.unit->source, check.type, check.span);
         }
     } catch (...) {
         program.unsettled_instances = names;
@@ -8132,8 +7919,7 @@ std::string const_for_bound_miss(const Program& program, const GenericParam& par
     if (param.enum_bound && !is_meta_enum(program, field_type)) {
         return "type " + shown + " does not implement meta::Enum";
     }
-    if (std::optional<std::unordered_set<std::string_view>> seen;
-        !param.linear && holds_linear_parameter(program, field_type, seen)) {
+    if (!param.linear && HoldsLinearParameter(program, field_type)) {
         return "type " + shown + " is linear, which '" + param.name + "' does not admit";
     }
     if (param.owned_bound) {
@@ -25134,7 +24920,7 @@ class Checker {
                 std::shared_ptr<const InstanceCall> out_call;
                 resolve_operation(st.type, st.span, st.expr->span, "async let", out_type, out_link,
                                   out_call);
-                if (out_type.contains_linear() || holds_linear_parameter(program, out_type)) {
+                if (out_type.contains_linear() || HoldsLinearParameter(program, out_type)) {
                     fail_unconsumed(
                         out_type,
                         "`async let` cannot bind an operation whose output is linear; `await` it "
@@ -34143,7 +33929,7 @@ class Phases {
                                 ->source;
             const auto fields = [&](const auto& list) {
                 for (const auto& field : list) {
-                    check_field_arrays(program, source, field.type, field.span);
+                    CheckFieldArrays(program, source, field.type, field.span);
                 }
             };
             recovery_.Check(source, *instance, [&] {
@@ -34478,7 +34264,7 @@ class Phases {
                     program.type_parameters = &structure.generics;
                     try {
                         for (const auto& field : structure.fields) {
-                            reject_linear_arrays(program, *unit.source, field.type,
+                            RejectLinearArrays(program, *unit.source, field.type,
                                                  field.span);
                         }
                     } catch (...) {
@@ -34493,9 +34279,9 @@ class Phases {
                 const UninitLinearArrayScope uninit_scope(
                     structure.type.traits && structure.type.traits->never_drops);
                 for (const auto& field : structure.fields) {
-                    validate_array_storage(program, *unit.source, field.type, field.span);
+                    ValidateArrayStorage(program, *unit.source, field.type, field.span);
                 }
-                validate_array_storage(program, *unit.source, structure.type,
+                ValidateArrayStorage(program, *unit.source, structure.type,
                                        structure.span);
             });
         }
@@ -34507,7 +34293,7 @@ class Phases {
                     try {
                         for (const auto& variant : enumeration.variants) {
                             for (const auto& field : variant.fields) {
-                                reject_linear_arrays(program, *unit.source, field.type,
+                                RejectLinearArrays(program, *unit.source, field.type,
                                                      field.span);
                             }
                         }
@@ -34522,21 +34308,21 @@ class Phases {
             recovery_.Check(*unit.source, enumeration, [&] {
                 for (const auto& variant : enumeration.variants) {
                     for (const auto& field : variant.fields) {
-                        validate_array_storage(program, *unit.source, field.type,
+                        ValidateArrayStorage(program, *unit.source, field.type,
                                                field.span);
                     }
                 }
-                validate_array_storage(program, *unit.source, enumeration.type,
+                ValidateArrayStorage(program, *unit.source, enumeration.type,
                                        enumeration.span);
             });
         }
         for (auto& function : unit.module.functions) {
             recovery_.Check(*unit.source, function, [&] {
                 const TypeParameters scope(program, function);
-                validate_array_storage(program, *unit.source, function.result,
+                ValidateArrayStorage(program, *unit.source, function.result,
                                        function.span);
                 for (const auto& parameter : function.parameters) {
-                    validate_array_storage(program, *unit.source, parameter.type,
+                    ValidateArrayStorage(program, *unit.source, parameter.type,
                                            parameter.span);
                 }
             });
@@ -34547,9 +34333,9 @@ class Phases {
             }
             recovery_.Check(*unit.source, *fp, [&] {
                 const TypeParameters scope(program, *fp);
-                validate_array_storage(program, *unit.source, fp->result, fp->span);
+                ValidateArrayStorage(program, *unit.source, fp->result, fp->span);
                 for (const auto& parameter : fp->parameters) {
-                    validate_array_storage(program, *unit.source, parameter.type,
+                    ValidateArrayStorage(program, *unit.source, parameter.type,
                                            parameter.span);
                 }
             });
