@@ -751,6 +751,9 @@ src/std_snapshot.hpp,src/cache/snapshot/package_store.h,cache/snapshot,src/cache
 src/std_snapshot.hpp,src/cache/snapshot/package_surface.h,cache/snapshot,src/cache/snapshot/package_surface.h,7,all,,split by responsibility
 src/std_snapshot.cpp,src/cache/snapshot/source_stamp.h,cache/snapshot,src/cache/snapshot/source_stamp.h,7,all,,split by responsibility
 src/std_snapshot.cpp,src/cache/snapshot/package_surface.cc,cache/snapshot,src/cache/snapshot/package_surface.cc,7,all,crux_frontend,split by responsibility
+src/cache/snapshot/package_surface.cc,src/cache/snapshot/PackageSurfaceInternal.hpp,cache/snapshot,src/cache/snapshot/PackageSurfaceInternal.hpp,7,all,,shared helpers and reachability state for package surface hashing
+src/cache/snapshot/package_surface.cc,src/cache/snapshot/PackageSurfaceWrite.cpp,cache/snapshot,src/cache/snapshot/PackageSurfaceWrite.cpp,7,all,crux_frontend,serialize function and nominal surface facets and trace reachability
+src/cache/snapshot/package_surface.cc,src/cache/snapshot/PackageSurfaceDeps.cpp,cache/snapshot,src/cache/snapshot/PackageSurfaceDeps.cpp,7,all,crux_frontend,scan ast and type references for upstream package surface deps
 src/std_snapshot.cpp,src/cache/snapshot/hydrate.cc,cache/snapshot,src/cache/snapshot/hydrate.cc,7,all,crux_frontend,split by responsibility
 src/std_snapshot.cpp,src/cache/snapshot/manifest.h,cache/snapshot,src/cache/snapshot/manifest.h,7,all,,split by responsibility
 src/std_snapshot.cpp,src/cache/snapshot/manifest.cc,cache/snapshot,src/cache/snapshot/manifest.cc,7,all,crux_frontend,split by responsibility
