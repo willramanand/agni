@@ -4,6 +4,12 @@ target_compile_options(agni-semantic-options-tests PRIVATE -Wall -Wextra -Wconve
 add_test(NAME semantic-options COMMAND agni-semantic-options-tests)
 set_tests_properties(semantic-options PROPERTIES LABELS fast)
 
+add_executable(agni-cache-location-tests tests/platform/cache_location_test.cc)
+target_link_libraries(agni-cache-location-tests PRIVATE agni_platform)
+target_compile_options(agni-cache-location-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME platform-cache-location COMMAND agni-cache-location-tests)
+set_tests_properties(platform-cache-location PROPERTIES LABELS fast)
+
 add_executable(agni-input-limits-tests tests/platform/input_limits_test.cc)
 target_link_libraries(agni-input-limits-tests PRIVATE agni_platform)
 target_compile_options(agni-input-limits-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)

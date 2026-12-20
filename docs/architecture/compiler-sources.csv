@@ -1005,3 +1005,5 @@ src/codegen/instances.cpp,src/partition/instance_plan.cc,partition,src/partition
 src/codegen/instances.cpp,src/partition/memo_template.cc,partition,src/partition/memo_template.cc,7,all,agni_partition,analyze templates for placement replay
 src/codegen/instances.cpp,src/partition/memo_workers.cc,partition,src/partition/memo_workers.cc,7,all,agni_partition,join replay workers and retry deferred jobs in order
 src/codegen/instances.cpp,src/partition/memo_replay.cc,partition,src/partition/memo_replay.cc,7,all,agni_partition,materialize placement replay
+src/hash.cpp,src/platform/cache_location.cc,platform,src/platform/cache_location.cc,3,all,agni_platform,resolve user cache key location
+src/hash.hpp,src/platform/cache_location.h,platform,src/platform/cache_location.h,3,all,,trusted root and relative key path

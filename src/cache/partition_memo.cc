@@ -29,6 +29,7 @@
 #include "model/unit.h"
 #include "partition/memo.h"
 #include "partition/reachability.h"
+#include "platform/cache_location.h"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "target.hpp"
@@ -86,7 +87,7 @@ std::optional<fs::path> PartitionMemoDirectory() {
   if (const auto val = AgniEnv("PARTITION_CACHE"); val && !val->empty()) {
     return fs::path(*val).lexically_normal();
   }
-  const auto secret_path = cache_secret_path();
+  const auto secret_path = CacheSecretPath();
   if (secret_path.empty() || secret_path.parent_path().empty()) {
     return std::nullopt;
   }

@@ -1,6 +1,6 @@
 #include "hash.hpp"
 
-#include "platform/environment.h"
+#include "platform/cache_location.h"
 #include "platform/files.h"
 
 #include <charconv>
@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <optional>
@@ -85,59 +86,6 @@ std::string hash_hex(std::string_view bytes) {
 }
 
 namespace {
-// The secret's location split for require_no_links: `base` is trusted (the user's own cache
-// root, or the test override's grandparent); every entry of `relative` below it is checked.
-struct SecretLocation {
-    fs::path base, relative;
-};
-// An environment variable as a path; empty or unset -> nullopt. Windows reads the UTF-16 value, so
-// profile paths outside the ANSI code page survive.
-std::optional<fs::path> environment_path(const char* name) {
-#ifdef _WIN32
-    const std::wstring wide(name, name + std::strlen(name));
-    wchar_t* value = nullptr;
-    size_t size = 0;
-    const auto status = _wdupenv_s(&value, &size, wide.c_str());
-    std::unique_ptr<wchar_t, decltype(&std::free)> storage(value, &std::free);
-    if (status) {
-        throw std::runtime_error(std::string("cannot read environment variable ") + name);
-    }
-    return value && *value ? std::optional<fs::path>(fs::path(value)) : std::nullopt;
-#else
-    const auto value = EnvironmentValue(name);
-    return value && !value->empty() ? std::optional<fs::path>(fs::path(*value)) : std::nullopt;
-#endif
-}
-SecretLocation secret_location() {
-    if (const auto file = environment_path("AGNI_INTERNAL_CACHE_SECRET_FILE")) {
-        const fs::path& path = *file;
-        if (!path.is_absolute() || !path.has_filename()) {
-            throw std::runtime_error(
-                "AGNI_INTERNAL_CACHE_SECRET_FILE must be an absolute file path");
-        }
-        const auto parent = path.parent_path();
-        return {parent.parent_path(), parent.filename() / path.filename()};
-    }
-#ifdef _WIN32
-    const auto local = environment_path("LOCALAPPDATA");
-    if (!local || !local->is_absolute()) {
-        throw std::runtime_error(
-            "cannot locate the cache key: LOCALAPPDATA is not an absolute path");
-    }
-    return {*local, fs::path("agni") / "cache-key"};
-#else
-    // XDG Base Directory: a relative XDG_CACHE_HOME is invalid and ignored.
-    if (const auto xdg = environment_path("XDG_CACHE_HOME"); xdg && xdg->is_absolute()) {
-        return {*xdg, fs::path("agni") / "cache-key"};
-    }
-    const auto home = environment_path("HOME");
-    if (!home || !home->is_absolute()) {
-        throw std::runtime_error("cannot locate the cache key: HOME is not an absolute path");
-    }
-    return {*home / ".cache", fs::path("agni") / "cache-key"};
-#endif
-}
-
 void random_bytes(unsigned char* out, size_t size) {
 #ifdef _WIN32
     if (size > ULONG_MAX || BCryptGenRandom(nullptr, out, static_cast<ULONG>(size),
@@ -485,13 +433,8 @@ std::string temp_suffix() {
 }
 } // namespace
 
-fs::path cache_secret_path() {
-    auto location = secret_location();
-    return location.base / location.relative;
-}
-
 Digest cache_secret() {
-    const auto location = secret_location();
+    const auto location = LocateCacheKey();
     const auto path = location.base / location.relative;
     // Bounded: each round either returns or publishes / loses to another creator; only a
     // pathological stream of concurrent rewrites exhausts it.

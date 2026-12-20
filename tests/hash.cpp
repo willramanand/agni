@@ -80,6 +80,7 @@
 #include "cache/stdlib_format.h"
 #include "transform/async_transform.h"
 #include "model/body_summaries.h"
+#include "platform/cache_location.h"
 
 #include <algorithm>
 #include <atomic>
@@ -457,7 +458,7 @@ int secret(const fs::path& scratch) {
     const auto dir = scratch / "cache";
     const auto key_file = dir / "cache-key";
     set_secret_file(key_file);
-    require(cache_secret_path() == key_file, "cache_secret_path must honour the override");
+    require(CacheSecretPath() == key_file, "cache_secret_path must honour the override");
     const auto created = cache_secret();
     require(file_bytes(key_file) == as_bytes(created), "create: file must hold the returned key");
     require(created != Digest{}, "create: key must not be all zero");

@@ -16,6 +16,7 @@
 #include "support/tool_name.h"
 #include "syntax/identifier.h"
 #include "target.hpp"
+#include "platform/cache_location.h"
 
 #include <algorithm>
 #include <array>
@@ -3758,7 +3759,7 @@ std::string stat_stamp(const fs::path& library) {
 
 fs::path libclang_memo_file(const fs::path& library) {
     try {
-        return cache_secret_path().parent_path() /
+        return CacheSecretPath().parent_path() /
                ("libclang-" + hash_hex(library.generic_string()).substr(0, 16));
     } catch (const std::exception&) {
         return {}; // no locatable cache directory: no memo

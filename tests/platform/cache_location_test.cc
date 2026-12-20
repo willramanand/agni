@@ -1,0 +1,75 @@
+#include "platform/cache_location.h"
+
+#include <exception>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+#include "platform/environment.h"
+
+namespace {
+namespace fs = std::filesystem;
+
+void Require(bool condition, const char* message) {
+  if (!condition) throw std::runtime_error(message);
+}
+
+void Set(const char* name, const std::string& value) {
+  Require(crux::ProcessVariable(name, value).Apply(), "set test path");
+}
+
+void Unset(const char* name) {
+  Require(crux::ProcessVariable(name).Apply(), "unset test path");
+}
+
+void CheckPath(const fs::path& base, const fs::path& relative) {
+  const auto location = crux::LocateCacheKey();
+  Require(location.base == base, "wrong trusted root");
+  Require(location.relative == relative, "wrong checked path");
+  Require(crux::CacheSecretPath() == base / relative, "wrong cache key path");
+}
+
+void CheckRejected(const char* expected) {
+  try {
+    (void)crux::LocateCacheKey();
+  } catch (const std::runtime_error& error) {
+    Require(std::string(error.what()) == expected, "wrong path diagnostic");
+    return;
+  }
+  throw std::runtime_error("accepted invalid location");
+}
+}  // namespace
+
+int main() try {
+#ifdef _WIN32
+  const fs::path root = "C:/agni path";
+  Set("LOCALAPPDATA", "relative");
+#else
+  const fs::path root = "/agni path";
+  Set("HOME", "relative");
+  Set("XDG_CACHE_HOME", "relative");
+#endif
+  constexpr char kOverride[] = "AGNI_INTERNAL_CACHE_SECRET_FILE";
+  Set(kOverride, (root / "custom" / "key").string());
+  CheckPath(root, fs::path("custom") / "key");
+  Set(kOverride, "relative/file");
+  CheckRejected(
+      "AGNI_INTERNAL_CACHE_SECRET_FILE must be an absolute file path");
+  Unset(kOverride);
+#ifdef _WIN32
+  CheckRejected(
+      "cannot locate the cache key: LOCALAPPDATA is not an absolute path");
+  Set("LOCALAPPDATA", root.string());
+#else
+  CheckRejected("cannot locate the cache key: HOME is not an absolute path");
+  Set("HOME", root.string());
+  CheckPath(root / ".cache", fs::path("agni") / "cache-key");
+  Set("XDG_CACHE_HOME", root.string());
+#endif
+  CheckPath(root, fs::path("agni") / "cache-key");
+  return 0;
+} catch (const std::exception& error) {
+  std::cerr << error.what() << '\n';
+  return 1;
+}

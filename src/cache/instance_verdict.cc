@@ -22,6 +22,7 @@
 #include "model/body_effects.h"
 #include "model/program.h"
 #include "partition/instance_verdict.h"
+#include "platform/cache_location.h"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "target.hpp"
@@ -63,7 +64,7 @@ std::optional<fs::path> InstanceVerdictCacheDirectory() {
       custom && !custom->empty()) {
     return fs::path(*custom);
   }
-  const auto secret_path = cache_secret_path();
+  const auto secret_path = CacheSecretPath();
   if (secret_path.empty()) {
     return std::nullopt;
   }
