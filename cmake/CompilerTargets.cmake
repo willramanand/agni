@@ -290,6 +290,7 @@ target_sources(crux_codegen PRIVATE
   src/partition/expanding_generics.cc
   src/partition/finish_expression.cc
   src/partition/instance_origins.cc
+  src/partition/instance_shards.cc
   src/partition/instance_queries.cc
   src/partition/instance_verdict.cc
   src/partition/instance_recheck.cc

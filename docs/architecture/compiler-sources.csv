@@ -982,3 +982,5 @@ src/codegen/cgu.cpp,src/driver/partition_strategy.h,driver,src/driver/partition_
 src/codegen/cgu.cpp,src/driver/partition_strategy.cc,driver,src/driver/partition_strategy.cc,7,all,crux_codegen,read optimization and placement controls
 src/codegen/instances.cpp,src/partition/instance_origins.cc,partition,src/partition/instance_origins.cc,7,all,crux_codegen,standard-library sharing eligibility
 src/codegen/instances.cpp,src/partition/instance_origins.h,partition,src/partition/instance_origins.h,7,all,,standard-library sharing eligibility
+src/codegen/instances.cpp,src/partition/instance_shards.cc,partition,src/partition/instance_shards.cc,7,all,crux_codegen,assign instance shards and providers
+src/codegen/instances.cpp,src/partition/instance_shards.h,partition,src/partition/instance_shards.h,7,all,,assign instance shards and providers
