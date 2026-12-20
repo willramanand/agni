@@ -213,7 +213,6 @@ src/natvis.hpp,src/natvis.hpp,debug,src/debug/natvis.h,3,all,,relocate or retain
 src/noop.cpp,src/noop.cpp,cache,src/cache/noop.cc,7,all,crux_noop,relocate or retain
 src/noop.hpp,src/noop.hpp,cache,src/cache/noop.h,7,all,,relocate or retain
 src/owned_string.hpp,src/owned_string.hpp,model,src/model/owned_string.h,3,all,,relocate or retain
-src/parser.cpp,src/parser.cpp,syntax,src/syntax/parser.cc,6,all,crux-type-tests crux_frontend,split by responsibility
 src/pinning.cpp,src/pinning.cpp,borrow,src/borrow/pinning.cc,6,all,crux_frontend,relocate or retain
 src/pinning.hpp,src/pinning.hpp,borrow,src/borrow/pinning.h,6,all,,relocate or retain
 src/process_capture.cpp,src/platform/process_capture.cc,platform,src/platform/process_capture.cc,3,all,crux_frontend,relocate or retain
@@ -429,3 +428,11 @@ src/parser.cpp,src/syntax/lexer.cc,syntax,src/syntax/lexer.cc,6,all,crux-type-te
 src/parser.cpp,src/syntax/lexer_internal.h,syntax,src/syntax/lexer_internal.h,6,all,,split by responsibility
 src/parser.cpp,src/syntax/entry.h,syntax,src/syntax/entry.h,6,all,,split by responsibility
 src/parser.cpp,src/syntax/entry.cc,syntax,src/syntax/entry.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/parser.cc,syntax,src/syntax/parser.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/parser_internal.h,syntax,src/syntax/parser_internal.h,6,all,,split by responsibility
+src/parser.cpp,src/syntax/parser_cursor.cc,syntax,src/syntax/parser_cursor.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/annotation_parser.cc,syntax,src/syntax/annotation_parser.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/declarations.cc,syntax,src/syntax/declarations.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/types.cc,syntax,src/syntax/types.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/expressions.cc,syntax,src/syntax/expressions.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/statements.cc,syntax,src/syntax/statements.cc,6,all,crux-type-tests crux_frontend,split by responsibility

@@ -49,7 +49,7 @@ driver = "driver/exports driver/link analysis backend backend/llvm backend/x64 b
 "hash.cpp" = { "platform/environment.h" = "Move user configuration into cache setup", "platform/files.h" = "Separate persistent cache key storage from hashing" }
 "crash.cpp" = { "progress.hpp" = "Inject the reporting sink" }
 "lowering/ir.cpp" = { "lowering/backend.hpp" = "Separate shared IR contracts from the lowering context" }
-"parser.cpp" = { "platform/environment.h" = "Pass parser options with the syntax request" }
+"syntax/parser.cc" = { "platform/environment.h" = "Pass parser options with the syntax request" }
 "modules.cpp" = { "daemon_cache.hpp" = "Inject source provider", "progress.hpp" = "Pass reporting sink", "stage_timer.hpp" = "Supply timing observer", "std_snapshot.hpp" = "Separate snapshot reuse from module resolution", "sema/check_program.h" = "Move semantic admission out of module discovery" }
 "body_result.hpp" = { "platform/environment.h" = "Pass analysis options through the checking session", "summary.hpp" = "Extract surface dependency facts" }
 "borrowing.cpp" = { "platform/environment.h" = "Pass engine selection through borrow options", "progress.hpp" = "Supply reporting observer", "summary.hpp" = "Separate borrow facts from storage", "work_counts.hpp" = "Inject counters" }

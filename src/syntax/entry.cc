@@ -178,10 +178,10 @@ void async_main_wrapper(Module& m) {
     wrapper.body = std::move(blk);
     m.functions.push_back(std::move(wrapper));
 }
-// The post-pass of every parse: the `fn main(): T fails E` wrapper (not for a `layout` parse)
-// and the hidden `$text` / `$ctext` imports (D780, D785).
 } // namespace
 
+// The post-pass of every parse: the `fn main(): T fails E` wrapper (not for a `layout` parse)
+// and the hidden `$text` / `$ctext` imports (D780, D785).
 void FinishModule(Module& m, const std::vector<Token>& tokens, bool text_literals,
                    bool c_text_literals, bool layout) {
     // A layout parse (formatter, probe) sees the source as written: no synthesized wrapper,

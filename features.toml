@@ -45,7 +45,7 @@ features = ["diagnostics", "document_symbols", "hover", "definition", "type_defi
     "semantic_tokens", "inlay_hints", "call_hierarchy", "code_actions"]
 
 [stages.frontend]
-parser = "src/parser.cpp"
+parser = "src/syntax/parser.cc"
 checker = "src/checker.cpp"
 borrow = "src/borrowing.cpp"
 snapshot = "src/std_snapshot.cpp"
@@ -445,7 +445,7 @@ milestone = "M2"
 status = "unsupported"
 targets = ["*"]
 stages = "frontend"
-owner = "src/parser.cpp"
+owner = "src/syntax/expressions.cc"
 diagnostics = ["E0003"]
 evidence = []
 negative = [
@@ -782,7 +782,7 @@ milestone = "M6"
 status = "removed"
 targets = ["*"]
 stages = "frontend"
-owner = "src/parser.cpp"
+owner = "src/syntax/declarations.cc"
 diagnostics = ["E0209", "E0901"]
 evidence = []
 negative = [
