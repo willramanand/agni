@@ -1,0 +1,164 @@
+#include "driver/emit_unit.h"
+
+#include <llvm-c/Analysis.h>
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+
+#include "backend/ir_failure.h"
+#include "backend/llvm/llvm_api.h"
+#include "backend/llvm/ownership.h"
+#include "cache/products.h"
+#include "codegen/emit.hpp"
+#include "codegen/llvm_sink.hpp"
+#include "codegen/sink_check.hpp"
+#include "crash.hpp"
+#include "driver/file_plan.h"
+#include "driver/file_request.h"
+#include "driver/ir_fault_plan.h"
+#include "lowering/api/emit.h"
+#include "noop.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
+#include "target.hpp"
+
+namespace crux {
+namespace {
+// Test-only (perf gate tests): AGNI_INTERNAL_SLOW_LLVM_IR_MS=N (decimal, <=
+// 600000) makes the llvm_ir stage busy-wait N ms. A spin, not a sleep: the gate
+// compares child-tree CPU time, which a sleeping process would not raise.
+// Anything else (empty, non-digits, too large) is ignored.
+std::uint64_t SlowLlvmIrMs() {
+  constexpr std::uint64_t kCeiling = 600000;
+  const auto raw = EnvironmentValue("AGNI_INTERNAL_SLOW_LLVM_IR_MS");
+  if (!raw || raw->empty() || raw->size() > 6) {
+    return 0;
+  }
+  std::uint64_t value = 0;
+  for (char c : *raw) {
+    if (c < '0' || c > '9') {
+      return 0;
+    }
+    value = value * 10 + static_cast<std::uint64_t>(c - '0');
+  }
+  return value <= kCeiling ? value : 0;
+}
+void SpinFor(std::uint64_t milliseconds) {
+  const auto until = std::chrono::steady_clock::now() +
+                     std::chrono::milliseconds(milliseconds);
+  volatile std::uint64_t sink = 0;
+  while (std::chrono::steady_clock::now() < until) {
+    sink = sink + 1;
+  }
+}
+
+}  // namespace
+void RunSlowIrHook() { SpinFor(SlowLlvmIrMs()); }
+std::string ObjectName(std::size_t index) {
+  return "cgu-" + std::to_string(index) + ".o";
+}
+std::string IrName(std::size_t index) { return std::to_string(index) + ".ll"; }
+
+bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
+                            bool run_slow_spin, CguOutcome& outcome) const {
+  const auto fault = fault_plan.Mode();
+  outcome.ran = true;
+  std::optional<LlvmModule> built;
+  auto started = std::chrono::steady_clock::now();
+  {
+    built.emplace(GetLlvmApi());
+    const auto& api = built->api;
+    if (fault == IrFault::Text && cgu == 0) {
+      fault_plan.ParseText(cgu, program, cgus, options, staged_ir, *built,
+                           outcome.faulted_text, outcome.parse_error);
+    } else {
+      built->module = lower_to_llvm(program, cgus, cgu, options, built->context,
+                                    false, &outcome.counts);
+    }
+    // Once per build: in the first CGU it rebuilds (reused ones never lower).
+    if (run_slow_spin) {
+      RunSlowIrHook();
+    }
+    if (built->module) {
+      char* message = nullptr;
+      if (api.LLVMVerifyModule(built->module, LLVMReturnStatusAction,
+                               &message)) {
+        outcome.verify_error = TakeLlvmMessage(api, message, "no diagnostic");
+      } else if (message) {
+        api.LLVMDisposeMessage(message);
+      }
+    }
+    if (file_request.emit_llvm && outcome.parse_error.empty() &&
+        outcome.verify_error.empty()) {
+      if (file_plan.address_sanitizer || file_plan.thread_sanitizer) {
+        // H1.5 (D513): the kept IR is the module the asan pass gets, with
+        // its `sanitize_address` attributes (the TextSink prints them
+        // too, D689); sanitize off keeps the TextSink text (G5 snapshots).
+        const OwnedLlvm printed(api.LLVMPrintModuleToString(built->module),
+                                api.LLVMDisposeMessage);
+        WriteWholeFile(staged_irs / IrName(cgu), printed.handle);
+      } else {
+        WriteWholeFile(staged_irs / IrName(cgu),
+                       llvm_ir(program, cgus, cgu, options));
+      }
+    }
+  }
+  outcome.llvm_ir_ms = ElapsedMs(started);
+  if (!outcome.parse_error.empty() || !outcome.verify_error.empty()) {
+    return false;
+  }
+  if (check_sinks_enabled) {
+    // Test-only (ctest ir-sink-equivalence, D22): the LlvmSink must build what
+    // the TextSink prints, and the builder must count what the text holds.
+    started = std::chrono::steady_clock::now();
+    auto text = llvm_ir(program, cgus, cgu, options);
+    Counters printed;
+    printed.count_ir(text);
+    if (printed.functions_lowered != outcome.counts.functions ||
+        printed.ir_instructions != outcome.counts.instructions) {
+      outcome.sink_mismatch = "IR counts differ: text " +
+                              std::to_string(printed.functions_lowered) +
+                              " defines, " +
+                              std::to_string(printed.ir_instructions) +
+                              " instructions vs builder " +
+                              std::to_string(outcome.counts.functions) + ", " +
+                              std::to_string(outcome.counts.instructions);
+    } else {
+      inject_sink_fault(text, fault);
+      outcome.sink_mismatch = check_sinks(program, cgus, cgu, options, text);
+    }
+    outcome.sink_check_ms = ElapsedMs(started);
+    if (!outcome.sink_mismatch.empty()) {
+      return false;
+    }
+  }
+  started = std::chrono::steady_clock::now();
+  if (fault == IrFault::LlvmCrash && cgu == crash_cgu) {
+    raise_crash_for_test();
+  }
+  if (fault == IrFault::LlvmAbort && cgu == crash_cgu) {
+    abort_for_test();
+  }
+  const auto emitted = emit_object(
+      built->module,
+      {file_plan.triple, file_plan.optimize, true, check_sinks_enabled,
+       file_plan.address_sanitizer, file_plan.fuzzer,
+       file_plan.thread_sanitizer, llvm_target_cpu(file_plan.build),
+       llvm_target_features(file_plan.build), file_request.opt_level,
+       file_plan.thin_lto});
+  outcome.llvm_passes_ms = emitted.llvm_passes_ms;
+  outcome.llvm_mc_emit_ms = emitted.llvm_mc_emit_ms;
+  if (emitted.error.empty()) {
+    WriteWholeFile(staging / ObjectName(cgu), emitted.object);
+    outcome.digest = product_digest(secret, emitted.object);
+    outcome.size = emitted.object.size();
+  }
+  outcome.emit_error = emitted.error;
+  built.reset();
+  outcome.object_generation_ms = ElapsedMs(started);
+  return outcome.emit_error.empty();
+}
+}  // namespace crux

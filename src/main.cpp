@@ -37,6 +37,7 @@
 #include "driver/checked_actions.h"
 #include "driver/coff_cache.h"
 #include "driver/dependencies.h"
+#include "driver/emit_unit.h"
 #include "driver/file_check.h"
 #include "driver/file_export.h"
 #include "driver/build_identity.h"
@@ -152,34 +153,6 @@ __attribute__((used, retain, section(".cruxid"),
 
 namespace fs = std::filesystem;
 using namespace crux;
-namespace {
-
-// Test-only (perf gate tests): AGNI_INTERNAL_SLOW_LLVM_IR_MS=N (decimal, <= 600000) makes the
-// llvm_ir stage busy-wait N ms. A spin, not a sleep: the gate compares child-tree CPU time, which
-// a sleeping process would not raise. Anything else (empty, non-digits, too large) is ignored.
-uint64_t slow_llvm_ir_ms() {
-    constexpr uint64_t ceiling = 600000;
-    const auto raw = EnvironmentValue("AGNI_INTERNAL_SLOW_LLVM_IR_MS");
-    if (!raw || raw->empty() || raw->size() > 6) {
-        return 0;
-    }
-    uint64_t value = 0;
-    for (char c : *raw) {
-        if (c < '0' || c > '9') {
-            return 0;
-        }
-        value = value * 10 + static_cast<uint64_t>(c - '0');
-    }
-    return value <= ceiling ? value : 0;
-}
-void spin_for(uint64_t milliseconds) {
-    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
-    volatile uint64_t sink = 0;
-    while (std::chrono::steady_clock::now() < until) {
-        sink = sink + 1;
-    }
-}
-} // namespace
 int crux::FileSession::Execute(FileAttempt attempt) {
     const bool retry = attempt == FileAttempt::kWithoutSummaries;
     const auto& exporter = file_request.file_export.exporter;
@@ -299,8 +272,6 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         const auto cgus = inputs.Prepare(file_request, file_plan, program, input_probe, warm,
                                          snapshots, summary_plan, timings);
         const size_t cgu_count = cgus.cgus.size();
-        const auto object_name = [](size_t i) { return "cgu-" + std::to_string(i) + ".o"; };
-        const auto ir_name = [](size_t i) { return std::to_string(i) + ".ll"; };
         auto ir_directory = cache / "ir", manifest_file = cache / "manifest",
              runtime_object = cache / "panic.o";
         // Per-run scratch space: everything is produced here (or beside the output) and renamed
@@ -781,121 +752,16 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     crash_cgu = fatal_cgu = *index;
                 }
             }
-            struct CguOutcome {
-                bool ran = false;
-                bool fast_used = false;
-                std::string fast_fallback_reason;
-                lowering::IrCounts counts;
-                std::string parse_error, verify_error, faulted_text, sink_mismatch, emit_error;
-                double llvm_ir_ms = 0, sink_check_ms = 0, object_generation_ms = 0,
-                       llvm_passes_ms = 0, llvm_mc_emit_ms = 0, fast_x64_ms = 0;
-                Digest digest{};
-                uint64_t size = 0;
-            };
             std::vector<CguOutcome> outcomes(cgu_count);
             const auto options_for = [&](size_t cgu) {
                 auto options = lowering_options;
                 options.fatal_fault = llvm_fatal_fault(fault) && cgu == fatal_cgu;
                 return options;
             };
-            const auto elapsed_ms = [](std::chrono::steady_clock::time_point since) {
-                return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
-                                                                 since)
-                    .count();
-            };
-            // One CGU, on a worker: writes only outcomes[cgu] and its own staged files. Returns
-            // false at the CGU's first failure (the driver reports it after the join).
+            const UnitEmission emission{file_request, file_plan, fault_plan, program, cgus, staging.path,
+                                        staged_ir, staged_irs, secret, check_sinks_enabled, crash_cgu};
             const auto build_cgu = [&](size_t cgu, bool run_slow_spin) {
-                auto& outcome = outcomes[cgu];
-                outcome.ran = true;
-                const auto options = options_for(cgu);
-                std::optional<LlvmModule> built;
-                auto started = std::chrono::steady_clock::now();
-                {
-                    built.emplace(GetLlvmApi());
-                    const auto& api = built->api;
-                    if (fault == IrFault::Text && cgu == 0) {
-                        fault_plan.ParseText(cgu, program, cgus, options, staged_ir, *built,
-                                             outcome.faulted_text, outcome.parse_error);
-                    } else {
-                        built->module = lower_to_llvm(program, cgus, cgu, options, built->context,
-                                                      false, &outcome.counts);
-                    }
-                    // Once per build: in the first CGU it rebuilds (reused ones never lower).
-                    if (run_slow_spin) {
-                        spin_for(slow_llvm_ir_ms());
-                    }
-                    if (built->module) {
-                        char* message = nullptr;
-                        if (api.LLVMVerifyModule(built->module, LLVMReturnStatusAction, &message)) {
-                            outcome.verify_error = TakeLlvmMessage(api, message, "no diagnostic");
-                        } else if (message) {
-                            api.LLVMDisposeMessage(message);
-                        }
-                    }
-                    if (file_request.emit_llvm && outcome.parse_error.empty() && outcome.verify_error.empty()) {
-                        if (file_plan.address_sanitizer || file_plan.thread_sanitizer) {
-                            // H1.5 (D513): the kept IR is the module the asan pass gets, with
-                            // its `sanitize_address` attributes (the TextSink prints them
-                            // too, D689); sanitize off keeps the TextSink text (G5 snapshots).
-                            const OwnedLlvm printed(api.LLVMPrintModuleToString(built->module),
-                                                    api.LLVMDisposeMessage);
-                            WriteWholeFile(staged_irs / ir_name(cgu), printed.handle);
-                        } else {
-                            WriteWholeFile(staged_irs / ir_name(cgu),
-                                           llvm_ir(program, cgus, cgu, options));
-                        }
-                    }
-                }
-                outcome.llvm_ir_ms = elapsed_ms(started);
-                if (!outcome.parse_error.empty() || !outcome.verify_error.empty()) {
-                    return false;
-                }
-                if (check_sinks_enabled) {
-                    // Test-only (ctest ir-sink-equivalence, D22): the LlvmSink must build what
-                    // the TextSink prints, and the builder must count what the text holds.
-                    started = std::chrono::steady_clock::now();
-                    auto text = llvm_ir(program, cgus, cgu, options);
-                    Counters printed;
-                    printed.count_ir(text);
-                    if (printed.functions_lowered != outcome.counts.functions ||
-                        printed.ir_instructions != outcome.counts.instructions) {
-                        outcome.sink_mismatch =
-                            "IR counts differ: text " + std::to_string(printed.functions_lowered) +
-                            " defines, " + std::to_string(printed.ir_instructions) +
-                            " instructions vs builder " + std::to_string(outcome.counts.functions) +
-                            ", " + std::to_string(outcome.counts.instructions);
-                    } else {
-                        inject_sink_fault(text, fault);
-                        outcome.sink_mismatch = check_sinks(program, cgus, cgu, options, text);
-                    }
-                    outcome.sink_check_ms = elapsed_ms(started);
-                    if (!outcome.sink_mismatch.empty()) {
-                        return false;
-                    }
-                }
-                started = std::chrono::steady_clock::now();
-                if (fault == IrFault::LlvmCrash && cgu == crash_cgu) {
-                    raise_crash_for_test();
-                }
-                if (fault == IrFault::LlvmAbort && cgu == crash_cgu) {
-                    abort_for_test();
-                }
-                const auto emitted = emit_object(
-                    built->module, {file_plan.triple, file_plan.optimize, true, check_sinks_enabled, file_plan.address_sanitizer,
-                                    file_plan.fuzzer, file_plan.thread_sanitizer, llvm_target_cpu(file_plan.build),
-                                    llvm_target_features(file_plan.build), file_request.opt_level, file_plan.thin_lto});
-                outcome.llvm_passes_ms = emitted.llvm_passes_ms;
-                outcome.llvm_mc_emit_ms = emitted.llvm_mc_emit_ms;
-                if (emitted.error.empty()) {
-                    WriteWholeFile(staging.path / object_name(cgu), emitted.object);
-                    outcome.digest = product_digest(secret, emitted.object);
-                    outcome.size = emitted.object.size();
-                }
-                outcome.emit_error = emitted.error;
-                built.reset();
-                outcome.object_generation_ms = elapsed_ms(started);
-                return outcome.emit_error.empty();
+                return emission.EmitLlvm(cgu, options_for(cgu), run_slow_spin, outcomes[cgu]);
             };
             const progress::Scope codegen_stage(progress::Stage::codegen, misses.size());
             progress::add(progress::state.cached, cgu_count - misses.size());
@@ -956,17 +822,17 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                     double spin_ms = 0.0;
                                     if (cgu == misses.front()) {
                                         const auto spin_started = std::chrono::steady_clock::now();
-                                        spin_for(slow_llvm_ir_ms());
-                                        spin_ms = elapsed_ms(spin_started);
+                                        RunSlowIrHook();
+                                        spin_ms = ElapsedMs(spin_started);
                                     }
                                     const progress::Step step(nullptr);
-                                    WriteWholeFile(staging.path / object_name(cgu), res.object);
+                                    WriteWholeFile(staging.path / ObjectName(cgu), res.object);
                                     outcome.digest = product_digest(secret, res.object);
                                     outcome.size = res.object.size();
                                     outcome.counts = std::move(res.counts);
                                     outcome.llvm_ir_ms = res.lowering_ms + spin_ms;
                                     outcome.object_generation_ms = res.emit_ms;
-                                    outcome.fast_x64_ms = elapsed_ms(started);
+                                    outcome.fast_x64_ms = ElapsedMs(started);
                                     outcome.fast_used = true;
                                     outcome.ran = true;
                                 } else {
@@ -1075,7 +941,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     }
                     digests[cgu] = outcome.digest;
                     sizes[cgu] = outcome.size;
-                    objects[cgu] = staging.path / object_name(cgu);
+                    objects[cgu] = staging.path / ObjectName(cgu);
                     ++timings.counters.cgus_built;
                     if (outcome.fast_used) {
                         ++timings.counters.fast_cgus;
@@ -1851,7 +1717,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             if (file_request.emit_llvm) {
                 fs::create_directories(ir_directory);
                 for (size_t i = 0; i < cgu_count; ++i) {
-                    PublishFile(staged_irs / ir_name(i), ir_directory / ir_name(i));
+                    PublishFile(staged_irs / IrName(i), ir_directory / IrName(i));
                 }
                 remove_stale(ir_directory, "", ".ll");
             } else {
