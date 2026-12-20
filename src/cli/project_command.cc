@@ -472,7 +472,9 @@ int RunProject(const ProjectRequest& invocation) {
       report.command == "check" || report.command == "lint";
   auto emit_error = [&](const cp::Error& error) {
     RecoverDiagnosticStyle(invocation, report);
-    report.Emit(1, error.code, error.what());
+    const std::string code =
+        error.code.empty() ? std::string("PKG0002") : error.code;
+    report.Emit(1, code, error.what());
     return 1;
   };
   auto options_res = ProjectOptions::Parse(invocation, report);

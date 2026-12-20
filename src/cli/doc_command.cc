@@ -174,7 +174,9 @@ std::expected<int, project::Error> RunDocCommand(
   }
   auto plan = crux::cli::PlanFile::Create(*plan_text_res);
   if (!plan) {
-    report.Emit(1, plan.error().code, plan.error().what());
+    const std::string code =
+        plan.error().code.empty() ? std::string("PKG0002") : plan.error().code;
+    report.Emit(1, code, plan.error().what());
     return 1;
   }
   std::vector<std::string> command{build.transport.compiler.string(),
