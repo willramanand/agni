@@ -1049,3 +1049,5 @@ src/borrowing.cpp,src/analysis/borrow_policy.h,analysis,src/analysis/borrow_poli
 src/borrowing.cpp,src/analysis/borrow_policy.cc,analysis,src/analysis/borrow_policy.cc,6,all,agni_borrow_options,borrow policy capture
 src/checker.cpp,src/sema/lookup_diagnostics.h,sema,src/sema/lookup_diagnostics.h,6,all,,report unresolved names and identify safe reviewed import edits
 src/checker.cpp,src/sema/lookup_diagnostics.cc,sema,src/sema/lookup_diagnostics.cc,6,all,crux_frontend,report unresolved names and identify safe reviewed import edits
+src/checker.cpp,src/sema/types/layout_queries.h,sema,src/sema/types/layout_queries.h,6,all,,share builtin layout queries between expressions and array length folding
+src/checker.cpp,src/sema/types/layout_queries.cc,sema,src/sema/types/layout_queries.cc,6,all,crux_frontend,share builtin layout queries between expressions and array length folding

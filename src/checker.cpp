@@ -142,6 +142,7 @@
 #include "sema/reflection.h"
 #include "sema/substitution.h"
 #include "sema/types/aliases.h"
+#include "sema/types/layout_queries.h"
 #include "sema/types/language_types.h"
 #include "sema/types/resolve_alias.h"
 #include "sema/types/type_limits.h"
@@ -393,189 +394,6 @@ void check_bitfield(Source& source, const Structure& structure, const Field& fie
                         std::to_string(limit),
                     at->span);
     }
-}
-// H3.1b3: whether `t` names a `c union` (member access unsafe, E0612).
-bool c_union_type(const Program& program, const Type& t) {
-    if (t.form != Type::Named || !program.structures) {
-        return false;
-    }
-    const auto found = program.structures->find(t.name.str());
-    return found != program.structures->end() && found->second->c_union;
-}
-// H3.2a: the record `t` names when it is `@layout::packed[(N)]`, else null.
-const Structure* packed_record(const Program& program, const Type& t) {
-    if (t.form != Type::Named || !program.structures) {
-        return nullptr;
-    }
-    const auto found = program.structures->find(t.name.str());
-    return found != program.structures->end() && !found->second->c_union &&
-                   layout::PackedCap(found->second->annotations) != 0
-               ? found->second
-               : nullptr;
-}
-// Builtin type arguments must be types. A constant in a type slot is a type
-// mismatch even when the count is right. Check value arity here only for calls
-// that validate both lists at the same point.
-const char* builtin_argument_error(const Expr& call, size_t types,
-                                   std::optional<size_t> values = {}) {
-    const auto count = call.type_args ? call.type_args->size() : 0;
-    if (count != types || (values && call.args.size() != *values)) {
-        return "E0127";
-    }
-    if (call.type_args) {
-        for (const auto& argument : *call.type_args) {
-            if (argument.value) {
-                return "E0102";
-            }
-        }
-    }
-    return nullptr;
-}
-
-bool module_shadows_name(const Unit& unit, std::string_view name) {
-    if (FindImportedSymbol(unit, std::string(name))) {
-        return true;
-    }
-    const auto& m = unit.module;
-    auto has = [&](const auto& items) {
-        return std::ranges::any_of(items, [&](const auto& item) { return item.name == name; });
-    };
-    return has(m.functions) || has(m.constants) || has(m.globals) || has(m.structures) ||
-           has(m.enumerations) || has(m.aliases) || has(m.interfaces);
-}
-
-// D671: `size_of` / `align_of` / `offset_of` named by a call (explicit/qualified or auto-loaded
-// `$size_of` when not shadowed), else empty.
-std::optional<std::string> layout_query_name(Program& program, Unit& unit, const Expr& e) {
-    if (e.kind != Expr::Call) {
-        return std::nullopt;
-    }
-    auto selected = FindModuleMember(program, unit, e.text);
-    if (!selected && (e.text == "size_of" || e.text == "align_of" || e.text == "offset_of") &&
-        !module_shadows_name(unit, e.text)) {
-        selected = FindModuleMember(program, unit, "$" + e.text);
-    }
-    if (!selected) {
-        return std::nullopt;
-    }
-    const auto& name = selected->second;
-    if ((name != "size_of" && name != "align_of" && name != "offset_of") ||
-        program.builtin_family(*selected->first, name) != BuiltinFamily::Memory) {
-        return std::nullopt;
-    }
-    return name;
-}
-// `memory::offset_of<T>(.field.path)` (spec section 13, D669): the byte offset of a nested
-// struct field from the shared layout walker (FieldOffset). The path is field names only,
-// through by-value structs (generic instances too): a step into a reference, pointer, view,
-// enum, array or scalar, an unknown field or a non-path operand is E0834; a private field is
-// E0111 like `x.f`; a type not laid out here (a generic `T`) is E0834.
-uint64_t offset_path(const Program& program, const Unit& unit, const Type& root, const Expr& call) {
-    auto& source = ActiveUnitSource(unit);
-    if (call.args.size() != 1) {
-        source.fail("E0834", "memory::offset_of<T>(.field.path) takes one field path", call.span);
-    }
-    std::vector<std::pair<std::string, Span>> path;
-    const Expr* step = call.args[0].get();
-    while (step->kind == Expr::Member) {
-        path.emplace_back(step->text, step->span);
-        step = step->args[0].get();
-    }
-    if (step->kind != Expr::Variant || !step->text.starts_with('.') || !step->args.empty() ||
-        step->parenthesized) {
-        source.fail("E0834", "offset_of needs a field path `.field.path`", call.args[0]->span);
-    }
-    path.emplace_back(step->text.substr(1), step->span);
-    std::reverse(path.begin(), path.end());
-    Type at = root;
-    std::vector<size_t> indices;
-    std::vector<Type> parents; // the record type each path step indexes
-    for (const auto& [name, span] : path) {
-        const auto found =
-            at.form == Type::Named ? program.structures->find(at.name) : program.structures->end();
-        if (found == program.structures->end()) {
-            source.fail("E0834",
-                        "offset_of path steps into `" + display_diagnostic_type(program, at) +
-                            "`, which is not a struct; the path never goes through references, "
-                            "pointers, views, enums or arrays",
-                        span);
-        }
-        const auto& structure = *found->second;
-        const auto& fields = structure.fields;
-        const auto field = std::find_if(fields.begin(), fields.end(),
-                                        [&](const Field& f) { return f.name == name; });
-        if (field == fields.end()) {
-            source.fail("E0834",
-                        "offset_of path: unknown field '" + name + "' on " +
-                            display_diagnostic_type(program, at),
-                        span);
-        }
-        if (structure.module_name != unit.module.name &&
-            (!structure.public_symbol || !field->public_symbol ||
-             PackageHidden(program, unit, *field, structure.module_name))) {
-            source.fail("E0111",
-                        "field '" + name + "' is private to module " + structure.module_name, span);
-        }
-        if (layout::BitWidth(*field) != 0) {
-            source.fail("E0834",
-                        "offset_of path names bitfield '" + name +
-                            "', which has no byte offset of its own",
-                        span);
-        }
-        indices.push_back(static_cast<size_t>(field - fields.begin()));
-        parents.push_back(at);
-        at = field->type;
-    }
-    lowering::IrTypes types;
-    std::set<std::string> open;
-    const auto laid = CheckedIrShape(types, program, root, open);
-    if (!laid) {
-        source.fail("E0834",
-                    "offset_of needs a laid-out struct; `" +
-                        display_diagnostic_type(program, root) +
-                        "` is not one here (a generic parameter answers per instance only for "
-                        "size_of / align_of)",
-                    call.span);
-    }
-    // H3.3a: a bitfield record's bytes are opaque to FieldOffset; the engine places its fields.
-    const auto bitfield_record = [&](const Type& t) -> const Structure* {
-        const auto found = program.structures->find(t.name);
-        return found != program.structures->end() && !found->second->c_union &&
-                       layout::HasBitfields(*found->second)
-                   ? found->second
-                   : nullptr;
-    };
-    if (std::none_of(parents.begin(), parents.end(), [&](const Type& t) {
-            return c_union_type(program, t) || bitfield_record(t);
-        })) {
-        return lowering::FieldOffset(types, *laid, indices);
-    }
-    // H3.1b3: a `c union` member sits at offset 0; the other steps add their struct offset.
-    uint64_t offset = 0;
-    for (size_t i = 0; i < parents.size(); ++i) {
-        if (c_union_type(program, parents[i])) {
-            continue;
-        }
-        if (const auto* record = bitfield_record(parents[i])) {
-            std::vector<StorageLayout> own;
-            own.reserve(record->fields.size());
-            for (const auto& member : record->fields) {
-                std::set<std::string> member_open;
-                const auto shape = CheckedIrShape(types, program, member.type, member_open);
-                own.push_back(
-                    layout::FieldLayout({types.alloc_size(*shape), types.alignment(*shape)},
-                                         *record, member, *program.target));
-            }
-            offset += layout::CStructPlaces(*record, own, *program.target)
-                          .fields[indices[i]]
-                          .byte_offset;
-            continue;
-        }
-        std::set<std::string> step_open;
-        const auto parent = CheckedIrShape(types, program, parents[i], step_open);
-        offset += lowering::FieldOffset(types, *parent, {indices[i]});
-    }
-    return offset;
 }
 // c5 slice 7 (D484): a const argument of a generic type's instance (`Buf<u8, 4>`) is kept in
 // the instance's args as a Named type spelled by its decimal value (no type name starts with
@@ -999,7 +817,7 @@ LengthFold fold_length_node(Program& program, Unit& unit, const Expr& e, const L
         return {eval_length_binary(a.value, b.value, op, invalid), nullptr};
     }
     case Expr::Call:
-        if (const auto query = layout_query_name(program, unit, e)) {
+        if (const auto query = LayoutQueryName(program, unit, e)) {
             // D671: struct fields and signatures resolve in these phases, so no layout yet.
             if (program.checking_phase == Program::phase_constants ||
                 program.checking_phase == Program::phase_signatures) {
@@ -1010,13 +828,13 @@ LengthFold fold_length_node(Program& program, Unit& unit, const Expr& e, const L
                                 "body or a const item",
                             e.span);
             }
-            if (const auto* code = builtin_argument_error(e, 1)) {
+            if (const auto* code = BuiltinArgumentError(e, 1)) {
                 source.fail(code, "memory::" + *query + " takes one type argument", e.span);
             }
             const Type t =
                 ResolveType(program, unit, (*e.type_args)[0].type, (*e.type_args)[0].span, locals);
             if (*query == "offset_of") {
-                return {Wide(offset_path(program, unit, t, e)), nullptr};
+                return {Wide(OffsetPath(program, unit, t, e)), nullptr};
             }
             if (!e.args.empty()) {
                 source.fail("E0127", "memory::" + *query + "<T>() takes no arguments", e.span);
@@ -1618,9 +1436,6 @@ Type const_type_argument(Program& program, Unit& unit, const GenericParam& param
     }
     const Wide value = negative ? -folded.value : folded.value;
     return const_arg_range_check(source, param, owner, value, written.span);
-}
-bool memory_layout_query(std::string_view name) {
-    return name == "size_of" || name == "align_of" || name == "offset_of";
 }
 Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                       const LocalNames* locals) {
@@ -6442,7 +6257,7 @@ class Checker : private FunctionContext {
         if (!imported) {
             ProbeName(program, unit, scopes, symbols_, name);
             if (alias == "memory" && dot != std::string::npos &&
-                memory_layout_query(std::string_view(name).substr(dot + 1))) {
+                MemoryLayoutQuery(std::string_view(name).substr(dot + 1))) {
                 const auto at = IdentifierSpan(s.text, span, alias);
                 s.fail(diagnostic_rules::with_subject(
                     s, "E0110", "unknown module alias 'memory': add `import std::memory;`",
@@ -12424,7 +12239,7 @@ class Checker : private FunctionContext {
                    pointer->span);
         }
         if (e->type_args) { // RF1.j (F-016): `Slice<T>.from_raw_parts`: T is the element
-            if (const auto* code = builtin_argument_error(*e, 1)) {
+            if (const auto* code = BuiltinArgumentError(*e, 1)) {
                 s.fail(code, spelled + " takes one type argument (the element)", e->span);
             }
             const Type written = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
@@ -12687,7 +12502,7 @@ class Checker : private FunctionContext {
     // instance (cast_type = T, a parameter in a generic body); a concrete T is checked here.
     void reflect_builtin(E& e, const std::string& name) {
         if (name == "fn_annotation") {
-            if (const auto* code = builtin_argument_error(*e, 1, 1)) {
+            if (const auto* code = BuiltinArgumentError(*e, 1, 1)) {
                 s.fail(code,
                        "reflect::fn_annotation<A>(f) takes one type argument and one function path",
                        e->span);
@@ -12711,7 +12526,7 @@ class Checker : private FunctionContext {
         if (name == "reflect_type_annotation" || name == "reflect_field_annotation" ||
             name == "reflect_variant_annotation") {
             const bool takes_index = name != "reflect_type_annotation";
-            if (const auto* code = builtin_argument_error(*e, 2, takes_index ? 1 : 0)) {
+            if (const auto* code = BuiltinArgumentError(*e, 2, takes_index ? 1 : 0)) {
                 s.fail(code, name + "<T, A> takes two type arguments", e->span);
             }
             const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
@@ -12737,7 +12552,7 @@ class Checker : private FunctionContext {
             e->is_place = false;
             return;
         }
-        if (const auto* code = builtin_argument_error(*e, 1, 0)) {
+        if (const auto* code = BuiltinArgumentError(*e, 1, 0)) {
             s.fail(code, name + "<T>() takes one type argument", e->span);
         }
         const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
@@ -12799,7 +12614,7 @@ class Checker : private FunctionContext {
                 e->span);
         }
         if (*found == "of") {
-            if (const auto* code = builtin_argument_error(*e, 1, 0)) {
+            if (const auto* code = BuiltinArgumentError(*e, 1, 0)) {
                 s.fail(code, "meta::of<T>() takes one type argument and no arguments", e->span);
             }
             const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
@@ -12826,7 +12641,7 @@ class Checker : private FunctionContext {
         }
         if (*found == "annotation" || *found == "has_annotation") {
             const bool has_only = *found == "has_annotation";
-            if (const auto* code = builtin_argument_error(*e, 1, 1)) {
+            if (const auto* code = BuiltinArgumentError(*e, 1, 1)) {
                 s.fail(code,
                        "meta::" + *found + "<A>(f) takes one type argument and one function path",
                        e->span);
@@ -12846,7 +12661,7 @@ class Checker : private FunctionContext {
             fold_meta_fn_query(e, has_only, *target_fn, ann_type);
             return true;
         }
-        if (const auto* code = builtin_argument_error(*e, 1, 0)) {
+        if (const auto* code = BuiltinArgumentError(*e, 1, 0)) {
             s.fail(code, "meta::has_hidden<T>() takes one type argument and no arguments", e->span);
         }
         const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
@@ -12884,7 +12699,7 @@ class Checker : private FunctionContext {
         if (!e->args.empty()) {
             s.fail("E0127", spelled + "<T>() takes no arguments", e->span);
         }
-        if (const auto* code = builtin_argument_error(*e, 1)) {
+        if (const auto* code = BuiltinArgumentError(*e, 1)) {
             s.fail(code, spelled + " takes one type argument: " + spelled + "<T>()", e->span);
         }
         const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
@@ -12906,7 +12721,7 @@ class Checker : private FunctionContext {
         }
     }
     // c-static-assert-ed4: each `.f` of a checked offset_of path links to its field
-    // declaration (go-to-def / hover / references), like `x.f` (EditorLinks::IndexMember); offset_path
+    // declaration (go-to-def / hover / references), like `x.f` (EditorLinks::IndexMember); OffsetPath
     // already proved every step a visible struct field.
     void index_offset_path(const Expr& path, Type at) {
         if (!program.resolutions) {
@@ -12938,9 +12753,9 @@ class Checker : private FunctionContext {
             at = field->type;
         }
     }
-    // `memory::offset_of<T>(.field.path)`: a usize constant (offset_path, D669).
+    // `memory::offset_of<T>(.field.path)`: a usize constant (OffsetPath, D669).
     void offset_query(E& e) {
-        if (const auto* code = builtin_argument_error(*e, 1)) {
+        if (const auto* code = BuiltinArgumentError(*e, 1)) {
             s.fail(code, "memory::offset_of takes one type argument: memory::offset_of<T>(.f)",
                    e->span);
         }
@@ -12948,7 +12763,7 @@ class Checker : private FunctionContext {
             s.fail("E0834", "memory::offset_of<T>(.field.path) takes one field path", e->span);
         }
         const Type root = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
-        const uint64_t offset = offset_path(program, unit, root, *e);
+        const uint64_t offset = OffsetPath(program, unit, root, *e);
         index_offset_path(*e->args[0], root);
         e->kind = Expr::Integer;
         e->literal = Expr::Literal::Number;
@@ -13134,7 +12949,7 @@ class Checker : private FunctionContext {
         }
         std::optional<Type> target;
         if (e->type_args) {
-            if (const auto* code = builtin_argument_error(*e, 1)) {
+            if (const auto* code = BuiltinArgumentError(*e, 1)) {
                 s.fail(code, spelled + " takes one type argument", e->span);
             }
             target = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
@@ -13263,7 +13078,7 @@ class Checker : private FunctionContext {
         }
         auto selected = FindModuleMember(program, unit, text);
         if (!selected && (text == "size_of" || text == "align_of" || text == "offset_of") &&
-            !module_shadows_name(unit, text)) {
+            !ModuleShadowsName(unit, text)) {
             selected = FindModuleMember(program, unit, "$" + text);
         }
         if (!selected || !memory_intrinsic_declared(*selected->first, selected->second)) {
@@ -13343,7 +13158,7 @@ class Checker : private FunctionContext {
             return true;
         }
         if (name == "uninit_value") {
-            if (const auto* code = builtin_argument_error(*e, 1, 0)) {
+            if (const auto* code = BuiltinArgumentError(*e, 1, 0)) {
                 s.fail(code, "uninit_value<T>() takes one type argument", e->span);
             }
             e->kind = Expr::PointerMethod;
@@ -13359,7 +13174,7 @@ class Checker : private FunctionContext {
             }
             std::optional<Type> explicit_type;
             if (e->type_args) {
-                if (const auto* code = builtin_argument_error(*e, 1)) {
+                if (const auto* code = BuiltinArgumentError(*e, 1)) {
                     s.fail(code, "hint::black_box takes at most one type argument", e->span);
                 }
                 explicit_type = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
@@ -13402,7 +13217,7 @@ class Checker : private FunctionContext {
         }
         std::optional<Type> element;
         if (e->type_args) {
-            if (const auto* code = builtin_argument_error(*e, 1)) {
+            if (const auto* code = BuiltinArgumentError(*e, 1)) {
                 s.fail(code, spelled + " takes one type argument", e->span);
             }
             element = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
@@ -17187,7 +17002,7 @@ class Checker : private FunctionContext {
         case Expr::MethodCall: {
             // D671: a deferred const item's layout query folds like in a body.
             if (constant_initializer && e->kind == Expr::Call &&
-                ((layout_query_name(program, unit, *e) && memory_intrinsic(e)) ||
+                ((LayoutQueryName(program, unit, *e) && memory_intrinsic(e)) ||
                  (meta_builtin_name(e->text) == "has_hidden" && meta_builtin(e)))) {
                 break;
             }
@@ -19471,7 +19286,7 @@ class Checker : private FunctionContext {
             }
             if (match_fn_arity >= 0) {
                 if (const auto* code =
-                        builtin_argument_error(*st.expr, static_cast<size_t>(match_fn_arity))) {
+                        BuiltinArgumentError(*st.expr, static_cast<size_t>(match_fn_arity))) {
                     s.fail(code,
                            "meta::Method.match_fn" + std::to_string(match_fn_arity) + " takes " +
                                std::to_string(match_fn_arity) + " type argument" +
@@ -19611,7 +19426,7 @@ class Checker : private FunctionContext {
                                "parameter",
                                st.const_for->bounds[0].span);
                     }
-                    if (const auto* code = builtin_argument_error(*st.expr, 1)) {
+                    if (const auto* code = BuiltinArgumentError(*st.expr, 1)) {
                         s.fail(code, "meta::variants<E>() takes one type argument", st.expr->span);
                     }
                     target =
@@ -19629,7 +19444,7 @@ class Checker : private FunctionContext {
                                "`const for` over `meta::methods<T>()` takes no type parameter",
                                st.const_for->bounds[0].span);
                     }
-                    if (const auto* code = builtin_argument_error(*st.expr, 1)) {
+                    if (const auto* code = BuiltinArgumentError(*st.expr, 1)) {
                         s.fail(code, "meta::methods<T>() takes one type argument", st.expr->span);
                     }
                     target =
@@ -19648,7 +19463,7 @@ class Checker : private FunctionContext {
                                "`const for` takes at most one field-type parameter `<F: Bounds>`",
                                st.const_for->bounds[1].span);
                     }
-                    if (const auto* code = builtin_argument_error(*st.expr, 1)) {
+                    if (const auto* code = BuiltinArgumentError(*st.expr, 1)) {
                         s.fail(code, "meta::fields<T>() takes one type argument", st.expr->span);
                     }
                     target =
@@ -19961,7 +19776,7 @@ class Checker : private FunctionContext {
             temporary->args.push_back(std::move(e->args[0]));
             e->args[0] = std::move(temporary);
         }
-        if (!c_union_type(program, e->args[0]->type)) {
+        if (!CUnionType(program, e->args[0]->type)) {
             e->bit_width = layout::BitWidth(*f); // H3.3a: a bitfield place
         }
         links_.IndexMember(*e, *f);
@@ -19977,7 +19792,7 @@ class Checker : private FunctionContext {
         }
         // H3.1b3 (spec section 15 C unions): a member read / write / borrow is unsafe;
         // nothing tracks the active member.
-        if (c_union_type(program, e->args[0]->type)) {
+        if (CUnionType(program, e->args[0]->type)) {
             if (unsafe_depth == 0) {
                 s.fail("E0612",
                        "c union member '" + e->text +
@@ -19990,7 +19805,7 @@ class Checker : private FunctionContext {
         e->type = f->type;
         // H3.2a: a field of a packed record (or any place inside one) may sit below its
         // natural alignment.
-        if (const auto* packed = packed_record(program, e->args[0]->type);
+        if (const auto* packed = PackedRecord(program, e->args[0]->type);
             packed || e->args[0]->packed_align != 0) {
             const uint64_t natural = natural_alignment(f->type);
             uint64_t align = natural;
@@ -20347,7 +20162,7 @@ class Checker : private FunctionContext {
         return found && found->late;
     }
     bool holds_layout_query(const Expr& e) {
-        if (layout_query_name(program, unit, e) || meta_builtin_name(e.text) == "has_hidden" ||
+        if (LayoutQueryName(program, unit, e) || meta_builtin_name(e.text) == "has_hidden" ||
             (e.kind == Expr::Name &&
              (late_names.contains(e.text) || names_imported_late_constant(e)))) {
             return true;
