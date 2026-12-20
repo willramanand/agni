@@ -142,6 +142,7 @@
 #include "sema/passes/annotation_declarations.h"
 #include "sema/passes/body_signatures.h"
 #include "sema/passes/declare.h"
+#include "sema/passes/GlobalSignatures.hpp"
 #include "sema/passes/FunctionSignatures.hpp"
 #include "sema/passes/InterfaceSignatures.hpp"
 #include "sema/passes/NominalSignatures.hpp"
@@ -19493,55 +19494,6 @@ class Phases {
     std::vector<std::unique_ptr<Checker>> checkers;
     DeclarationRecovery recovery_;
     CSymbolTable c_symbols;
-    // H4.3 (spec 12 rule 8): a static's type; Share and the initializer are checked with the
-    // module's bodies (Checker::static_value), once traits settle.
-    void static_signature(Unit& unit, GlobalDeclaration& g, size_t index) {
-        const DeprecatedSuppressGuard dep_guard(FindDeprecation(g.annotations).has_value());
-        g.unit = index;
-        g.type = ResolveType(program, unit, *g.annotation, g.span);
-        if (g.type.contains_ref_struct()) {
-            diagnostic_rules::fail(
-                *unit.source, diagnostic_rules::storage_static_ref_struct, g.span,
-                "a ref struct cannot be stored in a static" +
-                    BorrowedInstanceNote(program, g.type),
-                "declare-static", "Store an owned value and borrow it locally when needed.",
-                g.name);
-        } else if (g.type.contains_borrow()) {
-            diagnostic_rules::fail(
-                *unit.source, diagnostic_rules::storage_static_borrow, g.span,
-                "borrowed references cannot be stored in a static", "declare-static",
-                "Store an owned value and borrow it locally when needed.", g.name);
-        }
-    }
-    // R6a.7 slice 4 (spec 14 Foreign storage): an `extern C let / var` names a C object of a
-    // C-compatible type: a C scalar (not native `bool`), raw / C fn / nullable pointer, c enum,
-    // a sized `c struct` / `c union`, `i128` / `u128`, or a fixed array of those (E0609). Its
-    // name is the C symbol (E0603 / E0611 as for functions).
-    void c_storage(Unit& unit, GlobalDeclaration& g) {
-        const DeprecatedSuppressGuard dep_guard(FindDeprecation(g.annotations).has_value());
-        g.link_name = CSymbolTable::LinkName(g.annotations, g.name);
-        c_symbols.RegisterGlobal(unit, g);
-        const Type& spelled = *g.annotation;
-        g.type = ResolveType(program, unit, spelled, g.span);
-        if (!CStorageFits(program, unit, g.type, spelled)) {
-            if (g.type.is_tuple_type()) {
-                unit.source->fail("E0609",
-                                  "tuple type '" + display_type(g.type) +
-                                      "' cannot be C storage; use a `c struct`",
-                                  g.span);
-            }
-            unit.source->fail("E0609",
-                              "type '" + DisplayWithAlias(program, g.type) +
-                                  "' cannot be the type of C storage; use C scalars (`c_int`, "
-                                  "..), `c_bool`, raw pointers, c enum / c struct / c union or "
-                                  "fixed arrays of them",
-                              g.span);
-        }
-        for (const auto& annotation : g.annotations) {
-            g.dllimport =
-                g.dllimport || (annotation.space == "link" && annotation.name == "dllimport");
-        }
-    }
   public:
     void propagate() { recovery_.Propagate(program); }
     Phases(Program& program, bool executable, CheckScope scope, SemanticOptions options,
@@ -19601,19 +19553,8 @@ class Phases {
             const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = program.units[index];
             ResolveFunctionSignatures(program, *unit, recovery_, lexical_binders, checkers[index] != nullptr);
-            for (auto& global : unit->module.globals) {
-                if (global.c_extern && checkers[index]) {
-                    recovery_.Check(*unit->source, global, [&] {
-                        c_storage(*unit, global);
-                        checkers[index]->Symbols().BindForeign(global);
-                    });
-                }
-                if (global.is_static && checkers[index]) {
-                    recovery_.Check(*unit->source, global, [&] {
-                        static_signature(*unit, global, index);
-                        checkers[index]->Symbols().BindStatic(global, global.name, global.span);
-                    });
-                }
+            if (checkers[index]) {
+                ResolveGlobalSignatures(program, *unit, index, recovery_, c_symbols, checkers[index]->Symbols());
             }
         }
         // Conformances (including default-body method synthesis) run after every unit's
@@ -19649,17 +19590,8 @@ class Phases {
         for (size_t index : phase_units.DeclarationOrder()) {
             auto& unit = *program.units[index];
             const ScopedUnitVisit visiting(program, &unit);
-            for (const auto& [name, symbol] : unit.imported_symbols) {
-                if (symbol.kind != Unit::ImportedSymbol::Static || !checkers[index]) {
-                    continue;
-                }
-                for (const auto& global : program.units[symbol.unit]->module.globals) {
-                    if (global.is_static && global.name == symbol.name && !global.poisoned) {
-                        recover(*unit.source, [&] {
-                            checkers[index]->Symbols().BindStatic(global, name, symbol.import_span);
-                        });
-                    }
-                }
+            if (checkers[index]) {
+                BindImportedStatics(program, unit, checkers[index]->Symbols());
             }
         }
         ReprojectInstanceFields(program);
