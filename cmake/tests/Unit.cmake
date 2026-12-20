@@ -292,6 +292,12 @@ target_compile_options(agni-conformance-declaration-tests PRIVATE -Wall -Wextra 
 add_test(NAME conformance-declarations COMMAND agni-conformance-declaration-tests)
 set_tests_properties(conformance-declarations PROPERTIES LABELS fast)
 
+add_executable(agni-body-effect-tests tests/sema/effects_test.cc)
+target_link_libraries(agni-body-effect-tests PRIVATE crux_frontend)
+target_compile_options(agni-body-effect-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME body-effects COMMAND agni-body-effect-tests)
+set_tests_properties(body-effects PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
