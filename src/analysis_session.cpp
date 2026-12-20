@@ -13,7 +13,7 @@ fs::path probe_path(const std::string& bytes) {
     return fs::path(std::u8string(reinterpret_cast<const char8_t*>(bytes.data()), bytes.size()));
 }
 // The overlay the loader would read for the unit at `path`: the open document at the resolved
-// path, else one at a path the loader resolved to it (modules.cpp Loader::load).
+// path, else one at a path the loader resolved to it (modules/open_unit.cc).
 const std::string* loader_overlay(const Program& program, const std::string& path,
                                   const SourceProvider& sources) {
     if (const auto* text = sources.Text(fs::path(path))) {
@@ -30,7 +30,7 @@ const std::string* loader_overlay(const Program& program, const std::string& pat
     }
     return nullptr;
 }
-// `probe` answered now as the loader asks it (modules.cpp): open documents count as existing
+// `probe` answered now as the loader asks it (modules/paths.cc): open documents count as existing
 // regular files that resolve lexically while unsaved. A query that fails differs ("#", "!").
 std::string loader_answer(const InputProbe& probe, const SourceProvider& sources) {
     try {
@@ -173,7 +173,7 @@ std::string root_blocker(const Program& program, const Module& module, const Sou
         }
         aliases.insert(module.imports[i].alias);
     }
-    // The loader reports a declaration an import alias takes (E0101, modules.cpp follow).
+    // The loader reports a declaration an import alias takes (E0101, modules/import_walk.cc).
     const auto clashes = [&](const auto& declarations) {
         return std::any_of(declarations.begin(), declarations.end(), [&](const auto& declaration) {
             return aliases.contains(declaration.name);

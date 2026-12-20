@@ -2,9 +2,11 @@
 
 > Status — implemented. Reviewed at `ede8f7fd7`.
 
+The [current session](../../src/driver/module_session.cc) selects parsed-AST reuse for [prefetch](../../src/modules/prefetch.cc), [serial loads](../../src/modules/open_unit.cc) and [export lookups](../../src/modules/exports.cc). Links to retired files below refer to the reviewed revision.
+
 ## Motivation and Baseline
 
-When the retired second frontend (`frontend_cx::ast::Arena`) was removed in L0.4, per-module daemon caching in [src/daemon_cache.cpp](../../src/daemon_cache.cpp) fell back to caching validated source text and line indexes only (`daemon_lookup_module_source` / `daemon_store_module_source`). Whenever `WarmProgramCache` misses (for instance when checking a different entry point importing unchanged modules, toggling build flags, or editing one shared dependency), `load_modules` still re-lexed and re-parsed unchanged source files.
+When the retired second frontend (`frontend_cx::ast::Arena`) was removed in L0.4, per-module daemon caching in [src/daemon_cache.cpp](https://github.com/willramanand/agni/blob/ede8f7fd781a71438adfb17af179ea617b6dff10/src/daemon_cache.cpp) fell back to caching validated source text and line indexes only (`daemon_lookup_module_source` / `daemon_store_module_source`). Whenever `WarmProgramCache` misses (for instance when checking a different entry point importing unchanged modules, toggling build flags, or editing one shared dependency), `load_modules` still re-lexed and re-parsed unchanged source files.
 
 Measured baseline on Windows x64 (`agnic check --timings`, 3 imported modules with 200 structs + 200 functions each, `AGNI_DAEMON=1`):
 - Cold request (`main.agni`): `load_modules = 5.0534 ms` (`load_modules.prefetch = 4.1737 ms`), `total_ms = 16.4983 ms`, daemon RSS `29 MiB`.
@@ -28,9 +30,9 @@ Measured baseline on Windows x64 (`agnic check --timings`, 3 imported modules wi
 
 ## Daemon Cache Integration and Freshness
 
-[src/daemon_cache.hpp](../../src/daemon_cache.hpp) and [src/daemon_cache.cpp](../../src/daemon_cache.cpp) extend `CachedModuleSource` (under the shared 512-entry / 256 MiB `DaemonLru`) with `encoded_ast`, `skip_spans`, and `daemon_lookup_module_ast`, `daemon_store_module_ast`, `daemon_decode_module_ast`, plus atomic reuse/miss/corrupt-fallback counters (`daemon_ast_reuse_count()`, `daemon_ast_miss_count()`, `daemon_ast_corrupt_fallback_count()`).
+[src/daemon_cache.hpp](https://github.com/willramanand/agni/blob/ede8f7fd781a71438adfb17af179ea617b6dff10/src/daemon_cache.hpp) and [src/daemon_cache.cpp](https://github.com/willramanand/agni/blob/ede8f7fd781a71438adfb17af179ea617b6dff10/src/daemon_cache.cpp) extend `CachedModuleSource` (under the shared 512-entry / 256 MiB `DaemonLru`) with `encoded_ast`, `skip_spans`, and `daemon_lookup_module_ast`, `daemon_store_module_ast`, `daemon_decode_module_ast`, plus atomic reuse/miss/corrupt-fallback counters (`daemon_ast_reuse_count()`, `daemon_ast_miss_count()`, `daemon_ast_corrupt_fallback_count()`).
 
-[src/modules.cpp](../../src/modules.cpp) wires parsed-AST reuse at both module load sites (`PrefetchPool::fetch` and serial `Loader::open` when no in-memory editor overlay is active):
+[src/modules.cpp](https://github.com/willramanand/agni/blob/ede8f7fd781a71438adfb17af179ea617b6dff10/src/modules.cpp) wires parsed-AST reuse at both module load sites (`PrefetchPool::fetch` and serial `Loader::open` when no in-memory editor overlay is active):
 1. Look up `ModuleAstLookup` via `daemon_lookup_module_ast`. Inside the 2-second racily-clean window, exact source bytes are verified against `cached.source_text`, evicting stale entries on size or content change.
 2. Verify `same_skip_spans(cached.skip_spans, wanted_skips)` so lazy-body summaries stay consistent with unparsed body spans.
 3. Decode a fresh `Module` (and private `AstArena`) via `daemon_decode_module_ast`, skipping `lex_and_parse` completely while keeping `select_target` independent per build target/feature set.

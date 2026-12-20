@@ -29,8 +29,8 @@ namespace fs = std::filesystem;
 const Function* FuzzTargetFunction(const Program& program,
                                    std::string_view name) {
   // In a package build the root's name carries the package id
-  // (`<id>.<declared>`, modules.cpp): the declared name is what the user
-  // writes.
+  // (`<id>.<declared>`, modules/open_unit.cc): the declared name is what the
+  // user writes.
   const auto& unit = *program.units[0];
   const auto& root = unit.module;
   if (const auto split = name.rfind("::"); split != std::string_view::npos) {

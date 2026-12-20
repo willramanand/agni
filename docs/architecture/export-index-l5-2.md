@@ -2,7 +2,9 @@
 
 > Status — implemented. Reviewed at `7f4c1bb96`.
 
-`Loader` in [the module loader](../../src/modules.cpp) and [the stdlib snapshot](../../src/std_snapshot.cpp) resolve single-symbol `pub import` re-export chains through a bounded export index instead of loading and checking the full transitive closure of intermediate facades or mixed modules. This implements L5.2 in [the language simplification roadmap](language-simplification-roadmap.md).
+The [export walk](../../src/modules/exports.cc) follows re-exports. The [session](../../src/driver/module_snapshots.cc) verifies recorded hops before reuse. Links to retired files below refer to the reviewed revision.
+
+`Loader` in [the module loader](https://github.com/willramanand/agni/blob/7f4c1bb964e16b89142ba09942e11f6dd650d9d3/src/modules.cpp) and [the stdlib snapshot](https://github.com/willramanand/agni/blob/7f4c1bb964e16b89142ba09942e11f6dd650d9d3/src/std_snapshot.cpp) resolve single-symbol `pub import` re-export chains through a bounded export index instead of loading and checking the full transitive closure of intermediate facades or mixed modules. This implements L5.2 in [the language simplification roadmap](language-simplification-roadmap.md).
 
 ## Mechanism
 

@@ -235,8 +235,8 @@ std::optional<std::string> ResolveLink(const Program& program, size_t from,
   }
   const Unit& unit = *program.units[from];
   // In package mode the loader names units `<package id>.<module>`
-  // (modules.cpp), so a written `geo::shift` also looks for `<package id>.geo`
-  // of the linking unit's package.
+  // (modules/open_unit.cc), so a written `geo::shift` also looks for `<package
+  // id>.geo` of the linking unit's package.
   auto module_unit = [&](std::string_view dotted) {
     auto found = UnitNamed(program, dotted);
     if (!found && !unit.package_id.empty()) {
