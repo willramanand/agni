@@ -422,6 +422,12 @@ target_compile_options(agni-pattern-coverage-tests PRIVATE -Wall -Wextra -Wconve
 add_test(NAME pattern-coverage COMMAND agni-pattern-coverage-tests)
 set_tests_properties(pattern-coverage PROPERTIES LABELS fast)
 
+add_executable(agni-closure-scope-tests tests/sema/closure_scope_test.cc)
+target_link_libraries(agni-closure-scope-tests PRIVATE crux_frontend)
+target_compile_options(agni-closure-scope-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME closure-scope COMMAND agni-closure-scope-tests)
+set_tests_properties(closure-scope PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
