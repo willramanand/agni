@@ -1,0 +1,98 @@
+#include "sema/body/worker_context.h"
+
+#include <cstdint>
+#include <exception>
+#include <iostream>
+#include <stdexcept>
+#include <thread>
+#include <utility>
+
+#include "model/program.h"
+#include "model/unit.h"
+#include "sema/body/instance_request.h"
+#include "source/source_file.h"
+
+namespace crux {
+namespace {
+void Require(bool ok, const char* message) {
+  if (!ok) {
+    throw std::runtime_error(message);
+  }
+}
+
+void TestWorkerLifetime() {
+  Program program;
+  Unit home;
+  Unit other;
+  Source canonical;
+  Source worker;
+  home.source = &canonical;
+  program.alias_result_positions = 17;
+  BodyCheckContext context;
+  context.unit = &home;
+  context.task_source = &worker;
+  context.base_alias_result_positions = SIZE_MAX - 2;
+  context.delta_alias_result_positions = 4;
+  Require(
+      ActiveWorkerLayouts() == nullptr && &ActiveUnitSource(home) == &canonical,
+      "serial source routed to worker");
+  {
+    const ScopedWorkerContext install(context);
+    Require(&ActiveUnitSource(home) == &worker &&
+                ActiveWorkerLayouts() == &context.layout_cache,
+            "worker did not own diagnostics and layouts");
+    Require(ActiveAliasResultPositions(program) == SIZE_MAX,
+            "worker result budget wrapped");
+    ActiveTypeNesting(program) = 3;
+    Require(context.type_nesting == 3 && program.type_nesting == 0,
+            "worker wrote shared type state");
+    bool separate = false;
+    std::thread sibling([&] {
+      separate = ActiveWorkerLayouts() == nullptr &&
+                 &ActiveUnitSource(home) == &canonical;
+    });
+    sibling.join();
+    Require(separate, "worker context leaked across threads");
+    BodyCheckContext nested;
+    bool deferred = false;
+    try {
+      const ScopedWorkerContext inner(nested);
+      DeferredInstanceRequest request;
+      request.kind = DeferredInstanceRequest::Kind::kTuple;
+      request.canonical_key = "T";
+      DeferInstanceTask(std::move(request));
+    } catch (const DeferBodyTask&) {
+      deferred = true;
+    }
+    Require(deferred && nested.miss_request &&
+                nested.miss_request->kind ==
+                    DeferredInstanceRequest::Kind::kTuple &&
+                nested.miss_request->canonical_key == "T" &&
+                !nested.defer_non_instance,
+            "instance deferral lost request");
+    Require(ActiveWorkerLayouts() == &context.layout_cache,
+            "unwinding failed to restore outer worker");
+    context.miss_request.emplace();
+    try {
+      (void)ActiveUnitSource(other);
+      throw std::runtime_error("foreign diagnostic did not defer");
+    } catch (const DeferBodyTask&) {
+      Require(context.defer_non_instance && !context.miss_request,
+              "foreign source retained a stale request");
+    }
+  }
+  Require(ActiveWorkerLayouts() == nullptr &&
+              &ActiveUnitSource(home) == &canonical &&
+              ActiveAliasResultPositions(program) == 17,
+          "serial context not restored");
+}
+}  // namespace
+}  // namespace crux
+int main() {
+  try {
+    crux::TestWorkerLifetime();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}
