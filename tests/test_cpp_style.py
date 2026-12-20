@@ -128,7 +128,8 @@ class Style(unittest.TestCase):
         extra = ("src/platform/sample.cc", "tests/platform/sample_test.cc", "src/driver/sample.cc",
                  "src/integrations/veyl/sample.cc", "src/package/sample.cc", "tests/driver/sample_test.cc",
                  "src/cli/sample.cc", "tests/cli/sample_test.cc",
-                 "src/backend/llvm/sample.cc", "tests/backend/llvm/sample_test.cc")
+                 "src/backend/llvm/sample.cc", "tests/backend/llvm/sample_test.cc",
+                 "src/backend/x64/sample.cc", "tests/backend/x64/sample_test.cc")
         sources = [self.source, self.test]
         for relative in extra:
             source = self.root / relative
@@ -211,7 +212,8 @@ class Style(unittest.TestCase):
 
     def test_all_migrated_headers_are_checked(self):
         headers = ("src/platform", "tests/platform", "src/driver", "src/integrations/veyl", "src/package",
-                   "tests/driver", "src/cli", "tests/cli", "src/backend/llvm", "tests/backend/llvm")
+                   "tests/driver", "src/cli", "tests/cli", "src/backend/llvm", "tests/backend/llvm",
+                   "src/backend/x64", "tests/backend/x64")
         for i, directory in enumerate(headers):
             header = self.root / directory / "sample.h"
             header.parent.mkdir(parents=True)
