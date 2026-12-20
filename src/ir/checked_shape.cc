@@ -4,8 +4,8 @@
 #include <set>
 #include <string>
 
-#include "ir/type_shape.h"
 #include "ir/builder.h"
+#include "ir/type_shape.h"
 #include "model/program.h"
 #include "model/type.h"
 

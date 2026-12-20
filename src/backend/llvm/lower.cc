@@ -6,9 +6,9 @@
 
 #include "backend/llvm/llvm_api.h"
 #include "backend/llvm/llvm_sink.h"
+#include "ir/builder.h"
 #include "lowering/api/lower.h"
 #include "lowering/api/options.h"
-#include "ir/builder.h"
 #include "model/program.h"
 
 namespace crux {

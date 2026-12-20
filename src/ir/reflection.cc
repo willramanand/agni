@@ -10,10 +10,10 @@
 #include <set>
 #include <string>
 
+#include "ir/builder.h"
 #include "ir/checked_shape.h"
 #include "ir/record_layout.h"
 #include "ir/type_shape.h"
-#include "ir/builder.h"
 #include "model/annotation.h"
 #include "model/declarations.h"
 #include "model/display.h"

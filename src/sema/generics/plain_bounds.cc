@@ -8,12 +8,12 @@
 #include <utility>
 #include <vector>
 
+#include "ir/builder.h"
 #include "ir/checked_shape.h"
 #include "ir/data_layout.h"
 #include "ir/record_layout.h"
 #include "ir/type_shape.h"
 #include "language/capabilities.h"
-#include "ir/builder.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/generic_param.h"

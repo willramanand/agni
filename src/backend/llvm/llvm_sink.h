@@ -20,9 +20,9 @@
 #include "backend/llvm/llvm_api.h"
 #include "backend/llvm/sink_resources.h"
 #include "base/string_hash.h"
-#include "lowering/api/options.h"
 #include "ir/builder.h"
 #include "ir/sink.h"
+#include "lowering/api/options.h"
 #include "target.hpp"
 
 namespace crux {

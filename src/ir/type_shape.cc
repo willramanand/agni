@@ -10,8 +10,8 @@
 #include <utility>
 #include <vector>
 
-#include "ir/record_layout.h"
 #include "ir/builder.h"
+#include "ir/record_layout.h"
 #include "model/declarations.h"
 #include "model/program.h"
 #include "model/storage_layout.h"

@@ -9,10 +9,10 @@
 
 #include "backend/x64/sink.h"
 #include "backend/x64/unsupported.h"
+#include "ir/builder.h"
 #include "lowering/api/error_traces.h"
 #include "lowering/api/lower.h"
 #include "lowering/api/options.h"
-#include "ir/builder.h"
 #include "model/program.h"
 #include "partition/partition.h"
 #include "target.hpp"

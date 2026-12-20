@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "ir/checked_shape.h"
 #include "ir/builder.h"
+#include "ir/checked_shape.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/function.h"
