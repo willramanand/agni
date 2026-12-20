@@ -16,7 +16,7 @@
 #include "model/type_encoding.h"
 #include "model/type_name.h"
 #include "model/wide_constant.h"
-#include "target.hpp"
+#include "abi/CallingConvention.hpp"
 
 namespace crux {
 

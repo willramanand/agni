@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <string_view>
 
 namespace crux
 {
@@ -14,4 +16,8 @@ enum class Abi : std::uint8_t
     EfiApi = 3,
     VectorCall = 4
 };
+
+// The source spelling (`C`, `sysv64`, ..), and back (nullopt for an unknown name).
+const char* abi_name(Abi abi);
+std::optional<Abi> parse_abi(std::string_view name);
 } // namespace crux

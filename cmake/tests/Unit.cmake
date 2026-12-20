@@ -1,5 +1,5 @@
 add_executable(agni-calling-convention-tests tests/host/CallingConventionTests.cpp)
-target_link_libraries(agni-calling-convention-tests PRIVATE crux_frontend)
+target_link_libraries(agni-calling-convention-tests PRIVATE agni_abi)
 add_test(NAME calling-convention COMMAND agni-calling-convention-tests)
 set_tests_properties(calling-convention PROPERTIES LABELS fast)
 
@@ -147,7 +147,7 @@ target_sources(crux-type-tests PRIVATE tests/syntax/parser_test.cc
   src/syntax/path_spans.cc tests/syntax/path_spans_test.cc
   tests/syntax/annotations_test.cc tests/base/depth_limits_test.cc)
 target_include_directories(crux-type-tests PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(crux-type-tests PRIVATE agni_protocol agni_diagnostic_options agni_base agni_platform Threads::Threads
+target_link_libraries(crux-type-tests PRIVATE agni_abi agni_protocol agni_diagnostic_options agni_base agni_platform Threads::Threads
   agni_ast_arena agni_stack agni_cache_hash)
 target_compile_options(crux-type-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 if(WIN32)

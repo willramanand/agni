@@ -1111,3 +1111,4 @@ src/lowering/statements.cpp,src/lowering/statements.cpp,lowering,src/lowering/st
 src/lowering/types.cpp,src/lowering/types.cpp,lowering,src/lowering/types.cc,7,all,agni_lowering,relocate or retain
 src/lowering/module.cpp,src/lowering/api/error_traces.cc,lowering,src/lowering/api/error_traces.cc,7,all,agni_lowering,share the emission trace setting with codegen workers
 src/lowering/ir.cpp,src/lowering/function_state.cpp,lowering,src/lowering/function_state.cc,7,all,agni_lowering,function checks and scratch slot lifetimes
+src/target.cpp,src/abi/CallingConvention.cpp,abi,src/abi/CallingConvention.cpp,3,all,agni_abi,calling convention spelling

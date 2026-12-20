@@ -137,9 +137,6 @@ bool c_bool_zeroext(const TargetDescription& target);
 // (by-value records refused E0609, never miscompiled).
 enum class CAggregateRule { Win64, SysV, Aapcs64, Unsupported };
 CAggregateRule c_aggregate_rule(const TargetDescription& target);
-// The source spelling (`C`, `sysv64`, ..), and back (nullopt for an unknown name).
-const char* abi_name(Abi abi);
-std::optional<Abi> parse_abi(std::string_view name);
 // Why `abi` has no meaning on `target` (E0608 text), or null when it does.
 const char* abi_unsupported(const TargetDescription& target, Abi abi);
 // The record rule, small-integer extension and `_Bool` extension of `abi` on `target` (the

@@ -9,7 +9,7 @@
 #include "model/declarations.h"
 #include "model/program.h"
 #include "model/type.h"
-#include "target.hpp"
+#include "abi/CallingConvention.hpp"
 
 namespace crux {
 

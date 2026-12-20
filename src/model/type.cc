@@ -15,7 +15,7 @@
 #include "language/capabilities.h"
 #include "model/storage_layout.h"
 #include "model/type_name.h"
-#include "target.hpp"
+#include "abi/CallingConvention.hpp"
 
 namespace crux {
 

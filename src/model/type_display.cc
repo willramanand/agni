@@ -13,7 +13,7 @@
 #include "source/package_spelling.h"
 #include "source/source_file.h"
 #include "source/span.h"
-#include "target.hpp"
+#include "abi/CallingConvention.hpp"
 
 namespace crux {
 
