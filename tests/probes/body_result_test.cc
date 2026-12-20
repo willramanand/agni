@@ -1,5 +1,7 @@
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <memory>
 #include <optional>
@@ -12,22 +14,24 @@
 #include "base/concurrency/worker_limits.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
+#include "model/body_effects.h"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
+#include "platform/environment.h"
 #include "sema/body/dispatch.h"
+#include "sema/body/instance_request.h"
 #include "sema/body/merge.h"
 #include "sema/body/result.h"
 #include "sema/body/task_plan.h"
 #include "source/source_file.h"
 #include "source/span.h"
 
-using namespace crux;
-
+namespace crux {
 namespace {
 
-void require(bool cond, const std::string& msg) {
+void Require(bool cond, const std::string& msg) {
   if (!cond) {
     std::fprintf(stderr, "FAIL: %s\n", msg.c_str());
     std::exit(1);
@@ -39,7 +43,7 @@ struct BuiltFixture {
   Program program;
 };
 
-BuiltFixture make_program() {
+BuiltFixture MakeProgram() {
   BuiltFixture fix;
   for (size_t ui = 0; ui < 4; ++ui) {
     auto src = std::make_unique<Source>(Source{
@@ -76,7 +80,7 @@ BuiltFixture make_program() {
   return fix;
 }
 
-std::string snapshot_state(
+std::string SnapshotState(
     const Program& p, const BodyMergeStats& stats,
     const std::vector<std::pair<size_t, std::string>>& instances,
     const std::vector<std::string>& effects) {
@@ -134,8 +138,8 @@ std::string snapshot_state(
   return out;
 }
 
-void run_parity_check(size_t jobs, std::string& out_serialized) {
-  BuiltFixture fix = make_program();
+void RunParityCheck(size_t jobs, std::string& out_serialized) {
+  BuiltFixture fix = MakeProgram();
   // Pre-existing diagnostic at sequence 10 to check monotonic continuation
   // across merge.
   fix.program.units[0]->source->diagnostics.push_back(
@@ -143,7 +147,7 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
 
   // A diagnostic can stop the serial prefix before any unit is ready for
   // workers.
-  require(PlanBodyTasks(fix.program, {}, 1000, 64, true).empty(),
+  Require(PlanBodyTasks(fix.program, {}, 1000, 64, true).empty(),
           "an empty active batch must not schedule uninitialized units");
 
   // Reverse unit order deliberately passed in to verify PlanBodyTasks
@@ -151,13 +155,13 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
   std::vector<BodyTaskKey> keys =
       PlanBodyTasks(fix.program, {3, 2, 1, 0}, 1000, 64, true);
 
-  require(!keys.empty(), "expected planned body tasks");
+  Require(!keys.empty(), "expected planned body tasks");
   for (size_t i = 0; i < keys.size(); ++i) {
-    require(keys[i].unit_index != 1, "snapshot_hydrated unit must be excluded");
+    Require(keys[i].unit_index != 1, "snapshot_hydrated unit must be excluded");
     if (i > 0) {
-      require(keys[i - 1] < keys[i],
+      Require(keys[i - 1] < keys[i],
               "plan_body_tasks keys must be strictly ordered");
-      require(static_cast<int64_t>(keys[i - 1].base_symbol) +
+      Require(static_cast<int64_t>(keys[i - 1].base_symbol) +
                       keys[i - 1].symbol_stride <=
                   keys[i].base_symbol,
               "symbol intervals overlap");
@@ -180,9 +184,9 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
         }
         const int32_t s0 = br.AllocSymbol();
         const int32_t s1 = br.AllocSymbol();
-        require(s0 == br.key.base_symbol && s1 == br.key.base_symbol + 1,
+        Require(s0 == br.key.base_symbol && s1 == br.key.base_symbol + 1,
                 "unexpected local symbol assignment");
-        require(!br.symbol_budget_exhausted,
+        Require(!br.symbol_budget_exhausted,
                 "symbol budget should not exhaust on 2 allocs");
 
         br.telemetry.bodies_checked = 1;
@@ -242,14 +246,14 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
         }
       });
 
-  require(raw_results.size() == keys.size(), "missing results");
-  require(stats.stopped_count == 1, "expected exactly 1 stopped task");
-  require(stats.unique_instances_committed == 3,
+  Require(raw_results.size() == keys.size(), "missing results");
+  Require(stats.stopped_count == 1, "expected exactly 1 stopped task");
+  Require(stats.unique_instances_committed == 3,
           "expected 3 unique canonical instances");
-  require(stats.duplicate_instances_deduped == keys.size() - 3,
+  Require(stats.duplicate_instances_deduped == keys.size() - 3,
           "expected remaining deduped");
   out_serialized =
-      snapshot_state(fix.program, stats, committed_instances, merged_effects);
+      SnapshotState(fix.program, stats, committed_instances, merged_effects);
 }
 
 }  // namespace
@@ -260,33 +264,33 @@ static int RunProbe() {
   {
     BodyResult r;
     r.ResetFor(BodyTaskKey{0, 0, false, 500, 2});
-    require(r.AllocSymbol() == 500, "first alloc mismatch");
-    require(r.AllocSymbol() == 501, "second alloc mismatch");
-    require(!r.symbol_budget_exhausted, "premature overflow");
-    require(r.AllocSymbol() == -1, "overflow did not clamp");
-    require(r.symbol_budget_exhausted, "overflow flag not set");
+    Require(r.AllocSymbol() == 500, "first alloc mismatch");
+    Require(r.AllocSymbol() == 501, "second alloc mismatch");
+    Require(!r.symbol_budget_exhausted, "premature overflow");
+    Require(r.AllocSymbol() == -1, "overflow did not clamp");
+    Require(r.symbol_budget_exhausted, "overflow flag not set");
 
     BodyResult hi;
     hi.ResetFor(BodyTaskKey{0, 0, false, INT32_MAX - 1, 1000});
-    require(hi.AllocSymbol() == INT32_MAX - 1, "INT32_MAX-1 alloc failed");
-    require(!hi.symbol_budget_exhausted, "premature overflow near INT32_MAX");
-    require(hi.AllocSymbol() == -1, "INT32_MAX cap did not stop safely");
-    require(hi.symbol_budget_exhausted, "INT32_MAX overflow flag not set");
+    Require(hi.AllocSymbol() == INT32_MAX - 1, "INT32_MAX-1 alloc failed");
+    Require(!hi.symbol_budget_exhausted, "premature overflow near INT32_MAX");
+    Require(hi.AllocSymbol() == -1, "INT32_MAX cap did not stop safely");
+    Require(hi.symbol_budget_exhausted, "INT32_MAX overflow flag not set");
 
     BodyResult neg;
     neg.ResetFor(BodyTaskKey{0, 0, false, -5, 10});
-    require(neg.AllocSymbol() == -1 && neg.symbol_budget_exhausted,
+    Require(neg.AllocSymbol() == -1 && neg.symbol_budget_exhausted,
             "negative base must fail");
   }
 
   // 1b. Dynamic stride shrink under tight INT32_MAX headroom & negative base
   // rejection.
   {
-    BuiltFixture tight_fix = make_program();
+    BuiltFixture tight_fix = MakeProgram();
     const auto shrunk =
         PlanBodyTasks(tight_fix.program, {0}, INT32_MAX - 10, 64, false);
-    require(shrunk.size() == 4, "tight range must not silently drop tasks");
-    require(shrunk[0].symbol_stride == 2,
+    Require(shrunk.size() == 4, "tight range must not silently drop tasks");
+    Require(shrunk[0].symbol_stride == 2,
             "expected dynamically shrunk stride=2");
     bool bad_arg = false;
     try {
@@ -294,41 +298,35 @@ static int RunProbe() {
     } catch (const std::invalid_argument&) {
       bad_arg = true;
     }
-    require(bad_arg,
+    Require(bad_arg,
             "negative initial_base_symbol must throw invalid_argument");
   }
 
   // 2. Test deterministic parity across jobs=1 and jobs=8 under reverse sleep
   // jitter.
   std::string serial_out, parallel_out;
-  run_parity_check(1, serial_out);
-  run_parity_check(8, parallel_out);
-  require(serial_out == parallel_out,
+  RunParityCheck(1, serial_out);
+  RunParityCheck(8, parallel_out);
+  Require(serial_out == parallel_out,
           "jobs=1 vs jobs=8 output diverged:\nSERIAL:\n" + serial_out +
               "\nPARALLEL:\n" + parallel_out);
 
   // 3. Verify kill switch AGNI_PARALLEL_BODIES=off.
-#ifdef _WIN32
-  _putenv_s("AGNI_PARALLEL_BODIES", "off");
-#else
-  ::setenv("AGNI_PARALLEL_BODIES", "off", 1);
-#endif
+  Require(ProcessVariable("AGNI_PARALLEL_BODIES", "off").Apply(),
+          "could not disable parallel bodies");
   const auto disabled = ReadBodyWorkerPolicy(8);
-  require(!disabled.enabled, "kill switch did not disable parallel bodies");
-  require(disabled.Workers(16) == 1, "kill switch did not clamp workers to 1");
-#ifdef _WIN32
-  _putenv_s("AGNI_PARALLEL_BODIES", "");
-#else
-  ::unsetenv("AGNI_PARALLEL_BODIES");
-#endif
+  Require(!disabled.enabled, "kill switch did not disable parallel bodies");
+  Require(disabled.Workers(16) == 1, "kill switch did not clamp workers to 1");
+  Require(ProcessVariable("AGNI_PARALLEL_BODIES").Apply(),
+          "could not restore parallel bodies");
 
-  // 4. Verify non-Stop exception rethrows deterministically.
   const auto resumed = ReadBodyWorkerPolicy(8);
-  require(
+  Require(
       disabled.Workers(16) == 1 && resumed.Workers(16) == 8 &&
           resumed.Workers(3) == 3 && resumed.Workers(0) == 1,
       "request worker selection changed after the environment was restored");
-  BuiltFixture err_fix = make_program();
+  // 4. Verify non-Stop exception rethrows deterministically.
+  BuiltFixture err_fix = MakeProgram();
   std::vector<BodyTaskKey> err_keys =
       PlanBodyTasks(err_fix.program, {0}, 100, 16, false);
   bool caught_runtime = false;
@@ -342,7 +340,7 @@ static int RunProbe() {
   } catch (const std::runtime_error& e) {
     caught_runtime = std::string(e.what()) == "boom_l4_10";
   }
-  require(caught_runtime, "non-Stop worker exception was not rethrown");
+  Require(caught_runtime, "non-Stop worker exception was not rethrown");
 
   std::printf(
       "ok l4_10_body_result (tasks=%zu, jobs=1_eq_8, symbol_bounds, "
@@ -351,9 +349,11 @@ static int RunProbe() {
   return 0;
 }
 
+}  // namespace crux
+
 int main() {
   try {
-    return RunProbe();
+    return crux::RunProbe();
   } catch (const std::exception& error) {
     std::fprintf(stderr, "%s\n", error.what());
     return 1;
