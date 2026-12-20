@@ -106,6 +106,7 @@
 #include "sema/generics/instance_bounds.h"
 #include "sema/generics/settle_instances.h"
 #include "sema/generics/parameters.h"
+#include "sema/generics/bounds.h"
 #include "sema/generics/self_types.h"
 #include "sema/generics/callable_bounds.h"
 #include "sema/generics/interface_bounds.h"
@@ -2192,8 +2193,6 @@ std::pair<Structure*, Enumeration*> find_template(Program& program, Unit& unit,
     }
     return {};
 }
-const GenericParam* associated_type_bound_in(Program& program, Unit& owner,
-                                             const AssociatedType& a);
 Type expand_generic_alias(Program& program, Unit& owner, const TypeAlias& alias,
                           std::vector<Type> args, const Type& use);
 TypeAlias* find_generic_alias(Program& program, Unit& unit, const std::string& name, Module** owner,
@@ -2961,7 +2960,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                     borrows = borrows || a.ref;
                     copies = copies || associated_copies(a);
                     if (owner) {
-                        if (const auto* b = associated_type_bound_in(program, *owner, a)) {
+                        if (const auto* b = AssociatedTypeBound(program, *owner, a)) {
                             plain_proj = plain_proj || b->plain_bound;
                             share_proj = share_proj || b->share_bound;
                             transfer_proj = transfer_proj || b->transfer_bound;
@@ -4216,357 +4215,6 @@ std::string const_for_bound_miss(Program& program, const GenericParam& param,
     return {};
 }
 namespace {
-// Resolve all linear parameters before reading bounds. A function signature
-// in one bound can name a parameter declared later in the same list.
-void sync_parameter_traits(GenericParam& p) {
-    if (p.type.form != Type::Parameter) {
-        return;
-    }
-    if (!p.copy_bound && !p.plain_bound && !p.share_bound && !p.transfer_bound &&
-        !p.reload_safe_bound && !p.linear_bound && !p.ref &&
-        !(p.fn_signature && !p.transfer_bound)) {
-        return;
-    }
-    if (!p.type.traits) {
-        p.type.traits = std::make_shared<TypeTraits>();
-    }
-    p.type.traits->copyable = !p.linear_bound && (p.copy_bound || p.plain_bound);
-    p.type.traits->linear = p.linear_bound;
-    p.type.traits->linear_root = p.linear_bound;
-    p.type.traits->plain = p.plain_bound;
-    p.type.traits->share = p.share_bound;
-    p.type.traits->transfer = p.transfer_bound;
-    p.type.traits->reload_safe = p.reload_safe_bound;
-    p.type.traits->borrows = p.ref || (p.fn_signature && !p.transfer_bound);
-    p.type.traits->mutable_borrows = p.type.traits->borrows && !p.type.traits->copyable;
-    p.type.traits->zero_valid = false;
-}
-void prepare_parameter_traits(std::vector<GenericParam>& generics) {
-    for (auto& p : generics) {
-        if (!p.interfaces.empty() && p.bounds.empty()) {
-            continue;
-        }
-        p.linear_bound = p.linear;
-        p.type.traits.reset();
-        if (p.linear && p.type.form == Type::Parameter) {
-            p.type.traits = std::make_shared<TypeTraits>();
-            p.type.traits->copyable = false;
-            p.type.traits->linear = true;
-            p.type.traits->linear_root = true;
-            p.type.traits->share = false;
-            p.type.traits->transfer = false;
-            p.type.traits->reload_safe = false;
-            p.type.traits->plain = false;
-            p.type.traits->zero_valid = false;
-        }
-    }
-}
-// Plain implies copyable (D677), which a Linear bound forbids (either order).
-void plain_linear_in(Source& source, const GenericParam& p) {
-    if (p.plain_bound && p.linear_bound) {
-        source.fail("E0102",
-                    "type parameter '" + p.name +
-                        "' cannot be both Plain and Linear (Plain types are copyable)",
-                    p.span);
-    }
-}
-void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& generics,
-                       bool function_bounds = false);
-const GenericParam* associated_type_bound_in(Program& program, Unit& owner,
-                                             const AssociatedType& a) {
-    if (a.bound.empty()) {
-        return nullptr;
-    }
-    if (!a.bound_resolved) {
-        if (active_body_ctx && active_body_ctx->speculative) {
-            DeferNonInstanceTask();
-        }
-        a.bound_resolved = true;
-        const auto* scope = ActiveTypeParameters(program);
-        SetActiveTypeParameters(program, nullptr);
-        struct Restore {
-            Program& program;
-            const std::vector<GenericParam>* scope;
-            ~Restore() {
-                SetActiveTypeParameters(program, scope);
-            }
-        } restore{program, scope};
-        resolve_bounds_in(program, owner, a.bound, false);
-        // RF2.d.7 (F-049): Copy / Plain / Share / Transfer join the interface bounds.
-        const auto& b = a.bound.front();
-        if (b.linear_bound || b.reload_safe_bound || b.record_bound || b.enum_bound) {
-            owner.source->fail("E0901",
-                               "a linear / ReloadSafe / Record bound on associated type '" +
-                                   a.name + "' is not supported",
-                               a.span);
-        }
-    }
-    return &a.bound.front();
-}
-// Spec 11 gives the shipped Order one prerequisite. Resolve it after all written
-// bounds so explicit Eq works in either order. Both lang items live in std.ops.
-void imply_order_equality(const Program& program, Source& source, GenericParam& p) {
-    const auto* eq = program.lang_interface(LangItem::Eq);
-    Unit* owner = nullptr;
-    for (const auto& [unit, bound] : p.interfaces) {
-        if (program.is_lang_item(LangItem::Order, bound)) {
-            owner = unit;
-            break;
-        }
-    }
-    if (!owner || !eq) {
-        return;
-    }
-    for (size_t i = 0; i < p.interfaces.size(); ++i) {
-        if (p.interfaces[i].second == eq) {
-            if (!p.interface_args[i].empty()) {
-                source.fail("E0101",
-                            "Order requires Eq with Self; a bound cannot also name Eq with "
-                            "another argument",
-                            p.span);
-            }
-            return;
-        }
-    }
-    // bounded_requirement_fails reads the member's added bounds from the end.
-    p.interfaces.emplace(p.interfaces.begin(), owner, eq);
-    p.interface_args.emplace(p.interface_args.begin());
-}
-void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& generics,
-                       bool function_bounds) {
-    auto& source = ActiveUnitSource(unit);
-    prepare_parameter_traits(generics);
-    for (auto& p : generics) {
-        if (!p.interfaces.empty() && p.bounds.empty()) {
-            continue;
-        }
-        p.interfaces.clear();
-        p.interface_args.clear();
-        p.fn_signature.reset();
-        p.fn_bound_mutable = p.fn_bound_once = false;
-        p.copy_bound = p.plain_bound = false;
-        p.share_bound = p.transfer_bound = p.reload_safe_bound = false;
-        p.record_bound = p.enum_bound = false;
-        p.no_drop_bound = p.owned_bound = false;
-        if (p.default_type) {
-            source.fail("E0102",
-                        "type parameter '" + p.name +
-                            "' cannot have a default (defaults are for interface parameters)",
-                        p.span);
-        }
-        for (size_t bound_index = 0; bound_index < p.bounds.size(); ++bound_index) {
-            const auto& path = p.bounds[bound_index];
-            const TypeArguments* written_args =
-                bound_index < p.bound_args.size() ? p.bound_args[bound_index].get() : nullptr;
-            if (path == "Fn" || path == "FnMut" || path == "FnOnce") {
-                if (!p.fn_bound) {
-                    std::string message = "bound '" + path + "' needs its signature: write `";
-                    message += p.name;
-                    message += ": ";
-                    message += path;
-                    message += "(A): R`";
-                    source.fail("E0102", message, p.span);
-                }
-                if (!function_bounds) {
-                    source.fail("E0901",
-                                "a closure bound on a type's parameter is not implemented; bound a "
-                                "generic fn's parameter",
-                                p.span);
-                }
-                const auto other_bound = [](const std::string& bound) {
-                    return bound != "Share" && bound != "Transfer";
-                };
-                const auto others = std::count_if(p.bounds.begin(), p.bounds.end(), other_bound);
-                if (others != 1 || p.linear) {
-                    source.fail("E0901",
-                                "a closure bound '" + path +
-                                    "' combined with other bounds "
-                                    "is not implemented; give '" +
-                                    p.name + "' only the Fn bound",
-                                p.span);
-                }
-                std::vector<Type> params;
-                for (const auto& t : *p.fn_bound->params) {
-                    params.push_back(ResolveType(program, unit, t, p.span));
-                }
-                const Type fn_res = ResolveType(program, unit, *p.fn_bound->element, p.span);
-                ValidateFnBoundLending(source, p, path, fn_res);
-                p.fn_signature = Type::function_pointer(std::move(params), fn_res, false);
-                p.fn_bound_mutable = path == "FnMut";
-                p.fn_bound_once = path == "FnOnce";
-                continue;
-            }
-            if (path == "Linear") {
-                source.fail("E0102",
-                            "'Linear' is not a bound: write the prefix `<linear " + p.name +
-                                ">` (linear admission is a parameter prefix)",
-                            p.span);
-            }
-            if (path == "Plain") {
-                if (p.plain_bound) {
-                    source.fail("E0101", "duplicate bound 'Plain'", p.span);
-                }
-                p.plain_bound = true;
-                plain_linear_in(source, p);
-                if (!p.type.traits) {
-                    p.type.traits = std::make_shared<TypeTraits>();
-                }
-                continue;
-            }
-            if ((path == "Share" || path == "Transfer" || path == "ReloadSafe") &&
-                !HasScopeItem(unit, path)) {
-                bool& flag = path == "Share"      ? p.share_bound
-                             : path == "Transfer" ? p.transfer_bound
-                                                  : p.reload_safe_bound;
-                if (flag) {
-                    source.fail("E0101", "duplicate bound '" + path + "'", p.span);
-                }
-                flag = true;
-                continue;
-            }
-            if (path == "Copy") {
-                if (p.copy_bound) {
-                    source.fail("E0101", "duplicate bound 'Copy'", p.span);
-                }
-                p.copy_bound = true;
-                if (p.linear_bound) {
-                    source.fail("E0102",
-                                "type parameter '" + p.name +
-                                    "' cannot be both linear and Copy (linear types are "
-                                    "never copyable)",
-                                p.span);
-                }
-                if (p.copy_bound && !p.type.traits) {
-                    p.type.traits = std::make_shared<TypeTraits>();
-                }
-                continue;
-            }
-            if (TryStructuralBound(source, p, path, HasScopeItem(unit, path))) {
-                continue;
-            }
-            Module* home = &unit.module;
-            std::string name = path;
-            if (auto dot = path.rfind('.'); dot != std::string::npos) {
-                std::tie(home, name) =
-                    ExactMember(program, unit, path.substr(0, dot), path.substr(dot + 1));
-            } else if (Module* imported = FindImportedInterface(program, unit, name)) {
-                home = imported;
-            }
-            if (!home) {
-                source.fail("E0102", "unknown interface '" + display_name(path) + "'", p.span);
-            }
-            const Interface* interface = nullptr;
-            for (const auto& candidate : home->interfaces) {
-                if (candidate.name == name) {
-                    interface = &candidate;
-                }
-            }
-            if (!interface) {
-                source.fail("E0102",
-                            "unknown interface '" + display_name(path) + "' in the bounds of '" +
-                                p.name + "'",
-                            p.span);
-            }
-            if (interface->poisoned) {
-                throw Poisoned{};
-            }
-            if (home != &unit.module && !interface->public_symbol) {
-                source.fail("E0111",
-                            "interface '" + display_name(path) + "' is private to module " +
-                                home->name,
-                            p.span);
-            }
-            if (program.is_lang_item(LangItem::Record, interface)) {
-                if (p.record_bound) {
-                    source.fail("E0101", "duplicate bound 'Record'", p.span);
-                }
-                p.record_bound = true;
-                continue;
-            }
-            if (program.is_lang_item(LangItem::Enum, interface)) {
-                if (p.enum_bound) {
-                    source.fail("E0101", "duplicate bound 'Enum'", p.span);
-                }
-                p.enum_bound = true;
-                continue;
-            }
-            std::vector<Type> arguments;
-            const size_t given = written_args ? written_args->size() : 0;
-            if (given > interface->generics.size()) {
-                source.fail("E0102",
-                            "interface " + display_name(path) + " takes " +
-                                std::to_string(interface->generics.size()) + " type argument(s), " +
-                                std::to_string(given) + " given",
-                            p.span);
-            }
-            for (size_t i = 0; i < given; ++i) {
-                const auto& argument = (*written_args)[i];
-                if (argument.value) {
-                    source.fail("E0102", "interface type arguments are types", argument.span);
-                }
-                auto resolved = ResolveType(program, unit, argument.type, argument.span);
-                if (TypeMentionsParameter(resolved)) {
-                    source.fail("E0901",
-                                "a bound argument naming a type parameter is not implemented; "
-                                "write a concrete type",
-                                argument.span);
-                }
-                arguments.push_back(std::move(resolved));
-            }
-            for (size_t i = given; i < interface->generics.size(); ++i) {
-                if (!interface->generics[i].default_type) {
-                    source.fail("E0102",
-                                "bound " + display_name(path) + " needs its type argument(s): " +
-                                    "write `" + p.name + ": " + display_name(path) + "<..>`",
-                                p.span);
-                }
-            }
-            Unit* owner = nullptr;
-            for (auto& u : program.units) {
-                if (&u->module == home) {
-                    owner = u.get();
-                }
-            }
-            for (const auto& [_, earlier] : p.interfaces) {
-                if (earlier == interface) {
-                    source.fail("E0101", "duplicate bound '" + display_name(path) + "'", p.span);
-                }
-            }
-            p.interfaces.emplace_back(owner, interface);
-            p.interface_args.push_back(std::move(arguments));
-        }
-        imply_order_equality(program, source, p);
-        p.projections.clear();
-        if (p.type.form == Type::Parameter) {
-            for (const auto& [owner, interface] : p.interfaces) {
-                for (const auto& a : interface->types) {
-                    const auto* bound =
-                        owner ? associated_type_bound_in(program, *owner, a) : nullptr;
-                    if (!bound) {
-                        continue;
-                    }
-                    GenericParam q;
-                    q.name = p.name + "." + a.name;
-                    q.span = p.span;
-                    q.type = projection_type(p.type, a.name, a.ref, associated_copies(a),
-                                             bound->plain_bound, bound->share_bound,
-                                             bound->transfer_bound, bound->reload_safe_bound);
-                    q.interfaces = bound->interfaces;
-                    q.interface_args = bound->interface_args;
-                    q.copy_bound = bound->copy_bound;
-                    q.plain_bound = bound->plain_bound;
-                    q.share_bound = bound->share_bound;
-                    q.transfer_bound = bound->transfer_bound;
-                    q.reload_safe_bound = bound->reload_safe_bound;
-                    p.projections.push_back(std::move(q));
-                }
-                AppendAsyncOpProjections(program, p, p.type, owner, *interface, p.span,
-                                            p.name + ".");
-            }
-        }
-        sync_parameter_traits(p);
-    }
-}
 struct ExpectedType {
     const Type* ptr = nullptr;
     constexpr ExpectedType() noexcept : ptr(nullptr) {}
@@ -7923,7 +7571,7 @@ class Checker : private FunctionContext {
                     if (a.name != name) {
                         continue;
                     }
-                    if (const auto* b = associated_type_bound_in(program, owner, a)) {
+                    if (const auto* b = AssociatedTypeBound(program, owner, a)) {
                         plain_proj = plain_proj || b->plain_bound;
                         share_proj = share_proj || b->share_bound;
                         transfer_proj = transfer_proj || b->transfer_bound;
@@ -20648,7 +20296,7 @@ class Checker : private FunctionContext {
                 for (auto& p : st.const_for->bounds) {
                     p.type = ScopedParameter(unit, st.span, p.name);
                 }
-                resolve_bounds_in(program, unit, st.const_for->bounds, false);
+                ResolveBounds(program, unit, st.const_for->bounds, BoundSite::kLocal);
                 std::vector<GenericParam> loop_params;
                 if (const auto* active_params = ActiveTypeParameters(program)) {
                     loop_params = *active_params;
@@ -20912,7 +20560,7 @@ class Checker : private FunctionContext {
                 for (auto& p : st.const_for->bounds) {
                     p.type = ScopedParameter(unit, st.span, p.name);
                 }
-                resolve_bounds_in(program, unit, st.const_for->bounds, false);
+                ResolveBounds(program, unit, st.const_for->bounds, BoundSite::kLocal);
             }
             GenericParam field_param;
             if (!st.const_for->bounds.empty()) {
@@ -25137,9 +24785,9 @@ class Phases {
                     recovery_.Check(*unit->source, structure, [&] {
                         if (structure.ref_struct) {
                             const TypeParameters scope(program, structure.generics);
-                            resolve_bounds(*unit, structure.generics, false, true);
+                            ResolveBounds(program, *unit, structure.generics, BoundSite::kRefStruct);
                         } else {
-                            resolve_bounds(*unit, structure.generics);
+                            ResolveBounds(program, *unit, structure.generics, BoundSite::kType);
                         }
                     });
                 }
@@ -25147,14 +24795,14 @@ class Phases {
             for (auto& enumeration : unit->module.enumerations) {
                 if (!enumeration.generics.empty()) {
                     recovery_.Check(*unit->source, enumeration,
-                         [&] { resolve_bounds(*unit, enumeration.generics); });
+                         [&] { ResolveBounds(program, *unit, enumeration.generics, BoundSite::kType); });
                 }
             }
             // RF2.d.6 (F-035): `type PassFn<B: Backend> = &Fn(&mut Pass<B>);` — the target's
             // instances see B's bounds, and each use checks its arguments (instantiate_type).
             for (auto& alias : unit->module.aliases) {
                 if (!alias.generics.empty()) {
-                    recovery_.Check(*unit->source, alias, [&] { resolve_bounds(*unit, alias.generics); });
+                    recovery_.Check(*unit->source, alias, [&] { ResolveBounds(program, *unit, alias.generics, BoundSite::kType); });
                 }
             }
         }
@@ -25492,7 +25140,7 @@ class Phases {
                         }
                     }
                     for (const auto& a : interface.types) {
-                        associated_type_bound(*unit, a); // R4-2: bounds resolve, used or not
+                        AssociatedTypeBound(program, *unit, a); // R4-2: bounds resolve, used or not
                     }
                 });
                 if (interface.poisoned) {
@@ -25534,7 +25182,7 @@ class Phases {
                     }
                     self_p.interface_args.push_back(std::move(self_iargs));
                     for (const auto& a : interface.types) {
-                        const auto* bound = associated_type_bound(*unit, a);
+                        const auto* bound = AssociatedTypeBound(program, *unit, a);
                         if (!bound) {
                             continue;
                         }
@@ -25617,7 +25265,7 @@ class Phases {
                     }
                     const TypeParameters scope(program, f);
                     if (!parent) {
-                        resolve_bounds(*unit, f);
+                        ResolveBounds(program, *unit, f.generics, BoundSite::kFunction);
                     }
                     if (binding != lexical_binders.end()) {
                         binding->second.bounds_ready = true;
@@ -26467,294 +26115,6 @@ class Phases {
             });
         }
     }
-    // R4c c3 (D115): each bound names an interface (local or `alias::I`, visible) -> the
-    // parameter's method source. Bounds are not types: no Self / alias / generic interfaces.
-    void resolve_bounds(Unit& unit, Function& f) {
-        resolve_bounds(unit, f.generics, true);
-    }
-    // R4-2 (D1013): `type Name: B1 + B2;` resolved once, in the interface's unit `owner`.
-    // RF2.d.7 (F-049): the Copy / Plain / Share / Transfer markers join the interface bounds
-    // (every binding must meet them, check_associated_bounds / associated_bound_miss). Null
-    // when Name has no bound.
-    const GenericParam* associated_type_bound(Unit& owner, const AssociatedType& a) {
-        return associated_type_bound_in(program, owner, a);
-    }
-    static void plain_linear(Source& source, const GenericParam& p) {
-        plain_linear_in(source, p);
-    }
-    void resolve_bounds(Unit& unit, std::vector<GenericParam>& generics,
-                        bool function_bounds = false, bool allow_fn_bounds = false) {
-        auto& source = *unit.source;
-        prepare_parameter_traits(generics);
-        for (auto& p : generics) {
-            if (!p.interfaces.empty() && p.bounds.empty()) {
-                sync_parameter_traits(p);
-                continue;
-            }
-            p.interfaces.clear();
-            p.interface_args.clear();
-            p.fn_signature.reset();
-            p.fn_bound_mutable = p.fn_bound_once = false;
-            p.copy_bound = p.plain_bound = false;
-            p.share_bound = p.transfer_bound = p.reload_safe_bound = false;
-            p.record_bound = p.enum_bound = false;
-            p.no_drop_bound = p.owned_bound = false;
-            if (p.default_type) {
-                source.fail("E0102",
-                            "type parameter '" + p.name +
-                                "' cannot have a default (defaults are for interface parameters)",
-                            p.span);
-            }
-            for (size_t bound_index = 0; bound_index < p.bounds.size(); ++bound_index) {
-                const auto& path = p.bounds[bound_index];
-                const TypeArguments* written_args =
-                    bound_index < p.bound_args.size() ? p.bound_args[bound_index].get() : nullptr;
-                // R4d d3 slice 2 (D747): `F: Fn(A): R` / `FnMut(A): R` on a generic fn's own
-                // parameter or `ref struct` type parameter; static dispatch per closure type.
-                if (path == "Fn" || path == "FnMut" || path == "FnOnce") {
-                    if (!p.fn_bound) {
-                        std::string message = "bound '" + path + "' needs its signature: write `";
-                        message += p.name;
-                        message += ": ";
-                        message += path;
-                        message += "(A): R`";
-                        source.fail("E0102", message, p.span);
-                    }
-                    const bool has_transfer =
-                        std::ranges::any_of(p.bounds, [&](const std::string& bound) {
-                            return bound == "Transfer" && !HasScopeItem(unit, bound);
-                        });
-                    if (!function_bounds && (!allow_fn_bounds || (!p.ref && !has_transfer))) {
-                        source.fail("E0901",
-                                    "a closure bound on a type's parameter is not implemented; "
-                                    "bound a generic fn's parameter",
-                                    p.span);
-                    }
-                    // R8.1 (D861): the Share / Transfer markers may join the Fn bound
-                    // (`F: FnOnce(): R + Transfer`, thread::spawn); markers read the closure's
-                    // captures.
-                    const auto other_bound = [](const std::string& bound) {
-                        return bound != "Share" && bound != "Transfer";
-                    };
-                    const auto others =
-                        std::count_if(p.bounds.begin(), p.bounds.end(), other_bound);
-                    if (others != 1 || p.linear) {
-                        source.fail("E0901",
-                                    "a closure bound '" + path +
-                                        "' combined with other bounds "
-                                        "is not implemented; give '" +
-                                        p.name + "' only the Fn bound",
-                                    p.span);
-                    }
-                    // Part by part: the signature may name type parameters (`Fn(T): U`),
-                    // which a `fn(..)` pointer type may not (E0901).
-                    std::vector<Type> params;
-                    for (const auto& t : *p.fn_bound->params) {
-                        params.push_back(ResolveType(program, unit, t, p.span));
-                    }
-                    const Type fn_res = ResolveType(program, unit, *p.fn_bound->element, p.span);
-                    ValidateFnBoundLending(source, p, path, fn_res);
-                    p.fn_signature = Type::function_pointer(std::move(params), fn_res, false);
-                    p.fn_bound_mutable = path == "FnMut";
-                    p.fn_bound_once = path == "FnOnce";
-                    continue;
-                }
-                // D-C130: the old bound spelling is an error whose fix is the prefix.
-                if (path == "Linear") {
-                    source.fail("E0102",
-                                "'Linear' is not a bound: write the prefix `<linear " + p.name +
-                                    ">` (linear admission is a parameter prefix)",
-                                p.span);
-                }
-                // H2.3b (D575): `Plain` = builtin marker bound, satisfied exactly when the
-                // inferred property holds (PlainType); no impl can grant it.
-                if (path == "Plain") {
-                    if (p.plain_bound) {
-                        source.fail("E0101", "duplicate bound 'Plain'", p.span);
-                    }
-                    p.plain_bound = true;
-                    plain_linear(source, p);
-                    // D677: every Plain type is copyable, so `T: Plain` values copy.
-                    if (!p.type.traits) {
-                        p.type.traits = std::make_shared<TypeTraits>();
-                    }
-                    continue;
-                }
-                // H4.1: `Share` / `Transfer` = builtin marker bounds, satisfied exactly when
-                // the structural property holds (MarkerType) or the type opts in unsafely. A
-                // user item of that name in scope (declared or imported) is not the builtin.
-                if ((path == "Share" || path == "Transfer" || path == "ReloadSafe") &&
-                    !HasScopeItem(unit, path)) {
-                    bool& flag = path == "Share"      ? p.share_bound
-                                 : path == "Transfer" ? p.transfer_bound
-                                                      : p.reload_safe_bound;
-                    if (flag) {
-                        source.fail("E0101", "duplicate bound '" + path + "'", p.span);
-                    }
-                    flag = true;
-                    continue;
-                }
-                // D458 / D121: `Copy` is the builtin marker bound (stdlib/std/ops.agni names it).
-                if (path == "Copy") {
-                    if (p.copy_bound) {
-                        source.fail("E0101", "duplicate bound '" + path + "'", p.span);
-                    }
-                    p.copy_bound = true;
-                    if (p.linear_bound) {
-                        source.fail("E0102",
-                                    "type parameter '" + p.name +
-                                        "' cannot be both linear and Copy (linear types are "
-                                        "never copyable)",
-                                    p.span);
-                    }
-                    if (p.copy_bound && !p.type.traits) {
-                        // A fresh traits object: the parameter's memoized facts are its own.
-                        p.type.traits = std::make_shared<TypeTraits>();
-                    }
-                    continue;
-                }
-                if (TryStructuralBound(source, p, path, HasScopeItem(unit, path))) {
-                    continue;
-                }
-                Module* home = &unit.module;
-                std::string name = path;
-                if (auto dot = path.rfind('.'); dot != std::string::npos) {
-                    std::tie(home, name) =
-                        ExactMember(program, unit, path.substr(0, dot), path.substr(dot + 1));
-                } else if (Module* imported = FindImportedInterface(program, unit, name)) {
-                    home = imported;
-                }
-                if (!home) {
-                    source.fail("E0102", "unknown interface '" + display_name(path) + "'", p.span);
-                }
-                const Interface* interface = nullptr;
-                for (const auto& candidate : home->interfaces) {
-                    if (candidate.name == name) {
-                        interface = &candidate;
-                    }
-                }
-                if (!interface) {
-                    source.fail("E0102",
-                                "unknown interface '" + display_name(path) +
-                                    "' in the bounds of '" + p.name + "'",
-                                p.span);
-                }
-                if (interface->poisoned) {
-                    throw Poisoned{};
-                }
-                if (home != &unit.module && !interface->public_symbol) {
-                    source.fail("E0111",
-                                "interface '" + display_name(path) + "' is private to module " +
-                                    home->name,
-                                p.span);
-                }
-                if (const auto info = FindDeprecation(interface->annotations)) {
-                    EmitDeprecationWarning(program, unit, source, p.span, interface->name, *info,
-                                             interface);
-                }
-                if (program.is_lang_item(LangItem::Record, interface)) {
-                    if (p.record_bound) {
-                        source.fail("E0101", "duplicate bound 'Record'", p.span);
-                    }
-                    p.record_bound = true;
-                    continue;
-                }
-                if (program.is_lang_item(LangItem::Enum, interface)) {
-                    if (p.enum_bound) {
-                        source.fail("E0101", "duplicate bound 'Enum'", p.span);
-                    }
-                    p.enum_bound = true;
-                    continue;
-                }
-                // c7 slice 3: an omitted interface arg takes its default (`T: ops::Add` =
-                // `ops::Add<T>`). c7 slice 5 (D737): written args (`T: ops::Mul<f32>`) are
-                // concrete types; one naming a type parameter waits (E0901).
-                std::vector<Type> arguments;
-                const size_t given = written_args ? written_args->size() : 0;
-                if (given > interface->generics.size()) {
-                    source.fail("E0102",
-                                "interface " + display_name(path) + " takes " +
-                                    std::to_string(interface->generics.size()) +
-                                    " type argument(s), " + std::to_string(given) + " given",
-                                p.span);
-                }
-                for (size_t i = 0; i < given; ++i) {
-                    const auto& argument = (*written_args)[i];
-                    if (argument.value) {
-                        source.fail("E0102", "interface type arguments are types", argument.span);
-                    }
-                    auto resolved = ResolveType(program, unit, argument.type, argument.span);
-                    if (TypeMentionsParameter(resolved)) {
-                        source.fail("E0901",
-                                    "a bound argument naming a type parameter is not "
-                                    "implemented; write a concrete type",
-                                    argument.span);
-                    }
-                    arguments.push_back(std::move(resolved));
-                }
-                for (size_t i = given; i < interface->generics.size(); ++i) {
-                    if (!interface->generics[i].default_type) {
-                        source.fail("E0102",
-                                    "bound " + display_name(path) +
-                                        " needs its type argument(s): " + "write `" + p.name +
-                                        ": " + display_name(path) + "<..>`",
-                                    p.span);
-                    }
-                }
-                Unit* owner = nullptr;
-                for (auto& u : program.units) {
-                    if (&u->module == home) {
-                        owner = u.get();
-                    }
-                }
-                for (const auto& [_, earlier] : p.interfaces) {
-                    if (earlier == interface) {
-                        source.fail("E0101", "duplicate bound '" + display_name(path) + "'",
-                                    p.span);
-                    }
-                }
-                p.interfaces.emplace_back(owner, interface);
-                p.interface_args.push_back(std::move(arguments));
-            }
-            imply_order_equality(program, source, p);
-            // R4-2 (D1013): each bounded associated type of a bound gives the projection
-            // `T.Name` its bounds (one level), so `T.Device` meets `D: Device` and its methods
-            // dispatch per instance like `T`'s.
-            p.projections.clear();
-            if (p.type.form == Type::Parameter) {
-                for (const auto& [owner, interface] : p.interfaces) {
-                    for (const auto& a : interface->types) {
-                        const auto* bound = owner ? associated_type_bound(*owner, a) : nullptr;
-                        if (!bound) {
-                            continue;
-                        }
-                        GenericParam q;
-                        q.name = p.name + "." + a.name;
-                        q.span = p.span;
-                        q.type = projection_type(p.type, a.name, a.ref, associated_copies(a),
-                                                 bound->plain_bound, bound->share_bound,
-                                                 bound->transfer_bound, bound->reload_safe_bound);
-                        q.interfaces = bound->interfaces;
-                        q.interface_args = bound->interface_args;
-                        // RF2.d.7 (F-049): the markers too (MarkerRule / PlainRule / bound
-                        // checks read them off the scope's projection).
-                        q.copy_bound = bound->copy_bound;
-                        q.plain_bound = bound->plain_bound;
-                        q.share_bound = bound->share_bound;
-                        q.transfer_bound = bound->transfer_bound;
-                        q.reload_safe_bound = bound->reload_safe_bound;
-                        p.projections.push_back(std::move(q));
-                    }
-                    AppendAsyncOpProjections(program, p, p.type, owner, *interface, p.span,
-                                                p.name + ".");
-                }
-            }
-            // R8.1 (D861): `F: FnOnce(): R + Transfer` may outlive the caller's frame (another
-            // thread runs it), so a Transfer closure bound does not imply `ref`: the closure
-            // must own its captures (E0204 at the call) and the body may box or store it.
-            sync_parameter_traits(p);
-        }
-    }
     // R4c c2 (spec 11 Interface conformance), after the unit's signatures resolved. Slice 1:
     // the impl lives in the target struct's module (an impl of a local interface for a foreign
     // type is E0901 until slice 2; one in a third module is E0705).
@@ -27531,7 +26891,7 @@ class Phases {
             recover(*b.unit->source, [&] {
                 for (const auto& a : b.interface->types) {
                     const auto* bound =
-                        a.name == b.name && b.owner ? associated_type_bound(*b.owner, a) : nullptr;
+                        a.name == b.name && b.owner ? AssociatedTypeBound(program, *b.owner, a) : nullptr;
                     if (!bound) {
                         continue;
                     }
@@ -27970,7 +27330,7 @@ class Phases {
         if (statement_generics.empty()) {
             return;
         }
-        resolve_bounds(unit, statement_generics);
+        ResolveBounds(program, unit, statement_generics, BoundSite::kType);
         Program::ConformanceConditions conditions;
         conditions.reserve(statement_generics.size());
         for (const auto& p : statement_generics) {

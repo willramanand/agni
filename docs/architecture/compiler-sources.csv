@@ -1022,3 +1022,5 @@ src/hash.hpp,src/base/hash.h,base,src/base/hash.h,3,all,,hashing interface
 src/hash.cpp,src/base/hash.cc,base,src/base/hash.cc,3,all,agni_cache_hash,streaming and one-shot hashing
 src/checker.cpp,src/sema/generics/self_types.h,sema,src/sema/generics/self_types.h,6,all,,resolve Self and determine borrows for async requirement projections
 src/checker.cpp,src/sema/generics/self_types.cc,sema,src/sema/generics/self_types.cc,6,all,crux_frontend,resolve Self and determine borrows for async requirement projections
+src/checker.cpp,src/sema/generics/bounds.h,sema,src/sema/generics/bounds.h,6,all,,resolve declaration and local generic bounds with explicit source and closure policies
+src/checker.cpp,src/sema/generics/bounds.cc,sema,src/sema/generics/bounds.cc,6,all,crux_frontend,resolve declaration and local generic bounds with explicit source and closure policies
