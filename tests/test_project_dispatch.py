@@ -92,6 +92,36 @@ class ProjectDispatch(unittest.TestCase):
                 data = self.report(*args, "--json", status=1)
                 self.assertEqual(data["diagnostics"], [dict(code=code, message=message)])
 
+    def test_package_commands(self):
+        created = self.report("new", "dep", "--lib", "--json", status=0)
+        self.assertEqual(created["diagnostics"], [])
+        self.assertTrue((self.cwd / "dep/agni.toml").is_file())
+        for args in (["add", "dep", "--path", "dep"], ["update", "dep"]):
+            with self.subTest(args=args):
+                data = self.report(*args, "--json", status=0)
+                self.assertEqual(data["diagnostics"], [])
+                self.assertEqual([pkg["name"] for pkg in data["packages"]], ["dep", "route"])
+
+    def test_invalid_package_commands(self):
+        for args, message in (
+            (["new"], "new requires one destination and cannot use --locked"),
+            (["login", "extra"], "login takes [--registry R] and at most one of --device | --token"),
+            (["logout", "extra"], "logout takes [--registry R] with no positional args"),
+            (["publish", "extra"], "publish takes no positional arguments (use [--dry-run] "
+             "[--allow-dirty] [--registry R])"),
+            (["yank", "malformed"], "yank target must be <PKG>@<VER>"),
+            (["owner"], "owner requires (add|remove|list) PKG [LOGIN] or "
+             "(--add|--remove|--list) PKG"),
+            (["upgrade", "extra"], "upgrade takes no positional arguments"),
+            (["add", "--git", ""], "add requires <PKG>[@<VER>] [--registry R], or ALIAS "
+             "--path DIRECTORY | --git URL [--rev H | --tag T | --branch B | --version V] "
+             "[--subdir D | --package P]"),
+            (["update", "one", "two"], "update takes at most one dependency alias and cannot use --locked"),
+        ):
+            with self.subTest(args=args):
+                data = self.report(*args, "--json", status=1)
+                self.assertEqual(data["diagnostics"], [dict(code="PKG0001", message=message)])
+
     def test_human_diagnostics(self):
         for args, status, error in (
             (["check", "--format", "json", "--format", "human", "--bad"], 1, "PKG0001: unknown option: --bad"),
