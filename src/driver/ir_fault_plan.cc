@@ -16,7 +16,7 @@ namespace Agni {
 IrFaultPlan::IrFaultPlan()
     : fault_([] {
         const auto env = TryEnvironmentValue("AGNI_INTERNAL_IR_FAULT");
-        return ir_fault(env ? *env : std::optional<std::string>{});
+        return ParseIrFault(env ? *env : std::optional<std::string>{});
       }()) {}
 
 std::expected<void, IrFaultError> IrFaultPlan::ParseText(
@@ -27,19 +27,19 @@ std::expected<void, IrFaultError> IrFaultPlan::ParseText(
   if (this->fault_ == IrFault::Text && cgu == 0) {
     // The parser requires a context that keeps names. ParseIRInContext2
     // borrows the buffer, so keep it alive through the call.
-    auto lowered = llvm_ir(program, cgus, cgu, options);
-    if (!lowered.ok()) {
-      if (lowered.summary_stale()) {
+    auto lowered = LlvmIr(program, cgus, cgu, options);
+    if (!lowered.Ok()) {
+      if (lowered.SummaryStale()) {
         return std::unexpected(IrFaultError{true, {}});
       }
-      return std::unexpected(IrFaultError{false, lowered.message});
+      return std::unexpected(IrFaultError{false, lowered.m_Message});
     }
-    faulted_text = std::move(lowered.text);
-    inject_ir_fault(faulted_text, fault_);
-    const auto& api = built.api;
+    faulted_text = std::move(lowered.m_Text);
+    InjectIrFault(faulted_text, fault_);
+    const auto& api = built.m_Api;
     const LlvmBuffer buffer(api, faulted_text, staged_ir.string());
     char* message = nullptr;
-    if (api.LLVMParseIRInContext2(built.context, buffer.buffer, &built.module,
+    if (api.m_LlvmParseIrInContext2(built.m_Context, buffer.m_Buffer, &built.m_Module,
                                   &message)) {
       parse_error = TakeLlvmMessage(api, message, "no diagnostic");
     }

@@ -48,9 +48,9 @@ Partition PlanPartition(Program& program, int opt_level,
                                   borrow_work);
   if (!planned) {
     const char* msg =
-        planned.error().kind == ReachabilityError::Kind::kSummaryStale
+        planned.error().m_Kind == ReachabilityError::Kind::SummaryStale
             ? "stale module summary"
-            : planned.error().message.c_str();
+            : planned.error().m_Message.c_str();
     std::fprintf(stderr, "internal error: %s\n", msg);
     std::fflush(stderr);
     std::abort();
@@ -68,12 +68,12 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
   const bool optimize = opt_level > 0;
   const bool whole_program = optimize && GetO2Cgus() == O2Cgus::kWhole;
   const bool cross_unit = opt_level >= 2 && GetO2Cgus() == O2Cgus::kModule;
-  const auto strategy = whole_program ? PartitionStrategy::kWholeProgram
-                        : cross_unit  ? PartitionStrategy::kCrossUnit
-                                      : PartitionStrategy::kPerUnit;
+  const auto strategy = whole_program ? PartitionStrategy::WholeProgram
+                        : cross_unit  ? PartitionStrategy::CrossUnit
+                                      : PartitionStrategy::PerUnit;
   Partition result;
   const auto placement =
-      whole_program ? InstancePlacement::kCopies : GetInstancePlacement();
+      whole_program ? InstancePlacement::Copies : GetInstancePlacement();
   InitializePartition(program, result, strategy, placement);
 
   const auto has_unit_error = [&] {
@@ -130,7 +130,7 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
             DiscardPartitionReplay(program, result, strategy, placement);
           } else {
             const auto t2 = std::chrono::steady_clock::now();
-            if (DigestEqual(candidate->program_digest,
+            if (DigestEqual(candidate->m_ProgramDigest,
                             key_info->program_digest) &&
                 MaterializePartitionMemo(program, *candidate, result,
                                          counters)) {
@@ -155,10 +155,10 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
             if (trace_memo) {
               size_t mismatch_u = SIZE_MAX;
               for (size_t u = 0; u < program.m_Units.size() &&
-                                 u < candidate->unit_placements.size() &&
+                                 u < candidate->m_UnitPlacements.size() &&
                                  u < key_info->unit_placements.size();
                    ++u) {
-                if (!DigestEqual(candidate->unit_placements[u],
+                if (!DigestEqual(candidate->m_UnitPlacements[u],
                                  key_info->unit_placements[u])) {
                   mismatch_u = u;
                   break;
@@ -180,7 +180,7 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
 
   MarkConformanceExports(program, result);
 
-  result.reachability_pruned = pruning;
+  result.m_ReachabilityPruned = pruning;
   ReachabilityReplay replay;
   if (const auto* summaries = program.m_BodySummaries) {
     replay = {summary_reach, summaries->m_Predict,
@@ -199,7 +199,7 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
       return result;
     }
     plan.emplace(std::move(*planned));
-    reach = &plan->reach;
+    reach = &plan->m_Reach;
   }
   BuildCodegenUnits(program, result, strategy, reach);
   if (plan) {
@@ -224,14 +224,14 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
       }
     } else {
       PartitionMemo out_memo;
-      out_memo.slot_key = key_info->slot_key;
-      out_memo.program_digest = key_info->program_digest;
-      out_memo.unit_inputs = std::move(key_info->unit_inputs);
-      out_memo.unit_placements = std::move(key_info->unit_placements);
+      out_memo.m_SlotKey = key_info->slot_key;
+      out_memo.m_ProgramDigest = key_info->program_digest;
+      out_memo.m_UnitInputs = std::move(key_info->unit_inputs);
+      out_memo.m_UnitPlacements = std::move(key_info->unit_placements);
       if (CapturePartitionMemo(program, result, *plan, out_memo) &&
           WritePartitionMemo(*memo_secret, *memo_dir, out_memo) && trace_memo) {
         std::cerr << "[partition-memo] written "
-                  << (*memo_dir / (ToHex(out_memo.slot_key) + ".pmem")).string()
+                  << (*memo_dir / (ToHex(out_memo.m_SlotKey) + ".pmem")).string()
                   << "\n";
       }
     }

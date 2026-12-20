@@ -144,7 +144,7 @@ std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
   while (!bytes.empty()) {
     auto line = NextLine(bytes);
     if (!line || !line->starts_with("unit ") ||
-        map.units.size() >= kSummaryUnitLimit) {
+        map.m_Units.size() >= kSummaryUnitLimit) {
       return std::nullopt;
     }
     line->remove_prefix(5);
@@ -157,7 +157,7 @@ std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
     if (!predict || !fn_count || *fn_count > bytes.size() / kMinFnBytes) {
       return std::nullopt;
     }
-    auto& unit_map = map.units[DigestBytes(*predict)];
+    auto& unit_map = map.m_Units[DigestBytes(*predict)];
     for (size_t i = 0; i < *fn_count; ++i) {
       auto fn_line = NextLine(bytes);
       if (!fn_line || !fn_line->starts_with("fn ")) {
@@ -184,9 +184,9 @@ std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
         return std::nullopt;
       }
       SummaryFunctionReach fn_reach;
-      fn_reach.link_name = std::string(*name);
-      fn_reach.callees.reserve(*c_count);
-      fn_reach.nominal_types.reserve(*t_count);
+      fn_reach.m_LinkName = std::string(*name);
+      fn_reach.m_Callees.reserve(*c_count);
+      fn_reach.m_NominalTypes.reserve(*t_count);
       for (size_t j = 0; j < *c_count; ++j) {
         auto c_line = NextLine(bytes);
         if (!c_line || !c_line->starts_with("c ")) {
@@ -197,7 +197,7 @@ std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
         if (!c_name || !c_line->empty()) {
           return std::nullopt;
         }
-        fn_reach.callees.emplace_back(*c_name);
+        fn_reach.m_Callees.emplace_back(*c_name);
       }
       for (size_t j = 0; j < *t_count; ++j) {
         auto t_line = NextLine(bytes);
@@ -209,9 +209,9 @@ std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
         if (!t_name || !t_line->empty()) {
           return std::nullopt;
         }
-        fn_reach.nominal_types.emplace_back(*t_name);
+        fn_reach.m_NominalTypes.emplace_back(*t_name);
       }
-      unit_map.emplace(fn_reach.link_name, std::move(fn_reach));
+      unit_map.emplace(fn_reach.m_LinkName, std::move(fn_reach));
     }
   }
   return map;
@@ -244,8 +244,8 @@ std::string FormatSummaryReach(const Digest& secret, const Program& program,
     const std::unordered_map<std::string, SummaryFunctionReach>* prev_unit =
         nullptr;
     if (previous) {
-      if (const auto found = previous->units.find(pbytes);
-          found != previous->units.end()) {
+      if (const auto found = previous->m_Units.find(pbytes);
+          found != previous->m_Units.end()) {
         prev_unit = &found->second;
       }
     }
@@ -279,13 +279,13 @@ std::string FormatSummaryReach(const Digest& secret, const Program& program,
     body += "unit " + ToHex(summaries.m_Predict[index]) + ' ' +
             std::to_string(entries.size()) + '\n';
     for (const auto& e : entries) {
-      body += "fn " + std::to_string(e.link_name.size()) + ':' + e.link_name +
-              ' ' + std::to_string(e.callees.size()) + ' ' +
-              std::to_string(e.nominal_types.size()) + '\n';
-      for (const auto& c : e.callees) {
+      body += "fn " + std::to_string(e.m_LinkName.size()) + ':' + e.m_LinkName +
+              ' ' + std::to_string(e.m_Callees.size()) + ' ' +
+              std::to_string(e.m_NominalTypes.size()) + '\n';
+      for (const auto& c : e.m_Callees) {
         body += "c " + std::to_string(c.size()) + ':' + c + '\n';
       }
-      for (const auto& t : e.nominal_types) {
+      for (const auto& t : e.m_NominalTypes) {
         body += "t " + std::to_string(t.size()) + ':' + t + '\n';
       }
     }

@@ -15,7 +15,8 @@
 #include "ir/Builder.hpp"
 #include "ir/Sink.hpp"
 
-namespace Agni::x64 {
+namespace Agni::X64
+{
 
 // One sink records a single lowering session. It owns the function records
 // and sections. The caller retains the IR types until serialization ends.
@@ -37,201 +38,194 @@ using Lowering::Sink;
 using Lowering::StartupHooks;
 using Lowering::ThreadLocal;
 
-class FastX64Sink final : public Sink {
- public:
-  FastX64Sink(IrTypes& ir_types, bool is_windows, bool debug_lines = false);
+class FastX64Sink final : public Sink
+{
+public:
+    FastX64Sink(IrTypes& irTypes, bool isWindows, bool debugLines = false);
 
-  // Debug Info Hooks (--debug=lines)
+    // Debug Info Hooks (--debug=lines)
 
-  void debug_file(const std::string& directory,
-                  const std::string& file) override;
-  void debug_function(const std::string& name, const std::string& /*link_name*/,
-                      size_t line,
-                      const Lowering::DebugSignature& /*signature*/) override;
-  void debug_artificial(const std::string& link_name) override;
-  void location(size_t line, size_t column) override;
+    void DebugFile(const std::string& directory, const std::string& file) override;
+    void DebugFunction(const std::string& name, const std::string& /*link_name*/, size_t line,
+                       const Lowering::DebugSignature& /*signature*/) override;
+    void DebugArtificial(const std::string& linkName) override;
+    void Location(size_t line, size_t column) override;
 
-  // Module-level Sink methods
+    // Module-level Sink methods
 
-  void named_type(IrType, IrType) override;
-  Ref global(const std::string& name, const std::string& linkage_str,
-             IrType type, const Init& init) override;
-  Ref external_global(const std::string& name, IrType type,
-                      bool dllimport) override;
-  Ref static_storage(const std::string& name, IrType type, const Init* init,
-                     bool writable, uint64_t align, ThreadLocal tls) override;
-  void declare(const Callee&) override {}
-  void declare_external(const Callee&) override {}
+    void NamedType(IrType, IrType) override;
+    auto Global(const std::string& name, const std::string& linkageStr, IrType type, const Init& init) -> Ref override;
+    auto ExternalGlobal(const std::string& name, IrType type, bool dllimport) -> Ref override;
+    auto StaticStorage(const std::string& name, IrType type, const Init* init, bool writable, uint64_t align,
+                       ThreadLocal tls) -> Ref override;
+    void Declare(const Callee&) override
+    {
+    }
+    void DeclareExternal(const Callee&) override
+    {
+    }
 
-  void entry_point(const Callee& main_callee, const Attributes&,
-                   const StartupHooks& hooks) override;
-  void fuzz_entry_point(const Callee&, const Attributes&) override;
-  void test_entry_point(const std::vector<Callee>& tests,
-                        const std::string& list,
+    void EntryPoint(const Callee& mainCallee, const Attributes&, const StartupHooks& hooks) override;
+    void FuzzEntryPoint(const Callee&, const Attributes&) override;
+    void TestEntryPoint(const std::vector<Callee>& tests, const std::string& list,
                         const Attributes& attributes) override;
-  void bench_entry_point(const std::vector<Callee>& benches,
-                         const std::string& list,
+    void BenchEntryPoint(const std::vector<Callee>& benches, const std::string& list,
                          const Attributes& attributes) override;
 
-  // Function-level Sink methods
+    // Function-level Sink methods
 
-  void define(const std::string& linkage_str, const Callee& callee,
-              const std::vector<Parameter>& parameter_list,
-              const Attributes&) override;
-  void open(const std::string&, IrType) override;
-  void close() override;
-  void begin(const std::string& label) override;
-  Ref parameter(const std::string& name) override;
-  Ref frame_alloca(const std::string&, IrType type) override;
-  void frame_store(Ref value, IrType type, Ref dest) override;
-  Ref integer(IrType type, const std::string& digits) override;
-  Ref floating(IrType type, const std::string& bits) override;
-  Ref poison(IrType type) override;
-  Ref boolean(bool value) override;
-  std::optional<bool> known_bool(Ref value) const override;
-  Ref load(IrType type, Ref from) override;
-  void store(IrType type, Ref value, Ref dest) override;
-  Ref null_pointer() override;
-  Ref load_access(IrType type, Ref from, unsigned, bool) override;
-  void store_access(IrType type, Ref value, Ref dest, unsigned, bool) override;
-  bool CheckAtomicScalar(IrType type);
-  Ref atomic_load(IrType type, Ref from, unsigned /*align*/,
-                  AtomicOrder order) override;
-  void atomic_store(IrType type, Ref value, Ref dest, unsigned /*align*/,
-                    AtomicOrder order) override;
-  Ref atomic_rmw(AtomicRmw op, IrType type, Ref dest, Ref value,
-                 unsigned /*align*/, AtomicOrder /*order*/) override;
-  Ref cmpxchg(IrType type, Ref dest, Ref expected, Ref desired,
-              unsigned /*align*/, AtomicOrder /*success*/,
-              AtomicOrder /*failure*/, bool /*weak*/) override;
-  void fence(AtomicOrder order, bool single_thread) override;
-  void black_box_barrier(Ref) override;
-  Ref gep(IrType source, Ref base,
-          const std::vector<std::pair<IrType, Ref>>& indices, bool) override;
-  bool folded(Ref value) const override;
-  Ref icmp(Pred pred, IrType type, Ref a, Ref b) override;
-  Ref fcmp(FPred pred, IrType type, Ref a, Ref b) override;
-  Ref select(IrType type, Ref condition, Ref a, Ref b) override;
-  Ref binary(BinOp op, IrType type, Ref a, Ref b) override;
-  Ref fneg(IrType type, Ref a) override;
-  Ref cast(CastOp op, IrType from, Ref value, IrType to) override;
-  Ref extract(IrType aggregate, Ref value, size_t index) override;
-  Ref insert(IrType aggregate, Ref value, IrType element_type, Ref element,
-             size_t index) override;
-  Ref extract_element(IrType, Ref, Ref) override;
-  Ref insert_element(IrType, Ref, Ref, Ref) override;
-  Ref shuffle(IrType, Ref, Ref, IrType, const std::vector<uint32_t>&) override;
-  Ref phi(IrType type,
-          const std::vector<std::pair<Ref, std::string>>& incoming) override;
-  Ref call(const Callee& callee, const std::vector<Ref>& arguments,
-           Ref sret) override;
-  Ref call_indirect(const Callee& signature, Ref target,
-                    const std::vector<Ref>& arguments, Ref sret) override;
-  Ref vtable(const std::string& name, bool comdat,
-             const std::vector<Callee>& slots,
-             const std::vector<uint64_t>& words) override;
-  Ref function_address(const Callee& callee) override;
-  void br(const std::string& target) override;
-  void cond_br(Ref condition, const std::string& yes,
-               const std::string& no) override;
-  void cond_br_weighted(Ref condition, const std::string& yes,
-                        const std::string& no, uint32_t, uint32_t) override;
-  void switch_(IrType type, Ref value, const std::string& otherwise,
-               const std::vector<std::pair<Ref, std::string>>& cases) override;
-  void ret(IrType type, Ref value) override;
-  void ret_void() override;
-  void unreachable() override;
+    void Define(const std::string& linkageStr, const Callee& callee, const std::vector<Parameter>& parameterList,
+                const Attributes&) override;
+    void Open(const std::string&, IrType) override;
+    void Close() override;
+    void begin(const std::string& label) override;
+    auto ParamRef(const std::string& name) -> Ref override;
+    auto FrameAlloca(const std::string&, IrType type) -> Ref override;
+    void FrameStore(Ref value, IrType type, Ref dest) override;
+    auto Integer(IrType type, const std::string& digits) -> Ref override;
+    auto Floating(IrType type, const std::string& bits) -> Ref override;
+    auto Poison(IrType type) -> Ref override;
+    auto Boolean(bool value) -> Ref override;
+    [[nodiscard]]
+    auto KnownBool(Ref value) const -> std::optional<bool> override;
+    auto Load(IrType type, Ref from) -> Ref override;
+    void Store(IrType type, Ref value, Ref dest) override;
+    auto NullPointer() -> Ref override;
+    auto LoadAccess(IrType type, Ref from, unsigned, bool) -> Ref override;
+    void StoreAccess(IrType type, Ref value, Ref dest, unsigned, bool) override;
+    auto CheckAtomicScalar(IrType type) -> bool;
+    auto AtomicLoad(IrType type, Ref from, unsigned /*align*/, AtomicOrder order) -> Ref override;
+    void AtomicStore(IrType type, Ref value, Ref dest, unsigned /*align*/, AtomicOrder order) override;
+    auto AtomicRmw(enum AtomicRmw op, IrType type, Ref dest, Ref value, unsigned /*align*/, AtomicOrder /*order*/)
+        -> Ref override;
+    auto Cmpxchg(IrType type, Ref dest, Ref expected, Ref desired, unsigned /*align*/, AtomicOrder /*success*/,
+                 AtomicOrder /*failure*/, bool /*weak*/) -> Ref override;
+    void Fence(AtomicOrder order, bool singleThread) override;
+    void BlackBoxBarrier(Ref) override;
+    auto Gep(IrType source, Ref base, const std::vector<std::pair<IrType, Ref>>& indices, bool) -> Ref override;
+    [[nodiscard]]
+    auto Folded(Ref value) const -> bool override;
+    auto Icmp(Pred pred, IrType type, Ref a, Ref b) -> Ref override;
+    auto Fcmp(FPred pred, IrType type, Ref a, Ref b) -> Ref override;
+    auto Select(IrType type, Ref condition, Ref a, Ref b) -> Ref override;
+    auto Binary(BinOp op, IrType type, Ref a, Ref b) -> Ref override;
+    auto Fneg(IrType type, Ref a) -> Ref override;
+    auto Cast(CastOp op, IrType from, Ref value, IrType to) -> Ref override;
+    auto Extract(IrType aggregate, Ref value, size_t index) -> Ref override;
+    auto Insert(IrType aggregate, Ref value, IrType elementType, Ref element, size_t index) -> Ref override;
+    auto ExtractElement(IrType, Ref, Ref) -> Ref override;
+    auto InsertElement(IrType, Ref, Ref, Ref) -> Ref override;
+    auto Shuffle(IrType, Ref, Ref, IrType, const std::vector<uint32_t>&) -> Ref override;
+    auto Phi(IrType type, const std::vector<std::pair<Ref, std::string>>& incoming) -> Ref override;
+    auto Call(const Callee& callee, const std::vector<Ref>& arguments, Ref sret) -> Ref override;
+    auto CallIndirect(const Callee& signature, Ref target, const std::vector<Ref>& arguments, Ref sret) -> Ref override;
+    auto Vtable(const std::string& name, bool comdat, const std::vector<Callee>& slots,
+                const std::vector<uint64_t>& words) -> Ref override;
+    auto FunctionAddress(const Callee& callee) -> Ref override;
+    void Br(const std::string& target) override;
+    void CondBr(Ref condition, const std::string& yes, const std::string& no) override;
+    void CondBrWeighted(Ref condition, const std::string& yes, const std::string& no, uint32_t, uint32_t) override;
+    void Switch(IrType type, Ref value, const std::string& otherwise,
+                const std::vector<std::pair<Ref, std::string>>& cases) override;
+    void Ret(IrType type, Ref value) override;
+    void RetVoid() override;
+    void Unreachable() override;
 
-  // Final Codegen + Object Emission
+    // Final Codegen + Object Emission
 
-  std::string EmitObjectBytes();
-  [[nodiscard]] bool HasError() const noexcept {
-    return !unsupported_reason_.empty();
-  }
-  [[nodiscard]] const std::string& UnsupportedReason() const noexcept {
-    return unsupported_reason_;
-  }
-
- private:
-  friend struct PhiTestPeer;
-  struct DbgFile {
-    std::string dir;
-    std::string file;
-  };
-  struct DbgFuncRecord {
-    std::string link_name;
-    std::string dbg_name;
-    ObjLinkage linkage = ObjLinkage::kLocal;
-    uint32_t text_sec = 0;
-    uint32_t code_size = 0;
-    uint32_t file_idx = 0;
-    bool is_comdat = false;
-    bool is_artificial = false;
-    std::vector<DbgLineEntry> lines;
-  };
-  IrTypes& types_;
-  bool is_windows_ = false;
-  bool debug_lines_ = false;
-  ObjBuilder obj_;
-  std::optional<uint32_t> text_sec_;
-  std::optional<uint32_t> rdata_sec_;
-  std::optional<uint32_t> rdata_rel_sec_;
-  std::optional<uint32_t> data_sec_;
-  std::optional<uint32_t> bss_sec_;
-  std::optional<uint32_t> xdata_sec_;
-  std::optional<uint32_t> pdata_sec_;
-  std::unordered_set<std::string> dso_local_syms_;
-  std::vector<DbgFile> dbg_files_;
-  std::unordered_map<std::string, uint32_t> dbg_file_map_;
-  bool has_dbg_file_ = false;
-  uint32_t cur_dbg_file_idx_ = 0;
-  uint32_t cur_dbg_line_ = 0;
-  uint32_t cur_dbg_col_ = 0;
-  std::vector<DbgFuncRecord> dbg_funcs_;
-  std::vector<ModVal> mod_vals_;
-  std::unordered_map<std::string, Ref> mod_sym_refs_;
-  Ref null_ptr_ref_{};
-  std::vector<FastFunc> funcs_;
-  FastFunc cur_;
-  uint32_t cur_block_ = 0;
-  Ref InternModSym(const std::string& sym);
-  uint32_t AddFnVal(ValKind kind, IrType type);
-  uint32_t GetOrCreateBlock(const std::string& label);
-  void PushInst(FastInst inst);
-  uint32_t EnsureTextSection();
-  uint32_t EnsureRdataSection(uint32_t align);
-  uint32_t EnsureRdataRelSection(uint32_t align);
-  uint32_t EnsureDataSection(uint32_t align);
-  uint32_t EnsureBssSection(uint32_t align);
-  void EnsureWin64UnwindInfo();
-  void AddWin64Pdata(const std::string& fn_sym, uint32_t fn_size,
-                     uint32_t comdat_text_sec, bool is_comdat);
-  uint32_t AlignSectionData(uint32_t sec, uint32_t align);
-  void SerializeInit(IrType ir, const Init& init, std::vector<uint8_t>& out,
-                     std::vector<ObjReloc>& rels, size_t base_off);
-  void AddDataGlobal(const std::string& sym, IrType type, const Init* init,
-                     bool writable, uint32_t align, ObjLinkage link,
-                     bool is_comdat);
-  void EmitRunnerEntryPoint(const char* runner_name, const char* table_name,
-                            const char* list_name,
-                            const std::vector<Callee>& entries,
-                            const std::string& list, const Attributes&);
-  void CheckSupportedIntrinsic(std::string_view sym, const Callee& callee);
-
-  // Native line tables for Windows CodeView and Linux DWARF v4.
-
-  std::string DbgFileFullPath(const DbgFile& f) const;
-  void EmitCodeviewDebug();
-  void EmitDwarfDebug();
-
-  // Per-function x86_64 machine-code generator
-  void EmitFunction(FastFunc& fn);
-  void FailUnsupported(std::string msg) {
-    if (unsupported_reason_.empty()) {
-      unsupported_reason_ = std::move(msg);
+    auto EmitObjectBytes() -> std::string;
+    [[nodiscard]]
+    auto HasError() const noexcept -> bool
+    {
+        return !m_UnsupportedReason.empty();
     }
-  }
-  std::string unsupported_reason_;
+    [[nodiscard]]
+    auto UnsupportedReason() const noexcept -> const std::string&
+    {
+        return m_UnsupportedReason;
+    }
+
+private:
+    friend struct PhiTestPeer;
+    struct DbgFile
+    {
+        std::string m_Dir;
+        std::string m_File;
+    };
+    struct DbgFuncRecord
+    {
+        std::string m_LinkName;
+        std::string m_DbgName;
+        ObjLinkage m_Linkage = ObjLinkage::Local;
+        uint32_t m_TextSec = 0;
+        uint32_t m_CodeSize = 0;
+        uint32_t m_FileIdx = 0;
+        bool m_IsComdat = false;
+        bool m_IsArtificial = false;
+        std::vector<DbgLineEntry> m_Lines;
+    };
+    IrTypes& m_Types;
+    bool m_IsWindows = false;
+    bool m_DebugLines = false;
+    ObjBuilder m_Obj;
+    std::optional<uint32_t> m_TextSec;
+    std::optional<uint32_t> m_RdataSec;
+    std::optional<uint32_t> m_RdataRelSec;
+    std::optional<uint32_t> m_DataSec;
+    std::optional<uint32_t> m_BssSec;
+    std::optional<uint32_t> m_XdataSec;
+    std::optional<uint32_t> m_PdataSec;
+    std::unordered_set<std::string> m_DsoLocalSyms;
+    std::vector<DbgFile> m_DbgFiles;
+    std::unordered_map<std::string, uint32_t> m_DbgFileMap;
+    bool m_HasDbgFile = false;
+    uint32_t m_CurDbgFileIdx = 0;
+    uint32_t m_CurDbgLine = 0;
+    uint32_t m_CurDbgCol = 0;
+    std::vector<DbgFuncRecord> m_DbgFuncs;
+    std::vector<ModVal> m_ModVals;
+    std::unordered_map<std::string, Ref> m_ModSymRefs;
+    Ref m_NullPtrRef{};
+    std::vector<FastFunc> m_Funcs;
+    FastFunc m_Cur;
+    uint32_t m_CurBlock = 0;
+    auto InternModSym(const std::string& sym) -> Ref;
+    auto AddFnVal(ValKind kind, IrType type) -> uint32_t;
+    auto GetOrCreateBlock(const std::string& label) -> uint32_t;
+    void PushInst(FastInst inst);
+    auto EnsureTextSection() -> uint32_t;
+    auto EnsureRdataSection(uint32_t align) -> uint32_t;
+    auto EnsureRdataRelSection(uint32_t align) -> uint32_t;
+    auto EnsureDataSection(uint32_t align) -> uint32_t;
+    auto EnsureBssSection(uint32_t align) -> uint32_t;
+    void EnsureWin64UnwindInfo();
+    void AddWin64Pdata(const std::string& fnSym, uint32_t fnSize, uint32_t comdatTextSec, bool isComdat);
+    auto AlignSectionData(uint32_t sec, uint32_t align) -> uint32_t;
+    void SerializeInit(IrType ir, const Init& init, std::vector<uint8_t>& out, std::vector<ObjReloc>& rels,
+                       size_t baseOff);
+    void AddDataGlobal(const std::string& sym, IrType type, const Init* init, bool writable, uint32_t align,
+                       ObjLinkage link, bool isComdat);
+    void EmitRunnerEntryPoint(const char* runnerName, const char* tableName, const char* listName,
+                              const std::vector<Callee>& entries, const std::string& list, const Attributes&);
+    void CheckSupportedIntrinsic(std::string_view sym, const Callee& callee);
+
+    // Native line tables for Windows CodeView and Linux DWARF v4.
+
+    [[nodiscard]]
+    auto DbgFileFullPath(const DbgFile& f) const -> std::string;
+    void EmitCodeviewDebug();
+    void EmitDwarfDebug();
+
+    // Per-function x86_64 machine-code generator
+    void EmitFunction(FastFunc& fn);
+    void FailUnsupported(std::string msg)
+    {
+        if (m_UnsupportedReason.empty())
+        {
+            m_UnsupportedReason = std::move(msg);
+        }
+    }
+    std::string m_UnsupportedReason;
 };
 
-}  // namespace Agni::x64
+} // namespace Agni::X64

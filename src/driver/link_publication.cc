@@ -200,14 +200,14 @@ std::expected<void, std::string> LinkPublication::PublishSharedDependencies(
   std::error_code ignored;
   if (dev_deps_result) {
     const fs::path dst_rt = file_request.output.parent_path() /
-                            dev_deps_result->runtime_lib.filename();
+                            dev_deps_result->m_RuntimeLib.filename();
     bool need_place = true;
     if (QueryFileStat(dst_rt)) {
       const auto existing =
-          cache_state.stat_index.ProductDigestOf(dst_rt, kDevDepsMaxBytes);
-      if (existing && existing->size == dev_deps_result->runtime_digest.size &&
+          cache_state.stat_index.ProductDigestOf(dst_rt, k_DevDepsMaxBytes);
+      if (existing && existing->size == dev_deps_result->m_RuntimeDigest.size &&
           DigestEqual(existing->digest,
-                      dev_deps_result->runtime_digest.digest)) {
+                      dev_deps_result->m_RuntimeDigest.digest)) {
         need_place = false;
       }
     }
@@ -217,26 +217,26 @@ std::expected<void, std::string> LinkPublication::PublishSharedDependencies(
                                         (".agni-staged-") +
                                         UniqueStagingSuffix()));
       std::error_code copy_ec;
-      fs::copy_file(dev_deps_result->runtime_lib, staged_rt_lib.path,
+      fs::copy_file(dev_deps_result->m_RuntimeLib, staged_rt_lib.path,
                     fs::copy_options::overwrite_existing, copy_ec);
       if (copy_ec) {
         return std::unexpected("cannot copy dev-deps runtime " +
-                               dev_deps_result->runtime_lib.string() + ": " +
+                               dev_deps_result->m_RuntimeLib.string() + ": " +
                                copy_ec.message());
       }
       if (auto pub = TryPublishFile(staged_rt_lib.path, dst_rt); !pub) {
         const auto existing =
-            FileProductDigest(cache_state.secret, dst_rt, kDevDepsMaxBytes);
+            FileProductDigest(cache_state.secret, dst_rt, k_DevDepsMaxBytes);
         if (!existing ||
-            existing->size != dev_deps_result->runtime_digest.size ||
+            existing->size != dev_deps_result->m_RuntimeDigest.size ||
             !DigestEqual(existing->digest,
-                         dev_deps_result->runtime_digest.digest)) {
+                         dev_deps_result->m_RuntimeDigest.digest)) {
           return std::unexpected(pub.error());
         }
       }
     }
     cache_state.placed_dev_deps_runtime = dst_rt;
-    cache_state.placed_dev_deps_digest = dev_deps_result->runtime_digest;
+    cache_state.placed_dev_deps_digest = dev_deps_result->m_RuntimeDigest;
     if (cache_state.use_store) {
       if (auto ok = TryRequireNoLinks(cache, fs::path("dev-deps-sidecar"),
                                       "dev-deps sidecar");
@@ -247,8 +247,8 @@ std::expected<void, std::string> LinkPublication::PublishSharedDependencies(
               cache_state.dev_deps_sidecar_file,
               format_dev_deps_sidecar(
                   cache_state.secret,
-                  dev_deps_result->runtime_lib.filename().string(),
-                  dev_deps_result->runtime_digest));
+                  dev_deps_result->m_RuntimeLib.filename().string(),
+                  dev_deps_result->m_RuntimeDigest));
           !wr) {
         return std::unexpected(wr.error());
       }
@@ -328,7 +328,7 @@ std::expected<Digest, std::string> LinkPublication::Publish(
     return std::unexpected(notices_error);
   }
   // A good build retires the slot's earlier failed module.
-  fs::remove(failed_ir_path(cache), ignored);
+  fs::remove(FailedIrPath(cache), ignored);
   publish.stop();
 
   return *linked;

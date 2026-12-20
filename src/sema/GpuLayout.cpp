@@ -202,10 +202,10 @@ struct GpuChecker
             std::uint64_t n = 0;
             const auto* lane = VecLanes(&m_Program, t, n);
             const auto k_S = lane ? GpuScalar(*lane) : 0;
-            if (lane && storage_layout(m_Program, t).m_Size != n * k_S)
+            if (lane && ComputeStorageLayout(m_Program, t).m_Size != n * k_S)
             {
                 Fail("field '" + field.m_Name + "' is " + DisplayType(t) + ": " +
-                         std::to_string(storage_layout(m_Program, t).m_Size) + " bytes on the CPU, a GPU vec" +
+                         std::to_string(ComputeStorageLayout(m_Program, t).m_Size) + " bytes on the CPU, a GPU vec" +
                          std::to_string(n) + " is " + std::to_string(n * k_S) + "; drop its padding / @layout::align",
                      field.m_Span);
                 return {};
@@ -314,7 +314,7 @@ struct GpuChecker
         Span sizeSpan{};
         for (const auto& field : record.m_Fields)
         {
-            const auto k_Cpu = FieldLayout(storage_layout(m_Program, field.m_Type), record, field, *m_Program.m_Target);
+            const auto k_Cpu = FieldLayout(ComputeStorageLayout(m_Program, field.m_Type), record, field, *m_Program.m_Target);
             const auto k_Offset = AlignUp(running, k_Cpu.m_Align);
             running = k_Offset + k_Cpu.m_Size;
             end = std::max(end, running);
@@ -358,7 +358,7 @@ struct GpuChecker
             }
             if (k_Gpu.m_Stride != 0)
             {
-                const auto k_CpuStride = storage_layout(m_Program, *field.m_Type.m_Element).m_Size;
+                const auto k_CpuStride = ComputeStorageLayout(m_Program, *field.m_Type.m_Element).m_Size;
                 if (k_CpuStride != k_Gpu.m_Stride)
                 {
                     std::string fix =

@@ -91,29 +91,29 @@ void RestoreInstanceVerdicts(const FileRequest& file_request,
       const fs::path iver_file = *dir / (ToHex(slot_key) + ".iver");
       if (auto prev = ReadInstanceVerdictCache(summaries->m_Secret, iver_file,
                                                kInstanceVerdictMaxBytes);
-          prev && DigestEqual(prev->slot_key, slot_key)) {
+          prev && DigestEqual(prev->m_SlotKey, slot_key)) {
         std::unordered_set<std::string> passed_verdict_keys;
-        passed_verdict_keys.reserve(prev->entries.size());
-        for (const auto& ve : prev->entries) {
-          if (ve.passed && ve.verdict_key != Digest{} &&
-              ve.template_digest != Digest{} && ve.layout_digest != Digest{} &&
-              ve.impl_digest != Digest{} && ve.const_digest != Digest{}) {
+        passed_verdict_keys.reserve(prev->m_Entries.size());
+        for (const auto& ve : prev->m_Entries) {
+          if (ve.m_Passed && ve.m_VerdictKey != Digest{} &&
+              ve.m_TemplateDigest != Digest{} && ve.m_LayoutDigest != Digest{} &&
+              ve.m_ImplDigest != Digest{} && ve.m_ConstDigest != Digest{}) {
             passed_verdict_keys.emplace(
-                reinterpret_cast<const char*>(ve.verdict_key.data()),
-                ve.verdict_key.size());
+                reinterpret_cast<const char*>(ve.m_VerdictKey.data()),
+                ve.m_VerdictKey.size());
           }
         }
-        program.m_VerifiedInstanceVerdicts.reserve(prev->entries.size());
-        for (const auto& verdict_entry : prev->entries) {
-          if (!verdict_entry.passed || verdict_entry.verdict_key == Digest{} ||
-              verdict_entry.template_digest == Digest{} ||
-              verdict_entry.layout_digest == Digest{} ||
-              verdict_entry.impl_digest == Digest{} ||
-              verdict_entry.const_digest == Digest{}) {
+        program.m_VerifiedInstanceVerdicts.reserve(prev->m_Entries.size());
+        for (const auto& verdict_entry : prev->m_Entries) {
+          if (!verdict_entry.m_Passed || verdict_entry.m_VerdictKey == Digest{} ||
+              verdict_entry.m_TemplateDigest == Digest{} ||
+              verdict_entry.m_LayoutDigest == Digest{} ||
+              verdict_entry.m_ImplDigest == Digest{} ||
+              verdict_entry.m_ConstDigest == Digest{}) {
             continue;
           }
           const bool deps_ok = std::ranges::all_of(
-              verdict_entry.dep_keys, [&](const Digest& dk) {
+              verdict_entry.m_DepKeys, [&](const Digest& dk) {
                 return passed_verdict_keys.contains(std::string(
                     reinterpret_cast<const char*>(dk.data()), dk.size()));
               });
@@ -121,14 +121,14 @@ void RestoreInstanceVerdicts(const FileRequest& file_request,
             continue;
           }
           program.m_VerifiedInstanceVerdicts.emplace(
-              verdict_entry.instance_id, Program::VerifiedInstanceVerdict{
-                                             verdict_entry.verdict_key,
-                                             verdict_entry.template_digest,
-                                             verdict_entry.layout_digest,
-                                             verdict_entry.impl_digest,
-                                             verdict_entry.const_digest,
+              verdict_entry.m_InstanceId, Program::VerifiedInstanceVerdict{
+                                             verdict_entry.m_VerdictKey,
+                                             verdict_entry.m_TemplateDigest,
+                                             verdict_entry.m_LayoutDigest,
+                                             verdict_entry.m_ImplDigest,
+                                             verdict_entry.m_ConstDigest,
                                              true,
-                                             verdict_entry.is_async,
+                                             verdict_entry.m_IsAsync,
                                          });
         }
       }

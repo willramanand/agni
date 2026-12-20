@@ -17,211 +17,236 @@
 #include "backend/llvm/SinkSupport.hpp"
 #include "ir/Builder.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 using Lowering::IrType;
 using Lowering::IrTypeNode;
 using Lowering::Ref;
 
-LLVMTypeRef LlvmSink::LlvmType(IrType ir) {
-  const IrTypeNode* node = ir.operator->();
-  auto found = types_.find(node);
-  if (found != types_.end()) {
-    return found->second;
-  }
-  LLVMTypeRef built = nullptr;
-  switch (node->kind) {
-    case IrTypeNode::Void:
-      built = api_.LLVMVoidTypeInContext(context_);
-      break;
-    case IrTypeNode::Int:
-      built = api_.LLVMIntTypeInContext(context_, node->bits);
-      break;
-    case IrTypeNode::Float:
-      built = api_.LLVMFloatTypeInContext(context_);
-      break;
-    case IrTypeNode::Double:
-      built = api_.LLVMDoubleTypeInContext(context_);
-      break;
-    case IrTypeNode::Half:
-      built = api_.LLVMHalfTypeInContext(context_);
-      break;
-    case IrTypeNode::BFloat:
-      built = api_.LLVMBFloatTypeInContext(context_);
-      break;
-    case IrTypeNode::Ptr:
-      built = api_.LLVMPointerTypeInContext(context_, 0);
-      break;
-    case IrTypeNode::Array:
-      built = api_.LLVMArrayType2(LlvmType(node->element), node->length);
-      break;
-    case IrTypeNode::Vector:
-      built = api_.LLVMVectorType(LlvmType(node->element),
-                                  static_cast<unsigned>(node->length));
-      break;
-    case IrTypeNode::Struct:
-      if (node->named) {
-        // The body arrives with named_type (a recursive struct may name itself
-        // through a pointer only, so the opaque type is enough until then).
-        built = api_.LLVMStructCreateNamed(
-            context_, llvm_internal::Unsigiled(node->spelling).c_str());
-      } else {
-        std::vector<LLVMTypeRef> fields;
-        fields.reserve(node->fields.size());
-        for (auto field : node->fields) {
-          fields.push_back(LlvmType(field));
+auto LlvmSink::LlvmType(IrType ir) -> LLVMTypeRef
+{
+    const IrTypeNode* node = ir.operator->();
+    auto found = m_Types.find(node);
+    if (found != m_Types.end())
+    {
+        return found->second;
+    }
+    LLVMTypeRef built = nullptr;
+    switch (node->m_Kind)
+    {
+    case IrTypeNode::Kind::Void:
+        built = m_Api.m_LlvmVoidTypeInContext(m_Context);
+        break;
+    case IrTypeNode::Kind::Int:
+        built = m_Api.m_LlvmIntTypeInContext(m_Context, node->m_Bits);
+        break;
+    case IrTypeNode::Kind::Float:
+        built = m_Api.m_LlvmFloatTypeInContext(m_Context);
+        break;
+    case IrTypeNode::Kind::Double:
+        built = m_Api.m_LlvmDoubleTypeInContext(m_Context);
+        break;
+    case IrTypeNode::Kind::Half:
+        built = m_Api.m_LlvmHalfTypeInContext(m_Context);
+        break;
+    case IrTypeNode::Kind::BFloat:
+        built = m_Api.m_LlvmbFloatTypeInContext(m_Context);
+        break;
+    case IrTypeNode::Kind::Ptr:
+        built = m_Api.m_LlvmPointerTypeInContext(m_Context, 0);
+        break;
+    case IrTypeNode::Kind::Array:
+        built = m_Api.m_LlvmArrayType2(LlvmType(node->m_Element), node->m_Length);
+        break;
+    case IrTypeNode::Kind::Vector:
+        built = m_Api.m_LlvmVectorType(LlvmType(node->m_Element), static_cast<unsigned>(node->m_Length));
+        break;
+    case IrTypeNode::Kind::Struct:
+        if (node->m_Named)
+        {
+            // The body arrives with named_type (a recursive struct may name itself
+            // through a pointer only, so the opaque type is enough until then).
+            built = m_Api.m_LlvmStructCreateNamed(m_Context, LlvmInternal::Unsigiled(node->m_Spelling).c_str());
         }
-        built = api_.LLVMStructTypeInContext(
-            context_, fields.data(), static_cast<unsigned>(fields.size()), 0);
-      }
-      break;
-  }
-  types_.emplace(node, built);
-  return built;
+        else
+        {
+            std::vector<LLVMTypeRef> fields;
+            fields.reserve(node->m_Fields.size());
+            for (auto field : node->m_Fields)
+            {
+                fields.push_back(LlvmType(field));
+            }
+            built = m_Api.m_LlvmStructTypeInContext(m_Context, fields.data(), static_cast<unsigned>(fields.size()), 0);
+        }
+        break;
+    }
+    m_Types.emplace(node, built);
+    return built;
 }
-void LlvmSink::named_type(IrType named_struct, IrType struct_body) {
-  std::vector<LLVMTypeRef> fields;
-  fields.reserve(struct_body->fields.size());
-  for (auto field : struct_body->fields) {
-    fields.push_back(LlvmType(field));
-  }
-  api_.LLVMStructSetBody(LlvmType(named_struct), fields.data(),
-                         static_cast<unsigned>(fields.size()), 0);
+void LlvmSink::NamedType(IrType namedStruct, IrType structBody)
+{
+    std::vector<LLVMTypeRef> fields;
+    fields.reserve(structBody->m_Fields.size());
+    for (auto field : structBody->m_Fields)
+    {
+        fields.push_back(LlvmType(field));
+    }
+    m_Api.m_LlvmStructSetBody(LlvmType(namedStruct), fields.data(), static_cast<unsigned>(fields.size()), 0);
 }
 
-LLVMValueRef LlvmSink::FloatingValue(IrType ir, const std::string& bits) {
-  // `0x` + the IEEE double's 16 hex digits (LLVM's spelling for float and
-  // double alike; a float constant is a double that converts exactly). Checked
-  // digit by digit: stoull would also take a sign, blanks or a second `0x`.
-  if (bits.size() != 18 || bits.compare(0, 2, "0x") != 0 ||
-      !std::all_of(bits.begin() + 2, bits.end(), [](char c) {
-        return std::isxdigit(static_cast<unsigned char>(c)) != 0;
-      })) {
-    RecordError("floating constant " + bits);
-    return api_.LLVMGetPoison(LlvmType(ir));
-  }
-  uint64_t pattern = 0;
-  std::from_chars(bits.data() + 2, bits.data() + bits.size(), pattern, 16);
-  if (ir->kind == IrTypeNode::Double) {
-    // The exact bits: a signalling NaN stays signalling (ConstReal goes through
-    // a double).
-    return api_.LLVMConstFPFromBits(LlvmType(ir), &pattern);
-  }
-  // float: the double converts exactly except a signalling NaN, which the
-  // conversion quiets (sNaN limit of ConstReal); lowering emits no float sNaN
-  // constant.
-  return api_.LLVMConstReal(LlvmType(ir), std::bit_cast<double>(pattern));
+auto LlvmSink::FloatingValue(IrType ir, const std::string& bits) -> LLVMValueRef
+{
+    // `0x` + the IEEE double's 16 hex digits (LLVM's spelling for float and
+    // double alike; a float constant is a double that converts exactly). Checked
+    // digit by digit: stoull would also take a sign, blanks or a second `0x`.
+    if (bits.size() != 18 || !bits.starts_with("0x") ||
+        !std::all_of(bits.begin() + 2, bits.end(),
+                     [](char c)
+                     {
+                         return std::isxdigit(static_cast<unsigned char>(c)) != 0;
+                     }))
+    {
+        RecordError("floating constant " + bits);
+        return m_Api.m_LlvmGetPoison(LlvmType(ir));
+    }
+    uint64_t pattern = 0;
+    std::from_chars(bits.data() + 2, bits.data() + bits.size(), pattern, 16);
+    if (ir->m_Kind == IrTypeNode::Kind::Double)
+    {
+        // The exact bits: a signalling NaN stays signalling (ConstReal goes through
+        // a double).
+        return m_Api.m_LlvmConstFpFromBits(LlvmType(ir), &pattern);
+    }
+    // float: the double converts exactly except a signalling NaN, which the
+    // conversion quiets (sNaN limit of ConstReal); lowering emits no float sNaN
+    // constant.
+    return m_Api.m_LlvmConstReal(LlvmType(ir), std::bit_cast<double>(pattern));
 }
-LLVMValueRef LlvmSink::InitValue(IrType ir, const Lowering::Init& init) {
-  using Kind = Lowering::Init::Kind;
-  switch (init.kind) {
+auto LlvmSink::InitValue(IrType ir, const Lowering::Init& init) -> LLVMValueRef
+{
+    using Kind = Lowering::Init::Kind;
+    switch (init.m_Kind)
+    {
     case Kind::Integer:
-      return api_.LLVMConstIntOfString(LlvmType(ir), init.text.c_str(), 10);
+        return m_Api.m_LlvmConstIntOfString(LlvmType(ir), init.m_Text.c_str(), 10);
     case Kind::Floating:
-      return FloatingValue(ir, init.text);
+        return FloatingValue(ir, init.m_Text);
     case Kind::Zero:
-      return api_.LLVMConstNull(LlvmType(ir));
+        return m_Api.m_LlvmConstNull(LlvmType(ir));
     case Kind::Bytes:
-      // DontNullTerminate = 0: `[n+1 x i8]` with the NUL, as init_spelling
-      // appends `\00`.
-      return api_.LLVMConstStringInContext2(context_, init.text.data(),
-                                            init.text.size(), 0);
-    case Kind::Array: {
-      std::vector<LLVMValueRef> elements;
-      elements.reserve(init.elements.size());
-      for (const auto& element : init.elements) {
-        elements.push_back(InitValue(init.element, element));
-      }
-      return api_.LLVMConstArray2(LlvmType(init.element), elements.data(),
-                                  elements.size());
+        // DontNullTerminate = 0: `[n+1 x i8]` with the NUL, as init_spelling
+        // appends `\00`.
+        return m_Api.m_LlvmConstStringInContext2(m_Context, init.m_Text.data(), init.m_Text.size(), 0);
+    case Kind::Array:
+    {
+        std::vector<LLVMValueRef> elements;
+        elements.reserve(init.m_Elements.size());
+        for (const auto& element : init.m_Elements)
+        {
+            elements.push_back(InitValue(init.m_Element, element));
+        }
+        return m_Api.m_LlvmConstArray2(LlvmType(init.m_Element), elements.data(), elements.size());
     }
-    case Kind::Address: {
-      if (auto* g = api_.LLVMGetNamedGlobal(
-              resources_.module, llvm_internal::Unsigiled(init.text).c_str())) {
-        return g;
-      }
-      std::fprintf(stderr, "internal error: unknown global in initializer: %s\n",
-                   init.text.c_str());
-      std::abort();
+    case Kind::Address:
+    {
+        if (auto* g = m_Api.m_LlvmGetNamedGlobal(m_Resources.m_Module, LlvmInternal::Unsigiled(init.m_Text).c_str()))
+        {
+            return g;
+        }
+        std::fprintf(stderr, "internal error: unknown global in initializer: %s\n", init.m_Text.c_str());
+        std::abort();
     }
-    case Kind::Struct: {
-      std::vector<LLVMValueRef> fields;
-      fields.reserve(init.elements.size());
-      for (size_t i = 0; i < init.elements.size(); ++i) {
-        fields.push_back(InitValue(init.element->fields[i], init.elements[i]));
-      }
-      if (init.element->named) {
-        return api_.LLVMConstNamedStruct(LlvmType(init.element), fields.data(),
-                                         static_cast<unsigned>(fields.size()));
-      }
-      return api_.LLVMConstStructInContext(
-          context_, fields.data(), static_cast<unsigned>(fields.size()), 0);
+    case Kind::Struct:
+    {
+        std::vector<LLVMValueRef> fields;
+        fields.reserve(init.m_Elements.size());
+        for (size_t i = 0; i < init.m_Elements.size(); ++i)
+        {
+            fields.push_back(InitValue(init.m_Element->m_Fields[i], init.m_Elements[i]));
+        }
+        if (init.m_Element->m_Named)
+        {
+            return m_Api.m_LlvmConstNamedStruct(LlvmType(init.m_Element), fields.data(),
+                                                static_cast<unsigned>(fields.size()));
+        }
+        return m_Api.m_LlvmConstStructInContext(m_Context, fields.data(), static_cast<unsigned>(fields.size()), 0);
     }
-  }
-  std::fputs("internal error: unknown initializer kind\n", stderr);
-  std::abort();
+    }
+    std::fputs("internal error: unknown initializer kind\n", stderr);
+    std::abort();
 }
-Ref LlvmSink::global(const std::string& name, const std::string& linkage,
-                     IrType ir, const Lowering::Init& init) {
-  auto* variable = api_.LLVMAddGlobal(resources_.module, LlvmType(ir),
-                                      llvm_internal::Unsigiled(name).c_str());
-  api_.LLVMSetInitializer(variable, InitValue(ir, init));
-  std::istringstream tokens(linkage);
-  std::string token;
-  while (tokens >> token) {
-    if (token == "private") {
-      api_.LLVMSetLinkage(variable, LLVMPrivateLinkage);
-    } else if (token == "internal") {
-      api_.LLVMSetLinkage(variable, LLVMInternalLinkage);
-    } else if (token == "unnamed_addr") {
-      api_.LLVMSetUnnamedAddress(variable, LLVMGlobalUnnamedAddr);
-    } else if (token == "dllexport") {
-      api_.LLVMSetDLLStorageClass(variable, LLVMDLLExportStorageClass);
-    } else if (token == "constant") {
-      api_.LLVMSetGlobalConstant(variable, 1);
-    } else if (token == "global") {
-      api_.LLVMSetGlobalConstant(variable, 0);
-    } else {
-      std::string message = "global " + name;
-      message += " linkage token ";
-      message += token;
-      llvm_internal::SinkError(message);
+auto LlvmSink::Global(const std::string& name, const std::string& linkage, IrType ir, const Lowering::Init& init) -> Ref
+{
+    auto* variable = m_Api.m_LlvmAddGlobal(m_Resources.m_Module, LlvmType(ir), LlvmInternal::Unsigiled(name).c_str());
+    m_Api.m_LlvmSetInitializer(variable, InitValue(ir, init));
+    std::istringstream tokens(linkage);
+    std::string token;
+    while (tokens >> token)
+    {
+        if (token == "private")
+        {
+            m_Api.m_LlvmSetLinkage(variable, LLVMPrivateLinkage);
+        }
+        else if (token == "internal")
+        {
+            m_Api.m_LlvmSetLinkage(variable, LLVMInternalLinkage);
+        }
+        else if (token == "unnamed_addr")
+        {
+            m_Api.m_LlvmSetUnnamedAddress(variable, LLVMGlobalUnnamedAddr);
+        }
+        else if (token == "dllexport")
+        {
+            m_Api.m_LlvmSetDllStorageClass(variable, LLVMDLLExportStorageClass);
+        }
+        else if (token == "constant")
+        {
+            m_Api.m_LlvmSetGlobalConstant(variable, 1);
+        }
+        else if (token == "global")
+        {
+            m_Api.m_LlvmSetGlobalConstant(variable, 0);
+        }
+        else
+        {
+            std::string message = "global " + name;
+            message += " linkage token ";
+            message += token;
+            LlvmInternal::SinkError(message);
+        }
     }
-  }
-  return MakeAddress(variable);
+    return MakeAddress(variable);
 }
-Lowering::Ref LlvmSink::external_global(const std::string& name,
-                                        Lowering::IrType ir, bool dllimport) {
-  auto* variable = api_.LLVMAddGlobal(resources_.module, LlvmType(ir),
-                                      llvm_internal::Unsigiled(name).c_str());
-  api_.LLVMSetLinkage(variable, LLVMExternalLinkage);
-  if (dllimport) {
-    api_.LLVMSetDLLStorageClass(variable, LLVMDLLImportStorageClass);
-  }
-  return MakeAddress(variable);
-}
-
-Lowering::Ref LlvmSink::static_storage(const std::string& name,
-                                       Lowering::IrType ir,
-                                       const Lowering::Init* init,
-                                       bool writable, uint64_t align,
-                                       Lowering::ThreadLocal tls) {
-  auto* variable = api_.LLVMAddGlobal(resources_.module, LlvmType(ir),
-                                      llvm_internal::Unsigiled(name).c_str());
-  if (init) {
-    api_.LLVMSetInitializer(variable, InitValue(ir, *init));
-    api_.LLVMSetGlobalConstant(variable, writable ? 0 : 1);
-  }
-  api_.LLVMSetLinkage(variable, LLVMExternalLinkage);
-  api_.LLVMSetVisibility(variable, LLVMHiddenVisibility);
-  api_.LLVMSetAlignment(variable, static_cast<unsigned>(align));
-  if (tls != Lowering::ThreadLocal::none) {
-    api_.LLVMSetThreadLocalMode(variable,
-                                tls == Lowering::ThreadLocal::local_exec
-                                    ? LLVMLocalExecTLSModel
-                                    : LLVMGeneralDynamicTLSModel);
-  }
-  return MakeAddress(variable);
+auto LlvmSink::ExternalGlobal(const std::string& name, Lowering::IrType ir, bool dllimport) -> Lowering::Ref
+{
+    auto* variable = m_Api.m_LlvmAddGlobal(m_Resources.m_Module, LlvmType(ir), LlvmInternal::Unsigiled(name).c_str());
+    m_Api.m_LlvmSetLinkage(variable, LLVMExternalLinkage);
+    if (dllimport)
+    {
+        m_Api.m_LlvmSetDllStorageClass(variable, LLVMDLLImportStorageClass);
+    }
+    return MakeAddress(variable);
 }
 
-}  // namespace Agni
+auto LlvmSink::StaticStorage(const std::string& name, Lowering::IrType ir, const Lowering::Init* init, bool writable,
+                             uint64_t align, Lowering::ThreadLocal tls) -> Lowering::Ref
+{
+    auto* variable = m_Api.m_LlvmAddGlobal(m_Resources.m_Module, LlvmType(ir), LlvmInternal::Unsigiled(name).c_str());
+    if (init)
+    {
+        m_Api.m_LlvmSetInitializer(variable, InitValue(ir, *init));
+        m_Api.m_LlvmSetGlobalConstant(variable, writable ? 0 : 1);
+    }
+    m_Api.m_LlvmSetLinkage(variable, LLVMExternalLinkage);
+    m_Api.m_LlvmSetVisibility(variable, LLVMHiddenVisibility);
+    m_Api.m_LlvmSetAlignment(variable, static_cast<unsigned>(align));
+    if (tls != Lowering::ThreadLocal::None)
+    {
+        m_Api.m_LlvmSetThreadLocalMode(variable, tls == Lowering::ThreadLocal::LocalExec ? LLVMLocalExecTLSModel
+                                                                                         : LLVMGeneralDynamicTLSModel);
+    }
+    return MakeAddress(variable);
+}
+
+} // namespace Agni

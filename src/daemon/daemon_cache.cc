@@ -82,15 +82,15 @@ size_t EstimateSummaryBytes(const SummaryFile& file) {
 
 size_t EstimateReachBytes(const SummaryReachMap& map) {
   size_t total = 64;
-  for (const auto& [uk, fns] : map.units) {
+  for (const auto& [uk, fns] : map.m_Units) {
     total += uk.size() + 64;
     for (const auto& [fk, fr] : fns) {
       total +=
-          fk.size() + fr.link_name.size() + sizeof(SummaryFunctionReach) + 64;
-      for (const auto& c : fr.callees) {
+          fk.size() + fr.m_LinkName.size() + sizeof(SummaryFunctionReach) + 64;
+      for (const auto& c : fr.m_Callees) {
         total += c.size() + 24;
       }
-      for (const auto& t : fr.nominal_types) {
+      for (const auto& t : fr.m_NominalTypes) {
         total += t.size() + 24;
       }
     }

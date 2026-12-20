@@ -14,187 +14,219 @@
 #include "backend/llvm/Optimization.hpp"
 #include "native_tools.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace llvm_internal {
-namespace {
-void DisposeMachine(const LlvmApi& api, PooledMachine machine) {
-  if (machine.data_layout) {
-    api.LLVMDisposeTargetData(machine.data_layout);
-  }
-  if (machine.tm) {
-    api.LLVMDisposeTargetMachine(machine.tm);
-  }
+namespace LlvmInternal
+{
+namespace
+{
+void DisposeMachine(const LlvmApi& api, PooledMachine machine)
+{
+    if (machine.m_DataLayout)
+    {
+        api.m_LlvmDisposeTargetData(machine.m_DataLayout);
+    }
+    if (machine.m_Tm)
+    {
+        api.m_LlvmDisposeTargetMachine(machine.m_Tm);
+    }
 }
-struct TargetMachinePool {
-  std::mutex mu;
-  std::unordered_map<std::string, std::vector<PooledMachine>> buckets;
-  std::array<std::vector<LLVMPassBuilderOptionsRef>, 16> pass_options;
-  size_t total = 0;
-  size_t total_pass_opts = 0;
-  static constexpr size_t kMaxPerKey = 32;
-  static constexpr size_t kMaxTotal = 128;
-  // Phase 8B: bound non-daemon CLI exit teardown to at most 16 pooled
-  // machines/options while keeping the full 32/128 multi-target capacity in the
-  // resident daemon.
-  static constexpr size_t kCliMaxTotal = 16;
+struct TargetMachinePool
+{
+    std::mutex m_Mu;
+    std::unordered_map<std::string, std::vector<PooledMachine>> m_Buckets;
+    std::array<std::vector<LLVMPassBuilderOptionsRef>, 16> m_PassOptions;
+    size_t m_Total = 0;
+    size_t m_TotalPassOpts = 0;
+    static constexpr size_t k_MaxPerKey = 32;
+    static constexpr size_t k_MaxTotal = 128;
+    // Phase 8B: bound non-daemon CLI exit teardown to at most 16 pooled
+    // machines/options while keeping the full 32/128 multi-target capacity in the
+    // resident daemon.
+    static constexpr size_t k_CliMaxTotal = 16;
 
-  static size_t EffectivePerKey(bool resident) noexcept {
-    return resident ? kMaxPerKey : kCliMaxTotal;
-  }
-  static size_t EffectiveTotal(bool resident) noexcept {
-    return resident ? kMaxTotal : kCliMaxTotal;
-  }
+    static auto EffectivePerKey(bool resident) noexcept -> size_t
+    {
+        return resident ? k_MaxPerKey : k_CliMaxTotal;
+    }
+    static auto EffectiveTotal(bool resident) noexcept -> size_t
+    {
+        return resident ? k_MaxTotal : k_CliMaxTotal;
+    }
 
-  static size_t PassOptsKey(const OptRecipe& recipe) noexcept {
-    return (static_cast<size_t>(recipe.loop_vectorize) << 3U) |
-           (static_cast<size_t>(recipe.slp_vectorize) << 2U) |
-           (static_cast<size_t>(recipe.interleave) << 1U) |
-           static_cast<size_t>(recipe.unroll);
-  }
+    static auto PassOptsKey(const OptRecipe& recipe) noexcept -> size_t
+    {
+        return (static_cast<size_t>(recipe.m_LoopVectorize) << 3U) |
+               (static_cast<size_t>(recipe.m_SlpVectorize) << 2U) | (static_cast<size_t>(recipe.m_Interleave) << 1U) |
+               static_cast<size_t>(recipe.m_Unroll);
+    }
 
-  PooledMachine Acquire(const std::string& key) {
-    const std::lock_guard<std::mutex> lock(mu);
-    auto it = buckets.find(key);
-    if (it == buckets.end() || it->second.empty()) {
-      return {};
-    }
-    PooledMachine pm = it->second.back();
-    it->second.pop_back();
-    --total;
-    return pm;
-  }
-  void Release(const LlvmApi& llvm, const std::string& key, PooledMachine pm,
-               bool resident) {
-    if (!pm.tm) {
-      return;
-    }
+    auto Acquire(const std::string& key) -> PooledMachine
     {
-      const std::lock_guard<std::mutex> lock(mu);
-      if (total < EffectiveTotal(resident)) {
-        auto& vec = buckets[key];
-        if (vec.size() < EffectivePerKey(resident)) {
-          vec.push_back(pm);
-          ++total;
-          return;
+        const std::lock_guard<std::mutex> k_Lock(m_Mu);
+        auto it = m_Buckets.find(key);
+        if (it == m_Buckets.end() || it->second.empty())
+        {
+            return {};
         }
-      }
+        PooledMachine pm = it->second.back();
+        it->second.pop_back();
+        --m_Total;
+        return pm;
     }
-    DisposeMachine(llvm, pm);
-  }
-  LLVMPassBuilderOptionsRef AcquirePassOptions(const OptRecipe& recipe) {
-    const size_t k = PassOptsKey(recipe);
-    const std::lock_guard<std::mutex> lock(mu);
-    auto& vec = pass_options[k];
-    if (vec.empty()) {
-      return nullptr;
-    }
-    LLVMPassBuilderOptionsRef opts = vec.back();
-    vec.pop_back();
-    --total_pass_opts;
-    return opts;
-  }
-  void ReleasePassOptions(const LlvmApi& llvm, const OptRecipe& recipe,
-                          LLVMPassBuilderOptionsRef opts, bool resident) {
-    if (!opts) {
-      return;
-    }
-    const size_t k = PassOptsKey(recipe);
+    void Release(const LlvmApi& llvm, const std::string& key, PooledMachine pm, bool resident)
     {
-      const std::lock_guard<std::mutex> lock(mu);
-      auto& vec = pass_options[k];
-      if (vec.size() < EffectivePerKey(resident) &&
-          total_pass_opts < EffectiveTotal(resident)) {
-        vec.push_back(opts);
-        ++total_pass_opts;
-        return;
-      }
+        if (!pm.m_Tm)
+        {
+            return;
+        }
+        {
+            const std::lock_guard<std::mutex> k_Lock(m_Mu);
+            if (m_Total < EffectiveTotal(resident))
+            {
+                auto& vec = m_Buckets[key];
+                if (vec.size() < EffectivePerKey(resident))
+                {
+                    vec.push_back(pm);
+                    ++m_Total;
+                    return;
+                }
+            }
+        }
+        DisposeMachine(llvm, pm);
     }
-    llvm.LLVMDisposePassBuilderOptions(opts);
-  }
-  // Detach entries under the lock without allocating. Dispose outside the
-  // lock so concurrent emitters can immediately start refilling the pool.
-  void Evict() {
-    decltype(buckets) doomed;
-    decltype(pass_options) doomed_opts;
+    auto AcquirePassOptions(const OptRecipe& recipe) -> LLVMPassBuilderOptionsRef
     {
-      const std::lock_guard<std::mutex> lock(mu);
-      if (buckets.empty() && total_pass_opts == 0) {
-        return;
-      }
-      doomed.swap(buckets);
-      doomed_opts.swap(pass_options);
-      total = 0;
-      total_pass_opts = 0;
-    }
-    if (native_tools::IsLlvmMapped()) {
-      if (const auto llvm = TryGetLlvmApi()) {
-        for (const auto& bucket : doomed) {
-          for (const auto& pm : bucket.second) {
-            DisposeMachine(**llvm, pm);
-          }
+        const size_t k_K = PassOptsKey(recipe);
+        const std::lock_guard<std::mutex> k_Lock(m_Mu);
+        auto& vec = m_PassOptions[k_K];
+        if (vec.empty())
+        {
+            return nullptr;
         }
-        for (const auto& bucket : doomed_opts) {
-          for (auto* opts : bucket) {
-            (*llvm)->LLVMDisposePassBuilderOptions(opts);
-          }
-        }
-      }
+        LLVMPassBuilderOptionsRef opts = vec.back();
+        vec.pop_back();
+        --m_TotalPassOpts;
+        return opts;
     }
-  }
-  ~TargetMachinePool() { Evict(); }
+    void ReleasePassOptions(const LlvmApi& llvm, const OptRecipe& recipe, LLVMPassBuilderOptionsRef opts, bool resident)
+    {
+        if (!opts)
+        {
+            return;
+        }
+        const size_t k_K = PassOptsKey(recipe);
+        {
+            const std::lock_guard<std::mutex> k_Lock(m_Mu);
+            auto& vec = m_PassOptions[k_K];
+            if (vec.size() < EffectivePerKey(resident) && m_TotalPassOpts < EffectiveTotal(resident))
+            {
+                vec.push_back(opts);
+                ++m_TotalPassOpts;
+                return;
+            }
+        }
+        llvm.m_LlvmDisposePassBuilderOptions(opts);
+    }
+    // Detach entries under the lock without allocating. Dispose outside the
+    // lock so concurrent emitters can immediately start refilling the pool.
+    void Evict()
+    {
+        decltype(m_Buckets) doomed;
+        decltype(m_PassOptions) doomedOpts;
+        {
+            const std::lock_guard<std::mutex> k_Lock(m_Mu);
+            if (m_Buckets.empty() && m_TotalPassOpts == 0)
+            {
+                return;
+            }
+            doomed.swap(m_Buckets);
+            doomedOpts.swap(m_PassOptions);
+            m_Total = 0;
+            m_TotalPassOpts = 0;
+        }
+        if (native_tools::IsLlvmMapped())
+        {
+            if (const auto k_Llvm = TryGetLlvmApi())
+            {
+                for (const auto& bucket : doomed)
+                {
+                    for (const auto& pm : bucket.second)
+                    {
+                        DisposeMachine(**k_Llvm, pm);
+                    }
+                }
+                for (const auto& bucket : doomedOpts)
+                {
+                    for (auto* opts : bucket)
+                    {
+                        (*k_Llvm)->m_LlvmDisposePassBuilderOptions(opts);
+                    }
+                }
+            }
+        }
+    }
+    ~TargetMachinePool()
+    {
+        Evict();
+    }
 };
 
-TargetMachinePool& Pool() {
-  static TargetMachinePool pool;
-  return pool;
+auto Pool() -> TargetMachinePool&
+{
+    static TargetMachinePool pool;
+    return pool;
 }
-}  // namespace
-MachineLease::MachineLease(const LlvmApi& llvm, const std::string& identity,
-                           LlvmPoolPolicy policy)
-    : api(llvm),
-      key(identity),
-      resident(policy.resident),
-      pm(Pool().Acquire(key)) {
-  if (pm.tm && resident && policy.note_reuse) {
-    policy.note_reuse();
-  }
-}
-
-MachineLease::~MachineLease() {
-  if (!pm.tm) {
-    return;
-  }
-  if (reusable) {
-    Pool().Release(api, key, pm, resident);
-    return;
-  }
-  DisposeMachine(api, pm);
+} // namespace
+MachineLease::MachineLease(const LlvmApi& llvm, const std::string& identity, LlvmPoolPolicy policy)
+    : m_Api(llvm), m_Key(identity), m_Resident(policy.m_Resident), m_Pm(Pool().Acquire(m_Key))
+{
+    if (m_Pm.m_Tm && m_Resident && policy.m_NoteReuse)
+    {
+        policy.m_NoteReuse();
+    }
 }
 
-PassOptionsLease::PassOptionsLease(const LlvmApi& llvm,
-                                   const OptRecipe& options, bool is_resident)
-    : api(llvm),
-      recipe(options),
-      resident(is_resident),
-      handle(Pool().AcquirePassOptions(recipe)) {
-  if (!handle) {
-    handle = api.LLVMCreatePassBuilderOptions();
-    api.LLVMPassBuilderOptionsSetLoopVectorization(handle,
-                                                   recipe.loop_vectorize);
-    api.LLVMPassBuilderOptionsSetSLPVectorization(handle, recipe.slp_vectorize);
-    api.LLVMPassBuilderOptionsSetLoopInterleaving(handle, recipe.interleave);
-    api.LLVMPassBuilderOptionsSetLoopUnrolling(handle, recipe.unroll);
-  }
+MachineLease::~MachineLease()
+{
+    if (!m_Pm.m_Tm)
+    {
+        return;
+    }
+    if (m_Reusable)
+    {
+        Pool().Release(m_Api, m_Key, m_Pm, m_Resident);
+        return;
+    }
+    DisposeMachine(m_Api, m_Pm);
 }
 
-PassOptionsLease::~PassOptionsLease() {
-  if (handle) {
-    Pool().ReleasePassOptions(api, recipe, handle, resident);
-  }
+PassOptionsLease::PassOptionsLease(const LlvmApi& llvm, const OptRecipe& options, bool isResident)
+    : m_Api(llvm), m_Recipe(options), m_Resident(isResident), m_Handle(Pool().AcquirePassOptions(m_Recipe))
+{
+    if (!m_Handle)
+    {
+        m_Handle = m_Api.m_LlvmCreatePassBuilderOptions();
+        m_Api.m_LlvmPassBuilderOptionsSetLoopVectorization(m_Handle, m_Recipe.m_LoopVectorize);
+        m_Api.m_LlvmPassBuilderOptionsSetSlpVectorization(m_Handle, m_Recipe.m_SlpVectorize);
+        m_Api.m_LlvmPassBuilderOptionsSetLoopInterleaving(m_Handle, m_Recipe.m_Interleave);
+        m_Api.m_LlvmPassBuilderOptionsSetLoopUnrolling(m_Handle, m_Recipe.m_Unroll);
+    }
 }
-}  // namespace llvm_internal
 
-void EvictTargetMachinePool() { llvm_internal::Pool().Evict(); }
+PassOptionsLease::~PassOptionsLease()
+{
+    if (m_Handle)
+    {
+        Pool().ReleasePassOptions(m_Api, m_Recipe, m_Handle, m_Resident);
+    }
+}
+} // namespace LlvmInternal
 
-}  // namespace Agni
+void EvictTargetMachinePool()
+{
+    LlvmInternal::Pool().Evict();
+}
+
+} // namespace Agni

@@ -28,44 +28,44 @@ void write(const fs::path& path, const std::string& text) {
 }
 
 void excerpt() {
-    using Agni::ir_error_excerpt;
+    using Agni::IrErrorExcerpt;
     const std::string staged = "C:\\cache\\slot\\staging\\module.ll";
-    auto text = ir_error_excerpt("note: first\n" + staged +
+    auto text = IrErrorExcerpt("note: first\n" + staged +
                                      ":3:1: error: expected top-level entity\nnext error: line\n",
                                  staged, "failed-module.ll");
     require(text == "failed-module.ll:3:1: error: expected top-level entity",
             "excerpt is the first error line with the dump name: " + text);
     // The generic spelling of the staged path is replaced too.
-    text = ir_error_excerpt("C:/cache/slot/staging/module.ll:1:1: error: x\n", staged,
+    text = IrErrorExcerpt("C:/cache/slot/staging/module.ll:1:1: error: x\n", staged,
                             "failed-module.ll");
     require(text == "failed-module.ll:1:1: error: x", "generic staged path replaced: " + text);
     // Bytes outside printable ASCII become '?'; CR is dropped with the line end.
-    text = ir_error_excerpt(std::string("error: \x1b[31mred\xc3\xa9\tx\r\n"), staged,
+    text = IrErrorExcerpt(std::string("error: \x1b[31mred\xc3\xa9\tx\r\n"), staged,
                             "failed-module.ll");
     require(text == "error: ?[31mred???x", "excerpt sanitized: " + text);
     // At most `limit` bytes.
-    text = ir_error_excerpt("error: " + std::string(5000, 'a') + "\n", staged, "failed-module.ll");
+    text = IrErrorExcerpt("error: " + std::string(5000, 'a') + "\n", staged, "failed-module.ll");
     require(text.size() == 512, "excerpt capped at 512 bytes");
-    text = ir_error_excerpt("error: abcdef\n", staged, "failed-module.ll", 9);
+    text = IrErrorExcerpt("error: abcdef\n", staged, "failed-module.ll", 9);
     require(text == "error: ab", "excerpt capped at the given limit: " + text);
-    require(ir_error_excerpt("no errors here\n", staged, "failed-module.ll").empty(),
+    require(IrErrorExcerpt("no errors here\n", staged, "failed-module.ll").empty(),
             "no error line, no excerpt");
 }
 
 void dump(const fs::path& root) {
-    using Agni::failed_ir_path;
-    using Agni::try_save_failed_ir;
+    using Agni::FailedIrPath;
+    using Agni::TrySaveFailedIr;
     fs::remove_all(root);
     const auto slot = root / "slot", staging = slot / "staging";
     fs::create_directories(staging);
-    const auto target = failed_ir_path(slot);
+    const auto target = FailedIrPath(slot);
     require(target.parent_path() == slot && target.filename() == "failed-module.ll",
             "the dump is one fixed name inside the cache slot");
 
     // Moved whole.
     const auto staged = staging / "module.ll";
     write(staged, "define void @f() {\n  ret void\n}\n");
-    const auto first = try_save_failed_ir(staged, target);
+    const auto first = TrySaveFailedIr(staged, target);
     require(first.has_value(),
             first.has_value() ? "" : "small module save failed: " + first.error());
     require(read(target) == "define void @f() {\n  ret void\n}\n", "small module saved whole");
@@ -74,7 +74,7 @@ void dump(const fs::path& root) {
     // No size cap (the old one truncated past 32 MiB): a 33 MiB module is kept whole.
     const std::string big(size_t{33} << 20, 'x');
     write(staged, big);
-    const auto large = try_save_failed_ir(staged, target);
+    const auto large = TrySaveFailedIr(staged, target);
     require(large.has_value(),
             large.has_value() ? "" : "large module save failed: " + large.error());
     require(read(target) == big, "large module saved whole");
@@ -82,7 +82,7 @@ void dump(const fs::path& root) {
 
     // A later dump replaces the earlier one: one dump per slot.
     write(staged, "second\n");
-    const auto second = try_save_failed_ir(staged, target);
+    const auto second = TrySaveFailedIr(staged, target);
     require(second.has_value(),
             second.has_value() ? "" : "second dump save failed: " + second.error());
     require(read(target) == "second\n", "second dump replaces the first");
@@ -132,26 +132,26 @@ void fatal_reason() {
 
 void fault_kinds() {
     using Agni::IrFault;
-    require(Agni::ir_fault(std::string("ir-text")) == IrFault::Text, "ir-text");
-    require(Agni::ir_fault(std::string("ir-verify")) == IrFault::Verify, "ir-verify");
-    require(Agni::ir_fault(std::string("ir-type")) == IrFault::Type, "ir-type");
-    require(Agni::ir_fault(std::string("ir-width")) == IrFault::Width, "ir-width");
-    require(Agni::ir_fault(std::string("sink-mismatch")) == IrFault::SinkMismatch, "sink-mismatch");
-    require(Agni::ir_fault(std::string("llvm-fatal")) == IrFault::LlvmFatal, "llvm-fatal");
-    require(Agni::ir_fault(std::string("llvm-crash")) == IrFault::LlvmCrash, "llvm-crash");
-    require(Agni::ir_fault(std::string("llvm-abort")) == IrFault::LlvmAbort, "llvm-abort");
-    require(Agni::ir_fault(std::nullopt) == IrFault::None, "unset");
-    require(Agni::ir_fault(std::string("IR-TEXT")) == IrFault::None, "exact spelling only");
+    require(Agni::ParseIrFault(std::string("ir-text")) == IrFault::Text, "ir-text");
+    require(Agni::ParseIrFault(std::string("ir-verify")) == IrFault::Verify, "ir-verify");
+    require(Agni::ParseIrFault(std::string("ir-type")) == IrFault::Type, "ir-type");
+    require(Agni::ParseIrFault(std::string("ir-width")) == IrFault::Width, "ir-width");
+    require(Agni::ParseIrFault(std::string("sink-mismatch")) == IrFault::SinkMismatch, "sink-mismatch");
+    require(Agni::ParseIrFault(std::string("llvm-fatal")) == IrFault::LlvmFatal, "llvm-fatal");
+    require(Agni::ParseIrFault(std::string("llvm-crash")) == IrFault::LlvmCrash, "llvm-crash");
+    require(Agni::ParseIrFault(std::string("llvm-abort")) == IrFault::LlvmAbort, "llvm-abort");
+    require(Agni::ParseIrFault(std::nullopt) == IrFault::None, "unset");
+    require(Agni::ParseIrFault(std::string("IR-TEXT")) == IrFault::None, "exact spelling only");
     std::string ir = "; module\n";
-    Agni::inject_ir_fault(ir, IrFault::None);
+    Agni::InjectIrFault(ir, IrFault::None);
     require(ir == "; module\n", "no fault, no change");
-    Agni::inject_ir_fault(ir, IrFault::SinkMismatch);
+    Agni::InjectIrFault(ir, IrFault::SinkMismatch);
     require(ir == "; module\n", "sink-mismatch leaves the written IR alone");
-    Agni::inject_ir_fault(ir, IrFault::Verify);
+    Agni::InjectIrFault(ir, IrFault::Verify);
     require(ir == "; module\n", "ir-verify is injected by lowering, not into the text");
-    Agni::inject_sink_fault(ir, IrFault::None);
+    Agni::InjectSinkFault(ir, IrFault::None);
     require(ir == "; module\n", "no sink fault, no change");
-    Agni::inject_sink_fault(ir, IrFault::SinkMismatch);
+    Agni::InjectSinkFault(ir, IrFault::SinkMismatch);
     require(ir != "; module\n", "sink-mismatch changes the checked text");
 }
 } // namespace

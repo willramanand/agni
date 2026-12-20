@@ -27,7 +27,7 @@ std::vector<std::string> OrderLinkInputs(const SharedDependencyPlan& plan,
                                          const SharedDependencies& shared,
                                          bool coff_indexed_bundle,
                                          bool use_persistent_link_cache) {
-  const size_t cgu_count = plan.cgus.cgus.size();
+  const size_t cgu_count = plan.cgus.m_Cgus.size();
   std::vector<std::string> link_inputs;
   link_inputs.reserve(cgu_count + 4);
   // Phase 4B: at O0 executable links with >= 4 `shipped_std` CGUs (not already
@@ -47,7 +47,7 @@ std::vector<std::string> OrderLinkInputs(const SharedDependencyPlan& plan,
                                               plan.artifacts.objects[i]});
       }
     }
-    if (std_members.size() >= kStdBundleMinObjects) {
+    if (std_members.size() >= k_StdBundleMinObjects) {
       StageScope bundle_stage("std_bundle");
       std_bundle_path = PrepareStdBundle(
           plan.cache_state.secret, plan.file_plan.triple,
@@ -87,7 +87,7 @@ std::vector<std::string> OrderLinkInputs(const SharedDependencyPlan& plan,
     }
     link_inputs.push_back(plan.artifacts.objects[i].string());
   }
-  if (!shared.result || !shared.result->includes_runtime) {
+  if (!shared.result || !shared.result->m_IncludesRuntime) {
     link_inputs.push_back(plan.runtime.linked_runtime.string());
   }
   for (size_t v = 0; v < plan.runtime.vendored.m_Archives.size(); ++v) {
@@ -100,7 +100,7 @@ std::vector<std::string> OrderLinkInputs(const SharedDependencyPlan& plan,
     link_inputs.push_back(archive);
   }
   if (shared.result) {
-    link_inputs.push_back(shared.result->link_input.string());
+    link_inputs.push_back(shared.result->m_LinkInput.string());
   }
   link_inputs.push_back(plan.runtime.linked_int128.string());
   for (const size_t size : plan.artifacts.sizes) {

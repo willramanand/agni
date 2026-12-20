@@ -16,7 +16,7 @@ using Agni::StringUnorderedMap;
 using Agni::Structure;
 using Agni::Type;
 
-bool Check(bool ok, const char* why)
+auto Check(bool ok, const char* why) -> bool
 {
     if (!ok)
     {
@@ -25,7 +25,7 @@ bool Check(bool ok, const char* why)
     return ok;
 }
 
-bool CheckPassing()
+auto CheckPassing() -> bool
 {
     const Type k_Word("i32");
     const Type k_Words = Type::Array(k_Word, 4);
@@ -68,7 +68,8 @@ bool CheckPassing()
     ok &= Check(k_Snapshot.size() == 6 && k_Snapshot.at("Row") && !k_Snapshot.at("Link") && k_Snapshot.at("Packed") &&
                     k_Snapshot.at("Bits") && k_Snapshot.at("Overlay") && k_Snapshot.at("Choice"),
                 "aggregate passing classification changed");
-    ok &= Check(Agni::ContainsArray(program, tag) && Agni::ContainsArray(program, Type::Compose(Type::Form::Optional, tag)),
+    ok &= Check(Agni::ContainsArray(program, tag) &&
+                    Agni::ContainsArray(program, Type::Compose(Type::Form::Optional, tag)),
                 "nested by-value array was missed");
     ok &= Check(!Agni::ContainsArray(program, Type::Compose(Type::Form::Owner, tag)) &&
                     !Agni::ContainsArray(program, Type::Compose(Type::Form::SharedReference, k_Words)),
@@ -80,7 +81,7 @@ bool CheckPassing()
 }
 } // namespace
 
-int main()
+auto main() -> int
 {
     return CheckPassing() ? 0 : 1;
 }

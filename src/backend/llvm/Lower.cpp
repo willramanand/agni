@@ -13,50 +13,59 @@
 #include "lowering/api/Options.hpp"
 #include "model/Program.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-std::expected<LLVMModuleRef, std::string> LowerToLlvm(
-    const Program& program, const Partition& partition, std::size_t cgu,
-    const LoweringOptions& options, LLVMContextRef context, bool keep_names,
-    Lowering::IrCounts* counts, Lowering::LowerFailureKind* failure,
-    Lowering::LowerDiagnostic* diagnostic) {
-  if (failure) {
-    *failure = Lowering::LowerFailureKind::None;
-  }
-  const auto api = TryGetLlvmApi();
-  if (!api) {
-    if (failure) {
-      *failure = Lowering::LowerFailureKind::InternalError;
+auto LowerToLlvm(const Program& program, const Partition& partition, std::size_t cgu, const LoweringOptions& options,
+                 LLVMContextRef context, bool keepNames, Lowering::IrCounts* counts,
+                 Lowering::LowerFailureKind* failure, Lowering::LowerDiagnostic* diagnostic)
+    -> std::expected<LLVMModuleRef, std::string>
+{
+    if (failure)
+    {
+        *failure = Lowering::LowerFailureKind::None;
     }
-    return std::unexpected(api.error());
-  }
-  Lowering::IrTypes types;
-  LlvmSink sink(**api, context, "crux", *program.m_Target, keep_names);
-  sink.EnableDebug(options.debug);
-  auto lowered =
-      Lowering::Lower(program, partition, cgu, options, types, sink);
-  if (!lowered.ok()) {
-    if (failure) {
-      *failure = lowered.failure;
+    const auto k_Api = TryGetLlvmApi();
+    if (!k_Api)
+    {
+        if (failure)
+        {
+            *failure = Lowering::LowerFailureKind::InternalError;
+        }
+        return std::unexpected(k_Api.error());
     }
-    if (diagnostic && lowered.diagnostic) {
-      *diagnostic = std::move(*lowered.diagnostic);
+    Lowering::IrTypes types;
+    LlvmSink sink(**k_Api, context, "crux", *program.m_Target, keepNames);
+    sink.EnableDebug(options.m_Debug);
+    auto lowered = Lowering::Lower(program, partition, cgu, options, types, sink);
+    if (!lowered.Ok())
+    {
+        if (failure)
+        {
+            *failure = lowered.m_Failure;
+        }
+        if (diagnostic && lowered.m_Diagnostic)
+        {
+            *diagnostic = std::move(*lowered.m_Diagnostic);
+        }
+        return std::unexpected(std::move(lowered.m_Message));
     }
-    return std::unexpected(std::move(lowered.message));
-  }
-  if (!sink.Error().empty()) {
-    if (failure) {
-      *failure = Lowering::LowerFailureKind::InternalError;
+    if (!sink.Error().empty())
+    {
+        if (failure)
+        {
+            *failure = Lowering::LowerFailureKind::InternalError;
+        }
+        return std::unexpected(sink.Error());
     }
-    return std::unexpected(sink.Error());
-  }
-  if (counts) {
-    *counts = lowered.counts;
-  }
-  // H1.5 (D81): `sanitize_address` (the `asan` pass instruments only functions
-  // carrying it) comes from lowering (ModuleBuilder::every_function), as in the
-  // TextSink.
-  return sink.TakeModule();
+    if (counts)
+    {
+        *counts = lowered.m_Counts;
+    }
+    // H1.5 (D81): `sanitize_address` (the `asan` pass instruments only functions
+    // carrying it) comes from lowering (ModuleBuilder::every_function), as in the
+    // TextSink.
+    return sink.TakeModule();
 }
 
-}  // namespace Agni
+} // namespace Agni

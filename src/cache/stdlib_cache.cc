@@ -102,8 +102,8 @@ std::optional<fs::path> EnvPath(const char* name) {
 
 std::string FormatReachMap(const Digest& secret, const SummaryReachMap& map) {
   std::vector<std::string> unit_keys;
-  unit_keys.reserve(map.units.size());
-  for (const auto& [k, _] : map.units) {
+  unit_keys.reserve(map.m_Units.size());
+  for (const auto& [k, _] : map.m_Units) {
     if (k.size() == k_HashSize) {
       unit_keys.push_back(k);
     }
@@ -113,7 +113,7 @@ std::string FormatReachMap(const Digest& secret, const SummaryReachMap& map) {
   for (const auto& k : unit_keys) {
     Digest pred{};
     std::memcpy(pred.data(), k.data(), k_HashSize);
-    const auto& fn_map = map.units.at(k);
+    const auto& fn_map = map.m_Units.at(k);
     std::vector<const SummaryFunctionReach*> entries;
     entries.reserve(fn_map.size());
     for (const auto& [_, fn_reach] : fn_map) {
@@ -121,17 +121,17 @@ std::string FormatReachMap(const Digest& secret, const SummaryReachMap& map) {
     }
     std::sort(entries.begin(), entries.end(),
               [](const SummaryFunctionReach* a, const SummaryFunctionReach* b) {
-                return a->link_name < b->link_name;
+                return a->m_LinkName < b->m_LinkName;
               });
     body += "unit " + ToHex(pred) + ' ' + std::to_string(entries.size()) + '\n';
     for (const auto* e : entries) {
-      body += "fn " + std::to_string(e->link_name.size()) + ':' + e->link_name +
-              ' ' + std::to_string(e->callees.size()) + ' ' +
-              std::to_string(e->nominal_types.size()) + '\n';
-      for (const auto& c : e->callees) {
+      body += "fn " + std::to_string(e->m_LinkName.size()) + ':' + e->m_LinkName +
+              ' ' + std::to_string(e->m_Callees.size()) + ' ' +
+              std::to_string(e->m_NominalTypes.size()) + '\n';
+      for (const auto& c : e->m_Callees) {
         body += "c " + std::to_string(c.size()) + ':' + c + '\n';
       }
-      for (const auto& t : e->nominal_types) {
+      for (const auto& t : e->m_NominalTypes) {
         body += "t " + std::to_string(t.size()) + ':' + t + '\n';
       }
     }
@@ -479,15 +479,15 @@ void StdlibCache::PublishSummaries(
 
     SummaryReachMap merged_reach;
     if (auto existing_reach = LoadReach(ctx_key)) {
-      for (auto& [k, v] : existing_reach->units) {
+      for (auto& [k, v] : existing_reach->m_Units) {
         if (seen_predict.contains(k)) {
-          merged_reach.units.emplace(k, std::move(v));
+          merged_reach.m_Units.emplace(k, std::move(v));
         }
       }
     }
-    for (const auto& [k, v] : fresh_std_reach.units) {
+    for (const auto& [k, v] : fresh_std_reach.m_Units) {
       if (seen_predict.contains(k)) {
-        merged_reach.units[k] = v;
+        merged_reach.m_Units[k] = v;
       }
     }
 

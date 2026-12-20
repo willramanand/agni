@@ -14,83 +14,83 @@ namespace Agni::Lowering
 {
 namespace
 {
-void DeclareRuntime(ModuleBuilder& module, IrTypes& types)
+void DeclareRuntime(const ModuleBuilder& module, const IrTypes& types)
 {
     // The runtime (runtime/panic.c); emission prints these declarations.
-    const auto k_Pointer = types.ptr();
-    const auto k_I32 = types.i32();
-    const auto k_Void = types.void_type();
-    module.declare({"crux_panic", k_Void, {k_Pointer, k_Pointer, k_I32, k_I32}, {}, {}});
-    module.declare(
-        {"crux_allocate", k_Pointer, {types.i64(), types.i64(), k_Pointer, k_Pointer, k_I32, k_I32}, {}, {}});
-    module.declare({"crux_deallocate", k_Void, {k_Pointer, types.i64(), types.i64(), k_Pointer}, {}, {}});
-    module.declare({"crux_note_drop", k_Void, {k_Pointer}, {}, {}});
+    const auto k_Pointer = types.Ptr();
+    const auto k_I32 = types.I32();
+    const auto k_Void = types.VoidType();
+    module.Declare({"crux_panic", k_Void, {k_Pointer, k_Pointer, k_I32, k_I32}, {}, {}});
+    module.Declare(
+        {"crux_allocate", k_Pointer, {types.I64(), types.I64(), k_Pointer, k_Pointer, k_I32, k_I32}, {}, {}});
+    module.Declare({"crux_deallocate", k_Void, {k_Pointer, types.I64(), types.I64(), k_Pointer}, {}, {}});
+    module.Declare({"crux_note_drop", k_Void, {k_Pointer}, {}, {}});
 }
 } // namespace
 
 Backend::Backend(const Program& program, const Partition& partition, size_t cgu, const LoweringOptions& options,
                  IrTypes& types, Sink& sink)
-    : program(program), partition(partition), cgu(partition.cgus.at(cgu)), options(options), types(types), sink(sink),
-      memory_names(partition.memory_names)
+    : m_Program(program), m_Partition(partition), m_Cgu(partition.m_Cgus.at(cgu)), m_Options(options), m_Types(types),
+      m_Sink(sink), m_MemoryNames(partition.m_MemoryNames)
 {
-    if (options.address_sanitizer)
+    if (options.m_AddressSanitizer)
     {
         // H1.5 (D81): the `asan` pass instruments only functions with `sanitize_address`.
-        module.every_function.kinds.push_back(Attribute::SanitizeAddress);
+        m_Module.m_EveryFunction.m_Kinds.push_back(Attribute::SanitizeAddress);
     }
-    if (options.thread_sanitizer)
+    if (options.m_ThreadSanitizer)
     {
         // R8.2: the `tsan` pass instruments only functions with `sanitize_thread`.
-        module.every_function.kinds.push_back(Attribute::SanitizeThread);
+        m_Module.m_EveryFunction.m_Kinds.push_back(Attribute::SanitizeThread);
     }
     // H5.2: a non-default CPU / feature set marks every function (clang's shape), so the
     // per-function slot H7.4 reuses exists; the default configuration adds nothing.
-    if (auto features = llvm_target_features(program.m_Build); !features.empty())
+    if (const auto k_Features = llvm_target_features(program.m_Build); !k_Features.empty())
     {
-        module.every_function.strings.emplace_back("target-cpu", llvm_target_cpu(program.m_Build));
-        module.every_function.strings.emplace_back("target-features", std::move(features));
+        m_Module.m_EveryFunction.m_Strings.emplace_back("target-cpu", llvm_target_cpu(program.m_Build));
+        m_Module.m_EveryFunction.m_Strings.emplace_back("target-features", std::move(features));
     }
     // A call into another CGU declares the callee from its signature (fast-builds-p1c 12a).
-    module.resolve = [this](const std::string& name)
+    m_Module.m_Resolve = [this](const std::string& name)
     {
         return ResolveCallee(name, false, 0);
     };
-    DeclareRuntime(module, types);
+    DeclareRuntime(m_Module, types);
     // Publish the borrowed callback last. If construction fails earlier,
     // the caller's type table must not retain a pointer to this object.
-    types.on_named = [this](IrType named)
+    types.m_OnNamed = [this](class IrType named)
     {
-        define_named(named);
+        DefineNamed(named);
     };
 }
 
 Backend::~Backend()
 {
-    types.on_named = nullptr;
+    m_Types.m_OnNamed = nullptr;
 }
 
 auto Backend::Emit() && -> LowerOutcome
 {
     EmitDefinitions();
-    if (summary_stale())
+    if (SummaryStale())
     {
         return LowerOutcome{{}, LowerFailureKind::SummaryStale, {}, std::nullopt};
     }
-    if (failure_kind_ == LowerFailureKind::Diagnostic)
+    if (m_FailureKind == LowerFailureKind::Diagnostic)
     {
-        return LowerOutcome{{}, LowerFailureKind::Diagnostic, std::move(failure_message_),
-                            std::move(failure_diagnostic_)};
+        return LowerOutcome{
+            {}, LowerFailureKind::Diagnostic, std::move(m_FailureMessage), std::move(m_FailureDiagnostic)};
     }
-    if (failure_kind_ == LowerFailureKind::InternalError)
+    if (m_FailureKind == LowerFailureKind::InternalError)
     {
-        return LowerOutcome{{}, LowerFailureKind::InternalError, std::move(failure_message_), std::nullopt};
+        return LowerOutcome{{}, LowerFailureKind::InternalError, std::move(m_FailureMessage), std::nullopt};
     }
-    if (types.has_error())
+    if (m_Types.HasError())
     {
-        return LowerOutcome{{}, LowerFailureKind::InternalError, std::string(types.error()), std::nullopt};
+        return LowerOutcome{{}, LowerFailureKind::InternalError, std::string(m_Types.Error()), std::nullopt};
     }
-    auto counts = module.counts();
-    counts.cross_unit_callees = TakeCrossUnitCallees();
+    auto counts = m_Module.Counts();
+    counts.m_CrossUnitCallees = TakeCrossUnitCallees();
     return LowerOutcome{std::move(counts), LowerFailureKind::None, {}, std::nullopt};
 }
 

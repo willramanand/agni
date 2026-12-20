@@ -7,68 +7,87 @@
 #include "platform/Environment.hpp"
 #include "platform/ToolState.hpp"
 
-namespace Agni::bind_c {
-namespace {
+namespace Agni::BindC
+{
+namespace
+{
 template <class Function>
-void Bind(Function& slot, void* address) {
-  slot = reinterpret_cast<Function>(address);
+void Bind(Function& slot, void* address)
+{
+    slot = reinterpret_cast<Function>(address);
 }
-struct Loaded {
-  LibClang api;
-  std::string error;
+struct Loaded
+{
+    LibClang api;
+    std::string error;
 };
-Loaded& State() {
-  static Loaded loaded;
-  return loaded;
+auto State() -> Loaded&
+{
+    static Loaded loaded;
+    return loaded;
 }
-std::filesystem::path ConfiguredPath() { return native_tools::library(true); }
-}  // namespace
+auto ConfiguredPath() -> std::filesystem::path
+{
+    return native_tools::library(true);
+}
+} // namespace
 
-const LibClang* Libclang(std::string& error) {
-  static const bool kAttempted = [] {
-    Loaded& s = State();
-    const std::filesystem::path library = ConfiguredPath();
-    if (library.empty()) {
-      if (const auto chosen = TryEnvironmentValue("AGNI_LIBCLANG");
-          chosen && *chosen) {
-        s.error = std::filesystem::path(**chosen).is_absolute()
-                      ? "cannot load libclang " + **chosen + ": file not found"
-                      : "AGNI_LIBCLANG must be an absolute path";
-        return true;
-      }
-      s.error =
-          "libclang is not configured (no libclang found at build time; set "
-          "AGNI_LIBCLANG to its absolute path)";
-      return true;
+auto Libclang(std::string& error) -> const LibClang*
+{
+    static const bool k_Attempted = []
+    {
+        Loaded& s = State();
+        const std::filesystem::path library = ConfiguredPath();
+        if (library.empty())
+        {
+            if (const auto k_Chosen = TryEnvironmentValue("AGNI_LIBCLANG"); k_Chosen && *k_Chosen)
+            {
+                s.error = std::filesystem::path(**k_Chosen).is_absolute()
+                              ? "cannot load libclang " + **k_Chosen + ": file not found"
+                              : "AGNI_LIBCLANG must be an absolute path";
+                return true;
+            }
+            s.error = "libclang is not configured (no libclang found at build time; set "
+                      "AGNI_LIBCLANG to its absolute path)";
+            return true;
+        }
+        std::string osError;
+        ToolLibrary handle(library, ToolLibrary::DialogMode::Suppress, osError);
+        if (!handle)
+        {
+            s.error = "cannot load libclang " + library.string() + ": " + osError;
+            return true;
+        }
+        // NOLINTBEGIN(bugprone-macro-parentheses)
+#define AGNI_CLANG_FN(result, member, symbol, params)                                                                  \
+    if (void* sym = handle.Find(#symbol))                                                                              \
+    {                                                                                                                  \
+        Bind(loaded.member, sym);                                                                                      \
+    }                                                                                                                  \
+    else                                                                                                               \
+    {                                                                                                                  \
+        api = LibclangApi{};                                                                                           \
+        return "libclang library " + shown + " lacks " #symbol;                                                        \
     }
-    std::string os_error;
-    ToolLibrary handle(library, ToolLibrary::DialogMode::Suppress, os_error);
-    if (!handle) {
-      s.error = "cannot load libclang " + library.string() + ": " + os_error;
-      return true;
-    }
-    // NOLINTBEGIN(bugprone-macro-parentheses)
-#define AGNI_CLANG_FN(result, name, params)                     \
-  if (void* address = handle.Find(#name)) {                     \
-    Bind(s.api.name, address);                                  \
-  } else if (s.error.empty()) {                                 \
-    s.error = "libclang " + library.string() + " lacks " #name; \
-  }
 #include "ffi/bind_c/libclang.inc"
 #undef AGNI_CLANG_FN
-    // NOLINTEND(bugprone-macro-parentheses)
-    // libclang has always retained a successful OS load for process life.
-    handle.KeepLoaded();
-    return true;
-  }();
-  (void)kAttempted;
-  const Loaded& s = State();
-  if (!s.error.empty()) {
-    error = s.error;
-    return nullptr;
-  }
-  return &s.api;
+        // NOLINTEND(bugprone-macro-parentheses)
+        // libclang has always retained a successful OS load for process life.
+        handle.KeepLoaded();
+        return true;
+    }();
+    (void)k_Attempted;
+    const Loaded& s = State();
+    if (!s.error.empty())
+    {
+        error = s.error;
+        return nullptr;
+    }
+    return &s.api;
 }
 
-std::filesystem::path LibclangPath() { return ConfiguredPath(); }
-}  // namespace Agni::bind_c
+auto LibclangPath() -> std::filesystem::path
+{
+    return ConfiguredPath();
+}
+} // namespace Agni::BindC

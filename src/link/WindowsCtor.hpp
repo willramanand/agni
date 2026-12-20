@@ -2,10 +2,12 @@
 
 #include <string>
 
-namespace Agni {
+namespace Agni
+{
 
-namespace link_internal {
-std::string MakeWindowsMarkExecutableCtorObj();
-}  // namespace link_internal
+namespace LinkInternal
+{
+auto MakeWindowsMarkExecutableCtorObj() -> std::string;
+} // namespace LinkInternal
 
-}  // namespace Agni
+} // namespace Agni

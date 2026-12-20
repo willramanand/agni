@@ -12,535 +12,606 @@
 #include "backend/x64/ValueTypes.hpp"
 #include "ir/Builder.hpp"
 
-namespace Agni::x64 {
+namespace Agni::X64
+{
 
 using Lowering::IrType;
 
 // Helper to emit an intrinsic call
-void FunctionEncoder::EmitIntrinsic(const FastInst& inst) {
-  const std::string sym = Lowering::symbol_of(inst.callee);
-  if (sym == "llvm.memcpy.p0.p0.i64") {
-    LoadScalarGpr(inst.args[0], environment_.types.ptr(), kRdi);
-    LoadScalarGpr(inst.args[1], environment_.types.ptr(), kRsi);
-    LoadScalarGpr(inst.args[2], environment_.types.i64(), kRcx);
-    assembler_.Cld();
-    assembler_.RepMovsb();
-    return;
-  }
-  if (sym == "llvm.memset.p0.i64") {
-    LoadScalarGpr(inst.args[0], environment_.types.ptr(), kRdi);
-    LoadScalarGpr(inst.args[1], environment_.types.i8(), kRax);
-    LoadScalarGpr(inst.args[2], environment_.types.i64(), kRcx);
-    assembler_.Cld();
-    assembler_.RepStosb();
-    return;
-  }
-  if (sym == "llvm.memmove.p0.p0.i64") {
-    LoadScalarGpr(inst.args[0], environment_.types.ptr(), kRdi);
-    LoadScalarGpr(inst.args[1], environment_.types.ptr(), kRsi);
-    LoadScalarGpr(inst.args[2], environment_.types.i64(), kRcx);
-    const uint32_t fwd = assembler_.NewLabel();
-    const uint32_t done = assembler_.NewLabel();
-    assembler_.TestRr(8, kRcx, kRcx);
-    assembler_.Jcc(kCcE, done);
-    assembler_.CmpRr(8, kRdi, kRsi);
-    assembler_.Jcc(kCcBe, fwd);
-    // backward copy: rdi += rcx - 1; rsi += rcx - 1; std; rep movsb; cld
-    assembler_.AddRr(8, kRdi, kRcx);
-    assembler_.SubR64Imm32(kRdi, 1);
-    assembler_.AddRr(8, kRsi, kRcx);
-    assembler_.SubR64Imm32(kRsi, 1);
-    assembler_.Std();
-    assembler_.RepMovsb();
-    assembler_.Cld();
-    assembler_.Jmp(done);
-    assembler_.Bind(fwd);
-    assembler_.Cld();
-    assembler_.RepMovsb();
-    assembler_.Bind(done);
-    return;
-  }
-  if (sym == "llvm.x86.sse2.pause") {
-    assembler_.Pause();
-    return;
-  }
-  if (IsSupportedOverflowIntrinsic(sym)) {
-    const IrType elem_ty = inst.callee.params[0];
-    const int32_t dst_off = function_.vals[inst.result].rbp_off;
-    const auto ov_off_res =
-        PhysicalFieldOffset(environment_.types, inst.type, 1);
-    if (!ov_off_res) {
-      FailUnsupported(ov_off_res.error());
-      return;
+void FunctionEncoder::EmitIntrinsic(const FastInst& inst)
+{
+    const std::string k_Sym = Lowering::SymbolOf(inst.m_Callee);
+    if (k_Sym == "llvm.memcpy.p0.p0.i64")
+    {
+        LoadScalarGpr(inst.m_Args[0], m_Environment.m_Types.Ptr(), Rdi);
+        LoadScalarGpr(inst.m_Args[1], m_Environment.m_Types.Ptr(), Rsi);
+        LoadScalarGpr(inst.m_Args[2], m_Environment.m_Types.I64(), Rcx);
+        m_Assembler.Cld();
+        m_Assembler.RepMovsb();
+        return;
     }
-    const uint64_t ov_off = *ov_off_res;
-    if (IsI128(elem_ty)) {
-      if (sym.starts_with("llvm.sadd.") || sym.starts_with("llvm.uadd.")) {
-        const bool is_signed = sym.starts_with("llvm.sadd.");
-        LoadI128(inst.args[0], kRax, kRdx);
-        LoadI128(inst.args[1], kRcx, kR8);
-        assembler_.AddRr(8, kRax, kRcx);
-        assembler_.AdcR64R64(kRdx, kR8);
-        assembler_.Setcc(is_signed ? kCcO : kCcB, kR9);
-        assembler_.StoreMem(8, kRbp, -dst_off, kRax);
-        assembler_.StoreMem(8, kRbp, -dst_off + 8, kRdx);
-        assembler_.StoreMem(1, kRbp, -dst_off + static_cast<int32_t>(ov_off),
-                            kR9);
+    if (k_Sym == "llvm.memset.p0.i64")
+    {
+        LoadScalarGpr(inst.m_Args[0], m_Environment.m_Types.Ptr(), Rdi);
+        LoadScalarGpr(inst.m_Args[1], m_Environment.m_Types.I8(), Rax);
+        LoadScalarGpr(inst.m_Args[2], m_Environment.m_Types.I64(), Rcx);
+        m_Assembler.Cld();
+        m_Assembler.RepStosb();
         return;
-      }
-      if (sym.starts_with("llvm.ssub.") || sym.starts_with("llvm.usub.")) {
-        const bool is_signed = sym.starts_with("llvm.ssub.");
-        LoadI128(inst.args[0], kRax, kRdx);
-        LoadI128(inst.args[1], kRcx, kR8);
-        assembler_.SubRr(8, kRax, kRcx);
-        assembler_.SbbR64R64(kRdx, kR8);
-        assembler_.Setcc(is_signed ? kCcO : kCcB, kR9);
-        assembler_.StoreMem(8, kRbp, -dst_off, kRax);
-        assembler_.StoreMem(8, kRbp, -dst_off + 8, kRdx);
-        assembler_.StoreMem(1, kRbp, -dst_off + static_cast<int32_t>(ov_off),
-                            kR9);
+    }
+    if (k_Sym == "llvm.memmove.p0.p0.i64")
+    {
+        LoadScalarGpr(inst.m_Args[0], m_Environment.m_Types.Ptr(), Rdi);
+        LoadScalarGpr(inst.m_Args[1], m_Environment.m_Types.Ptr(), Rsi);
+        LoadScalarGpr(inst.m_Args[2], m_Environment.m_Types.I64(), Rcx);
+        const uint32_t k_Fwd = m_Assembler.NewLabel();
+        const uint32_t k_Done = m_Assembler.NewLabel();
+        m_Assembler.TestRr(8, Rcx, Rcx);
+        m_Assembler.Jcc(CcE, k_Done);
+        m_Assembler.CmpRr(8, Rdi, Rsi);
+        m_Assembler.Jcc(CcBe, k_Fwd);
+        // backward copy: rdi += rcx - 1; rsi += rcx - 1; std; rep movsb; cld
+        m_Assembler.AddRr(8, Rdi, Rcx);
+        m_Assembler.SubR64Imm32(Rdi, 1);
+        m_Assembler.AddRr(8, Rsi, Rcx);
+        m_Assembler.SubR64Imm32(Rsi, 1);
+        m_Assembler.Std();
+        m_Assembler.RepMovsb();
+        m_Assembler.Cld();
+        m_Assembler.Jmp(k_Done);
+        m_Assembler.Bind(k_Fwd);
+        m_Assembler.Cld();
+        m_Assembler.RepMovsb();
+        m_Assembler.Bind(k_Done);
         return;
-      }
-      if (sym.starts_with("llvm.umul.") || sym.starts_with("llvm.smul.")) {
-        const bool is_signed = sym.starts_with("llvm.smul.");
-        LoadI128(inst.args[0], kR8, kR9);    // a_lo, a_hi
-        LoadI128(inst.args[1], kR10, kR11);  // b_lo, b_hi
-        if (is_signed) {
-          // Save neg_res = (a_hi ^ b_hi) < 0 in dst ov byte temporarily.
-          assembler_.MovR64R64(kRax, kR9);
-          assembler_.XorRr(8, kRax, kR11);
-          assembler_.TestRr(8, kRax, kRax);
-          assembler_.Setcc(kCcS, kRax);
-          assembler_.StoreMem(1, kRbp, -dst_off + static_cast<int32_t>(ov_off),
-                              kRax);
-          // |a|
-          const uint32_t a_pos = assembler_.NewLabel();
-          assembler_.TestRr(8, kR9, kR9);
-          assembler_.Jcc(kCcNs, a_pos);
-          assembler_.XorR32R32(kRax, kRax);
-          assembler_.NotR(8, kR8);
-          assembler_.NotR(8, kR9);
-          assembler_.AddR64Imm32(kR8, 1);
-          assembler_.AdcR64R64(kR9, kRax);
-          assembler_.Bind(a_pos);
-          // |b|
-          const uint32_t b_pos = assembler_.NewLabel();
-          assembler_.TestRr(8, kR11, kR11);
-          assembler_.Jcc(kCcNs, b_pos);
-          assembler_.XorR32R32(kRax, kRax);
-          assembler_.NotR(8, kR10);
-          assembler_.NotR(8, kR11);
-          assembler_.AddR64Imm32(kR10, 1);
-          assembler_.AdcR64R64(kR11, kRax);
-          assembler_.Bind(b_pos);
+    }
+    if (k_Sym == "llvm.x86.sse2.pause")
+    {
+        m_Assembler.Pause();
+        return;
+    }
+    if (IsSupportedOverflowIntrinsic(k_Sym))
+    {
+        const IrType k_ElemTy = inst.m_Callee.m_Params[0];
+        const int32_t k_DstOff = m_Function.m_Vals[inst.m_Result].m_RbpOff;
+        const auto k_OvOffRes = PhysicalFieldOffset(m_Environment.m_Types, inst.m_Type, 1);
+        if (!k_OvOffRes)
+        {
+            FailUnsupported(k_OvOffRes.error());
+            return;
         }
-        // Unsigned 128x128 -> (RAX = u_lo, RDX = u_hi), RDI = uov
-        assembler_.TestRr(8, kR9, kR9);
-        assembler_.Setcc(kCcNe, kRdi);
-        assembler_.TestRr(8, kR11, kR11);
-        assembler_.Setcc(kCcNe, kRsi);
-        assembler_.AndRr(1, kRdi, kRsi);
-        // a_hi * b_lo
-        assembler_.MovR64R64(kRax, kR9);
-        assembler_.MulR(8, kR10);
-        assembler_.Setcc(kCcB, kRsi);
-        assembler_.OrRr(1, kRdi, kRsi);
-        assembler_.MovR64R64(kRcx, kRax);
-        // a_lo * b_hi
-        assembler_.MovR64R64(kRax, kR8);
-        assembler_.MulR(8, kR11);
-        assembler_.Setcc(kCcB, kRsi);
-        assembler_.OrRr(1, kRdi, kRsi);
-        assembler_.AddRr(8, kRcx, kRax);
-        assembler_.Setcc(kCcB, kRsi);
-        assembler_.OrRr(1, kRdi, kRsi);
-        // a_lo * b_lo
-        assembler_.MovR64R64(kRax, kR8);
-        assembler_.MulR(8, kR10);
-        assembler_.AddRr(8, kRdx, kRcx);
-        assembler_.Setcc(kCcB, kRsi);
-        assembler_.OrRr(1, kRdi, kRsi);
+        const uint64_t k_OvOff = *k_OvOffRes;
+        if (IsI128(k_ElemTy))
+        {
+            if (k_Sym.starts_with("llvm.sadd.") || k_Sym.starts_with("llvm.uadd."))
+            {
+                const bool k_IsSigned = k_Sym.starts_with("llvm.sadd.");
+                LoadI128(inst.m_Args[0], Rax, Rdx);
+                LoadI128(inst.m_Args[1], Rcx, R8);
+                m_Assembler.AddRr(8, Rax, Rcx);
+                m_Assembler.AdcR64R64(Rdx, R8);
+                m_Assembler.Setcc(k_IsSigned ? CcO : CcB, R9);
+                m_Assembler.StoreMem(8, Rbp, -k_DstOff, Rax);
+                m_Assembler.StoreMem(8, Rbp, -k_DstOff + 8, Rdx);
+                m_Assembler.StoreMem(1, Rbp, -k_DstOff + static_cast<int32_t>(k_OvOff), R9);
+                return;
+            }
+            if (k_Sym.starts_with("llvm.ssub.") || k_Sym.starts_with("llvm.usub."))
+            {
+                const bool k_IsSigned = k_Sym.starts_with("llvm.ssub.");
+                LoadI128(inst.m_Args[0], Rax, Rdx);
+                LoadI128(inst.m_Args[1], Rcx, R8);
+                m_Assembler.SubRr(8, Rax, Rcx);
+                m_Assembler.SbbR64R64(Rdx, R8);
+                m_Assembler.Setcc(k_IsSigned ? CcO : CcB, R9);
+                m_Assembler.StoreMem(8, Rbp, -k_DstOff, Rax);
+                m_Assembler.StoreMem(8, Rbp, -k_DstOff + 8, Rdx);
+                m_Assembler.StoreMem(1, Rbp, -k_DstOff + static_cast<int32_t>(k_OvOff), R9);
+                return;
+            }
+            if (k_Sym.starts_with("llvm.umul.") || k_Sym.starts_with("llvm.smul."))
+            {
+                const bool k_IsSigned = k_Sym.starts_with("llvm.smul.");
+                LoadI128(inst.m_Args[0], R8, R9);   // a_lo, a_hi
+                LoadI128(inst.m_Args[1], R10, R11); // b_lo, b_hi
+                if (k_IsSigned)
+                {
+                    // Save neg_res = (a_hi ^ b_hi) < 0 in dst ov byte temporarily.
+                    m_Assembler.MovR64R64(Rax, R9);
+                    m_Assembler.XorRr(8, Rax, R11);
+                    m_Assembler.TestRr(8, Rax, Rax);
+                    m_Assembler.Setcc(CcS, Rax);
+                    m_Assembler.StoreMem(1, Rbp, -k_DstOff + static_cast<int32_t>(k_OvOff), Rax);
+                    // |a|
+                    const uint32_t k_APos = m_Assembler.NewLabel();
+                    m_Assembler.TestRr(8, R9, R9);
+                    m_Assembler.Jcc(CcNs, k_APos);
+                    m_Assembler.XorR32R32(Rax, Rax);
+                    m_Assembler.NotR(8, R8);
+                    m_Assembler.NotR(8, R9);
+                    m_Assembler.AddR64Imm32(R8, 1);
+                    m_Assembler.AdcR64R64(R9, Rax);
+                    m_Assembler.Bind(k_APos);
+                    // |b|
+                    const uint32_t k_BPos = m_Assembler.NewLabel();
+                    m_Assembler.TestRr(8, R11, R11);
+                    m_Assembler.Jcc(CcNs, k_BPos);
+                    m_Assembler.XorR32R32(Rax, Rax);
+                    m_Assembler.NotR(8, R10);
+                    m_Assembler.NotR(8, R11);
+                    m_Assembler.AddR64Imm32(R10, 1);
+                    m_Assembler.AdcR64R64(R11, Rax);
+                    m_Assembler.Bind(k_BPos);
+                }
+                // Unsigned 128x128 -> (RAX = u_lo, RDX = u_hi), RDI = uov
+                m_Assembler.TestRr(8, R9, R9);
+                m_Assembler.Setcc(CcNe, Rdi);
+                m_Assembler.TestRr(8, R11, R11);
+                m_Assembler.Setcc(CcNe, Rsi);
+                m_Assembler.AndRr(1, Rdi, Rsi);
+                // a_hi * b_lo
+                m_Assembler.MovR64R64(Rax, R9);
+                m_Assembler.MulR(8, R10);
+                m_Assembler.Setcc(CcB, Rsi);
+                m_Assembler.OrRr(1, Rdi, Rsi);
+                m_Assembler.MovR64R64(Rcx, Rax);
+                // a_lo * b_hi
+                m_Assembler.MovR64R64(Rax, R8);
+                m_Assembler.MulR(8, R11);
+                m_Assembler.Setcc(CcB, Rsi);
+                m_Assembler.OrRr(1, Rdi, Rsi);
+                m_Assembler.AddRr(8, Rcx, Rax);
+                m_Assembler.Setcc(CcB, Rsi);
+                m_Assembler.OrRr(1, Rdi, Rsi);
+                // a_lo * b_lo
+                m_Assembler.MovR64R64(Rax, R8);
+                m_Assembler.MulR(8, R10);
+                m_Assembler.AddRr(8, Rdx, Rcx);
+                m_Assembler.Setcc(CcB, Rsi);
+                m_Assembler.OrRr(1, Rdi, Rsi);
 
-        if (is_signed) {
-          const uint32_t is_neg = assembler_.NewLabel(),
-                         done_mul = assembler_.NewLabel();
-          assembler_.LoadMem(1, kRcx, kRbp,
-                             -dst_off + static_cast<int32_t>(ov_off));
-          assembler_.TestR8Imm8(kRcx, 1);
-          assembler_.Jcc(kCcNe, is_neg);
-          // Non-negative product: overflow if uov || (u_hi < 0)
-          assembler_.TestRr(8, kRdx, kRdx);
-          assembler_.Setcc(kCcS, kRsi);
-          assembler_.OrRr(1, kRdi, kRsi);
-          assembler_.Jmp(done_mul);
-          assembler_.Bind(is_neg);
-          // Negate (RAX, RDX); overflow if uov || (neg != 0 && neg_hi >= 0)
-          assembler_.XorR32R32(kRcx, kRcx);
-          assembler_.NotR(8, kRax);
-          assembler_.NotR(8, kRdx);
-          assembler_.AddR64Imm32(kRax, 1);
-          assembler_.AdcR64R64(kRdx, kRcx);
-          assembler_.MovR64R64(kR8, kRax);
-          assembler_.OrRr(8, kR8, kRdx);
-          assembler_.Setcc(kCcNe, kRsi);
-          assembler_.TestRr(8, kRdx, kRdx);
-          assembler_.Setcc(kCcNs, kRcx);
-          assembler_.AndRr(1, kRcx, kRsi);
-          assembler_.OrRr(1, kRdi, kRcx);
-          assembler_.Bind(done_mul);
+                if (k_IsSigned)
+                {
+                    const uint32_t k_IsNeg = m_Assembler.NewLabel();
+                    const uint32_t k_DoneMul = m_Assembler.NewLabel();
+                    m_Assembler.LoadMem(1, Rcx, Rbp, -k_DstOff + static_cast<int32_t>(k_OvOff));
+                    m_Assembler.TestR8Imm8(Rcx, 1);
+                    m_Assembler.Jcc(CcNe, k_IsNeg);
+                    // Non-negative product: overflow if uov || (u_hi < 0)
+                    m_Assembler.TestRr(8, Rdx, Rdx);
+                    m_Assembler.Setcc(CcS, Rsi);
+                    m_Assembler.OrRr(1, Rdi, Rsi);
+                    m_Assembler.Jmp(k_DoneMul);
+                    m_Assembler.Bind(k_IsNeg);
+                    // Negate (RAX, RDX); overflow if uov || (neg != 0 && neg_hi >= 0)
+                    m_Assembler.XorR32R32(Rcx, Rcx);
+                    m_Assembler.NotR(8, Rax);
+                    m_Assembler.NotR(8, Rdx);
+                    m_Assembler.AddR64Imm32(Rax, 1);
+                    m_Assembler.AdcR64R64(Rdx, Rcx);
+                    m_Assembler.MovR64R64(R8, Rax);
+                    m_Assembler.OrRr(8, R8, Rdx);
+                    m_Assembler.Setcc(CcNe, Rsi);
+                    m_Assembler.TestRr(8, Rdx, Rdx);
+                    m_Assembler.Setcc(CcNs, Rcx);
+                    m_Assembler.AndRr(1, Rcx, Rsi);
+                    m_Assembler.OrRr(1, Rdi, Rcx);
+                    m_Assembler.Bind(k_DoneMul);
+                }
+                m_Assembler.StoreMem(8, Rbp, -k_DstOff, Rax);
+                m_Assembler.StoreMem(8, Rbp, -k_DstOff + 8, Rdx);
+                m_Assembler.StoreMem(1, Rbp, -k_DstOff + static_cast<int32_t>(k_OvOff), Rdi);
+                return;
+            }
         }
-        assembler_.StoreMem(8, kRbp, -dst_off, kRax);
-        assembler_.StoreMem(8, kRbp, -dst_off + 8, kRdx);
-        assembler_.StoreMem(1, kRbp, -dst_off + static_cast<int32_t>(ov_off),
-                            kRdi);
+        const unsigned k_B = ValBytes(k_ElemTy);
+        LoadScalarGpr(inst.m_Args[0], k_ElemTy, Rax);
+        LoadScalarGpr(inst.m_Args[1], k_ElemTy, Rcx);
+        if (k_Sym.starts_with("llvm.sadd."))
+        {
+            m_Assembler.AddRr(k_B, Rax, Rcx);
+            m_Assembler.Setcc(CcO, Rdx);
+        }
+        else if (k_Sym.starts_with("llvm.uadd."))
+        {
+            m_Assembler.AddRr(k_B, Rax, Rcx);
+            m_Assembler.Setcc(CcB, Rdx);
+        }
+        else if (k_Sym.starts_with("llvm.ssub."))
+        {
+            m_Assembler.SubRr(k_B, Rax, Rcx);
+            m_Assembler.Setcc(CcO, Rdx);
+        }
+        else if (k_Sym.starts_with("llvm.usub."))
+        {
+            m_Assembler.SubRr(k_B, Rax, Rcx);
+            m_Assembler.Setcc(CcB, Rdx);
+        }
+        else if (k_Sym.starts_with("llvm.smul."))
+        {
+            m_Assembler.ImulRr(k_B, Rax, Rcx);
+            m_Assembler.Setcc(CcO, Rdx);
+        }
+        else if (k_Sym.starts_with("llvm.umul."))
+        {
+            m_Assembler.MulR(k_B, Rcx);
+            m_Assembler.Setcc(CcB, Rdx);
+        }
+        m_Assembler.StoreMem(k_B, Rbp, -k_DstOff, Rax);
+        m_Assembler.StoreMem(1, Rbp, -k_DstOff + static_cast<int32_t>(k_OvOff), Rdx);
         return;
-      }
     }
-    const unsigned b = ValBytes(elem_ty);
-    LoadScalarGpr(inst.args[0], elem_ty, kRax);
-    LoadScalarGpr(inst.args[1], elem_ty, kRcx);
-    if (sym.starts_with("llvm.sadd.")) {
-      assembler_.AddRr(b, kRax, kRcx);
-      assembler_.Setcc(kCcO, kRdx);
-    } else if (sym.starts_with("llvm.uadd.")) {
-      assembler_.AddRr(b, kRax, kRcx);
-      assembler_.Setcc(kCcB, kRdx);
-    } else if (sym.starts_with("llvm.ssub.")) {
-      assembler_.SubRr(b, kRax, kRcx);
-      assembler_.Setcc(kCcO, kRdx);
-    } else if (sym.starts_with("llvm.usub.")) {
-      assembler_.SubRr(b, kRax, kRcx);
-      assembler_.Setcc(kCcB, kRdx);
-    } else if (sym.starts_with("llvm.smul.")) {
-      assembler_.ImulRr(b, kRax, kRcx);
-      assembler_.Setcc(kCcO, kRdx);
-    } else if (sym.starts_with("llvm.umul.")) {
-      assembler_.MulR(b, kRcx);
-      assembler_.Setcc(kCcB, kRdx);
+    if (k_Sym == "llvm.fabs.f32")
+    {
+        LoadScalarGpr(inst.m_Args[0], m_Environment.m_Types.F32(), Rax);
+        m_Assembler.MovImm64(Rcx, 0x7FFFFFFFULL);
+        m_Assembler.AndRr(4, Rax, Rcx);
+        StoreSlotGpr(inst.m_Result, m_Environment.m_Types.F32(), Rax);
+        return;
     }
-    assembler_.StoreMem(b, kRbp, -dst_off, kRax);
-    assembler_.StoreMem(1, kRbp, -dst_off + static_cast<int32_t>(ov_off), kRdx);
-    return;
-  }
-  if (sym == "llvm.fabs.f32") {
-    LoadScalarGpr(inst.args[0], environment_.types.f32(), kRax);
-    assembler_.MovImm64(kRcx, 0x7FFFFFFFULL);
-    assembler_.AndRr(4, kRax, kRcx);
-    StoreSlotGpr(inst.result, environment_.types.f32(), kRax);
-    return;
-  }
-  if (sym == "llvm.fabs.f64") {
-    LoadScalarGpr(inst.args[0], environment_.types.f64(), kRax);
-    assembler_.MovImm64(kRcx, 0x7FFFFFFFFFFFFFFFULL);
-    assembler_.AndRr(8, kRax, kRcx);
-    StoreSlotGpr(inst.result, environment_.types.f64(), kRax);
-    return;
-  }
-  if (sym == "llvm.sqrt.f32" || sym == "llvm.sqrt.f64") {
-    const bool is_f64 = sym == "llvm.sqrt.f64";
-    LoadFpXmm(inst.args[0], is_f64, kXmm0, kRax);
-    assembler_.FpBinop(is_f64, 0x51U, kXmm0, kXmm0);
-    StoreSlotFp(inst.result, is_f64, kXmm0);
-    return;
-  }
-  if (sym == "llvm.copysign.f32" || sym == "llvm.copysign.f64") {
-    const bool is_f64 = sym == "llvm.copysign.f64";
-    const unsigned b = is_f64 ? 8U : 4U;
-    LoadScalarGpr(inst.args[0], inst.type, kRax);
-    LoadScalarGpr(inst.args[1], inst.type, kRcx);
-    assembler_.MovImm64(kRdx, is_f64 ? 0x7FFFFFFFFFFFFFFFULL : 0x7FFFFFFFULL);
-    assembler_.AndRr(b, kRax, kRdx);
-    assembler_.MovImm64(kRdx, is_f64 ? 0x8000000000000000ULL : 0x80000000ULL);
-    assembler_.AndRr(b, kRcx, kRdx);
-    assembler_.OrRr(b, kRax, kRcx);
-    StoreSlotGpr(inst.result, inst.type, kRax);
-    return;
-  }
-  if (sym.starts_with("llvm.bswap.i")) {
-    if (IsI128(inst.type)) {
-      LoadI128(inst.args[0], kRax, kRdx);
-      assembler_.BswapR(8, kRax);
-      assembler_.BswapR(8, kRdx);
-      StoreSlotI128(inst.result, kRdx, kRax);
-      return;
+    if (k_Sym == "llvm.fabs.f64")
+    {
+        LoadScalarGpr(inst.m_Args[0], m_Environment.m_Types.F64(), Rax);
+        m_Assembler.MovImm64(Rcx, 0x7FFFFFFFFFFFFFFFULL);
+        m_Assembler.AndRr(8, Rax, Rcx);
+        StoreSlotGpr(inst.m_Result, m_Environment.m_Types.F64(), Rax);
+        return;
     }
-    const unsigned b = ValBytes(inst.type);
-    LoadScalarGpr(inst.args[0], inst.type, kRax);
-    assembler_.BswapR(b, kRax);
-    StoreSlotGpr(inst.result, inst.type, kRax);
-    return;
-  }
-  if (sym.starts_with("llvm.ctlz.i")) {
-    if (IsI128(inst.type)) {
-      LoadI128(inst.args[0], kR8, kR9);
-      const uint32_t hi_nz = assembler_.NewLabel(),
-                     lo_nz = assembler_.NewLabel(),
-                     done = assembler_.NewLabel();
-      assembler_.TestRr(8, kR9, kR9);
-      assembler_.Jcc(kCcNe, hi_nz);
-      assembler_.TestRr(8, kR8, kR8);
-      assembler_.Jcc(kCcNe, lo_nz);
-      assembler_.MovImm64(kRax, 128);
-      assembler_.Jmp(done);
-      assembler_.Bind(hi_nz);
-      assembler_.BsrR64R64(kRcx, kR9);
-      assembler_.MovImm64(kRax, 63);
-      assembler_.SubRr(8, kRax, kRcx);
-      assembler_.Jmp(done);
-      assembler_.Bind(lo_nz);
-      assembler_.BsrR64R64(kRcx, kR8);
-      assembler_.MovImm64(kRax, 127);
-      assembler_.SubRr(8, kRax, kRcx);
-      assembler_.Bind(done);
-      assembler_.XorR32R32(kRdx, kRdx);
-      StoreSlotI128(inst.result, kRax, kRdx);
-      return;
+    if (k_Sym == "llvm.sqrt.f32" || k_Sym == "llvm.sqrt.f64")
+    {
+        const bool k_IsF64 = k_Sym == "llvm.sqrt.f64";
+        LoadFpXmm(inst.m_Args[0], k_IsF64, Xmm0, Rax);
+        m_Assembler.FpBinop(k_IsF64, 0x51U, Xmm0, Xmm0);
+        StoreSlotFp(inst.m_Result, k_IsF64, Xmm0);
+        return;
     }
-    const unsigned bits = inst.type->bits;
-    LoadScalarGpr(inst.args[0], inst.type, kRax);
-    if (bits < 64) {
-      if (bits == 8) {
-        assembler_.MovzxR64R8(kRax, kRax);
-      } else if (bits == 16) {
-        assembler_.MovzxR64R16(kRax, kRax);
-      } else {
-        assembler_.MovR32R32(kRax, kRax);
-      }
+    if (k_Sym == "llvm.copysign.f32" || k_Sym == "llvm.copysign.f64")
+    {
+        const bool k_IsF64 = k_Sym == "llvm.copysign.f64";
+        const unsigned k_B = k_IsF64 ? 8U : 4U;
+        LoadScalarGpr(inst.m_Args[0], inst.m_Type, Rax);
+        LoadScalarGpr(inst.m_Args[1], inst.m_Type, Rcx);
+        m_Assembler.MovImm64(Rdx, k_IsF64 ? 0x7FFFFFFFFFFFFFFFULL : 0x7FFFFFFFULL);
+        m_Assembler.AndRr(k_B, Rax, Rdx);
+        m_Assembler.MovImm64(Rdx, k_IsF64 ? 0x8000000000000000ULL : 0x80000000ULL);
+        m_Assembler.AndRr(k_B, Rcx, Rdx);
+        m_Assembler.OrRr(k_B, Rax, Rcx);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Rax);
+        return;
     }
-    const uint32_t nonz = assembler_.NewLabel(), done = assembler_.NewLabel();
-    assembler_.TestRr(8, kRax, kRax);
-    assembler_.Jcc(kCcNe, nonz);
-    assembler_.MovImm64(kRax, bits);
-    assembler_.Jmp(done);
-    assembler_.Bind(nonz);
-    assembler_.BsrR64R64(kRcx, kRax);
-    assembler_.MovImm64(kRax, bits - 1);
-    assembler_.SubRr(8, kRax, kRcx);
-    assembler_.Bind(done);
-    StoreSlotGpr(inst.result, inst.type, kRax);
-    return;
-  }
-  if (sym.starts_with("llvm.cttz.i")) {
-    if (IsI128(inst.type)) {
-      LoadI128(inst.args[0], kR8, kR9);
-      const uint32_t lo_nz = assembler_.NewLabel(),
-                     hi_nz = assembler_.NewLabel(),
-                     done = assembler_.NewLabel();
-      assembler_.TestRr(8, kR8, kR8);
-      assembler_.Jcc(kCcNe, lo_nz);
-      assembler_.TestRr(8, kR9, kR9);
-      assembler_.Jcc(kCcNe, hi_nz);
-      assembler_.MovImm64(kRax, 128);
-      assembler_.Jmp(done);
-      assembler_.Bind(lo_nz);
-      assembler_.BsfR64R64(kRax, kR8);
-      assembler_.Jmp(done);
-      assembler_.Bind(hi_nz);
-      assembler_.BsfR64R64(kRax, kR9);
-      assembler_.AddR64Imm32(kRax, 64);
-      assembler_.Bind(done);
-      assembler_.XorR32R32(kRdx, kRdx);
-      StoreSlotI128(inst.result, kRax, kRdx);
-      return;
+    if (k_Sym.starts_with("llvm.bswap.i"))
+    {
+        if (IsI128(inst.m_Type))
+        {
+            LoadI128(inst.m_Args[0], Rax, Rdx);
+            m_Assembler.BswapR(8, Rax);
+            m_Assembler.BswapR(8, Rdx);
+            StoreSlotI128(inst.m_Result, Rdx, Rax);
+            return;
+        }
+        const unsigned k_B = ValBytes(inst.m_Type);
+        LoadScalarGpr(inst.m_Args[0], inst.m_Type, Rax);
+        m_Assembler.BswapR(k_B, Rax);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Rax);
+        return;
     }
-    const unsigned bits = inst.type->bits;
-    LoadScalarGpr(inst.args[0], inst.type, kRax);
-    if (bits < 64) {
-      if (bits == 8) {
-        assembler_.MovzxR64R8(kRax, kRax);
-      } else if (bits == 16) {
-        assembler_.MovzxR64R16(kRax, kRax);
-      } else {
-        assembler_.MovR32R32(kRax, kRax);
-      }
+    if (k_Sym.starts_with("llvm.ctlz.i"))
+    {
+        if (IsI128(inst.m_Type))
+        {
+            LoadI128(inst.m_Args[0], R8, R9);
+            const uint32_t k_HiNz = m_Assembler.NewLabel();
+            const uint32_t k_LoNz = m_Assembler.NewLabel();
+            const uint32_t k_Done = m_Assembler.NewLabel();
+            m_Assembler.TestRr(8, R9, R9);
+            m_Assembler.Jcc(CcNe, k_HiNz);
+            m_Assembler.TestRr(8, R8, R8);
+            m_Assembler.Jcc(CcNe, k_LoNz);
+            m_Assembler.MovImm64(Rax, 128);
+            m_Assembler.Jmp(k_Done);
+            m_Assembler.Bind(k_HiNz);
+            m_Assembler.BsrR64R64(Rcx, R9);
+            m_Assembler.MovImm64(Rax, 63);
+            m_Assembler.SubRr(8, Rax, Rcx);
+            m_Assembler.Jmp(k_Done);
+            m_Assembler.Bind(k_LoNz);
+            m_Assembler.BsrR64R64(Rcx, R8);
+            m_Assembler.MovImm64(Rax, 127);
+            m_Assembler.SubRr(8, Rax, Rcx);
+            m_Assembler.Bind(k_Done);
+            m_Assembler.XorR32R32(Rdx, Rdx);
+            StoreSlotI128(inst.m_Result, Rax, Rdx);
+            return;
+        }
+        const unsigned k_Bits = inst.m_Type->m_Bits;
+        LoadScalarGpr(inst.m_Args[0], inst.m_Type, Rax);
+        if (k_Bits < 64)
+        {
+            if (k_Bits == 8)
+            {
+                m_Assembler.MovzxR64R8(Rax, Rax);
+            }
+            else if (k_Bits == 16)
+            {
+                m_Assembler.MovzxR64R16(Rax, Rax);
+            }
+            else
+            {
+                m_Assembler.MovR32R32(Rax, Rax);
+            }
+        }
+        const uint32_t k_Nonz = m_Assembler.NewLabel();
+        const uint32_t k_Done = m_Assembler.NewLabel();
+        m_Assembler.TestRr(8, Rax, Rax);
+        m_Assembler.Jcc(CcNe, k_Nonz);
+        m_Assembler.MovImm64(Rax, k_Bits);
+        m_Assembler.Jmp(k_Done);
+        m_Assembler.Bind(k_Nonz);
+        m_Assembler.BsrR64R64(Rcx, Rax);
+        m_Assembler.MovImm64(Rax, k_Bits - 1);
+        m_Assembler.SubRr(8, Rax, Rcx);
+        m_Assembler.Bind(k_Done);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Rax);
+        return;
     }
-    const uint32_t nonz = assembler_.NewLabel(), done = assembler_.NewLabel();
-    assembler_.TestRr(8, kRax, kRax);
-    assembler_.Jcc(kCcNe, nonz);
-    assembler_.MovImm64(kRax, bits);
-    assembler_.Jmp(done);
-    assembler_.Bind(nonz);
-    assembler_.BsfR64R64(kRax, kRax);
-    assembler_.Bind(done);
-    StoreSlotGpr(inst.result, inst.type, kRax);
-    return;
-  }
-  if (sym.starts_with("llvm.ctpop.i")) {
-    if (IsI128(inst.type)) {
-      LoadI128(inst.args[0], kRax, kR8);
-      assembler_.XorR32R32(kRcx, kRcx);
-      auto pop_loop = [&](Reg r) {
-        const uint32_t lp = assembler_.NewLabel(), dn = assembler_.NewLabel();
-        assembler_.Bind(lp);
-        assembler_.TestRr(8, r, r);
-        assembler_.Jcc(kCcE, dn);
-        assembler_.MovR64R64(kRdx, r);
-        assembler_.SubR64Imm32(kRdx, 1);
-        assembler_.AndRr(8, r, kRdx);
-        assembler_.AddR64Imm32(kRcx, 1);
-        assembler_.Jmp(lp);
-        assembler_.Bind(dn);
-      };
-      pop_loop(kRax);
-      pop_loop(kR8);
-      assembler_.XorR32R32(kRdx, kRdx);
-      StoreSlotI128(inst.result, kRcx, kRdx);
-      return;
+    if (k_Sym.starts_with("llvm.cttz.i"))
+    {
+        if (IsI128(inst.m_Type))
+        {
+            LoadI128(inst.m_Args[0], R8, R9);
+            const uint32_t k_LoNz = m_Assembler.NewLabel();
+            const uint32_t k_HiNz = m_Assembler.NewLabel();
+            const uint32_t k_Done = m_Assembler.NewLabel();
+            m_Assembler.TestRr(8, R8, R8);
+            m_Assembler.Jcc(CcNe, k_LoNz);
+            m_Assembler.TestRr(8, R9, R9);
+            m_Assembler.Jcc(CcNe, k_HiNz);
+            m_Assembler.MovImm64(Rax, 128);
+            m_Assembler.Jmp(k_Done);
+            m_Assembler.Bind(k_LoNz);
+            m_Assembler.BsfR64R64(Rax, R8);
+            m_Assembler.Jmp(k_Done);
+            m_Assembler.Bind(k_HiNz);
+            m_Assembler.BsfR64R64(Rax, R9);
+            m_Assembler.AddR64Imm32(Rax, 64);
+            m_Assembler.Bind(k_Done);
+            m_Assembler.XorR32R32(Rdx, Rdx);
+            StoreSlotI128(inst.m_Result, Rax, Rdx);
+            return;
+        }
+        const unsigned k_Bits = inst.m_Type->m_Bits;
+        LoadScalarGpr(inst.m_Args[0], inst.m_Type, Rax);
+        if (k_Bits < 64)
+        {
+            if (k_Bits == 8)
+            {
+                m_Assembler.MovzxR64R8(Rax, Rax);
+            }
+            else if (k_Bits == 16)
+            {
+                m_Assembler.MovzxR64R16(Rax, Rax);
+            }
+            else
+            {
+                m_Assembler.MovR32R32(Rax, Rax);
+            }
+        }
+        const uint32_t k_Nonz = m_Assembler.NewLabel();
+        const uint32_t k_Done = m_Assembler.NewLabel();
+        m_Assembler.TestRr(8, Rax, Rax);
+        m_Assembler.Jcc(CcNe, k_Nonz);
+        m_Assembler.MovImm64(Rax, k_Bits);
+        m_Assembler.Jmp(k_Done);
+        m_Assembler.Bind(k_Nonz);
+        m_Assembler.BsfR64R64(Rax, Rax);
+        m_Assembler.Bind(k_Done);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Rax);
+        return;
     }
-    const unsigned bits = inst.type->bits;
-    LoadScalarGpr(inst.args[0], inst.type, kRax);
-    if (bits == 8) {
-      assembler_.MovzxR64R8(kRax, kRax);
-    } else if (bits == 16) {
-      assembler_.MovzxR64R16(kRax, kRax);
-    } else if (bits == 32) {
-      assembler_.MovR32R32(kRax, kRax);
+    if (k_Sym.starts_with("llvm.ctpop.i"))
+    {
+        if (IsI128(inst.m_Type))
+        {
+            LoadI128(inst.m_Args[0], Rax, R8);
+            m_Assembler.XorR32R32(Rcx, Rcx);
+            const auto k_PopLoop = [&](Reg r)
+            {
+                const uint32_t k_Lp = m_Assembler.NewLabel();
+                const uint32_t k_Dn = m_Assembler.NewLabel();
+                m_Assembler.Bind(k_Lp);
+                m_Assembler.TestRr(8, r, r);
+                m_Assembler.Jcc(CcE, k_Dn);
+                m_Assembler.MovR64R64(Rdx, r);
+                m_Assembler.SubR64Imm32(Rdx, 1);
+                m_Assembler.AndRr(8, r, Rdx);
+                m_Assembler.AddR64Imm32(Rcx, 1);
+                m_Assembler.Jmp(k_Lp);
+                m_Assembler.Bind(k_Dn);
+            };
+            k_PopLoop(Rax);
+            k_PopLoop(R8);
+            m_Assembler.XorR32R32(Rdx, Rdx);
+            StoreSlotI128(inst.m_Result, Rcx, Rdx);
+            return;
+        }
+        const unsigned k_Bits = inst.m_Type->m_Bits;
+        LoadScalarGpr(inst.m_Args[0], inst.m_Type, Rax);
+        if (k_Bits == 8)
+        {
+            m_Assembler.MovzxR64R8(Rax, Rax);
+        }
+        else if (k_Bits == 16)
+        {
+            m_Assembler.MovzxR64R16(Rax, Rax);
+        }
+        else if (k_Bits == 32)
+        {
+            m_Assembler.MovR32R32(Rax, Rax);
+        }
+        // Portable Kernighan bit-count loop (works on all x86_64 CPUs, zero ISA
+        // req).
+        m_Assembler.XorR32R32(Rcx, Rcx);
+        const uint32_t k_Lp = m_Assembler.NewLabel();
+        const uint32_t k_Dn = m_Assembler.NewLabel();
+        m_Assembler.Bind(k_Lp);
+        m_Assembler.TestRr(8, Rax, Rax);
+        m_Assembler.Jcc(CcE, k_Dn);
+        m_Assembler.MovR64R64(Rdx, Rax);
+        m_Assembler.SubR64Imm32(Rdx, 1);
+        m_Assembler.AndRr(8, Rax, Rdx);
+        m_Assembler.AddR64Imm32(Rcx, 1);
+        m_Assembler.Jmp(k_Lp);
+        m_Assembler.Bind(k_Dn);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Rcx);
+        return;
     }
-    // Portable Kernighan bit-count loop (works on all x86_64 CPUs, zero ISA
-    // req).
-    assembler_.XorR32R32(kRcx, kRcx);
-    const uint32_t lp = assembler_.NewLabel(), dn = assembler_.NewLabel();
-    assembler_.Bind(lp);
-    assembler_.TestRr(8, kRax, kRax);
-    assembler_.Jcc(kCcE, dn);
-    assembler_.MovR64R64(kRdx, kRax);
-    assembler_.SubR64Imm32(kRdx, 1);
-    assembler_.AndRr(8, kRax, kRdx);
-    assembler_.AddR64Imm32(kRcx, 1);
-    assembler_.Jmp(lp);
-    assembler_.Bind(dn);
-    StoreSlotGpr(inst.result, inst.type, kRcx);
-    return;
-  }
-  if (sym.starts_with("llvm.fshl.i") || sym.starts_with("llvm.fshr.i")) {
-    const bool is_left = sym.starts_with("llvm.fshl.");
-    if (IsI128(inst.type)) {
-      // fshl(hi, lo, s): (hi << (s%128)) | (lo >> (128 - s%128))
-      // fshr(hi, lo, s): (lo >> (s%128)) | (hi << (128 - s%128))
-      LoadI128(inst.args[2], kRcx, kRax);  // shift in CL
-      assembler_.AndR64Imm32(kRcx, 127);
-      const uint32_t nonz = assembler_.NewLabel(), done = assembler_.NewLabel();
-      assembler_.TestRr(4, kRcx, kRcx);
-      assembler_.Jcc(kCcNe, nonz);
-      LoadI128(is_left ? inst.args[0] : inst.args[1], kRax, kRdx);
-      assembler_.Jmp(done);
-      assembler_.Bind(nonz);
-      // Save shift s in R11
-      assembler_.MovR64R64(kR11, kRcx);
-      auto shl128 = [&](Reg lo, Reg hi, Reg cnt_in_rcx) {
-        (void)cnt_in_rcx;
-        const uint32_t ge64 = assembler_.NewLabel(), sd = assembler_.NewLabel();
-        assembler_.TestR8Imm8(kRcx, 64);
-        assembler_.Jcc(kCcNe, ge64);
-        assembler_.ShldR64R64Cl(hi, lo);
-        assembler_.ShiftCl(8, 4 /* SHL */, lo);
-        assembler_.Jmp(sd);
-        assembler_.Bind(ge64);
-        assembler_.MovR64R64(hi, lo);
-        assembler_.ShiftCl(8, 4 /* SHL */, hi);
-        assembler_.XorR32R32(lo, lo);
-        assembler_.Bind(sd);
-      };
-      auto lshr128 = [&](Reg lo, Reg hi, Reg cnt_in_rcx) {
-        (void)cnt_in_rcx;
-        const uint32_t ge64 = assembler_.NewLabel(), sd = assembler_.NewLabel();
-        assembler_.TestR8Imm8(kRcx, 64);
-        assembler_.Jcc(kCcNe, ge64);
-        assembler_.ShrdR64R64Cl(lo, hi);
-        assembler_.ShiftCl(8, 5 /* SHR */, hi);
-        assembler_.Jmp(sd);
-        assembler_.Bind(ge64);
-        assembler_.MovR64R64(lo, hi);
-        assembler_.ShiftCl(8, 5 /* SHR */, lo);
-        assembler_.XorR32R32(hi, hi);
-        assembler_.Bind(sd);
-      };
-      if (is_left) {
-        LoadI128(inst.args[0], kR8, kR9);
-        shl128(kR8, kR9, kRcx);
-        assembler_.MovImm64(kRcx, 128);
-        assembler_.SubRr(4, kRcx, kR11);
-        LoadI128(inst.args[1], kRax, kRdx);
-        lshr128(kRax, kRdx, kRcx);
-        assembler_.OrRr(8, kRax, kR8);
-        assembler_.OrRr(8, kRdx, kR9);
-      } else {
-        LoadI128(inst.args[1], kR8, kR9);
-        lshr128(kR8, kR9, kRcx);
-        assembler_.MovImm64(kRcx, 128);
-        assembler_.SubRr(4, kRcx, kR11);
-        LoadI128(inst.args[0], kRax, kRdx);
-        shl128(kRax, kRdx, kRcx);
-        assembler_.OrRr(8, kRax, kR8);
-        assembler_.OrRr(8, kRdx, kR9);
-      }
-      assembler_.Bind(done);
-      StoreSlotI128(inst.result, kRax, kRdx);
-      return;
+    if (k_Sym.starts_with("llvm.fshl.i") || k_Sym.starts_with("llvm.fshr.i"))
+    {
+        const bool k_IsLeft = k_Sym.starts_with("llvm.fshl.");
+        if (IsI128(inst.m_Type))
+        {
+            // fshl(hi, lo, s): (hi << (s%128)) | (lo >> (128 - s%128))
+            // fshr(hi, lo, s): (lo >> (s%128)) | (hi << (128 - s%128))
+            LoadI128(inst.m_Args[2], Rcx, Rax); // shift in CL
+            m_Assembler.AndR64Imm32(Rcx, 127);
+            const uint32_t k_Nonz = m_Assembler.NewLabel();
+            const uint32_t k_Done = m_Assembler.NewLabel();
+            m_Assembler.TestRr(4, Rcx, Rcx);
+            m_Assembler.Jcc(CcNe, k_Nonz);
+            LoadI128(k_IsLeft ? inst.m_Args[0] : inst.m_Args[1], Rax, Rdx);
+            m_Assembler.Jmp(k_Done);
+            m_Assembler.Bind(k_Nonz);
+            // Save shift s in R11
+            m_Assembler.MovR64R64(R11, Rcx);
+            const auto k_Shl128 = [&](Reg lo, Reg hi, Reg cntInRcx)
+            {
+                (void)cntInRcx;
+                const uint32_t k_Ge64 = m_Assembler.NewLabel();
+                const uint32_t k_Sd = m_Assembler.NewLabel();
+                m_Assembler.TestR8Imm8(Rcx, 64);
+                m_Assembler.Jcc(CcNe, k_Ge64);
+                m_Assembler.ShldR64R64Cl(hi, lo);
+                m_Assembler.ShiftCl(8, 4 /* SHL */, lo);
+                m_Assembler.Jmp(k_Sd);
+                m_Assembler.Bind(k_Ge64);
+                m_Assembler.MovR64R64(hi, lo);
+                m_Assembler.ShiftCl(8, 4 /* SHL */, hi);
+                m_Assembler.XorR32R32(lo, lo);
+                m_Assembler.Bind(k_Sd);
+            };
+            const auto k_Lshr128 = [&](Reg lo, Reg hi, Reg cntInRcx)
+            {
+                (void)cntInRcx;
+                const uint32_t k_Ge64 = m_Assembler.NewLabel();
+                const uint32_t k_Sd = m_Assembler.NewLabel();
+                m_Assembler.TestR8Imm8(Rcx, 64);
+                m_Assembler.Jcc(CcNe, k_Ge64);
+                m_Assembler.ShrdR64R64Cl(lo, hi);
+                m_Assembler.ShiftCl(8, 5 /* SHR */, hi);
+                m_Assembler.Jmp(k_Sd);
+                m_Assembler.Bind(k_Ge64);
+                m_Assembler.MovR64R64(lo, hi);
+                m_Assembler.ShiftCl(8, 5 /* SHR */, lo);
+                m_Assembler.XorR32R32(hi, hi);
+                m_Assembler.Bind(k_Sd);
+            };
+            if (k_IsLeft)
+            {
+                LoadI128(inst.m_Args[0], R8, R9);
+                k_Shl128(R8, R9, Rcx);
+                m_Assembler.MovImm64(Rcx, 128);
+                m_Assembler.SubRr(4, Rcx, R11);
+                LoadI128(inst.m_Args[1], Rax, Rdx);
+                k_Lshr128(Rax, Rdx, Rcx);
+                m_Assembler.OrRr(8, Rax, R8);
+                m_Assembler.OrRr(8, Rdx, R9);
+            }
+            else
+            {
+                LoadI128(inst.m_Args[1], R8, R9);
+                k_Lshr128(R8, R9, Rcx);
+                m_Assembler.MovImm64(Rcx, 128);
+                m_Assembler.SubRr(4, Rcx, R11);
+                LoadI128(inst.m_Args[0], Rax, Rdx);
+                k_Shl128(Rax, Rdx, Rcx);
+                m_Assembler.OrRr(8, Rax, R8);
+                m_Assembler.OrRr(8, Rdx, R9);
+            }
+            m_Assembler.Bind(k_Done);
+            StoreSlotI128(inst.m_Result, Rax, Rdx);
+            return;
+        }
+        const unsigned k_Bits = inst.m_Type->m_Bits;
+        const unsigned k_B = ValBytes(inst.m_Type);
+        // fshl(hi, lo, s): ((hi << (s % W)) | (lo >> (W - s % W))) when s%W != 0
+        // else hi fshr(hi, lo, s): ((lo >> (s % W)) | (hi << (W - s % W))) when s%W
+        // != 0 else lo
+        LoadScalarGpr(inst.m_Args[0], inst.m_Type, R8);  // hi
+        LoadScalarGpr(inst.m_Args[1], inst.m_Type, R9);  // lo
+        LoadScalarGpr(inst.m_Args[2], inst.m_Type, Rcx); // shift
+        m_Assembler.AndR64Imm32(Rcx, static_cast<int32_t>(k_Bits - 1));
+        const uint32_t k_Nonz = m_Assembler.NewLabel();
+        const uint32_t k_Done = m_Assembler.NewLabel();
+        m_Assembler.TestRr(4, Rcx, Rcx);
+        m_Assembler.Jcc(CcNe, k_Nonz);
+        m_Assembler.MovR64R64(Rax, k_IsLeft ? R8 : R9);
+        m_Assembler.Jmp(k_Done);
+        m_Assembler.Bind(k_Nonz);
+        if (k_IsLeft)
+        {
+            m_Assembler.MovR64R64(Rax, R8);
+            m_Assembler.ShiftCl(k_B, 4 /* SHL */, Rax);
+            m_Assembler.MovImm64(Rdx, k_Bits);
+            m_Assembler.SubRr(4, Rdx, Rcx);
+            m_Assembler.MovR64R64(Rcx, Rdx);
+            m_Assembler.MovR64R64(Rdx, R9);
+            m_Assembler.ShiftCl(k_B, 5 /* SHR */, Rdx);
+            m_Assembler.OrRr(k_B, Rax, Rdx);
+        }
+        else
+        {
+            m_Assembler.MovR64R64(Rax, R9);
+            m_Assembler.ShiftCl(k_B, 5 /* SHR */, Rax);
+            m_Assembler.MovImm64(Rdx, k_Bits);
+            m_Assembler.SubRr(4, Rdx, Rcx);
+            m_Assembler.MovR64R64(Rcx, Rdx);
+            m_Assembler.MovR64R64(Rdx, R8);
+            m_Assembler.ShiftCl(k_B, 4 /* SHL */, Rdx);
+            m_Assembler.OrRr(k_B, Rax, Rdx);
+        }
+        m_Assembler.Bind(k_Done);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Rax);
+        return;
     }
-    const unsigned bits = inst.type->bits;
-    const unsigned b = ValBytes(inst.type);
-    // fshl(hi, lo, s): ((hi << (s % W)) | (lo >> (W - s % W))) when s%W != 0
-    // else hi fshr(hi, lo, s): ((lo >> (s % W)) | (hi << (W - s % W))) when s%W
-    // != 0 else lo
-    LoadScalarGpr(inst.args[0], inst.type, kR8);   // hi
-    LoadScalarGpr(inst.args[1], inst.type, kR9);   // lo
-    LoadScalarGpr(inst.args[2], inst.type, kRcx);  // shift
-    assembler_.AndR64Imm32(kRcx, static_cast<int32_t>(bits - 1));
-    const uint32_t nonz = assembler_.NewLabel(), done = assembler_.NewLabel();
-    assembler_.TestRr(4, kRcx, kRcx);
-    assembler_.Jcc(kCcNe, nonz);
-    assembler_.MovR64R64(kRax, is_left ? kR8 : kR9);
-    assembler_.Jmp(done);
-    assembler_.Bind(nonz);
-    if (is_left) {
-      assembler_.MovR64R64(kRax, kR8);
-      assembler_.ShiftCl(b, 4 /* SHL */, kRax);
-      assembler_.MovImm64(kRdx, bits);
-      assembler_.SubRr(4, kRdx, kRcx);
-      assembler_.MovR64R64(kRcx, kRdx);
-      assembler_.MovR64R64(kRdx, kR9);
-      assembler_.ShiftCl(b, 5 /* SHR */, kRdx);
-      assembler_.OrRr(b, kRax, kRdx);
-    } else {
-      assembler_.MovR64R64(kRax, kR9);
-      assembler_.ShiftCl(b, 5 /* SHR */, kRax);
-      assembler_.MovImm64(kRdx, bits);
-      assembler_.SubRr(4, kRdx, kRcx);
-      assembler_.MovR64R64(kRcx, kRdx);
-      assembler_.MovR64R64(kRdx, kR8);
-      assembler_.ShiftCl(b, 4 /* SHL */, kRdx);
-      assembler_.OrRr(b, kRax, kRdx);
+    if (k_Sym.starts_with("llvm.abs.i"))
+    {
+        if (IsI128(inst.m_Type))
+        {
+            LoadI128(inst.m_Args[0], Rax, Rdx);
+            m_Assembler.TestRr(8, Rdx, Rdx);
+            const uint32_t k_Done = m_Assembler.NewLabel();
+            m_Assembler.Jcc(CcNs, k_Done);
+            m_Assembler.XorR32R32(Rcx, Rcx);
+            m_Assembler.NegR(8, Rax);
+            m_Assembler.AdcR64R64(Rdx, Rcx);
+            m_Assembler.NegR(8, Rdx);
+            m_Assembler.Bind(k_Done);
+            StoreSlotI128(inst.m_Result, Rax, Rdx);
+        }
+        else
+        {
+            const unsigned k_B = ValBytes(inst.m_Type);
+            LoadScalarGpr(inst.m_Args[0], inst.m_Type, Rax);
+            m_Assembler.TestRr(k_B, Rax, Rax);
+            const uint32_t k_Done = m_Assembler.NewLabel();
+            m_Assembler.Jcc(CcNs, k_Done);
+            m_Assembler.NegR(k_B, Rax);
+            m_Assembler.Bind(k_Done);
+            StoreSlotGpr(inst.m_Result, inst.m_Type, Rax);
+        }
+        return;
     }
-    assembler_.Bind(done);
-    StoreSlotGpr(inst.result, inst.type, kRax);
-    return;
-  }
-  if (sym.starts_with("llvm.abs.i")) {
-    if (IsI128(inst.type)) {
-      LoadI128(inst.args[0], kRax, kRdx);
-      assembler_.TestRr(8, kRdx, kRdx);
-      const uint32_t done = assembler_.NewLabel();
-      assembler_.Jcc(kCcNs, done);
-      assembler_.XorR32R32(kRcx, kRcx);
-      assembler_.NegR(8, kRax);
-      assembler_.AdcR64R64(kRdx, kRcx);
-      assembler_.NegR(8, kRdx);
-      assembler_.Bind(done);
-      StoreSlotI128(inst.result, kRax, kRdx);
-    } else {
-      const unsigned b = ValBytes(inst.type);
-      LoadScalarGpr(inst.args[0], inst.type, kRax);
-      assembler_.TestRr(b, kRax, kRax);
-      const uint32_t done = assembler_.NewLabel();
-      assembler_.Jcc(kCcNs, done);
-      assembler_.NegR(b, kRax);
-      assembler_.Bind(done);
-      StoreSlotGpr(inst.result, inst.type, kRax);
-    }
-    return;
-  }
-  FailUnsupported("unhandled intrinsic in emit: " + sym);
+    FailUnsupported("unhandled intrinsic in emit: " + k_Sym);
 }
 
-}  // namespace Agni::x64
+} // namespace Agni::X64

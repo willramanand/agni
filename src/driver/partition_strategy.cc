@@ -25,8 +25,8 @@ InstancePlacement GetInstancePlacement() {
   static const InstancePlacement kValue = [] {
     const auto raw_env = TryEnvironmentValue("AGNI_INTERNAL_INSTANCES");
     return raw_env && *raw_env && **raw_env == "copies"
-               ? InstancePlacement::kCopies
-               : InstancePlacement::kOwned;
+               ? InstancePlacement::Copies
+               : InstancePlacement::Owned;
   }();
   return kValue;
 }

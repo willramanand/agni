@@ -8,69 +8,71 @@
 
 #include "base/Digest.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 class Instantiator;
 struct Partition;
 struct Program;
 
-struct InstanceVerdictEntry {
-  std::string instance_id;
-  Digest verdict_key{};
-  Digest template_digest{};
-  Digest substitution_digest{};
-  Digest layout_digest{};
-  Digest impl_digest{};
-  Digest const_digest{};
-  Digest receiver_result_digest{};
-  bool passed = true;
-  bool is_async = false;
-  std::vector<Digest> dep_keys;
-  bool operator==(const InstanceVerdictEntry&) const = default;
+struct InstanceVerdictEntry
+{
+    std::string m_InstanceId;
+    Digest m_VerdictKey{};
+    Digest m_TemplateDigest{};
+    Digest m_SubstitutionDigest{};
+    Digest m_LayoutDigest{};
+    Digest m_ImplDigest{};
+    Digest m_ConstDigest{};
+    Digest m_ReceiverResultDigest{};
+    bool m_Passed = true;
+    bool m_IsAsync = false;
+    std::vector<Digest> m_DepKeys;
+    auto operator==(const InstanceVerdictEntry&) const -> bool = default;
 };
 
-struct InstanceVerdictCache {
-  Digest slot_key{};
-  std::vector<InstanceVerdictEntry> entries;
-  bool operator==(const InstanceVerdictCache&) const = default;
+struct InstanceVerdictCache
+{
+    Digest m_SlotKey{};
+    std::vector<InstanceVerdictEntry> m_Entries;
+    auto operator==(const InstanceVerdictCache&) const -> bool = default;
 };
 
-struct InstanceVerdictStats {
-  uint64_t total_instances = 0;
-  uint64_t new_count = 0;
-  uint64_t reused_count = 0;
-  uint64_t invalidated_count = 0;
-  uint64_t inv_template = 0;
-  uint64_t inv_substitution = 0;
-  uint64_t inv_layout = 0;
-  uint64_t inv_impl = 0;
-  uint64_t inv_const = 0;
-  uint64_t inv_receiver_result = 0;
-  uint64_t inv_dependency = 0;
-  bool cache_loaded = false;
-  bool tamper_fallback = false;
-  bool written = false;
+struct InstanceVerdictStats
+{
+    uint64_t m_TotalInstances = 0;
+    uint64_t m_NewCount = 0;
+    uint64_t m_ReusedCount = 0;
+    uint64_t m_InvalidatedCount = 0;
+    uint64_t m_InvTemplate = 0;
+    uint64_t m_InvSubstitution = 0;
+    uint64_t m_InvLayout = 0;
+    uint64_t m_InvImpl = 0;
+    uint64_t m_InvConst = 0;
+    uint64_t m_InvReceiverResult = 0;
+    uint64_t m_InvDependency = 0;
+    bool m_CacheLoaded = false;
+    bool m_TamperFallback = false;
+    bool m_Written = false;
 };
 
 // Recheck mask and report labels use the same order as Partition::instances.
 // A missing next record means verdict reuse was bypassed.
-struct InstanceVerdicts {
-  explicit InstanceVerdicts(size_t count)
-      : need_recheck(count, 1), labels(count, "new") {
-    stats.total_instances = count;
-  }
+struct InstanceVerdicts
+{
+    explicit InstanceVerdicts(size_t count) : m_NeedRecheck(count, 1), m_Labels(count, "new")
+    {
+        m_Stats.m_TotalInstances = count;
+    }
 
-  std::vector<uint8_t> need_recheck;
-  std::vector<std::string> labels;
-  InstanceVerdictStats stats;
-  std::optional<InstanceVerdictCache> next;
+    std::vector<uint8_t> m_NeedRecheck;
+    std::vector<std::string> m_Labels;
+    InstanceVerdictStats m_Stats;
+    std::optional<InstanceVerdictCache> m_Next;
 };
 
-InstanceVerdicts EvaluateInstanceVerdicts(const Program& program,
-                                          const Instantiator& inst,
-                                          const Partition& result,
-                                          const Digest& secret,
-                                          const Digest& slot_key,
-                                          const InstanceVerdictCache* previous);
+auto EvaluateInstanceVerdicts(const Program& program, const Instantiator& inst, const Partition& result,
+                              const Digest& secret, const Digest& slotKey, const InstanceVerdictCache* previous)
+    -> InstanceVerdicts;
 
-}  // namespace Agni
+} // namespace Agni

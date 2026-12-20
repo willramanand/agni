@@ -92,8 +92,8 @@ CrashEnvelope MakeCrashEnvelope(FileSession& session, IrFault fault) {
 std::uint64_t CguWeight(const FileRequest& file_request, const Partition& cgus,
                         std::size_t cgu_index) {
   std::uint64_t weight = 0;
-  for (const auto& entry : cgus.cgus[cgu_index].fns) {
-    const Function& f = *entry.function;
+  for (const auto& entry : cgus.m_Cgus[cgu_index].m_Fns) {
+    const Function& f = *entry.m_Function;
     if ((f.m_Test && !file_request.test_build) ||
         (f.m_Bench && !file_request.bench_build && !file_request.test_build) ||
         f.m_CAbi == Function::CAbi::Extern || f.m_Builtin) {
@@ -115,14 +115,14 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
   auto& source = session.source;
   auto& timings = session.timings;
   const auto fault = fault_plan.Mode();
-  const auto cgu_count = cgus.cgus.size();
-  const bool copying = cgus.cross_unit_inline;
+  const auto cgu_count = cgus.m_Cgus.size();
+  const bool copying = cgus.m_CrossUnitInline;
   const LoweringOptions lowering_options{
       file_request.trace_resources,
       fault == IrFault::Type,
       fault == IrFault::Width,
       fault == IrFault::Verify,
-      llvm_fatal_fault(fault),
+      LlvmFatalFault(fault),
       file_request.debug_level,
       file_request.remap,
       file_plan.address_sanitizer,
@@ -136,7 +136,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
       (file_request.library_kind == "shared" ||
        file_request.library_kind == "reloadable") &&
           std::string_view(file_plan.selected->os) == "windows",
-      library_header.abi_symbol};
+      library_header.m_AbiSymbol};
   const auto sink_check_env = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
   const bool check_sinks_enabled =
       sink_check_env && *sink_check_env == std::optional<std::string>("1");
@@ -145,7 +145,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
   // bounded, as the slot's one failed-module.ll.
   const auto reject = [&](const std::string& diagnostic,
                           const std::string& text) {
-    const auto dump = failed_ir_path(cache);
+    const auto dump = FailedIrPath(cache);
     std::string saved;
     if (auto wr = TryWriteWholeFile(staged_ir, text); !wr) {
       saved = "; IR not saved: " + wr.error();
@@ -154,7 +154,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
     } else {
       saved = "; IR saved to " + dump.string();
     }
-    const auto excerpt = ir_error_excerpt(diagnostic, staged_ir.string(),
+    const auto excerpt = IrErrorExcerpt(diagnostic, staged_ir.string(),
                                           dump.filename().string());
     RecordFailure(
         source,
@@ -181,9 +181,9 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
   // Default: llvm-fatal in the entry CGU, crash and abort in CGU 0.
   std::size_t crash_cgu = 0;
   std::size_t fatal_cgu = static_cast<std::size_t>(
-      std::find_if(cgus.cgus.begin(), cgus.cgus.end(),
-                   [](const Cgu& unit) { return unit.entry; }) -
-      cgus.cgus.begin());
+      std::find_if(cgus.m_Cgus.begin(), cgus.m_Cgus.end(),
+                   [](const Cgu& unit) { return unit.m_Entry; }) -
+      cgus.m_Cgus.begin());
   if (const auto chosen_env = TryEnvironmentValue("AGNI_INTERNAL_IR_FAULT_CGU");
       chosen_env && *chosen_env) {
     if (const auto index = Agni::ParseCount(**chosen_env)) {
@@ -193,7 +193,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
   std::vector<CguOutcome> outcomes(cgu_count);
   const auto options_for = [&](std::size_t cgu) {
     auto options = lowering_options;
-    options.fatal_fault = llvm_fatal_fault(fault) && cgu == fatal_cgu;
+    options.m_FatalFault = LlvmFatalFault(fault) && cgu == fatal_cgu;
     return options;
   };
   const UnitEmission emission{
@@ -210,7 +210,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
     // R10.3: schedule missed CGUs in Longest Processing Time first (LPT) order
     // across all opt levels so heavy instance shards or large modules never
     // tail the pool.
-    std::vector<std::uint64_t> miss_weights(cgus.cgus.size(), 0);
+    std::vector<std::uint64_t> miss_weights(cgus.m_Cgus.size(), 0);
     for (const std::size_t cgu : artifacts.misses) {
       miss_weights[cgu] = CguWeight(file_request, cgus, cgu);
     }
@@ -229,7 +229,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
     for (const std::size_t cgu : artifacts.misses) {
       if (allow_fast &&
           FastX64Eligible(*file_plan.selected, file_request.opt_level,
-                          options_for(cgu), cgus.cgus[cgu],
+                          options_for(cgu), cgus.m_Cgus[cgu],
                           file_request.emit_llvm, file_plan.thin_lto,
                           check_sinks_enabled)) {
         fast_candidates.push_back(cgu);
@@ -248,21 +248,21 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
               auto& outcome = outcomes[cgu];
               const auto started = std::chrono::steady_clock::now();
               auto res = EmitCguFastX64(program, cgus, cgu, options_for(cgu));
-              if (!res.supported &&
-                  res.failure != Lowering::LowerFailureKind::None) {
-                if (res.failure == Lowering::LowerFailureKind::SummaryStale) {
+              if (!res.m_Supported &&
+                  res.m_Failure != Lowering::LowerFailureKind::None) {
+                if (res.m_Failure == Lowering::LowerFailureKind::SummaryStale) {
                   outcome.summary_stale = true;
                   return false;
                 }
-                if (res.failure == Lowering::LowerFailureKind::Diagnostic &&
-                    res.diagnostic) {
-                  outcome.diagnostic = std::move(res.diagnostic);
+                if (res.m_Failure == Lowering::LowerFailureKind::Diagnostic &&
+                    res.m_Diagnostic) {
+                  outcome.diagnostic = std::move(res.m_Diagnostic);
                   return false;
                 }
-                outcome.internal_error = std::move(res.fallback_reason);
+                outcome.internal_error = std::move(res.m_FallbackReason);
                 return false;
               }
-              if (res.supported) {
+              if (res.m_Supported) {
                 double spin_ms = 0.0;
                 if (cgu == artifacts.misses.front()) {
                   const auto spin_started = std::chrono::steady_clock::now();
@@ -271,21 +271,21 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
                 }
                 const progress::Step step(nullptr);
                 if (auto wr = TryWriteWholeFile(staging / ObjectName(cgu),
-                                                res.object);
+                                                res.m_Object);
                     !wr) {
                   outcome.internal_error = wr.error();
                   return false;
                 }
-                outcome.digest = ProductDigest(secret, res.object);
-                outcome.size = res.object.size();
-                outcome.counts = std::move(res.counts);
-                outcome.llvm_ir_ms = res.lowering_ms + spin_ms;
-                outcome.object_generation_ms = res.emit_ms;
+                outcome.digest = ProductDigest(secret, res.m_Object);
+                outcome.size = res.m_Object.size();
+                outcome.counts = std::move(res.m_Counts);
+                outcome.llvm_ir_ms = res.m_LoweringMs + spin_ms;
+                outcome.object_generation_ms = res.m_EmitMs;
                 outcome.fast_x64_ms = ElapsedMs(started);
                 outcome.fast_used = true;
                 outcome.ran = true;
               } else {
-                outcome.fast_fallback_reason = std::move(res.fallback_reason);
+                outcome.fast_fallback_reason = std::move(res.m_FallbackReason);
               }
               return true;
             });
@@ -366,10 +366,10 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
     for (const std::size_t cgu : artifacts.misses) {
       if (outcomes[cgu].diagnostic.has_value()) {
         const auto& d = *outcomes[cgu].diagnostic;
-        const Source& loc_src = d.source ? *d.source : source;
+        const Source& loc_src = d.m_Source ? *d.m_Source : source;
         RecordFailure(source,
-                      Diagnostic{d.code, d.message, d.span,
-                                 loc_src.Locate(d.span)});
+                      Diagnostic{d.m_Code, d.m_Message, d.m_Span,
+                                 loc_src.Locate(d.m_Span)});
         return {};
       }
     }
@@ -394,31 +394,31 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
       if (check_sinks_enabled) {
         timings.stages["sink_check"] += outcome.sink_check_ms;
       }
-      timings.counters.functions_lowered += outcome.counts.functions;
-      timings.counters.ir_instructions += outcome.counts.instructions;
+      timings.counters.functions_lowered += outcome.counts.m_Functions;
+      timings.counters.ir_instructions += outcome.counts.m_Instructions;
       if (!outcome.parse_error.empty()) {
         reject(outcome.parse_error, outcome.faulted_text);
         return {};
       }
       if (!outcome.verify_error.empty()) {
-        auto text = llvm_ir(program, cgus, cgu, options_for(cgu));
-        if (!text.ok()) {
-          if (text.summary_stale()) {
+        auto text = LlvmIr(program, cgus, cgu, options_for(cgu));
+        if (!text.Ok()) {
+          if (text.SummaryStale()) {
             return std::unexpected(SummaryStale{});
           }
-          if (text.has_diagnostic()) {
-            const auto& d = *text.diagnostic;
-            const Source& loc_src = d.source ? *d.source : source;
-            RecordFailure(source, Diagnostic{d.code, d.message, d.span,
-                                             loc_src.Locate(d.span)});
+          if (text.HasDiagnostic()) {
+            const auto& d = *text.m_Diagnostic;
+            const Source& loc_src = d.m_Source ? *d.m_Source : source;
+            RecordFailure(source, Diagnostic{d.m_Code, d.m_Message, d.m_Span,
+                                             loc_src.Locate(d.m_Span)});
             return {};
           }
           RecordFailure(source,
-                        Diagnostic{"E9000", text.message, {0, 0},
+                        Diagnostic{"E9000", text.m_Message, {0, 0},
                                    source.Locate({0, 0})});
           return {};
         }
-        reject("error: " + outcome.verify_error, text.text);
+        reject("error: " + outcome.verify_error, text.m_Text);
         return {};
       }
       if (!outcome.sink_mismatch.empty()) {
@@ -468,11 +468,11 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
       }
       if (copying) {
         // What this lowering referenced, answered against this program state.
-        artifacts.callees[cgu] = outcome.counts.cross_unit_callees;
+        artifacts.callees[cgu] = outcome.counts.m_CrossUnitCallees;
         const std::size_t cgu_unit =
-            (cgus.cgus[cgu].whole_program || cgus.cgus[cgu].instances)
+            (cgus.m_Cgus[cgu].m_WholeProgram || cgus.m_Cgus[cgu].m_Instances)
                 ? SIZE_MAX
-                : cgus.cgus[cgu].unit;
+                : cgus.m_Cgus[cgu].m_Unit;
         artifacts.keys[cgu] =
             CopyKey(secret, artifacts.base_keys[cgu], program, cgus,
                     *artifacts.callees[cgu], unit_input, cgu_unit);

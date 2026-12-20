@@ -95,33 +95,33 @@ Digest ComputeInstanceVerdictSlotKey(const Digest& secret,
 
 std::optional<std::string> FormatInstanceVerdictCache(
     const Digest& secret, const InstanceVerdictCache& cache) {
-  if (cache.entries.size() > kInstanceVerdictEntryLimit) {
+  if (cache.m_Entries.size() > kInstanceVerdictEntryLimit) {
     return std::nullopt;
   }
   std::string body;
-  body.reserve(1024 + cache.entries.size() * 640);
-  body += "slot " + ToHex(cache.slot_key) + '\n';
-  body += "entries " + std::to_string(cache.entries.size()) + '\n';
-  for (const auto& entry : cache.entries) {
-    if (entry.dep_keys.size() > kInstanceVerdictDepLimit ||
-        entry.instance_id.size() > k_SummaryEffectStrLimit) {
+  body.reserve(1024 + cache.m_Entries.size() * 640);
+  body += "slot " + ToHex(cache.m_SlotKey) + '\n';
+  body += "entries " + std::to_string(cache.m_Entries.size()) + '\n';
+  for (const auto& entry : cache.m_Entries) {
+    if (entry.m_DepKeys.size() > kInstanceVerdictDepLimit ||
+        entry.m_InstanceId.size() > k_SummaryEffectStrLimit) {
       return std::nullopt;
     }
     body += "e ";
-    AppendLengthPrefixed(body, entry.instance_id);
+    AppendLengthPrefixed(body, entry.m_InstanceId);
     body += ' ';
-    body += entry.passed ? '1' : '0';
+    body += entry.m_Passed ? '1' : '0';
     body += ' ';
-    body += entry.is_async ? '1' : '0';
-    body += ' ' + ToHex(entry.verdict_key);
-    body += ' ' + ToHex(entry.template_digest);
-    body += ' ' + ToHex(entry.substitution_digest);
-    body += ' ' + ToHex(entry.layout_digest);
-    body += ' ' + ToHex(entry.impl_digest);
-    body += ' ' + ToHex(entry.const_digest);
-    body += ' ' + ToHex(entry.receiver_result_digest);
-    body += ' ' + std::to_string(entry.dep_keys.size()) + '\n';
-    for (const auto& dep : entry.dep_keys) {
+    body += entry.m_IsAsync ? '1' : '0';
+    body += ' ' + ToHex(entry.m_VerdictKey);
+    body += ' ' + ToHex(entry.m_TemplateDigest);
+    body += ' ' + ToHex(entry.m_SubstitutionDigest);
+    body += ' ' + ToHex(entry.m_LayoutDigest);
+    body += ' ' + ToHex(entry.m_ImplDigest);
+    body += ' ' + ToHex(entry.m_ConstDigest);
+    body += ' ' + ToHex(entry.m_ReceiverResultDigest);
+    body += ' ' + std::to_string(entry.m_DepKeys.size()) + '\n';
+    for (const auto& dep : entry.m_DepKeys) {
       body += "d " + ToHex(dep) + '\n';
     }
   }
@@ -212,7 +212,7 @@ std::optional<InstanceVerdictCache> ParseInstanceVerdictCache(
   if (!slot) {
     return std::nullopt;
   }
-  cache.slot_key = *slot;
+  cache.m_SlotKey = *slot;
 
   if (!next_line(line) || !line.starts_with("entries ")) {
     return std::nullopt;
@@ -222,7 +222,7 @@ std::optional<InstanceVerdictCache> ParseInstanceVerdictCache(
   if (!count) {
     return std::nullopt;
   }
-  cache.entries.reserve(*count);
+  cache.m_Entries.reserve(*count);
 
   for (size_t i = 0; i < *count; ++i) {
     if (!next_line(line) || !line.starts_with("e ")) {
@@ -258,17 +258,17 @@ std::optional<InstanceVerdictCache> ParseInstanceVerdictCache(
       return std::nullopt;
     }
     InstanceVerdictEntry entry;
-    entry.instance_id = std::string(*id_sv);
-    entry.passed = (*passed_tok == "1");
-    entry.is_async = (*async_tok == "1");
-    entry.verdict_key = *vk;
-    entry.template_digest = *td;
-    entry.substitution_digest = *sd;
-    entry.layout_digest = *ld;
-    entry.impl_digest = *id;
-    entry.const_digest = *cd;
-    entry.receiver_result_digest = *rd;
-    entry.dep_keys.reserve(*dep_count);
+    entry.m_InstanceId = std::string(*id_sv);
+    entry.m_Passed = (*passed_tok == "1");
+    entry.m_IsAsync = (*async_tok == "1");
+    entry.m_VerdictKey = *vk;
+    entry.m_TemplateDigest = *td;
+    entry.m_SubstitutionDigest = *sd;
+    entry.m_LayoutDigest = *ld;
+    entry.m_ImplDigest = *id;
+    entry.m_ConstDigest = *cd;
+    entry.m_ReceiverResultDigest = *rd;
+    entry.m_DepKeys.reserve(*dep_count);
     for (size_t d = 0; d < *dep_count; ++d) {
       if (!next_line(line) || !line.starts_with("d ")) {
         return std::nullopt;
@@ -278,9 +278,9 @@ std::optional<InstanceVerdictCache> ParseInstanceVerdictCache(
       if (!dep_d) {
         return std::nullopt;
       }
-      entry.dep_keys.push_back(*dep_d);
+      entry.m_DepKeys.push_back(*dep_d);
     }
-    cache.entries.push_back(std::move(entry));
+    cache.m_Entries.push_back(std::move(entry));
   }
 
   if (!bytes.empty()) {
@@ -314,7 +314,7 @@ bool WriteInstanceVerdictCache(const Digest& secret, const fs::path& dir,
   if (!formatted) {
     return false;
   }
-  return AtomicWriteFile(dir, ToHex(cache.slot_key) + ".iver",
+  return AtomicWriteFile(dir, ToHex(cache.m_SlotKey) + ".iver",
                          "instance verdict", *formatted);
 }
 

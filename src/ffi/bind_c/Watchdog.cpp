@@ -4,28 +4,37 @@
 #include <cstdlib>
 #include <iostream>
 
-namespace Agni::bind_c {
+namespace Agni::BindC
+{
 
-Watchdog::Watchdog(unsigned seconds) {
-  thread_ = std::thread([this, seconds] {
-    std::unique_lock lock(mutex_);
-    if (!condition_.wait_for(lock, std::chrono::seconds(seconds),
-                             [this] { return done_; })) {
-      std::cerr << "error: bind-c: libclang did not finish within " << seconds
-                << " s (--timeout); nothing written\n";
-      std::cerr.flush();
-      std::_Exit(1);
+Watchdog::Watchdog(unsigned seconds)
+{
+    m_Thread = std::thread(
+        [this, seconds]
+        {
+            std::unique_lock lock(m_Mutex);
+            if (!m_Condition.wait_for(lock, std::chrono::seconds(seconds),
+                                      [this]
+                                      {
+                                          return m_Done;
+                                      }))
+            {
+                std::cerr << "error: bind-c: libclang did not finish within " << seconds
+                          << " s (--timeout); nothing written\n";
+                std::cerr.flush();
+                std::_Exit(1);
+            }
+        });
+}
+
+Watchdog::~Watchdog()
+{
+    {
+        const std::lock_guard k_Lock(m_Mutex);
+        m_Done = true;
     }
-  });
+    m_Condition.notify_all();
+    m_Thread.join();
 }
 
-Watchdog::~Watchdog() {
-  {
-    std::lock_guard lock(mutex_);
-    done_ = true;
-  }
-  condition_.notify_all();
-  thread_.join();
-}
-
-}  // namespace Agni::bind_c
+} // namespace Agni::BindC

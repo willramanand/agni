@@ -305,16 +305,16 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
       inputs.Prepare(file_request, file_plan, program, input_probe, warm,
                      snapshots, summary_plan, timings);
   if (!prepared_cgus) {
-    if (prepared_cgus.error().kind == ReachabilityError::Kind::kSummaryStale) {
+    if (prepared_cgus.error().m_Kind == ReachabilityError::Kind::SummaryStale) {
       return std::unexpected(SummaryStale{});
     }
-    return fail("E9000", prepared_cgus.error().message);
+    return fail("E9000", prepared_cgus.error().m_Message);
   }
   if (!source.m_Diagnostics.empty()) {
     return 1;
   }
   const auto cgus = std::move(*prepared_cgus);
-  const size_t cgu_count = cgus.cgus.size();
+  const size_t cgu_count = cgus.m_Cgus.size();
   // Per-run scratch space: everything is produced here (or beside the output)
   // and renamed into place, so an interrupted build leaves no partially written
   // artifact behind.
@@ -332,7 +332,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   }
   CacheState cache_state(file_request, fault, *cache_secret, cache,
                          object_directory);
-  CguArtifacts artifacts(cgu_count, cgus.cross_unit_inline);
+  CguArtifacts artifacts(cgu_count, cgus.m_CrossUnitInline);
   // Reached extern C declarations' vendored and system link libraries (L5.1b,
   // D-C35): vendored archives linked on a miss; on a hit their notices file
   // must still be beside the output (D-C36).
@@ -544,9 +544,9 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   // unchanged bytes are left alone so a host build does not see a newer header.
   if (!file_request.header_path.empty()) {
     const auto current =
-        ReadBounded(file_request.header_path, library_header.text.size() + 1);
+        ReadBounded(file_request.header_path, library_header.m_Text.size() + 1);
     if (current.m_Status != BoundedRead::Status::Ok ||
-        current.m_Text != library_header.text) {
+        current.m_Text != library_header.m_Text) {
       std::error_code hdr_ec;
       fs::create_directories(file_request.header_path.parent_path(), hdr_ec);
       if (hdr_ec) {
@@ -556,7 +556,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
                         hdr_ec.message());
       }
       if (auto wr = TryReplaceFileContents(file_request.header_path,
-                                           library_header.text);
+                                           library_header.m_Text);
           !wr) {
         return fail("E9000", wr.error());
       }

@@ -91,10 +91,10 @@ void CheckFormats() {
       "7db1a240781e02f5575c47c811f495e147a1266d2bc88dba23c00bf93cd6f644",
       [&](std::string_view data) { return Agni::ParseStatIndex(key, data); });
   Agni::PartitionMemo memo;
-  memo.slot_key = input;
-  memo.program_digest = executable;
-  memo.unit_inputs.push_back(input);
-  memo.unit_placements.push_back(executable);
+  memo.m_SlotKey = input;
+  memo.m_ProgramDigest = executable;
+  memo.m_UnitInputs.push_back(input);
+  memo.m_UnitPlacements.push_back(executable);
   CheckRecord(
       "partition", Agni::FormatPartitionMemo(key, memo).value(),
       "1a2321d330c170b4ebea9b69a5299e2f32efc682508e07f6378d5e494c958fe1",
@@ -102,7 +102,7 @@ void CheckFormats() {
         return Agni::ParsePartitionMemo(key, data);
       });
   Agni::InstanceVerdictCache verdict;
-  verdict.slot_key = input;
+  verdict.m_SlotKey = input;
   CheckRecord(
       "verdict", Agni::FormatInstanceVerdictCache(key, verdict).value(),
       "e0aa311983723d3ae73c1b7ee93f0f9f13e2aab52149092e1174ec62474c5c12",

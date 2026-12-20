@@ -14,86 +14,94 @@
 #include "target.hpp"
 #include "target/ObjectFormat.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 using Lowering::Ref;
 
-LlvmSink::LlvmSink(const LlvmApi& llvm, LLVMContextRef llvm_context,
-                   const std::string& name, const TargetDescription& target,
-                   bool keep_value_names)
-    : api_(llvm),
-      context_(llvm_context),
-      resources_(llvm),
-      keep_names_(keep_value_names) {
-  codeview_ = std::string_view(target.os) == "windows";
-  comdats_ = TripleHasComdats(target.llvm_triple);
-  if (!keep_names_) {
-    api_.LLVMContextSetDiscardValueNames(context_, 1);
-  }
-  resources_.module =
-      api_.LLVMModuleCreateWithNameInContext(name.c_str(), context_);
-  // Before the first instruction: alloca / load / store alignments come from it
-  // (W4).
-  api_.LLVMSetDataLayout(resources_.module, target.llvm_datalayout);
-  api_.LLVMSetTarget(resources_.module, target.llvm_triple);
-  resources_.builder = api_.LLVMCreateBuilderInContext(context_);
-  resources_.frame_builder = api_.LLVMCreateBuilderInContext(context_);
-  // The runtime preamble TextSink::finish prints: declared whether or not the
-  // module calls it.
-  auto* ptr = api_.LLVMPointerTypeInContext(context_, 0);
-  auto* i32 = api_.LLVMIntTypeInContext(context_, 32);
-  auto* i64 = api_.LLVMIntTypeInContext(context_, 64);
-  auto* none = api_.LLVMVoidTypeInContext(context_);
-  const auto declare_runtime = [&](const char* function_name,
-                                   LLVMTypeRef result,
-                                   std::vector<LLVMTypeRef> params) {
-    return api_.LLVMAddFunction(
-        resources_.module, function_name,
-        api_.LLVMFunctionType(result, params.data(),
-                              static_cast<unsigned>(params.size()), 0));
-  };
-  auto* panic = declare_runtime("crux_panic", none, {ptr, ptr, i32, i32});
-  AddAttributes(panic, nullptr,
-                static_cast<unsigned>(LLVMAttributeFunctionIndex),
-                {{Lowering::Attribute::Cold, Lowering::Attribute::NoUnwind,
-                  Lowering::Attribute::NoReturn}});
-  declare_runtime("crux_allocate", ptr, {i64, i64, ptr, ptr, i32, i32});
-  declare_runtime("crux_deallocate", none, {ptr, i64, i64, ptr});
-  declare_runtime("crux_note_drop", none, {ptr});
+LlvmSink::LlvmSink(const LlvmApi& llvm, LLVMContextRef llvmContext, const std::string& name,
+                   const TargetDescription& target, bool keepValueNames)
+    : m_Api(llvm), m_Context(llvmContext), m_Resources(llvm), m_KeepNames(keepValueNames)
+{
+    m_Codeview = std::string_view(target.os) == "windows";
+    m_Comdats = TripleHasComdats(target.llvm_triple);
+    if (!m_KeepNames)
+    {
+        m_Api.m_LlvmContextSetDiscardValueNames(m_Context, 1);
+    }
+    m_Resources.m_Module = m_Api.m_LlvmModuleCreateWithNameInContext(name.c_str(), m_Context);
+    // Before the first instruction: alloca / load / store alignments come from it
+    // (W4).
+    m_Api.m_LlvmSetDataLayout(m_Resources.m_Module, target.llvm_datalayout);
+    m_Api.m_LlvmSetTarget(m_Resources.m_Module, target.llvm_triple);
+    m_Resources.m_Builder = m_Api.m_LlvmCreateBuilderInContext(m_Context);
+    m_Resources.m_FrameBuilder = m_Api.m_LlvmCreateBuilderInContext(m_Context);
+    // The runtime preamble TextSink::finish prints: declared whether or not the
+    // module calls it.
+    auto* ptr = m_Api.m_LlvmPointerTypeInContext(m_Context, 0);
+    auto* i32 = m_Api.m_LlvmIntTypeInContext(m_Context, 32);
+    auto* i64 = m_Api.m_LlvmIntTypeInContext(m_Context, 64);
+    auto* none = m_Api.m_LlvmVoidTypeInContext(m_Context);
+    const auto k_DeclareRuntime = [&](const char* functionName, LLVMTypeRef result, std::vector<LLVMTypeRef> params)
+    {
+        return m_Api.m_LlvmAddFunction(
+            m_Resources.m_Module, functionName,
+            m_Api.m_LlvmFunctionType(result, params.data(), static_cast<unsigned>(params.size()), 0));
+    };
+    auto* panic = k_DeclareRuntime("crux_panic", none, {ptr, ptr, i32, i32});
+    AddAttributes(panic, nullptr, static_cast<unsigned>(LLVMAttributeFunctionIndex),
+                  {{Lowering::Attribute::Cold, Lowering::Attribute::NoUnwind, Lowering::Attribute::NoReturn}});
+    k_DeclareRuntime("crux_allocate", ptr, {i64, i64, ptr, ptr, i32, i32});
+    k_DeclareRuntime("crux_deallocate", none, {ptr, i64, i64, ptr});
+    k_DeclareRuntime("crux_note_drop", none, {ptr});
 }
-LlvmSink::~LlvmSink() { AdoptUnbegun(); }
-
-LLVMModuleRef LlvmSink::TakeModule() { return resources_.TakeModule(); }
-
-Ref LlvmSink::MakeRef(LLVMValueRef llvm_value, std::optional<bool> literal) {
-  records_.push_back({llvm_value, literal});
-  return Ref{&records_.back()};
-}
-Ref LlvmSink::MakeAddress(LLVMValueRef llvm_value) {
-  auto made = MakeRef(llvm_value);
-  records_.back().address = true;
-  return made;
-}
-LLVMValueRef LlvmSink::ValueOf(Ref ref) const {
-  if (!ref) {
-    llvm_internal::SinkError("use of a null IR value");
-  }
-  return static_cast<const Record*>(ref.p)->value;
-}
-const char* LlvmSink::TemporaryName() {
-  const auto number = temporary_++;
-  if (!keep_names_) {
-    return "";
-  }
-  name_buffer_ = "v" + std::to_string(number);
-  return name_buffer_.c_str();
-}
-const char* LlvmSink::LocalName(const std::string& spelled) {
-  if (!keep_names_) {
-    return "";
-  }
-  name_buffer_ = llvm_internal::Unsigiled(spelled);
-  return name_buffer_.c_str();
+LlvmSink::~LlvmSink()
+{
+    AdoptUnbegun();
 }
 
-}  // namespace Agni
+auto LlvmSink::TakeModule() -> LLVMModuleRef
+{
+    return m_Resources.TakeModule();
+}
+
+auto LlvmSink::MakeRef(LLVMValueRef llvmValue, std::optional<bool> literal) -> Ref
+{
+    m_Records.push_back({llvmValue, literal});
+    return Ref{&m_Records.back()};
+}
+auto LlvmSink::MakeAddress(LLVMValueRef llvmValue) -> Ref
+{
+    auto made = MakeRef(llvmValue);
+    m_Records.back().m_Address = true;
+    return made;
+}
+auto LlvmSink::ValueOf(Ref ref) const -> LLVMValueRef
+{
+    if (!ref)
+    {
+        LlvmInternal::SinkError("use of a null IR value");
+    }
+    return static_cast<const Record*>(ref.m_P)->m_Value;
+}
+auto LlvmSink::TemporaryName() -> const char*
+{
+    const auto k_Number = m_Temporary++;
+    if (!m_KeepNames)
+    {
+        return "";
+    }
+    m_NameBuffer = "v" + std::to_string(k_Number);
+    return m_NameBuffer.c_str();
+}
+auto LlvmSink::LocalName(const std::string& spelled) -> const char*
+{
+    if (!m_KeepNames)
+    {
+        return "";
+    }
+    m_NameBuffer = LlvmInternal::Unsigiled(spelled);
+    return m_NameBuffer.c_str();
+}
+
+} // namespace Agni

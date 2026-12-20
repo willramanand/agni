@@ -27,20 +27,20 @@ using Emit = std::function<void(IrTypes&, ModuleBuilder&, FunctionBuilder&)>;
 
 // The runtime signatures lowering registers (ModuleEmission.cpp), so guard() finds crux_panic.
 void declare_runtime(IrTypes& t, ModuleBuilder& m) {
-    auto ptr = t.ptr(), i32 = t.i32(), none = t.void_type();
-    m.declare({"crux_panic", none, {ptr, ptr, i32, i32}, {}, {}});
-    m.declare({"crux_allocate", ptr, {t.i64(), t.i64(), ptr, ptr, i32, i32}, {}, {}});
-    m.declare({"crux_deallocate", none, {ptr, t.i64(), t.i64(), ptr}, {}, {}});
-    m.declare({"crux_note_drop", none, {ptr}, {}, {}});
+    auto ptr = t.Ptr(), i32 = t.I32(), none = t.VoidType();
+    m.Declare({"crux_panic", none, {ptr, ptr, i32, i32}, {}, {}});
+    m.Declare({"crux_allocate", ptr, {t.I64(), t.I64(), ptr, ptr, i32, i32}, {}, {}});
+    m.Declare({"crux_deallocate", none, {ptr, t.I64(), t.I64(), ptr}, {}, {}});
+    m.Declare({"crux_note_drop", none, {ptr}, {}, {}});
 }
 
 LLVMModuleRef parse(const LlvmApi& api, LLVMContextRef context, const std::string& text) {
-    auto* buffer = api.LLVMCreateMemoryBufferWithMemoryRangeCopy(text.data(), text.size(), "t");
+    auto* buffer = api.m_LlvmCreateMemoryBufferWithMemoryRangeCopy(text.data(), text.size(), "t");
     LLVMModuleRef module = nullptr;
     char* message = nullptr;
-    if (api.LLVMParseIRInContext(context, buffer, &module, &message)) {
+    if (api.m_LlvmParseIrInContext(context, buffer, &module, &message)) {
         const std::string error = message ? message : "?";
-        api.LLVMDisposeMessage(message);
+        api.m_LlvmDisposeMessage(message);
         throw std::runtime_error("parse: " + error);
     }
     return module;
@@ -61,10 +61,10 @@ std::string both(const std::string& what, const Emit& emit,
         declare_runtime(text_types, module);
         emit(text_types, module, fn);
         if (instructions) {
-            instructions->first = module.counts().instructions;
+            instructions->first = module.Counts().m_Instructions;
         }
     }
-    auto* context = api.LLVMContextCreate();
+    auto* context = api.m_LlvmContextCreate();
     LLVMModuleRef built = nullptr;
     {
         IrTypes llvm_types;
@@ -74,17 +74,17 @@ std::string both(const std::string& what, const Emit& emit,
         declare_runtime(llvm_types, module);
         emit(llvm_types, module, fn);
         if (instructions) {
-            instructions->second = module.counts().instructions;
+            instructions->second = module.Counts().m_Instructions;
         }
         built = sink.TakeModule();
     }
     char* error = nullptr;
-    const bool broken = api.LLVMVerifyModule(built, LLVMReturnStatusAction, &error) != 0;
+    const bool broken = api.m_LlvmVerifyModule(built, LLVMReturnStatusAction, &error) != 0;
     const std::string verify = error ? error : "";
-    api.LLVMDisposeMessage(error);
-    auto mismatch = broken ? "verify: " + verify : SinkMismatch(api, text.finish(), built);
-    api.LLVMDisposeModule(built);
-    api.LLVMContextDispose(context);
+    api.m_LlvmDisposeMessage(error);
+    auto mismatch = broken ? "verify: " + verify : SinkMismatch(api, text.Finish(), built);
+    api.m_LlvmDisposeModule(built);
+    api.m_LlvmContextDispose(context);
     return mismatch;
 }
 void equivalent(const std::string& what, const Emit& emit) {
@@ -94,36 +94,36 @@ void equivalent(const std::string& what, const Emit& emit) {
 
 // Allocas, frame stores, loads, stores, every GEP form, leaf moves, memcpy / memset.
 void emit_memory(IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn) {
-    auto named = t.named("crux_user_S");
-    m.define_type(named, t.literal({t.i32(), t.array(4, t.i32())}, true));
-    auto nested = t.literal({t.i32(), t.literal({t.i32(), t.i64()}, true)}, true);
-    m.declare({"memory", t.i64(), {t.ptr()}, {}, {}});
-    fn.define("internal", m.callee("memory"), {{{}, "%arg0"}}, {});
-    auto pointer = fn.stack_slot("%p", t.ptr());
-    fn.frame_store(fn.argument("%arg0"), pointer);
-    auto s = fn.stack_slot("%s0", named), copy = fn.stack_slot("%s1", named);
-    auto live = fn.flag("%live0");
-    fn.store(fn.boolean(true), live);
-    auto x = fn.field(s, 0);
-    fn.store(fn.integer(t.i32(), "7"), x);
-    auto array = fn.field(s, 1);
-    fn.store(fn.load(x), fn.element(array, fn.integer(t.i64(), "2"), true));
-    auto index = fn.cast(CastOp::Sext, fn.load(x), t.i64());
-    fn.store(fn.integer(t.i32(), "-1"), fn.element(array, index, false));
-    auto heap = Addr::assume(t, fn.load(pointer), t.i32());
-    fn.store(fn.integer(t.i32(), "3"), fn.offset(heap, index));
-    fn.memcpy(copy, s);
-    fn.memset0(s);
-    auto n = fn.stack_slot("%n", nested);
-    auto flat = t.flat(nested);
-    auto packed = fn.insert(fn.poison(flat), fn.integer(t.i32(), "1"), 0);
-    packed = fn.insert(packed, fn.load(x), 1);
-    packed = fn.insert(packed, index, 2);
-    fn.store_leaves(packed, n);
-    auto leaves = fn.load_leaves(n);
-    fn.store(leaves[1], fn.field(n, 1, 0));
-    fn.ret(fn.binary(BinOp::Add, leaves[2], fn.load(fn.at(n, {1, 1}))));
-    fn.close();
+    auto named = t.Named("crux_user_S");
+    m.DefineType(named, t.Literal({t.I32(), t.Array(4, t.I32())}, true));
+    auto nested = t.Literal({t.I32(), t.Literal({t.I32(), t.I64()}, true)}, true);
+    m.Declare({"memory", t.I64(), {t.Ptr()}, {}, {}});
+    fn.Define("internal", m.LookupCallee("memory"), {{{}, "%arg0"}}, {});
+    auto pointer = fn.StackSlot("%p", t.Ptr());
+    fn.FrameStore(fn.Argument("%arg0"), pointer);
+    auto s = fn.StackSlot("%s0", named), copy = fn.StackSlot("%s1", named);
+    auto live = fn.Flag("%live0");
+    fn.Store(fn.Boolean(true), live);
+    auto x = fn.Field(s, 0);
+    fn.Store(fn.Integer(t.I32(), "7"), x);
+    auto array = fn.Field(s, 1);
+    fn.Store(fn.Load(x), fn.Element(array, fn.Integer(t.I64(), "2"), true));
+    auto index = fn.Cast(CastOp::Sext, fn.Load(x), t.I64());
+    fn.Store(fn.Integer(t.I32(), "-1"), fn.Element(array, index, false));
+    auto heap = Addr::Assume(t, fn.Load(pointer), t.I32());
+    fn.Store(fn.Integer(t.I32(), "3"), fn.Offset(heap, index));
+    fn.Memcpy(copy, s);
+    fn.Memset0(s);
+    auto n = fn.StackSlot("%n", nested);
+    auto flat = t.Flat(nested);
+    auto packed = fn.Insert(fn.Poison(flat), fn.Integer(t.I32(), "1"), 0);
+    packed = fn.Insert(packed, fn.Load(x), 1);
+    packed = fn.Insert(packed, index, 2);
+    fn.StoreLeaves(packed, n);
+    auto leaves = fn.LoadLeaves(n);
+    fn.Store(leaves[1], fn.Field(n, 1, 0));
+    fn.Ret(fn.Binary(BinOp::Add, leaves[2], fn.Load(fn.At(n, {1, 1}))));
+    fn.Close();
 }
 void memory() {
     equivalent("memory", emit_memory);
@@ -132,7 +132,7 @@ void memory() {
 // keep_names == false: the context discards local names, the module still verifies.
 void discarded_names() {
     const auto& api = GetLlvmApi();
-    auto* context = api.LLVMContextCreate();
+    auto* context = api.m_LlvmContextCreate();
     LLVMModuleRef built = nullptr;
     {
         IrTypes types;
@@ -144,14 +144,14 @@ void discarded_names() {
         built = sink.TakeModule();
     }
     char* error = nullptr;
-    const bool broken = api.LLVMVerifyModule(built, LLVMReturnStatusAction, &error) != 0;
+    const bool broken = api.m_LlvmVerifyModule(built, LLVMReturnStatusAction, &error) != 0;
     const std::string verify = error ? error : "";
-    api.LLVMDisposeMessage(error);
-    char* printed = api.LLVMPrintModuleToString(built);
+    api.m_LlvmDisposeMessage(error);
+    char* printed = api.m_LlvmPrintModuleToString(built);
     const std::string text = printed;
-    api.LLVMDisposeMessage(printed);
-    api.LLVMDisposeModule(built);
-    api.LLVMContextDispose(context);
+    api.m_LlvmDisposeMessage(printed);
+    api.m_LlvmDisposeModule(built);
+    api.m_LlvmContextDispose(context);
     require(!broken, "discarded names: verify: " + verify);
     require(text.find("%v") == std::string::npos && text.find("%arg") == std::string::npos &&
                 text.find("%s0") == std::string::npos,
@@ -164,7 +164,7 @@ void discarded_names() {
 void unbegun_label() {
     const auto& api = GetLlvmApi();
     const auto run = [&](bool closes) {
-        auto* context = api.LLVMContextCreate();
+        auto* context = api.m_LlvmContextCreate();
         std::string thrown;
         LLVMModuleRef built = nullptr;
         {
@@ -172,12 +172,12 @@ void unbegun_label() {
             LlvmSink sink(api, context, "unbegun", host_target(), true);
             ModuleBuilder module{types, sink};
             declare_runtime(types, module);
-            module.declare({"f", types.void_type(), {}, {}, {}});
-            sink.define("internal", module.callee("f"), {}, {});
-            sink.open("@f", types.void_type());
-            sink.br("never");
+            module.Declare({"f", types.VoidType(), {}, {}, {}});
+            sink.Define("internal", module.LookupCallee("f"), {}, {});
+            sink.Open("@f", types.VoidType());
+            sink.Br("never");
             if (closes) {
-                sink.close();
+                sink.Close();
                 thrown = sink.Error();
             }
             // Taken before the sink dies: on the mid-function path its destructor adopts.
@@ -185,10 +185,10 @@ void unbegun_label() {
         }
         // The never-begun block now belongs to @f (entry + `never`), so disposing the module
         // frees it; a detached block would leak and its branch would dangle.
-        auto* f = api.LLVMGetNamedFunction(built, "f");
-        const unsigned blocks = f ? api.LLVMCountBasicBlocks(f) : 0;
-        api.LLVMDisposeModule(built);
-        api.LLVMContextDispose(context);
+        auto* f = api.m_LlvmGetNamedFunction(built, "f");
+        const unsigned blocks = f ? api.m_LlvmCountBasicBlocks(f) : 0;
+        api.m_LlvmDisposeModule(built);
+        api.m_LlvmContextDispose(context);
         require(blocks == 2, std::string("unbegun label not adopted (closes=") +
                                  (closes ? "true" : "false") + ", blocks " +
                                  std::to_string(blocks) + ")");
@@ -204,25 +204,25 @@ void unbegun_label() {
 // anything but `0x` + 16 hex digits is an internal error.
 void float_bits() {
     equivalent("float_bits", [](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn) {
-        m.declare({"bits", t.f64(), {}, {}, {}});
-        fn.define("internal", m.callee("bits"), {}, {});
-        auto slot = fn.stack_slot("%d", t.f64());
-        fn.store(fn.floating_constant(t.f64(), "0x7FF0000000000001"), slot);
-        fn.ret(fn.load(slot));
-        fn.close();
+        m.Declare({"bits", t.F64(), {}, {}, {}});
+        fn.Define("internal", m.LookupCallee("bits"), {}, {});
+        auto slot = fn.StackSlot("%d", t.F64());
+        fn.Store(fn.FloatingConstant(t.F64(), "0x7FF0000000000001"), slot);
+        fn.Ret(fn.Load(slot));
+        fn.Close();
     });
     const auto& api = GetLlvmApi();
     for (const std::string bad :
          {"0x+FF0000000000001", "0x 7F0000000000001", "0x0x00000000000000"}) {
-        auto* context = api.LLVMContextCreate();
+        auto* context = api.m_LlvmContextCreate();
         std::string thrown;
         {
             IrTypes types;
             LlvmSink sink(api, context, "bad", host_target(), true);
-            sink.floating(types.f64(), bad);
+            sink.Floating(types.F64(), bad);
             thrown = sink.Error();
         }
-        api.LLVMContextDispose(context);
+        api.m_LlvmContextDispose(context);
         std::string expected = "internal error: LlvmSink: floating constant ";
         expected += bad;
         require(thrown == expected, "bad float bits: " + thrown);
@@ -232,123 +232,123 @@ void float_bits() {
 // Compares, arithmetic, casts, constants; a folded compare still widens through zext (W1a).
 void scalars() {
     equivalent("scalars", [](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn) {
-        m.declare({"scalars", t.i64(), {t.i64(), t.f64(), t.f32()}, {}, {}});
-        fn.define("internal", m.callee("scalars"), {{{}, "%arg0"}, {{}, "%arg1"}, {{}, "%arg2"}},
+        m.Declare({"scalars", t.I64(), {t.I64(), t.F64(), t.F32()}, {}, {}});
+        fn.Define("internal", m.LookupCallee("scalars"), {{{}, "%arg0"}, {{}, "%arg1"}, {{}, "%arg2"}},
                   {});
-        auto a = fn.argument("%arg0"), d = fn.argument("%arg1"), f = fn.argument("%arg2");
-        auto three = fn.integer(t.i64(), "3");
+        auto a = fn.Argument("%arg0"), d = fn.Argument("%arg1"), f = fn.Argument("%arg2");
+        auto three = fn.Integer(t.I64(), "3");
         auto acc = a;
         for (auto pred : {Pred::Eq, Pred::Ne, Pred::Slt, Pred::Sle, Pred::Sgt, Pred::Sge, Pred::Ult,
                           Pred::Ule, Pred::Ugt, Pred::Uge}) {
-            acc = fn.binary(BinOp::Add, acc,
-                            fn.cast(CastOp::Zext, fn.icmp(pred, acc, three), t.i64()));
+            acc = fn.Binary(BinOp::Add, acc,
+                            fn.Cast(CastOp::Zext, fn.Icmp(pred, acc, three), t.I64()));
         }
         for (auto pred :
              {FPred::Oeq, FPred::Une, FPred::Olt, FPred::Ole, FPred::Ogt, FPred::Oge, FPred::Uno}) {
-            acc = fn.binary(BinOp::Xor, acc, fn.cast(CastOp::Zext, fn.fcmp(pred, d, d), t.i64()));
+            acc = fn.Binary(BinOp::Xor, acc, fn.Cast(CastOp::Zext, fn.Fcmp(pred, d, d), t.I64()));
         }
         for (auto op : {BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::SDiv, BinOp::UDiv, BinOp::SRem,
                         BinOp::URem, BinOp::Shl, BinOp::AShr, BinOp::LShr, BinOp::And, BinOp::Or,
                         BinOp::Xor}) {
-            acc = fn.binary(op, acc, three);
+            acc = fn.Binary(op, acc, three);
         }
-        auto x = fn.floating_constant(t.f64(), "0x3FF8000000000000");
+        auto x = fn.FloatingConstant(t.F64(), "0x3FF8000000000000");
         for (auto op : {BinOp::FAdd, BinOp::FSub, BinOp::FMul, BinOp::FDiv}) {
-            d = fn.binary(op, d, x);
+            d = fn.Binary(op, d, x);
         }
-        d = fn.fneg(d);
-        auto half = fn.floating_constant(t.f32(), "0x3FE0000000000000");
-        f = fn.binary(BinOp::FAdd, f, half);
-        d = fn.binary(BinOp::FAdd, d, fn.cast(CastOp::FPExt, f, t.f64()));
-        auto narrow = fn.cast(CastOp::FPTrunc, d, t.f32());
-        acc = fn.binary(BinOp::Add, acc, fn.cast(CastOp::FPToSI, narrow, t.i64()));
-        acc = fn.binary(BinOp::Add, acc, fn.cast(CastOp::FPToUI, d, t.i64()));
-        d = fn.binary(BinOp::FAdd, fn.cast(CastOp::SIToFP, acc, t.f64()),
-                      fn.cast(CastOp::UIToFP, acc, t.f64()));
-        acc = fn.binary(BinOp::Add, acc, fn.cast(CastOp::FPToSI, d, t.i64()));
-        auto small = fn.cast(CastOp::Trunc, acc, t.i8());
-        acc = fn.binary(BinOp::Add, acc, fn.cast(CastOp::Sext, small, t.i64()));
+        d = fn.Fneg(d);
+        auto half = fn.FloatingConstant(t.F32(), "0x3FE0000000000000");
+        f = fn.Binary(BinOp::FAdd, f, half);
+        d = fn.Binary(BinOp::FAdd, d, fn.Cast(CastOp::FPExt, f, t.F64()));
+        auto narrow = fn.Cast(CastOp::FPTrunc, d, t.F32());
+        acc = fn.Binary(BinOp::Add, acc, fn.Cast(CastOp::FPToSI, narrow, t.I64()));
+        acc = fn.Binary(BinOp::Add, acc, fn.Cast(CastOp::FPToUI, d, t.I64()));
+        d = fn.Binary(BinOp::FAdd, fn.Cast(CastOp::SIToFP, acc, t.F64()),
+                      fn.Cast(CastOp::UIToFP, acc, t.F64()));
+        acc = fn.Binary(BinOp::Add, acc, fn.Cast(CastOp::FPToSI, d, t.I64()));
+        auto small = fn.Cast(CastOp::Trunc, acc, t.I8());
+        acc = fn.Binary(BinOp::Add, acc, fn.Cast(CastOp::Sext, small, t.I64()));
         // A compare of two constants: the IRBuilder folds it, TextSink prints `%vN`; both
         // still widen it with zext (known_bool answers for literals only).
-        auto folded = fn.icmp(Pred::Uge, fn.integer(t.i64(), "5"), three);
-        require(!fn.known_bool(folded), "a folded compare is not a literal");
-        require(fn.known_bool(fn.boolean(true)) == std::optional<bool>(true), "literal true");
-        require(fn.known_bool(fn.integer(t.i1(), "0")) == std::optional<bool>(false), "literal 0");
-        acc = fn.binary(BinOp::Add, acc, fn.cast(CastOp::Zext, folded, t.i64()));
-        acc = fn.binary(BinOp::Add, acc, fn.cast(CastOp::Zext, fn.poison(t.i8()), t.i64()));
-        fn.ret(acc);
-        fn.close();
+        auto folded = fn.Icmp(Pred::Uge, fn.Integer(t.I64(), "5"), three);
+        require(!fn.KnownBool(folded), "a folded compare is not a literal");
+        require(fn.KnownBool(fn.Boolean(true)) == std::optional<bool>(true), "literal true");
+        require(fn.KnownBool(fn.Integer(t.I1(), "0")) == std::optional<bool>(false), "literal 0");
+        acc = fn.Binary(BinOp::Add, acc, fn.Cast(CastOp::Zext, folded, t.I64()));
+        acc = fn.Binary(BinOp::Add, acc, fn.Cast(CastOp::Zext, fn.Poison(t.I8()), t.I64()));
+        fn.Ret(acc);
+        fn.Close();
     });
 }
 
 // Overflow intrinsics, extract / insert.
 void aggregates() {
     equivalent("aggregates", [](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn) {
-        m.declare({"aggregates", t.i32(), {t.i32()}, {}, {}});
-        fn.define("internal", m.callee("aggregates"), {{{}, "%arg0"}}, {});
-        auto a = fn.argument("%arg0");
+        m.Declare({"aggregates", t.I32(), {t.I32()}, {}, {}});
+        fn.Define("internal", m.LookupCallee("aggregates"), {{{}, "%arg0"}}, {});
+        auto a = fn.Argument("%arg0");
         auto acc = a;
         for (auto op : {Overflow::SAdd, Overflow::UAdd, Overflow::SSub, Overflow::USub,
                         Overflow::SMul, Overflow::UMul}) {
-            auto pair = fn.overflow(op, acc, a);
-            auto flag = fn.cast(CastOp::Zext, fn.extract(pair, 1), t.i32());
-            acc = fn.binary(BinOp::Add, fn.extract(pair, 0), flag);
+            auto pair = fn.Overflow(op, acc, a);
+            auto flag = fn.Cast(CastOp::Zext, fn.Extract(pair, 1), t.I32());
+            acc = fn.Binary(BinOp::Add, fn.Extract(pair, 0), flag);
         }
-        auto pair = fn.insert(fn.poison(t.literal({t.i32(), t.i1()}, true)), acc, 0);
-        fn.ret(fn.extract(pair, 0));
-        fn.close();
+        auto pair = fn.Insert(fn.Poison(t.Literal({t.I32(), t.I1()}, true)), acc, 0);
+        fn.Ret(fn.Extract(pair, 0));
+        fn.Close();
     });
 }
 
 // Branches, a real switch and a compare chain, phi, guard (crux_panic), a counter loop.
 void control() {
     equivalent("control", [](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn) {
-        auto message = m.global("@.panic.P0001", "private unnamed_addr constant",
-                                t.array(5, t.i8()), Init::bytes("boom"));
-        auto source = m.global("@.source.0", "private unnamed_addr constant", t.array(9, t.i8()),
-                               Init::bytes("a.agni\\n"));
-        m.declare({"control", t.i32(), {t.i32()}, {}, {}});
-        fn.define("internal", m.callee("control"), {{{}, "%arg0"}}, {});
-        auto a = fn.argument("%arg0");
-        fn.guard(fn.icmp(Pred::Slt, a, fn.integer(t.i32(), "0")), message, source, 3, 7);
+        auto message = m.Global("@.panic.P0001", "private unnamed_addr constant",
+                                t.Array(5, t.I8()), Init::Bytes("boom"));
+        auto source = m.Global("@.source.0", "private unnamed_addr constant", t.Array(9, t.I8()),
+                               Init::Bytes("a.agni\\n"));
+        m.Declare({"control", t.I32(), {t.I32()}, {}, {}});
+        fn.Define("internal", m.LookupCallee("control"), {{{}, "%arg0"}}, {});
+        auto a = fn.Argument("%arg0");
+        fn.Guard(fn.Icmp(Pred::Slt, a, fn.Integer(t.I32(), "0")), message, source, 3, 7);
         std::vector<std::pair<Value, std::string>> many;
         many.reserve(6);
         for (int i = 0; i < 6; ++i) {
-            many.emplace_back(fn.integer(t.i32(), std::to_string(i)), fn.label());
+            many.emplace_back(fn.Integer(t.I32(), std::to_string(i)), fn.Label());
         }
-        auto otherwise = fn.label(), join = fn.label();
-        fn.switch_(a, otherwise, many);
+        auto otherwise = fn.Label(), join = fn.Label();
+        fn.Switch(a, otherwise, many);
         std::vector<std::pair<Value, std::string>> incoming;
         for (size_t i = 0; i < many.size(); ++i) {
             fn.begin(many[i].second);
-            incoming.emplace_back(fn.integer(t.i32(), std::to_string(i * 10)), many[i].second);
-            fn.jump(join);
+            incoming.emplace_back(fn.Integer(t.I32(), std::to_string(i * 10)), many[i].second);
+            fn.Jump(join);
         }
         fn.begin(otherwise);
-        auto few_a = fn.label(), few_b = fn.label(), dead = fn.label();
-        fn.switch_(a, dead, {{fn.integer(t.i32(), "7"), few_a}, {fn.integer(t.i32(), "8"), few_b}});
+        auto few_a = fn.Label(), few_b = fn.Label(), dead = fn.Label();
+        fn.Switch(a, dead, {{fn.Integer(t.I32(), "7"), few_a}, {fn.Integer(t.I32(), "8"), few_b}});
         fn.begin(dead);
-        fn.unreachable();
+        fn.Unreachable();
         fn.begin(few_a);
         incoming.emplace_back(a, few_a);
-        fn.jump(join);
+        fn.Jump(join);
         fn.begin(few_b);
-        incoming.emplace_back(fn.integer(t.i32(), "1"), few_b);
-        fn.jump(join);
+        incoming.emplace_back(fn.Integer(t.I32(), "1"), few_b);
+        fn.Jump(join);
         fn.begin(join);
-        auto merged = fn.phi(t.i32(), incoming);
-        auto total = fn.stack_slot("%total", t.i64());
-        fn.store(fn.integer(t.i64(), "0"), total);
-        fn.counter_loop(fn.cast(CastOp::Zext, merged, t.i64()), [&](const Value& i) {
-            fn.store(fn.binary(BinOp::Add, fn.load(total), i), total);
+        auto merged = fn.Phi(t.I32(), incoming);
+        auto total = fn.StackSlot("%total", t.I64());
+        fn.Store(fn.Integer(t.I64(), "0"), total);
+        fn.CounterLoop(fn.Cast(CastOp::Zext, merged, t.I64()), [&](const Value& i) {
+            fn.Store(fn.Binary(BinOp::Add, fn.Load(total), i), total);
         });
-        auto yes = fn.label(), no = fn.label();
-        fn.br(fn.boolean(true), yes, no);
+        auto yes = fn.Label(), no = fn.Label();
+        fn.Br(fn.Boolean(true), yes, no);
         fn.begin(no);
-        fn.ret(fn.integer(t.i32(), "0"));
+        fn.Ret(fn.Integer(t.I32(), "0"));
         fn.begin(yes);
-        fn.ret(fn.cast(CastOp::Trunc, fn.load(total), t.i32()));
-        fn.close();
+        fn.Ret(fn.Cast(CastOp::Trunc, fn.Load(total), t.I32()));
+        fn.Close();
     });
 }
 
@@ -356,16 +356,16 @@ void control() {
 // threw "branch to %entry, which never begins" before LlvmSink::open registered it).
 void entry_label() {
     equivalent("entry_label", [](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn) {
-        m.declare({"pick", t.i32(), {t.i32()}, {}, {}});
-        fn.define("internal", m.callee("pick"), {{{}, "%arg0"}}, {});
-        auto a = fn.argument("%arg0");
-        auto other = fn.label(), join = fn.label();
-        fn.br(fn.icmp(Pred::Eq, a, fn.integer(t.i32(), "0")), join, other);
+        m.Declare({"pick", t.I32(), {t.I32()}, {}, {}});
+        fn.Define("internal", m.LookupCallee("pick"), {{{}, "%arg0"}}, {});
+        auto a = fn.Argument("%arg0");
+        auto other = fn.Label(), join = fn.Label();
+        fn.Br(fn.Icmp(Pred::Eq, a, fn.Integer(t.I32(), "0")), join, other);
         fn.begin(other);
-        fn.jump(join);
+        fn.Jump(join);
         fn.begin(join);
-        fn.ret(fn.phi(t.i32(), {{fn.integer(t.i32(), "5"), "entry"}, {a, other}}));
-        fn.close();
+        fn.Ret(fn.Phi(t.I32(), {{fn.Integer(t.I32(), "5"), "entry"}, {a, other}}));
+        fn.Close();
     });
 }
 
@@ -373,67 +373,67 @@ void entry_label() {
 // function attributes; calls carry the callee's; a void main entry point.
 void calls() {
     equivalent("calls", [](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn) {
-        auto pair = t.named("crux_user_P");
-        m.define_type(pair, t.literal({t.i64(), t.i64()}, true));
-        Callee make{"make", t.void_type(), {t.i8(), t.ptr()}, {{}, pair}, pair};
-        make.param_attributes = {{{Attribute::ZeroExt}}, {}};
-        m.declare(make);
-        Callee test{"test", t.i1(), {t.i64()}, {}, {}};
-        test.result_attributes = {{Attribute::ZeroExt}};
-        test.param_attributes = {{}};
-        m.declare(test);
-        m.declare({"user_main", t.void_type(), {}, {}, {}});
-        fn.define("internal", m.callee("make"),
+        auto pair = t.Named("crux_user_P");
+        m.DefineType(pair, t.Literal({t.I64(), t.I64()}, true));
+        Callee make{"make", t.VoidType(), {t.I8(), t.Ptr()}, {{}, pair}, pair};
+        make.m_ParamAttributes = {{{Attribute::ZeroExt}}, {}};
+        m.Declare(make);
+        Callee test{"test", t.I1(), {t.I64()}, {}, {}};
+        test.m_ResultAttributes = {{Attribute::ZeroExt}};
+        test.m_ParamAttributes = {{}};
+        m.Declare(test);
+        m.Declare({"user_main", t.VoidType(), {}, {}, {}});
+        fn.Define("internal", m.LookupCallee("make"),
                   {{{}, "%arg0"},
                    {{{Attribute::NoAlias, Attribute::ReadOnly, Attribute::CapturesNone}}, "%s0"}},
                   {{Attribute::InlineHint}, {{"probe-stack", "inline-asm"}}});
-        auto out = fn.parameter("%ret", pair);
-        auto in = fn.parameter("%s0", pair);
-        fn.memcpy(out, in);
-        auto flag = fn.cast(CastOp::Trunc, fn.argument("%arg0"), t.i1());
-        auto field = fn.field(out, 0);
-        fn.store(fn.cast(CastOp::Zext, flag, t.i64()), field);
-        fn.ret();
-        fn.close();
-        fn.define("internal", m.callee("test"), {{{}, "%arg0"}}, {{Attribute::NoInline}});
-        fn.ret(fn.icmp(Pred::Ne, fn.argument("%arg0"), fn.integer(t.i64(), "0")));
-        fn.close();
-        fn.define("internal", m.callee("user_main"), {}, {});
-        auto result = fn.stack_slot("%r", pair), copy = fn.stack_slot("%c", pair);
-        fn.memset0(copy);
-        auto ok = *fn.call(m.callee("test"), {fn.integer(t.i64(), "4")});
+        auto out = fn.ParamAddr("%ret", pair);
+        auto in = fn.ParamAddr("%s0", pair);
+        fn.Memcpy(out, in);
+        auto flag = fn.Cast(CastOp::Trunc, fn.Argument("%arg0"), t.I1());
+        auto field = fn.Field(out, 0);
+        fn.Store(fn.Cast(CastOp::Zext, flag, t.I64()), field);
+        fn.Ret();
+        fn.Close();
+        fn.Define("internal", m.LookupCallee("test"), {{{}, "%arg0"}}, {{Attribute::NoInline}});
+        fn.Ret(fn.Icmp(Pred::Ne, fn.Argument("%arg0"), fn.Integer(t.I64(), "0")));
+        fn.Close();
+        fn.Define("internal", m.LookupCallee("user_main"), {}, {});
+        auto result = fn.StackSlot("%r", pair), copy = fn.StackSlot("%c", pair);
+        fn.Memset0(copy);
+        auto ok = *fn.Call(m.LookupCallee("test"), {fn.Integer(t.I64(), "4")});
         Addr sret = result;
-        fn.call(m.callee("make"), {fn.cast(CastOp::Zext, ok, t.i8()), Arg(copy, t)}, &sret);
-        fn.ret();
-        fn.close();
-        m.entry_point(m.callee("user_main"));
+        fn.Call(m.LookupCallee("make"), {fn.Cast(CastOp::Zext, ok, t.I8()), Arg(copy, t)}, &sret);
+        fn.Ret();
+        fn.Close();
+        m.EntryPoint(m.LookupCallee("user_main"));
     });
 }
 
 // Every initializer kind and linkage spelling; an i32 main entry point.
 void globals() {
     equivalent("globals", [](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn) {
-        m.global("@crux_user_k", "internal constant", t.i32(), Init::integer("-42"));
-        m.global("@crux_user_big", "internal constant", t.integer(128),
-                 Init::integer("170141183460469231731687303715884105727"));
-        m.global("@crux_user_d", "internal constant", t.f64(),
-                 Init::floating("0x400921FB54442D18"));
-        m.global("@crux_user_f", "internal constant", t.f32(),
-                 Init::floating("0x3FB99999A0000000"));
-        auto s = t.literal({t.i32(), t.f64()}, true);
-        m.global("@crux_user_z", "internal global", s, Init::zero());
-        m.global("@.str0", "private unnamed_addr constant", t.array(4, t.i8()),
-                 Init::bytes(std::string("a\0\"", 3)));
-        auto row = t.array(2, t.f64());
-        m.global("@crux_user_grid", "internal constant", t.array(2, row),
-                 Init::array(row, {Init::array(t.f64(), {Init::floating("0x0000000000000000"),
-                                                         Init::floating("0x3FF0000000000000")}),
-                                   Init::zero()}));
-        m.declare({"user_main", t.i32(), {}, {}, {}});
-        fn.define("internal", m.callee("user_main"), {}, {});
-        fn.ret(fn.integer(t.i32(), "0"));
-        fn.close();
-        m.entry_point(m.callee("user_main"));
+        m.Global("@crux_user_k", "internal constant", t.I32(), Init::Integer("-42"));
+        m.Global("@crux_user_big", "internal constant", t.Integer(128),
+                 Init::Integer("170141183460469231731687303715884105727"));
+        m.Global("@crux_user_d", "internal constant", t.F64(),
+                 Init::Floating("0x400921FB54442D18"));
+        m.Global("@crux_user_f", "internal constant", t.F32(),
+                 Init::Floating("0x3FB99999A0000000"));
+        auto s = t.Literal({t.I32(), t.F64()}, true);
+        m.Global("@crux_user_z", "internal global", s, Init::Zero());
+        m.Global("@.str0", "private unnamed_addr constant", t.Array(4, t.I8()),
+                 Init::Bytes(std::string("a\0\"", 3)));
+        auto row = t.Array(2, t.F64());
+        m.Global("@crux_user_grid", "internal constant", t.Array(2, row),
+                 Init::Array(row, {Init::Array(t.F64(), {Init::Floating("0x0000000000000000"),
+                                                         Init::Floating("0x3FF0000000000000")}),
+                                   Init::Zero()}));
+        m.Declare({"user_main", t.I32(), {}, {}, {}});
+        fn.Define("internal", m.LookupCallee("user_main"), {}, {});
+        fn.Ret(fn.Integer(t.I32(), "0"));
+        fn.Close();
+        m.EntryPoint(m.LookupCallee("user_main"));
     });
 }
 
@@ -448,17 +448,17 @@ void constant_gep_on_global() {
     const auto folded = both(
         "w1b",
         [](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn) {
-            auto s = t.literal({t.i32(), t.i32(), t.array(4, t.i32()), t.i64()}, true);
-            auto g = m.global("@crux_user_g", "internal global", s, Init::zero());
-            m.declare({"user_main", t.i32(), {}, {}, {}});
-            fn.define("internal", m.callee("user_main"), {}, {});
-            fn.store(fn.load(fn.field(g, 1)), fn.field(g, 0));
-            fn.store(fn.load(fn.element(fn.field(g, 2), fn.integer(t.i64(), "3"), true)),
-                     fn.field(g, 1));
-            auto at = fn.load(fn.field(g, 3));
-            fn.ret(fn.load(fn.element(fn.field(g, 2), at, true)));
-            fn.close();
-            m.entry_point(m.callee("user_main"));
+            auto s = t.Literal({t.I32(), t.I32(), t.Array(4, t.I32()), t.I64()}, true);
+            auto g = m.Global("@crux_user_g", "internal global", s, Init::Zero());
+            m.Declare({"user_main", t.I32(), {}, {}, {}});
+            fn.Define("internal", m.LookupCallee("user_main"), {}, {});
+            fn.Store(fn.Load(fn.Field(g, 1)), fn.Field(g, 0));
+            fn.Store(fn.Load(fn.Element(fn.Field(g, 2), fn.Integer(t.I64(), "3"), true)),
+                     fn.Field(g, 1));
+            auto at = fn.Load(fn.Field(g, 3));
+            fn.Ret(fn.Load(fn.Element(fn.Field(g, 2), at, true)));
+            fn.Close();
+            m.EntryPoint(m.LookupCallee("user_main"));
         },
         &instructions);
     require(folded.empty(), "w1b: " + folded);
@@ -487,11 +487,11 @@ void constant_gep_on_global() {
 void normalisation() {
     const auto& api = GetLlvmApi();
     const auto check = [&](const std::string& text, const std::string& other) {
-        auto* context = api.LLVMContextCreate();
+        auto* context = api.m_LlvmContextCreate();
         auto* module = parse(api, context, other);
         auto result = SinkMismatch(api, text, module);
-        api.LLVMDisposeModule(module);
-        api.LLVMContextDispose(context);
+        api.m_LlvmDisposeModule(module);
+        api.m_LlvmContextDispose(context);
         return result;
     };
     const std::string g = "@a = internal global i32 1\n@b = internal global i32 2\n";
@@ -557,11 +557,11 @@ void null_pointer_offsets() {
     for (const auto& c : cases) {
         equivalent(std::string("null gep ") + c.name,
                    [&c](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn) {
-                       m.declare({"nullgep", t.ptr(), {}, {}, {}});
-                       fn.define("internal", m.callee("nullgep"), {}, {});
-                       fn.ret(fn.pointer_offset(fn.null_pointer(), c.wide ? t.i32() : t.i8(),
-                                                fn.integer(t.i64(), c.index), c.inbounds));
-                       fn.close();
+                       m.Declare({"nullgep", t.Ptr(), {}, {}, {}});
+                       fn.Define("internal", m.LookupCallee("nullgep"), {}, {});
+                       fn.Ret(fn.PointerOffset(fn.NullPointer(), c.wide ? t.I32() : t.I8(),
+                                                fn.Integer(t.I64(), c.index), c.inbounds));
+                       fn.Close();
                    });
     }
 }
@@ -575,15 +575,15 @@ void startup_hooks() {
             equivalent(std::string("startup_hooks") + (args ? " args" : "") +
                            (status ? " i32" : ""),
                        [&](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn) {
-                           m.declare({"user_main", status ? t.i32() : t.void_type(), {}, {}, {}});
-                           fn.define("internal", m.callee("user_main"), {}, {});
+                           m.Declare({"user_main", status ? t.I32() : t.VoidType(), {}, {}, {}});
+                           fn.Define("internal", m.LookupCallee("user_main"), {}, {});
                            if (status) {
-                               fn.ret(fn.integer(t.i32(), "0"));
+                               fn.Ret(fn.Integer(t.I32(), "0"));
                            } else {
-                               fn.ret();
+                               fn.Ret();
                            }
-                           fn.close();
-                           m.entry_point(m.callee("user_main"), {args, true});
+                           fn.Close();
+                           m.EntryPoint(m.LookupCallee("user_main"), {args, true});
                        });
         }
     }
@@ -593,52 +593,52 @@ void startup_hooks() {
 // crux_panic preamble, and weighted branches.
 void r10_attributes_and_weights() {
     equivalent("r10_attrs_weights", [](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn) {
-        auto pair = t.named("crux_user_Pair");
-        m.define_type(pair, t.literal({t.i64(), t.i64()}, true));
-        auto msg = m.global("@.panic.P0001", "private unnamed_addr constant", t.array(5, t.i8()),
-                            Init::bytes("boom"));
-        auto source = m.global("@.source.0", "private unnamed_addr constant", t.array(7, t.i8()),
-                               Init::bytes("a.agni"));
+        auto pair = t.Named("crux_user_Pair");
+        m.DefineType(pair, t.Literal({t.I64(), t.I64()}, true));
+        auto msg = m.Global("@.panic.P0001", "private unnamed_addr constant", t.Array(5, t.I8()),
+                            Init::Bytes("boom"));
+        auto source = m.Global("@.source.0", "private unnamed_addr constant", t.Array(7, t.I8()),
+                               Init::Bytes("a.agni"));
 
         Attributes ref_mut{{Attribute::NoAlias, Attribute::NonNull, Attribute::NoUndef}};
-        ref_mut.align = 8;
-        ref_mut.dereferenceable = 16;
+        ref_mut.m_Align = 8;
+        ref_mut.m_Dereferenceable = 16;
 
         Attributes ref_shared{
             {Attribute::NoAlias, Attribute::ReadOnly, Attribute::NonNull, Attribute::NoUndef}};
-        ref_shared.align = 4;
-        ref_shared.dereferenceable = 4;
+        ref_shared.m_Align = 4;
+        ref_shared.m_Dereferenceable = 4;
 
         Attributes sret_attrs{{Attribute::NonNull, Attribute::NoUndef}};
-        sret_attrs.align = 8;
-        sret_attrs.dereferenceable = 16;
+        sret_attrs.m_Align = 8;
+        sret_attrs.m_Dereferenceable = 16;
 
-        Callee helper{"helper", t.void_type(), {t.ptr(), t.ptr()},
+        Callee helper{"helper", t.VoidType(), {t.Ptr(), t.Ptr()},
                       {{}, {}}, pair,          {ref_mut, ref_shared},
                       {},       sret_attrs};
-        m.declare(helper);
-        m.declare({"caller", t.i64(), {t.ptr(), t.ptr()}, {{}, {}}, {}});
+        m.Declare(helper);
+        m.Declare({"caller", t.I64(), {t.Ptr(), t.Ptr()}, {{}, {}}, {}});
 
-        fn.define("internal", m.callee("helper"), {{{}, "%arg0"}, {{}, "%arg1"}},
+        fn.Define("internal", m.LookupCallee("helper"), {{{}, "%arg0"}, {{}, "%arg1"}},
                   {{Attribute::Cold, Attribute::NoUnwind}});
         auto cond =
-            fn.icmp(Pred::Eq, fn.load(fn.parameter("%arg1", t.i32())), fn.integer(t.i32(), "0"));
-        fn.guard(cond, msg, source, 1, 2);
-        auto out = fn.parameter("%ret", pair);
-        auto in = fn.parameter("%arg0", pair);
-        fn.memcpy(out, in);
-        fn.ret();
-        fn.close();
+            fn.Icmp(Pred::Eq, fn.Load(fn.ParamAddr("%arg1", t.I32())), fn.Integer(t.I32(), "0"));
+        fn.Guard(cond, msg, source, 1, 2);
+        auto out = fn.ParamAddr("%ret", pair);
+        auto in = fn.ParamAddr("%arg0", pair);
+        fn.Memcpy(out, in);
+        fn.Ret();
+        fn.Close();
 
-        fn.define("internal", m.callee("caller"), {{{}, "%arg0"}, {{}, "%arg1"}}, {});
-        auto slot = fn.stack_slot("%out", pair);
+        fn.Define("internal", m.LookupCallee("caller"), {{{}, "%arg0"}, {{}, "%arg1"}}, {});
+        auto slot = fn.StackSlot("%out", pair);
         Addr sret = slot;
-        fn.call(m.callee("helper"),
-                {Arg{fn.parameter("%arg0", pair).value(t)},
-                 Arg{fn.parameter("%arg1", t.i32()).value(t)}},
+        fn.Call(m.LookupCallee("helper"),
+                {Arg{fn.ParamAddr("%arg0", pair).Value(t)},
+                 Arg{fn.ParamAddr("%arg1", t.I32()).Value(t)}},
                 &sret);
-        fn.ret(fn.load(fn.field(slot, 0)));
-        fn.close();
+        fn.Ret(fn.Load(fn.Field(slot, 0)));
+        fn.Close();
     });
 }
 

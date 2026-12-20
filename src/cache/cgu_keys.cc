@@ -234,9 +234,9 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
   // P2 b7 (D-P2.49): a CGU calling owned instances declares them instead of
   // holding copies.
   HashField(base,
-            cgus.instances_owned ? "instances=owned" : "instances=copies");
-  HashField(base, cgus.cross_unit_inline ? "cross_unit=1" : "cross_unit=0");
-  HashField(base, cgus.reachability_pruned ? "reach=1" : "reach=0");
+            cgus.m_InstancesOwned ? "instances=owned" : "instances=copies");
+  HashField(base, cgus.m_CrossUnitInline ? "cross_unit=1" : "cross_unit=0");
+  HashField(base, cgus.m_ReachabilityPruned ? "reach=1" : "reach=0");
   std::vector<std::optional<std::string>> provider_ctx_memo(
       program.m_Units.size());
   std::unordered_map<const Function*, std::string> generic_tmpl_memo;
@@ -286,19 +286,19 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
     return *slot;
   };
   std::vector<Digest> keys;
-  keys.reserve(cgus.cgus.size());
-  for (const auto& cgu : cgus.cgus) {
+  keys.reserve(cgus.m_Cgus.size());
+  for (const auto& cgu : cgus.m_Cgus) {
     Hasher hasher = base;
-    if (cgu.whole_program) {
+    if (cgu.m_WholeProgram) {
       HashField(hasher, "whole_program");
       HashField(hasher, std::to_string(program.m_Order.size()));
       for (auto index : program.m_Order) {
         HashField(hasher, unit_input(index));
       }
-      HashField(hasher, cgu.statics ? "statics=1" : "statics=0");
-      HashField(hasher, "fns=" + std::to_string(cgu.fns.size()));
-      for (const auto& f : cgu.fns) {
-        HashField(hasher, f.function->m_LinkName);
+      HashField(hasher, cgu.m_Statics ? "statics=1" : "statics=0");
+      HashField(hasher, "fns=" + std::to_string(cgu.m_Fns.size()));
+      for (const auto& f : cgu.m_Fns) {
+        HashField(hasher, f.m_Function->m_LinkName);
       }
     } else {
       auto canonical_unit_less = [&](size_t a, size_t b) {
@@ -320,7 +320,7 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
             }
             return a.second->m_LinkName < b.second->m_LinkName;
           };
-      if (cgu.instances) {
+      if (cgu.m_Instances) {
         // Phase 3A / 7B: an instance shard depends on its provider units'
         // declarations / non-plain-body context and the exact generic templates
         // it instantiates, not on unrelated plain function bodies in those
@@ -330,19 +330,19 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
         // per-program unit indices so `AGNI_STD_CACHE` keys are 100%
         // independent of import order.
         HashField(hasher,
-                  cgu.std_instances ? "std_instance_shard" : "instance_shard");
-        if (cgus.cross_unit_inline && !cgu.std_instances &&
+                  cgu.m_StdInstances ? "std_instance_shard" : "instance_shard");
+        if (cgus.m_CrossUnitInline && !cgu.m_StdInstances &&
             !program.m_Units.empty()) {
           // G0.3 A3: instances may call into any package; which one is the root
           // decides their callees' copy class. A pure-std shard only calls std.
           HashField(hasher, "root=" + program.m_Units[0]->m_PackageId);
         }
-        HashField(hasher, "instances=" + std::to_string(cgu.fns.size()));
-        for (const auto& f : cgu.fns) {
-          HashField(hasher, f.function->m_LinkName);
+        HashField(hasher, "instances=" + std::to_string(cgu.m_Fns.size()));
+        for (const auto& f : cgu.m_Fns) {
+          HashField(hasher, f.m_Function->m_LinkName);
         }
-        std::vector<size_t> ctx_units = cgu.providers;
-        ctx_units.push_back(cgu.unit);
+        std::vector<size_t> ctx_units = cgu.m_Providers;
+        ctx_units.push_back(cgu.m_Unit);
         std::sort(ctx_units.begin(), ctx_units.end());
         ctx_units.erase(std::unique(ctx_units.begin(), ctx_units.end()),
                         ctx_units.end());
@@ -351,7 +351,7 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
         for (const auto index : ctx_units) {
           HashField(hasher, provider_ctx(index));
         }
-        auto tmpls = cgu.generic_providers;
+        auto tmpls = cgu.m_GenericProviders;
         std::sort(tmpls.begin(), tmpls.end(), canonical_generic_less);
         HashField(hasher, "generic-templates=" + std::to_string(tmpls.size()));
         for (const auto& [u, tmpl] : tmpls) {
@@ -359,8 +359,8 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
         }
       } else {
         HashField(hasher, "unit");
-        HashField(hasher, unit_input(cgu.unit));
-        if (cgus.cross_unit_inline && cgu.unit < cgus.unit_origins.size()) {
+        HashField(hasher, unit_input(cgu.m_Unit));
+        if (cgus.m_CrossUnitInline && cgu.m_Unit < cgus.m_UnitOrigins.size()) {
           // G0.3 A3: copy thresholds hang on the callee's origin class. A unit
           // calls only its own package and its dependencies, so its own class
           // fixes the class of every callee (a dependency object serves any
@@ -368,20 +368,20 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
           static constexpr const char* kOrigins[] = {"origin=std", "origin=dep",
                                                      "origin=root"};
           HashField(hasher,
-                    kOrigins[static_cast<size_t>(cgus.unit_origins[cgu.unit])]);
+                    kOrigins[static_cast<size_t>(cgus.m_UnitOrigins[cgu.m_Unit])]);
         }
-        HashField(hasher, cgu.statics ? "statics=1" : "statics=0");
-        HashField(hasher, "fns=" + std::to_string(cgu.fns.size()));
-        for (const auto& f : cgu.fns) {
-          HashField(hasher, f.function->m_LinkName);
+        HashField(hasher, cgu.m_Statics ? "statics=1" : "statics=0");
+        HashField(hasher, "fns=" + std::to_string(cgu.m_Fns.size()));
+        for (const auto& f : cgu.m_Fns) {
+          HashField(hasher, f.m_Function->m_LinkName);
         }
-        auto providers = cgu.providers;
+        auto providers = cgu.m_Providers;
         std::sort(providers.begin(), providers.end(), canonical_unit_less);
         HashField(hasher, "providers=" + std::to_string(providers.size()));
         for (const auto index : providers) {
           HashField(hasher, provider_ctx(index));
         }
-        auto tmpls = cgu.generic_providers;
+        auto tmpls = cgu.m_GenericProviders;
         std::sort(tmpls.begin(), tmpls.end(), canonical_generic_less);
         HashField(hasher, "generic-templates=" + std::to_string(tmpls.size()));
         for (const auto& [u, tmpl] : tmpls) {
@@ -389,8 +389,8 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
         }
       }
       // PF1.a (P-008): the transitive layout of the instances' type arguments.
-      hash_layout_types(hasher, cgu.layout_types);
-      if (cgu.entry && !program.m_Units.empty()) {
+      hash_layout_types(hasher, cgu.m_LayoutTypes);
+      if (cgu.m_Entry && !program.m_Units.empty()) {
         if (context.test_build || context.bench_build) {
           const auto& root = *program.m_Units[0];
           HashField(hasher,
@@ -453,8 +453,8 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
               if (f.m_PanicHook) {
                 panic_hook = f.m_LinkName;
                 panic_hook_external = std::none_of(
-                    cgu.fns.begin(), cgu.fns.end(),
-                    [&](const auto& entry) { return entry.function == &f; });
+                    cgu.m_Fns.begin(), cgu.m_Fns.end(),
+                    [&](const auto& entry) { return entry.m_Function == &f; });
                 break;
               }
             }
@@ -472,24 +472,24 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
         }
       }
     }
-    HashField(hasher, cgu.entry ? "entry=1" : "entry=0");
-    if (cgu.std_instances) {
+    HashField(hasher, cgu.m_Entry ? "entry=1" : "entry=0");
+    if (cgu.m_StdInstances) {
       // Canonical pure-`shipped_std` shard key is independent of
       // project-specific shard ordinal / total shard count so unrelated
       // projects hit `AGNI_STD_CACHE`.
       HashField(hasher, "std_bucket=canonical");
     } else {
       HashField(hasher,
-                std::to_string(cgu.bucket) + '/' + std::to_string(cgu.buckets));
+                std::to_string(cgu.m_Bucket) + '/' + std::to_string(cgu.m_Buckets));
     }
     keys.push_back(hasher.GetDigest());
     if (active_work) {
       // A mixed instance shard belongs to the project, even if its first
       // template happens to be std. A whole-program key belongs to the entry
       // module.
-      const bool standard = cgu.instances
-                                ? cgu.std_instances
-                                : program.m_Units[cgu.unit]->m_ShippedStd;
+      const bool standard = cgu.m_Instances
+                                ? cgu.m_StdInstances
+                                : program.m_Units[cgu.m_Unit]->m_ShippedStd;
       ++active_work->for_unit(standard).m_PartitionKeysRecomputed;
     }
   }
@@ -517,7 +517,7 @@ std::string CopiedFunctionDigest(
   std::vector<const Function*> worklist{&root};
   std::unordered_set<const Function*> visited{&root};
   const size_t buckets =
-      unit_idx < cgus.unit_buckets.size() ? cgus.unit_buckets[unit_idx] : 1;
+      unit_idx < cgus.m_UnitBuckets.size() ? cgus.m_UnitBuckets[unit_idx] : 1;
   for (size_t wi = 0; wi < worklist.size(); ++wi) {
     const Function& cur = *worklist[wi];
     HashField(hasher, cur.m_LinkName);
@@ -559,21 +559,21 @@ std::string CopiedFunctionDigest(
       std::vector<std::string_view> called;
       CollectBodyCallsStmt(*cur.m_Body, called);
       for (const auto callee_name : called) {
-        const auto it = cgus.functions.find(callee_name);
-        if (it == cgus.functions.end() || !it->second) {
+        const auto it = cgus.m_Functions.find(callee_name);
+        if (it == cgus.m_Functions.end() || !it->second) {
           continue;
         }
         const Function* next = it->second;
-        const auto nu = cgus.function_units.find(next);
-        if (nu != cgus.function_units.end() && nu->second == unit_idx &&
+        const auto nu = cgus.m_FunctionUnits.find(next);
+        if (nu != cgus.m_FunctionUnits.end() && nu->second == unit_idx &&
             !CguVisible(cgus, *next, buckets) && visited.insert(next).second) {
           worklist.push_back(next);
         }
       }
     }
     if (cur.m_DefaultTemplate) {
-      const auto nu = cgus.function_units.find(cur.m_DefaultTemplate);
-      if (nu != cgus.function_units.end() && nu->second == unit_idx &&
+      const auto nu = cgus.m_FunctionUnits.find(cur.m_DefaultTemplate);
+      if (nu != cgus.m_FunctionUnits.end() && nu->second == unit_idx &&
           visited.insert(cur.m_DefaultTemplate).second) {
         worklist.push_back(cur.m_DefaultTemplate);
       }
@@ -595,11 +595,11 @@ Digest CopyKey(const Digest& secret, const Digest& base, const Program& program,
   for (const auto& entry_name : callees) {
     HashField(hasher, entry_name);
     const auto [name, loop_hot] = DecodeCrossUnitCallee(entry_name);
-    const auto found = cgus.functions.find(name);
-    const auto unit = found == cgus.functions.end()
-                          ? cgus.function_units.end()
-                          : cgus.function_units.find(found->second);
-    if (unit == cgus.function_units.end()) {
+    const auto found = cgus.m_Functions.find(name);
+    const auto unit = found == cgus.m_Functions.end()
+                          ? cgus.m_FunctionUnits.end()
+                          : cgus.m_FunctionUnits.find(found->second);
+    if (unit == cgus.m_FunctionUnits.end()) {
       HashField(
           hasher,
           "unknown");  // the program no longer has it: never a recorded answer
@@ -652,11 +652,11 @@ Digest CopyKey(const Digest& secret, const Digest& base, const Program& program,
                                            provider_ctx_memo));
     if (f.m_Instance) {
       // PF1.a: the clone's code depends on its type arguments' layouts.
-      const auto index = cgus.instance_indices.find(&f);
+      const auto index = cgus.m_InstanceIndices.find(&f);
       const auto layouts =
-          index != cgus.instance_indices.end() &&
-                  index->second < cgus.instance_layout_types.size()
-              ? LayoutText(program, cgus.instance_layout_types[index->second])
+          index != cgus.m_InstanceIndices.end() &&
+                  index->second < cgus.m_InstanceLayoutTypes.size()
+              ? LayoutText(program, cgus.m_InstanceLayoutTypes[index->second])
               : std::string();
       if (auto* counter = inputs.BytesHashed()) {
         *counter += layouts.size();

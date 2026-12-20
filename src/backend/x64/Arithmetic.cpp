@@ -9,198 +9,218 @@
 #include "backend/x64/ValueTypes.hpp"
 #include "ir/Builder.hpp"
 
-namespace Agni::x64 {
+namespace Agni::X64
+{
 
 using Lowering::BinOp;
 using Lowering::IrTypeNode;
 
-void FunctionEncoder::EmitBinary(const FastInst& inst) {
-  const auto bop = static_cast<BinOp>(inst.op);
-  if (IsFpType(inst.type)) {
-    const bool is_f64 = inst.type->kind == IrTypeNode::Double;
-    LoadFpXmm(inst.a, is_f64, kXmm0, kRax);
-    LoadFpXmm(inst.b, is_f64, kXmm1, kRax);
-    uint8_t fp_op = 0x58U;
-    if (bop == BinOp::FSub) {
-      fp_op = 0x5CU;
-    } else if (bop == BinOp::FMul) {
-      fp_op = 0x59U;
-    } else if (bop == BinOp::FDiv) {
-      fp_op = 0x5EU;
-    }
-    assembler_.FpBinop(is_f64, fp_op, kXmm0, kXmm1);
-    StoreSlotFp(inst.result, is_f64, kXmm0);
-    return;
-  }
-  if (IsI128(inst.type)) {
-    if (bop == BinOp::SDiv || bop == BinOp::ExactSDiv || bop == BinOp::UDiv ||
-        bop == BinOp::SRem || bop == BinOp::URem) {
-      const char* rt_sym = (bop == BinOp::UDiv)   ? "__udivti3"
-                           : (bop == BinOp::URem) ? "__umodti3"
-                           : (bop == BinOp::SRem) ? "__modti3"
-                                                  : "__divti3";
-      if (environment_.is_windows) {
-        // Win64 clang_rt.builtins ABI: (&a in RCX, &b in RDX) -> XMM0!
-        LoadI128(inst.a, kRax, kRdx);
-        assembler_.StoreMem(8, kRbp, -i128_tmp_a_, kRax);
-        assembler_.StoreMem(8, kRbp, -i128_tmp_a_ + 8, kRdx);
-        LoadI128(inst.b, kRax, kRdx);
-        assembler_.StoreMem(8, kRbp, -i128_tmp_b_, kRax);
-        assembler_.StoreMem(8, kRbp, -i128_tmp_b_ + 8, kRdx);
-        assembler_.LeaMem(kRcx, kRbp, -i128_tmp_a_);
-        assembler_.LeaMem(kRdx, kRbp, -i128_tmp_b_);
-        assembler_.CallSym(rt_sym);
-        assembler_.MovGprXmm(true, kRax, kXmm0);
-        assembler_.Pshufd(kXmm0, kXmm0, 0xEEU);
-        assembler_.MovGprXmm(true, kRdx, kXmm0);
-        StoreSlotI128(inst.result, kRax, kRdx);
-      } else {
-        // Linux SysV ABI: (RDI:RSI, RDX:RCX) -> RAX:RDX
-        LoadI128(inst.a, kRdi, kRsi);
-        LoadI128(inst.b, kRdx, kRcx);
-        assembler_.CallSym(rt_sym);
-        StoreSlotI128(inst.result, kRax, kRdx);
-      }
-      return;
-    }
-    if (bop == BinOp::Mul) {
-      LoadI128(inst.a, kRax, kR8);
-      LoadI128(inst.b, kRcx, kR9);
-      assembler_.ImulRr(8, kR8, kRcx);  // a_hi * b_lo
-      assembler_.ImulRr(8, kR9, kRax);  // b_hi * a_lo
-      assembler_.AddRr(8, kR8, kR9);
-      assembler_.MulR(8, kRcx);  // a_lo * b_lo -> RDX:RAX
-      assembler_.AddRr(8, kRdx, kR8);
-      StoreSlotI128(inst.result, kRax, kRdx);
-      return;
-    }
-    LoadI128(inst.a, kRax, kRdx);
-    LoadI128(inst.b, kRcx, kR8);
-    switch (bop) {
-      case BinOp::Add:
-        assembler_.AddRr(8, kRax, kRcx);
-        assembler_.AdcR64R64(kRdx, kR8);
-        break;
-      case BinOp::Sub:
-        assembler_.SubRr(8, kRax, kRcx);
-        assembler_.SbbR64R64(kRdx, kR8);
-        break;
-      case BinOp::And:
-        assembler_.AndRr(8, kRax, kRcx);
-        assembler_.AndRr(8, kRdx, kR8);
-        break;
-      case BinOp::Or:
-        assembler_.OrRr(8, kRax, kRcx);
-        assembler_.OrRr(8, kRdx, kR8);
-        break;
-      case BinOp::Xor:
-        assembler_.XorRr(8, kRax, kRcx);
-        assembler_.XorRr(8, kRdx, kR8);
-        break;
-      case BinOp::Shl: {
-        const uint32_t ge64 = assembler_.NewLabel(),
-                       done = assembler_.NewLabel();
-        assembler_.TestR8Imm8(kRcx, 64);
-        assembler_.Jcc(kCcNe, ge64);
-        assembler_.ShldR64R64Cl(kRdx, kRax);
-        assembler_.ShiftCl(8, 4 /* SHL */, kRax);
-        assembler_.Jmp(done);
-        assembler_.Bind(ge64);
-        assembler_.MovR64R64(kRdx, kRax);
-        assembler_.ShiftCl(8, 4 /* SHL */, kRdx);
-        assembler_.XorR32R32(kRax, kRax);
-        assembler_.Bind(done);
-        break;
-      }
-      case BinOp::LShr: {
-        const uint32_t ge64 = assembler_.NewLabel(),
-                       done = assembler_.NewLabel();
-        assembler_.TestR8Imm8(kRcx, 64);
-        assembler_.Jcc(kCcNe, ge64);
-        assembler_.ShrdR64R64Cl(kRax, kRdx);
-        assembler_.ShiftCl(8, 5 /* SHR */, kRdx);
-        assembler_.Jmp(done);
-        assembler_.Bind(ge64);
-        assembler_.MovR64R64(kRax, kRdx);
-        assembler_.ShiftCl(8, 5 /* SHR */, kRax);
-        assembler_.XorR32R32(kRdx, kRdx);
-        assembler_.Bind(done);
-        break;
-      }
-      case BinOp::AShr: {
-        const uint32_t ge64 = assembler_.NewLabel(),
-                       done = assembler_.NewLabel();
-        assembler_.TestR8Imm8(kRcx, 64);
-        assembler_.Jcc(kCcNe, ge64);
-        assembler_.ShrdR64R64Cl(kRax, kRdx);
-        assembler_.ShiftCl(8, 7 /* SAR */, kRdx);
-        assembler_.Jmp(done);
-        assembler_.Bind(ge64);
-        assembler_.MovR64R64(kRax, kRdx);
-        assembler_.ShiftCl(8, 7 /* SAR */, kRax);
-        assembler_.ShiftImm8(8, 7 /* SAR */, kRdx, 63);
-        assembler_.Bind(done);
-        break;
-      }
-      default:
-        FailUnsupported("unsupported i128 binary op");
+void FunctionEncoder::EmitBinary(const FastInst& inst)
+{
+    const auto k_Bop = static_cast<BinOp>(inst.m_Op);
+    if (IsFpType(inst.m_Type))
+    {
+        const bool k_IsF64 = inst.m_Type->m_Kind == IrTypeNode::Kind::Double;
+        LoadFpXmm(inst.m_A, k_IsF64, Xmm0, Rax);
+        LoadFpXmm(inst.m_B, k_IsF64, Xmm1, Rax);
+        uint8_t fpOp = 0x58U;
+        if (k_Bop == BinOp::FSub)
+        {
+            fpOp = 0x5CU;
+        }
+        else if (k_Bop == BinOp::FMul)
+        {
+            fpOp = 0x59U;
+        }
+        else if (k_Bop == BinOp::FDiv)
+        {
+            fpOp = 0x5EU;
+        }
+        m_Assembler.FpBinop(k_IsF64, fpOp, Xmm0, Xmm1);
+        StoreSlotFp(inst.m_Result, k_IsF64, Xmm0);
         return;
     }
-    StoreSlotI128(inst.result, kRax, kRdx);
-    return;
-  }
-  const unsigned b = ValBytes(inst.type);
-  LoadScalarGpr(inst.a, inst.type, kRax);
-  LoadScalarGpr(inst.b, inst.type, kRcx);
-  switch (bop) {
+    if (IsI128(inst.m_Type))
+    {
+        if (k_Bop == BinOp::SDiv || k_Bop == BinOp::ExactSDiv || k_Bop == BinOp::UDiv || k_Bop == BinOp::SRem ||
+            k_Bop == BinOp::URem)
+        {
+            const char* rtSym = (k_Bop == BinOp::UDiv)   ? "__udivti3"
+                                : (k_Bop == BinOp::URem) ? "__umodti3"
+                                : (k_Bop == BinOp::SRem) ? "__modti3"
+                                                         : "__divti3";
+            if (m_Environment.m_IsWindows)
+            {
+                // Win64 clang_rt.builtins ABI: (&a in RCX, &b in RDX) -> XMM0!
+                LoadI128(inst.m_A, Rax, Rdx);
+                m_Assembler.StoreMem(8, Rbp, -m_I128TmpA, Rax);
+                m_Assembler.StoreMem(8, Rbp, -m_I128TmpA + 8, Rdx);
+                LoadI128(inst.m_B, Rax, Rdx);
+                m_Assembler.StoreMem(8, Rbp, -m_I128TmpB, Rax);
+                m_Assembler.StoreMem(8, Rbp, -m_I128TmpB + 8, Rdx);
+                m_Assembler.LeaMem(Rcx, Rbp, -m_I128TmpA);
+                m_Assembler.LeaMem(Rdx, Rbp, -m_I128TmpB);
+                m_Assembler.CallSym(rtSym);
+                m_Assembler.MovGprXmm(true, Rax, Xmm0);
+                m_Assembler.Pshufd(Xmm0, Xmm0, 0xEEU);
+                m_Assembler.MovGprXmm(true, Rdx, Xmm0);
+                StoreSlotI128(inst.m_Result, Rax, Rdx);
+            }
+            else
+            {
+                // Linux SysV ABI: (RDI:RSI, RDX:RCX) -> RAX:RDX
+                LoadI128(inst.m_A, Rdi, Rsi);
+                LoadI128(inst.m_B, Rdx, Rcx);
+                m_Assembler.CallSym(rtSym);
+                StoreSlotI128(inst.m_Result, Rax, Rdx);
+            }
+            return;
+        }
+        if (k_Bop == BinOp::Mul)
+        {
+            LoadI128(inst.m_A, Rax, R8);
+            LoadI128(inst.m_B, Rcx, R9);
+            m_Assembler.ImulRr(8, R8, Rcx); // a_hi * b_lo
+            m_Assembler.ImulRr(8, R9, Rax); // b_hi * a_lo
+            m_Assembler.AddRr(8, R8, R9);
+            m_Assembler.MulR(8, Rcx); // a_lo * b_lo -> RDX:RAX
+            m_Assembler.AddRr(8, Rdx, R8);
+            StoreSlotI128(inst.m_Result, Rax, Rdx);
+            return;
+        }
+        LoadI128(inst.m_A, Rax, Rdx);
+        LoadI128(inst.m_B, Rcx, R8);
+        switch (k_Bop)
+        {
+        case BinOp::Add:
+            m_Assembler.AddRr(8, Rax, Rcx);
+            m_Assembler.AdcR64R64(Rdx, R8);
+            break;
+        case BinOp::Sub:
+            m_Assembler.SubRr(8, Rax, Rcx);
+            m_Assembler.SbbR64R64(Rdx, R8);
+            break;
+        case BinOp::And:
+            m_Assembler.AndRr(8, Rax, Rcx);
+            m_Assembler.AndRr(8, Rdx, R8);
+            break;
+        case BinOp::Or:
+            m_Assembler.OrRr(8, Rax, Rcx);
+            m_Assembler.OrRr(8, Rdx, R8);
+            break;
+        case BinOp::Xor:
+            m_Assembler.XorRr(8, Rax, Rcx);
+            m_Assembler.XorRr(8, Rdx, R8);
+            break;
+        case BinOp::Shl:
+        {
+            const uint32_t k_Ge64 = m_Assembler.NewLabel();
+            const uint32_t k_Done = m_Assembler.NewLabel();
+            m_Assembler.TestR8Imm8(Rcx, 64);
+            m_Assembler.Jcc(CcNe, k_Ge64);
+            m_Assembler.ShldR64R64Cl(Rdx, Rax);
+            m_Assembler.ShiftCl(8, 4 /* SHL */, Rax);
+            m_Assembler.Jmp(k_Done);
+            m_Assembler.Bind(k_Ge64);
+            m_Assembler.MovR64R64(Rdx, Rax);
+            m_Assembler.ShiftCl(8, 4 /* SHL */, Rdx);
+            m_Assembler.XorR32R32(Rax, Rax);
+            m_Assembler.Bind(k_Done);
+            break;
+        }
+        case BinOp::LShr:
+        {
+            const uint32_t k_Ge64 = m_Assembler.NewLabel();
+            const uint32_t k_Done = m_Assembler.NewLabel();
+            m_Assembler.TestR8Imm8(Rcx, 64);
+            m_Assembler.Jcc(CcNe, k_Ge64);
+            m_Assembler.ShrdR64R64Cl(Rax, Rdx);
+            m_Assembler.ShiftCl(8, 5 /* SHR */, Rdx);
+            m_Assembler.Jmp(k_Done);
+            m_Assembler.Bind(k_Ge64);
+            m_Assembler.MovR64R64(Rax, Rdx);
+            m_Assembler.ShiftCl(8, 5 /* SHR */, Rax);
+            m_Assembler.XorR32R32(Rdx, Rdx);
+            m_Assembler.Bind(k_Done);
+            break;
+        }
+        case BinOp::AShr:
+        {
+            const uint32_t k_Ge64 = m_Assembler.NewLabel();
+            const uint32_t k_Done = m_Assembler.NewLabel();
+            m_Assembler.TestR8Imm8(Rcx, 64);
+            m_Assembler.Jcc(CcNe, k_Ge64);
+            m_Assembler.ShrdR64R64Cl(Rax, Rdx);
+            m_Assembler.ShiftCl(8, 7 /* SAR */, Rdx);
+            m_Assembler.Jmp(k_Done);
+            m_Assembler.Bind(k_Ge64);
+            m_Assembler.MovR64R64(Rax, Rdx);
+            m_Assembler.ShiftCl(8, 7 /* SAR */, Rax);
+            m_Assembler.ShiftImm8(8, 7 /* SAR */, Rdx, 63);
+            m_Assembler.Bind(k_Done);
+            break;
+        }
+        default:
+            FailUnsupported("unsupported i128 binary op");
+            return;
+        }
+        StoreSlotI128(inst.m_Result, Rax, Rdx);
+        return;
+    }
+    const unsigned k_B = ValBytes(inst.m_Type);
+    LoadScalarGpr(inst.m_A, inst.m_Type, Rax);
+    LoadScalarGpr(inst.m_B, inst.m_Type, Rcx);
+    switch (k_Bop)
+    {
     case BinOp::Add:
-      assembler_.AddRr(b, kRax, kRcx);
-      break;
+        m_Assembler.AddRr(k_B, Rax, Rcx);
+        break;
     case BinOp::Sub:
-      assembler_.SubRr(b, kRax, kRcx);
-      break;
+        m_Assembler.SubRr(k_B, Rax, Rcx);
+        break;
     case BinOp::Mul:
-      assembler_.ImulRr(b, kRax, kRcx);
-      break;
+        m_Assembler.ImulRr(k_B, Rax, Rcx);
+        break;
     case BinOp::SDiv:
     case BinOp::ExactSDiv:
-      assembler_.Divmod(b, true, false, kRcx);
-      break;
+        m_Assembler.Divmod(k_B, true, false, Rcx);
+        break;
     case BinOp::UDiv:
-      assembler_.Divmod(b, false, false, kRcx);
-      break;
+        m_Assembler.Divmod(k_B, false, false, Rcx);
+        break;
     case BinOp::SRem:
-      assembler_.Divmod(b, true, true, kRcx);
-      break;
+        m_Assembler.Divmod(k_B, true, true, Rcx);
+        break;
     case BinOp::URem:
-      assembler_.Divmod(b, false, true, kRcx);
-      break;
+        m_Assembler.Divmod(k_B, false, true, Rcx);
+        break;
     case BinOp::Shl:
-      assembler_.ShiftCl(b, 4, kRax);
-      break;
+        m_Assembler.ShiftCl(k_B, 4, Rax);
+        break;
     case BinOp::LShr:
-      assembler_.ShiftCl(b, 5, kRax);
-      break;
+        m_Assembler.ShiftCl(k_B, 5, Rax);
+        break;
     case BinOp::AShr:
-      assembler_.ShiftCl(b, 7, kRax);
-      break;
+        m_Assembler.ShiftCl(k_B, 7, Rax);
+        break;
     case BinOp::And:
-      assembler_.AndRr(b, kRax, kRcx);
-      break;
+        m_Assembler.AndRr(k_B, Rax, Rcx);
+        break;
     case BinOp::Or:
-      assembler_.OrRr(b, kRax, kRcx);
-      break;
+        m_Assembler.OrRr(k_B, Rax, Rcx);
+        break;
     case BinOp::Xor:
-      assembler_.XorRr(b, kRax, kRcx);
-      break;
+        m_Assembler.XorRr(k_B, Rax, Rcx);
+        break;
     default:
-      FailUnsupported("unsupported binary op");
-      return;
-  }
-  if (inst.type->kind == IrTypeNode::Int && inst.type->bits == 1) {
-    assembler_.AndR64Imm32(kRax, 1);
-  }
-  StoreSlotGpr(inst.result, inst.type, kRax);
+        FailUnsupported("unsupported binary op");
+        return;
+    }
+    if (inst.m_Type->m_Kind == IrTypeNode::Kind::Int && inst.m_Type->m_Bits == 1)
+    {
+        m_Assembler.AndR64Imm32(Rax, 1);
+    }
+    StoreSlotGpr(inst.m_Result, inst.m_Type, Rax);
 }
 
-}  // namespace Agni::x64
+} // namespace Agni::X64

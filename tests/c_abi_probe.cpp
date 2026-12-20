@@ -77,17 +77,17 @@ static int probe(int argc, char** argv) {
                 Agni::CheckBorrows(program, work);
                 const auto cgus = Agni::PlanPartition(program, false);
                 std::printf("target %s %s\n", target.name, target.llvm_triple);
-                for (size_t i = 0; i < cgus.cgus.size(); ++i) {
-                    const auto lowered = Agni::llvm_ir(program, cgus, i);
-                    if (!lowered.ok()) {
-                        std::fprintf(stderr, "probe failed: %s\n", lowered.message.c_str());
+                for (size_t i = 0; i < cgus.m_Cgus.size(); ++i) {
+                    const auto lowered = Agni::LlvmIr(program, cgus, i);
+                    if (!lowered.Ok()) {
+                        std::fprintf(stderr, "probe failed: %s\n", lowered.m_Message.c_str());
                         return 1;
                     }
                     if (full) {
-                        std::printf("cgu %zu\n%s\n", i, lowered.text.c_str());
+                        std::printf("cgu %zu\n%s\n", i, lowered.m_Text.c_str());
                         continue;
                     }
-                    std::istringstream text(lowered.text);
+                    std::istringstream text(lowered.m_Text);
                     for (std::string line; std::getline(text, line);) {
                         // H9.1b: `--calls` keeps call instructions too (variadic call shapes).
                         if (line.starts_with("define ") || line.starts_with("declare ") ||

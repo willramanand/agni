@@ -11,483 +11,556 @@
 
 #include "ir/Sink.hpp"
 
-namespace Agni::Lowering {
-namespace {
-bool integer(IrType type) { return type->kind == IrTypeNode::Int; }
-}  // namespace
-Value FunctionBuilder::load(const Addr& from) {
-  if (has_error()) {
-    return {};
-  }
-  if (!from.pointee) {
-    types.fail_null_type();
-    return {};
-  }
-  if (from.pointee->kind == IrTypeNode::Void) {
-    mismatch("load", "a sized type", from.pointee);
-    return {};
-  }
-  if (from.bit_width != 0) {
-    return bit_load(from);
-  }
-  if (from.align != 0) {
-    // H3.2a: an under-aligned packed place.
-    return {from.pointee,
-            emit().load_access(from.pointee, from.ptr,
-                               static_cast<unsigned>(from.align), false)};
-  }
-  return {from.pointee, emit().load(from.pointee, from.ptr)};
+namespace Agni::Lowering
+{
+namespace
+{
+auto Integer(IrType type) -> bool
+{
+    return type->m_Kind == IrTypeNode::Kind::Int;
 }
-void FunctionBuilder::store(const Value& value, const Addr& dest) {
-  if (!expect("store", dest.pointee, value.type)) {
-    return;
-  }
-  if (dest.bit_width != 0) {
-    bit_store(value, dest);
-    return;
-  }
-  if (dest.align != 0) {
-    emit().store_access(value.type, value.ref, dest.ptr,
-                        static_cast<unsigned>(dest.align), false);
-    return;
-  }
-  emit().store(value.type, value.ref, dest.ptr);
+} // namespace
+auto FunctionBuilder::Load(const Addr& from) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!from.m_Pointee)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (from.m_Pointee->m_Kind == IrTypeNode::Kind::Void)
+    {
+        Mismatch("load", "a sized type", from.m_Pointee);
+        return {};
+    }
+    if (from.m_BitWidth != 0)
+    {
+        return BitLoad(from);
+    }
+    if (from.m_Align != 0)
+    {
+        // H3.2a: an under-aligned packed place.
+        return {from.m_Pointee,
+                Emit().LoadAccess(from.m_Pointee, from.m_Ptr, static_cast<unsigned>(from.m_Align), false)};
+    }
+    return {from.m_Pointee, Emit().Load(from.m_Pointee, from.m_Ptr)};
 }
-namespace {
+void FunctionBuilder::Store(const Value& value, const Addr& dest)
+{
+    if (!Expect("store", dest.m_Pointee, value.m_Type))
+    {
+        return;
+    }
+    if (dest.m_BitWidth != 0)
+    {
+        BitStore(value, dest);
+        return;
+    }
+    if (dest.m_Align != 0)
+    {
+        Emit().StoreAccess(value.m_Type, value.m_Ref, dest.m_Ptr, static_cast<unsigned>(dest.m_Align), false);
+        return;
+    }
+    Emit().Store(value.m_Type, value.m_Ref, dest.m_Ptr);
+}
+namespace
+{
 // H3.2a: a place inside an under-aligned one (`base_align` != 0) keeps at most
 // that alignment.
-uint64_t inner_align(const IrTypes& types, uint64_t base_align, uint64_t own,
-                     IrType target) {
-  const uint64_t natural = types.alignment(target);
-  uint64_t align = own != 0 ? own : natural;
-  if (base_align != 0) {
-    align = std::min(align, base_align);
-  }
-  return align < natural ? align : 0;
+auto InnerAlign(const IrTypes& types, uint64_t baseAlign, uint64_t own, IrType target) -> uint64_t
+{
+    const uint64_t k_Natural = types.Alignment(target);
+    uint64_t align = own != 0 ? own : k_Natural;
+    if (baseAlign != 0)
+    {
+        align = std::min(align, baseAlign);
+    }
+    return align < k_Natural ? align : 0;
 }
-}  // namespace
-namespace {
-const std::string& small_index_str(size_t index, std::string& fallback) {
-  static const std::array<std::string, 32> kDigits = {
-      "0",  "1",  "2",  "3",  "4",  "5",  "6",  "7",  "8",  "9",  "10",
-      "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21",
-      "22", "23", "24", "25", "26", "27", "28", "29", "30", "31",
-  };
-  if (index < kDigits.size()) {
-    return kDigits[index];
-  }
-  fallback = std::to_string(index);
-  return fallback;
+} // namespace
+namespace
+{
+auto SmallIndexStr(size_t index, std::string& fallback) -> const std::string&
+{
+    static const std::array<std::string, 32> k_Digits = {
+        "0",  "1",  "2",  "3",  "4",  "5",  "6",  "7",  "8",  "9",  "10", "11", "12", "13", "14", "15",
+        "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31",
+    };
+    if (index < k_Digits.size())
+    {
+        return k_Digits[index];
+    }
+    fallback = std::to_string(index);
+    return fallback;
 }
-}  // namespace
+} // namespace
 
-void FunctionBuilder::memcpy(const Addr& dest, const Addr& from) {
-  if (!expect("memcpy", dest.pointee, from.pointee)) {
-    return;
-  }
-  if (!module.memcpy_callee) {
-    auto ptr = types.ptr();
-    module.memcpy_callee =
-        &module.intrinsic({"llvm.memcpy.p0.p0.i64",
-                           types.void_type(),
-                           {ptr, ptr, types.i64(), types.i1()},
-                           {{}, {}, {}, {}},
-                           {}});
-  }
-  call(*module.memcpy_callee, {dest.value(types), from.value(types),
-                               size_of(dest.pointee), boolean(false)});
+void FunctionBuilder::Memcpy(const Addr& dest, const Addr& from)
+{
+    if (!Expect("memcpy", dest.m_Pointee, from.m_Pointee))
+    {
+        return;
+    }
+    if (!m_Module.m_MemcpyCallee)
+    {
+        auto ptr = m_Types.Ptr();
+        m_Module.m_MemcpyCallee = &m_Module.Intrinsic({"llvm.memcpy.p0.p0.i64",
+                                                       m_Types.VoidType(),
+                                                       {ptr, ptr, m_Types.I64(), m_Types.I1()},
+                                                       {{}, {}, {}, {}},
+                                                       {}});
+    }
+    Call(*m_Module.m_MemcpyCallee, {dest.Value(m_Types), from.Value(m_Types), SizeOf(dest.m_Pointee), Boolean(false)});
 }
-void FunctionBuilder::memset0(const Addr& dest) {
-  if (has_error()) {
-    return;
-  }
-  if (!module.memset_callee) {
-    module.memset_callee =
-        &module.intrinsic({"llvm.memset.p0.i64",
-                           types.void_type(),
-                           {types.ptr(), types.i8(), types.i64(), types.i1()},
-                           {{}, {}, {}, {}},
-                           {}});
-  }
-  static const std::string kZero = "0";
-  call(*module.memset_callee, {dest.value(types), integer(types.i8(), kZero),
-                               size_of(dest.pointee), boolean(false)});
+void FunctionBuilder::Memset0(const Addr& dest)
+{
+    if (HasError())
+    {
+        return;
+    }
+    if (!m_Module.m_MemsetCallee)
+    {
+        m_Module.m_MemsetCallee = &m_Module.Intrinsic({"llvm.memset.p0.i64",
+                                                       m_Types.VoidType(),
+                                                       {m_Types.Ptr(), m_Types.I8(), m_Types.I64(), m_Types.I1()},
+                                                       {{}, {}, {}, {}},
+                                                       {}});
+    }
+    static const std::string k_Zero = "0";
+    Call(*m_Module.m_MemsetCallee,
+         {dest.Value(m_Types), Integer(m_Types.I8(), k_Zero), SizeOf(dest.m_Pointee), Boolean(false)});
 }
-namespace {
+namespace
+{
 // What a field index out of range expected: "a struct with at least N fields".
-std::string field_count(size_t index) {
-  return "a struct with at least " + std::to_string(index + 1) + " fields";
+auto FieldCount(size_t index) -> std::string
+{
+    return "a struct with at least " + std::to_string(index + 1) + " fields";
 }
-}  // namespace
-Addr FunctionBuilder::field(const Addr& base, size_t logical,
-                            std::optional<size_t> inner) {
-  if (has_error()) {
-    return {};
-  }
-  if (!base.pointee) {
-    types.fail_null_type();
-    return {};
-  }
-  if (const auto* members = IrTypes::union_members(base.pointee)) {
-    // H3.1b3: a `c union` member starts at the union's address (no GEP).
-    if (logical >= members->size() || inner) {
-      mismatch("union member " + std::to_string(logical), "a c union member",
-               base.pointee);
-      return {};
+} // namespace
+auto FunctionBuilder::Field(const Addr& base, size_t logical, std::optional<size_t> inner) -> Addr
+{
+    if (HasError())
+    {
+        return {};
     }
-    return {base.ptr, (*members)[logical], base.root,
-            inner_align(types, base.align, 0, (*members)[logical])};
-  }
-  if (!base.pointee->bit_members.empty()) {
-    // H3.3a: a bitfield record's field sits at its engine byte (`gep i8`).
-    if (logical >= base.pointee->bit_members.size() || inner) {
-      mismatch("bitfield record field " + std::to_string(logical),
-               "a field of the record", base.pointee);
-      return {};
+    if (!base.m_Pointee)
+    {
+        m_Types.FailNullType();
+        return {};
     }
-    const auto& member = base.pointee->bit_members[logical];
-    Addr place{
-        gep(types.i8(), base.ptr,
-            {{types.i64(),
-              sink.integer(types.i64(), std::to_string(member.byte_offset))}},
-            true),
-        member.shape, base.root,
-        member.width != 0 ? 0
-                          : inner_align(types, base.align, 0, member.shape)};
-    place.bit_offset = member.bit_offset;
-    place.bit_width = member.width;
-    place.bit_signed = member.is_signed;
-    return place;
-  }
-  const auto* outer = types.fields(base.pointee);
-  if (!outer) {
-    mismatch("field", "a struct with a body", base.pointee);
-    return {};
-  }
-  const size_t index = types.physical(base.pointee, logical);
-  if (index >= outer->size()) {
-    mismatch("field " + std::to_string(index), field_count(index),
-             base.pointee);
-    return {};
-  }
-  auto target = (*outer)[index];
-  uint64_t own = 0;
-  if (!base.pointee->packed_members.empty()) {
-    // H3.2a: the body member may be a byte stand-in; the place has the field's
-    // own shape.
-    if (logical >= base.pointee->packed_members.size()) {
-      mismatch("field " + std::to_string(logical), field_count(logical),
-               base.pointee);
-      return {};
+    if (const auto* members = IrTypes::UnionMembers(base.m_Pointee))
+    {
+        // H3.1b3: a `c union` member starts at the union's address (no GEP).
+        if (logical >= members->size() || inner)
+        {
+            Mismatch("union member " + std::to_string(logical), "a c union member", base.m_Pointee);
+            return {};
+        }
+        return {base.m_Ptr, (*members)[logical], base.m_Root,
+                InnerAlign(m_Types, base.m_Align, 0, (*members)[logical])};
     }
-    const auto& member = base.pointee->packed_members[logical];
-    target = member.shape;
-    own = member.align;
-  }
-  static const std::string kZero = "0";
-  std::string fallback1, fallback2;
-  gep_indices_buf.clear();
-  gep_indices_buf.emplace_back(types.i32(), sink.integer(types.i32(), kZero));
-  gep_indices_buf.emplace_back(
-      types.i32(),
-      sink.integer(types.i32(), small_index_str(index, fallback1)));
-  if (inner) {
-    const auto* fields = types.fields(target);
-    if (!fields) {
-      mismatch("field", "a struct with a body", target);
-      return {};
+    if (!base.m_Pointee->m_BitMembers.empty())
+    {
+        // H3.3a: a bitfield record's field sits at its engine byte (`gep i8`).
+        if (logical >= base.m_Pointee->m_BitMembers.size() || inner)
+        {
+            Mismatch("bitfield record field " + std::to_string(logical), "a field of the record", base.m_Pointee);
+            return {};
+        }
+        const auto& member = base.m_Pointee->m_BitMembers[logical];
+        Addr place{Gep(m_Types.I8(), base.m_Ptr,
+                       {{m_Types.I64(), m_Sink.Integer(m_Types.I64(), std::to_string(member.m_ByteOffset))}}, true),
+                   member.m_Shape, base.m_Root,
+                   member.m_Width != 0 ? 0 : InnerAlign(m_Types, base.m_Align, 0, member.m_Shape)};
+        place.m_BitOffset = member.m_BitOffset;
+        place.m_BitWidth = member.m_Width;
+        place.m_BitSigned = member.m_IsSigned;
+        return place;
     }
-    if (*inner >= fields->size()) {
-      mismatch("field " + std::to_string(*inner), field_count(*inner), target);
-      return {};
+    const auto* outer = m_Types.Fields(base.m_Pointee);
+    if (!outer)
+    {
+        Mismatch("field", "a struct with a body", base.m_Pointee);
+        return {};
     }
-    if (!target->packed_members.empty() ||
-        !base.pointee->packed_members.empty()) {
-      mismatch("field", "a two-level field path outside packed records",
-               target);
-      return {};
+    const size_t k_Index = m_Types.Physical(base.m_Pointee, logical);
+    if (k_Index >= outer->size())
+    {
+        Mismatch("field " + std::to_string(k_Index), FieldCount(k_Index), base.m_Pointee);
+        return {};
     }
-    target = (*fields)[*inner];
-    gep_indices_buf.emplace_back(
-        types.i32(),
-        sink.integer(types.i32(), small_index_str(*inner, fallback2)));
-  }
-  return {gep(base.pointee, base.ptr, gep_indices_buf, true), target, base.root,
-          inner_align(types, base.align, own, target)};
+    auto target = (*outer)[k_Index];
+    uint64_t own = 0;
+    if (!base.m_Pointee->m_PackedMembers.empty())
+    {
+        // H3.2a: the body member may be a byte stand-in; the place has the field's
+        // own shape.
+        if (logical >= base.m_Pointee->m_PackedMembers.size())
+        {
+            Mismatch("field " + std::to_string(logical), FieldCount(logical), base.m_Pointee);
+            return {};
+        }
+        const auto& member = base.m_Pointee->m_PackedMembers[logical];
+        target = member.m_Shape;
+        own = member.m_Align;
+    }
+    static const std::string k_Zero = "0";
+    std::string fallback1;
+    std::string fallback2;
+    m_GepIndicesBuf.clear();
+    m_GepIndicesBuf.emplace_back(m_Types.I32(), m_Sink.Integer(m_Types.I32(), k_Zero));
+    m_GepIndicesBuf.emplace_back(m_Types.I32(), m_Sink.Integer(m_Types.I32(), SmallIndexStr(k_Index, fallback1)));
+    if (inner)
+    {
+        const auto* fields = m_Types.Fields(target);
+        if (!fields)
+        {
+            Mismatch("field", "a struct with a body", target);
+            return {};
+        }
+        if (*inner >= fields->size())
+        {
+            Mismatch("field " + std::to_string(*inner), FieldCount(*inner), target);
+            return {};
+        }
+        if (!target->m_PackedMembers.empty() || !base.m_Pointee->m_PackedMembers.empty())
+        {
+            Mismatch("field", "a two-level field path outside packed records", target);
+            return {};
+        }
+        target = (*fields)[*inner];
+        m_GepIndicesBuf.emplace_back(m_Types.I32(), m_Sink.Integer(m_Types.I32(), SmallIndexStr(*inner, fallback2)));
+    }
+    return {Gep(base.m_Pointee, base.m_Ptr, m_GepIndicesBuf, true), target, base.m_Root,
+            InnerAlign(m_Types, base.m_Align, own, target)};
 }
-Addr FunctionBuilder::at(const Addr& base, const std::vector<size_t>& path) {
-  if (has_error()) {
-    return {};
-  }
-  if (!base.pointee) {
-    types.fail_null_type();
-    return {};
-  }
-  auto target = base.pointee;
-  static const std::string kZero = "0";
-  std::string fallback;
-  gep_indices_buf.clear();
-  gep_indices_buf.emplace_back(types.i32(), sink.integer(types.i32(), kZero));
-  for (auto index : path) {
-    const auto* fields = types.fields(target);
-    if (!fields || index >= fields->size()) {
-      mismatch("field " + std::to_string(index), field_count(index), target);
-      return {};
+auto FunctionBuilder::At(const Addr& base, const std::vector<size_t>& path) -> Addr
+{
+    if (HasError())
+    {
+        return {};
     }
-    if (!target->packed_members.empty()) {
-      mismatch("field path", "no packed record on a physical path", target);
-      return {};
+    if (!base.m_Pointee)
+    {
+        m_Types.FailNullType();
+        return {};
     }
-    target = (*fields)[index];
-    gep_indices_buf.emplace_back(
-        types.i32(),
-        sink.integer(types.i32(), small_index_str(index, fallback)));
-  }
-  return {gep(base.pointee, base.ptr, gep_indices_buf, true), target, base.root,
-          inner_align(types, base.align, 0, target)};
-}
-void FunctionBuilder::store_leaves(const Value& flat, const Addr& dest) {
-  if (has_error()) {
-    return;
-  }
-  if (!dest.pointee) {
-    types.fail_null_type();
-    return;
-  }
-  if (!expect("store_leaves", types.flat(dest.pointee), flat.type)) {
-    return;
-  }
-  const auto& leaves = types.leaves(dest.pointee);
-  if (has_error()) {
-    return;
-  }
-  for (size_t i = 0; i < leaves.size(); ++i) {
-    auto value = extract(flat, i);
-    store(value, at(dest, leaves[i].path));
-    if (has_error()) {
-      return;
+    auto target = base.m_Pointee;
+    static const std::string k_Zero = "0";
+    std::string fallback;
+    m_GepIndicesBuf.clear();
+    m_GepIndicesBuf.emplace_back(m_Types.I32(), m_Sink.Integer(m_Types.I32(), k_Zero));
+    for (const auto k_Index : path)
+    {
+        const auto* fields = m_Types.Fields(target);
+        if (!fields || k_Index >= fields->size())
+        {
+            Mismatch("field " + std::to_string(k_Index), FieldCount(k_Index), target);
+            return {};
+        }
+        if (!target->m_PackedMembers.empty())
+        {
+            Mismatch("field path", "no packed record on a physical path", target);
+            return {};
+        }
+        target = (*fields)[k_Index];
+        m_GepIndicesBuf.emplace_back(m_Types.I32(), m_Sink.Integer(m_Types.I32(), SmallIndexStr(k_Index, fallback)));
     }
-  }
+    return {Gep(base.m_Pointee, base.m_Ptr, m_GepIndicesBuf, true), target, base.m_Root,
+            InnerAlign(m_Types, base.m_Align, 0, target)};
 }
-std::vector<Value> FunctionBuilder::load_leaves(const Addr& from) {
-  if (has_error()) {
-    return {};
-  }
-  if (!from.pointee) {
-    types.fail_null_type();
-    return {};
-  }
-  const auto& all = types.leaves(from.pointee);
-  if (has_error()) {
-    return {};
-  }
-  std::vector<Value> out;
-  out.reserve(all.size());
-  for (const auto& leaf : all) {
-    out.push_back(load(at(from, leaf.path)));
-    if (has_error()) {
-      return {};
+void FunctionBuilder::StoreLeaves(const Value& flat, const Addr& dest)
+{
+    if (HasError())
+    {
+        return;
     }
-  }
-  return out;
-}
-Ref FunctionBuilder::gep(IrType source, Ref base,
-                         const std::vector<std::pair<IrType, Ref>>& indices,
-                         bool inbounds) {
-  auto built = sink.gep(source, base, indices, inbounds);
-  if (!sink.folded(built)) {
-    ++module.counted.instructions;
-  }
-  return built;
-}
-Addr FunctionBuilder::element(const Addr& array, const Value& index,
-                              bool inbounds) {
-  if (has_error()) {
-    return {};
-  }
-  if (!array.pointee) {
-    types.fail_null_type();
-    return {};
-  }
-  if (array.pointee->kind == IrTypeNode::Vector) {
-    // H7.3: lane i of an in-memory `<N x T>` sits at byte i * size(T)
-    // (history.md#simd Lane semantics), so a lane place is a `T` offset from
-    // the vector's start.
-    if (!expect("lane index", types.i64(), index.type)) {
-      return {};
+    if (!dest.m_Pointee)
+    {
+        m_Types.FailNullType();
+        return;
     }
-    const std::vector<std::pair<IrType, Ref>> indices{{types.i64(), index.ref}};
-    const auto lane = array.pointee->element;
-    return {gep(lane, array.ptr, indices, inbounds), lane, array.root,
-            inner_align(types, array.align, 0, lane)};
-  }
-  if (array.pointee->kind != IrTypeNode::Array) {
-    mismatch("element", "an array", array.pointee);
-    return {};
-  }
-  if (!expect("element index", types.i64(), index.type)) {
-    return {};
-  }
-  const std::vector<std::pair<IrType, Ref>> indices{
-      {types.i64(), sink.integer(types.i64(), "0")}, {types.i64(), index.ref}};
-  return {gep(array.pointee, array.ptr, indices, inbounds),
-          array.pointee->element, array.root,
-          inner_align(types, array.align, 0, array.pointee->element)};
+    if (!Expect("store_leaves", m_Types.Flat(dest.m_Pointee), flat.m_Type))
+    {
+        return;
+    }
+    const auto& leaves = m_Types.Leaves(dest.m_Pointee);
+    if (HasError())
+    {
+        return;
+    }
+    for (size_t i = 0; i < leaves.size(); ++i)
+    {
+        const auto k_Value = Extract(flat, i);
+        Store(k_Value, At(dest, leaves[i].m_Path));
+        if (HasError())
+        {
+            return;
+        }
+    }
 }
-Addr FunctionBuilder::offset(const Addr& base, const Value& index) {
-  if (!expect("offset index", types.i64(), index.type)) {
-    return {};
-  }
-  if (!base.pointee) {
-    types.fail_null_type();
-    return {};
-  }
-  const std::vector<std::pair<IrType, Ref>> indices{{types.i64(), index.ref}};
-  return {gep(base.pointee, base.ptr, indices, true), base.pointee, base.root};
+auto FunctionBuilder::LoadLeaves(const Addr& from) -> std::vector<Value>
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!from.m_Pointee)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    const auto& all = m_Types.Leaves(from.m_Pointee);
+    if (HasError())
+    {
+        return {};
+    }
+    std::vector<Value> out;
+    out.reserve(all.size());
+    for (const auto& leaf : all)
+    {
+        out.push_back(Load(At(from, leaf.m_Path)));
+        if (HasError())
+        {
+            return {};
+        }
+    }
+    return out;
+}
+auto FunctionBuilder::Gep(IrType source, Ref base, const std::vector<std::pair<IrType, Ref>>& indices, bool inbounds)
+    -> Ref
+{
+    auto built = m_Sink.Gep(source, base, indices, inbounds);
+    if (!m_Sink.Folded(built))
+    {
+        ++m_Module.m_Counted.m_Instructions;
+    }
+    return built;
+}
+auto FunctionBuilder::Element(const Addr& array, const Value& index, bool inbounds) -> Addr
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!array.m_Pointee)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (array.m_Pointee->m_Kind == IrTypeNode::Kind::Vector)
+    {
+        // H7.3: lane i of an in-memory `<N x T>` sits at byte i * size(T)
+        // (history.md#simd Lane semantics), so a lane place is a `T` offset from
+        // the vector's start.
+        if (!Expect("lane index", m_Types.I64(), index.m_Type))
+        {
+            return {};
+        }
+        const std::vector<std::pair<IrType, Ref>> k_Indices{{m_Types.I64(), index.m_Ref}};
+        const auto k_Lane = array.m_Pointee->m_Element;
+        return {Gep(k_Lane, array.m_Ptr, k_Indices, inbounds), k_Lane, array.m_Root,
+                InnerAlign(m_Types, array.m_Align, 0, k_Lane)};
+    }
+    if (array.m_Pointee->m_Kind != IrTypeNode::Kind::Array)
+    {
+        Mismatch("element", "an array", array.m_Pointee);
+        return {};
+    }
+    if (!Expect("element index", m_Types.I64(), index.m_Type))
+    {
+        return {};
+    }
+    const std::vector<std::pair<IrType, Ref>> k_Indices{{m_Types.I64(), m_Sink.Integer(m_Types.I64(), "0")},
+                                                        {m_Types.I64(), index.m_Ref}};
+    return {Gep(array.m_Pointee, array.m_Ptr, k_Indices, inbounds), array.m_Pointee->m_Element, array.m_Root,
+            InnerAlign(m_Types, array.m_Align, 0, array.m_Pointee->m_Element)};
+}
+auto FunctionBuilder::Offset(const Addr& base, const Value& index) -> Addr
+{
+    if (!Expect("offset index", m_Types.I64(), index.m_Type))
+    {
+        return {};
+    }
+    if (!base.m_Pointee)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    const std::vector<std::pair<IrType, Ref>> k_Indices{{m_Types.I64(), index.m_Ref}};
+    return {Gep(base.m_Pointee, base.m_Ptr, k_Indices, true), base.m_Pointee, base.m_Root};
 }
 
-Value FunctionBuilder::pointer_offset(const Value& base, IrType element,
-                                      const Value& index, bool inbounds) {
-  if (!expect("pointer offset base", types.ptr(), base.type) ||
-      !expect("pointer offset index", types.i64(), index.type)) {
-    return {};
-  }
-  if (!element) {
-    types.fail_null_type();
-    return {};
-  }
-  const std::vector<std::pair<IrType, Ref>> indices{{types.i64(), index.ref}};
-  return {types.ptr(), gep(element, base.ref, indices, inbounds)};
+auto FunctionBuilder::PointerOffset(const Value& base, IrType element, const Value& index, bool inbounds) -> Value
+{
+    if (!Expect("pointer offset base", m_Types.Ptr(), base.m_Type) ||
+        !Expect("pointer offset index", m_Types.I64(), index.m_Type))
+    {
+        return {};
+    }
+    if (!element)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    const std::vector<std::pair<IrType, Ref>> k_Indices{{m_Types.I64(), index.m_Ref}};
+    return {m_Types.Ptr(), Gep(element, base.m_Ref, k_Indices, inbounds)};
 }
-Value FunctionBuilder::raw_load(IrType type, const Value& pointer,
-                                unsigned align, bool is_volatile) {
-  if (!expect("raw load pointer", types.ptr(), pointer.type)) {
-    return {};
-  }
-  if (!type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (type->kind == IrTypeNode::Void) {
-    mismatch("raw load", "a sized type", type);
-    return {};
-  }
-  return {type, emit().load_access(type, pointer.ref, align, is_volatile)};
+auto FunctionBuilder::RawLoad(IrType type, const Value& pointer, unsigned align, bool isVolatile) -> Value
+{
+    if (!Expect("raw load pointer", m_Types.Ptr(), pointer.m_Type))
+    {
+        return {};
+    }
+    if (!type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (type->m_Kind == IrTypeNode::Kind::Void)
+    {
+        Mismatch("raw load", "a sized type", type);
+        return {};
+    }
+    return {type, Emit().LoadAccess(type, pointer.m_Ref, align, isVolatile)};
 }
-void FunctionBuilder::raw_store(const Value& value, const Value& pointer,
-                                unsigned align, bool is_volatile) {
-  if (!expect("raw store pointer", types.ptr(), pointer.type)) {
-    return;
-  }
-  if (!value.type) {
-    types.fail_null_type();
-    return;
-  }
-  emit().store_access(value.type, value.ref, pointer.ref, align, is_volatile);
+void FunctionBuilder::RawStore(const Value& value, const Value& pointer, unsigned align, bool isVolatile)
+{
+    if (!Expect("raw store pointer", m_Types.Ptr(), pointer.m_Type))
+    {
+        return;
+    }
+    if (!value.m_Type)
+    {
+        m_Types.FailNullType();
+        return;
+    }
+    Emit().StoreAccess(value.m_Type, value.m_Ref, pointer.m_Ref, align, isVolatile);
 }
-namespace {
-bool atomic_operand(IrType type) {
-  return Lowering::integer(type) || type->kind == IrTypeNode::Ptr;
+namespace
+{
+auto AtomicOperand(IrType type) -> bool
+{
+    return Lowering::Integer(type) || type->m_Kind == IrTypeNode::Kind::Ptr;
 }
-}  // namespace
-Value FunctionBuilder::atomic_load(IrType type, const Value& pointer,
-                                   unsigned align, AtomicOrder order) {
-  if (!expect("atomic load pointer", types.ptr(), pointer.type)) {
-    return {};
-  }
-  if (!type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (!atomic_operand(type)) {
-    mismatch("atomic load", "an integer or ptr", type);
-    return {};
-  }
-  return {type, emit().atomic_load(type, pointer.ref, align, order)};
+} // namespace
+auto FunctionBuilder::AtomicLoad(IrType type, const Value& pointer, unsigned align, AtomicOrder order) -> Value
+{
+    if (!Expect("atomic load pointer", m_Types.Ptr(), pointer.m_Type))
+    {
+        return {};
+    }
+    if (!type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (!AtomicOperand(type))
+    {
+        Mismatch("atomic load", "an integer or ptr", type);
+        return {};
+    }
+    return {type, Emit().AtomicLoad(type, pointer.m_Ref, align, order)};
 }
-void FunctionBuilder::atomic_store(const Value& value, const Value& pointer,
-                                   unsigned align, AtomicOrder order) {
-  if (!expect("atomic store pointer", types.ptr(), pointer.type)) {
-    return;
-  }
-  if (!value.type) {
-    types.fail_null_type();
-    return;
-  }
-  if (!atomic_operand(value.type)) {
-    mismatch("atomic store", "an integer or ptr", value.type);
-    return;
-  }
-  emit().atomic_store(value.type, value.ref, pointer.ref, align, order);
+void FunctionBuilder::AtomicStore(const Value& value, const Value& pointer, unsigned align, AtomicOrder order)
+{
+    if (!Expect("atomic store pointer", m_Types.Ptr(), pointer.m_Type))
+    {
+        return;
+    }
+    if (!value.m_Type)
+    {
+        m_Types.FailNullType();
+        return;
+    }
+    if (!AtomicOperand(value.m_Type))
+    {
+        Mismatch("atomic store", "an integer or ptr", value.m_Type);
+        return;
+    }
+    Emit().AtomicStore(value.m_Type, value.m_Ref, pointer.m_Ref, align, order);
 }
-Value FunctionBuilder::atomic_rmw(AtomicRmw op, const Value& pointer,
-                                  const Value& value, unsigned align,
-                                  AtomicOrder order) {
-  if (!expect("atomicrmw pointer", types.ptr(), pointer.type)) {
-    return {};
-  }
-  if (!value.type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (!Lowering::integer(value.type) &&
-      !(op == AtomicRmw::Xchg && value.type->kind == IrTypeNode::Ptr)) {
-    mismatch("atomicrmw", "an integer (or ptr for xchg)", value.type);
-    return {};
-  }
-  return {value.type, emit().atomic_rmw(op, value.type, pointer.ref, value.ref,
-                                        align, order)};
+auto FunctionBuilder::AtomicRmw(enum AtomicRmw op, const Value& pointer, const Value& value, unsigned align,
+                                AtomicOrder order) -> Value
+{
+    if (!Expect("atomicrmw pointer", m_Types.Ptr(), pointer.m_Type))
+    {
+        return {};
+    }
+    if (!value.m_Type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (!Lowering::Integer(value.m_Type) && (op != AtomicRmw::Xchg || value.m_Type->m_Kind != IrTypeNode::Kind::Ptr))
+    {
+        Mismatch("atomicrmw", "an integer (or ptr for xchg)", value.m_Type);
+        return {};
+    }
+    return {value.m_Type, Emit().AtomicRmw(op, value.m_Type, pointer.m_Ref, value.m_Ref, align, order)};
 }
-Value FunctionBuilder::cmpxchg(const Value& pointer, const Value& expected,
-                               const Value& desired, unsigned align,
-                               AtomicOrder success, AtomicOrder failure,
-                               bool weak) {
-  if (!expect("cmpxchg pointer", types.ptr(), pointer.type)) {
-    return {};
-  }
-  if (!expected.type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (!atomic_operand(expected.type)) {
-    mismatch("cmpxchg", "an integer or ptr", expected.type);
-    return {};
-  }
-  if (!expect("cmpxchg desired", expected.type, desired.type)) {
-    return {};
-  }
-  const auto pair = types.literal({expected.type, types.i1()}, true);
-  return {pair, emit().cmpxchg(expected.type, pointer.ref, expected.ref,
-                               desired.ref, align, success, failure, weak)};
+auto FunctionBuilder::Cmpxchg(const Value& pointer, const Value& expected, const Value& desired, unsigned align,
+                              AtomicOrder success, AtomicOrder failure, bool weak) -> Value
+{
+    if (!Expect("cmpxchg pointer", m_Types.Ptr(), pointer.m_Type))
+    {
+        return {};
+    }
+    if (!expected.m_Type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (!AtomicOperand(expected.m_Type))
+    {
+        Mismatch("cmpxchg", "an integer or ptr", expected.m_Type);
+        return {};
+    }
+    if (!Expect("cmpxchg desired", expected.m_Type, desired.m_Type))
+    {
+        return {};
+    }
+    const auto k_Pair = m_Types.Literal({expected.m_Type, m_Types.I1()}, true);
+    return {k_Pair, Emit().Cmpxchg(expected.m_Type, pointer.m_Ref, expected.m_Ref, desired.m_Ref, align, success,
+                                   failure, weak)};
 }
-void FunctionBuilder::fence(AtomicOrder order, bool single_thread) {
-  if (has_error()) {
-    return;
-  }
-  emit().fence(order, single_thread);
+void FunctionBuilder::Fence(AtomicOrder order, bool singleThread)
+{
+    if (HasError())
+    {
+        return;
+    }
+    Emit().Fence(order, singleThread);
 }
-void FunctionBuilder::black_box_barrier(const Value& pointer) {
-  if (has_error()) {
-    return;
-  }
-  emit().black_box_barrier(pointer.ref);
+void FunctionBuilder::BlackBoxBarrier(const Value& pointer)
+{
+    if (HasError())
+    {
+        return;
+    }
+    Emit().BlackBoxBarrier(pointer.m_Ref);
 }
-void FunctionBuilder::raw_memory(const char* intrinsic, const Value& dest,
-                                 const Value& source, const Value& bytes) {
-  if (!expect("raw memory dest", types.ptr(), dest.type) ||
-      !expect("raw memory size", types.i64(), bytes.type)) {
-    return;
-  }
-  if (!source.type) {
-    types.fail_null_type();
-    return;
-  }
-  const auto& callee =
-      module.intrinsic({intrinsic,
-                        types.void_type(),
-                        {types.ptr(), source.type, types.i64(), types.i1()},
-                        {{}, {}, {}, {}},
-                        {}});
-  call(callee, {dest, source, bytes, boolean(false)});
+void FunctionBuilder::RawMemory(const char* intrinsic, const Value& dest, const Value& source, const Value& bytes)
+{
+    if (!Expect("raw memory dest", m_Types.Ptr(), dest.m_Type) ||
+        !Expect("raw memory size", m_Types.I64(), bytes.m_Type))
+    {
+        return;
+    }
+    if (!source.m_Type)
+    {
+        m_Types.FailNullType();
+        return;
+    }
+    const auto& callee = m_Module.Intrinsic({intrinsic,
+                                             m_Types.VoidType(),
+                                             {m_Types.Ptr(), source.m_Type, m_Types.I64(), m_Types.I1()},
+                                             {{}, {}, {}, {}},
+                                             {}});
+    Call(callee, {dest, source, bytes, Boolean(false)});
 }
-}  // namespace Agni::Lowering
+} // namespace Agni::Lowering

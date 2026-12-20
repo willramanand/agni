@@ -100,13 +100,13 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
   const bool vendored = source == LockRowSource::kVendored;
   std::string why;
   const auto manifest =
-      Agni::bind_c::ReadManifest(Agni::bind_c::ManifestPath(output), why);
+      Agni::BindC::ReadManifest(Agni::BindC::ManifestPath(output), why);
   if (!manifest) {
     return std::unexpected(cp::Error(
         "PKG0001", "[c-import." + name + "] bind-c manifest is unusable: " +
                        why));
   }
-  if (manifest->target != target.name) {
+  if (manifest->m_Target != target.name) {
     return std::unexpected(cp::Error(
         "PKG0001",
         "[c-import." + name +
@@ -132,12 +132,12 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
   };
   std::set<std::string> seen;
   uint64_t budget = kImportLockReadBudget;
-  for (const auto& input : manifest->inputs) {
-    if (input.root >= roots.size()) {
+  for (const auto& input : manifest->m_Inputs) {
+    if (input.m_Root >= roots.size()) {
       continue;  // the clang builtins root (last) or a root this table no
                  // longer names
     }
-    const auto file = roots[input.root] / input.path;
+    const auto file = roots[input.m_Root] / input.m_Path;
     const auto relative = file.lexically_relative(package.root);
     if (relative.empty() || *relative.begin() == "..") {
       continue;
@@ -146,17 +146,17 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
     if (!seen.insert(spelled).second) {
       continue;  // listed twice (bind-c never does): read and counted once
     }
-    append(recorded, spelled, input.digest);
+    append(recorded, spelled, input.m_Digest);
     if (source == LockRowSource::kGenerated) {
       continue;  // bind-c read these bytes just now: nothing to re-read
     }
     const auto bytes =
         Agni::ReadBounded(file, static_cast<size_t>(std::min<uint64_t>(
-                                    Agni::bind_c::kHeaderMaxBytes, budget)));
+                                    Agni::BindC::k_HeaderMaxBytes, budget)));
     if (bytes.m_Status == Agni::BoundedRead::Status::Ok) {
       budget -= bytes.m_Text.size();
     } else if (bytes.m_Status == Agni::BoundedRead::Status::TooLarge &&
-               budget < Agni::bind_c::kHeaderMaxBytes) {
+               budget < Agni::BindC::k_HeaderMaxBytes) {
       return std::unexpected(cp::Error(
           "PKG0001",
           "[c-import." + name + "] the headers its manifest lists exceed " +
@@ -164,10 +164,10 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
     }
     append(live, spelled,
            bytes.m_Status == Agni::BoundedRead::Status::Ok
-               ? Agni::bind_c::TextDigest(bytes.m_Text)
+               ? Agni::BindC::TextDigest(bytes.m_Text)
                : std::string("unreadable"));
   }
-  const auto bytes = Agni::ReadBounded(output, Agni::bind_c::kManifestMaxBytes);
+  const auto bytes = Agni::ReadBounded(output, Agni::BindC::k_ManifestMaxBytes);
   if (bytes.m_Status != Agni::BoundedRead::Status::Ok) {
     return std::unexpected(cp::Error(
         "PKG0001", "[c-import." + name + "] output is unreadable or too large"));
@@ -176,29 +176,29 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
       name,
       target.name,
       Agni::HashHex(source == LockRowSource::kCached ? live : recorded),
-      Agni::bind_c::TextDigest(bytes.m_Text),
-      manifest->generator,
+      Agni::BindC::TextDigest(bytes.m_Text),
+      manifest->m_Generator,
       ""};
   row.vendored = vendored;
   if (vendored && live != recorded) {
     row.stale = "headers";
-  } else if (vendored && manifest->options.empty()) {
+  } else if (vendored && manifest->m_Options.empty()) {
     row.options_unchecked =
         true;  // vendored before CI.1: a plain build says so
   } else if (source != LockRowSource::kGenerated &&
-             !manifest->options.empty()) {
+             !manifest->m_Options.empty()) {
     // CI.1 (D-CI1-2): a `define`, header or include edit in the toml changes
     // what bind-c would bind (a define can change a struct's layout) without
     // touching a header byte. A cache manifest from before CI.1 has no options
     // digest; the next build regenerates.
-    const auto current = Agni::bind_c::OptionsDigest(
+    const auto current = Agni::BindC::OptionsDigest(
         CImportArguments(package, import, target, output), why);
     if (!current) {
       return std::unexpected(
           cp::Error("PKG0001",
                     "[c-import." + name + "] bind-c options: " + why));
     }
-    if (*current != manifest->options) {
+    if (*current != manifest->m_Options) {
       row.stale = "options";
     }
   }
@@ -216,7 +216,7 @@ int RunProjectBinding(std::span<std::string> arguments) {
     std::streambuf* saved;
     ~CoutRestore() { std::cout.rdbuf(saved); }
   } restore{std::cout.rdbuf(std::cerr.rdbuf())};
-  return Agni::bind_c::RunBindC(static_cast<int>(argv.size()), argv.data());
+  return Agni::BindC::RunBindC(static_cast<int>(argv.size()), argv.data());
 }
 
 // R6a.9e (D-C236): runs `agni bind-c` in process for each `[c-import.*]` of the
@@ -280,7 +280,7 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
     // Every directory down to the output, the output and its manifest: none may
     // be a link (a planted link would redirect bind-c's writes outside the
     // cache).
-    for (const auto& written : {output, Agni::bind_c::ManifestPath(output)}) {
+    for (const auto& written : {output, Agni::BindC::ManifestPath(output)}) {
       if (const auto ok = Agni::TryRequireNoLinks(
               package.root, written.lexically_relative(package.root),
               "c-import cache path");
@@ -314,7 +314,7 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
       // vendor/c-import; no link anywhere from the package root down to them.
       const auto vendored = cp::CImportVendored(package.root, import);
       for (const auto& written :
-           {vendored, Agni::bind_c::ManifestPath(vendored)}) {
+           {vendored, Agni::BindC::ManifestPath(vendored)}) {
         if (const auto ok = Agni::TryRequireNoLinks(
                 package.root, written.lexically_relative(package.root),
                 "c-import vendor path");
@@ -334,8 +334,8 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
             cp::Error("PKG0002", "cannot copy vendored binding: " +
                                      ec.message()));
       }
-      fs::copy_file(Agni::bind_c::ManifestPath(output),
-                    Agni::bind_c::ManifestPath(vendored),
+      fs::copy_file(Agni::BindC::ManifestPath(output),
+                    Agni::BindC::ManifestPath(vendored),
                     fs::copy_options::overwrite_existing, ec);
       if (ec) {
         return std::unexpected(cp::Error(

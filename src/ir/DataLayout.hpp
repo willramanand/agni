@@ -5,7 +5,8 @@
 
 #include "model/StorageLayout.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Type;
@@ -13,19 +14,21 @@ struct Structure;
 // Natural storage of a checked value type, as lowering lays it out (64-bit
 // targets). Sizes saturate just above `storage_limit`, so oversized nested
 // arrays cannot overflow.
-StorageLayout storage_layout(const Program& program, const Type& type);
+auto ComputeStorageLayout(const Program& program, const Type& type) -> StorageLayout;
 // The layout engine's result for one laid-out non-generic record
 // (LayoutReport's rows; RF2.b1 header asserts): whole storage + per field
 // offset, own storage and bitfield place.
-struct RecordLayout {
-  struct FieldLayout {
-    uint64_t offset = 0;
-    StorageLayout storage;
-    uint64_t bit_offset = 0, bit_width = 0;
-  };
-  StorageLayout whole;
-  std::vector<FieldLayout> fields;
+struct RecordLayout
+{
+    struct FieldLayout
+    {
+        uint64_t m_Offset = 0;
+        struct StorageLayout m_Storage;
+        uint64_t m_BitOffset = 0, m_BitWidth = 0;
+    };
+    struct StorageLayout m_Whole;
+    std::vector<FieldLayout> m_Fields;
 };
-RecordLayout record_layout(const Program& program, const Structure& structure);
+auto RecordLayout(const Program& program, const Structure& structure) -> RecordLayout;
 
-}  // namespace Agni
+} // namespace Agni

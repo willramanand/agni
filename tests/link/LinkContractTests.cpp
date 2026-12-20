@@ -14,120 +14,110 @@
 #include "link/StdBundle.hpp"
 #include "platform/Files.hpp"
 
-namespace {
-namespace fs = std::filesystem;
+namespace
+{
+namespace Fs = std::filesystem;
 
-void Require(bool ok, const char* context) {
-  if (!ok) {
-    std::fprintf(stderr, "link contract failed at %s\n", context);
-    std::exit(EXIT_FAILURE);
-  }
+void Require(bool ok, const char* context)
+{
+    if (!ok)
+    {
+        std::fprintf(stderr, "link contract failed at %s\n", context);
+        std::exit(EXIT_FAILURE);
+    }
 }
 
-void CheckMetadata(const fs::path& root) {
-  const Agni::Digest secret = Agni::HashBytes("link contract fixture");
-  std::vector<Agni::StdBundleMember> members;
-  for (const std::string data : {"even", "odd"}) {
-    const auto file = root / (data + ".o");
-    const auto wrote = Agni::TryWriteWholeFile(file, data);
-    Require(wrote.has_value(), "write member");
-    members.push_back(
-        {Agni::HashBytes(data), Agni::ProductDigest(secret, data), file});
-  }
-  const auto bundle_key =
-      Agni::StdBundleKey(secret, "x86_64-unknown-linux-gnu", "x86_64", members);
-  const auto bundle =
-      Agni::WriteStdBundleArchive(secret, members, root / "bundle.a", false);
-  Require(bundle.has_value(), "archive emission");
-  const std::string meta = Agni::FormatStdBundleMeta(secret, *bundle);
-  Agni::DevDepsKeyInput deps;
-  deps.triple = "x86_64-pc-windows-msvc";
-  deps.arch = "x86_64";
-  deps.debug_name = "lines";
-  deps.linker_identity = "test linker";
-  deps.runtime_fp = "runtime";
-  deps.int128_fp = "builtins";
-  deps.system_links = {"b", "a", "b"};
-  deps.std_members = members;
-  deps.vendor_members = {{"z.lib", "z", {}}, {"a.lib", "a", {}}};
-  deps.include_runtime = true;
-  const auto key = Agni::DevDepsKey(secret, deps);
-  const Agni::DevDepsMeta pair{*bundle, {members.front().product_digest, 4}};
-  const auto sidecar = Agni::FormatDevDepsMeta(secret, pair);
-  // Captured before extracting the native linker. The data is synthetic,
-  // path-independent and identical on both supported hosts.
-  Require(
-      Agni::ToHex(bundle_key) ==
-          "f912bfc76d64c5f22e7ebb957b21e85f521aadb628eb306e8f271958185ca2d8",
-      "bundle key");
-  Require(
-      Agni::ToHex(bundle->digest) ==
-          "c01b2659f21dfe7e141257c74c72e98bb9518bd5fb82f55bbabac0314f4f822b",
-      "archive bytes");
-  Require(
-      Agni::HashHex(meta) ==
-          "72fcafc52660f1eab6bcf95279b2dfc8fc7388e3f2d939a84589c5a796c69a06",
-      "bundle metadata");
-  Require(
-      Agni::ToHex(key) ==
-          "16b25218b4cec31807233cbd4f6451d1b95d066b748a30151c52a4715ab59aeb",
-      "dev deps key");
-  Require(
-      Agni::HashHex(sidecar) ==
-          "0af08702d281acb21076d51c3dff334354a58d228984388bbaebd7153deaf2ad",
-      "dev deps metadata");
-  Require(Agni::MatchesCachedProduct(secret, nullptr, root / "bundle.a",
-                                     bundle->size, *bundle),
-          "verified archive");
-  Require(!Agni::MatchesCachedProduct(secret, nullptr, root / "bundle.a",
-                                      bundle->size - 1, *bundle),
-          "archive read bound");
-  auto stale = *bundle;
-  ++stale.size;
-  Require(!Agni::MatchesCachedProduct(secret, nullptr, root / "bundle.a",
-                                      stale.size, stale),
-          "recorded size mismatch");
-  const auto wrong = Agni::HashBytes("different key");
-  Require(!Agni::ParseStdBundleMeta(wrong, meta), "bundle under wrong key");
-  Require(!Agni::ParseDevDepsMeta(wrong, sidecar), "pair under wrong key");
-  deps.system_links = {"a", "b"};
-  std::swap(deps.std_members.front(), deps.std_members.back());
-  std::swap(deps.vendor_members.front(), deps.vendor_members.back());
-  Require(Agni::DevDepsKey(secret, deps) == key, "normalized dependency order");
-  const auto wrote = Agni::TryWriteWholeFile(members.back().path, "bad");
-  Require(wrote.has_value(), "overwrite member");
-  Require(
-      !Agni::WriteStdBundleArchive(secret, members, root / "stale.a", false),
-      "same-size stale member");
+void CheckMetadata(const Fs::path& root)
+{
+    const Agni::Digest k_Secret = Agni::HashBytes("link contract fixture");
+    std::vector<Agni::StdBundleMember> members;
+    for (const std::string k_Data : {"even", "odd"})
+    {
+        const auto k_File = root / (k_Data + ".o");
+        const auto k_Wrote = Agni::TryWriteWholeFile(k_File, k_Data);
+        Require(k_Wrote.has_value(), "write member");
+        members.push_back({Agni::HashBytes(k_Data), Agni::ProductDigest(k_Secret, k_Data), k_File});
+    }
+    const auto k_BundleKey = Agni::StdBundleKey(k_Secret, "x86_64-unknown-linux-gnu", "x86_64", members);
+    const auto k_Bundle = Agni::WriteStdBundleArchive(k_Secret, members, root / "bundle.a", false);
+    Require(k_Bundle.has_value(), "archive emission");
+    const std::string k_Meta = Agni::FormatStdBundleMeta(k_Secret, *k_Bundle);
+    Agni::DevDepsKeyInput deps;
+    deps.m_Triple = "x86_64-pc-windows-msvc";
+    deps.m_Arch = "x86_64";
+    deps.m_DebugName = "lines";
+    deps.m_LinkerIdentity = "test linker";
+    deps.m_RuntimeFp = "runtime";
+    deps.m_Int128Fp = "builtins";
+    deps.m_SystemLinks = {"b", "a", "b"};
+    deps.m_StdMembers = members;
+    deps.m_VendorMembers = {{"z.lib", "z", {}}, {"a.lib", "a", {}}};
+    deps.m_IncludeRuntime = true;
+    const auto k_Key = Agni::DevDepsKey(k_Secret, deps);
+    const Agni::DevDepsMeta k_Pair{*k_Bundle, {members.front().m_ProductDigest, 4}};
+    const auto k_Sidecar = Agni::FormatDevDepsMeta(k_Secret, k_Pair);
+    // Captured before extracting the native linker. The data is synthetic,
+    // path-independent and identical on both supported hosts.
+    Require(Agni::ToHex(k_BundleKey) == "f912bfc76d64c5f22e7ebb957b21e85f521aadb628eb306e8f271958185ca2d8",
+            "bundle key");
+    Require(Agni::ToHex(k_Bundle->digest) == "c01b2659f21dfe7e141257c74c72e98bb9518bd5fb82f55bbabac0314f4f822b",
+            "archive bytes");
+    Require(Agni::HashHex(k_Meta) == "72fcafc52660f1eab6bcf95279b2dfc8fc7388e3f2d939a84589c5a796c69a06",
+            "bundle metadata");
+    Require(Agni::ToHex(k_Key) == "16b25218b4cec31807233cbd4f6451d1b95d066b748a30151c52a4715ab59aeb", "dev deps key");
+    Require(Agni::HashHex(k_Sidecar) == "0af08702d281acb21076d51c3dff334354a58d228984388bbaebd7153deaf2ad",
+            "dev deps metadata");
+    Require(Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", k_Bundle->size, *k_Bundle),
+            "verified archive");
+    Require(!Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", k_Bundle->size - 1, *k_Bundle),
+            "archive read bound");
+    auto stale = *k_Bundle;
+    ++stale.size;
+    Require(!Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", stale.size, stale),
+            "recorded size mismatch");
+    const auto k_Wrong = Agni::HashBytes("different key");
+    Require(!Agni::ParseStdBundleMeta(k_Wrong, k_Meta), "bundle under wrong key");
+    Require(!Agni::ParseDevDepsMeta(k_Wrong, k_Sidecar), "pair under wrong key");
+    deps.m_SystemLinks = {"a", "b"};
+    std::swap(deps.m_StdMembers.front(), deps.m_StdMembers.back());
+    std::swap(deps.m_VendorMembers.front(), deps.m_VendorMembers.back());
+    Require(Agni::DevDepsKey(k_Secret, deps) == k_Key, "normalized dependency order");
+    const auto k_Wrote = Agni::TryWriteWholeFile(members.back().m_Path, "bad");
+    Require(k_Wrote.has_value(), "overwrite member");
+    Require(!Agni::WriteStdBundleArchive(k_Secret, members, root / "stale.a", false), "same-size stale member");
 }
 
-void CheckQuoting() {
-  Require(Agni::ResponseFileArgument("") == "\"\"", "empty argument");
-  Require(Agni::ResponseFileArgument("a b") == "\"a b\"", "spaces");
-  Require(Agni::ResponseFileArgument("a\\") == "\"a\\\\\"",
-          "trailing backslash");
-  Require(Agni::ResponseFileArgument("a\\\"b") == "\"a\\\\\\\"b\"",
-          "escaped quote");
+void CheckQuoting()
+{
+    Require(Agni::ResponseFileArgument("") == "\"\"", "empty argument");
+    Require(Agni::ResponseFileArgument("a b") == "\"a b\"", "spaces");
+    Require(Agni::ResponseFileArgument("a\\") == "\"a\\\\\"", "trailing backslash");
+    Require(Agni::ResponseFileArgument("a\\\"b") == "\"a\\\\\\\"b\"", "escaped quote");
 #ifdef _WIN32
-  Require(Agni::ResponseFileArgument("a\\b") == "\"a\\b\"", "Windows path");
+    Require(Agni::ResponseFileArgument("a\\b") == "\"a\\b\"", "Windows path");
 #else
-  Require(Agni::ResponseFileArgument("a\\b") == "\"a\\\\b\"", "GNU path");
+    Require(Agni::ResponseFileArgument("a\\b") == "\"a\\\\b\"", "GNU path");
 #endif
 }
-}  // namespace
+} // namespace
 
-int main(int argc, char** argv) {
-  if (argc != 2) {
-    return 2;
-  }
-  try {
-    const fs::path root(argv[1]);
-    fs::create_directories(root);
-    CheckMetadata(root);
-    CheckQuoting();
-    return 0;
-  } catch (const std::exception& error) {
-    std::fprintf(stderr, "%s\n", error.what());
-    return 1;
-  }
+auto main(int argc, char** argv) -> int
+{
+    if (argc != 2)
+    {
+        return 2;
+    }
+    try
+    {
+        const Fs::path k_Root(argv[1]);
+        Fs::create_directories(k_Root);
+        CheckMetadata(k_Root);
+        CheckQuoting();
+        return 0;
+    }
+    catch (const std::exception& error)
+    {
+        std::fprintf(stderr, "%s\n", error.what());
+        return 1;
+    }
 }

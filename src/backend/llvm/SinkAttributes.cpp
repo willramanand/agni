@@ -11,190 +11,228 @@
 #include "backend/llvm/SinkSupport.hpp"
 #include "ir/Builder.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-unsigned LlvmSink::AttributeKind(const char* name) {
-  const std::string_view sv(name);
-  auto found = attribute_kinds_.find(sv);
-  if (found == attribute_kinds_.end()) {
-    const unsigned kind = api_.LLVMGetEnumAttributeKindForName(name, sv.size());
-    // 0 = no such attribute in this LLVM: record the error instead of dropping
-    // it silently.
-    if (kind == 0) {
-      RecordError(std::string("LLVM has no attribute ") + name);
-      return 0;
+auto LlvmSink::AttributeKind(const char* name) -> unsigned
+{
+    const std::string_view k_Sv(name);
+    auto found = m_AttributeKinds.find(k_Sv);
+    if (found == m_AttributeKinds.end())
+    {
+        const unsigned k_Kind = m_Api.m_LlvmGetEnumAttributeKindForName(name, k_Sv.size());
+        // 0 = no such attribute in this LLVM: record the error instead of dropping
+        // it silently.
+        if (k_Kind == 0)
+        {
+            RecordError(std::string("LLVM has no attribute ") + name);
+            return 0;
+        }
+        found = m_AttributeKinds.emplace(std::string(k_Sv), k_Kind).first;
     }
-    found = attribute_kinds_.emplace(std::string(sv), kind).first;
-  }
-  return found->second;
+    return found->second;
 }
-LLVMAttributeRef LlvmSink::NamedAttribute(const char* name) {
-  const unsigned kind = AttributeKind(name);
-  return kind == 0 ? nullptr : api_.LLVMCreateEnumAttribute(context_, kind, 0);
+auto LlvmSink::NamedAttribute(const char* name) -> LLVMAttributeRef
+{
+    const unsigned k_Kind = AttributeKind(name);
+    return k_Kind == 0 ? nullptr : m_Api.m_LlvmCreateEnumAttribute(m_Context, k_Kind, 0);
 }
-LLVMAttributeRef LlvmSink::EnumAttribute(Lowering::Attribute attribute) {
-  const auto idx = static_cast<size_t>(attribute);
-  if (idx < enum_attr_cache_.size() && enum_attr_cache_[idx]) {
-    return enum_attr_cache_[idx];
-  }
-  // captures(none) is the integer attribute `captures` with CaptureInfo::none()
-  // = 0.
-  LLVMAttributeRef attr = nullptr;
-  if (attribute == Lowering::Attribute::CapturesNone) {
-    const unsigned kind = AttributeKind("captures");
-    attr =
-        kind == 0 ? nullptr : api_.LLVMCreateEnumAttribute(context_, kind, 0);
-  } else {
-    attr = NamedAttribute(Lowering::text(attribute));
-  }
-  if (attr && idx < enum_attr_cache_.size()) {
-    enum_attr_cache_[idx] = attr;
-  }
-  return attr;
+auto LlvmSink::EnumAttribute(Lowering::Attribute attribute) -> LLVMAttributeRef
+{
+    const auto k_Idx = static_cast<size_t>(attribute);
+    if (k_Idx < m_EnumAttrCache.size() && m_EnumAttrCache[k_Idx])
+    {
+        return m_EnumAttrCache[k_Idx];
+    }
+    // captures(none) is the integer attribute `captures` with CaptureInfo::none()
+    // = 0.
+    LLVMAttributeRef attr = nullptr;
+    if (attribute == Lowering::Attribute::CapturesNone)
+    {
+        const unsigned k_Kind = AttributeKind("captures");
+        attr = k_Kind == 0 ? nullptr : m_Api.m_LlvmCreateEnumAttribute(m_Context, k_Kind, 0);
+    }
+    else
+    {
+        attr = NamedAttribute(Lowering::Text(attribute));
+    }
+    if (attr && k_Idx < m_EnumAttrCache.size())
+    {
+        m_EnumAttrCache[k_Idx] = attr;
+    }
+    return attr;
 }
-void LlvmSink::AddAttributes(LLVMValueRef function_value,
-                             LLVMValueRef call_value, unsigned index,
-                             const Lowering::Attributes& attributes) {
-  if (attributes.empty()) {
-    return;
-  }
-  const auto add = [&](LLVMAttributeRef attribute) {
-    if (!attribute) {
-      return;
+void LlvmSink::AddAttributes(LLVMValueRef functionValue, LLVMValueRef callValue, unsigned index,
+                             const Lowering::Attributes& attributes)
+{
+    if (attributes.Empty())
+    {
+        return;
     }
-    if (call_value) {
-      api_.LLVMAddCallSiteAttribute(call_value, index, attribute);
-    } else {
-      api_.LLVMAddAttributeAtIndex(function_value, index, attribute);
+    const auto k_Add = [&](LLVMAttributeRef attribute)
+    {
+        if (!attribute)
+        {
+            return;
+        }
+        if (callValue)
+        {
+            m_Api.m_LlvmAddCallSiteAttribute(callValue, index, attribute);
+        }
+        else
+        {
+            m_Api.m_LlvmAddAttributeAtIndex(functionValue, index, attribute);
+        }
+    };
+    for (auto kind : attributes.m_Kinds)
+    {
+        k_Add(EnumAttribute(kind));
     }
-  };
-  for (auto kind : attributes.kinds) {
-    add(EnumAttribute(kind));
-  }
-  for (const auto& [key, text] : attributes.strings) {
-    add(api_.LLVMCreateStringAttribute(
-        context_, key.data(), static_cast<unsigned>(key.size()), text.data(),
-        static_cast<unsigned>(text.size())));
-  }
-  if (attributes.byval) {
-    if (attr_byval_ == 0) {
-      attr_byval_ = AttributeKind("byval");
+    for (const auto& [k_Key, k_Text] : attributes.m_Strings)
+    {
+        k_Add(m_Api.m_LlvmCreateStringAttribute(m_Context, k_Key.data(), static_cast<unsigned>(k_Key.size()),
+                                                k_Text.data(), static_cast<unsigned>(k_Text.size())));
     }
-    if (attr_align_ == 0) {
-      attr_align_ = AttributeKind("align");
+    if (attributes.m_Byval)
+    {
+        if (m_AttrByval == 0)
+        {
+            m_AttrByval = AttributeKind("byval");
+        }
+        if (m_AttrAlign == 0)
+        {
+            m_AttrAlign = AttributeKind("align");
+        }
+        k_Add(m_Api.m_LlvmCreateTypeAttribute(m_Context, m_AttrByval, LlvmType(attributes.m_Byval)));
+        k_Add(m_Api.m_LlvmCreateEnumAttribute(m_Context, m_AttrAlign, attributes.m_ByvalAlign));
     }
-    add(api_.LLVMCreateTypeAttribute(context_, attr_byval_,
-                                     LlvmType(attributes.byval)));
-    add(api_.LLVMCreateEnumAttribute(context_, attr_align_,
-                                     attributes.byval_align));
-  }
-  if (attributes.stack_align != 0) {
-    if (attr_alignstack_ == 0) {
-      attr_alignstack_ = AttributeKind("alignstack");
+    if (attributes.m_StackAlign != 0)
+    {
+        if (m_AttrAlignstack == 0)
+        {
+            m_AttrAlignstack = AttributeKind("alignstack");
+        }
+        k_Add(m_Api.m_LlvmCreateEnumAttribute(m_Context, m_AttrAlignstack, attributes.m_StackAlign));
     }
-    add(api_.LLVMCreateEnumAttribute(context_, attr_alignstack_,
-                                     attributes.stack_align));
-  }
-  if (attributes.align != 0) {
-    if (attr_align_ == 0) {
-      attr_align_ = AttributeKind("align");
+    if (attributes.m_Align != 0)
+    {
+        if (m_AttrAlign == 0)
+        {
+            m_AttrAlign = AttributeKind("align");
+        }
+        k_Add(m_Api.m_LlvmCreateEnumAttribute(m_Context, m_AttrAlign, attributes.m_Align));
     }
-    add(api_.LLVMCreateEnumAttribute(context_, attr_align_, attributes.align));
-  }
-  if (attributes.dereferenceable != 0) {
-    if (attr_deref_ == 0) {
-      attr_deref_ = AttributeKind("dereferenceable");
+    if (attributes.m_Dereferenceable != 0)
+    {
+        if (m_AttrDeref == 0)
+        {
+            m_AttrDeref = AttributeKind("dereferenceable");
+        }
+        k_Add(m_Api.m_LlvmCreateEnumAttribute(m_Context, m_AttrDeref, attributes.m_Dereferenceable));
     }
-    add(api_.LLVMCreateEnumAttribute(context_, attr_deref_,
-                                     attributes.dereferenceable));
-  }
 }
-void LlvmSink::AddSignatureAttributes(LLVMValueRef function_value,
-                                      LLVMValueRef call_value,
-                                      const Lowering::Callee& callee) {
-  AddAttributes(function_value, call_value, LLVMAttributeReturnIndex,
-                callee.result_attributes);
-  if (callee.call_conv != 0) {
-    // H6.1: a foreign convention other than the target's C (abi_call_conv), on
-    // the definition / declaration and on every call, as TextSink prints it.
-    if (call_value) {
-      api_.LLVMSetInstructionCallConv(call_value, callee.call_conv);
-    } else {
-      api_.LLVMSetFunctionCallConv(function_value, callee.call_conv);
+void LlvmSink::AddSignatureAttributes(LLVMValueRef functionValue, LLVMValueRef callValue,
+                                      const Lowering::Callee& callee)
+{
+    AddAttributes(functionValue, callValue, LLVMAttributeReturnIndex, callee.m_ResultAttributes);
+    if (callee.m_CallConv != 0)
+    {
+        // H6.1: a foreign convention other than the target's C (abi_call_conv), on
+        // the definition / declaration and on every call, as TextSink prints it.
+        if (callValue)
+        {
+            m_Api.m_LlvmSetInstructionCallConv(callValue, callee.m_CallConv);
+        }
+        else
+        {
+            m_Api.m_LlvmSetFunctionCallConv(functionValue, callee.m_CallConv);
+        }
     }
-  }
-  const unsigned first = callee.sret ? 2 : 1;
-  if (callee.sret) {
-    if (attr_sret_ == 0) {
-      attr_sret_ = AttributeKind("sret");
+    const unsigned k_First = callee.m_Sret ? 2 : 1;
+    if (callee.m_Sret)
+    {
+        if (m_AttrSret == 0)
+        {
+            m_AttrSret = AttributeKind("sret");
+        }
+        auto* noalias = EnumAttribute(Lowering::Attribute::NoAlias);
+        auto* sret = m_Api.m_LlvmCreateTypeAttribute(m_Context, m_AttrSret, LlvmType(callee.m_Sret));
+        if (callValue)
+        {
+            m_Api.m_LlvmAddCallSiteAttribute(callValue, 1, noalias);
+            m_Api.m_LlvmAddCallSiteAttribute(callValue, 1, sret);
+        }
+        else
+        {
+            m_Api.m_LlvmAddAttributeAtIndex(functionValue, 1, noalias);
+            m_Api.m_LlvmAddAttributeAtIndex(functionValue, 1, sret);
+        }
+        if (!callee.m_SretAttributes.Empty())
+        {
+            AddAttributes(functionValue, callValue, 1, callee.m_SretAttributes);
+        }
     }
-    auto* noalias = EnumAttribute(Lowering::Attribute::NoAlias);
-    auto* sret = api_.LLVMCreateTypeAttribute(context_, attr_sret_,
-                                              LlvmType(callee.sret));
-    if (call_value) {
-      api_.LLVMAddCallSiteAttribute(call_value, 1, noalias);
-      api_.LLVMAddCallSiteAttribute(call_value, 1, sret);
-    } else {
-      api_.LLVMAddAttributeAtIndex(function_value, 1, noalias);
-      api_.LLVMAddAttributeAtIndex(function_value, 1, sret);
+    for (size_t i = 0; i < callee.m_ParamAttributes.size(); ++i)
+    {
+        if (!callee.m_ParamAttributes[i].Empty())
+        {
+            AddAttributes(functionValue, callValue, k_First + static_cast<unsigned>(i), callee.m_ParamAttributes[i]);
+        }
     }
-    if (!callee.sret_attributes.empty()) {
-      AddAttributes(function_value, call_value, 1, callee.sret_attributes);
-    }
-  }
-  for (size_t i = 0; i < callee.param_attributes.size(); ++i) {
-    if (!callee.param_attributes[i].empty()) {
-      AddAttributes(function_value, call_value,
-                    first + static_cast<unsigned>(i),
-                    callee.param_attributes[i]);
-    }
-  }
 }
-LLVMValueRef LlvmSink::FunctionFor(const Lowering::Callee& callee) {
-  const std::string& sym = Lowering::symbol_of(callee);
-  if (const auto it = functions_by_name_.find(sym);
-      it != functions_by_name_.end()) {
-    return it->second;
-  }
-  if (auto* found = api_.LLVMGetNamedFunction(resources_.module, sym.c_str())) {
-    functions_by_name_.emplace(sym, found);
-    return found;
-  }
-  LLVMTypeRef small_params[16];
-  std::vector<LLVMTypeRef> heap_params;
-  const size_t count = callee.variadic ? callee.fixed : callee.params.size();
-  const size_t total = count + (callee.sret ? 1 : 0);
-  LLVMTypeRef* param_data = small_params;
-  if (total > std::size(small_params)) {
-    heap_params.resize(total);
-    param_data = heap_params.data();
-  }
-  size_t idx = 0;
-  if (callee.sret) {
-    param_data[idx++] = api_.LLVMPointerTypeInContext(context_, 0);
-  }
-  // H9.1a: a variadic declares only its fixed params (`i32 (ptr, ...)`).
-  for (size_t i = 0; i < count; ++i) {
-    param_data[idx++] = LlvmType(callee.params[i]);
-  }
-  auto* signature = api_.LLVMFunctionType(LlvmType(callee.result), param_data,
-                                          static_cast<unsigned>(total),
-                                          callee.variadic ? 1 : 0);
-  auto* created =
-      api_.LLVMAddFunction(resources_.module, sym.c_str(), signature);
-  AddSignatureAttributes(created, nullptr, callee);
-  functions_by_name_.emplace(sym, created);
-  return created;
+auto LlvmSink::FunctionFor(const Lowering::Callee& callee) -> LLVMValueRef
+{
+    const std::string& sym = Lowering::SymbolOf(callee);
+    if (const auto k_It = m_FunctionsByName.find(sym); k_It != m_FunctionsByName.end())
+    {
+        return k_It->second;
+    }
+    if (auto* found = m_Api.m_LlvmGetNamedFunction(m_Resources.m_Module, sym.c_str()))
+    {
+        m_FunctionsByName.emplace(sym, found);
+        return found;
+    }
+    LLVMTypeRef smallParams[16];
+    std::vector<LLVMTypeRef> heapParams;
+    const size_t k_Count = callee.m_Variadic ? callee.m_Fixed : callee.m_Params.size();
+    const size_t k_Total = k_Count + (callee.m_Sret ? 1 : 0);
+    LLVMTypeRef* paramData = smallParams;
+    if (k_Total > std::size(smallParams))
+    {
+        heapParams.resize(k_Total);
+        paramData = heapParams.data();
+    }
+    size_t idx = 0;
+    if (callee.m_Sret)
+    {
+        paramData[idx++] = m_Api.m_LlvmPointerTypeInContext(m_Context, 0);
+    }
+    // H9.1a: a variadic declares only its fixed params (`i32 (ptr, ...)`).
+    for (size_t i = 0; i < k_Count; ++i)
+    {
+        paramData[idx++] = LlvmType(callee.m_Params[i]);
+    }
+    auto* signature = m_Api.m_LlvmFunctionType(LlvmType(callee.m_Result), paramData, static_cast<unsigned>(k_Total),
+                                               callee.m_Variadic ? 1 : 0);
+    auto* created = m_Api.m_LlvmAddFunction(m_Resources.m_Module, sym.c_str(), signature);
+    AddSignatureAttributes(created, nullptr, callee);
+    m_FunctionsByName.emplace(sym, created);
+    return created;
 }
-void LlvmSink::declare(const Lowering::Callee& callee) { FunctionFor(callee); }
-void LlvmSink::declare_external(const Lowering::Callee& callee) {
-  // Hidden implies dso_local (GlobalValue::isImplicitDSOLocal): a direct call,
-  // never the GOT. R6a.1: a foreign (`extern C`) symbol may live in a shared
-  // library: default visibility.
-  auto* declared = FunctionFor(callee);
-  if (!callee.foreign) {
-    api_.LLVMSetVisibility(declared, LLVMHiddenVisibility);
-  }
+void LlvmSink::Declare(const Lowering::Callee& callee)
+{
+    FunctionFor(callee);
+}
+void LlvmSink::DeclareExternal(const Lowering::Callee& callee)
+{
+    // Hidden implies dso_local (GlobalValue::isImplicitDSOLocal): a direct call,
+    // never the GOT. R6a.1: a foreign (`extern C`) symbol may live in a shared
+    // library: default visibility.
+    auto* declared = FunctionFor(callee);
+    if (!callee.m_Foreign)
+    {
+        m_Api.m_LlvmSetVisibility(declared, LLVMHiddenVisibility);
+    }
 }
 
-}  // namespace Agni
+} // namespace Agni

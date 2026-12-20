@@ -11,18 +11,17 @@
 
 namespace Agni
 {
-auto llvm_ir(const Program& program, const Partition& partition, size_t cgu, const LoweringOptions& options)
+auto LlvmIr(const Program& program, const Partition& partition, size_t cgu, const LoweringOptions& options)
     -> LowerTextOutcome
 {
     const auto& target = *program.m_Target;
     Lowering::IrTypes types;
     Lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
     auto outcome = Lowering::Lower(program, partition, cgu, options, types, sink);
-    if (!outcome.ok())
+    if (!outcome.Ok())
     {
-        return LowerTextOutcome{{}, outcome.failure, std::move(outcome.message),
-                                std::move(outcome.diagnostic)};
+        return LowerTextOutcome{{}, outcome.m_Failure, std::move(outcome.m_Message), std::move(outcome.m_Diagnostic)};
     }
-    return LowerTextOutcome{sink.finish(), Lowering::LowerFailureKind::None, {}, std::nullopt};
+    return LowerTextOutcome{sink.Finish(), Lowering::LowerFailureKind::None, {}, std::nullopt};
 }
 } // namespace Agni

@@ -208,7 +208,7 @@ auto ProbeTypeLayout(const Program& program, const Type& t, const std::vector<Ge
     active.erase(root->m_Name);
     const bool k_Bitfields = Layout::HasBitfields(*root);
     const StorageLayout k_Natural =
-        k_Bitfields ? Layout::CStructPlaces(*root, owns, *program.m_Target).whole : ProbeFinishRecord(running);
+        k_Bitfields ? Layout::CStructPlaces(*root, owns, *program.m_Target).m_Whole : ProbeFinishRecord(running);
     const StorageLayout k_Whole = Layout::Aligned(k_Natural, Layout::RecordAlignment(root->m_Annotations));
     if (k_Bitfields)
     {
@@ -259,7 +259,7 @@ auto CheckProbePadding(const Program& program, const Structure& decl, const std:
     }
     const bool k_Bitfields = Layout::HasBitfields(decl);
     const StorageLayout k_Natural =
-        k_Bitfields ? Layout::CStructPlaces(decl, owns, *program.m_Target).whole : ProbeFinishRecord(running);
+        k_Bitfields ? Layout::CStructPlaces(decl, owns, *program.m_Target).m_Whole : ProbeFinishRecord(running);
     const StorageLayout k_Whole = Layout::Aligned(k_Natural, Layout::RecordAlignment(decl.m_Annotations));
     if (k_Bitfields)
     {

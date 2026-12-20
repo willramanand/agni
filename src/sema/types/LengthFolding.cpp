@@ -635,7 +635,7 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
                                  e.m_Span);
                 return {};
             }
-            return {Wide(*k_Query == "size_of" ? types.alloc_size(*k_Laid) : types.alignment(*k_Laid)), nullptr};
+            return {Wide(*k_Query == "size_of" ? types.AllocSize(*k_Laid) : types.Alignment(*k_Laid)), nullptr};
         }
         if (const Function* f = ReadyConstFn(program, unit, e.m_Text))
         {

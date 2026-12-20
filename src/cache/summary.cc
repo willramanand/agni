@@ -650,18 +650,18 @@ SummaryCopies CollectSummaryCopies(
     const std::vector<std::optional<std::vector<std::string>>>& callees) {
   SummaryCopies copies;
   copies.deps.resize(program.m_Units.size());
-  if (!cgus.cross_unit_inline) {
+  if (!cgus.m_CrossUnitInline) {
     return copies;
   }
-  for (size_t i = 0; i < callees.size() && i < cgus.cgus.size(); ++i) {
+  for (size_t i = 0; i < callees.size() && i < cgus.m_Cgus.size(); ++i) {
     if (!callees[i]) {
       continue;
     }
-    const size_t unit = cgus.cgus[i].unit;
+    const size_t unit = cgus.m_Cgus[i].m_Unit;
     for (const auto& entry : *callees[i]) {
       const auto [name, loop_hot] = DecodeCrossUnitCallee(entry);
-      const auto found = cgus.functions.find(name);
-      if (found == cgus.functions.end()) {
+      const auto found = cgus.m_Functions.find(name);
+      if (found == cgus.m_Functions.end()) {
         continue;
       }
       const auto from = CopiedFrom(cgus, *found->second, loop_hot, 0);

@@ -6,13 +6,13 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // Shared by substitution, expression rechecks and replay.
-int MaxSymbolInFn(const Function& fn);
-bool CanQueryStorageLayout(const Program& program, const Type& type,
-                           int depth = 0);
-const std::string& RecheckMode();
-bool RecheckDisabled();
+auto MaxSymbolInFn(const Function& fn) -> int;
+auto CanQueryStorageLayout(const Program& program, const Type& type, int depth = 0) -> bool;
+auto RecheckMode() -> const std::string&;
+auto RecheckDisabled() -> bool;
 
-}  // namespace Agni
+} // namespace Agni

@@ -6,7 +6,8 @@
 #include <utility>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 
 class Instantiator;
 struct Function;
@@ -17,9 +18,7 @@ struct Type;
 // The same provider ordering and layout roots are used for copied and
 // separately owned instances.
 void CollectNamedTypes(const Type& t, std::set<std::string>& out);
-void SortUniqueGenericProviders(
-    std::vector<std::pair<size_t, const Function*>>& providers);
-void AssignInstanceShards(const Program& program,
-                          const Instantiator& instantiator, Partition& result);
+void SortUniqueGenericProviders(std::vector<std::pair<size_t, const Function*>>& providers);
+void AssignInstanceShards(const Program& program, const Instantiator& instantiator, Partition& result);
 
-}  // namespace Agni
+} // namespace Agni

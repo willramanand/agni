@@ -8,84 +8,106 @@
 #include "backend/llvm/Emit.hpp"
 #include "platform/O1Pipeline.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
+namespace
+{
 // LLVM 23 new pass manager pipeline string for ThinLTO pre-link at optimization
 // level `opt_level` (1 -> thinlto-pre-link<O1>, 2 -> thinlto-pre-link<O2>, 3 ->
 // thinlto-pre-link<O3>).
-std::string ThinLtoPipeline(int opt_level) {
-  if (opt_level == 1) {
-    return "thinlto-pre-link<O1>";
-  }
-  if (opt_level >= 3) {
-    return "thinlto-pre-link<O3>";
-  }
-  return "thinlto-pre-link<O2>";
+auto ThinLtoPipeline(int optLevel) -> std::string
+{
+    if (optLevel == 1)
+    {
+        return "thinlto-pre-link<O1>";
+    }
+    if (optLevel >= 3)
+    {
+        return "thinlto-pre-link<O3>";
+    }
+    return "thinlto-pre-link<O2>";
 }
-}  // namespace
-OptRecipe SelectOptRecipe(const EmitOptions& options) {
-  if (!options.optimize) {
-    return {"default<O0>"};
-  }
-  if (options.opt_level != 1) {
-    const auto codegen = options.opt_level >= 3 ? LLVMCodeGenLevelAggressive
-                                                : LLVMCodeGenLevelDefault;
-    if (options.thin_lto) {
-      return {
-          ThinLtoPipeline(options.opt_level), codegen, true, true, true, true};
+} // namespace
+auto SelectOptRecipe(const EmitOptions& options) -> OptRecipe
+{
+    if (!options.m_Optimize)
+    {
+        return {"default<O0>"};
     }
-    return {options.opt_level >= 3 ? "default<O3>" : "default<O2>",
-            codegen,
-            true,
-            true,
-            true,
-            true};
-  }
-  const std::string text = O1PipelineOverride();
-  if (!O1PipelineValid(text)) {
-    return {};
-  }
-  if (text.empty()) {
-    // D-P2.36: O1 IR + CodeGenOpt::Less + loop unrolling. Unrolling off made
-    // the 100k codegen 22x slower (SelectionDAG on the O1 IR) and SIMD
-    // loops 1.5x slower; the vectorizers bought nothing on the kernels
-    // (history.md#fast-builds-p2 Notes `### a6`).
-    return {options.thin_lto ? ThinLtoPipeline(1) : std::string("default<O1>"),
-            LLVMCodeGenLevelLess,
-            false,
-            false,
-            false,
-            true};
-  }
-  // A/B hook: `<pipeline>;cg=..;vec;slp;interleave;unroll` (unknown tokens ->
-  // malformed).
-  OptRecipe recipe{text.substr(0, text.find(';')), LLVMCodeGenLevelLess};
-  for (size_t at = text.find(';'); at != std::string::npos;) {
-    const size_t end = text.find(';', at + 1);
-    const std::string token = text.substr(at + 1, end - at - 1);
-    if (token == "cg=none") {
-      recipe.codegen = LLVMCodeGenLevelNone;
-    } else if (token == "cg=less") {
-      recipe.codegen = LLVMCodeGenLevelLess;
-    } else if (token == "cg=default") {
-      recipe.codegen = LLVMCodeGenLevelDefault;
-    } else if (token == "cg=aggressive") {
-      recipe.codegen = LLVMCodeGenLevelAggressive;
-    } else if (token == "vec") {
-      recipe.loop_vectorize = true;
-    } else if (token == "slp") {
-      recipe.slp_vectorize = true;
-    } else if (token == "interleave") {
-      recipe.interleave = true;
-    } else if (token == "unroll") {
-      recipe.unroll = true;
-    } else {
-      return {};
+    if (options.m_OptLevel != 1)
+    {
+        const auto k_Codegen = options.m_OptLevel >= 3 ? LLVMCodeGenLevelAggressive : LLVMCodeGenLevelDefault;
+        if (options.m_ThinLto)
+        {
+            return {ThinLtoPipeline(options.m_OptLevel), k_Codegen, true, true, true, true};
+        }
+        return {options.m_OptLevel >= 3 ? "default<O3>" : "default<O2>", k_Codegen, true, true, true, true};
     }
-    at = end;
-  }
-  return recipe;
+    const std::string k_Text = O1PipelineOverride();
+    if (!O1PipelineValid(k_Text))
+    {
+        return {};
+    }
+    if (k_Text.empty())
+    {
+        // D-P2.36: O1 IR + CodeGenOpt::Less + loop unrolling. Unrolling off made
+        // the 100k codegen 22x slower (SelectionDAG on the O1 IR) and SIMD
+        // loops 1.5x slower; the vectorizers bought nothing on the kernels
+        // (history.md#fast-builds-p2 Notes `### a6`).
+        return {options.m_ThinLto ? ThinLtoPipeline(1) : std::string("default<O1>"),
+                LLVMCodeGenLevelLess,
+                false,
+                false,
+                false,
+                true};
+    }
+    // A/B hook: `<pipeline>;cg=..;vec;slp;interleave;unroll` (unknown tokens ->
+    // malformed).
+    OptRecipe recipe{k_Text.substr(0, k_Text.find(';')), LLVMCodeGenLevelLess};
+    for (size_t at = k_Text.find(';'); at != std::string::npos;)
+    {
+        const size_t end = k_Text.find(';', at + 1);
+        const std::string k_Token = k_Text.substr(at + 1, end - at - 1);
+        if (k_Token == "cg=none")
+        {
+            recipe.m_Codegen = LLVMCodeGenLevelNone;
+        }
+        else if (k_Token == "cg=less")
+        {
+            recipe.m_Codegen = LLVMCodeGenLevelLess;
+        }
+        else if (k_Token == "cg=default")
+        {
+            recipe.m_Codegen = LLVMCodeGenLevelDefault;
+        }
+        else if (k_Token == "cg=aggressive")
+        {
+            recipe.m_Codegen = LLVMCodeGenLevelAggressive;
+        }
+        else if (k_Token == "vec")
+        {
+            recipe.m_LoopVectorize = true;
+        }
+        else if (k_Token == "slp")
+        {
+            recipe.m_SlpVectorize = true;
+        }
+        else if (k_Token == "interleave")
+        {
+            recipe.m_Interleave = true;
+        }
+        else if (k_Token == "unroll")
+        {
+            recipe.m_Unroll = true;
+        }
+        else
+        {
+            return {};
+        }
+        at = end;
+    }
+    return recipe;
 }
 
-}  // namespace Agni
+} // namespace Agni

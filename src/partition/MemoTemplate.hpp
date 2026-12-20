@@ -4,18 +4,19 @@
 
 #include "partition/Instantiator.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Function;
 
-struct MemoTemplate {
-  int next_sym = 0;
-  bool parallel = false;
-  std::vector<Instantiator::ParamWarmSpec> param_types;
+struct MemoTemplate
+{
+    int m_NextSym = 0;
+    bool m_Parallel = false;
+    std::vector<Instantiator::ParamWarmSpec> m_ParamTypes;
 };
 // Pointers into the checked function and its type declarations are borrowed
 // for one replay. Scan once even when the template has many instances.
-MemoTemplate AnalyzeMemoTemplate(const Instantiator& instantiator,
-                                 const Function& tmpl);
+auto AnalyzeMemoTemplate(const Instantiator& instantiator, const Function& tmpl) -> MemoTemplate;
 
-}  // namespace Agni
+} // namespace Agni

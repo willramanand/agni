@@ -54,169 +54,210 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::Lowering {
-namespace {
-enum class Eight : uint8_t { None, Integer, Sse, Memory };
-Eight merge(Eight a, Eight b) {
-    if (a == b || b == Eight::None) {
+namespace Agni::Lowering
+{
+namespace
+{
+enum class Eight : uint8_t
+{
+    None,
+    Integer,
+    Sse,
+    Memory
+};
+auto Merge(Eight a, Eight b) -> Eight
+{
+    if (a == b || b == Eight::None)
+    {
         return a;
     }
-    if (a == Eight::None) {
+    if (a == Eight::None)
+    {
         return b;
     }
-    if (a == Eight::Memory || b == Eight::Memory) {
+    if (a == Eight::Memory || b == Eight::Memory)
+    {
         return Eight::Memory;
     }
     return a == Eight::Integer || b == Eight::Integer ? Eight::Integer : Eight::Sse;
 }
-uint64_t round_up(uint64_t value, uint64_t align) {
+auto RoundUp(uint64_t value, uint64_t align) -> uint64_t
+{
     return (value + align - 1) / align * align;
 }
 // One scalar of a record at bit `bit` (`bits` wide). `view` = inside the IR shape clang builds
 // (a union keeps only its best-aligned, then largest member); a bitfield never types a part.
 // `pad` = a byte of the `[N x i8]` tail clang appends to a union's IR shape when its best
 // member is shorter than the union: it types a part but holds no user data and no class.
-struct Leaf {
-    uint64_t bit = 0, bits = 0;
-    IrType type;
-    bool fp = false, view = true, bitfield = false, pad = false;
+struct Leaf
+{
+    uint64_t m_Bit = 0, m_Bits = 0;
+    class IrType m_Type;
+    bool m_Fp = false, m_View = true, m_Bitfield = false, m_Pad = false;
 };
 // LLVM x86_64 datalayout: alloc size / ABI alignment of a coercion part.
-uint64_t part_size(IrType type) {
-    if (type->kind == IrTypeNode::Int) {
-        return type->bits <= 8 ? 1 : type->bits <= 16 ? 2 : type->bits <= 32 ? 4 : 8;
+auto PartSize(class IrType type) -> uint64_t
+{
+    if (type->m_Kind == IrTypeNode::Kind::Int)
+    {
+        return type->m_Bits <= 8 ? 1 : type->m_Bits <= 16 ? 2 : type->m_Bits <= 32 ? 4 : 8;
     }
-    return type->kind == IrTypeNode::Float ? 4 : 8;
+    return type->m_Kind == IrTypeNode::Kind::Float ? 4 : 8;
 }
 } // namespace
 
-CPass Backend::c_pass(const Type& type, bool result, CRegisters* registers, CAggregateRule rule) {
-    if (type.NullNiche()) {
+auto Backend::ClassifyCPass(const Type& type, bool result, CRegisters* registers, CAggregateRule rule) -> struct CPass
+{
+    if (type.NullNiche())
+    {
         // R6a.7 slice 2: the null niche, one pointer register like any C pointer.
-        if (registers && !result && registers->integer > 0) {
-            --registers->integer;
+        if (registers && !result && registers->m_Integer > 0)
+        {
+            --registers->m_Integer;
         }
-        CPass out{CPass::Kind::Coerce, types.ptr(), 8};
-        out.nullable = true;
+        CPass out{CPass::Kind::Coerce, m_Types.Ptr(), 8};
+        out.m_Nullable = true;
         return out;
     }
-    if (!memory(type)) {
-        if (rule == CAggregateRule::Win64 && type.Integer() && type.Bits() == 128) {
-            if (result) {
-                return {CPass::Kind::Coerce, types.vector(2, types.i64()), 16};
+    if (!Memory(type))
+    {
+        if (rule == CAggregateRule::Win64 && type.Integer() && type.Bits() == 128)
+        {
+            if (result)
+            {
+                return {CPass::Kind::Coerce, m_Types.Vector(2, m_Types.I64()), 16};
             }
             return {CPass::Kind::Indirect, {}, 16};
         }
         return {};
     }
-    const auto layout = storage_layout(program, type);
-    const uint64_t size = layout.m_Size;
-    if (rule == CAggregateRule::SysV) {
-        return sysv_pass(type, result, registers);
+    const auto k_Layout = ComputeStorageLayout(m_Program, type);
+    const uint64_t k_Size = k_Layout.m_Size;
+    if (rule == CAggregateRule::SysV)
+    {
+        return SysvPass(type, result, registers);
     }
-    if (rule == CAggregateRule::Aapcs64) {
-        return aapcs64_pass(type, result);
+    if (rule == CAggregateRule::Aapcs64)
+    {
+        return Aapcs64Pass(type, result);
     }
-    if (rule != CAggregateRule::Win64) {
-        fail_internal("internal error: C record by value on a target without the rule");
+    if (rule != CAggregateRule::Win64)
+    {
+        FailInternal("internal error: C record by value on a target without the rule");
         return {};
     }
-    if (size == 1 || size == 2 || size == 4 || size == 8) {
-        return {CPass::Kind::Coerce, types.integer(static_cast<unsigned>(size * 8)), layout.m_Align};
+    if (k_Size == 1 || k_Size == 2 || k_Size == 4 || k_Size == 8)
+    {
+        return {CPass::Kind::Coerce, m_Types.Integer(static_cast<unsigned>(k_Size * 8)), k_Layout.m_Align};
     }
-    return {CPass::Kind::Indirect, {}, layout.m_Align};
-}
-CPass Backend::sysv_pass(const Type& type, bool result, CRegisters* registers) {
-    const auto layout = storage_layout(program, type);
-    const uint64_t size = layout.m_Size;
+    return {CPass::Kind::Indirect, {}, k_Layout.m_Align};
+} auto Backend::SysvPass(const Type& type, bool result, CRegisters* registers) -> CPass
+{
+    const auto k_Layout = ComputeStorageLayout(m_Program, type);
+    const uint64_t k_Size = k_Layout.m_Size;
     std::vector<Leaf> leaves;
     bool unaligned = false;
-    std::function<void(const Type&, uint64_t, bool)> walk = [&](const Type& t, uint64_t at,
-                                                                bool view) {
-        if (t.m_Form == Type::Form::Array) {
-            const auto element = storage_layout(program, *t.m_Element);
-            unaligned = unaligned || at % element.m_Align != 0;
-            for (uint64_t i = 0; i < t.m_Length; ++i) {
-                walk(*t.m_Element, at + i * element.m_Size, view);
+    std::function<void(const Type&, uint64_t, bool)> walk = [&](const Type& t, uint64_t at, bool view)
+    {
+        if (t.m_Form == Type::Form::Array)
+        {
+            const auto k_Element = ComputeStorageLayout(m_Program, *t.m_Element);
+            unaligned = unaligned || at % k_Element.m_Align != 0;
+            for (uint64_t i = 0; i < t.m_Length; ++i)
+            {
+                walk(*t.m_Element, at + i * k_Element.m_Size, view);
             }
             return;
         }
-        if (t.Pointer() || t.FnPointer() || t.NullNiche()) {
-            leaves.push_back({at * 8, 64, types.ptr(), false, view});
+        if (t.Pointer() || t.FnPointer() || t.NullNiche())
+        {
+            leaves.push_back({at * 8, 64, m_Types.Ptr(), false, view});
             return;
         }
         const Structure* record = nullptr;
-        if (t.m_Form == Type::Form::Named && !t.m_Args && program.m_Structures) {
-            const auto found = program.m_Structures->find(t.m_Name.Str());
-            record = found != program.m_Structures->end() ? found->second : nullptr;
+        if (t.m_Form == Type::Form::Named && !t.m_Args && m_Program.m_Structures)
+        {
+            const auto k_Found = m_Program.m_Structures->find(t.m_Name.Str());
+            record = k_Found != m_Program.m_Structures->end() ? k_Found->second : nullptr;
         }
-        if (record && record->m_Distinct) {
+        if (record && record->m_Distinct)
+        {
             walk(record->m_Fields.at(0).m_Type, at, view);
             return;
         }
-        if (record && record->m_CLayout) {
+        if (record && record->m_CLayout)
+        {
             std::vector<StorageLayout> own;
             own.reserve(record->m_Fields.size());
-            for (const auto& field : record->m_Fields) {
-                own.push_back(Layout::FieldLayout(storage_layout(program, field.m_Type), *record,
-                                                   field, *program.m_Target));
+            for (const auto& field : record->m_Fields)
+            {
+                own.push_back(Layout::FieldLayout(ComputeStorageLayout(m_Program, field.m_Type), *record, field,
+                                                  *m_Program.m_Target));
             }
-            if (record->m_CUnion) {
+            if (record->m_CUnion)
+            {
                 // clang's union IR: the member of the largest alignment, then size (first wins).
                 size_t best = 0;
-                for (size_t i = 1; i < own.size(); ++i) {
-                    const auto a = storage_layout(program, record->m_Fields[i].m_Type);
-                    const auto b = storage_layout(program, record->m_Fields[best].m_Type);
-                    if (a.m_Align > b.m_Align || (a.m_Align == b.m_Align && a.m_Size > b.m_Size)) {
+                for (size_t i = 1; i < own.size(); ++i)
+                {
+                    const auto k_A = ComputeStorageLayout(m_Program, record->m_Fields[i].m_Type);
+                    const auto k_B = ComputeStorageLayout(m_Program, record->m_Fields[best].m_Type);
+                    if (k_A.m_Align > k_B.m_Align || (k_A.m_Align == k_B.m_Align && k_A.m_Size > k_B.m_Size))
+                    {
                         best = i;
                     }
                 }
-                for (size_t i = 0; i < own.size(); ++i) {
+                for (size_t i = 0; i < own.size(); ++i)
+                {
                     walk(record->m_Fields[i].m_Type, at, view && i == best);
                 }
-                const uint64_t whole = storage_layout(program, t).m_Size;
-                for (uint64_t byte = own.empty() ? 0 : own[best].m_Size; byte < whole; ++byte) {
-                    leaves.push_back({(at + byte) * 8, 8, types.i8(), false, view, false, true});
+                const uint64_t k_Whole = ComputeStorageLayout(m_Program, t).m_Size;
+                for (uint64_t byte = own.empty() ? 0 : own[best].m_Size; byte < k_Whole; ++byte)
+                {
+                    leaves.push_back({(at + byte) * 8, 8, m_Types.I8(), false, view, false, true});
                 }
                 return;
             }
-            if (Layout::HasBitfields(*record)) {
-                const auto places = Layout::CStructPlaces(*record, own, *program.m_Target);
-                for (size_t i = 0; i < own.size(); ++i) {
-                    const auto& place = places.fields[i];
-                    const uint64_t offset = at + place.byte_offset;
-                    if (place.bit_width != 0) {
-                        leaves.push_back({offset * 8 + place.bit_offset, place.bit_width,
-                                          types.integer(static_cast<unsigned>(place.bit_width)),
-                                          false, view, true});
+            if (Layout::HasBitfields(*record))
+            {
+                const auto k_Places = Layout::CStructPlaces(*record, own, *m_Program.m_Target);
+                for (size_t i = 0; i < own.size(); ++i)
+                {
+                    const auto& place = k_Places.m_Fields[i];
+                    const uint64_t k_Offset = at + place.m_ByteOffset;
+                    if (place.m_BitWidth != 0)
+                    {
+                        leaves.push_back({k_Offset * 8 + place.m_BitOffset, place.m_BitWidth,
+                                          m_Types.Integer(static_cast<unsigned>(place.m_BitWidth)), false, view, true});
                         continue;
                     }
                     unaligned = unaligned ||
-                                offset % storage_layout(program, record->m_Fields[i].m_Type).m_Align != 0;
-                    walk(record->m_Fields[i].m_Type, offset, view);
+                                k_Offset % ComputeStorageLayout(m_Program, record->m_Fields[i].m_Type).m_Align != 0;
+                    walk(record->m_Fields[i].m_Type, k_Offset, view);
                 }
                 return;
             }
             uint64_t offset = 0;
-            for (size_t i = 0; i < own.size(); ++i) {
-                offset = round_up(offset, own[i].m_Align);
-                const auto natural = storage_layout(program, record->m_Fields[i].m_Type);
-                unaligned = unaligned || (at + offset) % natural.m_Align != 0;
+            for (size_t i = 0; i < own.size(); ++i)
+            {
+                offset = RoundUp(offset, own[i].m_Align);
+                const auto k_Natural = ComputeStorageLayout(m_Program, record->m_Fields[i].m_Type);
+                unaligned = unaligned || (at + offset) % k_Natural.m_Align != 0;
                 walk(record->m_Fields[i].m_Type, at + offset, view);
                 offset += own[i].m_Size;
             }
             return;
         }
-        if (t.m_Form == Type::Form::Named && t.Floating()) {
-            const bool wide = t.Bits() == 64;
-            leaves.push_back(
-                {at * 8, wide ? 64U : 32U, wide ? types.f64() : types.f32(), true, view});
+        if (t.m_Form == Type::Form::Named && t.Floating())
+        {
+            const bool k_Wide = t.Bits() == 64;
+            leaves.push_back({at * 8, k_Wide ? 64U : 32U, k_Wide ? m_Types.F64() : m_Types.F32(), true, view});
             return;
         }
-        if (t.m_Form == Type::Form::Named && t.Bits() != 0) {
-            const auto bits = static_cast<uint64_t>(storage_layout(program, t).m_Size * 8);
-            leaves.push_back(
-                {at * 8, bits, types.integer(static_cast<unsigned>(bits)), false, view});
+        if (t.m_Form == Type::Form::Named && t.Bits() != 0)
+        {
+            const auto k_Bits = static_cast<uint64_t>(ComputeStorageLayout(m_Program, t).m_Size * 8);
+            leaves.push_back({at * 8, k_Bits, m_Types.Integer(static_cast<unsigned>(k_Bits)), false, view});
             return;
         }
         // Unreachable: the checker admits only scalars, pointers, arrays, c enums / distinct
@@ -224,556 +265,673 @@ CPass Backend::sysv_pass(const Type& type, bool result, CRegisters* registers) {
         assert(false && "C record field without a SysV class");
     };
     walk(type, 0, true);
-    Eight lo = Eight::None, hi = Eight::None;
-    if (size > 16 || unaligned) {
+    Eight lo = Eight::None;
+    Eight hi = Eight::None;
+    if (k_Size > 16 || unaligned)
+    {
         lo = Eight::Memory;
-    } else {
-        for (const auto& leaf : leaves) {
-            if (leaf.pad) {
+    }
+    else
+    {
+        for (const auto& leaf : leaves)
+        {
+            if (leaf.m_Pad)
+            {
                 continue;
             }
-            const Eight kind = leaf.fp ? Eight::Sse : Eight::Integer;
-            for (uint64_t e = leaf.bit / 64; e <= (leaf.bit + leaf.bits - 1) / 64; ++e) {
-                (e == 0 ? lo : hi) = merge(e == 0 ? lo : hi, kind);
+            const Eight k_Kind = leaf.m_Fp ? Eight::Sse : Eight::Integer;
+            for (uint64_t e = leaf.m_Bit / 64; e <= (leaf.m_Bit + leaf.m_Bits - 1) / 64; ++e)
+            {
+                (e == 0 ? lo : hi) = Merge(e == 0 ? lo : hi, k_Kind);
             }
         }
     }
-    const auto no_user_data = [&](uint64_t from, uint64_t to) {
-        return std::none_of(leaves.begin(), leaves.end(), [&](const Leaf& leaf) {
-            return !leaf.pad && leaf.bit < to && leaf.bit + leaf.bits > from;
-        });
+    const auto k_NoUserData = [&](uint64_t from, uint64_t to)
+    {
+        return std::none_of(leaves.begin(), leaves.end(),
+                            [&](const Leaf& leaf)
+                            {
+                                return !leaf.m_Pad && leaf.m_Bit < to && leaf.m_Bit + leaf.m_Bits > from;
+                            });
     };
-    const auto leaf_at = [&](uint64_t bit, bool fp) -> const Leaf* {
-        for (const auto& leaf : leaves) {
-            if (leaf.view && !leaf.bitfield && leaf.fp == fp && leaf.bit == bit) {
+    const auto k_LeafAt = [&](uint64_t bit, bool fp) -> const Leaf*
+    {
+        for (const auto& leaf : leaves)
+        {
+            if (leaf.m_View && !leaf.m_Bitfield && leaf.m_Fp == fp && leaf.m_Bit == bit)
+            {
                 return &leaf;
             }
         }
         return nullptr;
     };
-    const auto integer_part = [&](uint64_t offset) {
-        if (const auto* leaf = leaf_at(offset * 8, false)) {
-            if (leaf->type == types.ptr() || leaf->type == types.i64()) {
-                return leaf->type;
+    const auto k_IntegerPart = [&](uint64_t offset)
+    {
+        if (const auto* leaf = k_LeafAt(offset * 8, false))
+        {
+            if (leaf->m_Type == m_Types.Ptr() || leaf->m_Type == m_Types.I64())
+            {
+                return leaf->m_Type;
             }
-            if ((leaf->bits == 8 || leaf->bits == 16 || leaf->bits == 32) &&
-                no_user_data(offset * 8 + leaf->bits, offset * 8 + 64)) {
-                return leaf->type;
+            if ((leaf->m_Bits == 8 || leaf->m_Bits == 16 || leaf->m_Bits == 32) &&
+                k_NoUserData(offset * 8 + leaf->m_Bits, offset * 8 + 64))
+            {
+                return leaf->m_Type;
             }
         }
-        return types.integer(static_cast<unsigned>(std::min<uint64_t>(size - offset, 8) * 8));
+        return m_Types.Integer(static_cast<unsigned>(std::min<uint64_t>(k_Size - offset, 8) * 8));
     };
-    const auto sse_part = [&](uint64_t offset) {
-        const auto* first = leaf_at(offset * 8, true);
-        if (!first || first->type == types.f64()) {
-            return types.f64();
+    const auto k_SsePart = [&](uint64_t offset)
+    {
+        const auto* first = k_LeafAt(offset * 8, true);
+        if (!first || first->m_Type == m_Types.F64())
+        {
+            return m_Types.F64();
         }
-        const auto* second = size - offset > 4 ? leaf_at(offset * 8 + 32, true) : nullptr;
-        return second && second->type == types.f32() ? types.vector(2, types.f32()) : types.f32();
+        const auto* second = k_Size - offset > 4 ? k_LeafAt(offset * 8 + 32, true) : nullptr;
+        return second && second->m_Type == m_Types.F32() ? m_Types.Vector(2, m_Types.F32()) : m_Types.F32();
     };
     // Memory, or not enough registers: clang getIndirectResult (byval; an eightbyte record once
     // no INTEGER register is left travels as `iN` on the stack instead).
-    const auto indirect = [&]() -> CPass {
-        if (result) {
-            if (registers && registers->integer > 0) {
-                --registers->integer; // the sret pointer
+    const auto k_Indirect = [&]() -> CPass
+    {
+        if (result)
+        {
+            if (registers && registers->m_Integer > 0)
+            {
+                --registers->m_Integer; // the sret pointer
             }
-            return {CPass::Kind::Indirect, {}, layout.m_Align};
+            return {CPass::Kind::Indirect, {}, k_Layout.m_Align};
         }
-        const uint64_t align = std::max<uint64_t>(layout.m_Align, 8);
-        if (registers && registers->integer == 0 && align == 8 && size <= 8) {
-            return {CPass::Kind::Coerce, types.integer(static_cast<unsigned>(size * 8)),
-                    layout.m_Align};
+        const uint64_t k_Align = std::max<uint64_t>(k_Layout.m_Align, 8);
+        if (registers && registers->m_Integer == 0 && k_Align == 8 && k_Size <= 8)
+        {
+            return {CPass::Kind::Coerce, m_Types.Integer(static_cast<unsigned>(k_Size * 8)), k_Layout.m_Align};
         }
-        CPass out{CPass::Kind::Indirect, {}, align};
-        out.byval = true;
+        CPass out{CPass::Kind::Indirect, {}, k_Align};
+        out.m_Byval = true;
         return out;
     };
-    if (lo == Eight::Memory || hi == Eight::Memory) {
-        return indirect();
+    if (lo == Eight::Memory || hi == Eight::Memory)
+    {
+        return k_Indirect();
     }
     // A zero-size record by value is E0609 on every target, and a sized record's first
     // eightbyte holds a leaf or padding bytes (test_sysv_record_leaves_all_classed).
     assert(lo != Eight::None && "SysV record with an empty first eightbyte");
-    const unsigned need_int = (lo == Eight::Integer) + (hi == Eight::Integer);
-    const unsigned need_sse = (lo == Eight::Sse) + (hi == Eight::Sse);
-    if (registers && !result && (registers->integer < need_int || registers->sse < need_sse)) {
-        return indirect();
+    const unsigned k_NeedInt = (lo == Eight::Integer) + (hi == Eight::Integer);
+    const unsigned k_NeedSse = (lo == Eight::Sse) + (hi == Eight::Sse);
+    if (registers && !result && (registers->m_Integer < k_NeedInt || registers->m_Sse < k_NeedSse))
+    {
+        return k_Indirect();
     }
-    if (registers && !result) {
-        registers->integer -= need_int;
-        registers->sse -= need_sse;
+    if (registers && !result)
+    {
+        registers->m_Integer -= k_NeedInt;
+        registers->m_Sse -= k_NeedSse;
     }
-    CPass out{CPass::Kind::Coerce, lo == Eight::Integer ? integer_part(0) : sse_part(0),
-              layout.m_Align};
+    CPass out{CPass::Kind::Coerce, lo == Eight::Integer ? k_IntegerPart(0) : k_SsePart(0), k_Layout.m_Align};
     // An `i128` at offset 0 of the IR shape (both eightbytes INTEGER): clang passes the record
     // as that one `i128` (RAX:RDX / two GPRs) instead of the `{ i64, i64 }` pair.
-    if (const auto* wide = leaf_at(0, false);
-        wide && wide->bits == 128 && lo == Eight::Integer && hi == Eight::Integer) {
-        out.coerce = wide->type;
+    if (const auto* wide = k_LeafAt(0, false);
+        wide && wide->m_Bits == 128 && lo == Eight::Integer && hi == Eight::Integer)
+    {
+        out.m_Coerce = wide->m_Type;
         return out;
     }
-    if (hi != Eight::None) {
-        out.coerce_hi = hi == Eight::Integer ? integer_part(8) : sse_part(8);
+    if (hi != Eight::None)
+    {
+        out.m_CoerceHi = hi == Eight::Integer ? k_IntegerPart(8) : k_SsePart(8);
         // GetX86_64ByValArgumentPair: the second part must start at byte 8.
-        const uint64_t hi_align = part_size(out.coerce_hi); // = its ABI alignment
-        if (round_up(part_size(out.coerce), hi_align) != 8) {
-            out.coerce = out.coerce->kind == IrTypeNode::Float ? types.f64() : types.i64();
+        const uint64_t k_HiAlign = PartSize(out.m_CoerceHi); // = its ABI alignment
+        if (RoundUp(PartSize(out.m_Coerce), k_HiAlign) != 8)
+        {
+            out.m_Coerce = out.m_Coerce->m_Kind == IrTypeNode::Kind::Float ? m_Types.F64() : m_Types.I64();
         }
     }
     return out;
 }
-std::optional<Backend::Homogeneous> Backend::homogeneous(const Type& type, bool x86) {
+auto Backend::FindHomogeneous(const Type& type, bool x86) -> std::optional<Backend::Homogeneous>
+{
     // clang isHomogeneousAggregate: the first base fixes vector-ness and size; every leaf must
     // match both (so f16 + bf16 mix, the base type is the first). Members add up in a struct,
     // take the max in a union, multiply in an array; a record with padding is no aggregate.
     IrType base;
-    uint64_t base_size = 0;
-    bool base_vector = false;
+    uint64_t baseSize = 0;
+    bool baseVector = false;
     std::vector<std::pair<uint64_t, IrType>> slots; // first leaf at each base-sized offset
-    std::function<bool(const Type&, uint64_t, uint64_t&)> walk = [&](const Type& t, uint64_t at,
-                                                                     uint64_t& members) {
+    std::function<bool(const Type&, uint64_t, uint64_t&)> walk = [&](const Type& t, uint64_t at, uint64_t& members)
+    {
         members = 0;
-        if (t.m_Form == Type::Form::Array) {
-            const auto element = storage_layout(program, *t.m_Element);
-            for (uint64_t i = 0; i < t.m_Length; ++i) {
+        if (t.m_Form == Type::Form::Array)
+        {
+            const auto k_Element = ComputeStorageLayout(m_Program, *t.m_Element);
+            for (uint64_t i = 0; i < t.m_Length; ++i)
+            {
                 uint64_t one = 0;
-                if (!walk(*t.m_Element, at + i * element.m_Size, one)) {
+                if (!walk(*t.m_Element, at + i * k_Element.m_Size, one))
+                {
                     return false;
                 }
                 members += one;
             }
             return members > 0;
         }
-        if (t.m_Form != Type::Form::Named) {
+        if (t.m_Form != Type::Form::Named)
+        {
             return false;
         }
         const Structure* record = nullptr;
-        if (!t.m_Args && program.m_Structures) {
-            const auto found = program.m_Structures->find(t.m_Name.Str());
-            record = found != program.m_Structures->end() ? found->second : nullptr;
+        if (!t.m_Args && m_Program.m_Structures)
+        {
+            const auto k_Found = m_Program.m_Structures->find(t.m_Name.Str());
+            record = k_Found != m_Program.m_Structures->end() ? k_Found->second : nullptr;
         }
-        if (record && record->m_Distinct) {
+        if (record && record->m_Distinct)
+        {
             return walk(record->m_Fields.at(0).m_Type, at, members);
         }
-        if (record && record->m_CLayout) {
-            if (Layout::HasBitfields(*record) || record->m_Fields.empty()) {
+        if (record && record->m_CLayout)
+        {
+            if (Layout::HasBitfields(*record) || record->m_Fields.empty())
+            {
                 return false;
             }
             uint64_t offset = 0;
-            for (const auto& field : record->m_Fields) {
-                const auto own = Layout::FieldLayout(storage_layout(program, field.m_Type), *record,
-                                                      field, *program.m_Target);
+            for (const auto& field : record->m_Fields)
+            {
+                const auto k_Own = Layout::FieldLayout(ComputeStorageLayout(m_Program, field.m_Type), *record, field,
+                                                       *m_Program.m_Target);
                 uint64_t one = 0;
-                offset = record->m_CUnion ? 0 : round_up(offset, own.m_Align);
-                if (!walk(field.m_Type, at + offset, one)) {
+                offset = record->m_CUnion ? 0 : RoundUp(offset, k_Own.m_Align);
+                if (!walk(field.m_Type, at + offset, one))
+                {
                     return false;
                 }
                 members = record->m_CUnion ? std::max(members, one) : members + one;
-                offset += own.m_Size;
+                offset += k_Own.m_Size;
             }
-            return base_size * members == storage_layout(program, t).m_Size;
+            return baseSize * members == ComputeStorageLayout(m_Program, t).m_Size;
         }
         IrType leaf;
-        const bool vector = t.Simd();
-        const uint64_t bytes = storage_layout(program, t).m_Size;
-        if (vector &&
-            (x86 ? bytes == 16 || bytes == 32 || bytes == 64 : bytes == 8 || bytes == 16)) {
-            leaf = ir(t);
-        } else if (!vector && t.Floating()) {
-            leaf = t.m_Name == "f16"    ? types.f16()
-                   : t.m_Name == "bf16" ? types.bf16()
-                   : t.m_Name == "f32"  ? types.f32()
-                                      : types.f64();
-        } else {
+        const bool k_Vector = t.Simd();
+        const uint64_t k_Bytes = ComputeStorageLayout(m_Program, t).m_Size;
+        if (k_Vector && (x86 ? k_Bytes == 16 || k_Bytes == 32 || k_Bytes == 64 : k_Bytes == 8 || k_Bytes == 16))
+        {
+            leaf = Ir(t);
+        }
+        else if (!k_Vector && t.Floating())
+        {
+            leaf = t.m_Name == "f16"    ? m_Types.F16()
+                   : t.m_Name == "bf16" ? m_Types.Bf16()
+                   : t.m_Name == "f32"  ? m_Types.F32()
+                                        : m_Types.F64();
+        }
+        else
+        {
             return false;
         }
-        if (!base) {
+        if (!base)
+        {
             base = leaf;
-            base_size = bytes;
-            base_vector = vector;
-        } else if (vector != base_vector || bytes != base_size) {
+            baseSize = k_Bytes;
+            baseVector = k_Vector;
+        }
+        else if (k_Vector != baseVector || k_Bytes != baseSize)
+        {
             return false;
         }
         if (std::none_of(slots.begin(), slots.end(),
-                         [&](const auto& s) { return s.first == at; })) {
+                         [&](const auto& s)
+                         {
+                             return s.first == at;
+                         }))
+        {
             slots.emplace_back(at, leaf);
         }
         members = 1;
         return true;
     };
     uint64_t members = 0;
-    if (!walk(type, 0, members) || members < 1 || members > 4 || slots.size() != members) {
+    if (!walk(type, 0, members) || members < 1 || members > 4 || slots.size() != members)
+    {
         return std::nullopt;
     }
     std::sort(slots.begin(), slots.end(),
-              [](const auto& a, const auto& b) { return a.first < b.first; });
+              [](const auto& a, const auto& b)
+              {
+                  return a.first < b.first;
+              });
     Homogeneous out{base, members, {}};
-    out.fields.reserve(slots.size());
-    for (const auto& slot : slots) {
-        out.fields.push_back(slot.second);
+    out.m_Fields.reserve(slots.size());
+    for (const auto& slot : slots)
+    {
+        out.m_Fields.push_back(slot.second);
     }
     return out;
 }
-CPass Backend::aapcs64_pass(const Type& type, bool result) {
-    const auto layout = storage_layout(program, type);
-    const uint64_t size = layout.m_Size;
-    if (const auto found = homogeneous(type, false)) {
-        if (result) {
-            return {CPass::Kind::Coerce, types.literal(found->fields, true), layout.m_Align};
+auto Backend::Aapcs64Pass(const Type& type, bool result) -> CPass
+{
+    const auto k_Layout = ComputeStorageLayout(m_Program, type);
+    const uint64_t k_Size = k_Layout.m_Size;
+    if (const auto k_Found = FindHomogeneous(type, false))
+    {
+        if (result)
+        {
+            return {CPass::Kind::Coerce, m_Types.Literal(k_Found->m_Fields, true), k_Layout.m_Align};
         }
-        CPass out{CPass::Kind::Coerce, types.array(found->members, found->base), layout.m_Align};
-        const std::string_view os = program.m_Target->os;
-        if (os != "macos" && os != "windows") {
-            out.stack_align = layout.m_Align >= 16 ? 16 : 8; // AAPCS64 C.? NSAA rounding
+        CPass out{CPass::Kind::Coerce, m_Types.Array(k_Found->m_Members, k_Found->m_Base), k_Layout.m_Align};
+        const std::string_view k_Os = m_Program.m_Target->os;
+        if (k_Os != "macos" && k_Os != "windows")
+        {
+            out.m_StackAlign = k_Layout.m_Align >= 16 ? 16 : 8; // AAPCS64 C.? NSAA rounding
         }
         return out;
     }
-    if (size > 16) {
-        return {CPass::Kind::Indirect, {}, layout.m_Align}; // caller copy / sret in x8
+    if (k_Size > 16)
+    {
+        return {CPass::Kind::Indirect, {}, k_Layout.m_Align}; // caller copy / sret in x8
     }
-    if (result && size <= 8) {
-        return {CPass::Kind::Coerce, types.integer(static_cast<unsigned>(size * 8)), layout.m_Align};
+    if (result && k_Size <= 8)
+    {
+        return {CPass::Kind::Coerce, m_Types.Integer(static_cast<unsigned>(k_Size * 8)), k_Layout.m_Align};
     }
-    if (layout.m_Align >= 16) {
-        return {CPass::Kind::Coerce, types.integer(128), layout.m_Align};
+    if (k_Layout.m_Align >= 16)
+    {
+        return {CPass::Kind::Coerce, m_Types.Integer(128), k_Layout.m_Align};
     }
-    CPass out{CPass::Kind::Coerce, size <= 8 ? types.i64() : types.array(2, types.i64()),
-              layout.m_Align};
-    out.bytes = size == 8 || size == 16 ? 0 : size;
+    CPass out{CPass::Kind::Coerce, k_Size <= 8 ? m_Types.I64() : m_Types.Array(2, m_Types.I64()), k_Layout.m_Align};
+    out.m_Bytes = k_Size == 8 || k_Size == 16 ? 0 : k_Size;
     return out;
 }
 // The Coerce value from the record bytes at `base` (CPass::bytes: only the record's own bytes,
 // zero-extended into the wider AArch64 type).
-Value Backend::c_load_coerced(const CPass& how, const Value& base, unsigned align) {
-    if (how.bytes == 0) {
-        return fn.raw_load(how.coerce, base, align, false);
+auto Backend::CLoadCoerced(const CPass& how, const Value& base, unsigned align) -> Value
+{
+    if (how.m_Bytes == 0)
+    {
+        return m_Fn.RawLoad(how.m_Coerce, base, align, false);
     }
-    const auto tail = [&](const Value& at, uint64_t bytes) {
-        auto part = fn.raw_load(types.integer(static_cast<unsigned>(bytes * 8)), at, align, false);
-        return bytes == 8 ? part : fn.cast(CastOp::Zext, part, types.i64());
+    const auto k_Tail = [&](const Value& at, uint64_t bytes)
+    {
+        auto part = m_Fn.RawLoad(m_Types.Integer(static_cast<unsigned>(bytes * 8)), at, align, false);
+        return bytes == 8 ? part : m_Fn.Cast(CastOp::Zext, part, m_Types.I64());
     };
-    if (how.coerce->kind == IrTypeNode::Int) {
-        return tail(base, how.bytes);
+    if (how.m_Coerce->m_Kind == IrTypeNode::Kind::Int)
+    {
+        return k_Tail(base, how.m_Bytes);
     }
-    auto pair = fn.poison(how.coerce);
-    pair = fn.insert(pair, fn.raw_load(types.i64(), base, align, false), 0);
-    return fn.insert(pair, tail(c_high_half(base), how.bytes - 8), 1);
+    auto pair = m_Fn.Poison(how.m_Coerce);
+    pair = m_Fn.Insert(pair, m_Fn.RawLoad(m_Types.I64(), base, align, false), 0);
+    return m_Fn.Insert(pair, k_Tail(CHighHalf(base), how.m_Bytes - 8), 1);
 }
 // Stores the Coerce value `value` as the record bytes at `base` (CPass::bytes: truncated).
-void Backend::c_store_coerced(const CPass& how, const Value& value, const Value& base,
-                              unsigned align) {
-    if (how.bytes == 0) {
-        fn.raw_store(value, base, align, false);
+void Backend::CStoreCoerced(const CPass& how, const Value& value, const Value& base, unsigned align)
+{
+    if (how.m_Bytes == 0)
+    {
+        m_Fn.RawStore(value, base, align, false);
         return;
     }
-    const auto tail = [&](const Value& part, const Value& at, uint64_t bytes) {
-        fn.raw_store(bytes == 8 ? part
-                                : fn.cast(CastOp::Trunc, part,
-                                          types.integer(static_cast<unsigned>(bytes * 8))),
-                     at, align, false);
+    const auto k_Tail = [&](const Value& part, const Value& at, uint64_t bytes)
+    {
+        m_Fn.RawStore(bytes == 8 ? part
+                                 : m_Fn.Cast(CastOp::Trunc, part, m_Types.Integer(static_cast<unsigned>(bytes * 8))),
+                      at, align, false);
     };
-    if (how.coerce->kind == IrTypeNode::Int) {
-        tail(value, base, how.bytes);
+    if (how.m_Coerce->m_Kind == IrTypeNode::Kind::Int)
+    {
+        k_Tail(value, base, how.m_Bytes);
         return;
     }
-    fn.raw_store(fn.extract(value, 0), base, align, false);
-    tail(fn.extract(value, 1), c_high_half(base), how.bytes - 8);
+    m_Fn.RawStore(m_Fn.Extract(value, 0), base, align, false);
+    k_Tail(m_Fn.Extract(value, 1), CHighHalf(base), how.m_Bytes - 8);
 }
 // H6.1b vectorcall parameters (clang WinX86_64ABIInfo::computeInfo): the first pass gives each
 // scalar float / double among the first six parameters one of six XMM registers and every HFA /
 // HVA record a pointer to a caller copy; the second pass, in parameter order, moves each HFA /
 // HVA into the XMM registers still free (`inreg` literal `{ base.. }`, one per member) while
 // enough are left. Other records and `i128` keep the win64 rule.
-std::vector<CPass> Backend::vectorcall_params(const Function& f) {
+auto Backend::VectorcallParams(const Function& f) -> std::vector<CPass>
+{
     std::vector<CPass> out;
-    unsigned free_sse = 6;
-    for (size_t i = 0; i < f.m_Parameters.size(); ++i) {
+    unsigned freeSse = 6;
+    for (size_t i = 0; i < f.m_Parameters.size(); ++i)
+    {
         const auto& type = f.m_Parameters[i].m_Type;
-        if (i < 6 && !memory(type) && type.m_Form == Type::Form::Named && type.Floating()) {
-            --free_sse;
+        if (i < 6 && !Memory(type) && type.m_Form == Type::Form::Named && type.Floating())
+        {
+            --freeSse;
         }
-        out.push_back(c_pass(type, false, nullptr, CAggregateRule::Win64));
+        out.push_back(ClassifyCPass(type, false, nullptr, CAggregateRule::Win64));
     }
-    for (size_t i = 0; i < f.m_Parameters.size(); ++i) {
+    for (size_t i = 0; i < f.m_Parameters.size(); ++i)
+    {
         const auto& type = f.m_Parameters[i].m_Type;
-        if (!memory(type) || type.m_Form == Type::Form::Array) {
+        if (!Memory(type) || type.m_Form == Type::Form::Array)
+        {
             continue;
         }
-        const auto found = homogeneous(type, true);
-        if (!found) {
+        const auto k_Found = FindHomogeneous(type, true);
+        if (!k_Found)
+        {
             continue;
         }
-        const auto align = storage_layout(program, type).m_Align;
-        if (free_sse >= found->members) {
-            free_sse -= static_cast<unsigned>(found->members);
-            out[i] = {CPass::Kind::Coerce, types.literal(found->fields, true), align};
-            out[i].inreg = true;
-        } else {
-            out[i] = {CPass::Kind::Indirect, {}, align};
+        const auto k_Align = ComputeStorageLayout(m_Program, type).m_Align;
+        if (freeSse >= k_Found->m_Members)
+        {
+            freeSse -= static_cast<unsigned>(k_Found->m_Members);
+            out[i] = {CPass::Kind::Coerce, m_Types.Literal(k_Found->m_Fields, true), k_Align};
+            out[i].m_Inreg = true;
+        }
+        else
+        {
+            out[i] = {CPass::Kind::Indirect, {}, k_Align};
         }
     }
     return out;
 }
-Callee Backend::c_signature(const Function& f) {
-    const bool extend = c_extends_small_integers(*program.m_Target, f.m_Abi);
-    const auto rule = c_aggregate_rule(*program.m_Target, f.m_Abi);
-    const bool extend_bool = c_bool_zeroext(*program.m_Target);
-    const auto extension = [&](const Type& written) {
+auto Backend::CSignature(const Function& f) -> Callee
+{
+    const bool k_Extend = c_extends_small_integers(*m_Program.m_Target, f.m_Abi);
+    const auto k_Rule = c_aggregate_rule(*m_Program.m_Target, f.m_Abi);
+    const bool k_ExtendBool = c_bool_zeroext(*m_Program.m_Target);
+    const auto k_Extension = [&](const Type& written)
+    {
         // R6a.7 slice 3: a `c enum` (a distinct) extends as its representation.
         const Type* base = &written;
-        for (size_t links = 0; links < 64 && base->m_Form == Type::Form::Named; ++links) {
-            const auto found = program.m_Structures->find(base->m_Name);
-            if (found == program.m_Structures->end() || !found->second->m_Distinct) {
+        for (size_t links = 0; links < 64 && base->m_Form == Type::Form::Named; ++links)
+        {
+            const auto k_Found = m_Program.m_Structures->find(base->m_Name);
+            if (k_Found == m_Program.m_Structures->end() || !k_Found->second->m_Distinct)
+            {
                 break;
             }
-            base = &found->second->m_Fields[0].m_Type;
+            base = &k_Found->second->m_Fields[0].m_Type;
         }
         const Type& type = *base;
         Attributes attributes;
-        if (type.m_Form == Type::Form::Named && type.m_Name == "bool") {
-            if (extend_bool) {
-                attributes.kinds.push_back(Attribute::ZeroExt);
+        if (type.m_Form == Type::Form::Named && type.m_Name == "bool")
+        {
+            if (k_ExtendBool)
+            {
+                attributes.m_Kinds.push_back(Attribute::ZeroExt);
             }
-        } else if (extend && type.Integer() && type.Bits() < 32) {
-            attributes.kinds.push_back(type.SignedInt() ? Attribute::SignExt : Attribute::ZeroExt);
+        }
+        else if (k_Extend && type.Integer() && type.Bits() < 32)
+        {
+            attributes.m_Kinds.push_back(type.SignedInt() ? Attribute::SignExt : Attribute::ZeroExt);
         }
         return attributes;
     };
     // SysV: free argument registers, consumed in order (the sret pointer first).
     CRegisters free{6, 8};
-    CRegisters* registers = rule == CAggregateRule::SysV ? &free : nullptr;
+    CRegisters* registers = k_Rule == CAggregateRule::SysV ? &free : nullptr;
     // H6.1b (clang WinX86_64ABIInfo, IsVectorCall): an HFA / HVA result comes back in XMM0-3
     // as its literal shape; parameters get theirs from vectorcall_params.
-    const bool vectorcall =
-        f.m_Abi == Agni::Abi::VectorCall && std::string_view(program.m_Target->arch) == "x86_64";
-    const auto result_hfa =
-        vectorcall && memory(f.m_Result) ? homogeneous(f.m_Result, true) : std::nullopt;
-    const auto result = result_hfa
-                            ? CPass{CPass::Kind::Coerce, types.literal(result_hfa->fields, true),
-                                    storage_layout(program, f.m_Result).m_Align}
-                            : c_pass(f.m_Result, true, registers, rule);
-    const auto vector_params = vectorcall ? vectorcall_params(f) : std::vector<CPass>{};
-    const auto result_type = [&]() {
-        if (result.kind == CPass::Kind::Indirect) {
-            return types.void_type();
+    const bool k_Vectorcall =
+        f.m_Abi == Agni::Abi::VectorCall && std::string_view(m_Program.m_Target->arch) == "x86_64";
+    const auto k_ResultHfa = k_Vectorcall && Memory(f.m_Result) ? FindHomogeneous(f.m_Result, true) : std::nullopt;
+    const auto k_Result = k_ResultHfa ? CPass{CPass::Kind::Coerce, m_Types.Literal(k_ResultHfa->m_Fields, true),
+                                              ComputeStorageLayout(m_Program, f.m_Result).m_Align}
+                                      : ClassifyCPass(f.m_Result, true, registers, k_Rule);
+    const auto k_VectorParams = k_Vectorcall ? VectorcallParams(f) : std::vector<CPass>{};
+    const auto k_ResultType = [&]()
+    {
+        if (k_Result.m_Kind == CPass::Kind::Indirect)
+        {
+            return m_Types.VoidType();
         }
-        if (result.kind == CPass::Kind::Coerce) {
-            return result.coerce_hi ? types.literal({result.coerce, result.coerce_hi}, true)
-                                    : result.coerce;
+        if (k_Result.m_Kind == CPass::Kind::Coerce)
+        {
+            return k_Result.m_CoerceHi ? m_Types.Literal({k_Result.m_Coerce, k_Result.m_CoerceHi}, true)
+                                       : k_Result.m_Coerce;
         }
-        return ir(f.m_Result);
+        return Ir(f.m_Result);
     };
-    Callee callee{f.m_LinkName,
-                  result_type(),
-                  {},
-                  {},
-                  result.kind == CPass::Kind::Indirect ? ir(f.m_Result) : IrType()};
-    if (result.kind == CPass::Kind::Scalar) {
-        callee.result_attributes = extension(f.m_Result);
+    Callee callee{
+        f.m_LinkName, k_ResultType(), {}, {}, k_Result.m_Kind == CPass::Kind::Indirect ? Ir(f.m_Result) : IrType()};
+    if (k_Result.m_Kind == CPass::Kind::Scalar)
+    {
+        callee.m_ResultAttributes = k_Extension(f.m_Result);
     }
-    callee.foreign = f.m_CAbi == Function::CAbi::Extern;
-    callee.c_abi = true;
-    callee.call_conv = abi_call_conv(*program.m_Target, f.m_Abi);
-    callee.c_result = result;
-    if (vectorcall) {
+    callee.m_Foreign = f.m_CAbi == Function::CAbi::Extern;
+    callee.m_CAbi = true;
+    callee.m_CallConv = abi_call_conv(*m_Program.m_Target, f.m_Abi);
+    callee.m_CResult = k_Result;
+    if (k_Vectorcall)
+    {
         uint64_t bytes = 0;
-        for (const auto& p : f.m_Parameters) {
-            bytes += round_up(storage_layout(program, p.m_Type).m_Size, 8);
+        for (const auto& p : f.m_Parameters)
+        {
+            bytes += RoundUp(ComputeStorageLayout(m_Program, p.m_Type).m_Size, 8);
         }
-        callee.symbol = "\x01" + f.m_LinkName + "@@" + std::to_string(bytes);
+        callee.m_Symbol = "\x01" + f.m_LinkName + "@@" + std::to_string(bytes);
     }
-    for (size_t index = 0; index < f.m_Parameters.size(); ++index) {
+    for (size_t index = 0; index < f.m_Parameters.size(); ++index)
+    {
         const auto& p = f.m_Parameters[index];
-        if (registers && !memory(p.m_Type)) {
+        if (registers && !Memory(p.m_Type))
+        {
             // A scalar takes one register of its class while any is left (`i128`: two).
-            if (p.m_Type.m_Form == Type::Form::Named && p.m_Type.Floating()) {
-                free.sse -= free.sse > 0 ? 1 : 0;
-            } else if (p.m_Type.Integer() && p.m_Type.Bits() == 128) {
-                free.integer -= free.integer >= 2 ? 2 : 0;
-            } else {
-                free.integer -= free.integer > 0 ? 1 : 0;
+            if (p.m_Type.m_Form == Type::Form::Named && p.m_Type.Floating())
+            {
+                free.m_Sse -= free.m_Sse > 0 ? 1 : 0;
+            }
+            else if (p.m_Type.Integer() && p.m_Type.Bits() == 128)
+            {
+                free.m_Integer -= free.m_Integer >= 2 ? 2 : 0;
+            }
+            else
+            {
+                free.m_Integer -= free.m_Integer > 0 ? 1 : 0;
             }
         }
-        const auto how = vectorcall ? vector_params[index] : c_pass(p.m_Type, false, registers, rule);
-        callee.c_params.push_back(how);
-        if (how.kind == CPass::Kind::Coerce) {
-            callee.params.push_back(how.coerce);
-            callee.pointees.push_back(IrType());
-            callee.param_attributes.emplace_back();
-            callee.param_attributes.back().stack_align = how.stack_align;
-            if (how.inreg) {
-                callee.param_attributes.back().kinds.push_back(Attribute::InReg);
+        const auto k_How = k_Vectorcall ? k_VectorParams[index] : ClassifyCPass(p.m_Type, false, registers, k_Rule);
+        callee.m_CParams.push_back(k_How);
+        if (k_How.m_Kind == CPass::Kind::Coerce)
+        {
+            callee.m_Params.push_back(k_How.m_Coerce);
+            callee.m_Pointees.emplace_back();
+            callee.m_ParamAttributes.emplace_back();
+            callee.m_ParamAttributes.back().m_StackAlign = k_How.m_StackAlign;
+            if (k_How.m_Inreg)
+            {
+                callee.m_ParamAttributes.back().m_Kinds.push_back(Attribute::InReg);
             }
-            if (how.coerce_hi) {
-                callee.params.push_back(how.coerce_hi);
-                callee.pointees.push_back(IrType());
-                callee.param_attributes.emplace_back();
+            if (k_How.m_CoerceHi)
+            {
+                callee.m_Params.push_back(k_How.m_CoerceHi);
+                callee.m_Pointees.emplace_back();
+                callee.m_ParamAttributes.emplace_back();
             }
             continue;
         }
-        if (how.kind == CPass::Kind::Indirect) {
-            callee.params.push_back(types.ptr());
-            callee.pointees.push_back(ir(p.m_Type));
+        if (k_How.m_Kind == CPass::Kind::Indirect)
+        {
+            callee.m_Params.push_back(m_Types.Ptr());
+            callee.m_Pointees.push_back(Ir(p.m_Type));
             Attributes attributes;
-            if (how.byval) {
-                attributes.byval = ir(p.m_Type);
-                attributes.byval_align = how.align;
+            if (k_How.m_Byval)
+            {
+                attributes.m_Byval = Ir(p.m_Type);
+                attributes.m_ByvalAlign = k_How.m_Align;
             }
-            callee.param_attributes.push_back(std::move(attributes));
+            callee.m_ParamAttributes.push_back(std::move(attributes));
             continue;
         }
-        if (passing(p.m_Type) != Passing::Scalar) {
-            fail_internal("internal error: C signature element is not a scalar");
+        if (ClassifyPassing(p.m_Type) != Passing::Scalar)
+        {
+            FailInternal("internal error: C signature element is not a scalar");
             return callee;
         }
-        const auto type = ir(p.m_Type);
-        callee.params.push_back(type == types.i1() ? types.i8() : type);
-        callee.pointees.push_back(IrType());
-        callee.param_attributes.push_back(extension(p.m_Type));
+        const auto k_Type = Ir(p.m_Type);
+        callee.m_Params.push_back(k_Type == m_Types.I1() ? m_Types.I8() : k_Type);
+        callee.m_Pointees.emplace_back();
+        callee.m_ParamAttributes.push_back(k_Extension(p.m_Type));
     }
-    callee.variadic = f.m_CVariadic;
-    callee.fixed = callee.params.size();
+    callee.m_Variadic = f.m_CVariadic;
+    callee.m_Fixed = callee.m_Params.size();
     return callee;
 }
 // H9.1a: a variadic call's own signature: the declaration's params plus one per extra argument
 // (promoted scalars, pointers, `T*?`; the checker's E0870 admits nothing else), no attributes:
 // promoted types need no extension (clang emits none either).
-Callee Backend::c_variadic_call(const Callee& declared, const Expr& call, size_t first_extra) {
+auto Backend::CVariadicCall(const Callee& declared, const Expr& call, size_t firstExtra) -> Callee
+{
     Callee out = declared;
-    for (size_t i = first_extra; i < call.m_Args.size(); ++i) {
+    for (size_t i = firstExtra; i < call.m_Args.size(); ++i)
+    {
         const auto& type = call.m_Args[i]->m_Type;
-        const auto how = c_pass(type, false, nullptr, c_aggregate_rule(*program.m_Target));
-        out.c_params.push_back(how);
-        out.params.push_back(how.kind == CPass::Kind::Coerce ? how.coerce : ir(type));
-        out.pointees.push_back(IrType());
-        out.param_attributes.emplace_back();
+        const auto k_How = ClassifyCPass(type, false, nullptr, c_aggregate_rule(*m_Program.m_Target));
+        out.m_CParams.push_back(k_How);
+        out.m_Params.push_back(k_How.m_Kind == CPass::Kind::Coerce ? k_How.m_Coerce : Ir(type));
+        out.m_Pointees.emplace_back();
+        out.m_ParamAttributes.emplace_back();
     }
     return out;
 }
-const Callee* Backend::c_callee(const Expr& call) {
+auto Backend::CCallee(const Expr& call) -> const Callee*
+{
     if (call.m_Kind == Expr::Kind::Call && call.m_DynSlot == Expr::k_FnPointerSlot && !call.m_Args.empty() &&
-        call.m_Args[0]->m_Type.CFnPointer()) {
+        call.m_Args[0]->m_Type.CFnPointer())
+    {
         // R6a.7: a call through an `extern C fn(..)` pointer: the C signature of its type, with
         // a leading Scalar row for args[0] (the pointer operand) so c_params index call.args.
         const auto& pointer = call.m_Args[0]->m_Type;
         auto key = DisplayType(pointer);
-        auto found = c_pointer_callees.find(key);
-        if (found == c_pointer_callees.end()) {
+        auto found = m_CPointerCallees.find(key);
+        if (found == m_CPointerCallees.end())
+        {
             Function shape;
             shape.m_CAbi = Function::CAbi::Export;
             shape.m_Abi = pointer.FnAbi();
             shape.m_LinkName = "cfnptr";
             shape.m_Result = *pointer.m_Element;
-            for (const auto& type : *pointer.m_Params) {
+            for (const auto& type : *pointer.m_Params)
+            {
                 Agni::Parameter p{};
                 p.m_Type = type;
                 shape.m_Parameters.push_back(std::move(p));
             }
             shape.m_CVariadic = pointer.CVariadic();
-            auto signature = c_signature(shape);
-            signature.c_params.insert(signature.c_params.begin(), CPass{});
-            found = c_pointer_callees.emplace(std::move(key), std::move(signature)).first;
+            auto signature = CSignature(shape);
+            signature.m_CParams.insert(signature.m_CParams.begin(), CPass{});
+            found = m_CPointerCallees.emplace(std::move(key), std::move(signature)).first;
         }
-        if (found->second.variadic) {
+        if (found->second.m_Variadic)
+        {
             // H9.1a: a variadic call's own signature (its extra arguments differ per call), so
             // it is cached per call; args[0] is the pointer: extras start after it and the
             // fixed arguments.
-            auto own = c_variadic_callees.find(&call);
-            if (own == c_variadic_callees.end()) {
-                own = c_variadic_callees
-                          .emplace(&call,
-                                   c_variadic_call(found->second, call, pointer.m_Params->size() + 1))
-                          .first;
+            auto own = m_CVariadicCallees.find(&call);
+            if (own == m_CVariadicCallees.end())
+            {
+                own =
+                    m_CVariadicCallees.emplace(&call, CVariadicCall(found->second, call, pointer.m_Params->size() + 1))
+                        .first;
             }
             return &own->second;
         }
         return &found->second;
     }
-    if (call.m_DynSlot >= 0 || call.m_LinkName.Empty()) {
+    if (call.m_DynSlot >= 0 || call.m_LinkName.Empty())
+    {
         return nullptr;
     }
-    const auto& callee = module.callee(call.m_LinkName);
-    if (callee.variadic && call.m_Args.size() > callee.c_params.size()) {
-        auto found = c_variadic_callees.find(&call);
-        if (found == c_variadic_callees.end()) {
-            found = c_variadic_callees
-                        .emplace(&call, c_variadic_call(callee, call, callee.c_params.size()))
-                        .first;
+    const auto& callee = m_Module.LookupCallee(call.m_LinkName);
+    if (callee.m_Variadic && call.m_Args.size() > callee.m_CParams.size())
+    {
+        auto found = m_CVariadicCallees.find(&call);
+        if (found == m_CVariadicCallees.end())
+        {
+            found = m_CVariadicCallees.emplace(&call, CVariadicCall(callee, call, callee.m_CParams.size())).first;
         }
         return &found->second;
     }
-    return callee.c_abi ? &callee : nullptr;
+    return callee.m_CAbi ? &callee : nullptr;
 }
 // The pointer to byte 8 of the record at `base` (a SysV second eightbyte).
-Value Backend::c_high_half(const Value& base) {
-    return fn.pointer_offset(base, types.i8(), fn.integer(types.i64(), "8"), true);
+auto Backend::CHighHalf(const Value& base) -> Value
+{
+    return m_Fn.PointerOffset(base, m_Types.I8(), m_Fn.Integer(m_Types.I64(), "8"), true);
 }
 // The C argument(s) from the caller copy `copy` (Coerce / Indirect) or the value in it (Scalar).
-void Backend::c_arguments(const CPass& how, const Addr& copy, std::vector<Arg>& out) {
-    if (how.nullable) {
-        out.emplace_back(c_load_result(how, copy));
+void Backend::CArguments(const CPass& how, const Addr& copy, std::vector<Arg>& out)
+{
+    if (how.m_Nullable)
+    {
+        out.emplace_back(CLoadResult(how, copy));
         return;
     }
-    switch (how.kind) {
-    case CPass::Kind::Coerce: {
-        const auto base = copy.value(types);
-        out.emplace_back(c_load_coerced(how, base, static_cast<unsigned>(how.align)));
-        if (how.coerce_hi) {
-            out.emplace_back(fn.raw_load(how.coerce_hi, c_high_half(base),
-                                         static_cast<unsigned>(std::min<uint64_t>(how.align, 8)),
-                                         false));
+    switch (how.m_Kind)
+    {
+    case CPass::Kind::Coerce:
+    {
+        const auto k_Base = copy.Value(m_Types);
+        out.emplace_back(CLoadCoerced(how, k_Base, static_cast<unsigned>(how.m_Align)));
+        if (how.m_CoerceHi)
+        {
+            out.emplace_back(m_Fn.RawLoad(how.m_CoerceHi, CHighHalf(k_Base),
+                                          static_cast<unsigned>(std::min<uint64_t>(how.m_Align, 8)), false));
         }
         return;
     }
     case CPass::Kind::Indirect:
-        out.emplace_back(copy, types);
+        out.emplace_back(copy, m_Types);
         return;
     case CPass::Kind::Scalar:
         break;
     }
-    auto value = fn.load(copy);
-    out.emplace_back(value.type == types.i1() ? widen_bool(value) : value);
+    auto value = m_Fn.Load(copy);
+    out.emplace_back(value.m_Type == m_Types.I1() ? WidenBool(value) : value);
 }
 // Stores the Coerce part(s) `lo` (and `hi`) into `dest` (the record's bytes).
-void Backend::c_store_parts(const CPass& how, const Value& lo, const Value* hi, const Addr& dest) {
-    if (how.nullable) {
+void Backend::CStoreParts(const CPass& how, const Value& lo, const Value* hi, const Addr& dest)
+{
+    if (how.m_Nullable)
+    {
         // C pointer -> `T*?`: the same word (H4.2c null niche, D889).
-        fn.store(lo, dest);
+        m_Fn.Store(lo, dest);
         return;
     }
-    const auto align = dest.align != 0 && dest.align < how.align ? dest.align : how.align;
-    const auto base = dest.value(types);
-    c_store_coerced(how, lo, base, static_cast<unsigned>(align));
-    if (hi) {
-        fn.raw_store(*hi, c_high_half(base), static_cast<unsigned>(std::min<uint64_t>(align, 8)),
-                     false);
+    const auto k_Align = dest.m_Align != 0 && dest.m_Align < how.m_Align ? dest.m_Align : how.m_Align;
+    const auto k_Base = dest.Value(m_Types);
+    CStoreCoerced(how, lo, k_Base, static_cast<unsigned>(k_Align));
+    if (hi)
+    {
+        m_Fn.RawStore(*hi, CHighHalf(k_Base), static_cast<unsigned>(std::min<uint64_t>(k_Align, 8)), false);
     }
 }
 // Stores a Coerce result `value` (`{ lo, hi }` for two eightbytes) into `dest`.
-void Backend::c_store_result(const CPass& how, const Value& value, const Addr& dest) {
-    if (how.coerce_hi) {
-        const auto hi = fn.extract(value, 1);
-        c_store_parts(how, fn.extract(value, 0), &hi, dest);
+void Backend::CStoreResult(const CPass& how, const Value& value, const Addr& dest)
+{
+    if (how.m_CoerceHi)
+    {
+        const auto k_Hi = m_Fn.Extract(value, 1);
+        CStoreParts(how, m_Fn.Extract(value, 0), &k_Hi, dest);
         return;
     }
-    c_store_parts(how, value, nullptr, dest);
+    CStoreParts(how, value, nullptr, dest);
 }
 // The Coerce result read back from `slot` (`{ lo, hi }` for two eightbytes).
-Value Backend::c_load_result(const CPass& how, const Addr& slot) {
-    if (how.nullable) {
+auto Backend::CLoadResult(const CPass& how, const Addr& slot) -> Value
+{
+    if (how.m_Nullable)
+    {
         // `T*?` -> C pointer: the same word (H4.2c null niche, D889).
-        return fn.load(slot);
+        return m_Fn.Load(slot);
     }
-    const auto base = slot.value(types);
-    auto lo = c_load_coerced(how, base, static_cast<unsigned>(how.align));
-    if (!how.coerce_hi) {
+    const auto k_Base = slot.Value(m_Types);
+    auto lo = CLoadCoerced(how, k_Base, static_cast<unsigned>(how.m_Align));
+    if (!how.m_CoerceHi)
+    {
         return lo;
     }
-    auto hi = fn.raw_load(how.coerce_hi, c_high_half(base),
-                          static_cast<unsigned>(std::min<uint64_t>(how.align, 8)), false);
-    auto pair = fn.poison(types.literal({how.coerce, how.coerce_hi}, true));
-    pair = fn.insert(pair, lo, 0);
-    return fn.insert(pair, hi, 1);
+    auto hi = m_Fn.RawLoad(how.m_CoerceHi, CHighHalf(k_Base), static_cast<unsigned>(std::min<uint64_t>(how.m_Align, 8)),
+                           false);
+    auto pair = m_Fn.Poison(m_Types.Literal({how.m_Coerce, how.m_CoerceHi}, true));
+    pair = m_Fn.Insert(pair, lo, 0);
+    return m_Fn.Insert(pair, hi, 1);
 }
 } // namespace Agni::Lowering

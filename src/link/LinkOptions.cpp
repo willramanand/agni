@@ -16,212 +16,260 @@
 #include "native_tools.hpp"
 #include "platform/Environment.hpp"
 
-namespace Agni {
-namespace fs = std::filesystem;
+namespace Agni
+{
+namespace Fs = std::filesystem;
 
-namespace link_internal {
-namespace {
-char AsciiLower(char c) {
-  const auto u = static_cast<unsigned char>(c);
-  return (u >= 'A' && u <= 'Z') ? static_cast<char>(u + ('a' - 'A'))
-                                : static_cast<char>(u);
+namespace LinkInternal
+{
+namespace
+{
+auto AsciiLower(char c) -> char
+{
+    const auto k_U = static_cast<unsigned char>(c);
+    return (k_U >= 'A' && k_U <= 'Z') ? static_cast<char>(k_U + ('a' - 'A')) : static_cast<char>(k_U);
 }
-}  // namespace
-bool AsciiIContains(std::string_view haystack, std::string_view needle) {
-  if (needle.empty()) {
-    return true;
-  }
-  if (haystack.size() < needle.size()) {
-    return false;
-  }
-  for (std::size_t i = 0; i + needle.size() <= haystack.size(); ++i) {
-    bool match = true;
-    for (std::size_t j = 0; j < needle.size(); ++j) {
-      if (AsciiLower(haystack[i + j]) != AsciiLower(needle[j])) {
-        match = false;
-        break;
-      }
+} // namespace
+auto AsciiIContains(std::string_view haystack, std::string_view needle) -> bool
+{
+    if (needle.empty())
+    {
+        return true;
     }
-    if (match) {
-      return true;
-    }
-  }
-  return false;
-}
-
-bool AsciiIStartsWith(std::string_view text, std::string_view prefix) {
-  if (text.size() < prefix.size()) {
-    return false;
-  }
-  for (std::size_t i = 0; i < prefix.size(); ++i) {
-    if (AsciiLower(text[i]) != AsciiLower(prefix[i])) {
-      return false;
-    }
-  }
-  return true;
-}
-bool LinkIncrementalDisabledByEnv() {
-  const auto value = TryAgniEnv("NO_INCREMENTAL");
-  return value && *value && !(*value)->empty() && **value != "0";
-}
-}  // namespace link_internal
-std::expected<std::vector<std::string>, std::string> SanitizerLinkArguments(
-    std::string_view set) {
-  static const char* const kAddress[] = {CRUX_LINK_ASAN_ARGUMENTS nullptr};
-  static const char* const kFuzzer[] = {CRUX_LINK_FUZZER_ARGUMENTS nullptr};
-  static const char* const kBoth[] = {CRUX_LINK_ASAN_FUZZER_ARGUMENTS nullptr};
-  static const char* const kThread[] = {CRUX_LINK_TSAN_ARGUMENTS nullptr};
-  const char* const* captured = set == "address"          ? kAddress
-                                : set == "fuzzer"         ? kFuzzer
-                                : set == "address,fuzzer" ? kBoth
-                                : set == "thread"         ? kThread
-                                                          : nullptr;
-  std::vector<std::string> arguments;
-  for (const auto* const* at = captured; at && *at; ++at) {
-    auto resolved = native_tools::sanitizer_argument(*at);
-    if (!resolved) {
-      return std::unexpected("missing compiler-rt for selected AGNI_CLANG");
-    }
-    arguments.push_back(std::move(*resolved));
-  }
-  // R8.2 slice 2 (D884): the sanitizer runtime archives carry SHT_LLVM_ADDRSIG
-  // sections lld cannot use (sh_link 0), and `--icf=safe` warns once per such
-  // section (~126 lines per link). Folding buys nothing in a sanitized build:
-  // the later `--icf=none` wins.
-  static const char* const kBase[] = {CRUX_LINK_ARGUMENTS nullptr};
-  const bool safe_icf = std::any_of(
-      std::begin(kBase), std::end(kBase) - 1,
-      [](const char* a) { return std::string_view(a) == "--icf=safe"; });
-  // Only when a runtime is actually linked: a set this toolchain did not
-  // capture (empty list) links unsanitized, so the base `--icf=safe` stays.
-  if (!arguments.empty() && safe_icf) {
-    arguments.emplace_back("--icf=none");
-  }
-  return arguments;
-}
-
-std::vector<std::string> ReleaseLinkArguments(int opt_level) {
-  if (opt_level > 1) {
-    return {};
-  }
-  static const char* const kBase[] = {CRUX_LINK_ARGUMENTS nullptr};
-#ifdef _WIN32
-  auto ascii_iequals = [](std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) {
-      return false;
-    }
-    for (std::size_t i = 0; i < a.size(); ++i) {
-      const auto ca = static_cast<unsigned char>(a[i]);
-      const auto cb = static_cast<unsigned char>(b[i]);
-      const char la = (ca >= 'A' && ca <= 'Z')
-                          ? static_cast<char>(ca + ('a' - 'A'))
-                          : static_cast<char>(ca);
-      const char lb = (cb >= 'A' && cb <= 'Z')
-                          ? static_cast<char>(cb + ('a' - 'A'))
-                          : static_cast<char>(cb);
-      if (la != lb) {
+    if (haystack.size() < needle.size())
+    {
         return false;
-      }
     }
-    return true;
-  };
-  const bool has_icf =
-      std::any_of(std::begin(kBase), std::end(kBase) - 1, [&](const char* a) {
-        return ascii_iequals(a, "/OPT:ICF") || ascii_iequals(a, "-OPT:ICF");
-      });
-  if (has_icf) {
-    return {"/OPT:NOICF"};
-  }
-#else
-  const bool has_icf = std::any_of(
-      std::begin(kBase), std::end(kBase) - 1,
-      [](const char* a) { return std::string_view(a) == "--icf=safe"; });
-  if (has_icf) {
-    return {"--icf=none"};
-  }
-#endif
-  return {};
-}
-
-std::vector<std::string> DeadStripLinkArguments(std::string_view os,
-                                                bool debug_enabled) {
-  static const char* const kBase[] = {CRUX_LINK_ARGUMENTS nullptr};
-  if (os == "windows") {
-    auto ascii_iequals = [](std::string_view a, std::string_view b) {
-      if (a.size() != b.size()) {
-        return false;
-      }
-      for (std::size_t i = 0; i < a.size(); ++i) {
-        const auto ca = static_cast<unsigned char>(a[i]);
-        const auto cb = static_cast<unsigned char>(b[i]);
-        const char la = (ca >= 'A' && ca <= 'Z')
-                            ? static_cast<char>(ca + ('a' - 'A'))
-                            : static_cast<char>(ca);
-        const char lb = (cb >= 'A' && cb <= 'Z')
-                            ? static_cast<char>(cb + ('a' - 'A'))
-                            : static_cast<char>(cb);
-        if (la != lb) {
-          return false;
+    for (std::size_t i = 0; i + needle.size() <= haystack.size(); ++i)
+    {
+        bool match = true;
+        for (std::size_t j = 0; j < needle.size(); ++j)
+        {
+            if (AsciiLower(haystack[i + j]) != AsciiLower(needle[j]))
+            {
+                match = false;
+                break;
+            }
         }
-      }
-      return true;
+        if (match)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+auto AsciiIStartsWith(std::string_view text, std::string_view prefix) -> bool
+{
+    if (text.size() < prefix.size())
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < prefix.size(); ++i)
+    {
+        if (AsciiLower(text[i]) != AsciiLower(prefix[i]))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+auto LinkIncrementalDisabledByEnv() -> bool
+{
+    const auto k_Value = TryAgniEnv("NO_INCREMENTAL");
+    return k_Value && *k_Value && !(*k_Value)->empty() && **k_Value != "0";
+}
+} // namespace LinkInternal
+auto SanitizerLinkArguments(std::string_view set) -> std::expected<std::vector<std::string>, std::string>
+{
+    static const char* const k_Address[] = {CRUX_LINK_ASAN_ARGUMENTS nullptr};
+    static const char* const k_Fuzzer[] = {CRUX_LINK_FUZZER_ARGUMENTS nullptr};
+    static const char* const k_Both[] = {CRUX_LINK_ASAN_FUZZER_ARGUMENTS nullptr};
+    static const char* const k_Thread[] = {CRUX_LINK_TSAN_ARGUMENTS nullptr};
+    const char* const* captured = set == "address"          ? k_Address
+                                  : set == "fuzzer"         ? k_Fuzzer
+                                  : set == "address,fuzzer" ? k_Both
+                                  : set == "thread"         ? k_Thread
+                                                            : nullptr;
+    std::vector<std::string> arguments;
+    for (const auto* const* at = captured; at && *at; ++at)
+    {
+        auto resolved = native_tools::sanitizer_argument(*at);
+        if (!resolved)
+        {
+            return std::unexpected("missing compiler-rt for selected AGNI_CLANG");
+        }
+        arguments.push_back(std::move(*resolved));
+    }
+    // R8.2 slice 2 (D884): the sanitizer runtime archives carry SHT_LLVM_ADDRSIG
+    // sections lld cannot use (sh_link 0), and `--icf=safe` warns once per such
+    // section (~126 lines per link). Folding buys nothing in a sanitized build:
+    // the later `--icf=none` wins.
+    static const char* const k_Base[] = {CRUX_LINK_ARGUMENTS nullptr};
+    const bool k_SafeIcf = std::any_of(std::begin(k_Base), std::end(k_Base) - 1,
+                                       [](const char* a)
+                                       {
+                                           return std::string_view(a) == "--icf=safe";
+                                       });
+    // Only when a runtime is actually linked: a set this toolchain did not
+    // capture (empty list) links unsanitized, so the base `--icf=safe` stays.
+    if (!arguments.empty() && k_SafeIcf)
+    {
+        arguments.emplace_back("--icf=none");
+    }
+    return arguments;
+}
+
+auto ReleaseLinkArguments(int optLevel) -> std::vector<std::string>
+{
+    if (optLevel > 1)
+    {
+        return {};
+    }
+    static const char* const k_Base[] = {CRUX_LINK_ARGUMENTS nullptr};
+#ifdef _WIN32
+    auto asciiIequals = [](std::string_view a, std::string_view b)
+    {
+        if (a.size() != b.size())
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < a.size(); ++i)
+        {
+            const auto k_Ca = static_cast<unsigned char>(a[i]);
+            const auto k_Cb = static_cast<unsigned char>(b[i]);
+            const char k_La =
+                (k_Ca >= 'A' && k_Ca <= 'Z') ? static_cast<char>(k_Ca + ('a' - 'A')) : static_cast<char>(k_Ca);
+            const char k_Lb =
+                (k_Cb >= 'A' && k_Cb <= 'Z') ? static_cast<char>(k_Cb + ('a' - 'A')) : static_cast<char>(k_Cb);
+            if (k_La != k_Lb)
+            {
+                return false;
+            }
+        }
+        return true;
     };
-    const bool has_opt_ref =
-        std::any_of(std::begin(kBase), std::end(kBase) - 1, [&](const char* a) {
-          return ascii_iequals(a, "/OPT:REF") || ascii_iequals(a, "-OPT:REF");
-        });
-    if (debug_enabled || !has_opt_ref) {
-      return {"/OPT:REF"};
+    const bool k_HasIcf = std::any_of(std::begin(k_Base), std::end(k_Base) - 1,
+                                      [&](const char* a)
+                                      {
+                                          return asciiIequals(a, "/OPT:ICF") || asciiIequals(a, "-OPT:ICF");
+                                      });
+    if (k_HasIcf)
+    {
+        return {"/OPT:NOICF"};
     }
-  } else if (os == "linux") {
-    const bool has_gc = std::any_of(
-        std::begin(kBase), std::end(kBase) - 1,
-        [](const char* a) { return std::string_view(a) == "--gc-sections"; });
-    if (!has_gc) {
-      return {"--gc-sections"};
+#else
+    const bool has_icf = std::any_of(std::begin(kBase), std::end(kBase) - 1,
+                                     [](const char* a)
+                                     {
+                                         return std::string_view(a) == "--icf=safe";
+                                     });
+    if (has_icf)
+    {
+        return {"--icf=none"};
     }
-  }
-  return {};
+#endif
+    return {};
 }
 
-std::vector<std::string> LinkerThreadArguments(std::string_view os,
-                                               std::size_t threads) {
-  if (threads == 0) {
+auto DeadStripLinkArguments(std::string_view os, bool debugEnabled) -> std::vector<std::string>
+{
+    static const char* const k_Base[] = {CRUX_LINK_ARGUMENTS nullptr};
+    if (os == "windows")
+    {
+        auto asciiIequals = [](std::string_view a, std::string_view b)
+        {
+            if (a.size() != b.size())
+            {
+                return false;
+            }
+            for (std::size_t i = 0; i < a.size(); ++i)
+            {
+                const auto k_Ca = static_cast<unsigned char>(a[i]);
+                const auto k_Cb = static_cast<unsigned char>(b[i]);
+                const char k_La =
+                    (k_Ca >= 'A' && k_Ca <= 'Z') ? static_cast<char>(k_Ca + ('a' - 'A')) : static_cast<char>(k_Ca);
+                const char k_Lb =
+                    (k_Cb >= 'A' && k_Cb <= 'Z') ? static_cast<char>(k_Cb + ('a' - 'A')) : static_cast<char>(k_Cb);
+                if (k_La != k_Lb)
+                {
+                    return false;
+                }
+            }
+            return true;
+        };
+        const bool k_HasOptRef = std::any_of(std::begin(k_Base), std::end(k_Base) - 1,
+                                             [&](const char* a)
+                                             {
+                                                 return asciiIequals(a, "/OPT:REF") || asciiIequals(a, "-OPT:REF");
+                                             });
+        if (debugEnabled || !k_HasOptRef)
+        {
+            return {"/OPT:REF"};
+        }
+    }
+    else if (os == "linux")
+    {
+        const bool k_HasGc = std::any_of(std::begin(k_Base), std::end(k_Base) - 1,
+                                         [](const char* a)
+                                         {
+                                             return std::string_view(a) == "--gc-sections";
+                                         });
+        if (!k_HasGc)
+        {
+            return {"--gc-sections"};
+        }
+    }
     return {};
-  }
-  const std::string linker_name = native_tools::linker().filename().string();
-  if (!link_internal::AsciiIContains(linker_name, "lld")) {
-    return {};
-  }
-  if (os == "windows") {
-    return {"/threads:" + std::to_string(threads)};
-  }
-  if (os == "linux") {
-    return {"--threads=" + std::to_string(threads)};
-  }
-  return {};
 }
 
-std::vector<std::string> ThinLtoCacheArguments(std::string_view os,
-                                               const fs::path& cache_dir,
-                                               bool incremental) {
-  if (!incremental || cache_dir.empty() ||
-      link_internal::LinkIncrementalDisabledByEnv()) {
+auto LinkerThreadArguments(std::string_view os, std::size_t threads) -> std::vector<std::string>
+{
+    if (threads == 0)
+    {
+        return {};
+    }
+    const std::string k_LinkerName = native_tools::linker().filename().string();
+    if (!LinkInternal::AsciiIContains(k_LinkerName, "lld"))
+    {
+        return {};
+    }
+    if (os == "windows")
+    {
+        return {"/threads:" + std::to_string(threads)};
+    }
+    if (os == "linux")
+    {
+        return {"--threads=" + std::to_string(threads)};
+    }
     return {};
-  }
-  const std::string linker_name = native_tools::linker().filename().string();
-  if (!link_internal::AsciiIContains(linker_name, "lld")) {
-    return {};
-  }
-  if (os == "windows") {
-    return {"/lldltocache:" + cache_dir.string()};
-  }
-  if (os == "macos" || os == "darwin") {
-    return {"-cache_path_lto", cache_dir.string()};
-  }
-  return {"--thinlto-cache-dir=" + cache_dir.string()};
 }
 
-fs::path AsanRuntimeDll() { return native_tools::runtime_file(CRUX_ASAN_DLL); }
+auto ThinLtoCacheArguments(std::string_view os, const Fs::path& cacheDir, bool incremental) -> std::vector<std::string>
+{
+    if (!incremental || cacheDir.empty() || LinkInternal::LinkIncrementalDisabledByEnv())
+    {
+        return {};
+    }
+    const std::string k_LinkerName = native_tools::linker().filename().string();
+    if (!LinkInternal::AsciiIContains(k_LinkerName, "lld"))
+    {
+        return {};
+    }
+    if (os == "windows")
+    {
+        return {"/lldltocache:" + cacheDir.string()};
+    }
+    if (os == "macos" || os == "darwin")
+    {
+        return {"-cache_path_lto", cacheDir.string()};
+    }
+    return {"--thinlto-cache-dir=" + cacheDir.string()};
+}
 
-}  // namespace Agni
+auto AsanRuntimeDll() -> Fs::path
+{
+    return native_tools::runtime_file(CRUX_ASAN_DLL);
+}
+
+} // namespace Agni

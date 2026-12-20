@@ -145,9 +145,9 @@ auto ByteCastInstanceError(const Program& program, const std::string& name, cons
     const auto k_B = CheckedIrShape(types, program, to, open);
     const auto k_Size = [&](const std::optional<Lowering::IrType>& t)
     {
-        return t ? std::to_string(types.alloc_size(*t)) + " bytes" : std::string("not sized");
+        return t ? std::to_string(types.AllocSize(*t)) + " bytes" : std::string("not sized");
     };
-    if (!k_A || !k_B || types.alloc_size(*k_A) != types.alloc_size(*k_B))
+    if (!k_A || !k_B || types.AllocSize(*k_A) != types.AllocSize(*k_B))
     {
         return k_Spelled + " needs equal sizes; this generic instance makes `" + DisplayDiagnosticType(program, from) +
                "` " + k_Size(k_A) + " and `" + DisplayDiagnosticType(program, to) + "` " + k_Size(k_B);

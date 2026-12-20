@@ -152,14 +152,14 @@ Digest UnitEffectMultisetDigest(const Program& program, size_t index,
     const auto& pred = program.m_BodySummaries->m_Predict[index];
     const std::string key(reinterpret_cast<const char*>(pred.data()),
                           pred.size());
-    if (const auto u_it = summary_reach->units.find(key);
-        u_it != summary_reach->units.end()) {
+    if (const auto u_it = summary_reach->m_Units.find(key);
+        u_it != summary_reach->m_Units.end()) {
       for (const auto& [fn_name, sr] : u_it->second) {
         items.push_back("sr:" + fn_name);
-        for (const auto& callee : sr.callees) {
+        for (const auto& callee : sr.m_Callees) {
           items.push_back("src:" + callee);
         }
-        for (const auto& nom : sr.nominal_types) {
+        for (const auto& nom : sr.m_NominalTypes) {
           items.push_back("srn:" + nom);
         }
       }

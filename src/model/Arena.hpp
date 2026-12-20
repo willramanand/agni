@@ -357,11 +357,11 @@ inline auto EnsureArena(Holder& holder) -> std::shared_ptr<AstArena>&
     }
     else
     {
-        if (!holder.arena)
+        if (!holder.m_Arena)
         {
-            holder.arena = std::make_shared<AstArena>();
+            holder.m_Arena = std::make_shared<AstArena>();
         }
-        return holder.arena;
+        return holder.m_Arena;
     }
 }
 

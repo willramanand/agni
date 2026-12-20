@@ -39,7 +39,7 @@ void replace_all(std::string& text, const std::string& from, const std::string& 
 }
 } // namespace
 
-IrFault ir_fault(const std::optional<std::string>& value) {
+IrFault ParseIrFault(const std::optional<std::string>& value) {
     if (value == "ir-text") {
         return IrFault::Text;
     }
@@ -69,7 +69,7 @@ IrFault ir_fault(const std::optional<std::string>& value) {
     }
     return IrFault::None;
 }
-void inject_sink_fault(std::string& checked_text, IrFault fault) {
+void InjectSinkFault(std::string& checked_text, IrFault fault) {
     if (fault == IrFault::SinkMismatch) {
         // A function only the text side has: parses, verifies, and the LlvmSink never builds it.
         checked_text += "define internal void @crux.sink.fault() {\n"
@@ -78,12 +78,12 @@ void inject_sink_fault(std::string& checked_text, IrFault fault) {
                         "}\n";
     }
 }
-void inject_ir_fault(std::string& ir, IrFault fault) {
+void InjectIrFault(std::string& ir, IrFault fault) {
     if (fault == IrFault::Text) {
         ir += "crux_internal_ir_fault ir-text\n";
     }
 }
-std::string ir_error_excerpt(const std::string& diagnostics, const std::string& staged,
+std::string IrErrorExcerpt(const std::string& diagnostics, const std::string& staged,
                              const std::string& dump_name, size_t limit) {
     std::string excerpt;
     each_line(diagnostics, [&](const std::string& line) {
@@ -108,10 +108,10 @@ std::string ir_error_excerpt(const std::string& diagnostics, const std::string& 
     }
     return excerpt;
 }
-std::filesystem::path failed_ir_path(const std::filesystem::path& slot) {
+std::filesystem::path FailedIrPath(const std::filesystem::path& slot) {
     return slot / "failed-module.ll";
 }
-std::expected<void, std::string> try_save_failed_ir(
+std::expected<void, std::string> TrySaveFailedIr(
     const std::filesystem::path& staged, const std::filesystem::path& dump) {
     return TryPublishFile(staged, dump);
 }

@@ -63,21 +63,21 @@ void require(bool value, const std::string& message) {
 // and runs it.
 void emit_link_run(const Agni::LlvmApi& api, bool optimize) {
     const std::string level = optimize ? "O2" : "O0";
-    LLVMContextRef context = api.LLVMContextCreate();
-    LLVMModuleRef module = api.LLVMModuleCreateWithNameInContext("smoke", context);
-    LLVMTypeRef i32 = api.LLVMInt32TypeInContext(context);
+    LLVMContextRef context = api.m_LlvmContextCreate();
+    LLVMModuleRef module = api.m_LlvmModuleCreateWithNameInContext("smoke", context);
+    LLVMTypeRef i32 = api.m_LlvmInt32TypeInContext(context);
     LLVMValueRef function =
-        api.LLVMAddFunction(module, "main", api.LLVMFunctionType(i32, nullptr, 0, 0));
-    LLVMBuilderRef builder = api.LLVMCreateBuilderInContext(context);
-    api.LLVMPositionBuilderAtEnd(builder,
-                                 api.LLVMAppendBasicBlockInContext(context, function, "entry"));
-    api.LLVMBuildRet(builder, api.LLVMConstInt(i32, 42, 0));
-    api.LLVMDisposeBuilder(builder);
+        api.m_LlvmAddFunction(module, "main", api.m_LlvmFunctionType(i32, nullptr, 0, 0));
+    LLVMBuilderRef builder = api.m_LlvmCreateBuilderInContext(context);
+    api.m_LlvmPositionBuilderAtEnd(builder,
+                                 api.m_LlvmAppendBasicBlockInContext(context, function, "entry"));
+    api.m_LlvmBuildRet(builder, api.m_LlvmConstInt(i32, 42, 0));
+    api.m_LlvmDisposeBuilder(builder);
     const Agni::EmitResult emitted =
         Agni::EmitObject(module, {Agni::host_target().llvm_triple, optimize, true});
-    api.LLVMDisposeModule(module);
-    api.LLVMContextDispose(context);
-    require(emitted.error.empty(), level + " emit_object: " + emitted.error);
+    api.m_LlvmDisposeModule(module);
+    api.m_LlvmContextDispose(context);
+    require(emitted.m_Error.empty(), level + " emit_object: " + emitted.m_Error);
 #ifdef _WIN32
     const std::string_view magic("\x64\x86", 2); // COFF IMAGE_FILE_MACHINE_AMD64
     const char* const executable_suffix = ".exe";
@@ -87,7 +87,7 @@ void emit_link_run(const Agni::LlvmApi& api, bool optimize) {
                                  4);
     const char* const executable_suffix = "";
 #endif
-    require(std::string_view(emitted.object).starts_with(magic), level + " object magic");
+    require(std::string_view(emitted.m_Object).starts_with(magic), level + " object magic");
     const auto self = Agni::TryExecutablePath();
     require(self.has_value(), self ? "" : self.error());
     const std::filesystem::path directory = self->parent_path() / "llvm-smoke-out";
@@ -95,7 +95,7 @@ void emit_link_run(const Agni::LlvmApi& api, bool optimize) {
     const std::filesystem::path object = directory / ("main-" + level + ".o");
     const std::filesystem::path program = directory / ("main-" + level + executable_suffix);
     std::filesystem::remove(program);
-    const auto wrote = Agni::TryWriteWholeFile(object, emitted.object);
+    const auto wrote = Agni::TryWriteWholeFile(object, emitted.m_Object);
     require(wrote.has_value(), wrote ? "" : wrote.error());
     const auto link_cmd =
         Agni::LinkCommand({object.string()}, program, directory / ("link-" + level + ".rsp"));
@@ -135,25 +135,25 @@ void emit_each_object_format(const Agni::LlvmApi& api) {
         {"riscv64-unknown-linux-gnu", std::string_view("\177ELF", 4), ".text.smoke_fn"},
     };
     for (const Case& item : cases) {
-        LLVMContextRef context = api.LLVMContextCreate();
-        LLVMModuleRef module = api.LLVMModuleCreateWithNameInContext("format", context);
-        LLVMTypeRef i32 = api.LLVMInt32TypeInContext(context);
+        LLVMContextRef context = api.m_LlvmContextCreate();
+        LLVMModuleRef module = api.m_LlvmModuleCreateWithNameInContext("format", context);
+        LLVMTypeRef i32 = api.m_LlvmInt32TypeInContext(context);
         LLVMValueRef function =
-            api.LLVMAddFunction(module, "smoke_fn", api.LLVMFunctionType(i32, nullptr, 0, 0));
-        LLVMBuilderRef builder = api.LLVMCreateBuilderInContext(context);
-        api.LLVMPositionBuilderAtEnd(builder,
-                                     api.LLVMAppendBasicBlockInContext(context, function, "entry"));
-        api.LLVMBuildRet(builder, api.LLVMConstInt(i32, 7, 0));
-        api.LLVMDisposeBuilder(builder);
+            api.m_LlvmAddFunction(module, "smoke_fn", api.m_LlvmFunctionType(i32, nullptr, 0, 0));
+        LLVMBuilderRef builder = api.m_LlvmCreateBuilderInContext(context);
+        api.m_LlvmPositionBuilderAtEnd(builder,
+                                     api.m_LlvmAppendBasicBlockInContext(context, function, "entry"));
+        api.m_LlvmBuildRet(builder, api.m_LlvmConstInt(i32, 7, 0));
+        api.m_LlvmDisposeBuilder(builder);
         Agni::EmitOptions options{item.triple, false, true};
-        options.cpu = std::string_view(item.triple).starts_with("x86_64") ? "x86-64" : "generic";
+        options.m_Cpu = std::string_view(item.triple).starts_with("x86_64") ? "x86-64" : "generic";
         const Agni::EmitResult emitted = Agni::EmitObject(module, options);
-        api.LLVMDisposeModule(module);
-        api.LLVMContextDispose(context);
+        api.m_LlvmDisposeModule(module);
+        api.m_LlvmContextDispose(context);
         const std::string label = item.triple;
-        require(emitted.error.empty(), label + " emit_object: " + emitted.error);
-        require(std::string_view(emitted.object).starts_with(item.magic), label + " object magic");
-        require(item.section.empty() || emitted.object.find(item.section) != std::string::npos,
+        require(emitted.m_Error.empty(), label + " emit_object: " + emitted.m_Error);
+        require(std::string_view(emitted.m_Object).starts_with(item.magic), label + " object magic");
+        require(item.section.empty() || emitted.m_Object.find(item.section) != std::string::npos,
                 label + " lacks section " + std::string(item.section));
     }
 }
@@ -163,26 +163,26 @@ int emit_tool(const char* input, const char* output, std::string_view level) {
     const Agni::LlvmApi& api = Agni::GetLlvmApi();
     LLVMMemoryBufferRef buffer = nullptr;
     char* message = nullptr;
-    if (api.LLVMCreateMemoryBufferWithContentsOfFile(input, &buffer, &message)) {
+    if (api.m_LlvmCreateMemoryBufferWithContentsOfFile(input, &buffer, &message)) {
         const std::string text = message ? message : "unknown error";
-        api.LLVMDisposeMessage(message);
+        api.m_LlvmDisposeMessage(message);
         throw std::runtime_error("cannot read " + std::string(input) + ": " + text);
     }
-    LLVMContextRef context = api.LLVMContextCreate();
+    LLVMContextRef context = api.m_LlvmContextCreate();
     LLVMModuleRef module = nullptr;
     // Takes ownership of the buffer, success or not.
-    if (api.LLVMParseIRInContext(context, buffer, &module, &message)) {
+    if (api.m_LlvmParseIrInContext(context, buffer, &module, &message)) {
         const std::string text = message ? message : "unknown error";
-        api.LLVMDisposeMessage(message);
-        api.LLVMContextDispose(context);
+        api.m_LlvmDisposeMessage(message);
+        api.m_LlvmContextDispose(context);
         throw std::runtime_error("cannot parse " + std::string(input) + ": " + text);
     }
     const Agni::EmitResult emitted =
         Agni::EmitObject(module, {Agni::host_target().llvm_triple, level == "O2", true});
-    api.LLVMDisposeModule(module);
-    api.LLVMContextDispose(context);
-    require(emitted.error.empty(), "emit_object: " + emitted.error);
-    const auto wrote = Agni::TryWriteWholeFile(output, emitted.object);
+    api.m_LlvmDisposeModule(module);
+    api.m_LlvmContextDispose(context);
+    require(emitted.m_Error.empty(), "emit_object: " + emitted.m_Error);
+    const auto wrote = Agni::TryWriteWholeFile(output, emitted.m_Object);
     require(wrote.has_value(), wrote ? "" : wrote.error());
     return 0;
 }
@@ -198,15 +198,15 @@ int main(int argc, char** argv) {
         const Agni::LlvmApi& api = Agni::GetLlvmApi();
         require(Agni::native_tools::IsLlvmMapped(), "LLVM not mapped after llvm_api()");
         unsigned major = 0, minor = 0, patch = 0;
-        api.LLVMGetVersion(&major, &minor, &patch);
+        api.m_LlvmGetVersion(&major, &minor, &patch);
         require(major == 23, "LLVMGetVersion major " + std::to_string(major) + ", want 23");
         require(&Agni::GetLlvmApi() == &api, "llvm_api() not a single table");
         // The context / module entry points work (and dispose) through the table.
-        LLVMContextRef context = api.LLVMContextCreate();
-        LLVMModuleRef module = api.LLVMModuleCreateWithNameInContext("smoke", context);
+        LLVMContextRef context = api.m_LlvmContextCreate();
+        LLVMModuleRef module = api.m_LlvmModuleCreateWithNameInContext("smoke", context);
         require(context && module, "context / module creation failed");
-        api.LLVMDisposeModule(module);
-        api.LLVMContextDispose(context);
+        api.m_LlvmDisposeModule(module);
+        api.m_LlvmContextDispose(context);
 
         Agni::LlvmApi other;
         const auto self = Agni::TryExecutablePath();
@@ -226,7 +226,7 @@ int main(int argc, char** argv) {
             const std::string refused = Agni::LoadLlvmApi(relative, other);
             require(refused.find("not absolute") != std::string::npos,
                     "relative path " + relative.string() + ": '" + refused + "'");
-            require(other.LLVMGetVersion == nullptr, "relative path bound a table");
+            require(other.m_LlvmGetVersion == nullptr, "relative path bound a table");
         }
 
         // A loadable library without the table: reports the first missing symbol, unloads, and
@@ -238,7 +238,7 @@ int main(int argc, char** argv) {
         const std::string lacks = Agni::LoadLlvmApi(foreign_path, foreign);
         require(lacks.find("lacks LLVMGetVersion") != std::string::npos,
                 "non-LLVM library error: '" + lacks + "'");
-        require(foreign.LLVMGetVersion == nullptr, "table not reset after a missing symbol");
+        require(foreign.m_LlvmGetVersion == nullptr, "table not reset after a missing symbol");
         require(Agni::IsLibraryMapped(foreign_path) == mapped_before,
                 "a rejected library changed the set of loaded tools");
 
@@ -249,15 +249,15 @@ int main(int argc, char** argv) {
         emit_link_run(api, true);
         emit_each_object_format(api);
         // A triple with no initialized target is refused before any target-machine call.
-        LLVMContextRef other_context = api.LLVMContextCreate();
-        LLVMModuleRef other_module = api.LLVMModuleCreateWithNameInContext("other", other_context);
+        LLVMContextRef other_context = api.m_LlvmContextCreate();
+        LLVMModuleRef other_module = api.m_LlvmModuleCreateWithNameInContext("other", other_context);
         const Agni::EmitResult refused =
             Agni::EmitObject(other_module, {"mips64-unknown-linux-gnu", false, true});
-        api.LLVMDisposeModule(other_module);
-        api.LLVMContextDispose(other_context);
-        require(refused.object.empty() &&
-                    refused.error == "no LLVM target for mips64-unknown-linux-gnu",
-                "unbound arch triple: '" + refused.error + "'");
+        api.m_LlvmDisposeModule(other_module);
+        api.m_LlvmContextDispose(other_context);
+        require(refused.m_Object.empty() &&
+                    refused.m_Error == "no LLVM target for mips64-unknown-linux-gnu",
+                "unbound arch triple: '" + refused.m_Error + "'");
         // H4.6 (h4-4 review): `--icf=none` follows linked sanitizer runtimes only; a set with no
         // captured runtime adds nothing (the base `--icf=safe` stays). Present exactly when a
         // runtime is linked and the base links with `--icf=safe`.

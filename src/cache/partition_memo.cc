@@ -109,13 +109,13 @@ Digest ComputePartitionSlotKey(const Digest& secret, const Program& program,
   HashField(hasher, o2_env && *o2_env == "whole" ? "whole" : "module");
   const auto inst_env = TryEnvironmentValue("AGNI_INTERNAL_INSTANCES");
   HashField(hasher, inst_env && *inst_env == "copies" ? "copies" : "owned");
-  HashField(hasher, reach_opts.disabled ? "reach=0" : "reach=1");
-  HashField(hasher, reach_opts.is_exec ? "exec=1" : "exec=0");
-  HashField(hasher, reach_opts.library ? "lib=1" : "lib=0");
-  HashField(hasher, reach_opts.test_build ? "test=1" : "test=0");
-  HashField(hasher, reach_opts.bench_build ? "bench=1" : "bench=0");
-  HashField(hasher, reach_opts.whole_program ? "whole=1" : "whole=0");
-  HashField(hasher, reach_opts.fuzz_target);
+  HashField(hasher, reach_opts.m_Disabled ? "reach=0" : "reach=1");
+  HashField(hasher, reach_opts.m_IsExec ? "exec=1" : "exec=0");
+  HashField(hasher, reach_opts.m_Library ? "lib=1" : "lib=0");
+  HashField(hasher, reach_opts.m_TestBuild ? "test=1" : "test=0");
+  HashField(hasher, reach_opts.m_BenchBuild ? "bench=1" : "bench=0");
+  HashField(hasher, reach_opts.m_WholeProgram ? "whole=1" : "whole=0");
+  HashField(hasher, reach_opts.m_FuzzTarget);
   HashField(hasher,
             program.m_Target ? target_description_json(*program.m_Target) : "");
   if (!program.m_Units.empty()) {
@@ -138,15 +138,15 @@ std::optional<PartitionMemoKeyInfo> ComputePartitionMemoKey(
   std::vector<size_t> missing_units;
   missing_units.reserve(n);
   const bool can_reuse_placements =
-      candidate && candidate->unit_inputs.size() == n &&
-      candidate->unit_placements.size() == n &&
-      DigestEqual(candidate->slot_key, info.slot_key);
+      candidate && candidate->m_UnitInputs.size() == n &&
+      candidate->m_UnitPlacements.size() == n &&
+      DigestEqual(candidate->m_SlotKey, info.slot_key);
   for (size_t u = 0; u < n; ++u) {
     if (can_reuse_placements && program.m_BodySummaries &&
         program.m_BodySummaries->Skips(u) && program.m_BodySummaries->m_Used[u] &&
         DigestEqual(program.m_BodySummaries->m_Used[u]->m_Input,
-                    candidate->unit_inputs[u])) {
-      info.unit_placements[u] = candidate->unit_placements[u];
+                    candidate->m_UnitInputs[u])) {
+      info.unit_placements[u] = candidate->m_UnitPlacements[u];
     } else {
       missing_units.push_back(u);
     }
@@ -197,33 +197,33 @@ std::optional<PartitionMemoKeyInfo> ComputePartitionMemoKey(
 
 std::optional<std::string> FormatPartitionMemo(const Digest& secret,
                                                const PartitionMemo& memo) {
-  if (memo.unit_inputs.size() > kPartitionMemoUnitLimit ||
-      memo.unit_placements.size() != memo.unit_inputs.size() ||
-      memo.instances.size() > kPartitionMemoInstanceLimit ||
-      memo.cgus.size() > kPartitionMemoCguLimit) {
+  if (memo.m_UnitInputs.size() > kPartitionMemoUnitLimit ||
+      memo.m_UnitPlacements.size() != memo.m_UnitInputs.size() ||
+      memo.m_Instances.size() > kPartitionMemoInstanceLimit ||
+      memo.m_Cgus.size() > kPartitionMemoCguLimit) {
     return std::nullopt;
   }
   std::string body;
-  body.reserve(4096 + memo.unit_inputs.size() * 140 +
-               memo.instances.size() * 128 + memo.cgus.size() * 96);
-  body += "slot " + ToHex(memo.slot_key) + '\n';
-  body += "program " + ToHex(memo.program_digest) + '\n';
-  body += "flags " + std::string(memo.instances_owned ? "1 " : "0 ") +
-          (memo.cross_unit_inline ? "1 " : "0 ") +
-          (memo.reachability_pruned ? "1 " : "0 ") +
-          std::to_string(memo.instances_placed) + '\n';
+  body.reserve(4096 + memo.m_UnitInputs.size() * 140 +
+               memo.m_Instances.size() * 128 + memo.m_Cgus.size() * 96);
+  body += "slot " + ToHex(memo.m_SlotKey) + '\n';
+  body += "program " + ToHex(memo.m_ProgramDigest) + '\n';
+  body += "flags " + std::string(memo.m_InstancesOwned ? "1 " : "0 ") +
+          (memo.m_CrossUnitInline ? "1 " : "0 ") +
+          (memo.m_ReachabilityPruned ? "1 " : "0 ") +
+          std::to_string(memo.m_InstancesPlaced) + '\n';
 
-  body += "units " + std::to_string(memo.unit_inputs.size()) + '\n';
-  for (size_t u = 0; u < memo.unit_inputs.size(); ++u) {
-    body += "u " + ToHex(memo.unit_inputs[u]) + ' ' +
-            ToHex(memo.unit_placements[u]) + '\n';
+  body += "units " + std::to_string(memo.m_UnitInputs.size()) + '\n';
+  for (size_t u = 0; u < memo.m_UnitInputs.size(); ++u) {
+    body += "u " + ToHex(memo.m_UnitInputs[u]) + ' ' +
+            ToHex(memo.m_UnitPlacements[u]) + '\n';
   }
 
   auto put_len_str = [&](std::string_view sv) {
     AppendLengthPrefixed(body, sv);
   };
-  body += "exports " + std::to_string(memo.exported_fns.size()) + '\n';
-  for (const auto& name : memo.exported_fns) {
+  body += "exports " + std::to_string(memo.m_ExportedFns.size()) + '\n';
+  for (const auto& name : memo.m_ExportedFns) {
     body += "x ";
     put_len_str(name);
     body.push_back('\n');
@@ -233,64 +233,64 @@ std::optional<std::string> FormatPartitionMemo(const Digest& secret,
                         const std::vector<MemoFnRef>& refs) {
     body += std::string(sec) + ' ' + std::to_string(refs.size()) + '\n';
     for (const auto& ref : refs) {
-      body += std::string(tag) + ' ' + std::to_string(ref.unit) + ' ';
-      put_len_str(ref.link_name);
+      body += std::string(tag) + ' ' + std::to_string(ref.m_Unit) + ' ';
+      put_len_str(ref.m_LinkName);
       body.push_back('\n');
     }
   };
-  write_refs("extfns", "ef", memo.reached_extern_functions);
-  write_refs("extglobs", "eg", memo.reached_extern_globals);
-  write_refs("constfor", "cf", memo.const_for_fns);
+  write_refs("extfns", "ef", memo.m_ReachedExternFunctions);
+  write_refs("extglobs", "eg", memo.m_ReachedExternGlobals);
+  write_refs("constfor", "cf", memo.m_ConstForFns);
 
-  body += "instances " + std::to_string(memo.instances.size()) + '\n';
-  for (const auto& inst : memo.instances) {
+  body += "instances " + std::to_string(memo.m_Instances.size()) + '\n';
+  for (const auto& inst : memo.m_Instances) {
     body +=
-        "i " + std::to_string(inst.unit) + (inst.is_async_poll ? " 1 " : " 0 ");
-    put_len_str(inst.template_link_name);
+        "i " + std::to_string(inst.m_Unit) + (inst.m_IsAsyncPoll ? " 1 " : " 0 ");
+    put_len_str(inst.m_TemplateLinkName);
     body.push_back(' ');
-    put_len_str(inst.link_name);
-    body += ' ' + std::to_string(inst.encoded_args.size());
-    for (const auto& a : inst.encoded_args) {
+    put_len_str(inst.m_LinkName);
+    body += ' ' + std::to_string(inst.m_EncodedArgs.size());
+    for (const auto& a : inst.m_EncodedArgs) {
       body.push_back(' ');
       put_len_str(a);
     }
-    body += ' ' + std::to_string(inst.layout_types.size());
-    for (const auto& lt : inst.layout_types) {
+    body += ' ' + std::to_string(inst.m_LayoutTypes.size());
+    for (const auto& lt : inst.m_LayoutTypes) {
       body.push_back(' ');
       put_len_str(lt);
     }
     body.push_back('\n');
   }
 
-  body += "cgus " + std::to_string(memo.cgus.size()) + '\n';
-  for (const auto& cgu : memo.cgus) {
-    body += "c " + std::to_string(cgu.unit) + ' ' + std::to_string(cgu.bucket) +
-            ' ' + std::to_string(cgu.buckets) + (cgu.entry ? " 1" : " 0") +
-            (cgu.whole_program ? " 1" : " 0") + (cgu.statics ? " 1" : " 0") +
-            (cgu.instances ? " 1" : " 0") +
-            (cgu.std_instances ? " 1 " : " 0 ") +
-            std::to_string(cgu.non_generic_fns.size()) + ' ' +
-            std::to_string(cgu.placed_instances.size()) + ' ' +
-            std::to_string(cgu.providers.size()) + ' ' +
-            std::to_string(cgu.generic_providers.size()) + ' ' +
-            std::to_string(cgu.layout_types.size()) + '\n';
-    for (const auto& fn : cgu.non_generic_fns) {
-      body += "fn " + std::to_string(fn.unit) + ' ';
-      put_len_str(fn.link_name);
+  body += "cgus " + std::to_string(memo.m_Cgus.size()) + '\n';
+  for (const auto& cgu : memo.m_Cgus) {
+    body += "c " + std::to_string(cgu.m_Unit) + ' ' + std::to_string(cgu.m_Bucket) +
+            ' ' + std::to_string(cgu.m_Buckets) + (cgu.m_Entry ? " 1" : " 0") +
+            (cgu.m_WholeProgram ? " 1" : " 0") + (cgu.m_Statics ? " 1" : " 0") +
+            (cgu.m_Instances ? " 1" : " 0") +
+            (cgu.m_StdInstances ? " 1 " : " 0 ") +
+            std::to_string(cgu.m_NonGenericFns.size()) + ' ' +
+            std::to_string(cgu.m_PlacedInstances.size()) + ' ' +
+            std::to_string(cgu.m_Providers.size()) + ' ' +
+            std::to_string(cgu.m_GenericProviders.size()) + ' ' +
+            std::to_string(cgu.m_LayoutTypes.size()) + '\n';
+    for (const auto& fn : cgu.m_NonGenericFns) {
+      body += "fn " + std::to_string(fn.m_Unit) + ' ';
+      put_len_str(fn.m_LinkName);
       body.push_back('\n');
     }
-    for (const uint32_t idx : cgu.placed_instances) {
+    for (const uint32_t idx : cgu.m_PlacedInstances) {
       body += "ii " + std::to_string(idx) + '\n';
     }
-    for (const uint32_t p : cgu.providers) {
+    for (const uint32_t p : cgu.m_Providers) {
       body += "pv " + std::to_string(p) + '\n';
     }
-    for (const auto& gp : cgu.generic_providers) {
-      body += "gp " + std::to_string(gp.unit) + ' ';
-      put_len_str(gp.link_name);
+    for (const auto& gp : cgu.m_GenericProviders) {
+      body += "gp " + std::to_string(gp.m_Unit) + ' ';
+      put_len_str(gp.m_LinkName);
       body.push_back('\n');
     }
-    for (const auto& lt : cgu.layout_types) {
+    for (const auto& lt : cgu.m_LayoutTypes) {
       body += "lt ";
       put_len_str(lt);
       body.push_back('\n');
@@ -397,17 +397,17 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
   if (!d_slot || !d_prog) {
     return std::nullopt;
   }
-  memo.slot_key = *d_slot;
-  memo.program_digest = *d_prog;
+  memo.m_SlotKey = *d_slot;
+  memo.m_ProgramDigest = *d_prog;
 
   std::string_view fl = l_flags->substr(6);
   auto t0 = next_token(fl), t1 = next_token(fl), t2 = next_token(fl),
        t3 = next_token(fl);
   if (!t0 || !t1 || !t2 || !t3 || next_token(fl) ||
-      !parse_bool_tok(*t0, memo.instances_owned) ||
-      !parse_bool_tok(*t1, memo.cross_unit_inline) ||
-      !parse_bool_tok(*t2, memo.reachability_pruned) ||
-      !ParseU64Decimal(*t3, memo.instances_placed)) {
+      !parse_bool_tok(*t0, memo.m_InstancesOwned) ||
+      !parse_bool_tok(*t1, memo.m_CrossUnitInline) ||
+      !parse_bool_tok(*t2, memo.m_ReachabilityPruned) ||
+      !ParseU64Decimal(*t3, memo.m_InstancesPlaced)) {
     return std::nullopt;
   }
 
@@ -418,8 +418,8 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
       unit_count > kPartitionMemoUnitLimit) {
     return std::nullopt;
   }
-  memo.unit_inputs.reserve(static_cast<size_t>(unit_count));
-  memo.unit_placements.reserve(static_cast<size_t>(unit_count));
+  memo.m_UnitInputs.reserve(static_cast<size_t>(unit_count));
+  memo.m_UnitPlacements.reserve(static_cast<size_t>(unit_count));
   for (uint64_t u = 0; u < unit_count; ++u) {
     auto lu = next_line();
     if (!lu || !lu->starts_with("u ")) {
@@ -434,8 +434,8 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
     if (!d0 || !d1) {
       return std::nullopt;
     }
-    memo.unit_inputs.push_back(*d0);
-    memo.unit_placements.push_back(*d1);
+    memo.m_UnitInputs.push_back(*d0);
+    memo.m_UnitPlacements.push_back(*d1);
   }
 
   auto l_exp = next_line();
@@ -445,7 +445,7 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
       exp_count > kPartitionMemoFnLimit) {
     return std::nullopt;
   }
-  memo.exported_fns.reserve(static_cast<size_t>(exp_count));
+  memo.m_ExportedFns.reserve(static_cast<size_t>(exp_count));
   for (uint64_t i = 0; i < exp_count; ++i) {
     auto lx = next_line();
     if (!lx || !lx->starts_with("x ")) {
@@ -456,7 +456,7 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
     if (!take_len_field(sv, name) || !sv.empty()) {
       return std::nullopt;
     }
-    memo.exported_fns.push_back(std::move(name));
+    memo.m_ExportedFns.push_back(std::move(name));
   }
 
   auto read_refs = [&](std::string_view sec, std::string_view tag,
@@ -479,8 +479,8 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
       std::string_view sv = lr->substr(tag.size() + 1);
       auto ut = next_token(sv);
       MemoFnRef ref;
-      if (!ut || !parse_u32_tok(*ut, ref.unit) || ref.unit >= unit_count ||
-          !take_len_field(sv, ref.link_name) || ref.link_name.empty() ||
+      if (!ut || !parse_u32_tok(*ut, ref.m_Unit) || ref.m_Unit >= unit_count ||
+          !take_len_field(sv, ref.m_LinkName) || ref.m_LinkName.empty() ||
           !sv.empty()) {
         return false;
       }
@@ -488,9 +488,9 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
     }
     return true;
   };
-  if (!read_refs("extfns", "ef", memo.reached_extern_functions) ||
-      !read_refs("extglobs", "eg", memo.reached_extern_globals) ||
-      !read_refs("constfor", "cf", memo.const_for_fns)) {
+  if (!read_refs("extfns", "ef", memo.m_ReachedExternFunctions) ||
+      !read_refs("extglobs", "eg", memo.m_ReachedExternGlobals) ||
+      !read_refs("constfor", "cf", memo.m_ConstForFns)) {
     return std::nullopt;
   }
 
@@ -501,7 +501,7 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
       inst_count > kPartitionMemoInstanceLimit) {
     return std::nullopt;
   }
-  memo.instances.reserve(static_cast<size_t>(inst_count));
+  memo.m_Instances.reserve(static_cast<size_t>(inst_count));
   for (uint64_t i = 0; i < inst_count; ++i) {
     auto li = next_line();
     if (!li || !li->starts_with("i ")) {
@@ -510,11 +510,11 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
     std::string_view sv = li->substr(2);
     MemoInstanceSpec spec;
     auto ut = next_token(sv), pt = next_token(sv);
-    if (!ut || !pt || !parse_u32_tok(*ut, spec.unit) ||
-        spec.unit >= unit_count || !parse_bool_tok(*pt, spec.is_async_poll) ||
-        !take_len_field(sv, spec.template_link_name) ||
-        spec.template_link_name.empty() ||
-        !take_len_field(sv, spec.link_name) || spec.link_name.empty()) {
+    if (!ut || !pt || !parse_u32_tok(*ut, spec.m_Unit) ||
+        spec.m_Unit >= unit_count || !parse_bool_tok(*pt, spec.m_IsAsyncPoll) ||
+        !take_len_field(sv, spec.m_TemplateLinkName) ||
+        spec.m_TemplateLinkName.empty() ||
+        !take_len_field(sv, spec.m_LinkName) || spec.m_LinkName.empty()) {
       return std::nullopt;
     }
     auto ac_tok = next_token(sv);
@@ -523,9 +523,9 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
         argc > k_SummaryEffectArgLimit) {
       return std::nullopt;
     }
-    spec.encoded_args.resize(static_cast<size_t>(argc));
+    spec.m_EncodedArgs.resize(static_cast<size_t>(argc));
     for (uint64_t k = 0; k < argc; ++k) {
-      if (!take_len_field(sv, spec.encoded_args[static_cast<size_t>(k)])) {
+      if (!take_len_field(sv, spec.m_EncodedArgs[static_cast<size_t>(k)])) {
         return std::nullopt;
       }
     }
@@ -535,16 +535,16 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
         layoutc > kPartitionMemoFnLimit) {
       return std::nullopt;
     }
-    spec.layout_types.resize(static_cast<size_t>(layoutc));
+    spec.m_LayoutTypes.resize(static_cast<size_t>(layoutc));
     for (uint64_t k = 0; k < layoutc; ++k) {
-      if (!take_len_field(sv, spec.layout_types[static_cast<size_t>(k)])) {
+      if (!take_len_field(sv, spec.m_LayoutTypes[static_cast<size_t>(k)])) {
         return std::nullopt;
       }
     }
     if (!sv.empty()) {
       return std::nullopt;
     }
-    memo.instances.push_back(std::move(spec));
+    memo.m_Instances.push_back(std::move(spec));
   }
 
   auto l_cgus = next_line();
@@ -554,7 +554,7 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
       cgu_count > kPartitionMemoCguLimit) {
     return std::nullopt;
   }
-  memo.cgus.reserve(static_cast<size_t>(cgu_count));
+  memo.m_Cgus.reserve(static_cast<size_t>(cgu_count));
   for (uint64_t c = 0; c < cgu_count; ++c) {
     auto lc = next_line();
     if (!lc || !lc->starts_with("c ")) {
@@ -573,15 +573,15 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
     uint64_t ngc = 0, pic = 0, pvc = 0, gpc = 0, ltc = 0;
     if (!tok_u || !tok_b || !tok_bs || !tok_en || !tok_wh || !tok_st ||
         !tok_in || !tok_si || !tok_ng || !tok_pi || !tok_pv || !tok_gp ||
-        !tok_lt || next_token(sv) || !parse_u32_tok(*tok_u, cgu.unit) ||
-        (unit_count > 0 && cgu.unit >= unit_count) ||
-        !parse_u32_tok(*tok_b, cgu.bucket) ||
-        !parse_u32_tok(*tok_bs, cgu.buckets) ||
-        !parse_bool_tok(*tok_en, cgu.entry) ||
-        !parse_bool_tok(*tok_wh, cgu.whole_program) ||
-        !parse_bool_tok(*tok_st, cgu.statics) ||
-        !parse_bool_tok(*tok_in, cgu.instances) ||
-        !parse_bool_tok(*tok_si, cgu.std_instances) ||
+        !tok_lt || next_token(sv) || !parse_u32_tok(*tok_u, cgu.m_Unit) ||
+        (unit_count > 0 && cgu.m_Unit >= unit_count) ||
+        !parse_u32_tok(*tok_b, cgu.m_Bucket) ||
+        !parse_u32_tok(*tok_bs, cgu.m_Buckets) ||
+        !parse_bool_tok(*tok_en, cgu.m_Entry) ||
+        !parse_bool_tok(*tok_wh, cgu.m_WholeProgram) ||
+        !parse_bool_tok(*tok_st, cgu.m_Statics) ||
+        !parse_bool_tok(*tok_in, cgu.m_Instances) ||
+        !parse_bool_tok(*tok_si, cgu.m_StdInstances) ||
         !ParseU64Decimal(*tok_ng, ngc) || !ParseU64Decimal(*tok_pi, pic) ||
         !ParseU64Decimal(*tok_pv, pvc) || !ParseU64Decimal(*tok_gp, gpc) ||
         !ParseU64Decimal(*tok_lt, ltc) || ngc > kPartitionMemoFnLimit ||
@@ -589,7 +589,7 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
         gpc > kPartitionMemoFnLimit || ltc > kPartitionMemoFnLimit) {
       return std::nullopt;
     }
-    cgu.non_generic_fns.reserve(static_cast<size_t>(ngc));
+    cgu.m_NonGenericFns.reserve(static_cast<size_t>(ngc));
     for (uint64_t k = 0; k < ngc; ++k) {
       auto lf = next_line();
       if (!lf || !lf->starts_with("fn ")) {
@@ -598,14 +598,14 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
       std::string_view fsv = lf->substr(3);
       MemoFnRef ref;
       auto u_tok = next_token(fsv);
-      if (!u_tok || !parse_u32_tok(*u_tok, ref.unit) ||
-          ref.unit >= unit_count || !take_len_field(fsv, ref.link_name) ||
-          ref.link_name.empty() || !fsv.empty()) {
+      if (!u_tok || !parse_u32_tok(*u_tok, ref.m_Unit) ||
+          ref.m_Unit >= unit_count || !take_len_field(fsv, ref.m_LinkName) ||
+          ref.m_LinkName.empty() || !fsv.empty()) {
         return std::nullopt;
       }
-      cgu.non_generic_fns.push_back(std::move(ref));
+      cgu.m_NonGenericFns.push_back(std::move(ref));
     }
-    cgu.placed_instances.reserve(static_cast<size_t>(pic));
+    cgu.m_PlacedInstances.reserve(static_cast<size_t>(pic));
     for (uint64_t k = 0; k < pic; ++k) {
       auto li = next_line();
       uint32_t idx = 0;
@@ -613,9 +613,9 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
           !parse_u32_tok(li->substr(3), idx) || idx >= inst_count) {
         return std::nullopt;
       }
-      cgu.placed_instances.push_back(idx);
+      cgu.m_PlacedInstances.push_back(idx);
     }
-    cgu.providers.reserve(static_cast<size_t>(pvc));
+    cgu.m_Providers.reserve(static_cast<size_t>(pvc));
     for (uint64_t k = 0; k < pvc; ++k) {
       auto lp = next_line();
       uint32_t pv = 0;
@@ -623,9 +623,9 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
           pv >= unit_count) {
         return std::nullopt;
       }
-      cgu.providers.push_back(pv);
+      cgu.m_Providers.push_back(pv);
     }
-    cgu.generic_providers.reserve(static_cast<size_t>(gpc));
+    cgu.m_GenericProviders.reserve(static_cast<size_t>(gpc));
     for (uint64_t k = 0; k < gpc; ++k) {
       auto lg = next_line();
       if (!lg || !lg->starts_with("gp ")) {
@@ -634,14 +634,14 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
       std::string_view gsv = lg->substr(3);
       MemoFnRef ref;
       auto u_tok = next_token(gsv);
-      if (!u_tok || !parse_u32_tok(*u_tok, ref.unit) ||
-          ref.unit >= unit_count || !take_len_field(gsv, ref.link_name) ||
-          ref.link_name.empty() || !gsv.empty()) {
+      if (!u_tok || !parse_u32_tok(*u_tok, ref.m_Unit) ||
+          ref.m_Unit >= unit_count || !take_len_field(gsv, ref.m_LinkName) ||
+          ref.m_LinkName.empty() || !gsv.empty()) {
         return std::nullopt;
       }
-      cgu.generic_providers.push_back(std::move(ref));
+      cgu.m_GenericProviders.push_back(std::move(ref));
     }
-    cgu.layout_types.reserve(static_cast<size_t>(ltc));
+    cgu.m_LayoutTypes.reserve(static_cast<size_t>(ltc));
     for (uint64_t k = 0; k < ltc; ++k) {
       auto ll = next_line();
       if (!ll || !ll->starts_with("lt ")) {
@@ -652,9 +652,9 @@ std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
       if (!take_len_field(lsv, lt) || lt.empty() || !lsv.empty()) {
         return std::nullopt;
       }
-      cgu.layout_types.push_back(std::move(lt));
+      cgu.m_LayoutTypes.push_back(std::move(lt));
     }
-    memo.cgus.push_back(std::move(cgu));
+    memo.m_Cgus.push_back(std::move(cgu));
   }
 
   if (!bytes.empty()) {
@@ -688,7 +688,7 @@ bool WritePartitionMemo(const Digest& secret, const fs::path& dir,
   if (!formatted) {
     return false;
   }
-  return AtomicWriteFile(dir, ToHex(memo.slot_key) + ".pmem", "partition memo",
+  return AtomicWriteFile(dir, ToHex(memo.m_SlotKey) + ".pmem", "partition memo",
                          *formatted);
 }
 

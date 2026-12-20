@@ -137,21 +137,21 @@ void BuildMetadata::AppendUnits(
 }
 void BuildMetadata::AppendObjects(
     std::string& metadata, std::optional<std::string>& build_record) const {
-  const size_t cgu_count = cgus.cgus.size();
+  const size_t cgu_count = cgus.m_Cgus.size();
   // 0.2 (P1c 14b): per CGU, in CGU order: name (module, `#<bucket>` when split,
   // D36;
   // `<program>` for the whole-program CGU), store key, object digest, whether
   // reused.
   metadata += "],\"cgus\":[";
   for (size_t i = 0; i < cgu_count; ++i) {
-    const auto& cgu = cgus.cgus[i];
+    const auto& cgu = cgus.m_Cgus[i];
     std::string name =
-        cgu.whole_program   ? std::string("<program>")
-        : cgu.std_instances ? std::string("<std-instances>")  // Phase 7B
-        : cgu.instances     ? std::string("<instances>")      // P2 b7 shard
-                            : program.m_Units[cgu.unit]->m_Module.m_Name;
-    if (cgu.buckets > 1) {
-      name += '#' + std::to_string(cgu.bucket);
+        cgu.m_WholeProgram   ? std::string("<program>")
+        : cgu.m_StdInstances ? std::string("<std-instances>")  // Phase 7B
+        : cgu.m_Instances     ? std::string("<instances>")      // P2 b7 shard
+                            : program.m_Units[cgu.m_Unit]->m_Module.m_Name;
+    if (cgu.m_Buckets > 1) {
+      name += '#' + std::to_string(cgu.m_Bucket);
     }
     const std::string key_hex = ToHex(artifacts.keys[i]);
     const std::string digest_hex = ToHex(artifacts.digests[i]);
@@ -182,7 +182,7 @@ void BuildMetadata::AppendObjects(
 std::expected<std::vector<std::string>, std::string> BuildMetadata::Write(
     const Source& source, const FilePlan& file_plan, const WarmRecheck& warm,
     const fs::path& cache) const {
-  const size_t cgu_count = cgus.cgus.size();
+  const size_t cgu_count = cgus.m_Cgus.size();
   // P2 b8: the build record --verify-incremental compares
   // (verify_incremental.hpp).
   const auto build_record_env =

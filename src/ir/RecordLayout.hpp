@@ -15,34 +15,35 @@
 
 #include "model/StorageLayout.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct BuiltinAnnotation;
 struct Structure;
 struct Field;
 struct TargetDescription;
-}  // namespace Agni
+} // namespace Agni
 
-namespace Agni::Layout {
+namespace Agni::Layout
+{
 
 // Round a bounded layout offset up to the next multiple of a nonzero alignment.
-std::uint64_t AlignUp(std::uint64_t value, std::uint64_t align);
+auto AlignUp(std::uint64_t value, std::uint64_t align) -> std::uint64_t;
 
 // The record-level `@layout::align(N)` among `annotations`, 0 when there is
 // none.
-std::uint64_t RecordAlignment(
-    const std::vector<BuiltinAnnotation>& annotations);
+auto RecordAlignment(const std::vector<BuiltinAnnotation>& annotations) -> std::uint64_t;
 // `natural` raised to `alignment` (0 = none): align = max, size rounded up to
 // the new align.
-StorageLayout Aligned(StorageLayout natural, std::uint64_t alignment);
+auto Aligned(struct StorageLayout natural, std::uint64_t alignment) -> struct StorageLayout;
 // H3.1b2: a field's `@layout::align(N)` (`RecordAlignment` of the field's
 // directives) like C
 // `_Alignas` on a member: align = max, size unchanged (the next field follows
 // the value).
-StorageLayout FieldAligned(StorageLayout natural, std::uint64_t alignment);
+auto FieldAligned(struct StorageLayout natural, std::uint64_t alignment) -> struct StorageLayout;
 // H3.2a (history.md#layout-control "Packed"): the record's
 // `@layout::packed[(N)]` cap, 0 when not packed, 1 for a bare
 // `@layout::packed`.
-std::uint64_t PackedCap(const std::vector<BuiltinAnnotation>& annotations);
+auto PackedCap(const std::vector<BuiltinAnnotation>& annotations) -> std::uint64_t;
 // H3.2b (history.md#layout-control "Packed", L13): the alignment of `field`
 // (natural alignment `natural`) inside `record` on `target`, the one rule every
 // layout site uses. Not packed: max(natural, raise). Native records and MSVC `c
@@ -50,30 +51,31 @@ std::uint64_t PackedCap(const std::vector<BuiltinAnnotation>& annotations);
 // `@layout::align` raises past the cap. Itanium `c struct` (linux / macos) with
 // `packed(N)` = `#pragma pack(N)`: min(max(natural, raise), N), the pack caps
 // the raise too; a bare `packed` = `__attribute__((packed))` keeps the raise.
-std::uint64_t FieldAlignment(std::uint64_t natural, const Structure& record,
-                             const Field& field,
-                             const TargetDescription& target);
+auto FieldAlignment(std::uint64_t natural, const Structure& record, const Field& field, const TargetDescription& target)
+    -> std::uint64_t;
 // `natural` with FieldAlignment's align, size unchanged.
-StorageLayout FieldLayout(StorageLayout natural, const Structure& record,
-                          const Field& field, const TargetDescription& target);
+auto FieldLayout(struct StorageLayout natural, const Structure& record, const Field& field,
+                 const TargetDescription& target) -> struct StorageLayout;
 // H3.1b3 (D701): a `c union` of `members` (each already FieldAligned): every
 // member at offset 0, align = max, size = max rounded up to the align
 // (C11 6.7.2.1).
-StorageLayout UnionOf(const std::vector<StorageLayout>& members);
+auto UnionOf(const std::vector<StorageLayout>& members) -> StorageLayout;
 // H3.3a (history.md#layout-control "Bitfields"): a field's `@layout::bits(W)`
 // width, 0 when the field is a whole field.
-std::uint64_t BitWidth(const Field& field);
+auto BitWidth(const Field& field) -> std::uint64_t;
 // Whether any field of `record` is a bitfield.
-bool HasBitfields(const Structure& record);
+auto HasBitfields(const Structure& record) -> bool;
 // One field's place: `byte_offset` + `bit_offset` (0..7, from the byte's low
 // bit) for a bitfield of `bit_width` bits; a whole field has bit_width 0 and
 // bit_offset 0.
-struct FieldPlace {
-  std::uint64_t byte_offset = 0, bit_offset = 0, bit_width = 0;
+struct FieldPlace
+{
+    std::uint64_t m_ByteOffset = 0, m_BitOffset = 0, m_BitWidth = 0;
 };
-struct RecordPlaces {
-  StorageLayout whole;
-  std::vector<FieldPlace> fields;
+struct RecordPlaces
+{
+    StorageLayout m_Whole;
+    std::vector<FieldPlace> m_Fields;
 };
 // H3.3a: a `c struct` with bitfields laid out by the target's C rule; `fields`
 // = each field's storage after FieldLayout. Itanium (linux / macos): a
@@ -83,8 +85,7 @@ struct RecordPlaces {
 // and the bits fit, else it opens a new unit at the type's alignment, never
 // straddling (L16: 1 + pad + 4 = 8). `whole` is before any record
 // `@layout::align` raise.
-RecordPlaces CStructPlaces(const Structure& record,
-                           const std::vector<StorageLayout>& fields,
-                           const TargetDescription& target);
+auto CStructPlaces(const Structure& record, const std::vector<StorageLayout>& fields, const TargetDescription& target)
+    -> RecordPlaces;
 
-}  // namespace Agni::Layout
+} // namespace Agni::Layout

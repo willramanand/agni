@@ -50,14 +50,14 @@ ReachabilityOptions ReachOptions(const FileRequest& file_request,
                                  const FilePlan& file_plan,
                                  const Program& program) {
   ReachabilityOptions opts;
-  opts.disabled = false;
-  opts.is_exec = !file_plan.library;
-  opts.library = file_plan.library;
-  opts.test_build = file_request.test_build;
-  opts.bench_build = file_request.bench_build;
-  opts.whole_program = file_plan.optimize && GetO2Cgus() == O2Cgus::kWhole;
+  opts.m_Disabled = false;
+  opts.m_IsExec = !file_plan.library;
+  opts.m_Library = file_plan.library;
+  opts.m_TestBuild = file_request.test_build;
+  opts.m_BenchBuild = file_request.bench_build;
+  opts.m_WholeProgram = file_plan.optimize && GetO2Cgus() == O2Cgus::kWhole;
   if (file_plan.fuzzer) {
-    opts.fuzz_target =
+    opts.m_FuzzTarget =
         FuzzTargetFunction(program, file_request.fuzz_target)->m_LinkName;
   }
   return opts;
@@ -76,7 +76,7 @@ std::expected<void, ReachabilityError> VerifyUnitInputs(
     auto loaded = LoadOrCreateCacheSecret();
     if (!loaded) {
       return std::unexpected(
-          ReachabilityError{ReachabilityError::Kind::kInternalError,
+          ReachabilityError{ReachabilityError::Kind::InternalError,
                             loaded.error()});
     }
     build_secret = *loaded;
@@ -133,7 +133,7 @@ std::expected<void, ReachabilityError> VerifyUnitInputs(
     });
     if (stale) {
       return std::unexpected(
-          ReachabilityError{ReachabilityError::Kind::kSummaryStale, {}});
+          ReachabilityError{ReachabilityError::Kind::SummaryStale, {}});
     }
   }
   return {};
@@ -152,7 +152,7 @@ std::expected<void, ReachabilityError> LoadReachability(
             try_check_cache_links(file_request.cache_root, request_slot);
         !links_ok) {
       return std::unexpected(ReachabilityError{
-          ReachabilityError::Kind::kInternalError, links_ok.error()});
+          ReachabilityError::Kind::InternalError, links_ok.error()});
     }
     std::uint64_t total_source_bytes = 0;
     for (const auto& u : program.m_Units) {
@@ -188,10 +188,10 @@ std::expected<void, ReachabilityError> LoadReachability(
           const std::string std_key(
               reinterpret_cast<const char*>(summaries->m_StdPredict[u].data()),
               k_HashSize);
-          if (!summary_reach->units.contains(local_key)) {
-            if (const auto found = std_reach->units.find(std_key);
-                found != std_reach->units.end()) {
-              summary_reach->units.emplace(local_key, found->second);
+          if (!summary_reach->m_Units.contains(local_key)) {
+            if (const auto found = std_reach->m_Units.find(std_key);
+                found != std_reach->m_Units.end()) {
+              summary_reach->m_Units.emplace(local_key, found->second);
               ++hydrated_reach;
             }
           }
@@ -212,15 +212,15 @@ std::expected<void, ReachabilityError> LoadReachability(
         const std::string cur_key(
             reinterpret_cast<const char*>(summaries->m_Predict[u].data()),
             k_HashSize);
-        if (summary_reach->units.contains(cur_key)) {
+        if (summary_reach->m_Units.contains(cur_key)) {
           continue;
         }
         const std::string used_key(
             reinterpret_cast<const char*>(summaries->m_Used[u]->m_Predict.data()),
             k_HashSize);
-        if (const auto found = summary_reach->units.find(used_key);
-            found != summary_reach->units.end()) {
-          summary_reach->units.emplace(cur_key, found->second);
+        if (const auto found = summary_reach->m_Units.find(used_key);
+            found != summary_reach->m_Units.end()) {
+          summary_reach->m_Units.emplace(cur_key, found->second);
         }
       }
     }
@@ -261,10 +261,10 @@ std::expected<Partition, ReachabilityError> PartitionInputs::Prepare(
     return std::unexpected(planned_cgus.error());
   }
   auto cgus = std::move(*planned_cgus);
-  timings.counters.instances = cgus.instances.size();         // R4c c4 (D117)
-  timings.counters.instances_placed = cgus.instances_placed;  // P2 b7
-  timings.counters.instance_verdict_hits = cgus.instance_verdict_hits;
-  timings.counters.instance_verdict_misses = cgus.instance_verdict_misses;
+  timings.counters.instances = cgus.m_Instances.size();         // R4c c4 (D117)
+  timings.counters.instances_placed = cgus.m_InstancesPlaced;  // P2 b7
+  timings.counters.instance_verdict_hits = cgus.m_InstanceVerdictHits;
+  timings.counters.instance_verdict_misses = cgus.m_InstanceVerdictMisses;
   timings.counters.split_surface_cutoffs =
       summaries ? summaries->m_SplitSurfaceCutoffs : 0;
   timings.counters.split_surface_invalidations =

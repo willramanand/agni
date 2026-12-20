@@ -15,31 +15,35 @@
 #include <unistd.h>
 #endif
 
-namespace Agni {
-namespace fs = std::filesystem;
+namespace Agni
+{
+namespace Fs = std::filesystem;
 
-namespace link_internal {
-std::string BundleUniqueSuffix() {
-  static std::atomic<std::uint64_t> counter{0};
+namespace LinkInternal
+{
+auto BundleUniqueSuffix() -> std::string
+{
+    static std::atomic<std::uint64_t> counter{0};
 #ifdef _WIN32
-  const auto pid = static_cast<unsigned long long>(_getpid());
+    const auto k_Pid = static_cast<unsigned long long>(_getpid());
 #else
-  const auto pid = static_cast<unsigned long long>(::getpid());
+    const auto pid = static_cast<unsigned long long>(::getpid());
 #endif
-  const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
-  const auto seq = counter.fetch_add(1, std::memory_order_relaxed);
-  return std::to_string(pid) + "-" + std::to_string(now) + "-" +
-         std::to_string(seq);
+    const auto k_Now = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto k_Seq = counter.fetch_add(1, std::memory_order_relaxed);
+    return std::to_string(k_Pid) + "-" + std::to_string(k_Now) + "-" + std::to_string(k_Seq);
 }
 
-bool PublishBundleBestEffort(const fs::path& staged, const fs::path& dest) {
-  if (TryPublishFile(staged, dest)) {
-    return true;
-  }
-  std::error_code ec;
-  fs::remove(staged, ec);
-  return false;
+auto PublishBundleBestEffort(const Fs::path& staged, const Fs::path& dest) -> bool
+{
+    if (TryPublishFile(staged, dest))
+    {
+        return true;
+    }
+    std::error_code ec;
+    Fs::remove(staged, ec);
+    return false;
 }
-}  // namespace link_internal
+} // namespace LinkInternal
 
-}  // namespace Agni
+} // namespace Agni

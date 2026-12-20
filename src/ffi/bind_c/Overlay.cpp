@@ -14,374 +14,427 @@
 #include "platform/Files.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::bind_c {
-namespace {
-bool Identifier(std::string_view name) {
-  if (name.empty() || name.size() > kOverlayMaxString ||
-      (name[0] >= '0' && name[0] <= '9')) {
-    return false;
-  }
-  for (char c : name) {
-    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-          (c >= '0' && c <= '9') || c == '_')) {
-      return false;
+namespace Agni::BindC
+{
+namespace
+{
+auto Identifier(std::string_view name) -> bool
+{
+    if (name.empty() || name.size() > k_OverlayMaxString || (name[0] >= '0' && name[0] <= '9'))
+    {
+        return false;
     }
-  }
-  return true;
+    for (const char k_C : name)
+    {
+        if ((k_C < 'a' || k_C > 'z') && (k_C < 'A' || k_C > 'Z') && (k_C < '0' || k_C > '9') && k_C != '_')
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
-bool Decimal(std::string_view text) {
-  if (text.empty() || text.size() > 19) {
-    return false;
-  }
-  for (char c : text) {
-    if (c < '0' || c > '9') {
-      return false;
+auto Decimal(std::string_view text) -> bool
+{
+    if (text.empty() || text.size() > 19)
+    {
+        return false;
     }
-  }
-  return true;
+    for (const char k_C : text)
+    {
+        if (k_C < '0' || k_C > '9')
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 // A `len`: a parameter name, a member path `a->b` (each part an identifier) or
 // a constant.
-bool LengthExpression(std::string_view text) {
-  if (Decimal(text)) {
-    return true;
-  }
-  size_t start = 0;
-  while (true) {
-    const size_t arrow = text.find("->", start);
-    if (!Identifier(text.substr(start, arrow - start))) {
-      return false;
+auto LengthExpression(std::string_view text) -> bool
+{
+    if (Decimal(text))
+    {
+        return true;
     }
-    if (arrow == std::string_view::npos) {
-      return true;
+    size_t start = 0;
+    while (true)
+    {
+        const size_t k_Arrow = text.find("->", start);
+        if (!Identifier(text.substr(start, k_Arrow - start)))
+        {
+            return false;
+        }
+        if (k_Arrow == std::string_view::npos)
+        {
+            return true;
+        }
+        start = k_Arrow + 2;
     }
-    start = arrow + 2;
-  }
 }
 
 // Printable ASCII (no terminal escapes reach a generated comment or a report
 // line).
-bool Printable(std::string_view text) {
-  for (char c : text) {
-    if (static_cast<unsigned char>(c) < 0x20 ||
-        static_cast<unsigned char>(c) > 0x7e) {
-      return false;
-    }
-  }
-  return true;
-}
-
-struct Reader {
-  std::string& error;
-
-  bool Fail(std::string_view where, std::string_view what) {
-    error = std::string(where) + ": " + std::string(what);
-    return false;
-  }
-
-  // Only `allowed` keys (an unknown key is refused, not ignored: a typo must
-  // not drop a contract silently).
-  bool Keys(const toml::table& table, std::string_view where,
-            std::initializer_list<std::string_view> allowed) {
-    for (const auto& [key, value] : table) {
-      bool known = false;
-      for (std::string_view name : allowed) {
-        known = known || key.str() == name;
-      }
-      if (!known) {
-        return Fail(
-            where,
-            "unknown key (see the manual, chapter 25, Binding overlays)");
-      }
+auto Printable(std::string_view text) -> bool
+{
+    for (const char k_C : text)
+    {
+        if (static_cast<unsigned char>(k_C) < 0x20 || static_cast<unsigned char>(k_C) > 0x7e)
+        {
+            return false;
+        }
     }
     return true;
-  }
+}
 
-  std::optional<std::string> Name(const toml::table& table,
-                                  std::string_view key,
-                                  std::string_view where) {
-    auto value = table[key].value_exact<std::string>();
-    if (!value || !Identifier(*value)) {
-      Fail(where, std::string(key) + " must be an ASCII C identifier");
-      return std::nullopt;
-    }
-    return value;
-  }
+struct Reader
+{
+    std::string& m_Error;
 
-  // An optional citation / text field: printable, at most overlay_max_string
-  // bytes.
-  std::optional<std::string> Text(const toml::table& table,
-                                  std::string_view key, std::string_view where,
-                                  bool& ok) {
-    const toml::node* node = table.get(key);
-    if (!node) {
-      return std::string();
+    auto Fail(std::string_view where, std::string_view what) -> bool
+    {
+        m_Error = std::string(where) + ": " + std::string(what);
+        return false;
     }
-    auto value = node->value_exact<std::string>();
-    if (!value || value->empty() || value->size() > kOverlayMaxString ||
-        !Printable(*value)) {
-      ok = Fail(where, std::string(key) +
-                           " must be a non-empty printable string of at " +
-                           "most 1024 bytes");
-      return std::nullopt;
-    }
-    return value;
-  }
 
-  const toml::array* Tables(const toml::table& doc, std::string_view key) {
-    const toml::node* node = doc.get(key);
-    if (!node) {
-      return nullptr;
+    // Only `allowed` keys (an unknown key is refused, not ignored: a typo must
+    // not drop a contract silently).
+    auto Keys(const toml::table& table, std::string_view where, std::initializer_list<std::string_view> allowed) -> bool
+    {
+        for (const auto& [key, value] : table)
+        {
+            bool known = false;
+            for (const std::string_view k_Name : allowed)
+            {
+                known = known || key.str() == k_Name;
+            }
+            if (!known)
+            {
+                return Fail(where, "unknown key (see the manual, chapter 25, Binding overlays)");
+            }
+        }
+        return true;
     }
-    const toml::array* array = node->as_array();
-    if (!array || !array->is_array_of_tables()) {
-      Fail(key, "must be an array of tables");
-      return nullptr;
+
+    auto Name(const toml::table& table, std::string_view key, std::string_view where) -> std::optional<std::string>
+    {
+        auto value = table[key].value_exact<std::string>();
+        if (!value || !Identifier(*value))
+        {
+            Fail(where, std::string(key) + " must be an ASCII C identifier");
+            return std::nullopt;
+        }
+        return value;
     }
-    if (array->size() > kOverlayMaxEntries) {
-      Fail(key, "too many entries (at most 262144)");
-      return nullptr;
+
+    // An optional citation / text field: printable, at most overlay_max_string
+    // bytes.
+    auto Text(const toml::table& table, std::string_view key, std::string_view where, bool& ok)
+        -> std::optional<std::string>
+    {
+        const toml::node* node = table.get(key);
+        if (!node)
+        {
+            return std::string();
+        }
+        auto value = node->value_exact<std::string>();
+        if (!value || value->empty() || value->size() > k_OverlayMaxString || !Printable(*value))
+        {
+            ok = Fail(where, std::string(key) + " must be a non-empty printable string of at " + "most 1024 bytes");
+            return std::nullopt;
+        }
+        return value;
     }
-    return array;
-  }
+
+    auto Tables(const toml::table& doc, std::string_view key) -> const toml::array*
+    {
+        const toml::node* node = doc.get(key);
+        if (!node)
+        {
+            return nullptr;
+        }
+        const toml::array* array = node->as_array();
+        if (!array || !array->is_array_of_tables())
+        {
+            Fail(key, "must be an array of tables");
+            return nullptr;
+        }
+        if (array->size() > k_OverlayMaxEntries)
+        {
+            Fail(key, "too many entries (at most 262144)");
+            return nullptr;
+        }
+        return array;
+    }
 };
-}  // namespace
+} // namespace
 
-bool ContractKind(std::string_view kind) {
-  static constexpr std::array<std::string_view, 10> kInds = {
-      "nonnull",      "optional", "reads",      "reads_bytes",    "writes",
-      "writes_bytes", "cstring",  "com_outptr", "com_outptr_opt", "unknown"};
-  for (std::string_view known : kInds) {
-    if (kind == known) {
-      return true;
+auto ContractKind(std::string_view kind) -> bool
+{
+    static constexpr std::array<std::string_view, 10> k_Inds = {
+        "nonnull",      "optional", "reads",      "reads_bytes",    "writes",
+        "writes_bytes", "cstring",  "com_outptr", "com_outptr_opt", "unknown"};
+    for (const std::string_view k_Known : k_Inds)
+    {
+        if (kind == k_Known)
+        {
+            return true;
+        }
     }
-  }
-  return false;
+    return false;
 }
 
-std::optional<Overlay> ParseOverlay(std::string_view text, std::string& error) {
-  if (text.size() > kOverlayMaxBytes) {
-    error = "overlay exceeds 8 MiB";
-    return std::nullopt;
-  }
-  toml::parse_result parsed = toml::parse(text);
-  if (!parsed) {
-    error = "invalid TOML at line " +
-            std::to_string(parsed.error().source().begin.line);
-    return std::nullopt;
-  }
-  toml::table doc = std::move(parsed).table();
-  Reader read{error};
-  if (!read.Keys(doc, "overlay",
-                 {"schema", "param", "result", "interface", "status", "unsafe",
-                  "single", "address", "addref"})) {
-    return std::nullopt;
-  }
-  if (doc["schema"].value_exact<int64_t>() != int64_t{1}) {
-    error = "overlay: schema must be 1";
-    return std::nullopt;
-  }
-  Overlay overlay;
-  for (std::string_view array_key : {"param", "result", "interface", "status",
-                                     "unsafe", "single", "address", "addref"}) {
-    if (doc.get(array_key) && !read.Tables(doc, array_key)) {
-      return std::nullopt;
+auto ParseOverlay(std::string_view text, std::string& error) -> std::optional<Overlay>
+{
+    if (text.size() > k_OverlayMaxBytes)
+    {
+        error = "overlay exceeds 8 MiB";
+        return std::nullopt;
     }
-  }
-  if (const toml::array* params = read.Tables(doc, "param")) {
-    for (const toml::node& node : *params) {
-      const toml::table& entry = *node.as_table();
-      if (!read.Keys(entry, "[[param]]",
-                     {"function", "param", "contract", "len"})) {
+    toml::parse_result parsed = toml::parse(text);
+    if (!parsed)
+    {
+        error = "invalid TOML at line " + std::to_string(parsed.error().source().begin.line);
         return std::nullopt;
-      }
-      const auto function = read.Name(entry, "function", "[[param]]");
-      const auto param =
-          function ? read.Name(entry, "param", "[[param]]") : std::nullopt;
-      if (!param) {
-        return std::nullopt;
-      }
-      Contract contract;
-      contract.kind = entry["contract"].value_exact<std::string>().value_or("");
-      if (!ContractKind(contract.kind)) {
-        error =
-            "[[param]]: contract must be nonnull, optional, reads, "
-            "reads_bytes, "
-            "writes, writes_bytes, cstring, com_outptr, com_outptr_opt or "
-            "unknown";
-        return std::nullopt;
-      }
-      contract.len = entry["len"].value_exact<std::string>().value_or("");
-      const bool sized = contract.kind.starts_with("reads") ||
-                         contract.kind.starts_with("writes");
-      if (sized != !contract.len.empty() ||
-          (sized && !LengthExpression(contract.len))) {
-        error =
-            "[[param]]: len (a parameter, a->b path or a constant) is required "
-            "for "
-            "reads / writes and refused otherwise";
-        return std::nullopt;
-      }
-      if (!overlay.params[*function].emplace(*param, contract).second) {
-        error = "[[param]]: " + *function + "." + *param + " is listed twice";
-        return std::nullopt;
-      }
     }
-  }
-  if (const toml::array* results = read.Tables(doc, "result")) {
-    for (const toml::node& node : *results) {
-      const toml::table& entry = *node.as_table();
-      if (!read.Keys(entry, "[[result]]", {"function", "contract"})) {
+    toml::table doc = std::move(parsed).table();
+    Reader read{error};
+    if (!read.Keys(doc, "overlay",
+                   {"schema", "param", "result", "interface", "status", "unsafe", "single", "address", "addref"}))
+    {
         return std::nullopt;
-      }
-      const auto function = read.Name(entry, "function", "[[result]]");
-      if (!function) {
-        return std::nullopt;
-      }
-      const std::string contract =
-          entry["contract"].value_exact<std::string>().value_or("");
-      if (contract != "nullable" && contract != "nonnull") {
-        error = "[[result]]: contract must be nullable or nonnull";
-        return std::nullopt;
-      }
-      if (!overlay.results.emplace(*function, contract).second) {
-        error = "[[result]]: " + *function + " is listed twice";
-        return std::nullopt;
-      }
     }
-  }
-  if (const toml::array* interfaces = read.Tables(doc, "interface")) {
-    for (const toml::node& node : *interfaces) {
-      const toml::table& entry = *node.as_table();
-      if (!read.Keys(entry, "[[interface]]", {"name", "share", "transfer"})) {
+    if (doc["schema"].value_exact<int64_t>() != int64_t{1})
+    {
+        error = "overlay: schema must be 1";
         return std::nullopt;
-      }
-      const auto name = read.Name(entry, "name", "[[interface]]");
-      bool ok = name.has_value();
-      const auto share =
-          ok ? read.Text(entry, "share", "[[interface]]", ok) : std::nullopt;
-      const auto transfer =
-          ok ? read.Text(entry, "transfer", "[[interface]]", ok) : std::nullopt;
-      if (!ok || !share || !transfer) {
-        return std::nullopt;
-      }
-      if (!overlay.interfaces
-               .emplace(*name, ComInterfaceConfig{*share, *transfer})
-               .second) {
-        error = "[[interface]]: " + *name + " is listed twice";
-        return std::nullopt;
-      }
     }
-  }
-  // `[[status]]` (D-C72) and `[[unsafe]]` (D-C355): one COM method each.
-  for (const auto& [key, label, into] :
-       {std::tuple{"status", "[[status]]", &overlay.status},
-        std::tuple{"unsafe", "[[unsafe]]", &overlay.unsafe_methods}}) {
-    const toml::array* methods = read.Tables(doc, key);
-    if (!methods) {
-      continue;
+    Overlay overlay;
+    for (const std::string_view k_ArrayKey :
+         {"param", "result", "interface", "status", "unsafe", "single", "address", "addref"})
+    {
+        if (doc.get(k_ArrayKey) && !read.Tables(doc, k_ArrayKey))
+        {
+            return std::nullopt;
+        }
     }
-    for (const toml::node& node : *methods) {
-      const toml::table& entry = *node.as_table();
-      if (!read.Keys(entry, label, {"interface", "method"})) {
-        return std::nullopt;
-      }
-      const auto interface = read.Name(entry, "interface", label);
-      const auto method =
-          interface ? read.Name(entry, "method", label) : std::nullopt;
-      if (!method) {
-        return std::nullopt;
-      }
-      into->insert(*interface + "." + *method);
+    if (const toml::array* params = read.Tables(doc, "param"))
+    {
+        for (const toml::node& node : *params)
+        {
+            const toml::table& entry = *node.as_table();
+            if (!read.Keys(entry, "[[param]]", {"function", "param", "contract", "len"}))
+            {
+                return std::nullopt;
+            }
+            const auto k_Function = read.Name(entry, "function", "[[param]]");
+            const auto k_Param = k_Function ? read.Name(entry, "param", "[[param]]") : std::nullopt;
+            if (!k_Param)
+            {
+                return std::nullopt;
+            }
+            Contract contract;
+            contract.m_Kind = entry["contract"].value_exact<std::string>().value_or("");
+            if (!ContractKind(contract.m_Kind))
+            {
+                error = "[[param]]: contract must be nonnull, optional, reads, "
+                        "reads_bytes, "
+                        "writes, writes_bytes, cstring, com_outptr, com_outptr_opt or "
+                        "unknown";
+                return std::nullopt;
+            }
+            contract.m_Len = entry["len"].value_exact<std::string>().value_or("");
+            const bool k_Sized = contract.m_Kind.starts_with("reads") || contract.m_Kind.starts_with("writes");
+            if (k_Sized != !contract.m_Len.empty() || (k_Sized && !LengthExpression(contract.m_Len)))
+            {
+                error = "[[param]]: len (a parameter, a->b path or a constant) is required "
+                        "for "
+                        "reads / writes and refused otherwise";
+                return std::nullopt;
+            }
+            if (!overlay.m_Params[*k_Function].emplace(*k_Param, contract).second)
+            {
+                error = "[[param]]: " + *k_Function + "." + *k_Param + " is listed twice";
+                return std::nullopt;
+            }
+        }
     }
-  }
-  // `[[single]]` (D-C359): one COM method parameter proved one element despite
-  // a count-like integer beside it.
-  if (const toml::array* singles = read.Tables(doc, "single")) {
-    for (const toml::node& node : *singles) {
-      const toml::table& entry = *node.as_table();
-      if (!read.Keys(entry, "[[single]]", {"interface", "method", "param"})) {
-        return std::nullopt;
-      }
-      const auto interface = read.Name(entry, "interface", "[[single]]");
-      const auto method =
-          interface ? read.Name(entry, "method", "[[single]]") : std::nullopt;
-      const auto param =
-          method ? read.Name(entry, "param", "[[single]]") : std::nullopt;
-      if (!param) {
-        return std::nullopt;
-      }
-      overlay.single_params.insert(*interface + "." + *method + "." + *param);
+    if (const toml::array* results = read.Tables(doc, "result"))
+    {
+        for (const toml::node& node : *results)
+        {
+            const toml::table& entry = *node.as_table();
+            if (!read.Keys(entry, "[[result]]", {"function", "contract"}))
+            {
+                return std::nullopt;
+            }
+            const auto k_Function = read.Name(entry, "function", "[[result]]");
+            if (!k_Function)
+            {
+                return std::nullopt;
+            }
+            const std::string k_Contract = entry["contract"].value_exact<std::string>().value_or("");
+            if (k_Contract != "nullable" && k_Contract != "nonnull")
+            {
+                error = "[[result]]: contract must be nullable or nonnull";
+                return std::nullopt;
+            }
+            if (!overlay.m_Results.emplace(*k_Function, k_Contract).second)
+            {
+                error = "[[result]]: " + *k_Function + " is listed twice";
+                return std::nullopt;
+            }
+        }
     }
-  }
-  // `[[address]]` (D-C360): a C type (typedef or record tag) whose integer
-  // holds an address.
-  if (const toml::array* addresses = read.Tables(doc, "address")) {
-    for (const toml::node& node : *addresses) {
-      const toml::table& entry = *node.as_table();
-      if (!read.Keys(entry, "[[address]]", {"type"})) {
-        return std::nullopt;
-      }
-      const auto type = read.Name(entry, "type", "[[address]]");
-      if (!type) {
-        return std::nullopt;
-      }
-      overlay.address_types.insert(*type);
+    if (const toml::array* interfaces = read.Tables(doc, "interface"))
+    {
+        for (const toml::node& node : *interfaces)
+        {
+            const toml::table& entry = *node.as_table();
+            if (!read.Keys(entry, "[[interface]]", {"name", "share", "transfer"}))
+            {
+                return std::nullopt;
+            }
+            const auto k_Name = read.Name(entry, "name", "[[interface]]");
+            bool ok = k_Name.has_value();
+            const auto k_Share = ok ? read.Text(entry, "share", "[[interface]]", ok) : std::nullopt;
+            const auto k_Transfer = ok ? read.Text(entry, "transfer", "[[interface]]", ok) : std::nullopt;
+            if (!ok || !k_Share || !k_Transfer)
+            {
+                return std::nullopt;
+            }
+            if (!overlay.m_Interfaces.emplace(*k_Name, ComInterfaceConfig{*k_Share, *k_Transfer}).second)
+            {
+                error = "[[interface]]: " + *k_Name + " is listed twice";
+                return std::nullopt;
+            }
+        }
     }
-  }
-  // `[[addref]]` (D-C363): the callee AddRefs every interface argument it
-  // keeps. `method` is one method or `*` (every method of the interface);
-  // `reason` (the SDK citation) is required.
-  if (const toml::array* vouched = read.Tables(doc, "addref")) {
-    for (const toml::node& node : *vouched) {
-      const toml::table& entry = *node.as_table();
-      if (!read.Keys(entry, "[[addref]]", {"interface", "method", "reason"})) {
-        return std::nullopt;
-      }
-      const auto interface = read.Name(entry, "interface", "[[addref]]");
-      if (!interface) {
-        return std::nullopt;
-      }
-      const bool every =
-          entry["method"].value_exact<std::string>() == std::string("*");
-      const auto method = every ? std::optional<std::string>("*")
-                                : read.Name(entry, "method", "[[addref]]");
-      if (!method) {
-        error = "[[addref]]: method must be an ASCII C identifier or *";
-        return std::nullopt;
-      }
-      bool ok = true;
-      const auto reason = read.Text(entry, "reason", "[[addref]]", ok);
-      if (!ok || !reason) {
-        return std::nullopt;
-      }
-      if (reason->empty()) {
-        error = "[[addref]]: reason (the SDK citation) is required";
-        return std::nullopt;
-      }
-      const std::string key = *interface + "." + *method;
-      if (!overlay.addref.emplace(key, *reason).second) {
-        error = "[[addref]]: " + key + " is listed twice";
-        return std::nullopt;
-      }
+    // `[[status]]` (D-C72) and `[[unsafe]]` (D-C355): one COM method each.
+    for (const auto& [k_Key, k_Label, k_Into] : {std::tuple{"status", "[[status]]", &overlay.m_Status},
+                                                 std::tuple{"unsafe", "[[unsafe]]", &overlay.m_UnsafeMethods}})
+    {
+        const toml::array* methods = read.Tables(doc, k_Key);
+        if (!methods)
+        {
+            continue;
+        }
+        for (const toml::node& node : *methods)
+        {
+            const toml::table& entry = *node.as_table();
+            if (!read.Keys(entry, k_Label, {"interface", "method"}))
+            {
+                return std::nullopt;
+            }
+            const auto k_Interface = read.Name(entry, "interface", k_Label);
+            const auto k_Method = k_Interface ? read.Name(entry, "method", k_Label) : std::nullopt;
+            if (!k_Method)
+            {
+                return std::nullopt;
+            }
+            k_Into->insert(*k_Interface + "." + *k_Method);
+        }
     }
-  }
-  return overlay;
+    // `[[single]]` (D-C359): one COM method parameter proved one element despite
+    // a count-like integer beside it.
+    if (const toml::array* singles = read.Tables(doc, "single"))
+    {
+        for (const toml::node& node : *singles)
+        {
+            const toml::table& entry = *node.as_table();
+            if (!read.Keys(entry, "[[single]]", {"interface", "method", "param"}))
+            {
+                return std::nullopt;
+            }
+            const auto k_Interface = read.Name(entry, "interface", "[[single]]");
+            const auto k_Method = k_Interface ? read.Name(entry, "method", "[[single]]") : std::nullopt;
+            const auto k_Param = k_Method ? read.Name(entry, "param", "[[single]]") : std::nullopt;
+            if (!k_Param)
+            {
+                return std::nullopt;
+            }
+            overlay.m_SingleParams.insert(*k_Interface + "." + *k_Method + "." + *k_Param);
+        }
+    }
+    // `[[address]]` (D-C360): a C type (typedef or record tag) whose integer
+    // holds an address.
+    if (const toml::array* addresses = read.Tables(doc, "address"))
+    {
+        for (const toml::node& node : *addresses)
+        {
+            const toml::table& entry = *node.as_table();
+            if (!read.Keys(entry, "[[address]]", {"type"}))
+            {
+                return std::nullopt;
+            }
+            const auto k_Type = read.Name(entry, "type", "[[address]]");
+            if (!k_Type)
+            {
+                return std::nullopt;
+            }
+            overlay.m_AddressTypes.insert(*k_Type);
+        }
+    }
+    // `[[addref]]` (D-C363): the callee AddRefs every interface argument it
+    // keeps. `method` is one method or `*` (every method of the interface);
+    // `reason` (the SDK citation) is required.
+    if (const toml::array* vouched = read.Tables(doc, "addref"))
+    {
+        for (const toml::node& node : *vouched)
+        {
+            const toml::table& entry = *node.as_table();
+            if (!read.Keys(entry, "[[addref]]", {"interface", "method", "reason"}))
+            {
+                return std::nullopt;
+            }
+            const auto k_Interface = read.Name(entry, "interface", "[[addref]]");
+            if (!k_Interface)
+            {
+                return std::nullopt;
+            }
+            const bool k_Every = entry["method"].value_exact<std::string>() == std::string("*");
+            const auto k_Method = k_Every ? std::optional<std::string>("*") : read.Name(entry, "method", "[[addref]]");
+            if (!k_Method)
+            {
+                error = "[[addref]]: method must be an ASCII C identifier or *";
+                return std::nullopt;
+            }
+            bool ok = true;
+            const auto k_Reason = read.Text(entry, "reason", "[[addref]]", ok);
+            if (!ok || !k_Reason)
+            {
+                return std::nullopt;
+            }
+            if (k_Reason->empty())
+            {
+                error = "[[addref]]: reason (the SDK citation) is required";
+                return std::nullopt;
+            }
+            const std::string k_Key = *k_Interface + "." + *k_Method;
+            if (!overlay.m_Addref.emplace(k_Key, *k_Reason).second)
+            {
+                error = "[[addref]]: " + k_Key + " is listed twice";
+                return std::nullopt;
+            }
+        }
+    }
+    return overlay;
 }
 
-std::optional<Overlay> ReadOverlay(const std::filesystem::path& path,
-                                   std::string& error) {
-  const BoundedRead input = ReadBounded(path, kOverlayMaxBytes);
-  if (input.m_Status == BoundedRead::Status::TooLarge) {
-    error = "overlay exceeds 8 MiB";
-    return std::nullopt;
-  }
-  if (input.m_Status != BoundedRead::Status::Ok) {
-    error = "cannot read overlay " + path.string();
-    return std::nullopt;
-  }
-  return ParseOverlay(input.m_Text, error);
+auto ReadOverlay(const std::filesystem::path& path, std::string& error) -> std::optional<Overlay>
+{
+    const BoundedRead k_Input = ReadBounded(path, k_OverlayMaxBytes);
+    if (k_Input.m_Status == BoundedRead::Status::TooLarge)
+    {
+        error = "overlay exceeds 8 MiB";
+        return std::nullopt;
+    }
+    if (k_Input.m_Status != BoundedRead::Status::Ok)
+    {
+        error = "cannot read overlay " + path.string();
+        return std::nullopt;
+    }
+    return ParseOverlay(k_Input.m_Text, error);
 }
-}  // namespace Agni::bind_c
+} // namespace Agni::BindC

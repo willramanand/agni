@@ -244,8 +244,8 @@ auto OffsetPath(const Program& program, const Unit& unit, const Type& root, cons
         const auto k_FieldOffset = Lowering::FieldOffset(types, *k_Laid, indices);
         if (!k_FieldOffset)
         {
-            std::fprintf(stderr, "internal error: %.*s\n", static_cast<int>(types.error().size()),
-                         types.error().data());
+            std::fprintf(stderr, "internal error: %.*s\n", static_cast<int>(types.Error().size()),
+                         types.Error().data());
             std::fflush(stderr);
             std::abort();
         }
@@ -274,10 +274,10 @@ auto OffsetPath(const Program& program, const Unit& unit, const Type& root, cons
                     std::fflush(stderr);
                     std::abort();
                 }
-                own.push_back(Layout::FieldLayout({types.alloc_size(*k_Shape), types.alignment(*k_Shape)}, *record,
+                own.push_back(Layout::FieldLayout({types.AllocSize(*k_Shape), types.Alignment(*k_Shape)}, *record,
                                                   member, *program.m_Target));
             }
-            offset += Layout::CStructPlaces(*record, own, *program.m_Target).fields[indices[i]].byte_offset;
+            offset += Layout::CStructPlaces(*record, own, *program.m_Target).m_Fields[indices[i]].m_ByteOffset;
             continue;
         }
         std::set<std::string> stepOpen;
@@ -291,8 +291,8 @@ auto OffsetPath(const Program& program, const Unit& unit, const Type& root, cons
         const auto k_StepOffset = Lowering::FieldOffset(types, *k_Parent, {indices[i]});
         if (!k_StepOffset)
         {
-            std::fprintf(stderr, "internal error: %.*s\n", static_cast<int>(types.error().size()),
-                         types.error().data());
+            std::fprintf(stderr, "internal error: %.*s\n", static_cast<int>(types.Error().size()),
+                         types.Error().data());
             std::fflush(stderr);
             std::abort();
         }

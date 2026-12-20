@@ -28,7 +28,7 @@ auto RequireFieldOffset(Lowering::IrTypes& types, Lowering::IrType shape, const 
     const auto k_Offset = Lowering::FieldOffset(types, shape, indices);
     if (!k_Offset)
     {
-        std::fprintf(stderr, "internal error: %.*s\n", static_cast<int>(types.error().size()), types.error().data());
+        std::fprintf(stderr, "internal error: %.*s\n", static_cast<int>(types.Error().size()), types.Error().data());
         std::fflush(stderr);
         std::abort();
     }
@@ -668,8 +668,8 @@ void Checker::StaticValue(GlobalDeclaration& g)
         FailNonthrowing(m_S, "E0862", "static type '" + DisplayType(g.m_Type) + "' has no fixed layout", g.m_Span);
         return;
     }
-    g.m_Size = types.alloc_size(*k_Laid);
-    g.m_Align = std::max<uint64_t>(types.alignment(*k_Laid), 1);
+    g.m_Size = types.AllocSize(*k_Laid);
+    g.m_Align = std::max<uint64_t>(types.Alignment(*k_Laid), 1);
     for (const auto& a : g.m_Annotations)
     {
         if (a.m_Space == "layout" && a.m_Name == "align" && a.m_Number)
@@ -704,7 +704,7 @@ auto Checker::StaticAggregate(E& init, const Type& type, uint64_t offset, Global
         type.m_Form == Type::Form::Array && type.m_Element && type.m_Length != Type::k_Unsized)
     {
         const auto k_Element = CheckedIrShape(types, m_Program, *type.m_Element, open);
-        const uint64_t k_Width = k_Element ? types.alloc_size(*k_Element) : 0;
+        const uint64_t k_Width = k_Element ? types.AllocSize(*k_Element) : 0;
         if (init->m_Kind == Expr::Kind::ArrayLiteral)
         {
             if (init->m_Args.size() != type.m_Length)
@@ -787,7 +787,7 @@ auto Checker::StaticAggregate(E& init, const Type& type, uint64_t offset, Global
             }
             if (en.m_ReprType)
             {
-                const uint64_t k_Width = types.alloc_size(*k_Laid);
+                const uint64_t k_Width = types.AllocSize(*k_Laid);
                 const Wide k_Val = en.m_Variants[k_Vi].m_HasDiscriminant ? en.m_Variants[k_Vi].m_DiscriminantValue
                                                                          : static_cast<Wide>(k_Vi);
                 for (uint64_t b = 0; b < k_Width && b < 32; ++b)
@@ -1177,7 +1177,7 @@ void Checker::StaticConstValue(const ConstEval::Value& v, const Type& type, uint
         FailNonthrowing(m_S, "E0862", "static type '" + DisplayType(type) + "' has no fixed layout", span);
         return;
     }
-    const uint64_t k_Width = types.alloc_size(*k_Laid);
+    const uint64_t k_Width = types.AllocSize(*k_Laid);
     if (offset + k_Width > g.m_Image.size())
     {
         FailNonthrowing(m_S, "E0862", "static initializer does not fit its type", span);
@@ -1231,7 +1231,7 @@ void Checker::StaticConstValue(const ConstEval::Value& v, const Type& type, uint
     if (type.m_Form == Type::Form::Array && type.m_Element && type.m_Length != Type::k_Unsized)
     {
         const auto k_Elem = CheckedIrShape(types, m_Program, *type.m_Element, open);
-        const uint64_t k_ElemWidth = k_Elem ? types.alloc_size(*k_Elem) : 0;
+        const uint64_t k_ElemWidth = k_Elem ? types.AllocSize(*k_Elem) : 0;
         for (size_t i = 0; i < v.parts.size() && i < type.m_Length; ++i)
         {
             StaticConstValue(v.parts[i], *type.m_Element, offset + i * k_ElemWidth, g, span);
@@ -1386,7 +1386,7 @@ void Checker::StaticImage(E& init, const Type& type, uint64_t offset, GlobalDecl
     Lowering::IrTypes types;
     std::set<std::string> open;
     const auto k_Laid = CheckedIrShape(types, m_Program, type, open);
-    const uint64_t k_Width = k_Laid ? types.alloc_size(*k_Laid) : 0;
+    const uint64_t k_Width = k_Laid ? types.AllocSize(*k_Laid) : 0;
     if (offset + k_Width > g.m_Image.size())
     {
         FailNonthrowing(m_S, "E0862", "static initializer does not fit its type", init->m_Span);

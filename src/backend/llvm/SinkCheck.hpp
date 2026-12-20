@@ -5,7 +5,8 @@
 #include <cstddef>
 #include <string>
 
-namespace Agni {
+namespace Agni
+{
 
 struct LlvmApi;
 struct Program;
@@ -19,19 +20,17 @@ struct Partition;
 // ModuleID`, `source_filename`, comment and blank lines dropped; each `#N`
 // attribute group inlined at its use; entities (a whole `define` block, or one
 // line) sorted.
-std::string SinkMismatch(const LlvmApi& api, const std::string& text,
-                         LLVMModuleRef built);
+auto SinkMismatch(const LlvmApi& api, const std::string& text, LLVMModuleRef built) -> std::string;
 // The driver's sink check (AGNI_INTERNAL_SINK_CHECK=1, 10b; per CGU since P1c
 // 12a): lowers CGU `cgu` of `partition` again through an LlvmSink (names kept,
 // a context of its own, freed on every path) and compares it with `text`, the
 // TextSink output for the same CGU and options. "" or the SinkMismatch message.
-std::string CheckSinks(const Program& program, const Partition& partition,
-                       std::size_t cgu, const LoweringOptions& options,
-                       const std::string& text);
+auto CheckSinks(const Program& program, const Partition& partition, std::size_t cgu, const LoweringOptions& options,
+                const std::string& text) -> std::string;
 // A mismatch the audit already knows (history.md#fast-builds-p1b-capi-audit),
 // named so a report never reads as a new class: "W1b (constant GEP on a
 // global)" when the text side folded a GEP on a global to an `i8` offset the
 // built side keeps as a typed GEP; else "".
-std::string KnownSinkDifference(const std::string& mismatch);
+auto KnownSinkDifference(const std::string& mismatch) -> std::string;
 
-}  // namespace Agni
+} // namespace Agni

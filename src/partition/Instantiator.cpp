@@ -33,7 +33,8 @@
 #include "sema/Substitution.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // HX1.4 (L924 / L878): `Instantiator::Clone` copies Expr / Stmt fields by hand
 // and `create` copies the generic's Function fields, so a new field silently
@@ -46,10 +47,8 @@ namespace Agni {
 // link_name/Stmt::name
 // -> 4-byte InternedString, and E/S -> 8-byte AstPtr (Expr 672 -> 624, Stmt 368
 // -> 312, Function 1512 -> 1496).
-static_assert(sizeof(Expr) == 624,
-              "Expr changed: copy the new field in Instantiator::Clone");
-static_assert(sizeof(Stmt) == 312,
-              "Stmt changed: copy the new field in Instantiator::Clone");
+static_assert(sizeof(Expr) == 624, "Expr changed: copy the new field in Instantiator::Clone");
+static_assert(sizeof(Stmt) == 312, "Stmt changed: copy the new field in Instantiator::Clone");
 // H7.4 slice 2: inherited_target_features is checker-only (skipped). R9 s5:
 // async_function / async_op / async_poll are set per instance by async_instance
 // (async_body on its poll). P2 b4 slice 2: lazy_body / body_portable are
@@ -61,91 +60,103 @@ static_assert(sizeof(Stmt) == 312,
 // builtin_slot belongs to the declaration. create() rejects bodiless builtins,
 // so instances keep the unbound sentinel. reflect_slot is also
 // declaration-only.
-static_assert(sizeof(Function) == 1504,
-              "Function changed: copy the new field in Instantiator::Create if "
-              "the borrow "
-              "check or lowering reads it on instances");
+static_assert(sizeof(Function) == 1504, "Function changed: copy the new field in Instantiator::Create if "
+                                        "the borrow "
+                                        "check or lowering reads it on instances");
 #endif
-Program& Instantiator::MutableProgram() const {
-  if (!writable_program_) {
-    std::fputs(
-        "internal error: MutableProgram called during parallel replay\n",
-        stderr);
-    std::abort();
-  }
-  return *writable_program_;
-}
-
-Instantiator::Instantiator(Program& program, Partition& result,
-                           InstanceCounters counters, Mode mode)
-    : program_(program),
-      writable_program_(mode == Mode::kParallelReplay ? nullptr : &program),
-      result_(result),
-      counters_(counters),
-      expanding_(mode == Mode::kInstantiate
-                     ? ExpandingGenerics(program)
-                     : std::unordered_set<const Function*>{}),
-      memo_replay_(mode != Mode::kInstantiate) {
-  if (memo_replay_) {
-    return;
-  }
-  for (size_t u = 0; u < program.m_Units.size(); ++u) {
-    const auto register_fn = [&](const Function& f) {
-      unit_of_.emplace(&f, u);
-      unit_of_link_.emplace(f.m_LinkName, u);
-      if (f.m_AsyncPoll) {
-        // R9 step 4: an async fn's poll belongs to the fn's unit.
-        has_generic_frames_ = has_generic_frames_ || !f.m_Generics.empty();
-        unit_of_.emplace(f.m_AsyncPoll, u);
-        unit_of_link_.emplace(f.m_AsyncPoll->m_LinkName, u);
-      }
-    };
-    for (const auto& f : program.m_Units[u]->m_Module.m_Functions) {
-      register_fn(f);
+auto Instantiator::MutableProgram() const -> Program&
+{
+    if (!k_WritableProgram)
+    {
+        std::fputs("internal error: MutableProgram called during parallel replay\n", stderr);
+        std::abort();
     }
-    for (const auto& fp : program.m_Units[u]->m_Module.m_SynthesizedMethods) {
-      register_fn(*fp);
+    return *k_WritableProgram;
+}
+
+Instantiator::Instantiator(Program& program, Partition& result, InstanceCounters counters, Mode mode)
+    : m_Program(program), k_WritableProgram(mode == Mode::ParallelReplay ? nullptr : &program), m_Result(result),
+      m_Counters(counters),
+      m_Expanding(mode == Mode::Instantiate ? ExpandingGenerics(program) : std::unordered_set<const Function*>{}),
+      m_MemoReplay(mode != Mode::Instantiate)
+{
+    if (m_MemoReplay)
+    {
+        return;
     }
-  }
-}
-
-void Instantiator::SetHasGenericFrames(bool v) { has_generic_frames_ = v; }
-
-bool Instantiator::GetHasGenericFrames() const { return has_generic_frames_; }
-
-size_t Instantiator::Instantiate(
-    const std::shared_ptr<const InstanceCall>& call, Span span,
-    size_t span_unit) {
-  const size_t index = Create({call, span, span_unit, 1});
-  while (!pending_.empty() && !Bailed()) {
-    auto [parent, request] = std::move(pending_.back());
-    pending_.pop_back();
-    const size_t callee = Create(request);
-    if (Bailed()) {
-      break;
+    for (size_t u = 0; u < program.m_Units.size(); ++u)
+    {
+        const auto k_RegisterFn = [&](const Function& f)
+        {
+            m_UnitOf.emplace(&f, u);
+            m_UnitOfLink.emplace(f.m_LinkName, u);
+            if (f.m_AsyncPoll)
+            {
+                // R9 step 4: an async fn's poll belongs to the fn's unit.
+                m_HasGenericFrames = m_HasGenericFrames || !f.m_Generics.empty();
+                m_UnitOf.emplace(f.m_AsyncPoll, u);
+                m_UnitOfLink.emplace(f.m_AsyncPoll->m_LinkName, u);
+            }
+        };
+        for (const auto& f : program.m_Units[u]->m_Module.m_Functions)
+        {
+            k_RegisterFn(f);
+        }
+        for (const auto& fp : program.m_Units[u]->m_Module.m_SynthesizedMethods)
+        {
+            k_RegisterFn(*fp);
+        }
     }
-    callees_[parent].push_back(callee);
-  }
-  return index;
 }
 
-size_t Instantiator::UnitDeclaring(const Function* f) const {
-  return unit_of_.at(f);
+void Instantiator::SetHasGenericFrames(bool v)
+{
+    m_HasGenericFrames = v;
 }
 
-std::optional<size_t> Instantiator::MaybeUnitOf(const Function* f) const {
-  if (const auto it = unit_of_.find(f); it != unit_of_.end()) {
-    return it->second;
-  }
-  return std::nullopt;
+auto Instantiator::GetHasGenericFrames() const -> bool
+{
+    return m_HasGenericFrames;
 }
 
-std::optional<size_t> Instantiator::MaybeUnitOfLink(
-    std::string_view link) const {
-  if (const auto it = unit_of_link_.find(link); it != unit_of_link_.end()) {
-    return it->second;
-  }
-  return std::nullopt;
+auto Instantiator::Instantiate(const std::shared_ptr<const InstanceCall>& call, Span span, size_t spanUnit) -> size_t
+{
+    const size_t k_Index = Create({call, span, spanUnit, 1});
+    while (!m_Pending.empty() && !Bailed())
+    {
+        auto [parent, request] = std::move(m_Pending.back());
+        m_Pending.pop_back();
+        const size_t k_Callee = Create(request);
+        if (Bailed())
+        {
+            break;
+        }
+        m_Callees[parent].push_back(k_Callee);
+    }
+    return k_Index;
 }
 
-}  // namespace Agni
+auto Instantiator::UnitDeclaring(const Function* f) const -> size_t
+{
+    return m_UnitOf.at(f);
+}
+
+auto Instantiator::MaybeUnitOf(const Function* f) const -> std::optional<size_t>
+{
+    if (const auto k_It = m_UnitOf.find(f); k_It != m_UnitOf.end())
+    {
+        return k_It->second;
+    }
+    return std::nullopt;
+}
+
+auto Instantiator::MaybeUnitOfLink(std::string_view link) const -> std::optional<size_t>
+{
+    if (const auto k_It = m_UnitOfLink.find(link); k_It != m_UnitOfLink.end())
+    {
+        return k_It->second;
+    }
+    return std::nullopt;
+}
+
+} // namespace Agni

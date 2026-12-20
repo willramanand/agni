@@ -20,872 +20,1086 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::Lowering {
-namespace {
-void collect_defers_expr(const Expr& e, std::vector<const Stmt*>& out, size_t depth);
-void collect_defers_stmt(const Stmt& st, std::vector<const Stmt*>& out, size_t depth = 0) {
-    if (st.m_Kind == Stmt::Kind::Defer) {
-        if (depth == 0) {
+namespace Agni::Lowering
+{
+namespace
+{
+void CollectDefersExpr(const Expr& e, std::vector<const Stmt*>& out, size_t depth);
+void CollectDefersStmt(const Stmt& st, const std::vector<const Stmt*>& out, size_t depth = 0)
+{
+    if (st.m_Kind == Stmt::Kind::Defer)
+    {
+        if (depth == 0)
+        {
             out.push_back(&st);
         }
-        if (st.m_Body) {
-            collect_defers_stmt(*st.m_Body, out, depth + 1);
+        if (st.m_Body)
+        {
+            CollectDefersStmt(*st.m_Body, out, depth + 1);
         }
         return;
     }
-    if (st.m_Kind == Stmt::Kind::IfLet) {
-        if (st.m_Condition) {
-            collect_defers_expr(*st.m_Condition, out, depth);
+    if (st.m_Kind == Stmt::Kind::IfLet)
+    {
+        if (st.m_Condition)
+        {
+            CollectDefersExpr(*st.m_Condition, out, depth);
         }
-        if (st.m_Body) {
-            collect_defers_stmt(*st.m_Body, out, depth);
+        if (st.m_Body)
+        {
+            CollectDefersStmt(*st.m_Body, out, depth);
         }
-        if (st.m_Otherwise) {
-            collect_defers_stmt(*st.m_Otherwise, out, depth);
+        if (st.m_Otherwise)
+        {
+            CollectDefersStmt(*st.m_Otherwise, out, depth);
         }
         return;
     }
-    if (st.m_Kind == Stmt::Kind::Binding) {
-        for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place}) {
-            if (*e) {
-                collect_defers_expr(**e, out, depth);
+    if (st.m_Kind == Stmt::Kind::Binding)
+    {
+        for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place})
+        {
+            if (*e)
+            {
+                CollectDefersExpr(**e, out, depth);
             }
         }
         return;
     }
-    if (st.m_Kind == Stmt::Kind::If || st.m_Kind == Stmt::Kind::While || st.m_Kind == Stmt::Kind::For) {
-        if (st.m_Init) {
-            collect_defers_stmt(*st.m_Init, out, depth);
+    if (st.m_Kind == Stmt::Kind::If || st.m_Kind == Stmt::Kind::While || st.m_Kind == Stmt::Kind::For)
+    {
+        if (st.m_Init)
+        {
+            CollectDefersStmt(*st.m_Init, out, depth);
         }
-        if (st.m_Kind == Stmt::Kind::If && st.m_Condition) {
-            collect_defers_expr(*st.m_Condition, out, depth);
+        if (st.m_Kind == Stmt::Kind::If && st.m_Condition)
+        {
+            CollectDefersExpr(*st.m_Condition, out, depth);
         }
-        if (st.m_Kind != Stmt::Kind::If) {
-            for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place}) {
-                if (*e) {
-                    collect_defers_expr(**e, out, depth);
+        if (st.m_Kind != Stmt::Kind::If)
+        {
+            for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place})
+            {
+                if (*e)
+                {
+                    CollectDefersExpr(**e, out, depth);
                 }
             }
         }
-        if (st.m_Body) {
-            collect_defers_stmt(*st.m_Body, out, depth);
+        if (st.m_Body)
+        {
+            CollectDefersStmt(*st.m_Body, out, depth);
         }
-        if (st.m_Otherwise) {
-            collect_defers_stmt(*st.m_Otherwise, out, depth);
+        if (st.m_Otherwise)
+        {
+            CollectDefersStmt(*st.m_Otherwise, out, depth);
         }
-        if (st.m_Increment) {
-            collect_defers_stmt(*st.m_Increment, out, depth);
+        if (st.m_Increment)
+        {
+            CollectDefersStmt(*st.m_Increment, out, depth);
         }
         return;
     }
-    if (st.m_Kind == Stmt::Kind::Assign) {
-        for (const E* e : {&st.m_Expr, &st.m_Place}) {
-            if (*e) {
-                collect_defers_expr(**e, out, depth);
+    if (st.m_Kind == Stmt::Kind::Assign)
+    {
+        for (const E* e : {&st.m_Expr, &st.m_Place})
+        {
+            if (*e)
+            {
+                CollectDefersExpr(**e, out, depth);
             }
         }
         return;
     }
-    for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place}) {
-        if (*e) {
-            collect_defers_expr(**e, out, depth);
+    for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place})
+    {
+        if (*e)
+        {
+            CollectDefersExpr(**e, out, depth);
         }
     }
-    for (const auto& inner : st.m_Statements) {
-        if (inner) {
-            collect_defers_stmt(*inner, out, depth);
+    for (const auto& inner : st.m_Statements)
+    {
+        if (inner)
+        {
+            CollectDefersStmt(*inner, out, depth);
         }
     }
-    for (const S* branch : {&st.m_Init, &st.m_Body, &st.m_Otherwise, &st.m_Increment}) {
-        if (*branch) {
-            collect_defers_stmt(**branch, out, depth);
+    for (const S* branch : {&st.m_Init, &st.m_Body, &st.m_Otherwise, &st.m_Increment})
+    {
+        if (*branch)
+        {
+            CollectDefersStmt(**branch, out, depth);
         }
     }
 }
-void collect_defers_expr(const Expr& e, std::vector<const Stmt*>& out, size_t depth) {
-    for (const auto& a : e.m_Args) {
-        if (a) {
-            collect_defers_expr(*a, out, depth);
+void CollectDefersExpr(const Expr& e, const std::vector<const Stmt*>& out, size_t depth)
+{
+    for (const auto& a : e.m_Args)
+    {
+        if (a)
+        {
+            CollectDefersExpr(*a, out, depth);
         }
     }
-    for (const auto& arm : e.m_Arms) {
-        if (arm->m_Guard) {
-            collect_defers_expr(*arm->m_Guard, out, depth);
+    for (const auto& arm : e.m_Arms)
+    {
+        if (arm->m_Guard)
+        {
+            CollectDefersExpr(*arm->m_Guard, out, depth);
         }
-        if (arm->m_Body) {
-            collect_defers_stmt(*arm->m_Body, out, depth);
+        if (arm->m_Body)
+        {
+            CollectDefersStmt(*arm->m_Body, out, depth);
         }
-        if (arm->m_Expr) {
-            collect_defers_expr(*arm->m_Expr, out, depth);
+        if (arm->m_Expr)
+        {
+            CollectDefersExpr(*arm->m_Expr, out, depth);
         }
     }
 }
 } // namespace
-const Type& Backend::lowered_result(const Function& f) {
+auto Backend::LoweredResult(const Function& f) -> const Type&
+{
     return f.m_AsyncOp ? f.m_AsyncOp->m_Type : f.m_Result;
 }
-bool Backend::is_async_defer(const Stmt& st) {
-    if (st.m_Kind != Stmt::Kind::Defer || !st.m_Body) {
+auto Backend::IsAsyncDefer(const Stmt& st) -> bool
+{
+    if (st.m_Kind != Stmt::Kind::Defer || !st.m_Body)
+    {
         return false;
     }
     const Stmt* inner = st.m_Body.Get();
     return inner->m_Kind != Stmt::Kind::Block && inner->m_Expr && inner->m_Expr->m_Kind == Expr::Kind::Await;
 }
-void Backend::lower_async_constructor(const Function& f) {
+void Backend::LowerAsyncConstructor(const Function& f)
+{
     // L10.10: `async fn main` and async closures reuse this constructor path uniformly
     // (0-param `main` produces a zeroed state-0 `main$op`; capturing closures store `$env`).
     const auto& op = *f.m_AsyncOp;
-    auto out = result_slot ? result_slot : fn.stack_slot("%opslot", ir(op.m_Type));
-    fn.memset0(out); // state 0, every drop flag clear
-    if (!f.m_Parameters.empty()) {
-        for (const auto& slot : op.m_AsyncSlots) {
-            if (slot.m_Symbol < 0) {
+    auto out = m_ResultSlot ? m_ResultSlot : m_Fn.StackSlot("%opslot", Ir(op.m_Type));
+    m_Fn.Memset0(out); // state 0, every drop flag clear
+    if (!f.m_Parameters.empty())
+    {
+        for (const auto& slot : op.m_AsyncSlots)
+        {
+            if (slot.m_Symbol < 0)
+            {
                 continue;
             }
-            const auto parameter =
-                std::find_if(f.m_Parameters.begin(), f.m_Parameters.end(),
-                             [&](const Agni::Parameter& p) { return p.m_Symbol == slot.m_Symbol; });
-            if (parameter == f.m_Parameters.end()) {
+            const auto k_Parameter = std::find_if(f.m_Parameters.begin(), f.m_Parameters.end(),
+                                                  [&](const Agni::Parameter& p)
+                                                  {
+                                                      return p.m_Symbol == slot.m_Symbol;
+                                                  });
+            if (k_Parameter == f.m_Parameters.end())
+            {
                 continue;
             }
-            auto& local = locals.at(slot.m_Symbol);
-            copy(fn.field(out, slot.m_Value), local.slot);
-            if (slot.m_Flag != SIZE_MAX) {
+            auto& local = m_Locals.at(slot.m_Symbol);
+            Copy(m_Fn.Field(out, slot.m_Value), local.m_Slot);
+            if (slot.m_Flag != SIZE_MAX)
+            {
                 // The frame owns the argument now: the constructor's own exit must not drop it.
-                fn.store(fn.boolean(false), local.live);
-                fn.store(fn.boolean(true), fn.field(out, slot.m_Flag));
+                m_Fn.Store(m_Fn.Boolean(false), local.m_Live);
+                m_Fn.Store(m_Fn.Boolean(true), m_Fn.Field(out, slot.m_Flag));
             }
         }
     }
-    cleanup_from(0);
-    if (result_indirect) {
-        fn.ret();
-    } else if (result_slot) {
-        fn.ret(direct_result());
-    } else {
-        fn.ret(fn.load(out));
+    CleanupFrom(0);
+    if (m_ResultIndirect)
+    {
+        m_Fn.Ret();
+    }
+    else if (m_ResultSlot)
+    {
+        m_Fn.Ret(DirectResult());
+    }
+    else
+    {
+        m_Fn.Ret(m_Fn.Load(out));
     }
 }
-void Backend::lower_async_poll(const Function& p) {
+void Backend::LowerAsyncPoll(const Function& p)
+{
     const auto& f = *p.m_AsyncBody;
     const auto& op = *f.m_AsyncOp;
-    current_result = f.m_Result;
-    partial_moves = &f.m_PartialMoves;
-    auto& frame = async_frame.emplace();
-    frame.body = &f;
-    frame.passing = returning(p.m_Result);
-    frame.done = false;
-    const auto self = fn.load(locals.at(p.m_Parameters[0].m_Symbol).slot);
-    frame.cx = fn.load(locals.at(p.m_Parameters[1].m_Symbol).slot);
-    const auto base = Addr::assume(types, self, ir(op.m_Type));
+    m_CurrentResult = f.m_Result;
+    m_PartialMoves = &f.m_PartialMoves;
+    auto& frame = m_AsyncFrame.Emplace();
+    frame.m_Body = &f;
+    frame.m_Passing = Returning(p.m_Result);
+    frame.m_Done = false;
+    const auto k_Self = m_Fn.Load(m_Locals.at(p.m_Parameters[0].m_Symbol).m_Slot);
+    frame.m_Cx = m_Fn.Load(m_Locals.at(p.m_Parameters[1].m_Symbol).m_Slot);
+    const auto k_Base = Addr::Assume(m_Types, k_Self, Ir(op.m_Type));
     // Every frame address is computed here, in the entry block, so it dominates each resume.
     std::vector<const Stmt*> defers;
-    if (f.m_Body) {
-        collect_defers_stmt(*f.m_Body, defers);
+    if (f.m_Body)
+    {
+        CollectDefersStmt(*f.m_Body, defers);
     }
-    frame.state = fn.field(base, 0);
-    for (const auto& slot : op.m_AsyncSlots) {
-        if (slot.m_Symbol == -1) {
+    frame.m_State = m_Fn.Field(k_Base, 0);
+    for (const auto& slot : op.m_AsyncSlots)
+    {
+        if (slot.m_Symbol == -1)
+        {
             const auto& fname = op.m_Fields[slot.m_Value].m_Name;
-            if (fname == "$defer_cont") {
-                frame.defer_cont = fn.field(base, slot.m_Value);
-            } else if (fname == "$result") {
-                frame.result_buf = fn.field(base, slot.m_Value);
-                if (slot.m_Flag != SIZE_MAX) {
-                    frame.result_live = fn.field(base, slot.m_Flag);
+            if (fname == "$defer_cont")
+            {
+                frame.m_DeferCont = m_Fn.Field(k_Base, slot.m_Value);
+            }
+            else if (fname == "$result")
+            {
+                frame.m_ResultBuf = m_Fn.Field(k_Base, slot.m_Value);
+                if (slot.m_Flag != SIZE_MAX)
+                {
+                    frame.m_ResultLive = m_Fn.Field(k_Base, slot.m_Flag);
                 }
-            } else if (fname.rfind("$al_state$", 0) == 0) {
-                const int sym = std::stoi(fname.substr(10));
-                auto& al = frame.async_lets[sym];
-                al.symbol = sym;
-                al.state_slot = fn.field(base, slot.m_Value);
-                frame.async_let_order.push_back(sym);
-            } else if (fname.rfind("$al_res$", 0) == 0) {
-                const int sym = std::stoi(fname.substr(8));
-                auto& al = frame.async_lets[sym];
-                al.symbol = sym;
-                al.out_type = op.m_Fields[slot.m_Value].m_Type;
-                al.res_slot = fn.field(base, slot.m_Value);
-                if (slot.m_Flag != SIZE_MAX) {
-                    al.res_live = fn.field(base, slot.m_Flag);
+            }
+            else if (fname.starts_with("$al_state$"))
+            {
+                const int k_Sym = std::stoi(fname.substr(10));
+                auto& al = frame.m_AsyncLets[k_Sym];
+                al.m_Symbol = k_Sym;
+                al.m_StateSlot = m_Fn.Field(k_Base, slot.m_Value);
+                frame.m_AsyncLetOrder.push_back(k_Sym);
+            }
+            else if (fname.starts_with("$al_res$"))
+            {
+                const int k_Sym = std::stoi(fname.substr(8));
+                auto& al = frame.m_AsyncLets[k_Sym];
+                al.m_Symbol = k_Sym;
+                al.m_OutType = op.m_Fields[slot.m_Value].m_Type;
+                al.m_ResSlot = m_Fn.Field(k_Base, slot.m_Value);
+                if (slot.m_Flag != SIZE_MAX)
+                {
+                    al.m_ResLive = m_Fn.Field(k_Base, slot.m_Flag);
                 }
             }
             continue;
         }
-        if (slot.m_Symbol <= -2 && slot.m_Flag != SIZE_MAX) {
-            const size_t idx = static_cast<size_t>(-2 - slot.m_Symbol);
-            if (idx < defers.size()) {
-                frame.defer_flags.emplace(defers[idx], fn.field(base, slot.m_Flag));
+        if (slot.m_Symbol <= -2 && slot.m_Flag != SIZE_MAX)
+        {
+            const size_t k_Idx = static_cast<size_t>(-2 - slot.m_Symbol);
+            if (k_Idx < defers.size())
+            {
+                frame.m_DeferFlags.emplace(defers[k_Idx], m_Fn.Field(k_Base, slot.m_Flag));
             }
             continue;
         }
-        if (slot.m_Symbol < 0) {
+        if (slot.m_Symbol < 0)
+        {
             continue;
         }
         Local local;
-        local.slot = fn.field(base, slot.m_Value);
-        if (slot.m_Flag != SIZE_MAX) {
-            local.live = fn.field(base, slot.m_Flag);
+        local.m_Slot = m_Fn.Field(k_Base, slot.m_Value);
+        if (slot.m_Flag != SIZE_MAX)
+        {
+            local.m_Live = m_Fn.Field(k_Base, slot.m_Flag);
         }
-        frame.slots.emplace(slot.m_Symbol, local);
+        frame.m_Slots.emplace(slot.m_Symbol, local);
     }
-    frame.poll_slot = result_slot ? result_slot : fn.stack_slot("%pollslot", ir(p.m_Result));
-    const bool empty = f.m_Result.m_Form == Type::Form::Named && f.m_Result.m_Name == "void";
-    frame.poll_payload = empty ? Addr{} : fn.field(frame.poll_slot, 1, 0);
-    result_slot = (!empty && frame.result_buf.ptr) ? frame.result_buf : frame.poll_payload;
-    result_indirect = false;
-    const auto start = label(), invalid = label();
-    frame.resumes.reserve(op.m_AsyncStates);
+    frame.m_PollSlot = m_ResultSlot ? m_ResultSlot : m_Fn.StackSlot("%pollslot", Ir(p.m_Result));
+    const bool k_Empty = f.m_Result.m_Form == Type::Form::Named && f.m_Result.m_Name == "void";
+    frame.m_PollPayload = k_Empty ? Addr{} : m_Fn.Field(frame.m_PollSlot, 1, 0);
+    m_ResultSlot = (!k_Empty && frame.m_ResultBuf.m_Ptr) ? frame.m_ResultBuf : frame.m_PollPayload;
+    m_ResultIndirect = false;
+    const auto k_Start = Label();
+    const auto k_Invalid = Label();
+    frame.m_Resumes.reserve(op.m_AsyncStates);
     std::vector<std::pair<Value, std::string>> cases;
     cases.reserve(op.m_AsyncStates + 1);
-    cases.emplace_back(fn.integer(types.i32(), "0"), start);
-    for (size_t k = 1; k <= op.m_AsyncStates; ++k) {
-        frame.resumes.push_back(label());
-        cases.emplace_back(fn.integer(types.i32(), std::to_string(k)), frame.resumes.back());
+    cases.emplace_back(m_Fn.Integer(m_Types.I32(), "0"), k_Start);
+    for (size_t k = 1; k <= op.m_AsyncStates; ++k)
+    {
+        frame.m_Resumes.push_back(Label());
+        cases.emplace_back(m_Fn.Integer(m_Types.I32(), std::to_string(k)), frame.m_Resumes.back());
     }
-    frame.begun.assign(op.m_AsyncStates, false);
-    fn.switch_(fn.load(frame.state), invalid, cases);
+    frame.m_Begun.assign(op.m_AsyncStates, false);
+    m_Fn.Switch(m_Fn.Load(frame.m_State), k_Invalid, cases);
     // A poll after `ready` (or of a corrupted frame) is a contract violation (D1084).
-    begin(invalid);
-    guard(fn.boolean(true), "P0012", f.m_Span);
-    fn.unreachable();
-    begin(start);
-    for (size_t i = 0; i < f.m_Parameters.size(); ++i) {
+    begin(k_Invalid);
+    Guard(m_Fn.Boolean(true), "P0012", f.m_Span);
+    m_Fn.Unreachable();
+    begin(k_Start);
+    for (size_t i = 0; i < f.m_Parameters.size(); ++i)
+    {
         const auto& parameter = f.m_Parameters[i];
-        auto& local = locals[parameter.m_Symbol] = frame.slots.at(parameter.m_Symbol);
-        if (debug()) {
-            debug_variable(parameter.m_Name, parameter.m_Span.m_Start, parameter.m_Type, local.slot.ptr, 0);
+        auto& local = m_Locals[parameter.m_Symbol] = frame.m_Slots.at(parameter.m_Symbol);
+        if (Debug())
+        {
+            DebugVariable(parameter.m_Name, parameter.m_Span.m_Start, parameter.m_Type, local.m_Slot.m_Ptr, 0);
         }
-        if (parameter.m_Type.NeedsCleanup()) {
-            moved_slots(parameter.m_Symbol);
-            scopes.back().push_back(local_resource(parameter.m_Symbol, parameter.m_Type));
+        if (parameter.m_Type.NeedsCleanup())
+        {
+            MovedSlots(parameter.m_Symbol);
+            m_Scopes.back().emplace_back(LocalResource(parameter.m_Symbol, parameter.m_Type));
         }
     }
-    statement(*f.m_Body);
-    if (!fn.ended()) {
-        finish_return(); // falling off a void body completes the operation
+    Statement(*f.m_Body);
+    if (!m_Fn.Ended())
+    {
+        FinishReturn(); // falling off a void body completes the operation
     }
-    emit_async_defers();
-    emit_async_lets();
+    EmitAsyncDefers();
+    EmitAsyncLets();
     // A resume state the body never reached (an await after a `return`) is dead.
-    for (size_t k = 0; k < frame.resumes.size(); ++k) {
-        if (!frame.begun[k]) {
-            begin(frame.resumes[k]);
-            fn.unreachable();
+    for (size_t k = 0; k < frame.m_Resumes.size(); ++k)
+    {
+        if (!frame.m_Begun[k])
+        {
+            begin(frame.m_Resumes[k]);
+            m_Fn.Unreachable();
         }
     }
-    async_frame.reset();
+    m_AsyncFrame.Reset();
 }
-bool Backend::async_local(int symbol) {
-    if (!async_frame) {
+auto Backend::AsyncLocal(int symbol) -> bool
+{
+    if (!m_AsyncFrame)
+    {
         return false;
     }
-    const auto found = async_frame->slots.find(symbol);
-    if (found == async_frame->slots.end()) {
+    const auto k_Found = m_AsyncFrame->m_Slots.find(symbol);
+    if (k_Found == m_AsyncFrame->m_Slots.end())
+    {
         return false;
     }
-    locals[symbol] = found->second;
+    m_Locals[symbol] = k_Found->second;
     return true;
 }
-void Backend::async_return() {
-    auto& frame = *async_frame;
-    if (frame.passing == Passing::Indirect) {
-        fn.ret();
-    } else if (frame.passing == Passing::Direct) {
-        const auto saved = result_slot;
-        result_slot = frame.poll_slot;
-        fn.ret(direct_result());
-        result_slot = saved;
-    } else {
-        fn.ret(fn.load(frame.poll_slot));
+void Backend::AsyncReturn()
+{
+    auto& frame = *m_AsyncFrame;
+    if (frame.m_Passing == Passing::Indirect)
+    {
+        m_Fn.Ret();
     }
-    fn.set_ended(true);
+    else if (frame.m_Passing == Passing::Direct)
+    {
+        const auto k_Saved = m_ResultSlot;
+        m_ResultSlot = frame.m_PollSlot;
+        m_Fn.Ret(DirectResult());
+        m_ResultSlot = k_Saved;
+    }
+    else
+    {
+        m_Fn.Ret(m_Fn.Load(frame.m_PollSlot));
+    }
+    m_Fn.SetEnded(true);
 }
-void Backend::async_complete() {
-    auto& frame = *async_frame;
-    if (frame.result_live.ptr) {
-        fn.store(fn.boolean(true), frame.result_live);
+void Backend::AsyncComplete()
+{
+    auto& frame = *m_AsyncFrame;
+    if (frame.m_ResultLive.m_Ptr)
+    {
+        m_Fn.Store(m_Fn.Boolean(true), frame.m_ResultLive);
     }
-    flush_temporaries();
-    cleanup_from(0);
-    if (frame.result_buf.ptr && frame.poll_payload.ptr) {
-        if (memory(frame.body->m_Result)) {
-            copy(frame.poll_payload, frame.result_buf);
-        } else {
-            fn.store(fn.load(frame.result_buf), frame.poll_payload);
+    FlushTemporaries();
+    CleanupFrom(0);
+    if (frame.m_ResultBuf.m_Ptr && frame.m_PollPayload.m_Ptr)
+    {
+        if (Memory(frame.m_Body->m_Result))
+        {
+            Copy(frame.m_PollPayload, frame.m_ResultBuf);
         }
-        if (frame.result_live.ptr) {
-            fn.store(fn.boolean(false), frame.result_live);
+        else
+        {
+            m_Fn.Store(m_Fn.Load(frame.m_ResultBuf), frame.m_PollPayload);
+        }
+        if (frame.m_ResultLive.m_Ptr)
+        {
+            m_Fn.Store(m_Fn.Boolean(false), frame.m_ResultLive);
         }
     }
-    fn.store(fn.integer(types.i32(), "0"), fn.field(frame.poll_slot, 0));
-    fn.store(fn.integer(types.i32(), std::to_string(Structure::k_AsyncDone)), frame.state);
-    async_return();
+    m_Fn.Store(m_Fn.Integer(m_Types.I32(), "0"), m_Fn.Field(frame.m_PollSlot, 0));
+    m_Fn.Store(m_Fn.Integer(m_Types.I32(), std::to_string(Structure::k_AsyncDone)), frame.m_State);
+    AsyncReturn();
 }
-void Backend::async_return_statement(const Stmt& st) {
-    if (st.m_Expr) {
-        if (st.m_Expr->m_Type.m_Form == Type::Form::Named && st.m_Expr->m_Type.m_Name == "void") {
-            expression(*st.m_Expr);
-        } else if (memory(st.m_Expr->m_Type)) {
-            into(*st.m_Expr, result_slot);
-        } else {
-            fn.store(expression(*st.m_Expr), result_slot);
+void Backend::AsyncReturnStatement(const Stmt& st)
+{
+    if (st.m_Expr)
+    {
+        if (st.m_Expr->m_Type.m_Form == Type::Form::Named && st.m_Expr->m_Type.m_Name == "void")
+        {
+            Expression(*st.m_Expr);
         }
-        consume(*st.m_Expr);
+        else if (Memory(st.m_Expr->m_Type))
+        {
+            Into(*st.m_Expr, m_ResultSlot);
+        }
+        else
+        {
+            m_Fn.Store(Expression(*st.m_Expr), m_ResultSlot);
+        }
+        Consume(*st.m_Expr);
     }
-    async_complete();
+    AsyncComplete();
 }
-void Backend::call_into_slot(const std::string& link_name, const std::vector<Arg>& args,
-                             const Addr& dest) {
-    const auto& target_fn = *partition.functions.at(link_name);
-    const auto& callee = module.callee(link_name);
-    const auto value = fn.call(callee, args, callee.sret ? &dest : nullptr);
-    if (!callee.sret && value &&
-        !(target_fn.m_Result.m_Form == Type::Form::Named && target_fn.m_Result.m_Name == "void")) {
-        if (returning(target_fn.m_Result) == Passing::Direct) {
-            fn.store_leaves(*value, dest);
-        } else {
-            fn.store(*value, dest);
+void Backend::CallIntoSlot(const std::string& linkName, const std::vector<Arg>& args, const Addr& dest)
+{
+    const auto& targetFn = *m_Partition.m_Functions.at(linkName);
+    const auto& callee = m_Module.LookupCallee(linkName);
+    const auto k_Value = m_Fn.Call(callee, args, callee.m_Sret ? &dest : nullptr);
+    if (!callee.m_Sret && k_Value &&
+        (targetFn.m_Result.m_Form != Type::Form::Named || !targetFn.m_Result.m_Name == "void"))
+    {
+        if (Returning(targetFn.m_Result) == Passing::Direct)
+        {
+            m_Fn.StoreLeaves(*k_Value, dest);
+        }
+        else
+        {
+            m_Fn.Store(*k_Value, dest);
         }
     }
 }
-void Backend::init_async_let(const Stmt& st) {
-    auto& frame = *async_frame;
-    const bool first_emit = locals.count(st.m_Symbol) == 0;
-    local_slot(st.m_Symbol, st.m_Type);
-    const auto& local = locals.at(st.m_Symbol);
-    if (debug() && first_emit) {
-        debug_variable(st.m_Name, st.m_Span.m_Start, st.m_Type, local.slot.ptr, 0);
+void Backend::InitAsyncLet(const Stmt& st)
+{
+    auto& frame = *m_AsyncFrame;
+    const bool k_FirstEmit = m_Locals.count(st.m_Symbol) == 0;
+    LocalSlot(st.m_Symbol, st.m_Type);
+    const auto& local = m_Locals.at(st.m_Symbol);
+    if (Debug() && k_FirstEmit)
+    {
+        DebugVariable(st.m_Name, st.m_Span.m_Start, st.m_Type, local.m_Slot.m_Ptr, 0);
     }
-    auto& al = frame.async_lets.at(st.m_Symbol);
-    al.child_type = st.m_Type;
-    if (st.m_Condition) {
-        al.out_type = st.m_Condition->m_Type;
-        al.poll_link = st.m_Condition->m_LinkName;
-        if (st.m_Condition->m_Args.size() >= 2) {
-            al.cancel_new_link = st.m_Condition->m_Args[0]->m_LinkName;
-            al.cancel_scope_type = st.m_Condition->m_Args[0]->m_Type;
-            al.cancel_scope_link = st.m_Condition->m_Args[1]->m_LinkName;
+    auto& al = frame.m_AsyncLets.at(st.m_Symbol);
+    al.m_ChildType = st.m_Type;
+    if (st.m_Condition)
+    {
+        al.m_OutType = st.m_Condition->m_Type;
+        al.m_PollLink = st.m_Condition->m_LinkName;
+        if (st.m_Condition->m_Args.size() >= 2)
+        {
+            al.m_CancelNewLink = st.m_Condition->m_Args[0]->m_LinkName;
+            al.m_CancelScopeType = st.m_Condition->m_Args[0]->m_Type;
+            al.m_CancelScopeLink = st.m_Condition->m_Args[1]->m_LinkName;
         }
     }
-    if (al.drain_entry.empty()) {
-        al.drain_entry = label();
+    if (al.m_DrainEntry.empty())
+    {
+        al.m_DrainEntry = Label();
     }
-    if (memory(st.m_Type)) {
-        into(*st.m_Expr, local.slot);
-    } else {
-        fn.store(expression(*st.m_Expr), local.slot);
+    if (Memory(st.m_Type))
+    {
+        Into(*st.m_Expr, local.m_Slot);
     }
-    consume(*st.m_Expr);
-    if (st.m_Type.NeedsCleanup()) {
-        fn.store(fn.boolean(true), local.live);
-        reset_moved(st.m_Symbol);
+    else
+    {
+        m_Fn.Store(Expression(*st.m_Expr), local.m_Slot);
     }
-    flush_temporaries();
-    fn.store(fn.integer(types.i8(), "1"), al.state_slot);
-    scopes.back().push_back(CleanupAction::for_async_let(st.m_Symbol));
-    poll_async_let_step(st.m_Symbol);
+    Consume(*st.m_Expr);
+    if (st.m_Type.NeedsCleanup())
+    {
+        m_Fn.Store(m_Fn.Boolean(true), local.m_Live);
+        ResetMoved(st.m_Symbol);
+    }
+    FlushTemporaries();
+    m_Fn.Store(m_Fn.Integer(m_Types.I8(), "1"), al.m_StateSlot);
+    m_Scopes.back().push_back(CleanupAction::ForAsyncLet(st.m_Symbol));
+    PollAsyncLetStep(st.m_Symbol);
 }
-void Backend::poll_async_let_step(int symbol) {
-    auto& frame = *async_frame;
-    const auto& al = frame.async_lets.at(symbol);
-    const auto active = label(), ready = label(), after = label();
-    const auto is_running = fn.icmp(Pred::Eq, fn.load(al.state_slot), fn.integer(types.i8(), "1"));
-    fn.br(is_running, active, after);
-    begin(active);
-    const auto& poll_fn = *partition.functions.at(al.poll_link);
-    const auto polled = scratch(poll_fn.m_Result);
-    const auto& child_local = locals.at(symbol);
-    call_into_slot(al.poll_link, {Arg(child_local.slot.value(types)), Arg(frame.cx)}, polled);
-    const auto is_ready =
-        fn.icmp(Pred::Eq, fn.load(fn.field(polled, 0)), fn.integer(types.i32(), "0"));
-    fn.br(is_ready, ready, after);
-    begin(ready);
-    if (!(al.out_type.m_Form == Type::Form::Named && al.out_type.m_Name == "void")) {
-        const auto payload = fn.field(polled, 1, 0);
-        if (memory(al.out_type)) {
-            copy(al.res_slot, payload);
-        } else {
-            fn.store(fn.load(payload), al.res_slot);
+void Backend::PollAsyncLetStep(int symbol)
+{
+    auto& frame = *m_AsyncFrame;
+    const auto& al = frame.m_AsyncLets.at(symbol);
+    const auto k_Active = Label();
+    const auto k_Ready = Label();
+    const auto k_After = Label();
+    const auto k_IsRunning = m_Fn.Icmp(Pred::Eq, m_Fn.Load(al.m_StateSlot), m_Fn.Integer(m_Types.I8(), "1"));
+    m_Fn.Br(k_IsRunning, k_Active, k_After);
+    begin(k_Active);
+    const auto& pollFn = *m_Partition.m_Functions.at(al.m_PollLink);
+    const auto k_Polled = Scratch(pollFn.m_Result);
+    const auto& childLocal = m_Locals.at(symbol);
+    CallIntoSlot(al.m_PollLink, {Arg(childLocal.m_Slot.Value(m_Types)), Arg(frame.m_Cx)}, k_Polled);
+    const auto k_IsReady = m_Fn.Icmp(Pred::Eq, m_Fn.Load(m_Fn.Field(k_Polled, 0)), m_Fn.Integer(m_Types.I32(), "0"));
+    m_Fn.Br(k_IsReady, k_Ready, k_After);
+    begin(k_Ready);
+    if (al.m_OutType.m_Form != Type::Form::Named || !al.m_OutType.m_Name == "void")
+    {
+        const auto k_Payload = m_Fn.Field(k_Polled, 1, 0);
+        if (Memory(al.m_OutType))
+        {
+            Copy(al.m_ResSlot, k_Payload);
         }
-        if (al.out_type.NeedsCleanup() && al.res_live.ptr) {
-            fn.store(fn.boolean(true), al.res_live);
+        else
+        {
+            m_Fn.Store(m_Fn.Load(k_Payload), al.m_ResSlot);
+        }
+        if (al.m_OutType.NeedsCleanup() && al.m_ResLive.m_Ptr)
+        {
+            m_Fn.Store(m_Fn.Boolean(true), al.m_ResLive);
         }
     }
-    if (al.child_type.NeedsCleanup() && child_local.live.ptr) {
-        fn.store(fn.boolean(false), child_local.live);
-        drop_at(al.child_type, child_local.slot);
+    if (al.m_ChildType.NeedsCleanup() && childLocal.m_Live.m_Ptr)
+    {
+        m_Fn.Store(m_Fn.Boolean(false), childLocal.m_Live);
+        DropAt(al.m_ChildType, childLocal.m_Slot);
     }
-    fn.store(fn.integer(types.i8(), "2"), al.state_slot);
-    fn.jump(after);
-    begin(after);
+    m_Fn.Store(m_Fn.Integer(m_Types.I8(), "2"), al.m_StateSlot);
+    m_Fn.Jump(k_After);
+    begin(k_After);
 }
-void Backend::poll_active_async_lets(int skip_symbol) {
-    for (const auto& scope : scopes) {
-        for (const auto& action : scope) {
-            if (action.async_let_symbol >= 0 && action.async_let_symbol != skip_symbol) {
-                poll_async_let_step(action.async_let_symbol);
+void Backend::PollActiveAsyncLets(int skipSymbol)
+{
+    for (const auto& scope : m_Scopes)
+    {
+        for (const auto& action : scope)
+        {
+            if (action.m_AsyncLetSymbol >= 0 && action.m_AsyncLetSymbol != skipSymbol)
+            {
+                PollAsyncLetStep(action.m_AsyncLetSymbol);
             }
         }
     }
 }
-void Backend::await_binding(const Stmt& st, bool shielded) {
-    auto& frame = *async_frame;
+void Backend::AwaitBinding(const Stmt& st, bool shielded)
+{
+    auto& frame = *m_AsyncFrame;
     const auto& awaited = *st.m_Expr;
     const auto& operand = *awaited.m_Args[0];
-    local_slot(st.m_Symbol, st.m_Type);
-    int async_let_sym = -1;
+    LocalSlot(st.m_Symbol, st.m_Type);
+    int asyncLetSym = -1;
     if (operand.m_Kind == Expr::Kind::Move && !operand.m_Args.empty() &&
-        operand.m_Args[0]->m_Kind == Expr::Kind::Name && frame.async_lets.contains(operand.m_Args[0]->m_Symbol)) {
-        async_let_sym = operand.m_Args[0]->m_Symbol;
-    } else if (operand.m_Kind == Expr::Kind::Name && frame.async_lets.contains(operand.m_Symbol)) {
-        async_let_sym = operand.m_Symbol;
+        operand.m_Args[0]->m_Kind == Expr::Kind::Name && frame.m_AsyncLets.contains(operand.m_Args[0]->m_Symbol))
+    {
+        asyncLetSym = operand.m_Args[0]->m_Symbol;
     }
-    const bool is_async_let = async_let_sym >= 0;
-    const auto& local = locals.at(st.m_Symbol);
-    std::string fast_take, need_poll, done_await;
-    if (is_async_let) {
-        const auto& al = frame.async_lets.at(async_let_sym);
-        fast_take = label();
-        need_poll = label();
-        done_await = label();
-        const auto is_ready =
-            fn.icmp(Pred::Eq, fn.load(al.state_slot), fn.integer(types.i8(), "2"));
-        fn.br(is_ready, fast_take, need_poll);
-        begin(fast_take);
-        fn.store(fn.integer(types.i8(), "3"), al.state_slot);
-        if (!(st.m_Type.m_Form == Type::Form::Named && st.m_Type.m_Name == "void")) {
-            if (memory(st.m_Type)) {
-                copy(local.slot, al.res_slot);
-            } else {
-                fn.store(fn.load(al.res_slot), local.slot);
+    else if (operand.m_Kind == Expr::Kind::Name && frame.m_AsyncLets.contains(operand.m_Symbol))
+    {
+        asyncLetSym = operand.m_Symbol;
+    }
+    const bool k_IsAsyncLet = asyncLetSym >= 0;
+    const auto& local = m_Locals.at(st.m_Symbol);
+    std::string fastTake;
+    std::string needPoll;
+    std::string doneAwait;
+    if (k_IsAsyncLet)
+    {
+        const auto& al = frame.m_AsyncLets.at(asyncLetSym);
+        fastTake = Label();
+        needPoll = Label();
+        doneAwait = Label();
+        const auto k_IsReady = m_Fn.Icmp(Pred::Eq, m_Fn.Load(al.m_StateSlot), m_Fn.Integer(m_Types.I8(), "2"));
+        m_Fn.Br(k_IsReady, fastTake, needPoll);
+        begin(fastTake);
+        m_Fn.Store(m_Fn.Integer(m_Types.I8(), "3"), al.m_StateSlot);
+        if (st.m_Type.m_Form != Type::Form::Named || !st.m_Type.m_Name == "void")
+        {
+            if (Memory(st.m_Type))
+            {
+                Copy(local.m_Slot, al.m_ResSlot);
             }
-            if (al.res_live.ptr) {
-                fn.store(fn.boolean(false), al.res_live);
+            else
+            {
+                m_Fn.Store(m_Fn.Load(al.m_ResSlot), local.m_Slot);
+            }
+            if (al.m_ResLive.m_Ptr)
+            {
+                m_Fn.Store(m_Fn.Boolean(false), al.m_ResLive);
             }
         }
-        fn.jump(done_await);
-        begin(need_poll);
+        m_Fn.Jump(doneAwait);
+        begin(needPoll);
     }
-    const size_t k = ++frame.next_state;
-    if (k > frame.resumes.size()) {
-        fail_internal("internal error: more await states than the transform counted");
+    const size_t k_K = ++frame.m_NextState;
+    if (k_K > frame.m_Resumes.size())
+    {
+        FailInternal("internal error: more await states than the transform counted");
         return;
     }
-    const bool owned = !operand.m_IsPlace && !is_async_let;
-    if (owned) {
+    const bool k_Owned = !operand.m_IsPlace && !k_IsAsyncLet;
+    if (k_Owned)
+    {
         // The child operation lives in its frame slot until it is ready (or the frame drops).
-        local_slot(awaited.m_Symbol, operand.m_Type);
-        const auto& child = locals.at(awaited.m_Symbol);
-        into(operand, child.slot);
-        consume(operand);
-        if (operand.m_Type.NeedsCleanup()) {
-            fn.store(fn.boolean(true), child.live);
+        LocalSlot(awaited.m_Symbol, operand.m_Type);
+        const auto& child = m_Locals.at(awaited.m_Symbol);
+        Into(operand, child.m_Slot);
+        Consume(operand);
+        if (operand.m_Type.NeedsCleanup())
+        {
+            m_Fn.Store(m_Fn.Boolean(true), child.m_Live);
         }
-        flush_temporaries();
+        FlushTemporaries();
     }
-    const auto& resume = frame.resumes[k - 1];
-    frame.begun[k - 1] = true;
-    fn.jump(resume);
+    const auto& resume = frame.m_Resumes[k_K - 1];
+    frame.m_Begun[k_K - 1] = true;
+    m_Fn.Jump(resume);
     begin(resume);
-    if (options.debug == LoweringOptions::Debug::Full) {
+    if (m_Options.m_Debug == LoweringOptions::Debug::Full)
+    {
         // A resume enters here from the dispatch switch, past every earlier declaration: the
         // frame locals declared so far are declared again (H1 rule: debuggable after a resume).
-        const auto replay = frame.declared;
-        for (const auto& variable : replay) {
-            const auto [line, column] = source->Position(variable.at);
-            sink.debug_variable(variable.name, line, column, *debug_type(variable.type),
-                                variable.storage, 0);
+        const auto k_Replay = frame.m_Declared;
+        for (const auto& variable : k_Replay)
+        {
+            const auto [k_Line, k_Column] = m_Source->Position(variable.m_At);
+            m_Sink.DebugVariable(variable.m_Name, k_Line, k_Column, *DebugType(variable.m_Type), variable.m_Storage, 0);
         }
     }
-    if (!shielded) {
-        poll_active_async_lets(async_let_sym);
+    if (!shielded)
+    {
+        PollActiveAsyncLets(asyncLetSym);
     }
-    const auto child = is_async_let ? locals.at(async_let_sym).slot
-                       : owned      ? locals.at(awaited.m_Symbol).slot
-                                    : address(operand);
-    const auto& poll_fn = *partition.functions.at(awaited.m_LinkName);
-    const auto polled = scratch(poll_fn.m_Result);
-    const Structure* cx_struct = shielded ? program.LangStruct(LangItem::Context) : nullptr;
-    size_t scope_idx = SIZE_MAX;
-    size_t shield_idx = SIZE_MAX;
-    Type scope_type;
-    if (cx_struct) {
-        for (size_t i = 0; i < cx_struct->m_Fields.size(); ++i) {
-            if (cx_struct->m_Fields[i].m_Name == "scope") {
-                scope_idx = i;
-                scope_type = cx_struct->m_Fields[i].m_Type;
-            } else if (cx_struct->m_Fields[i].m_Name == "shielded_active") {
-                shield_idx = i;
+    const auto k_Child = k_IsAsyncLet ? m_Locals.at(asyncLetSym).m_Slot
+                         : k_Owned    ? m_Locals.at(awaited.m_Symbol).m_Slot
+                                      : Address(operand);
+    const auto& pollFn = *m_Partition.m_Functions.at(awaited.m_LinkName);
+    const auto k_Polled = Scratch(pollFn.m_Result);
+    const Structure* cxStruct = shielded ? m_Program.LangStruct(LangItem::Context) : nullptr;
+    size_t scopeIdx = SIZE_MAX;
+    size_t shieldIdx = SIZE_MAX;
+    Type scopeType;
+    if (cxStruct)
+    {
+        for (size_t i = 0; i < cxStruct->m_Fields.size(); ++i)
+        {
+            if (cxStruct->m_Fields[i].m_Name == "scope")
+            {
+                scopeIdx = i;
+                scopeType = cxStruct->m_Fields[i].m_Type;
+            }
+            else if (cxStruct->m_Fields[i].m_Name == "shielded_active")
+            {
+                shieldIdx = i;
             }
         }
     }
-    const bool use_shield =
-        shielded && cx_struct && scope_idx != SIZE_MAX && shield_idx != SIZE_MAX;
-    Addr cx_scope, cx_shield, saved_scope;
-    Value prev_shield;
-    if (use_shield) {
-        const Addr cx_addr = frame_cx_addr(*cx_struct);
-        cx_scope = fn.field(cx_addr, scope_idx);
-        cx_shield = fn.field(cx_addr, shield_idx);
-        saved_scope = scratch(scope_type);
-        copy(saved_scope, cx_scope);
-        fn.memset0(cx_scope);
-        prev_shield = fn.load(cx_shield);
-        fn.store(fn.boolean(true), cx_shield);
+    const bool k_UseShield = shielded && cxStruct && scopeIdx != SIZE_MAX && shieldIdx != SIZE_MAX;
+    const Addr k_CxScope;
+    const Addr k_CxShield;
+    Addr savedScope;
+    const Value k_PrevShield;
+    if (k_UseShield)
+    {
+        const Addr k_CxAddr = FrameCxAddr(*cxStruct);
+        k_CxScope = m_Fn.Field(k_CxAddr, scopeIdx);
+        k_CxShield = m_Fn.Field(k_CxAddr, shieldIdx);
+        savedScope = Scratch(scopeType);
+        Copy(savedScope, k_CxScope);
+        m_Fn.Memset0(cxScope);
+        k_PrevShield = m_Fn.Load(cxShield);
+        m_Fn.Store(m_Fn.Boolean(true), cxShield);
     }
-    call_into_slot(awaited.m_LinkName, {Arg(child.value(types)), Arg(frame.cx)}, polled);
-    if (use_shield) {
-        if (scope_type.NeedsCleanup()) {
-            drop_at(scope_type, cx_scope);
+    CallIntoSlot(awaited.m_LinkName, {Arg(k_Child.Value(m_Types)), Arg(frame.m_Cx)}, k_Polled);
+    if (k_UseShield)
+    {
+        if (scopeType.NeedsCleanup())
+        {
+            DropAt(scopeType, k_CxScope);
         }
-        copy(cx_scope, saved_scope);
+        Copy(k_CxScope, savedScope);
     }
-    const auto pending =
-        fn.icmp(Pred::Eq, fn.load(fn.field(polled, 0)), fn.integer(types.i32(), "1"));
-    const auto suspend = label(), ready = label();
-    fn.br(pending, suspend, ready);
-    begin(suspend);
-    if (use_shield) {
-        fn.store(fn.boolean(true), cx_shield);
+    const auto k_Pending = m_Fn.Icmp(Pred::Eq, m_Fn.Load(m_Fn.Field(k_Polled, 0)), m_Fn.Integer(m_Types.I32(), "1"));
+    const auto k_Suspend = Label();
+    const auto k_Ready = Label();
+    m_Fn.Br(k_Pending, k_Suspend, k_Ready);
+    begin(k_Suspend);
+    if (k_UseShield)
+    {
+        m_Fn.Store(m_Fn.Boolean(true), cxShield);
     }
-    fn.store(fn.integer(types.i32(), std::to_string(k)), frame.state);
-    fn.store(fn.integer(types.i32(), "1"), fn.field(frame.poll_slot, 0));
-    async_return();
-    begin(ready);
-    if (use_shield) {
-        fn.store(prev_shield, cx_shield);
+    m_Fn.Store(m_Fn.Integer(m_Types.I32(), std::to_string(k_K)), frame.m_State);
+    m_Fn.Store(m_Fn.Integer(m_Types.I32(), "1"), m_Fn.Field(frame.m_PollSlot, 0));
+    AsyncReturn();
+    begin(k_Ready);
+    if (k_UseShield)
+    {
+        m_Fn.Store(prevShield, cxShield);
     }
-    if (is_async_let) {
-        fn.store(fn.integer(types.i8(), "3"), frame.async_lets.at(async_let_sym).state_slot);
+    if (k_IsAsyncLet)
+    {
+        m_Fn.Store(m_Fn.Integer(m_Types.I8(), "3"), frame.m_AsyncLets.at(asyncLetSym).m_StateSlot);
     }
-    if (!(st.m_Type.m_Form == Type::Form::Named && st.m_Type.m_Name == "void")) {
-        const auto payload = fn.field(polled, 1, 0);
-        if (memory(st.m_Type)) {
-            copy(local.slot, payload);
-        } else {
-            fn.store(fn.load(payload), local.slot);
+    if (st.m_Type.m_Form != Type::Form::Named || !st.m_Type.m_Name == "void")
+    {
+        const auto k_Payload = m_Fn.Field(k_Polled, 1, 0);
+        if (Memory(st.m_Type))
+        {
+            Copy(local.m_Slot, k_Payload);
+        }
+        else
+        {
+            m_Fn.Store(m_Fn.Load(k_Payload), local.m_Slot);
         }
     }
-    if (is_async_let) {
-        const auto& al = frame.async_lets.at(async_let_sym);
-        if (al.child_type.NeedsCleanup()) {
-            const auto& child_local = locals.at(async_let_sym);
-            if (child_local.live.ptr) {
-                fn.store(fn.boolean(false), child_local.live);
+    if (k_IsAsyncLet)
+    {
+        const auto& al = frame.m_AsyncLets.at(asyncLetSym);
+        if (al.m_ChildType.NeedsCleanup())
+        {
+            const auto& childLocal = m_Locals.at(asyncLetSym);
+            if (childLocal.m_Live.m_Ptr)
+            {
+                m_Fn.Store(m_Fn.Boolean(false), childLocal.m_Live);
             }
-            drop_at(al.child_type, child_local.slot);
+            DropAt(al.m_ChildType, childLocal.m_Slot);
         }
-        fn.jump(done_await);
-        begin(done_await);
-    } else if (owned && operand.m_Type.NeedsCleanup()) {
-        const auto& done = locals.at(awaited.m_Symbol);
-        fn.store(fn.boolean(false), done.live);
-        drop_at(operand.m_Type, done.slot);
+        m_Fn.Jump(doneAwait);
+        begin(doneAwait);
     }
-    if (debug()) {
-        debug_variable(st.m_Name, st.m_Span.m_Start, st.m_Type, local.slot.ptr, 0);
+    else if (k_Owned && operand.m_Type.NeedsCleanup())
+    {
+        const auto& done = m_Locals.at(awaited.m_Symbol);
+        m_Fn.Store(m_Fn.Boolean(false), done.m_Live);
+        DropAt(operand.m_Type, done.m_Slot);
     }
-    if (st.m_Type.NeedsCleanup()) {
-        fn.store(fn.boolean(true), local.live);
-        reset_moved(st.m_Symbol);
-        scopes.back().push_back(local_resource(st.m_Symbol, st.m_Type));
+    if (Debug())
+    {
+        DebugVariable(st.m_Name, st.m_Span.m_Start, st.m_Type, local.m_Slot.m_Ptr, 0);
     }
-    flush_temporaries();
+    if (st.m_Type.NeedsCleanup())
+    {
+        m_Fn.Store(m_Fn.Boolean(true), local.m_Live);
+        ResetMoved(st.m_Symbol);
+        m_Scopes.back().emplace_back(LocalResource(st.m_Symbol, st.m_Type));
+    }
+    FlushTemporaries();
 }
-Addr Backend::frame_cx_addr(const Structure& cx_struct) {
-    return Addr::assume(types, async_frame->cx, ir(cx_struct.m_Type));
+auto Backend::FrameCxAddr(const Structure& cxStruct) -> Addr
+{
+    return Addr::Assume(m_Types, m_AsyncFrame->m_Cx, Ir(cxStruct.m_Type));
 }
-void Backend::emit_async_defers() {
-    auto& frame = *async_frame;
-    for (const auto& target : frame.async_defer_order) {
-        if (!target.defer_stmt || target.continuations.empty()) {
+void Backend::EmitAsyncDefers()
+{
+    auto& frame = *m_AsyncFrame;
+    for (const auto& target : frame.m_AsyncDeferOrder)
+    {
+        if (!target.m_DeferStmt || target.m_Continuations.empty())
+        {
             continue;
         }
-        const Stmt& st = *target.defer_stmt;
+        const Stmt& st = *target.m_DeferStmt;
         const Stmt* inner = st.m_Body.Get();
         if (!inner || inner->m_Kind == Stmt::Kind::Block || !inner->m_Expr ||
-            inner->m_Expr->m_Kind != Expr::Kind::Await) {
+            inner->m_Expr->m_Kind != Expr::Kind::Await)
+        {
             continue;
         }
-        begin(target.entry_label);
-        fn.set_ended(false);
-        fn.store(fn.boolean(false), deferred_calls.at(&st).flag);
-        auto saved_temps = std::move(owned_temporaries);
-        auto saved_pending = std::move(pending_temporaries);
-        owned_temporaries.clear();
-        pending_temporaries.clear();
-        scopes.emplace_back();
-        await_binding(*inner, true);
-        if (!fn.ended()) {
-            cleanup_from(scopes.size() - 1);
-        } else {
-            fn.set_ended(false);
+        begin(target.m_EntryLabel);
+        m_Fn.SetEnded(false);
+        m_Fn.Store(m_Fn.Boolean(false), m_DeferredCalls.at(&st).m_Flag);
+        auto savedTemps = std::move(m_OwnedTemporaries);
+        auto savedPending = std::move(m_PendingTemporaries);
+        m_OwnedTemporaries.clear();
+        m_PendingTemporaries.clear();
+        m_Scopes.emplace_back();
+        AwaitBinding(*inner, true);
+        if (!m_Fn.Ended())
+        {
+            CleanupFrom(m_Scopes.size() - 1);
         }
-        scopes.pop_back();
-        owned_temporaries = std::move(saved_temps);
-        pending_temporaries = std::move(saved_pending);
+        else
+        {
+            m_Fn.SetEnded(false);
+        }
+        m_Scopes.pop_back();
+        m_OwnedTemporaries = std::move(savedTemps);
+        m_PendingTemporaries = std::move(savedPending);
         std::vector<std::pair<Value, std::string>> cases;
-        cases.reserve(target.continuations.size());
-        for (const auto& cont : target.continuations) {
-            cases.emplace_back(fn.integer(types.i32(), std::to_string(cont.id)), cont.cont_label);
+        cases.reserve(target.m_Continuations.size());
+        for (const auto& cont : target.m_Continuations)
+        {
+            cases.emplace_back(m_Fn.Integer(m_Types.I32(), std::to_string(cont.m_Id)), cont.m_ContLabel);
         }
-        const auto bad = label();
-        fn.switch_(fn.load(frame.defer_cont), bad, cases);
-        begin(bad);
-        fn.unreachable();
+        const auto k_Bad = Label();
+        m_Fn.Switch(m_Fn.Load(frame.m_DeferCont), k_Bad, cases);
+        begin(k_Bad);
+        m_Fn.Unreachable();
     }
-    fn.set_ended(true);
+    m_Fn.SetEnded(true);
 }
-void Backend::emit_async_lets() {
-    auto& frame = *async_frame;
-    for (const int sym : frame.async_let_order) {
-        const auto& al = frame.async_lets.at(sym);
-        if (al.continuations.empty() || al.drain_entry.empty()) {
+void Backend::EmitAsyncLets()
+{
+    auto& frame = *m_AsyncFrame;
+    for (const int k_Sym : frame.m_AsyncLetOrder)
+    {
+        const auto& al = frame.m_AsyncLets.at(k_Sym);
+        if (al.m_Continuations.empty() || al.m_DrainEntry.empty())
+        {
             continue;
         }
-        begin(al.drain_entry);
-        fn.set_ended(false);
-        const auto drain_bb = label(), drop_ready_bb = label(), switch_cont = label();
-        const auto is_ready =
-            fn.icmp(Pred::Eq, fn.load(al.state_slot), fn.integer(types.i8(), "2"));
-        fn.br(is_ready, drop_ready_bb, drain_bb);
+        begin(al.m_DrainEntry);
+        m_Fn.SetEnded(false);
+        const auto k_DrainBb = Label();
+        const auto k_DropReadyBb = Label();
+        const auto k_SwitchCont = Label();
+        const auto k_IsReady = m_Fn.Icmp(Pred::Eq, m_Fn.Load(al.m_StateSlot), m_Fn.Integer(m_Types.I8(), "2"));
+        m_Fn.Br(k_IsReady, k_DropReadyBb, k_DrainBb);
 
-        begin(drop_ready_bb);
-        if (!(al.out_type.m_Form == Type::Form::Named && al.out_type.m_Name == "void") &&
-            al.out_type.NeedsCleanup()) {
-            if (al.res_live.ptr) {
-                fn.store(fn.boolean(false), al.res_live);
+        begin(k_DropReadyBb);
+        if ((al.m_OutType.m_Form != Type::Form::Named || !al.m_OutType.m_Name == "void") && al.m_OutType.NeedsCleanup())
+        {
+            if (al.m_ResLive.m_Ptr)
+            {
+                m_Fn.Store(m_Fn.Boolean(false), al.m_ResLive);
             }
-            drop_at(al.out_type, al.res_slot);
+            DropAt(al.m_OutType, al.m_ResSlot);
         }
-        fn.store(fn.integer(types.i8(), "3"), al.state_slot);
-        fn.jump(switch_cont);
+        m_Fn.Store(m_Fn.Integer(m_Types.I8(), "3"), al.m_StateSlot);
+        m_Fn.Jump(k_SwitchCont);
 
-        begin(drain_bb);
-        const size_t k = ++frame.next_state;
-        if (k > frame.resumes.size()) {
-            fail_internal("internal error: more async let drain states than counted");
+        begin(k_DrainBb);
+        const size_t k_K = ++frame.m_NextState;
+        if (k_K > frame.m_Resumes.size())
+        {
+            FailInternal("internal error: more async let drain states than counted");
             return;
         }
-        const auto& resume = frame.resumes[k - 1];
-        frame.begun[k - 1] = true;
-        fn.jump(resume);
+        const auto& resume = frame.m_Resumes[k_K - 1];
+        frame.m_Begun[k_K - 1] = true;
+        m_Fn.Jump(resume);
         begin(resume);
-        if (options.debug == LoweringOptions::Debug::Full) {
-            const auto replay = frame.declared;
-            for (const auto& variable : replay) {
-                const auto [line, column] = source->Position(variable.at);
-                sink.debug_variable(variable.name, line, column, *debug_type(variable.type),
-                                    variable.storage, 0);
+        if (m_Options.m_Debug == LoweringOptions::Debug::Full)
+        {
+            const auto k_Replay = frame.m_Declared;
+            for (const auto& variable : k_Replay)
+            {
+                const auto [k_Line, k_Column] = m_Source->Position(variable.m_At);
+                m_Sink.DebugVariable(variable.m_Name, k_Line, k_Column, *DebugType(variable.m_Type), variable.m_Storage,
+                                     0);
             }
         }
-        const Structure* cx_struct =
-            (!al.cancel_new_link.empty() && !al.cancel_scope_link.empty() &&
-             partition.functions.contains(al.cancel_new_link) &&
-             partition.functions.contains(al.cancel_scope_link))
-                ? program.LangStruct(LangItem::Context)
-                : nullptr;
-        size_t scope_idx = SIZE_MAX;
-        Type scope_type;
-        if (cx_struct) {
-            for (size_t i = 0; i < cx_struct->m_Fields.size(); ++i) {
-                if (cx_struct->m_Fields[i].m_Name == "scope") {
-                    scope_idx = i;
-                    scope_type = cx_struct->m_Fields[i].m_Type;
+        const Structure* cxStruct = (!al.m_CancelNewLink.empty() && !al.m_CancelScopeLink.empty() &&
+                                     m_Partition.m_Functions.contains(al.m_CancelNewLink) &&
+                                     m_Partition.m_Functions.contains(al.m_CancelScopeLink))
+                                        ? m_Program.LangStruct(LangItem::Context)
+                                        : nullptr;
+        size_t scopeIdx = SIZE_MAX;
+        Type scopeType;
+        if (cxStruct)
+        {
+            for (size_t i = 0; i < cxStruct->m_Fields.size(); ++i)
+            {
+                if (cxStruct->m_Fields[i].m_Name == "scope")
+                {
+                    scopeIdx = i;
+                    scopeType = cxStruct->m_Fields[i].m_Type;
                     break;
                 }
             }
         }
-        const bool use_cancel_scope = cx_struct && scope_idx != SIZE_MAX;
-        Addr cx_scope, saved_scope;
-        if (use_cancel_scope) {
-            const Addr cx_addr = frame_cx_addr(*cx_struct);
-            cx_scope = fn.field(cx_addr, scope_idx);
-            saved_scope = scratch(scope_type);
-            copy(saved_scope, cx_scope);
-            const auto cs_slot = scratch(al.cancel_scope_type);
-            call_into_slot(al.cancel_new_link, {}, cs_slot);
-            const auto cancelled_scope = scratch(scope_type);
-            call_into_slot(al.cancel_scope_link, {Arg(cs_slot.value(types))}, cancelled_scope);
-            if (al.cancel_scope_type.NeedsCleanup()) {
-                drop_at(al.cancel_scope_type, cs_slot);
+        const bool k_UseCancelScope = cxStruct && scopeIdx != SIZE_MAX;
+        Addr cxScope;
+        Addr savedScope;
+        if (k_UseCancelScope)
+        {
+            const Addr k_CxAddr = FrameCxAddr(*cxStruct);
+            cxScope = m_Fn.Field(k_CxAddr, scopeIdx);
+            savedScope = Scratch(scopeType);
+            Copy(savedScope, cxScope);
+            const auto k_CsSlot = Scratch(al.m_CancelScopeType);
+            CallIntoSlot(al.m_CancelNewLink, {}, k_CsSlot);
+            const auto k_CancelledScope = Scratch(scopeType);
+            CallIntoSlot(al.m_CancelScopeLink, {Arg(k_CsSlot.Value(m_Types))}, k_CancelledScope);
+            if (al.m_CancelScopeType.NeedsCleanup())
+            {
+                DropAt(al.m_CancelScopeType, k_CsSlot);
             }
-            copy(cx_scope, cancelled_scope);
+            Copy(cxScope, k_CancelledScope);
         }
-        const auto& poll_fn = *partition.functions.at(al.poll_link);
-        const auto polled = scratch(poll_fn.m_Result);
-        const auto& child_local = locals.at(sym);
-        call_into_slot(al.poll_link, {Arg(child_local.slot.value(types)), Arg(frame.cx)}, polled);
-        if (use_cancel_scope) {
-            if (scope_type.NeedsCleanup()) {
-                drop_at(scope_type, cx_scope);
+        const auto& pollFn = *m_Partition.m_Functions.at(al.m_PollLink);
+        const auto k_Polled = Scratch(pollFn.m_Result);
+        const auto& childLocal = m_Locals.at(k_Sym);
+        CallIntoSlot(al.m_PollLink, {Arg(childLocal.m_Slot.Value(m_Types)), Arg(frame.m_Cx)}, k_Polled);
+        if (k_UseCancelScope)
+        {
+            if (scopeType.NeedsCleanup())
+            {
+                DropAt(scopeType, cxScope);
             }
-            copy(cx_scope, saved_scope);
+            Copy(cxScope, savedScope);
         }
-        const auto pending =
-            fn.icmp(Pred::Eq, fn.load(fn.field(polled, 0)), fn.integer(types.i32(), "1"));
-        const auto suspend = label(), ready = label();
-        fn.br(pending, suspend, ready);
-        begin(suspend);
-        fn.store(fn.integer(types.i32(), std::to_string(k)), frame.state);
-        fn.store(fn.integer(types.i32(), "1"), fn.field(frame.poll_slot, 0));
-        async_return();
-        begin(ready);
-        if (!(al.out_type.m_Form == Type::Form::Named && al.out_type.m_Name == "void") &&
-            al.out_type.NeedsCleanup()) {
-            drop_at(al.out_type, fn.field(polled, 1, 0));
+        const auto k_Pending =
+            m_Fn.Icmp(Pred::Eq, m_Fn.Load(m_Fn.Field(k_Polled, 0)), m_Fn.Integer(m_Types.I32(), "1"));
+        const auto k_Suspend = Label();
+        const auto k_Ready = Label();
+        m_Fn.Br(k_Pending, k_Suspend, k_Ready);
+        begin(k_Suspend);
+        m_Fn.Store(m_Fn.Integer(m_Types.I32(), std::to_string(k_K)), frame.m_State);
+        m_Fn.Store(m_Fn.Integer(m_Types.I32(), "1"), m_Fn.Field(frame.m_PollSlot, 0));
+        AsyncReturn();
+        begin(k_Ready);
+        if ((al.m_OutType.m_Form != Type::Form::Named || !al.m_OutType.m_Name == "void") && al.m_OutType.NeedsCleanup())
+        {
+            DropAt(al.m_OutType, m_Fn.Field(k_Polled, 1, 0));
         }
-        if (al.child_type.NeedsCleanup() && child_local.live.ptr) {
-            fn.store(fn.boolean(false), child_local.live);
-            drop_at(al.child_type, child_local.slot);
+        if (al.m_ChildType.NeedsCleanup() && childLocal.m_Live.m_Ptr)
+        {
+            m_Fn.Store(m_Fn.Boolean(false), childLocal.m_Live);
+            DropAt(al.m_ChildType, childLocal.m_Slot);
         }
-        fn.store(fn.integer(types.i8(), "3"), al.state_slot);
-        fn.jump(switch_cont);
+        m_Fn.Store(m_Fn.Integer(m_Types.I8(), "3"), al.m_StateSlot);
+        m_Fn.Jump(k_SwitchCont);
 
-        begin(switch_cont);
+        begin(k_SwitchCont);
         std::vector<std::pair<Value, std::string>> cases;
-        cases.reserve(al.continuations.size());
-        for (const auto& cont : al.continuations) {
-            cases.emplace_back(fn.integer(types.i32(), std::to_string(cont.id)), cont.cont_label);
+        cases.reserve(al.m_Continuations.size());
+        for (const auto& cont : al.m_Continuations)
+        {
+            cases.emplace_back(m_Fn.Integer(m_Types.I32(), std::to_string(cont.m_Id)), cont.m_ContLabel);
         }
-        const auto bad = label();
-        fn.switch_(fn.load(frame.defer_cont), bad, cases);
-        begin(bad);
-        fn.unreachable();
+        const auto k_Bad = Label();
+        m_Fn.Switch(m_Fn.Load(frame.m_DeferCont), k_Bad, cases);
+        begin(k_Bad);
+        m_Fn.Unreachable();
     }
-    fn.set_ended(true);
+    m_Fn.SetEnded(true);
 }
-void Backend::drop_async_frame(const Structure& op, const Addr& object) {
+void Backend::DropAsyncFrame(const Structure& op, const Addr& object)
+{
     std::vector<const Stmt*> defers;
-    if (op.m_AsyncFn && op.m_AsyncFn->m_Body) {
-        collect_defers_stmt(*op.m_AsyncFn->m_Body, defers);
+    if (op.m_AsyncFn && op.m_AsyncFn->m_Body)
+    {
+        CollectDefersStmt(*op.m_AsyncFn->m_Body, defers);
     }
-    const bool has_defers =
+    const bool k_HasDefers =
         !defers.empty() && std::any_of(op.m_AsyncSlots.begin(), op.m_AsyncSlots.end(),
-                                       [&](const Structure::AsyncSlot& s) {
-                                           if (s.m_Symbol > -2 || s.m_Flag == SIZE_MAX) {
+                                       [&](const Structure::AsyncSlot& s)
+                                       {
+                                           if (s.m_Symbol > -2 || s.m_Flag == SIZE_MAX)
+                                           {
                                                return false;
                                            }
-                                           const size_t idx = static_cast<size_t>(-2 - s.m_Symbol);
-                                           return idx < defers.size() &&
-                                                  !is_async_defer(*defers[idx]);
+                                           const size_t k_Idx = static_cast<size_t>(-2 - s.m_Symbol);
+                                           return k_Idx < defers.size() && !IsAsyncDefer(*defers[k_Idx]);
                                        });
-    if (has_defers) {
-        auto saved_frame = std::move(async_frame);
-        auto saved_locals = std::move(locals);
-        const auto saved_partial = partial_moves;
-        auto saved_deferred = std::move(deferred_calls);
-        auto saved_scopes = std::move(scopes);
-        auto saved_pending = std::move(pending_temporaries);
-        auto saved_temps = std::move(owned_temporaries);
-        const bool saved_artificial = in_artificial;
-        const bool saved_async_drop = in_async_drop;
-        const size_t saved_unit = current_unit;
-        Source* const saved_source = source;
-        const Addr saved_source_global = source_global;
-        auto saved_projections = std::move(projections);
-        projections.clear();
-        size_t op_unit = SIZE_MAX;
-        for (size_t u = 0; u < program.m_Units.size(); ++u) {
-            if (program.m_Units[u].get() == op.m_GenericUnit ||
-                (!op.m_GenericUnit && program.m_Units[u]->m_Module.m_Name == op.m_ModuleName)) {
-                op_unit = u;
+    if (k_HasDefers)
+    {
+        auto savedFrame = std::move(m_AsyncFrame);
+        auto savedLocals = std::move(m_Locals);
+        const auto k_SavedPartial = m_PartialMoves;
+        auto savedDeferred = std::move(m_DeferredCalls);
+        auto savedScopes = std::move(m_Scopes);
+        auto savedPending = std::move(m_PendingTemporaries);
+        auto savedTemps = std::move(m_OwnedTemporaries);
+        const bool k_SavedArtificial = m_InArtificial;
+        const bool k_SavedAsyncDrop = m_InAsyncDrop;
+        const size_t k_SavedUnit = m_CurrentUnit;
+        Source* const k_SavedSource = m_Source;
+        const Addr k_SavedSourceGlobal = m_SourceGlobal;
+        auto savedProjections = std::move(m_Projections);
+        m_Projections.clear();
+        size_t opUnit = SIZE_MAX;
+        for (size_t u = 0; u < m_Program.m_Units.size(); ++u)
+        {
+            if (m_Program.m_Units[u].get() == op.m_GenericUnit ||
+                (!op.m_GenericUnit && m_Program.m_Units[u]->m_Module.m_Name == op.m_ModuleName))
+            {
+                opUnit = u;
                 break;
             }
         }
-        if (op_unit < program.m_Units.size()) {
-            const auto& unit = *program.m_Units[op_unit];
-            current_unit = op_unit;
-            source = unit.m_Source;
-            auto& drop_file = drop_sources[op_unit];
-            if (!drop_file) {
-                const auto path =
-                    RemapSourcePath(unit.m_RuntimePath.empty() ? unit.m_Source->m_Path : unit.m_RuntimePath,
-                               options.remap);
-                const std::string src_sym = (cgu.std_instances || unit.m_ShippedStd)
-                                                ? "@.source.drop." + unit.m_Module.m_Name
-                                                : "@.source.drop." + std::to_string(op_unit);
-                drop_file =
-                    module.global(src_sym, "private unnamed_addr constant",
-                                  types.array(path.size() + 1, types.i8()), Init::bytes(path));
+        if (opUnit < m_Program.m_Units.size())
+        {
+            const auto& unit = *m_Program.m_Units[opUnit];
+            m_CurrentUnit = opUnit;
+            m_Source = unit.m_Source;
+            const auto& dropFile = m_DropSources[opUnit];
+            if (!dropFile)
+            {
+                const auto k_Path = RemapSourcePath(
+                    unit.m_RuntimePath.empty() ? unit.m_Source->m_Path : unit.m_RuntimePath, m_Options.m_Remap);
+                const std::string k_SrcSym = (m_Cgu.m_StdInstances || unit.m_ShippedStd)
+                                                 ? "@.source.drop." + unit.m_Module.m_Name
+                                                 : "@.source.drop." + std::to_string(opUnit);
+                dropFile = m_Module.Global(k_SrcSym, "private unnamed_addr constant",
+                                           m_Types.Array(k_Path.size() + 1, m_Types.I8()), Init::Bytes(k_Path));
             }
-            source_global = drop_file;
+            m_SourceGlobal = dropFile;
         }
-        async_frame.reset();
-        locals.clear();
-        deferred_calls.clear();
-        scopes.clear();
-        pending_temporaries.clear();
-        owned_temporaries.clear();
-        in_artificial = true;
-        in_async_drop = true;
-        auto& frame = async_frame.emplace();
-        frame.body = op.m_AsyncFn;
-        partial_moves = &op.m_AsyncFn->m_PartialMoves;
-        for (const auto& slot : op.m_AsyncSlots) {
-            if (slot.m_Symbol >= 0) {
+        m_AsyncFrame.Reset();
+        m_Locals.clear();
+        m_DeferredCalls.clear();
+        m_Scopes.clear();
+        m_PendingTemporaries.clear();
+        m_OwnedTemporaries.clear();
+        m_InArtificial = true;
+        m_InAsyncDrop = true;
+        auto& frame = m_AsyncFrame.Emplace();
+        frame.m_Body = op.m_AsyncFn;
+        m_PartialMoves = &op.m_AsyncFn->m_PartialMoves;
+        for (const auto& slot : op.m_AsyncSlots)
+        {
+            if (slot.m_Symbol >= 0)
+            {
                 Local local;
-                local.slot = fn.field(object, slot.m_Value);
-                if (slot.m_Flag != SIZE_MAX) {
-                    local.live = fn.field(object, slot.m_Flag);
+                local.m_Slot = m_Fn.Field(object, slot.m_Value);
+                if (slot.m_Flag != SIZE_MAX)
+                {
+                    local.m_Live = m_Fn.Field(object, slot.m_Flag);
                 }
-                frame.slots.emplace(slot.m_Symbol, local);
-                locals.emplace(slot.m_Symbol, local);
-                if (op.m_Fields[slot.m_Value].m_Type.NeedsCleanup()) {
-                    moved_slots(slot.m_Symbol);
+                frame.m_Slots.emplace(slot.m_Symbol, local);
+                m_Locals.emplace(slot.m_Symbol, local);
+                if (op.m_Fields[slot.m_Value].m_Type.NeedsCleanup())
+                {
+                    MovedSlots(slot.m_Symbol);
                 }
-            } else if (slot.m_Symbol <= -2 && slot.m_Flag != SIZE_MAX) {
-                const size_t idx = static_cast<size_t>(-2 - slot.m_Symbol);
-                if (idx < defers.size() && !is_async_defer(*defers[idx])) {
-                    deferred_calls.emplace(defers[idx],
-                                           DeferredSlot{fn.field(object, slot.m_Flag), {}, {}});
+            }
+            else if (slot.m_Symbol <= -2 && slot.m_Flag != SIZE_MAX)
+            {
+                const size_t k_Idx = static_cast<size_t>(-2 - slot.m_Symbol);
+                if (k_Idx < defers.size() && !IsAsyncDefer(*defers[k_Idx]))
+                {
+                    m_DeferredCalls.emplace(defers[k_Idx], DeferredSlot{m_Fn.Field(object, slot.m_Flag), {}, {}});
                 }
             }
         }
-        for (size_t i = op.m_AsyncSlots.size(); i > 0; --i) {
+        for (size_t i = op.m_AsyncSlots.size(); i > 0; --i)
+        {
             const auto& slot = op.m_AsyncSlots[i - 1];
-            if (slot.m_Symbol <= -2 && slot.m_Flag != SIZE_MAX) {
-                const size_t idx = static_cast<size_t>(-2 - slot.m_Symbol);
-                if (idx < defers.size()) {
-                    if (is_async_defer(*defers[idx])) {
-                        fn.store(fn.boolean(false), fn.field(object, slot.m_Flag));
-                    } else {
-                        cleanup_deferred(*defers[idx]);
+            if (slot.m_Symbol <= -2 && slot.m_Flag != SIZE_MAX)
+            {
+                const size_t k_Idx = static_cast<size_t>(-2 - slot.m_Symbol);
+                if (k_Idx < defers.size())
+                {
+                    if (IsAsyncDefer(*defers[k_Idx]))
+                    {
+                        m_Fn.Store(m_Fn.Boolean(false), m_Fn.Field(object, slot.m_Flag));
+                    }
+                    else
+                    {
+                        CleanupDeferred(*defers[k_Idx]);
                     }
                 }
                 continue;
             }
-            if (slot.m_Flag == SIZE_MAX) {
+            if (slot.m_Flag == SIZE_MAX)
+            {
                 continue;
             }
-            ResourceSlot resource{fn.field(object, slot.m_Value), fn.field(object, slot.m_Flag),
+            ResourceSlot resource{m_Fn.Field(object, slot.m_Value), m_Fn.Field(object, slot.m_Flag),
                                   op.m_Fields[slot.m_Value].m_Type};
-            guarded_drop(resource);
+            GuardedDrop(resource);
         }
-        projections = std::move(saved_projections);
-        source_global = saved_source_global;
-        source = saved_source;
-        current_unit = saved_unit;
-        in_async_drop = saved_async_drop;
-        in_artificial = saved_artificial;
-        async_frame = std::move(saved_frame);
-        locals = std::move(saved_locals);
-        partial_moves = saved_partial;
-        deferred_calls = std::move(saved_deferred);
-        scopes = std::move(saved_scopes);
-        pending_temporaries = std::move(saved_pending);
-        owned_temporaries = std::move(saved_temps);
+        m_Projections = std::move(savedProjections);
+        m_SourceGlobal = k_SavedSourceGlobal;
+        m_Source = k_SavedSource;
+        m_CurrentUnit = k_SavedUnit;
+        m_InAsyncDrop = k_SavedAsyncDrop;
+        m_InArtificial = k_SavedArtificial;
+        m_AsyncFrame = std::move(savedFrame);
+        m_Locals = std::move(savedLocals);
+        m_PartialMoves = k_SavedPartial;
+        m_DeferredCalls = std::move(savedDeferred);
+        m_Scopes = std::move(savedScopes);
+        m_PendingTemporaries = std::move(savedPending);
+        m_OwnedTemporaries = std::move(savedTemps);
         return;
     }
-    for (size_t i = op.m_AsyncSlots.size(); i > 0; --i) {
+    for (size_t i = op.m_AsyncSlots.size(); i > 0; --i)
+    {
         const auto& slot = op.m_AsyncSlots[i - 1];
-        if (slot.m_Flag == SIZE_MAX || slot.m_Symbol <= -2) {
+        if (slot.m_Flag == SIZE_MAX || slot.m_Symbol <= -2)
+        {
             continue;
         }
-        ResourceSlot resource{fn.field(object, slot.m_Value), fn.field(object, slot.m_Flag),
+        ResourceSlot resource{m_Fn.Field(object, slot.m_Value), m_Fn.Field(object, slot.m_Flag),
                               op.m_Fields[slot.m_Value].m_Type};
-        guarded_drop(resource);
+        GuardedDrop(resource);
     }
 }
 } // namespace Agni::Lowering

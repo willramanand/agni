@@ -12,130 +12,158 @@
 #include <utility>
 #include <vector>
 
-namespace Agni {
-namespace fs = std::filesystem;
+namespace Agni
+{
+namespace Fs = std::filesystem;
 
-namespace link_internal {
-namespace {
-constexpr std::size_t kDevDepsCacheMaxEntries = 8;
-constexpr std::uint64_t kDevDepsCacheMaxTotalBytes = std::uint64_t{512}
-                                                     << 20U;  // 512 MiB
+namespace LinkInternal
+{
+namespace
+{
+constexpr std::size_t k_DevDepsCacheMaxEntries = 8;
+constexpr std::uint64_t k_DevDepsCacheMaxTotalBytes = std::uint64_t{512} << 20U; // 512 MiB
 
-std::optional<std::string> ExtractDevDepsGroupKey(std::string_view fname) {
-  if (fname.empty() || fname.front() == '.') {
+auto ExtractDevDepsGroupKey(std::string_view fname) -> std::optional<std::string>
+{
+    if (fname.empty() || fname.front() == '.')
+    {
+        return std::nullopt;
+    }
+    const auto k_IsHex32 = [](std::string_view s)
+    {
+        if (s.size() != 32U)
+        {
+            return false;
+        }
+        for (const char k_C : s)
+        {
+            if ((k_C < '0' || k_C > '9') && (k_C < 'a' || k_C > 'f'))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (fname.starts_with("dev-deps-") && (fname.ends_with(".dll") || fname.ends_with(".lib")))
+    {
+        const auto k_K = fname.substr(9, fname.size() - 13);
+        return k_IsHex32(k_K) ? std::optional<std::string>(k_K) : std::nullopt;
+    }
+    if (fname.starts_with("libdevdeps-") && fname.ends_with(".so"))
+    {
+        const auto k_K = fname.substr(11, fname.size() - 14);
+        return k_IsHex32(k_K) ? std::optional<std::string>(k_K) : std::nullopt;
+    }
+    if (fname.starts_with("idx-") && fname.ends_with(".idx"))
+    {
+        const auto k_K = fname.substr(4, fname.size() - 8);
+        return k_IsHex32(k_K) ? std::optional<std::string>(k_K) : std::nullopt;
+    }
+    if (fname.ends_with(".sha"))
+    {
+        const auto k_K = fname.substr(0, fname.size() - 4);
+        return k_IsHex32(k_K) ? std::optional<std::string>(k_K) : std::nullopt;
+    }
     return std::nullopt;
-  }
-  auto is_hex32 = [](std::string_view s) {
-    if (s.size() != 32U) {
-      return false;
-    }
-    for (const char c : s) {
-      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
-        return false;
-      }
-    }
-    return true;
-  };
-  if (fname.starts_with("dev-deps-") &&
-      (fname.ends_with(".dll") || fname.ends_with(".lib"))) {
-    const auto k = fname.substr(9, fname.size() - 13);
-    return is_hex32(k) ? std::optional<std::string>(k) : std::nullopt;
-  }
-  if (fname.starts_with("libdevdeps-") && fname.ends_with(".so")) {
-    const auto k = fname.substr(11, fname.size() - 14);
-    return is_hex32(k) ? std::optional<std::string>(k) : std::nullopt;
-  }
-  if (fname.starts_with("idx-") && fname.ends_with(".idx")) {
-    const auto k = fname.substr(4, fname.size() - 8);
-    return is_hex32(k) ? std::optional<std::string>(k) : std::nullopt;
-  }
-  if (fname.ends_with(".sha")) {
-    const auto k = fname.substr(0, fname.size() - 4);
-    return is_hex32(k) ? std::optional<std::string>(k) : std::nullopt;
-  }
-  return std::nullopt;
 }
-}  // namespace
-void TrimDevDepsCache(const fs::path& deps_dir, std::string_view keep_key32) {
-  struct Group {
-    std::string key;
-    std::vector<fs::path> files;
-    std::uint64_t total_bytes = 0;
-    fs::file_time_type newest{};
-    bool has_time = false;
-  };
-  std::unordered_map<std::string, Group> by_key;
-  std::uint64_t grand_total = 0;
-  std::error_code ec;
-  for (const auto& entry : fs::directory_iterator(deps_dir, ec)) {
-    if (ec) {
-      break;
+} // namespace
+void TrimDevDepsCache(const Fs::path& depsDir, std::string_view keepKey32)
+{
+    struct Group
+    {
+        std::string m_Key;
+        std::vector<Fs::path> m_Files;
+        std::uint64_t m_TotalBytes = 0;
+        Fs::file_time_type m_Newest{};
+        bool m_HasTime = false;
+    };
+    std::unordered_map<std::string, Group> byKey;
+    std::uint64_t grandTotal = 0;
+    std::error_code ec;
+    for (const auto& entry : Fs::directory_iterator(depsDir, ec))
+    {
+        if (ec)
+        {
+            break;
+        }
+        std::error_code stEc;
+        if (!entry.is_regular_file(stEc) || stEc)
+        {
+            continue;
+        }
+        const std::string k_Fname = entry.path().filename().string();
+        const auto k_Key = ExtractDevDepsGroupKey(k_Fname);
+        if (!k_Key)
+        {
+            continue;
+        }
+        const auto k_Sz = entry.file_size(stEc);
+        const std::uint64_t k_Fsize = stEc ? 0 : static_cast<std::uint64_t>(k_Sz);
+        stEc.clear();
+        const auto k_Mt = entry.last_write_time(stEc);
+        auto& g = byKey[*k_Key];
+        g.m_Key = *k_Key;
+        g.m_Files.push_back(entry.path());
+        g.m_TotalBytes += k_Fsize;
+        grandTotal += k_Fsize;
+        if (!stEc && (!g.m_HasTime || k_Mt > g.m_Newest))
+        {
+            g.m_Newest = k_Mt;
+            g.m_HasTime = true;
+        }
     }
-    std::error_code st_ec;
-    if (!entry.is_regular_file(st_ec) || st_ec) {
-      continue;
+    if (byKey.size() <= k_DevDepsCacheMaxEntries && grandTotal <= k_DevDepsCacheMaxTotalBytes)
+    {
+        return;
     }
-    const std::string fname = entry.path().filename().string();
-    const auto key = ExtractDevDepsGroupKey(fname);
-    if (!key) {
-      continue;
+    std::vector<Group> victims;
+    victims.reserve(byKey.size());
+    for (auto& [k_K, g] : byKey)
+    {
+        if (k_K != keepKey32)
+        {
+            victims.push_back(std::move(g));
+        }
     }
-    const auto sz = entry.file_size(st_ec);
-    const std::uint64_t fsize = st_ec ? 0 : static_cast<std::uint64_t>(sz);
-    st_ec.clear();
-    const auto mt = entry.last_write_time(st_ec);
-    auto& g = by_key[*key];
-    g.key = *key;
-    g.files.push_back(entry.path());
-    g.total_bytes += fsize;
-    grand_total += fsize;
-    if (!st_ec && (!g.has_time || mt > g.newest)) {
-      g.newest = mt;
-      g.has_time = true;
+    std::sort(victims.begin(), victims.end(),
+              [](const Group& a, const Group& b)
+              {
+                  if (a.m_HasTime != b.m_HasTime)
+                  {
+                      return !a.m_HasTime;
+                  }
+                  if (a.m_Newest != b.m_Newest)
+                  {
+                      return a.m_Newest < b.m_Newest;
+                  }
+                  return a.m_Key < b.m_Key;
+              });
+    std::size_t remainingGroups = byKey.size();
+    for (const auto& v : victims)
+    {
+        if (remainingGroups <= k_DevDepsCacheMaxEntries && grandTotal <= k_DevDepsCacheMaxTotalBytes)
+        {
+            break;
+        }
+        bool anyRemoved = false;
+        for (const auto& f : v.m_Files)
+        {
+            std::error_code rmEc;
+            if (Fs::remove(f, rmEc) && !rmEc)
+            {
+                anyRemoved = true;
+            }
+        }
+        if (anyRemoved)
+        {
+            grandTotal = grandTotal > v.m_TotalBytes ? grandTotal - v.m_TotalBytes : 0;
+            if (remainingGroups > 0)
+            {
+                --remainingGroups;
+            }
+        }
     }
-  }
-  if (by_key.size() <= kDevDepsCacheMaxEntries &&
-      grand_total <= kDevDepsCacheMaxTotalBytes) {
-    return;
-  }
-  std::vector<Group> victims;
-  victims.reserve(by_key.size());
-  for (auto& [k, g] : by_key) {
-    if (k != keep_key32) {
-      victims.push_back(std::move(g));
-    }
-  }
-  std::sort(victims.begin(), victims.end(), [](const Group& a, const Group& b) {
-    if (a.has_time != b.has_time) {
-      return !a.has_time;
-    }
-    if (a.newest != b.newest) {
-      return a.newest < b.newest;
-    }
-    return a.key < b.key;
-  });
-  std::size_t remaining_groups = by_key.size();
-  for (const auto& v : victims) {
-    if (remaining_groups <= kDevDepsCacheMaxEntries &&
-        grand_total <= kDevDepsCacheMaxTotalBytes) {
-      break;
-    }
-    bool any_removed = false;
-    for (const auto& f : v.files) {
-      std::error_code rm_ec;
-      if (fs::remove(f, rm_ec) && !rm_ec) {
-        any_removed = true;
-      }
-    }
-    if (any_removed) {
-      grand_total =
-          grand_total > v.total_bytes ? grand_total - v.total_bytes : 0;
-      if (remaining_groups > 0) {
-        --remaining_groups;
-      }
-    }
-  }
 }
-}  // namespace link_internal
+} // namespace LinkInternal
 
-}  // namespace Agni
+} // namespace Agni

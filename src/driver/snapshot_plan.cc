@@ -229,7 +229,7 @@ std::string StdSummaryContext(const FileRequest& file_request,
          file_plan.remap_text +
          "\ntrace=" + (file_request.trace_resources ? "1" : "0") +
          "\ninstances=" +
-         (GetInstancePlacement() == InstancePlacement::kOwned ? "owned"
+         (GetInstancePlacement() == InstancePlacement::Owned ? "owned"
                                                               : "copies") +
          "\nborrow-work-scale=" +
          std::to_string(build_identity.request.borrow_work_scale);

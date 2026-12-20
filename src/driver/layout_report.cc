@@ -29,22 +29,22 @@ std::string LayoutReport(const Program& program) {
           !program.m_NominalLayouts || !program.m_NominalLayouts->contains(key)) {
         continue;
       }
-      const auto laid = record_layout(program, structure);
-      const auto whole = laid.whole;
+      const auto laid = RecordLayout(program, structure);
+      const auto whole = laid.m_Whole;
       std::string fields;
       for (size_t i = 0; i < structure.m_Fields.size(); ++i) {
         const auto& field = structure.m_Fields[i];
-        const auto& place = laid.fields[i];
+        const auto& place = laid.m_Fields[i];
         std::string bits;
-        if (place.bit_width != 0) {
-          bits = ",\"bit_offset\":" + std::to_string(place.bit_offset) +
-                 ",\"bit_width\":" + std::to_string(place.bit_width);
+        if (place.m_BitWidth != 0) {
+          bits = ",\"bit_offset\":" + std::to_string(place.m_BitOffset) +
+                 ",\"bit_width\":" + std::to_string(place.m_BitWidth);
         }
         fields += std::string(fields.empty() ? "" : ",") +
                   "{\"name\":" + Agni::Support::JsonString(field.m_Name) +
-                  ",\"offset\":" + std::to_string(place.offset) + bits +
-                  ",\"size\":" + std::to_string(place.storage.m_Size) +
-                  ",\"align\":" + std::to_string(place.storage.m_Align) + "}";
+                  ",\"offset\":" + std::to_string(place.m_Offset) + bits +
+                  ",\"size\":" + std::to_string(place.m_Storage.m_Size) +
+                  ",\"align\":" + std::to_string(place.m_Storage.m_Align) + "}";
       }
       const char* kind = structure.m_CUnion    ? "c union"
                          : structure.m_CLayout ? "c struct"

@@ -190,7 +190,7 @@ bool ReadPanicAllowlist(const Program& program, Source& report,
         where += "' needs a reason: `name: why its panic is accepted`";
         return fail("E0005", where);
       }
-      if (name != PanicGraph::kAllocationSymbol && !known.contains(name)) {
+      if (name != PanicGraph::k_AllocationSymbol && !known.contains(name)) {
         if (optional) {
           continue;
         }
@@ -237,14 +237,14 @@ std::expected<void, SummaryStale> CheckPanicReachability(
   // checks: they are a dev-build debugging aid (off in release,
   // `--unsafe-checks`), so a dev `agni check` judges the same panics as the
   // release library ships with. The dev binary keeps them.
-  lowering.unsafe_checks = false;
+  lowering.m_UnsafeChecks = false;
   auto planned_cgus =
       TryPlanPartition(program, options.release, ReachabilityOptions{});
   if (!planned_cgus) {
-    if (planned_cgus.error().kind == ReachabilityError::Kind::kSummaryStale) {
+    if (planned_cgus.error().m_Kind == ReachabilityError::Kind::SummaryStale) {
       return std::unexpected(SummaryStale{});
     }
-    fail("E9000", planned_cgus.error().message);
+    fail("E9000", planned_cgus.error().m_Message);
     return {};
   }
   if (!report.m_Diagnostics.empty()) {
@@ -253,23 +253,23 @@ std::expected<void, SummaryStale> CheckPanicReachability(
   const auto cgus = std::move(*planned_cgus);
   SettleLoweringMemos(program);
   PanicGraph graph;
-  for (size_t i = 0; i < cgus.cgus.size(); ++i) {
-    auto lowered = llvm_ir(program, cgus, i, lowering);
-    if (!lowered.ok()) {
-      if (lowered.summary_stale()) {
+  for (size_t i = 0; i < cgus.m_Cgus.size(); ++i) {
+    auto lowered = LlvmIr(program, cgus, i, lowering);
+    if (!lowered.Ok()) {
+      if (lowered.SummaryStale()) {
         return std::unexpected(SummaryStale{});
       }
-      if (lowered.has_diagnostic()) {
-        const auto& d = *lowered.diagnostic;
-        const Source& loc_src = d.source ? *d.source : report;
-        RecordFailure(report, Diagnostic{d.code, d.message, d.span,
-                                         loc_src.Locate(d.span)});
+      if (lowered.HasDiagnostic()) {
+        const auto& d = *lowered.m_Diagnostic;
+        const Source& loc_src = d.m_Source ? *d.m_Source : report;
+        RecordFailure(report, Diagnostic{d.m_Code, d.m_Message, d.m_Span,
+                                         loc_src.Locate(d.m_Span)});
         return {};
       }
-      fail("E9000", lowered.message);
+      fail("E9000", lowered.m_Message);
       return {};
     }
-    graph.AddModule(lowered.text);
+    graph.AddModule(lowered.m_Text);
   }
   for (const auto& entry : options.entries) {
     const auto path = graph.ShortestPath(entry, symbols.display, allowed);

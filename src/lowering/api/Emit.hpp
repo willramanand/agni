@@ -7,35 +7,44 @@
 #include "lowering/api/Lower.hpp"
 #include "lowering/api/Options.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Partition;
 
-struct LowerTextOutcome {
-  std::string text;
-  Lowering::LowerFailureKind failure = Lowering::LowerFailureKind::None;
-  std::string message;
-  std::optional<Lowering::LowerDiagnostic> diagnostic;
-  [[nodiscard]] bool ok() const noexcept {
-    return failure == Lowering::LowerFailureKind::None;
-  }
-  [[nodiscard]] bool summary_stale() const noexcept {
-    return failure == Lowering::LowerFailureKind::SummaryStale;
-  }
-  [[nodiscard]] bool internal_error() const noexcept {
-    return failure == Lowering::LowerFailureKind::InternalError;
-  }
-  [[nodiscard]] bool has_diagnostic() const noexcept {
-    return failure == Lowering::LowerFailureKind::Diagnostic &&
-           diagnostic.has_value();
-  }
+struct LowerTextOutcome
+{
+    std::string m_Text;
+    Lowering::LowerFailureKind m_Failure = Lowering::LowerFailureKind::None;
+    std::string m_Message;
+    std::optional<Lowering::LowerDiagnostic> m_Diagnostic;
+    [[nodiscard]]
+    auto Ok() const noexcept -> bool
+    {
+        return m_Failure == Lowering::LowerFailureKind::None;
+    }
+    [[nodiscard]]
+    auto SummaryStale() const noexcept -> bool
+    {
+        return m_Failure == Lowering::LowerFailureKind::SummaryStale;
+    }
+    [[nodiscard]]
+    auto InternalError() const noexcept -> bool
+    {
+        return m_Failure == Lowering::LowerFailureKind::InternalError;
+    }
+    [[nodiscard]]
+    auto HasDiagnostic() const noexcept -> bool
+    {
+        return m_Failure == Lowering::LowerFailureKind::Diagnostic && m_Diagnostic.has_value();
+    }
 };
 
 // The textual IR of CGU `cgu` of `partition` (partition/partition.h): what
 // --emit-llvm writes as `ir/<cgu>.ll` and the sink check compares with the
 // module LLVM built.
-LowerTextOutcome llvm_ir(const Program& program, const Partition& partition,
-                         size_t cgu, const LoweringOptions& options = {});
+auto LlvmIr(const Program& program, const Partition& partition, size_t cgu, const LoweringOptions& options = {})
+    -> LowerTextOutcome;
 
-}  // namespace Agni
+} // namespace Agni

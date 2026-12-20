@@ -314,7 +314,7 @@ auto PlainRule(const Program& program, const Type& t, std::set<std::string>& ope
                     return k_Named() + " has no layout here";
                 });
         }
-        sizes.push_back(types.alloc_size(*k_Laid));
+        sizes.push_back(types.AllocSize(*k_Laid));
         packed += sizes.back();
     }
     open.erase(k_Name);
@@ -330,7 +330,7 @@ auto PlainRule(const Program& program, const Type& t, std::set<std::string>& ope
     }
     // Padding: all-Plain fields have none inside, so any gap shows as a larger
     // struct size.
-    const uint64_t k_Size = types.alloc_size(*k_Whole);
+    const uint64_t k_Size = types.AllocSize(*k_Whole);
     if (Layout::HasBitfields(structure))
     {
         // H3.3a: a bitfield record is Plain when its fields cover every bit.
@@ -366,8 +366,8 @@ auto PlainRule(const Program& program, const Type& t, std::set<std::string>& ope
         const auto k_FieldOffset = Lowering::FieldOffset(types, *k_Whole, {i});
         if (!k_FieldOffset)
         {
-            std::fprintf(stderr, "internal error: %.*s\n", static_cast<int>(types.error().size()),
-                         types.error().data());
+            std::fprintf(stderr, "internal error: %.*s\n", static_cast<int>(types.Error().size()),
+                         types.Error().data());
             std::fflush(stderr);
             std::abort();
         }

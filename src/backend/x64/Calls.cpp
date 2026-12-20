@@ -10,208 +10,267 @@
 #include "backend/x64/ValueTypes.hpp"
 #include "ir/Builder.hpp"
 
-namespace Agni::x64 {
+namespace Agni::X64
+{
 
 using Lowering::IrType;
 using Lowering::IrTypeNode;
 using Lowering::Ref;
 
 // Helper to emit a direct or indirect call
-void FunctionEncoder::EmitCall(const FastInst& inst, bool is_indirect) {
-  const auto call_plan_res =
-      PlanCallAbi(environment_.types, inst.callee, environment_.is_windows);
-  if (!call_plan_res) {
-    FailUnsupported(call_plan_res.error());
-    return;
-  }
-  const auto& call_plan = *call_plan_res;
-  const auto call_ret_plan_res =
-      PlanReturnAbi(environment_.types, inst.callee);
-  if (!call_ret_plan_res) {
-    FailUnsupported(call_ret_plan_res.error());
-    return;
-  }
-  const auto& call_ret_plan = *call_ret_plan_res;
-
-  // Build expanded Ref vector matching call_plan param_index (sret first if
-  // present)
-  std::vector<Ref> all_args;
-  all_args.reserve(inst.args.size() + (inst.callee.sret ? 1 : 0));
-  if (inst.callee.sret) {
-    all_args.push_back(inst.c);
-  }
-  for (const auto arg : inst.args) {
-    all_args.push_back(arg);
-  }
-
-  // Helper to load one ABI param leaf into a target GPR or XMM
-  auto load_arg_leaf_gpr = [&](const AbiParamLeaf& leaf, Reg dst) {
-    const Ref arg = all_args[leaf.param_index];
-    const IrType orig_ty =
-        (inst.callee.sret && leaf.param_index == 0)
-            ? environment_.types.ptr()
-            : inst.callee.params[leaf.param_index - (inst.callee.sret ? 1 : 0)];
-    if (orig_ty->kind == IrTypeNode::Struct ||
-        orig_ty->kind == IrTypeNode::Array) {
-      const auto& fv = function_.vals[DecodeIdx(arg)];
-      if (fv.kind == ValKind::kPoison) {
-        assembler_.XorR32R32(dst, dst);
-      } else {
-        assembler_.LoadMem(
-            ValBytes(leaf.type), dst, kRbp,
-            -fv.rbp_off + static_cast<int32_t>(leaf.field_offset));
-      }
-    } else if (IsI128(orig_ty)) {
-      const auto& fv = function_.vals[DecodeIdx(arg)];
-      if (fv.kind == ValKind::kImmInt) {
-        assembler_.MovImm64(dst, leaf.field_offset == 0 ? fv.imm : fv.imm_hi);
-      } else if (fv.kind == ValKind::kPoison) {
-        assembler_.XorR32R32(dst, dst);
-      } else if (fv.kind == ValKind::kSlot) {
-        assembler_.LoadMem(
-            8, dst, kRbp,
-            -fv.rbp_off + static_cast<int32_t>(leaf.field_offset));
-      } else {
-        FailUnsupported("unexpected i128 call arg kind");
+void FunctionEncoder::EmitCall(const FastInst& inst, bool isIndirect)
+{
+    const auto k_CallPlanRes = PlanCallAbi(m_Environment.m_Types, inst.m_Callee, m_Environment.m_IsWindows);
+    if (!k_CallPlanRes)
+    {
+        FailUnsupported(k_CallPlanRes.error());
         return;
-      }
-    } else {
-      LoadScalarGpr(arg, leaf.type, dst);
     }
-    if (leaf.zext) {
-      if (leaf.type->kind == IrTypeNode::Int && leaf.type->bits == 1) {
-        assembler_.AndR64Imm32(dst, 1);
-      } else if (leaf.type->kind == IrTypeNode::Int && leaf.type->bits == 8) {
-        assembler_.MovzxR64R8(dst, dst);
-      } else if (leaf.type->kind == IrTypeNode::Int && leaf.type->bits == 16) {
-        assembler_.MovzxR64R16(dst, dst);
-      }
-    } else if (leaf.sext) {
-      if (leaf.type->kind == IrTypeNode::Int && leaf.type->bits == 8) {
-        assembler_.MovsxR64R8(dst, dst);
-      } else if (leaf.type->kind == IrTypeNode::Int && leaf.type->bits == 16) {
-        assembler_.MovsxR64R16(dst, dst);
-      }
+    const auto& callPlan = *k_CallPlanRes;
+    const auto k_CallRetPlanRes = PlanReturnAbi(m_Environment.m_Types, inst.m_Callee);
+    if (!k_CallRetPlanRes)
+    {
+        FailUnsupported(k_CallRetPlanRes.error());
+        return;
     }
-  };
+    const auto& callRetPlan = *k_CallRetPlanRes;
 
-  auto load_arg_leaf_fp = [&](const AbiParamLeaf& leaf, Xmm dst) {
-    const Ref arg = all_args[leaf.param_index];
-    const IrType orig_ty =
-        (inst.callee.sret && leaf.param_index == 0)
-            ? environment_.types.ptr()
-            : inst.callee.params[leaf.param_index - (inst.callee.sret ? 1 : 0)];
-    const bool is_f64 = leaf.type->kind == IrTypeNode::Double;
-    if (orig_ty->kind == IrTypeNode::Struct ||
-        orig_ty->kind == IrTypeNode::Array) {
-      const auto& fv = function_.vals[DecodeIdx(arg)];
-      if (fv.kind == ValKind::kPoison) {
-        assembler_.XorR32R32(kRax, kRax);
-        assembler_.MovXmmGpr(is_f64, dst, kRax);
-      } else {
-        assembler_.MovfpLoad(
-            is_f64, dst, kRbp,
-            -fv.rbp_off + static_cast<int32_t>(leaf.field_offset));
-      }
-    } else {
-      LoadFpXmm(arg, is_f64, dst, kRax);
+    // Build expanded Ref vector matching call_plan param_index (sret first if
+    // present)
+    std::vector<Ref> allArgs;
+    allArgs.reserve(inst.m_Args.size() + (inst.m_Callee.m_Sret ? 1 : 0));
+    if (inst.m_Callee.m_Sret)
+    {
+        allArgs.push_back(inst.m_C);
     }
-  };
+    for (const auto k_Arg : inst.m_Args)
+    {
+        allArgs.push_back(k_Arg);
+    }
 
-  // 1. Place all stack arguments first (so we can freely use RAX / XMM0)
-  for (const auto& leaf : call_plan.leaves) {
-    if (leaf.in_reg) {
-      continue;
-    }
-    const int32_t out_disp =
-        (environment_.is_windows ? 32 : 0) + leaf.stack_slot * 8;
-    if (leaf.is_fp) {
-      load_arg_leaf_fp(leaf, kXmm0);
-      assembler_.MovfpStore(leaf.type->kind == IrTypeNode::Double, kRsp,
-                            out_disp, kXmm0);
-    } else {
-      load_arg_leaf_gpr(leaf, kRax);
-      assembler_.StoreMem(8, kRsp, out_disp, kRax);
-    }
-  }
-
-  // 2. Load indirect target into R11 (never an argument register on Win64 or
-  // SysV!)
-  if (is_indirect) {
-    LoadScalarGpr(inst.a, environment_.types.ptr(), kR11);
-  }
-
-  // 3. Load all register arguments (note: load FP regs first since load_fp_xmm
-  // uses RAX!)
-  for (const auto& leaf : call_plan.leaves) {
-    if (leaf.in_reg && leaf.is_fp) {
-      load_arg_leaf_fp(leaf, static_cast<Xmm>(leaf.reg));
-    }
-  }
-  for (const auto& leaf : call_plan.leaves) {
-    if (leaf.in_reg && !leaf.is_fp) {
-      load_arg_leaf_gpr(leaf, static_cast<Reg>(leaf.reg));
-    }
-  }
-
-  // 4. Variadic call ABI fixups after all argument loads that can use RAX as
-  // scratch. An indirect target is already safe in R11.
-  if (inst.callee.variadic) {
-    if (environment_.is_windows) {
-      // Win64 variadic calls require FP register args in slots 0..3 to also be
-      // mirrored into the corresponding integer registers (RCX, RDX, R8, R9).
-      static constexpr Reg kWinInt[4] = {kRcx, kRdx, kR8, kR9};
-      for (const auto& leaf : call_plan.leaves) {
-        if (leaf.in_reg && leaf.is_fp && leaf.reg < 4) {
-          assembler_.MovGprXmm(true, kWinInt[leaf.reg],
-                               static_cast<Xmm>(leaf.reg));
+    // Helper to load one ABI param leaf into a target GPR or XMM
+    const auto k_LoadArgLeafGpr = [&](const AbiParamLeaf& leaf, Reg dst)
+    {
+        const Ref k_Arg = allArgs[leaf.m_ParamIndex];
+        const IrType k_OrigTy = (inst.m_Callee.m_Sret && leaf.m_ParamIndex == 0)
+                                    ? m_Environment.m_Types.Ptr()
+                                    : inst.m_Callee.m_Params[leaf.m_ParamIndex - (inst.m_Callee.m_Sret ? 1 : 0)];
+        if (k_OrigTy->m_Kind == IrTypeNode::Kind::Struct || k_OrigTy->m_Kind == IrTypeNode::Kind::Array)
+        {
+            const auto& fv = m_Function.m_Vals[DecodeIdx(k_Arg)];
+            if (fv.m_Kind == ValKind::Poison)
+            {
+                m_Assembler.XorR32R32(dst, dst);
+            }
+            else
+            {
+                m_Assembler.LoadMem(ValBytes(leaf.m_Type), dst, Rbp,
+                                    -fv.m_RbpOff + static_cast<int32_t>(leaf.m_FieldOffset));
+            }
         }
-      }
-    } else {
-      // SysV variadic calls pass the XMM count in AL.
-      assembler_.MovImm64(kRax, call_plan.xmm_args);
-    }
-  }
-  if (is_indirect) {
-    assembler_.CallR(kR11);
-  } else {
-    assembler_.CallSym(Lowering::symbol_of(inst.callee));
-  }
+        else if (IsI128(k_OrigTy))
+        {
+            const auto& fv = m_Function.m_Vals[DecodeIdx(k_Arg)];
+            if (fv.m_Kind == ValKind::ImmInt)
+            {
+                m_Assembler.MovImm64(dst, leaf.m_FieldOffset == 0 ? fv.m_Imm : fv.m_ImmHi);
+            }
+            else if (fv.m_Kind == ValKind::Poison)
+            {
+                m_Assembler.XorR32R32(dst, dst);
+            }
+            else if (fv.m_Kind == ValKind::Slot)
+            {
+                m_Assembler.LoadMem(8, dst, Rbp, -fv.m_RbpOff + static_cast<int32_t>(leaf.m_FieldOffset));
+            }
+            else
+            {
+                FailUnsupported("unexpected i128 call arg kind");
+                return;
+            }
+        }
+        else
+        {
+            LoadScalarGpr(k_Arg, leaf.m_Type, dst);
+        }
+        if (leaf.m_Zext)
+        {
+            if (leaf.m_Type->m_Kind == IrTypeNode::Kind::Int && leaf.m_Type->m_Bits == 1)
+            {
+                m_Assembler.AndR64Imm32(dst, 1);
+            }
+            else if (leaf.m_Type->m_Kind == IrTypeNode::Kind::Int && leaf.m_Type->m_Bits == 8)
+            {
+                m_Assembler.MovzxR64R8(dst, dst);
+            }
+            else if (leaf.m_Type->m_Kind == IrTypeNode::Kind::Int && leaf.m_Type->m_Bits == 16)
+            {
+                m_Assembler.MovzxR64R16(dst, dst);
+            }
+        }
+        else if (leaf.m_Sext)
+        {
+            if (leaf.m_Type->m_Kind == IrTypeNode::Kind::Int && leaf.m_Type->m_Bits == 8)
+            {
+                m_Assembler.MovsxR64R8(dst, dst);
+            }
+            else if (leaf.m_Type->m_Kind == IrTypeNode::Kind::Int && leaf.m_Type->m_Bits == 16)
+            {
+                m_Assembler.MovsxR64R16(dst, dst);
+            }
+        }
+    };
 
-  // 5. Store return value into result slot (and always pop any x87 return
-  // leaves).
-  if (!call_ret_plan.is_void) {
-    if (inst.result != 0) {
-      static constexpr Reg kRetInt[3] = {kRax, kRdx, kRcx};
-      static constexpr Xmm kRetFp[2] = {kXmm0, kXmm1};
-      const int32_t base_disp = -function_.vals[inst.result].rbp_off;
-      for (const auto& leaf : call_ret_plan.leaves) {
-        const int32_t d = base_disp + static_cast<int32_t>(leaf.offset);
-        if (leaf.is_fp) {
-          if (leaf.reg_idx < 2) {
-            assembler_.MovfpStore(leaf.type->kind == IrTypeNode::Double, kRbp,
-                                  d, kRetFp[leaf.reg_idx]);
-          } else {
-            // reg_idx 2 = ST(0), reg_idx 3 = ST(1); forward iteration pops
-            // ST(0) first, then ST(1).
-            assembler_.X87Fstp(leaf.type->kind == IrTypeNode::Double, kRbp, d);
-          }
-        } else {
-          const Reg r = kRetInt[leaf.reg_idx];
-          if (leaf.type->kind == IrTypeNode::Int && leaf.type->bits == 1) {
-            assembler_.AndR64Imm32(r, 1);
-          }
-          assembler_.StoreMem(ValBytes(leaf.type), kRbp, d, r);
+    const auto k_LoadArgLeafFp = [&](const AbiParamLeaf& leaf, Xmm dst)
+    {
+        const Ref k_Arg = allArgs[leaf.m_ParamIndex];
+        const IrType k_OrigTy = (inst.m_Callee.m_Sret && leaf.m_ParamIndex == 0)
+                                    ? m_Environment.m_Types.Ptr()
+                                    : inst.m_Callee.m_Params[leaf.m_ParamIndex - (inst.m_Callee.m_Sret ? 1 : 0)];
+        const bool k_IsF64 = leaf.m_Type->m_Kind == IrTypeNode::Kind::Double;
+        if (k_OrigTy->m_Kind == IrTypeNode::Kind::Struct || k_OrigTy->m_Kind == IrTypeNode::Kind::Array)
+        {
+            const auto& fv = m_Function.m_Vals[DecodeIdx(k_Arg)];
+            if (fv.m_Kind == ValKind::Poison)
+            {
+                m_Assembler.XorR32R32(Rax, Rax);
+                m_Assembler.MovXmmGpr(k_IsF64, dst, Rax);
+            }
+            else
+            {
+                m_Assembler.MovfpLoad(k_IsF64, dst, Rbp, -fv.m_RbpOff + static_cast<int32_t>(leaf.m_FieldOffset));
+            }
         }
-      }
-    } else {
-      for (const auto& leaf : call_ret_plan.leaves) {
-        if (leaf.is_fp && leaf.reg_idx >= 2) {
-          assembler_.X87FstpSt0();
+        else
+        {
+            LoadFpXmm(k_Arg, k_IsF64, dst, Rax);
         }
-      }
+    };
+
+    // 1. Place all stack arguments first (so we can freely use RAX / XMM0)
+    for (const auto& leaf : callPlan.m_Leaves)
+    {
+        if (leaf.m_InReg)
+        {
+            continue;
+        }
+        const int32_t k_OutDisp = (m_Environment.m_IsWindows ? 32 : 0) + leaf.m_StackSlot * 8;
+        if (leaf.m_IsFp)
+        {
+            k_LoadArgLeafFp(leaf, Xmm0);
+            m_Assembler.MovfpStore(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Rsp, k_OutDisp, Xmm0);
+        }
+        else
+        {
+            k_LoadArgLeafGpr(leaf, Rax);
+            m_Assembler.StoreMem(8, Rsp, k_OutDisp, Rax);
+        }
     }
-  }
+
+    // 2. Load indirect target into R11 (never an argument register on Win64 or
+    // SysV!)
+    if (isIndirect)
+    {
+        LoadScalarGpr(inst.m_A, m_Environment.m_Types.Ptr(), R11);
+    }
+
+    // 3. Load all register arguments (note: load FP regs first since load_fp_xmm
+    // uses RAX!)
+    for (const auto& leaf : callPlan.m_Leaves)
+    {
+        if (leaf.m_InReg && leaf.m_IsFp)
+        {
+            k_LoadArgLeafFp(leaf, static_cast<Xmm>(leaf.m_Reg));
+        }
+    }
+    for (const auto& leaf : callPlan.m_Leaves)
+    {
+        if (leaf.m_InReg && !leaf.m_IsFp)
+        {
+            k_LoadArgLeafGpr(leaf, static_cast<Reg>(leaf.m_Reg));
+        }
+    }
+
+    // 4. Variadic call ABI fixups after all argument loads that can use RAX as
+    // scratch. An indirect target is already safe in R11.
+    if (inst.m_Callee.m_Variadic)
+    {
+        if (m_Environment.m_IsWindows)
+        {
+            // Win64 variadic calls require FP register args in slots 0..3 to also be
+            // mirrored into the corresponding integer registers (RCX, RDX, R8, R9).
+            static constexpr Reg k_WinInt[4] = {Rcx, Rdx, R8, R9};
+            for (const auto& leaf : callPlan.m_Leaves)
+            {
+                if (leaf.m_InReg && leaf.m_IsFp && leaf.m_Reg < 4)
+                {
+                    m_Assembler.MovGprXmm(true, k_WinInt[leaf.m_Reg], static_cast<Xmm>(leaf.m_Reg));
+                }
+            }
+        }
+        else
+        {
+            // SysV variadic calls pass the XMM count in AL.
+            m_Assembler.MovImm64(Rax, callPlan.m_XmmArgs);
+        }
+    }
+    if (isIndirect)
+    {
+        m_Assembler.CallR(R11);
+    }
+    else
+    {
+        m_Assembler.CallSym(Lowering::SymbolOf(inst.m_Callee));
+    }
+
+    // 5. Store return value into result slot (and always pop any x87 return
+    // leaves).
+    if (!callRetPlan.m_IsVoid)
+    {
+        if (inst.m_Result != 0)
+        {
+            static constexpr Reg k_RetInt[3] = {Rax, Rdx, Rcx};
+            static constexpr Xmm k_RetFp[2] = {Xmm0, Xmm1};
+            const int32_t k_BaseDisp = -m_Function.m_Vals[inst.m_Result].m_RbpOff;
+            for (const auto& leaf : callRetPlan.m_Leaves)
+            {
+                const int32_t k_D = k_BaseDisp + static_cast<int32_t>(leaf.m_Offset);
+                if (leaf.m_IsFp)
+                {
+                    if (leaf.m_RegIdx < 2)
+                    {
+                        m_Assembler.MovfpStore(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Rbp, k_D,
+                                               k_RetFp[leaf.m_RegIdx]);
+                    }
+                    else
+                    {
+                        // reg_idx 2 = ST(0), reg_idx 3 = ST(1); forward iteration pops
+                        // ST(0) first, then ST(1).
+                        m_Assembler.X87Fstp(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Rbp, k_D);
+                    }
+                }
+                else
+                {
+                    const Reg k_R = k_RetInt[leaf.m_RegIdx];
+                    if (leaf.m_Type->m_Kind == IrTypeNode::Kind::Int && leaf.m_Type->m_Bits == 1)
+                    {
+                        m_Assembler.AndR64Imm32(k_R, 1);
+                    }
+                    m_Assembler.StoreMem(ValBytes(leaf.m_Type), Rbp, k_D, k_R);
+                }
+            }
+        }
+        else
+        {
+            for (const auto& leaf : callRetPlan.m_Leaves)
+            {
+                if (leaf.m_IsFp && leaf.m_RegIdx >= 2)
+                {
+                    m_Assembler.X87FstpSt0();
+                }
+            }
+        }
+    }
 }
 
-}  // namespace Agni::x64
+} // namespace Agni::X64

@@ -39,7 +39,7 @@ auto CheckDependentFrames() -> bool
     program.m_NominalLayouts = std::make_unique<StringUnorderedMap<Agni::StorageLayout>>();
     program.m_NominalDepths = std::make_unique<StringUnorderedMap<std::size_t>>();
     Agni::MeasureAsyncFrame(program, parent, source);
-    if (Agni::storage_layout(program, parent.m_Type).m_Size != 3)
+    if (Agni::ComputeStorageLayout(program, parent.m_Type).m_Size != 3)
     {
         return false;
     }
@@ -48,10 +48,10 @@ auto CheckDependentFrames() -> bool
     // The parent sorts first. Its first read must already see the new child.
     frame.m_Fields.push_back({"live", Type("u64"), {}});
     Agni::RemeasureAsyncFrames(program, {&frame, &frame});
-    const auto k_Final = Agni::record_layout(program, parent);
-    return k_Final.whole.m_Size == 40 && k_Final.whole.m_Align == 8 && k_Final.fields.size() == 2 &&
-           k_Final.fields[1].offset == 8 && k_Final.fields[1].storage.m_Size == 32 &&
-           program.m_NominalDepths->at("AParent") == 3 && Agni::storage_layout(program, frame.m_Type).m_Size == 16;
+    const auto k_Final = Agni::RecordLayout(program, parent);
+    return k_Final.m_Whole.m_Size == 40 && k_Final.m_Whole.m_Align == 8 && k_Final.m_Fields.size() == 2 &&
+           k_Final.m_Fields[1].m_Offset == 8 && k_Final.m_Fields[1].m_Storage.m_Size == 32 &&
+           program.m_NominalDepths->at("AParent") == 3 && Agni::ComputeStorageLayout(program, frame.m_Type).m_Size == 16;
 }
 } // namespace
 

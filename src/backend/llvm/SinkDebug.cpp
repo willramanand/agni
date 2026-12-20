@@ -16,322 +16,335 @@
 #include "lowering/api/Options.hpp"
 #include "support/ToolName.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 using Lowering::Ref;
 
-void LlvmSink::EnableDebug(LoweringOptions::Debug level) {
-  if (level == LoweringOptions::Debug::None) {
-    return;
-  }
-  // Lines and full share line tables until H1.2 adds types + variables (full =
-  // Full kind).
-  di_kind_ = level == LoweringOptions::Debug::Full
-                 ? LLVMDWARFEmissionFull
-                 : LLVMDWARFEmissionLineTablesOnly;
-  resources_.di = api_.LLVMCreateDIBuilder(resources_.module);
-  auto* i32 = api_.LLVMIntTypeInContext(context_, 32);
-  const auto flag = [&](const char* key, unsigned long long value) {
-    api_.LLVMAddModuleFlag(
-        resources_.module, LLVMModuleFlagBehaviorWarning, key, std::strlen(key),
-        api_.LLVMValueAsMetadata(api_.LLVMConstInt(i32, value, 0)));
-  };
-  // D287: clang's flags, all Warning (the C enum has no Max; Agni never
-  // IR-links).
-  if (codeview_) {
-    flag("CodeView", 1);
-    flag("CodeViewGHash", 1);
-  } else {
-    flag("Dwarf Version", 5);
-  }
-  flag("Debug Info Version", api_.LLVMDebugMetadataVersion());
-}
-void LlvmSink::debug_file(const std::string& directory,
-                          const std::string& file) {
-  if (!resources_.di) {
-    return;
-  }
-  auto& found = di_files_[{directory, file}];
-  if (!found) {
-    found =
-        api_.LLVMDIBuilderCreateFile(resources_.di, file.data(), file.size(),
-                                     directory.data(), directory.size());
-  }
-  di_file_ = found;
-  if (!di_unit_) {
-    // One compile unit per module (CGU), named after its first file.
-    static constexpr std::string_view kProducer = k_ToolName;
-    di_unit_ = api_.LLVMDIBuilderCreateCompileUnit(
-        resources_.di, LLVMDWARFSourceLanguageC11, di_file_, kProducer.data(),
-        kProducer.size(), 0, "", 0, 0, "", 0, di_kind_, 0, 0, 0, "", 0, "", 0);
-    di_subroutine_ = api_.LLVMDIBuilderCreateSubroutineType(
-        resources_.di, di_file_, nullptr, 0, LLVMDIFlagZero);
-  }
-}
-void LlvmSink::debug_function(const std::string& name,
-                              const std::string& link_name, size_t line,
-                              const Lowering::DebugSignature& signature) {
-  if (!resources_.di || !di_file_ || !current_) {
-    return;
-  }
-  // H1.2c (D293): return type (null = void) then the parameters; empty (lines)
-  // = `void ()`.
-  auto* subroutine = di_subroutine_;
-  if (!signature.empty()) {
-    std::vector<LLVMMetadataRef> described;
-    described.reserve(signature.size());
-    for (const auto& type : signature) {
-      described.push_back(type ? BuildDebugType(*type) : nullptr);
+void LlvmSink::EnableDebug(LoweringOptions::Debug level)
+{
+    if (level == LoweringOptions::Debug::None)
+    {
+        return;
     }
-    subroutine = api_.LLVMDIBuilderCreateSubroutineType(
-        resources_.di, di_file_, described.data(),
-        static_cast<unsigned>(described.size()), LLVMDIFlagZero);
-  }
-  const auto at = static_cast<unsigned>(line);
-  auto* subprogram = api_.LLVMDIBuilderCreateFunction(
-      resources_.di, di_file_, name.data(), name.size(), link_name.data(),
-      link_name.size(), di_file_, at, subroutine, 0, 1, at,
-      LLVMDIFlagPrototyped, 0);
-  api_.LLVMSetSubprogram(current_, subprogram);
-  di_scopes_.assign(1, subprogram);
-  frame_location_ = api_.LLVMDIBuilderCreateDebugLocation(context_, at, 0,
-                                                          subprogram, nullptr);
-  api_.LLVMSetCurrentDebugLocation2(resources_.frame_builder, frame_location_);
-  location(line, 1);
-}
-void LlvmSink::ArtificialSubprogram(LLVMValueRef function,
-                                    const std::string& link_name) {
-  if (!resources_.di || !di_file_) {
-    return;
-  }
-  auto* subprogram = api_.LLVMDIBuilderCreateFunction(
-      resources_.di, di_file_, link_name.data(), link_name.size(),
-      link_name.data(), link_name.size(), di_file_, 0, di_subroutine_, 0, 1, 0,
-      static_cast<LLVMDIFlags>(LLVMDIFlagArtificial | LLVMDIFlagPrototyped), 0);
-  api_.LLVMSetSubprogram(function, subprogram);
-  di_scopes_.assign(1, subprogram);
-  di_line_ = di_column_ = 0;
-  frame_location_ = api_.LLVMDIBuilderCreateDebugLocation(context_, 0, 0,
-                                                          subprogram, nullptr);
-  api_.LLVMSetCurrentDebugLocation2(resources_.frame_builder, frame_location_);
-  api_.LLVMSetCurrentDebugLocation2(resources_.builder, frame_location_);
-}
-void LlvmSink::debug_artificial(const std::string& link_name) {
-  if (current_) {
-    ArtificialSubprogram(current_, link_name);
-  }
-}
-LLVMMetadataRef LlvmSink::BuildDebugType(const Lowering::DebugType& type) {
-  using Lowering::DebugType;
-  if (auto found = di_types_.find(type.key); found != di_types_.end()) {
-    return found->second;
-  }
-  LLVMMetadataRef made = nullptr;
-  // DWARF base type encodings (DW_ATE_*); u8 stays unsigned so it prints as a
-  // number.
-  const auto basic = [&](unsigned encoding) {
-    return api_.LLVMDIBuilderCreateBasicType(resources_.di, type.name.data(),
-                                             type.name.size(), type.size_bits,
-                                             encoding, LLVMDIFlagZero);
-  };
-  switch (type.kind) {
-    case DebugType::Signed:
-      made = basic(0x05);
-      break;
-    case DebugType::Unsigned:
-      made = basic(0x07);
-      break;
-    case DebugType::Boolean:
-      made = basic(0x02);
-      break;
-    case DebugType::Float:
-      made = basic(0x04);
-      break;
-    case DebugType::Character:
-      made = basic(0x10);  // DW_ATE_UTF: a Unicode scalar value
-      break;
-    case DebugType::Reference:
-      if (codeview_) {
-        // The C API's reference type carries no size, and CodeView reads size
-        // != 64 as a 32-bit near pointer (VS / cdb / WinDbg would read 4
-        // bytes): a sized pointer named
-        // `&T` / `&mut T`, as rustc does.
-        made = api_.LLVMDIBuilderCreatePointerType(
-            resources_.di, BuildDebugType(*type.target), type.size_bits,
-            type.align_bits, 0, type.name.data(), type.name.size());
-      } else {
-        // DW_TAG_reference_type for `&T` and `&mut T` (both non-null,
-        // auto-dereferenced).
-        made = api_.LLVMDIBuilderCreateReferenceType(
-            resources_.di, 0x10, BuildDebugType(*type.target));
-      }
-      break;
-    case DebugType::Typedef:
-      made = api_.LLVMDIBuilderCreateTypedef(
-          resources_.di, BuildDebugType(*type.target), type.name.data(),
-          type.name.size(), di_file_, 0, di_file_, 0);
-      break;
-    case DebugType::Pointer:
-      made = api_.LLVMDIBuilderCreatePointerType(
-          resources_.di, BuildDebugType(*type.target), type.size_bits,
-          type.align_bits, 0, type.name.data(), type.name.size());
-      break;
-    case DebugType::Enumeration: {
-      std::vector<LLVMMetadataRef> enumerators;
-      enumerators.reserve(type.enumerators.size());
-      const LLVMBool is_unsigned = type.enum_signed ? 0 : 1;
-      for (const auto& [name, number] : type.enumerators) {
-        enumerators.push_back(api_.LLVMDIBuilderCreateEnumerator(
-            resources_.di, name.data(), name.size(), number, is_unsigned));
-      }
-      const std::string underlying = std::string(type.enum_signed ? "i" : "u") +
-                                     std::to_string(type.size_bits);
-      made = api_.LLVMDIBuilderCreateEnumerationType(
-          resources_.di, di_file_, type.name.data(), type.name.size(), di_file_,
-          0, type.size_bits, type.align_bits, enumerators.data(),
-          static_cast<unsigned>(enumerators.size()),
-          api_.LLVMDIBuilderCreateBasicType(
-              resources_.di, underlying.data(), underlying.size(),
-              type.size_bits, type.enum_signed ? 0x05 : 0x07, LLVMDIFlagZero));
-      break;
+    // Lines and full share line tables until H1.2 adds types + variables (full =
+    // Full kind).
+    m_DiKind = level == LoweringOptions::Debug::Full ? LLVMDWARFEmissionFull : LLVMDWARFEmissionLineTablesOnly;
+    m_Resources.m_Di = m_Api.m_LlvmCreateDiBuilder(m_Resources.m_Module);
+    auto* i32 = m_Api.m_LlvmIntTypeInContext(m_Context, 32);
+    const auto k_Flag = [&](const char* key, unsigned long long value)
+    {
+        m_Api.m_LlvmAddModuleFlag(m_Resources.m_Module, LLVMModuleFlagBehaviorWarning, key, std::strlen(key),
+                                  m_Api.m_LlvmValueAsMetadata(m_Api.m_LlvmConstInt(i32, value, 0)));
+    };
+    // D287: clang's flags, all Warning (the C enum has no Max; Agni never
+    // IR-links).
+    if (m_Codeview)
+    {
+        k_Flag("CodeView", 1);
+        k_Flag("CodeViewGHash", 1);
     }
-    case DebugType::Array: {
-      auto* subrange = api_.LLVMDIBuilderGetOrCreateSubrange(
-          resources_.di, 0, static_cast<int64_t>(type.count));
-      made = api_.LLVMDIBuilderCreateArrayType(
-          resources_.di, type.size_bits, type.align_bits,
-          BuildDebugType(*type.target), &subrange, 1);
-      break;
+    else
+    {
+        k_Flag("Dwarf Version", 5);
     }
-    case DebugType::Forward: {
-      if (di_open_.count(type.key) == 0) {
-        // Not inside its definition (a cached `own T` reused later): describe
-        // it in full.
-        return BuildDebugType(*type.definition);
-      }
-      if (auto found = di_forwards_.find(type.key);
-          found != di_forwards_.end()) {
-        return found->second;
-      }
-      // DW_TAG_structure_type forward declaration, replaced once the composite
-      // is built.
-      auto* forward = api_.LLVMDIBuilderCreateReplaceableCompositeType(
-          resources_.di, 0x13, type.name.data(), type.name.size(), di_file_,
-          di_file_, 0, 0, type.size_bits, type.align_bits, LLVMDIFlagZero,
-          type.key.data(), type.key.size());
-      di_forwards_.emplace(type.key, forward);
-      return forward;
+    k_Flag("Debug Info Version", m_Api.m_LlvmDebugMetadataVersion());
+}
+void LlvmSink::DebugFile(const std::string& directory, const std::string& file)
+{
+    if (!m_Resources.m_Di)
+    {
+        return;
     }
-    case DebugType::Struct:
-    case DebugType::Opaque: {
-      di_open_.insert(type.key);
-      std::vector<LLVMMetadataRef> members;
-      members.reserve(type.members.size());
-      for (const auto& member : type.members) {
-        if (member.bit_size != 0) {
-          // H3.3a: DW_TAG_member with DW_AT_bit_size / CodeView LF_BITFIELD.
-          members.push_back(api_.LLVMDIBuilderCreateBitFieldMemberType(
-              resources_.di, di_file_, member.name.data(), member.name.size(),
-              di_file_, 0, member.bit_size, member.offset_bits,
-              member.storage_offset_bits, LLVMDIFlagZero,
-              BuildDebugType(*member.type)));
-          continue;
+    auto& found = m_DiFiles[{directory, file}];
+    if (!found)
+    {
+        found = m_Api.m_LlvmdiBuilderCreateFile(m_Resources.m_Di, file.data(), file.size(), directory.data(),
+                                                directory.size());
+    }
+    m_DiFile = found;
+    if (!m_DiUnit)
+    {
+        // One compile unit per module (CGU), named after its first file.
+        static constexpr std::string_view k_Producer = k_ToolName;
+        m_DiUnit = m_Api.m_LlvmdiBuilderCreateCompileUnit(m_Resources.m_Di, LLVMDWARFSourceLanguageC11, m_DiFile,
+                                                          k_Producer.data(), k_Producer.size(), 0, "", 0, 0, "", 0,
+                                                          m_DiKind, 0, 0, 0, "", 0, "", 0);
+        m_DiSubroutine =
+            m_Api.m_LlvmdiBuilderCreateSubroutineType(m_Resources.m_Di, m_DiFile, nullptr, 0, LLVMDIFlagZero);
+    }
+}
+void LlvmSink::DebugFunction(const std::string& name, const std::string& linkName, size_t line,
+                             const Lowering::DebugSignature& signature)
+{
+    if (!m_Resources.m_Di || !m_DiFile || !m_Current)
+    {
+        return;
+    }
+    // H1.2c (D293): return type (null = void) then the parameters; empty (lines)
+    // = `void ()`.
+    auto* subroutine = m_DiSubroutine;
+    if (!signature.empty())
+    {
+        std::vector<LLVMMetadataRef> described;
+        described.reserve(signature.size());
+        for (const auto& type : signature)
+        {
+            described.push_back(type ? BuildDebugType(*type) : nullptr);
         }
-        members.push_back(api_.LLVMDIBuilderCreateMemberType(
-            resources_.di, di_file_, member.name.data(), member.name.size(),
-            di_file_, 0, member.type->size_bits, member.type->align_bits,
-            member.offset_bits, LLVMDIFlagZero, BuildDebugType(*member.type)));
-      }
-      made = api_.LLVMDIBuilderCreateStructType(
-          resources_.di, di_file_, type.name.data(), type.name.size(), di_file_,
-          0, type.size_bits, type.align_bits, LLVMDIFlagZero, nullptr,
-          members.data(), static_cast<unsigned>(members.size()), 0, nullptr,
-          type.key.data(), type.key.size());
-      di_open_.erase(type.key);
-      if (auto forward = di_forwards_.find(type.key);
-          forward != di_forwards_.end()) {
-        api_.LLVMMetadataReplaceAllUsesWith(forward->second, made);
-        di_forwards_.erase(forward);
-      }
-      break;
+        subroutine = m_Api.m_LlvmdiBuilderCreateSubroutineType(m_Resources.m_Di, m_DiFile, described.data(),
+                                                               static_cast<unsigned>(described.size()), LLVMDIFlagZero);
     }
-  }
-  di_types_.emplace(type.key, made);
-  return made;
+    const auto k_At = static_cast<unsigned>(line);
+    auto* subprogram = m_Api.m_LlvmdiBuilderCreateFunction(m_Resources.m_Di, m_DiFile, name.data(), name.size(),
+                                                           linkName.data(), linkName.size(), m_DiFile, k_At, subroutine,
+                                                           0, 1, k_At, LLVMDIFlagPrototyped, 0);
+    m_Api.m_LlvmSetSubprogram(m_Current, subprogram);
+    m_DiScopes.assign(1, subprogram);
+    m_FrameLocation = m_Api.m_LlvmdiBuilderCreateDebugLocation(m_Context, k_At, 0, subprogram, nullptr);
+    m_Api.m_LlvmSetCurrentDebugLocation2(m_Resources.m_FrameBuilder, m_FrameLocation);
+    Location(line, 1);
 }
-void LlvmSink::debug_variable(const std::string& name, size_t line,
-                              size_t column, const Lowering::DebugType& type,
-                              Lowering::Ref storage, unsigned argument) {
-  if (!resources_.di || di_scopes_.empty() ||
-      di_kind_ != LLVMDWARFEmissionFull) {
-    return;
-  }
-  auto* block = api_.LLVMGetInsertBlock(resources_.builder);
-  if (!block) {
-    return;
-  }
-  const auto at = static_cast<unsigned>(line);
-  auto* scope = argument ? di_scopes_.front() : di_scopes_.back();
-  auto* described = BuildDebugType(type);
-  // CodeView: an aggregate parameter not 1, 2, 4 or 8 bytes is by reference in
-  // the MSVC ABI, so cdb reads a param S_LOCAL of that type as the hidden
-  // pointer and dereferences our copy's bytes. Agni spills the value into a
-  // frame slot: describe it as a local there.
-  const bool aggregate = type.kind == Lowering::DebugType::Struct ||
-                         type.kind == Lowering::DebugType::Array ||
-                         type.kind == Lowering::DebugType::Typedef ||
-                         type.kind == Lowering::DebugType::Forward;
-  const auto bits = type.size_bits;
-  if (codeview_ && aggregate && bits != 8 && bits != 16 && bits != 32 &&
-      bits != 64) {
-    argument = 0;
-  }
-  auto* variable =
-      argument ? api_.LLVMDIBuilderCreateParameterVariable(
-                     resources_.di, scope, name.data(), name.size(), argument,
-                     di_file_, at, described, 1, LLVMDIFlagZero)
-               : api_.LLVMDIBuilderCreateAutoVariable(
-                     resources_.di, scope, name.data(), name.size(), di_file_,
-                     at, described, 1, LLVMDIFlagZero, 0);
-  auto* location = api_.LLVMDIBuilderCreateDebugLocation(
-      context_, at, static_cast<unsigned>(column), scope, nullptr);
-  api_.LLVMDIBuilderInsertDeclareRecordAtEnd(
-      resources_.di, ValueOf(storage), variable,
-      api_.LLVMDIBuilderCreateExpression(resources_.di, nullptr, 0), location,
-      block);
+void LlvmSink::ArtificialSubprogram(LLVMValueRef function, const std::string& linkName)
+{
+    if (!m_Resources.m_Di || !m_DiFile)
+    {
+        return;
+    }
+    auto* subprogram = m_Api.m_LlvmdiBuilderCreateFunction(
+        m_Resources.m_Di, m_DiFile, linkName.data(), linkName.size(), linkName.data(), linkName.size(), m_DiFile, 0,
+        m_DiSubroutine, 0, 1, 0, static_cast<LLVMDIFlags>(LLVMDIFlagArtificial | LLVMDIFlagPrototyped), 0);
+    m_Api.m_LlvmSetSubprogram(function, subprogram);
+    m_DiScopes.assign(1, subprogram);
+    m_DiLine = m_DiColumn = 0;
+    m_FrameLocation = m_Api.m_LlvmdiBuilderCreateDebugLocation(m_Context, 0, 0, subprogram, nullptr);
+    m_Api.m_LlvmSetCurrentDebugLocation2(m_Resources.m_FrameBuilder, m_FrameLocation);
+    m_Api.m_LlvmSetCurrentDebugLocation2(m_Resources.m_Builder, m_FrameLocation);
 }
-void LlvmSink::ApplyLocation() {
-  if (di_scopes_.empty() || di_line_ == 0) {
-    return;
-  }
-  api_.LLVMSetCurrentDebugLocation2(
-      resources_.builder,
-      api_.LLVMDIBuilderCreateDebugLocation(context_, di_line_, di_column_,
-                                            di_scopes_.back(), nullptr));
+void LlvmSink::DebugArtificial(const std::string& linkName)
+{
+    if (m_Current)
+    {
+        ArtificialSubprogram(m_Current, linkName);
+    }
 }
-void LlvmSink::location(size_t line, size_t column) {
-  di_line_ = static_cast<unsigned>(line);
-  // CodeView: no columns on instruction locations (clang-cl's -gno-column-info
-  // default). A column change starts a new line record, and cdb reads two
-  // records of one line as an ambiguous `bp file:line` (e.g. a check's branch
-  // and the `ret` both on line 4).
-  di_column_ = codeview_ ? 0 : static_cast<unsigned>(column);
-  ApplyLocation();
+auto LlvmSink::BuildDebugType(const Lowering::DebugType& type) -> LLVMMetadataRef
+{
+    using Lowering::DebugType;
+    if (auto found = m_DiTypes.find(type.m_Key); found != m_DiTypes.end())
+    {
+        return found->second;
+    }
+    LLVMMetadataRef made = nullptr;
+    // DWARF base type encodings (DW_ATE_*); u8 stays unsigned so it prints as a
+    // number.
+    const auto k_Basic = [&](unsigned encoding)
+    {
+        return m_Api.m_LlvmdiBuilderCreateBasicType(m_Resources.m_Di, type.m_Name.data(), type.m_Name.size(),
+                                                    type.m_SizeBits, encoding, LLVMDIFlagZero);
+    };
+    switch (type.m_Kind)
+    {
+    case DebugType::Kind::Signed:
+        made = k_Basic(0x05);
+        break;
+    case DebugType::Kind::Unsigned:
+        made = k_Basic(0x07);
+        break;
+    case DebugType::Kind::Boolean:
+        made = k_Basic(0x02);
+        break;
+    case DebugType::Kind::Float:
+        made = k_Basic(0x04);
+        break;
+    case DebugType::Kind::Character:
+        made = k_Basic(0x10); // DW_ATE_UTF: a Unicode scalar value
+        break;
+    case DebugType::Kind::Reference:
+        if (m_Codeview)
+        {
+            // The C API's reference type carries no size, and CodeView reads size
+            // != 64 as a 32-bit near pointer (VS / cdb / WinDbg would read 4
+            // bytes): a sized pointer named
+            // `&T` / `&mut T`, as rustc does.
+            made = m_Api.m_LlvmdiBuilderCreatePointerType(m_Resources.m_Di, BuildDebugType(*type.m_Target),
+                                                          type.m_SizeBits, type.m_AlignBits, 0, type.m_Name.data(),
+                                                          type.m_Name.size());
+        }
+        else
+        {
+            // DW_TAG_reference_type for `&T` and `&mut T` (both non-null,
+            // auto-dereferenced).
+            made = m_Api.m_LlvmdiBuilderCreateReferenceType(m_Resources.m_Di, 0x10, BuildDebugType(*type.m_Target));
+        }
+        break;
+    case DebugType::Kind::Typedef:
+        made = m_Api.m_LlvmdiBuilderCreateTypedef(m_Resources.m_Di, BuildDebugType(*type.m_Target), type.m_Name.data(),
+                                                  type.m_Name.size(), m_DiFile, 0, m_DiFile, 0);
+        break;
+    case DebugType::Kind::Pointer:
+        made = m_Api.m_LlvmdiBuilderCreatePointerType(m_Resources.m_Di, BuildDebugType(*type.m_Target), type.m_SizeBits,
+                                                      type.m_AlignBits, 0, type.m_Name.data(), type.m_Name.size());
+        break;
+    case DebugType::Kind::Enumeration:
+    {
+        std::vector<LLVMMetadataRef> enumerators;
+        enumerators.reserve(type.m_Enumerators.size());
+        const LLVMBool k_IsUnsigned = type.m_EnumSigned ? 0 : 1;
+        for (const auto& [k_Name, k_Number] : type.m_Enumerators)
+        {
+            enumerators.push_back(m_Api.m_LlvmdiBuilderCreateEnumerator(m_Resources.m_Di, k_Name.data(), k_Name.size(),
+                                                                        k_Number, k_IsUnsigned));
+        }
+        const std::string k_Underlying = std::string(type.m_EnumSigned ? "i" : "u") + std::to_string(type.m_SizeBits);
+        made = m_Api.m_LlvmdiBuilderCreateEnumerationType(
+            m_Resources.m_Di, m_DiFile, type.m_Name.data(), type.m_Name.size(), m_DiFile, 0, type.m_SizeBits,
+            type.m_AlignBits, enumerators.data(), static_cast<unsigned>(enumerators.size()),
+            m_Api.m_LlvmdiBuilderCreateBasicType(m_Resources.m_Di, k_Underlying.data(), k_Underlying.size(),
+                                                 type.m_SizeBits, type.m_EnumSigned ? 0x05 : 0x07, LLVMDIFlagZero));
+        break;
+    }
+    case DebugType::Kind::Array:
+    {
+        auto* subrange =
+            m_Api.m_LlvmdiBuilderGetOrCreateSubrange(m_Resources.m_Di, 0, static_cast<int64_t>(type.m_Count));
+        made = m_Api.m_LlvmdiBuilderCreateArrayType(m_Resources.m_Di, type.m_SizeBits, type.m_AlignBits,
+                                                    BuildDebugType(*type.m_Target), &subrange, 1);
+        break;
+    }
+    case DebugType::Kind::Forward:
+    {
+        if (m_DiOpen.count(type.m_Key) == 0)
+        {
+            // Not inside its definition (a cached `own T` reused later): describe
+            // it in full.
+            return BuildDebugType(*type.m_Definition);
+        }
+        if (auto found = m_DiForwards.find(type.m_Key); found != m_DiForwards.end())
+        {
+            return found->second;
+        }
+        // DW_TAG_structure_type forward declaration, replaced once the composite
+        // is built.
+        auto* forward = m_Api.m_LlvmdiBuilderCreateReplaceableCompositeType(
+            m_Resources.m_Di, 0x13, type.m_Name.data(), type.m_Name.size(), m_DiFile, m_DiFile, 0, 0, type.m_SizeBits,
+            type.m_AlignBits, LLVMDIFlagZero, type.m_Key.data(), type.m_Key.size());
+        m_DiForwards.emplace(type.m_Key, forward);
+        return forward;
+    }
+    case DebugType::Kind::Struct:
+    case DebugType::Kind::Opaque:
+    {
+        m_DiOpen.insert(type.m_Key);
+        std::vector<LLVMMetadataRef> members;
+        members.reserve(type.m_Members.size());
+        for (const auto& member : type.m_Members)
+        {
+            if (member.m_BitSize != 0)
+            {
+                // H3.3a: DW_TAG_member with DW_AT_bit_size / CodeView LF_BITFIELD.
+                members.push_back(m_Api.m_LlvmdiBuilderCreateBitFieldMemberType(
+                    m_Resources.m_Di, m_DiFile, member.m_Name.data(), member.m_Name.size(), m_DiFile, 0,
+                    member.m_BitSize, member.m_OffsetBits, member.m_StorageOffsetBits, LLVMDIFlagZero,
+                    BuildDebugType(*member.m_Type)));
+                continue;
+            }
+            members.push_back(m_Api.m_LlvmdiBuilderCreateMemberType(
+                m_Resources.m_Di, m_DiFile, member.m_Name.data(), member.m_Name.size(), m_DiFile, 0,
+                member.m_Type->m_SizeBits, member.m_Type->m_AlignBits, member.m_OffsetBits, LLVMDIFlagZero,
+                BuildDebugType(*member.m_Type)));
+        }
+        made = m_Api.m_LlvmdiBuilderCreateStructType(m_Resources.m_Di, m_DiFile, type.m_Name.data(), type.m_Name.size(),
+                                                     m_DiFile, 0, type.m_SizeBits, type.m_AlignBits, LLVMDIFlagZero,
+                                                     nullptr, members.data(), static_cast<unsigned>(members.size()), 0,
+                                                     nullptr, type.m_Key.data(), type.m_Key.size());
+        m_DiOpen.erase(type.m_Key);
+        if (auto forward = m_DiForwards.find(type.m_Key); forward != m_DiForwards.end())
+        {
+            m_Api.m_LlvmMetadataReplaceAllUsesWith(forward->second, made);
+            m_DiForwards.erase(forward);
+        }
+        break;
+    }
+    }
+    m_DiTypes.emplace(type.m_Key, made);
+    return made;
 }
-void LlvmSink::scope_open(size_t line, size_t column) {
-  if (di_scopes_.empty()) {
-    return;
-  }
-  di_scopes_.push_back(api_.LLVMDIBuilderCreateLexicalBlock(
-      resources_.di, di_scopes_.back(), di_file_, static_cast<unsigned>(line),
-      static_cast<unsigned>(column)));
-  ApplyLocation();
+void LlvmSink::DebugVariable(const std::string& name, size_t line, size_t column, const Lowering::DebugType& type,
+                             Lowering::Ref storage, unsigned argument)
+{
+    if (!m_Resources.m_Di || m_DiScopes.empty() || m_DiKind != LLVMDWARFEmissionFull)
+    {
+        return;
+    }
+    auto* block = m_Api.m_LlvmGetInsertBlock(m_Resources.m_Builder);
+    if (!block)
+    {
+        return;
+    }
+    const auto k_At = static_cast<unsigned>(line);
+    auto* scope = argument ? m_DiScopes.front() : m_DiScopes.back();
+    auto* described = BuildDebugType(type);
+    // CodeView: an aggregate parameter not 1, 2, 4 or 8 bytes is by reference in
+    // the MSVC ABI, so cdb reads a param S_LOCAL of that type as the hidden
+    // pointer and dereferences our copy's bytes. Agni spills the value into a
+    // frame slot: describe it as a local there.
+    const bool k_Aggregate =
+        type.m_Kind == Lowering::DebugType::Kind::Struct || type.m_Kind == Lowering::DebugType::Kind::Array ||
+        type.m_Kind == Lowering::DebugType::Kind::Typedef || type.m_Kind == Lowering::DebugType::Kind::Forward;
+    const auto k_Bits = type.m_SizeBits;
+    if (m_Codeview && k_Aggregate && k_Bits != 8 && k_Bits != 16 && k_Bits != 32 && k_Bits != 64)
+    {
+        argument = 0;
+    }
+    auto* variable =
+        argument ? m_Api.m_LlvmdiBuilderCreateParameterVariable(m_Resources.m_Di, scope, name.data(), name.size(),
+                                                                argument, m_DiFile, k_At, described, 1, LLVMDIFlagZero)
+                 : m_Api.m_LlvmdiBuilderCreateAutoVariable(m_Resources.m_Di, scope, name.data(), name.size(), m_DiFile,
+                                                           k_At, described, 1, LLVMDIFlagZero, 0);
+    auto* location =
+        m_Api.m_LlvmdiBuilderCreateDebugLocation(m_Context, k_At, static_cast<unsigned>(column), scope, nullptr);
+    m_Api.m_LlvmdiBuilderInsertDeclareRecordAtEnd(m_Resources.m_Di, ValueOf(storage), variable,
+                                                  m_Api.m_LlvmdiBuilderCreateExpression(m_Resources.m_Di, nullptr, 0),
+                                                  location, block);
 }
-void LlvmSink::scope_close() {
-  if (di_scopes_.size() > 1) {
-    di_scopes_.pop_back();
+void LlvmSink::ApplyLocation()
+{
+    if (m_DiScopes.empty() || m_DiLine == 0)
+    {
+        return;
+    }
+    m_Api.m_LlvmSetCurrentDebugLocation2(
+        m_Resources.m_Builder,
+        m_Api.m_LlvmdiBuilderCreateDebugLocation(m_Context, m_DiLine, m_DiColumn, m_DiScopes.back(), nullptr));
+}
+void LlvmSink::Location(size_t line, size_t column)
+{
+    m_DiLine = static_cast<unsigned>(line);
+    // CodeView: no columns on instruction locations (clang-cl's -gno-column-info
+    // default). A column change starts a new line record, and cdb reads two
+    // records of one line as an ambiguous `bp file:line` (e.g. a check's branch
+    // and the `ret` both on line 4).
+    m_DiColumn = m_Codeview ? 0 : static_cast<unsigned>(column);
     ApplyLocation();
-  }
+}
+void LlvmSink::ScopeOpen(size_t line, size_t column)
+{
+    if (m_DiScopes.empty())
+    {
+        return;
+    }
+    m_DiScopes.push_back(m_Api.m_LlvmdiBuilderCreateLexicalBlock(
+        m_Resources.m_Di, m_DiScopes.back(), m_DiFile, static_cast<unsigned>(line), static_cast<unsigned>(column)));
+    ApplyLocation();
+}
+void LlvmSink::ScopeClose()
+{
+    if (m_DiScopes.size() > 1)
+    {
+        m_DiScopes.pop_back();
+        ApplyLocation();
+    }
 }
 
-}  // namespace Agni
+} // namespace Agni

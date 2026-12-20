@@ -20,7 +20,8 @@ public:
     {
     }
 
-    bool Contains(const Type& type) const
+    [[nodiscard]]
+    auto Contains(const Type& type) const -> bool
     {
         if (type.m_Form == Type::Form::Array)
         {
@@ -41,14 +42,15 @@ public:
         return Nominal(type.m_Name.Str(), type.m_Traits && type.m_Traits->m_Enumeration);
     }
 
-    bool Nominal(const std::string& name, bool enumeration) const
+    [[nodiscard]]
+    auto Nominal(const std::string& name, bool enumeration) const -> bool
     {
         if (m_Program.m_TraitsFinal)
         {
             const auto& memo = *m_Program.m_NominalContainsArray;
-            if (auto hit = memo.find(name); hit != memo.end())
+            if (const auto k_Hit = memo.find(name); k_Hit != memo.end())
             {
-                return hit->second;
+                return k_Hit->second;
             }
         }
 
@@ -63,12 +65,13 @@ public:
                 }
             }
         }
-        else if (auto found = m_Program.m_Structures->find(name); found != m_Program.m_Structures->end())
+        else if (const auto k_Found = m_Program.m_Structures->find(name); k_Found != m_Program.m_Structures->end())
         {
             // Packed layouts, bitfields and C unions have byte-storage bodies with
             // no typed leaves. The ABI passes them indirectly just like arrays.
-            const auto& record = *found->second;
-            foundArray = Layout::PackedCap(record.m_Annotations) != 0 || record.m_CUnion || Layout::HasBitfields(record);
+            const auto& record = *k_Found->second;
+            foundArray =
+                Layout::PackedCap(record.m_Annotations) != 0 || record.m_CUnion || Layout::HasBitfields(record);
             for (const auto& field : record.m_Fields)
             {
                 foundArray = foundArray || Contains(field.m_Type);
@@ -110,7 +113,7 @@ void SettleLoweringMemos(const Program& program)
     }
 }
 
-bool ContainsArray(const Program& program, const Type& type)
+auto ContainsArray(const Program& program, const Type& type) -> bool
 {
     return ArrayPassing(program, nullptr).Contains(type);
 }

@@ -6,59 +6,64 @@
 
 #include "base/Digest.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // A replayable placement describes functions and types by stable identity.
 // It owns all names and indices independently of the live program and arena.
-struct MemoFnRef {
-  uint32_t unit = 0;
-  std::string link_name;
-  bool operator==(const MemoFnRef&) const = default;
+struct MemoFnRef
+{
+    uint32_t m_Unit = 0;
+    std::string m_LinkName;
+    auto operator==(const MemoFnRef&) const -> bool = default;
 };
 
-struct MemoInstanceSpec {
-  uint32_t unit = 0;
-  bool is_async_poll = false;
-  std::string template_link_name;
-  std::string link_name;
-  std::vector<std::string> encoded_args;
-  std::vector<std::string> layout_types;
-  bool operator==(const MemoInstanceSpec&) const = default;
+struct MemoInstanceSpec
+{
+    uint32_t m_Unit = 0;
+    bool m_IsAsyncPoll = false;
+    std::string m_TemplateLinkName;
+    std::string m_LinkName;
+    std::vector<std::string> m_EncodedArgs;
+    std::vector<std::string> m_LayoutTypes;
+    auto operator==(const MemoInstanceSpec&) const -> bool = default;
 };
 
-struct MemoCguSpec {
-  uint32_t unit = 0;
-  uint32_t bucket = 0;
-  uint32_t buckets = 1;
-  bool entry = false;
-  bool whole_program = false;
-  bool statics = false;
-  bool instances = false;
-  bool std_instances = false;
-  std::vector<MemoFnRef> non_generic_fns;
-  std::vector<uint32_t> placed_instances;
-  std::vector<uint32_t> providers;
-  std::vector<MemoFnRef> generic_providers;
-  std::vector<std::string> layout_types;
-  bool operator==(const MemoCguSpec&) const = default;
+struct MemoCguSpec
+{
+    uint32_t m_Unit = 0;
+    uint32_t m_Bucket = 0;
+    uint32_t m_Buckets = 1;
+    bool m_Entry = false;
+    bool m_WholeProgram = false;
+    bool m_Statics = false;
+    bool m_Instances = false;
+    bool m_StdInstances = false;
+    std::vector<MemoFnRef> m_NonGenericFns;
+    std::vector<uint32_t> m_PlacedInstances;
+    std::vector<uint32_t> m_Providers;
+    std::vector<MemoFnRef> m_GenericProviders;
+    std::vector<std::string> m_LayoutTypes;
+    auto operator==(const MemoCguSpec&) const -> bool = default;
 };
 
-struct PartitionMemo {
-  Digest slot_key{};
-  Digest program_digest{};
-  bool instances_owned = false;
-  bool cross_unit_inline = false;
-  bool reachability_pruned = false;
-  uint64_t instances_placed = 0;
-  std::vector<Digest> unit_inputs;
-  std::vector<Digest> unit_placements;
-  std::vector<std::string> exported_fns;
-  std::vector<MemoFnRef> reached_extern_functions;
-  std::vector<MemoFnRef> reached_extern_globals;
-  std::vector<MemoFnRef> const_for_fns;
-  std::vector<MemoInstanceSpec> instances;
-  std::vector<MemoCguSpec> cgus;
-  bool operator==(const PartitionMemo&) const = default;
+struct PartitionMemo
+{
+    Digest m_SlotKey{};
+    Digest m_ProgramDigest{};
+    bool m_InstancesOwned = false;
+    bool m_CrossUnitInline = false;
+    bool m_ReachabilityPruned = false;
+    uint64_t m_InstancesPlaced = 0;
+    std::vector<Digest> m_UnitInputs;
+    std::vector<Digest> m_UnitPlacements;
+    std::vector<std::string> m_ExportedFns;
+    std::vector<MemoFnRef> m_ReachedExternFunctions;
+    std::vector<MemoFnRef> m_ReachedExternGlobals;
+    std::vector<MemoFnRef> m_ConstForFns;
+    std::vector<MemoInstanceSpec> m_Instances;
+    std::vector<MemoCguSpec> m_Cgus;
+    auto operator==(const PartitionMemo&) const -> bool = default;
 };
 
-}  // namespace Agni
+} // namespace Agni

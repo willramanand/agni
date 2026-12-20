@@ -79,7 +79,7 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
       return false;
     }
     built.emplace(**api_res);
-    const auto& api = built->api;
+    const auto& api = built->m_Api;
     if (fault == IrFault::Text && cgu == 0) {
       if (auto parsed = fault_plan.ParseText(cgu, program, cgus, options,
                                              staged_ir, *built,
@@ -96,7 +96,7 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
     } else {
       Lowering::LowerFailureKind failure = Lowering::LowerFailureKind::None;
       Lowering::LowerDiagnostic diag;
-      auto lowered = LowerToLlvm(program, cgus, cgu, options, built->context,
+      auto lowered = LowerToLlvm(program, cgus, cgu, options, built->m_Context,
                                  false, &outcome.counts, &failure, &diag);
       if (!lowered) {
         if (failure == Lowering::LowerFailureKind::SummaryStale) {
@@ -110,19 +110,19 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
         outcome.internal_error = lowered.error();
         return false;
       }
-      built->module = *lowered;
+      built->m_Module = *lowered;
     }
     // Once per build: in the first CGU it rebuilds (reused ones never lower).
     if (run_slow_spin) {
       RunSlowIrHook();
     }
-    if (built->module) {
+    if (built->m_Module) {
       char* message = nullptr;
-      if (api.LLVMVerifyModule(built->module, LLVMReturnStatusAction,
+      if (api.m_LlvmVerifyModule(built->m_Module, LLVMReturnStatusAction,
                                &message)) {
         outcome.verify_error = TakeLlvmMessage(api, message, "no diagnostic");
       } else if (message) {
-        api.LLVMDisposeMessage(message);
+        api.m_LlvmDisposeMessage(message);
       }
     }
     if (file_request.emit_llvm && outcome.parse_error.empty() &&
@@ -131,29 +131,29 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
         // H1.5 (D513): the kept IR is the module the asan pass gets, with
         // its `sanitize_address` attributes (the TextSink prints them
         // too, D689); sanitize off keeps the TextSink text (G5 snapshots).
-        const OwnedLlvm printed(api.LLVMPrintModuleToString(built->module),
-                                api.LLVMDisposeMessage);
+        const OwnedLlvm printed(api.m_LlvmPrintModuleToString(built->m_Module),
+                                api.m_LlvmDisposeMessage);
         if (auto wr =
-                TryWriteWholeFile(staged_irs / IrName(cgu), printed.handle);
+                TryWriteWholeFile(staged_irs / IrName(cgu), printed.m_Handle);
             !wr) {
           outcome.internal_error = wr.error();
           return false;
         }
       } else {
-        auto text = llvm_ir(program, cgus, cgu, options);
-        if (!text.ok()) {
-          if (text.summary_stale()) {
+        auto text = LlvmIr(program, cgus, cgu, options);
+        if (!text.Ok()) {
+          if (text.SummaryStale()) {
             outcome.summary_stale = true;
             return false;
           }
-          if (text.has_diagnostic()) {
-            outcome.diagnostic = std::move(text.diagnostic);
+          if (text.HasDiagnostic()) {
+            outcome.diagnostic = std::move(text.m_Diagnostic);
             return false;
           }
-          outcome.internal_error = text.message;
+          outcome.internal_error = text.m_Message;
           return false;
         }
-        if (auto wr = TryWriteWholeFile(staged_irs / IrName(cgu), text.text);
+        if (auto wr = TryWriteWholeFile(staged_irs / IrName(cgu), text.m_Text);
             !wr) {
           outcome.internal_error = wr.error();
           return false;
@@ -169,33 +169,33 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
     // Test-only (ctest ir-sink-equivalence, D22): the LlvmSink must build what
     // the TextSink prints, and the builder must count what the text holds.
     started = std::chrono::steady_clock::now();
-    auto text_out = llvm_ir(program, cgus, cgu, options);
-    if (!text_out.ok()) {
-      if (text_out.summary_stale()) {
+    auto text_out = LlvmIr(program, cgus, cgu, options);
+    if (!text_out.Ok()) {
+      if (text_out.SummaryStale()) {
         outcome.summary_stale = true;
         return false;
       }
-      if (text_out.has_diagnostic()) {
-        outcome.diagnostic = std::move(text_out.diagnostic);
+      if (text_out.HasDiagnostic()) {
+        outcome.diagnostic = std::move(text_out.m_Diagnostic);
         return false;
       }
-      outcome.internal_error = text_out.message;
+      outcome.internal_error = text_out.m_Message;
       return false;
     }
-    auto text = std::move(text_out.text);
+    auto text = std::move(text_out.m_Text);
     Counters printed;
     printed.count_ir(text);
-    if (printed.functions_lowered != outcome.counts.functions ||
-        printed.ir_instructions != outcome.counts.instructions) {
+    if (printed.functions_lowered != outcome.counts.m_Functions ||
+        printed.ir_instructions != outcome.counts.m_Instructions) {
       outcome.sink_mismatch = "IR counts differ: text " +
                               std::to_string(printed.functions_lowered) +
                               " defines, " +
                               std::to_string(printed.ir_instructions) +
                               " instructions vs builder " +
-                              std::to_string(outcome.counts.functions) + ", " +
-                              std::to_string(outcome.counts.instructions);
+                              std::to_string(outcome.counts.m_Functions) + ", " +
+                              std::to_string(outcome.counts.m_Instructions);
     } else {
-      inject_sink_fault(text, fault);
+      InjectSinkFault(text, fault);
       outcome.sink_mismatch = CheckSinks(program, cgus, cgu, options, text);
     }
     outcome.sink_check_ms = ElapsedMs(started);
@@ -211,26 +211,26 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
     AbortForTest();
   }
   const auto emitted = EmitObject(
-      built->module,
+      built->m_Module,
       {file_plan.triple, file_plan.optimize, true, check_sinks_enabled,
        file_plan.address_sanitizer, file_plan.fuzzer,
        file_plan.thread_sanitizer, llvm_target_cpu(file_plan.build),
        llvm_target_features(file_plan.build), file_request.opt_level,
        file_plan.thin_lto},
       DriverLlvmPool());
-  outcome.llvm_passes_ms = emitted.llvm_passes_ms;
-  outcome.llvm_mc_emit_ms = emitted.llvm_mc_emit_ms;
-  if (emitted.error.empty()) {
+  outcome.llvm_passes_ms = emitted.m_LlvmPassesMs;
+  outcome.llvm_mc_emit_ms = emitted.m_LlvmMcEmitMs;
+  if (emitted.m_Error.empty()) {
     if (auto wr =
-            TryWriteWholeFile(staging / ObjectName(cgu), emitted.object);
+            TryWriteWholeFile(staging / ObjectName(cgu), emitted.m_Object);
         !wr) {
       outcome.internal_error = wr.error();
       return false;
     }
-    outcome.digest = ProductDigest(secret, emitted.object);
-    outcome.size = emitted.object.size();
+    outcome.digest = ProductDigest(secret, emitted.m_Object);
+    outcome.size = emitted.m_Object.size();
   }
-  outcome.emit_error = emitted.error;
+  outcome.emit_error = emitted.m_Error;
   built.reset();
   outcome.object_generation_ms = ElapsedMs(started);
   return outcome.emit_error.empty();

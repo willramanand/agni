@@ -10,162 +10,191 @@
 #include "backend/llvm/SinkSupport.hpp"
 #include "ir/Builder.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 using Lowering::IrType;
 using Lowering::Ref;
 
-void LlvmSink::define(const std::string& linkage,
-                      const Lowering::Callee& callee,
-                      const std::vector<Lowering::Parameter>& parameter_list,
-                      const Lowering::Attributes& attributes) {
-  current_ = FunctionFor(callee);
-  if (resources_.di) {
-    // A function without debug_function() (drop helper, fault) has no
-    // subprogram: no position of another function may reach it.
-    di_scopes_.clear();
-    frame_location_ = nullptr;
-    di_line_ = di_column_ = 0;
-    api_.LLVMSetCurrentDebugLocation2(resources_.builder, nullptr);
-    api_.LLVMSetCurrentDebugLocation2(resources_.frame_builder, nullptr);
-  }
-  if (linkage == "internal") {
-    api_.LLVMSetLinkage(current_, LLVMInternalLinkage);
-  } else if (linkage == "private") {
-    api_.LLVMSetLinkage(current_, LLVMPrivateLinkage);
-  } else if (linkage == "external") {
-    // R6a.1 `export C fn`: external linkage, default visibility (the LLVM
-    // default).
-  } else if (linkage == "dllexport") {
-    // RF2.a1: an `export C fn` of a Windows DLL.
-    api_.LLVMSetDLLStorageClass(current_, LLVMDLLExportStorageClass);
-  } else if (linkage == "hidden") {
-    // A function other CGUs call (D34): external linkage (the default), hidden
-    // visibility.
-    api_.LLVMSetVisibility(current_, LLVMHiddenVisibility);
-  } else if (linkage == "linkonce_odr hidden") {
-    // A drop helper every CGU that needs it defines (D34): the linker keeps one
-    // copy.
-    api_.LLVMSetLinkage(current_, LLVMLinkOnceODRLinkage);
-    api_.LLVMSetVisibility(current_, LLVMHiddenVisibility);
-    if (comdats_) {
-      api_.LLVMSetComdat(current_, api_.LLVMGetOrInsertComdat(
-                                       resources_.module,
-                                       Lowering::symbol_of(callee).c_str()));
+void LlvmSink::Define(const std::string& linkage, const Lowering::Callee& callee,
+                      const std::vector<Lowering::Parameter>& parameterList, const Lowering::Attributes& attributes)
+{
+    m_Current = FunctionFor(callee);
+    if (m_Resources.m_Di)
+    {
+        // A function without debug_function() (drop helper, fault) has no
+        // subprogram: no position of another function may reach it.
+        m_DiScopes.clear();
+        m_FrameLocation = nullptr;
+        m_DiLine = m_DiColumn = 0;
+        m_Api.m_LlvmSetCurrentDebugLocation2(m_Resources.m_Builder, nullptr);
+        m_Api.m_LlvmSetCurrentDebugLocation2(m_Resources.m_FrameBuilder, nullptr);
     }
-  } else {
-    llvm_internal::SinkError("define @" + Lowering::symbol_of(callee) +
-                             " linkage " + linkage);
-  }
-  AddAttributes(current_, nullptr,
-                static_cast<unsigned>(LLVMAttributeFunctionIndex), attributes);
-  parameters_.clear();
-  unsigned index = 0;
-  if (callee.sret) {
-    auto* sret = api_.LLVMGetParam(current_, index++);
-    const auto* spelled = LocalName("%ret");
-    api_.LLVMSetValueName2(sret, spelled, std::strlen(spelled));
-    parameters_["%ret"] = MakeRef(sret);
-  }
-  for (const auto& parameter_entry : parameter_list) {
-    AddAttributes(current_, nullptr, index + 1, parameter_entry.attributes);
-    auto* argument = api_.LLVMGetParam(current_, index++);
-    const auto* spelled = LocalName(parameter_entry.name);
-    api_.LLVMSetValueName2(argument, spelled, std::strlen(spelled));
-    parameters_[parameter_entry.name] = MakeRef(argument);
-  }
-}
-void LlvmSink::open(const std::string& name, IrType) {
-  if (!current_) {
-    llvm_internal::SinkError("body of @" + name +
-                             " opened without a definition");
-  }
-  entry_ = api_.LLVMAppendBasicBlockInContext(context_, current_, "entry");
-  api_.LLVMPositionBuilderAtEnd(resources_.builder, entry_);
-  frame_end_ = nullptr;
-  temporary_ = 0;
-  labels_.clear();
-  // The builder names the first block `entry` (FunctionBuilder::open); a phi or
-  // branch may name it like any other label.
-  labels_.emplace("entry", std::make_pair(entry_, true));
-}
-void LlvmSink::close() {
-  for (const auto& [label, state] : labels_) {
-    if (!state.second) {
-      const auto message = "branch to %" + label + ", which never begins";
-      AdoptUnbegun();
-      RecordError(message);
-      break;
+    if (linkage == "internal")
+    {
+        m_Api.m_LlvmSetLinkage(m_Current, LLVMInternalLinkage);
     }
-  }
-  current_ = nullptr;
-  entry_ = nullptr;
-  frame_end_ = nullptr;
-  parameters_.clear();
-  labels_.clear();
-}
-void LlvmSink::AdoptUnbegun() {
-  if (!current_) {
-    return;
-  }
-  // A label referenced but never begun is a detached block a terminator still
-  // uses. Deleting it is unsafe (LLVMDeleteBasicBlock erases from a parent it
-  // lacks, and the branch would dangle); owned by the function, it goes with
-  // the module, which drops every use before freeing.
-  for (auto& [label, state] : labels_) {
-    if (!state.second) {
-      api_.LLVMAppendExistingBasicBlock(current_, state.first);
-      state.second = true;
+    else if (linkage == "private")
+    {
+        m_Api.m_LlvmSetLinkage(m_Current, LLVMPrivateLinkage);
     }
-  }
+    else if (linkage == "external")
+    {
+        // R6a.1 `export C fn`: external linkage, default visibility (the LLVM
+        // default).
+    }
+    else if (linkage == "dllexport")
+    {
+        // RF2.a1: an `export C fn` of a Windows DLL.
+        m_Api.m_LlvmSetDllStorageClass(m_Current, LLVMDLLExportStorageClass);
+    }
+    else if (linkage == "hidden")
+    {
+        // A function other CGUs call (D34): external linkage (the default), hidden
+        // visibility.
+        m_Api.m_LlvmSetVisibility(m_Current, LLVMHiddenVisibility);
+    }
+    else if (linkage == "linkonce_odr hidden")
+    {
+        // A drop helper every CGU that needs it defines (D34): the linker keeps one
+        // copy.
+        m_Api.m_LlvmSetLinkage(m_Current, LLVMLinkOnceODRLinkage);
+        m_Api.m_LlvmSetVisibility(m_Current, LLVMHiddenVisibility);
+        if (m_Comdats)
+        {
+            m_Api.m_LlvmSetComdat(
+                m_Current, m_Api.m_LlvmGetOrInsertComdat(m_Resources.m_Module, Lowering::SymbolOf(callee).c_str()));
+        }
+    }
+    else
+    {
+        LlvmInternal::SinkError("define @" + Lowering::SymbolOf(callee) + " linkage " + linkage);
+    }
+    AddAttributes(m_Current, nullptr, static_cast<unsigned>(LLVMAttributeFunctionIndex), attributes);
+    m_Parameters.clear();
+    unsigned index = 0;
+    if (callee.m_Sret)
+    {
+        auto* sret = m_Api.m_LlvmGetParam(m_Current, index++);
+        const auto* spelled = LocalName("%ret");
+        m_Api.m_LlvmSetValueName2(sret, spelled, std::strlen(spelled));
+        m_Parameters["%ret"] = MakeRef(sret);
+    }
+    for (const auto& parameterEntry : parameterList)
+    {
+        AddAttributes(m_Current, nullptr, index + 1, parameterEntry.m_Attributes);
+        auto* argument = m_Api.m_LlvmGetParam(m_Current, index++);
+        const auto* spelled = LocalName(parameterEntry.m_Name);
+        m_Api.m_LlvmSetValueName2(argument, spelled, std::strlen(spelled));
+        m_Parameters[parameterEntry.m_Name] = MakeRef(argument);
+    }
 }
-LLVMBasicBlockRef LlvmSink::BlockFor(const std::string& label) {
-  auto found = labels_.find(label);
-  if (found == labels_.end()) {
-    auto* created = api_.LLVMCreateBasicBlockInContext(
-        context_, keep_names_ ? label.c_str() : "");
-    found = labels_.emplace(label, std::make_pair(created, false)).first;
-  }
-  return found->second.first;
+void LlvmSink::Open(const std::string& name, IrType)
+{
+    if (!m_Current)
+    {
+        LlvmInternal::SinkError("body of @" + name + " opened without a definition");
+    }
+    m_Entry = m_Api.m_LlvmAppendBasicBlockInContext(m_Context, m_Current, "entry");
+    m_Api.m_LlvmPositionBuilderAtEnd(m_Resources.m_Builder, m_Entry);
+    m_FrameEnd = nullptr;
+    m_Temporary = 0;
+    m_Labels.clear();
+    // The builder names the first block `entry` (FunctionBuilder::open); a phi or
+    // branch may name it like any other label.
+    m_Labels.emplace("entry", std::make_pair(m_Entry, true));
 }
-void LlvmSink::begin(const std::string& label) {
-  auto* target = BlockFor(label);
-  labels_[label].second = true;
-  api_.LLVMAppendExistingBasicBlock(current_, target);
-  api_.LLVMPositionBuilderAtEnd(resources_.builder, target);
+void LlvmSink::Close()
+{
+    for (const auto& [k_Label, k_State] : m_Labels)
+    {
+        if (!k_State.second)
+        {
+            const auto k_Message = "branch to %" + k_Label + ", which never begins";
+            AdoptUnbegun();
+            RecordError(k_Message);
+            break;
+        }
+    }
+    m_Current = nullptr;
+    m_Entry = nullptr;
+    m_FrameEnd = nullptr;
+    m_Parameters.clear();
+    m_Labels.clear();
 }
-Ref LlvmSink::parameter(const std::string& name) {
-  auto found = parameters_.find(name);
-  if (found == parameters_.end()) {
-    llvm_internal::SinkError("no parameter " + name);
-  }
-  return found->second;
+void LlvmSink::AdoptUnbegun()
+{
+    if (!m_Current)
+    {
+        return;
+    }
+    // A label referenced but never begun is a detached block a terminator still
+    // uses. Deleting it is unsafe (LLVMDeleteBasicBlock erases from a parent it
+    // lacks, and the branch would dangle); owned by the function, it goes with
+    // the module, which drops every use before freeing.
+    for (auto& [k_Label, state] : m_Labels)
+    {
+        if (!state.second)
+        {
+            m_Api.m_LlvmAppendExistingBasicBlock(m_Current, state.first);
+            state.second = true;
+        }
+    }
 }
-void LlvmSink::PositionFrame() {
-  auto* next = frame_end_ ? api_.LLVMGetNextInstruction(frame_end_)
-                          : api_.LLVMGetFirstInstruction(entry_);
-  if (next) {
-    api_.LLVMPositionBuilderBefore(resources_.frame_builder, next);
-  } else {
-    api_.LLVMPositionBuilderAtEnd(resources_.frame_builder, entry_);
-  }
-  if (resources_.di) {
-    // Positioning before an instruction takes its location; slots keep the
-    // declaration's.
-    api_.LLVMSetCurrentDebugLocation2(resources_.frame_builder,
-                                      frame_location_);
-  }
+auto LlvmSink::BlockFor(const std::string& label) -> LLVMBasicBlockRef
+{
+    auto found = m_Labels.find(label);
+    if (found == m_Labels.end())
+    {
+        auto* created = m_Api.m_LlvmCreateBasicBlockInContext(m_Context, m_KeepNames ? label.c_str() : "");
+        found = m_Labels.emplace(label, std::make_pair(created, false)).first;
+    }
+    return found->second.first;
 }
-Ref LlvmSink::frame_alloca(const std::string& slot, IrType ir) {
-  PositionFrame();
-  frame_end_ = api_.LLVMBuildAlloca(resources_.frame_builder, LlvmType(ir),
-                                    LocalName(slot));
-  return MakeRef(frame_end_);
+void LlvmSink::begin(const std::string& label)
+{
+    auto* target = BlockFor(label);
+    m_Labels[label].second = true;
+    m_Api.m_LlvmAppendExistingBasicBlock(m_Current, target);
+    m_Api.m_LlvmPositionBuilderAtEnd(m_Resources.m_Builder, target);
 }
-void LlvmSink::frame_store(Ref stored, IrType, Ref dest) {
-  PositionFrame();
-  frame_end_ = api_.LLVMBuildStore(resources_.frame_builder, ValueOf(stored),
-                                   ValueOf(dest));
+auto LlvmSink::ParamRef(const std::string& name) -> Ref
+{
+    auto found = m_Parameters.find(name);
+    if (found == m_Parameters.end())
+    {
+        LlvmInternal::SinkError("no parameter " + name);
+    }
+    return found->second;
+}
+void LlvmSink::PositionFrame()
+{
+    auto* next = m_FrameEnd ? m_Api.m_LlvmGetNextInstruction(m_FrameEnd) : m_Api.m_LlvmGetFirstInstruction(m_Entry);
+    if (next)
+    {
+        m_Api.m_LlvmPositionBuilderBefore(m_Resources.m_FrameBuilder, next);
+    }
+    else
+    {
+        m_Api.m_LlvmPositionBuilderAtEnd(m_Resources.m_FrameBuilder, m_Entry);
+    }
+    if (m_Resources.m_Di)
+    {
+        // Positioning before an instruction takes its location; slots keep the
+        // declaration's.
+        m_Api.m_LlvmSetCurrentDebugLocation2(m_Resources.m_FrameBuilder, m_FrameLocation);
+    }
+}
+auto LlvmSink::FrameAlloca(const std::string& slot, IrType ir) -> Ref
+{
+    PositionFrame();
+    m_FrameEnd = m_Api.m_LlvmBuildAlloca(m_Resources.m_FrameBuilder, LlvmType(ir), LocalName(slot));
+    return MakeRef(m_FrameEnd);
+}
+void LlvmSink::FrameStore(Ref stored, IrType, Ref dest)
+{
+    PositionFrame();
+    m_FrameEnd = m_Api.m_LlvmBuildStore(m_Resources.m_FrameBuilder, ValueOf(stored), ValueOf(dest));
 }
 
-}  // namespace Agni
+} // namespace Agni

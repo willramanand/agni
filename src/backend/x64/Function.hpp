@@ -9,25 +9,28 @@
 #include "backend/x64/Object.hpp"
 #include "ir/Builder.hpp"
 
-namespace Agni::x64 {
+namespace Agni::X64
+{
 
-struct FunctionEnvironment {
-  Lowering::IrTypes& types;
-  const std::vector<ModVal>& module_values;
-  const std::unordered_set<std::string>& local_symbols;
-  bool is_windows;
-  bool debug_lines;
+struct FunctionEnvironment
+{
+    Lowering::IrTypes& m_Types;
+    const std::vector<ModVal>& m_ModuleValues;
+    const std::unordered_set<std::string>& m_LocalSymbols;
+    bool m_IsWindows;
+    bool m_DebugLines;
 };
 
-struct EncodedFunction {
-  std::vector<uint8_t> code;
-  std::vector<ObjReloc> relocs;
-  std::vector<DbgLineEntry> lines;
-  std::string error;
+struct EncodedFunction
+{
+    std::vector<uint8_t> m_Code;
+    std::vector<ObjReloc> m_Relocs;
+    std::vector<DbgLineEntry> m_Lines;
+    std::string m_Error;
 };
 
 // Assign stack slots in the function record and return owned machine code.
 // All references in the environment are borrowed for this call only.
-EncodedFunction EncodeFunction(FastFunc& fn, FunctionEnvironment environment);
+auto EncodeFunction(FastFunc& fn, FunctionEnvironment environment) -> EncodedFunction;
 
-}  // namespace Agni::x64
+} // namespace Agni::X64

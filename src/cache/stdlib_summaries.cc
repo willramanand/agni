@@ -70,7 +70,7 @@ SummaryFile CollectStdSummaries(const Program& program, const Partition& cgus,
         continue;
       }
       if ((copies && copies->Has(&f)) ||
-          (cgus.cross_unit_inline && CopiedFrom(cgus, f))) {
+          (cgus.m_CrossUnitInline && CopiedFrom(cgus, f))) {
         continue;
       }
       if (f.m_Parameters.size() > kSummaryParameterLimit ||
@@ -147,16 +147,16 @@ SummaryReachMap CollectStdSummaryReach(const Program& program,
     const std::unordered_map<std::string, SummaryFunctionReach>*
         prev_local_unit = nullptr;
     if (previous_local && !local_pbytes.empty()) {
-      if (const auto it = previous_local->units.find(local_pbytes);
-          it != previous_local->units.end()) {
+      if (const auto it = previous_local->m_Units.find(local_pbytes);
+          it != previous_local->m_Units.end()) {
         prev_local_unit = &it->second;
       }
     }
     const std::unordered_map<std::string, SummaryFunctionReach>* prev_std_unit =
         nullptr;
     if (previous_std) {
-      if (const auto it = previous_std->units.find(std_pbytes);
-          it != previous_std->units.end()) {
+      if (const auto it = previous_std->m_Units.find(std_pbytes);
+          it != previous_std->m_Units.end()) {
         prev_std_unit = &it->second;
       }
     }
@@ -194,7 +194,7 @@ SummaryReachMap CollectStdSummaryReach(const Program& program,
       }
     }
     if (ok) {
-      out.units.emplace(std_pbytes, std::move(unit_entries));
+      out.m_Units.emplace(std_pbytes, std::move(unit_entries));
     }
   }
   return out;

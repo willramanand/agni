@@ -8,259 +8,314 @@
 #include "link/CoffInspection.hpp"
 #include "link/StdBundle.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace link_internal {
+namespace LinkInternal
+{
 // MSVC/clang-cl per-binary private COMDATs (immutable string/float/SIMD
 // constant pools and inline UCRT/security helper wrappers) are intentionally
 // emitted into each PE binary independently and never exported across DLL
 // boundaries; they must not trigger Rule 3/4 duplicate-definition kick-outs
 // between EXE and DLL candidates.
-bool IsMsvcPrivateComdatSymbol(std::string_view name) {
-  if (name.starts_with("??_C@") || name.starts_with("__real@") ||
-      name.starts_with("__xmm@") || name.starts_with("__ymm@") ||
-      name.starts_with("__zmm@")) {
+auto IsMsvcPrivateComdatSymbol(std::string_view name) -> bool
+{
+    if (name.starts_with("??_C@") || name.starts_with("__real@") || name.starts_with("__xmm@") ||
+        name.starts_with("__ymm@") || name.starts_with("__zmm@"))
+    {
+        return true;
+    }
+    static constexpr std::string_view k_PrivateExact[] = {
+        "_fltused",
+        "__local_stdio_printf_options",
+        "__local_stdio_scanf_options",
+        "printf",
+        "fprintf",
+        "sprintf",
+        "snprintf",
+        "vprintf",
+        "vfprintf",
+        "vsprintf",
+        "vsnprintf",
+        "sscanf",
+        "vsscanf",
+        "_vfprintf_l",
+        "_vsnprintf_l",
+        "_vsprintf_l",
+        "_vsscanf_l",
+        "_snprintf_l",
+        "_sprintf_l",
+        "_vsnprintf",
+        "_vsprintf",
+    };
+    for (const auto k_Sym : k_PrivateExact)
+    {
+        if (name == k_Sym)
+        {
+            return true;
+        }
+    }
+    static constexpr std::string_view k_PrivatePrefixes[] = {
+        "__security_", "__chkstk",        "_chkstk",   "__C_specific_handler",
+        "__GSHandler", "__isa_available", "__vcrt_",   "__acrt_",
+        "__scrt_",     "_RTC_",           "__report_",
+    };
+    for (const auto k_Prefix : k_PrivatePrefixes)
+    {
+        if (name.starts_with(k_Prefix))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace LinkInternal
+auto IsExportableDevDepsSymbol(std::string_view name) -> bool
+{
+    if (name.empty() || name.size() > 512)
+    {
+        return false;
+    }
+    if (name.front() == '.' || name.front() == '?' || name.front() == '@')
+    {
+        return false;
+    }
+    for (const char k_C : name)
+    {
+        const bool k_Ok = (k_C >= 'A' && k_C <= 'Z') || (k_C >= 'a' && k_C <= 'z') || (k_C >= '0' && k_C <= '9') ||
+                          k_C == '_' || k_C == '.' || k_C == '$';
+        if (!k_Ok)
+        {
+            return false;
+        }
+    }
+    static constexpr std::string_view k_BlockedExact[] = {
+        "main",
+        "wmain",
+        "WinMain",
+        "wWinMain",
+        "DllMain",
+        "_DllMainCRTStartup",
+        "mainCRTStartup",
+        "wmainCRTStartup",
+        "__local_stdio_printf_options",
+        "__local_stdio_scanf_options",
+        "printf",
+        "fprintf",
+        "sprintf",
+        "snprintf",
+        "vprintf",
+        "vfprintf",
+        "vsprintf",
+        "vsnprintf",
+        "sscanf",
+        "vsscanf",
+        "_vfprintf_l",
+        "_vsnprintf_l",
+        "_vsprintf_l",
+        "_vsscanf_l",
+        "_snprintf_l",
+        "_sprintf_l",
+        "_vsnprintf",
+        "_vsprintf",
+    };
+    for (const auto k_Blocked : k_BlockedExact)
+    {
+        if (name == k_Blocked)
+        {
+            return false;
+        }
+    }
+    static constexpr std::string_view k_BlockedPrefixes[] = {
+        "__security_", "__chkstk",        "_chkstk",   "__C_specific_handler",
+        "__GSHandler", "__isa_available", "__vcrt_",   "__acrt_",
+        "__scrt_",     "_RTC_",           "__report_",
+    };
+    for (const auto k_Prefix : k_BlockedPrefixes)
+    {
+        if (name.starts_with(k_Prefix))
+        {
+            return false;
+        }
+    }
     return true;
-  }
-  static constexpr std::string_view kPrivateExact[] = {
-      "_fltused",
-      "__local_stdio_printf_options",
-      "__local_stdio_scanf_options",
-      "printf",
-      "fprintf",
-      "sprintf",
-      "snprintf",
-      "vprintf",
-      "vfprintf",
-      "vsprintf",
-      "vsnprintf",
-      "sscanf",
-      "vsscanf",
-      "_vfprintf_l",
-      "_vsnprintf_l",
-      "_vsprintf_l",
-      "_vsscanf_l",
-      "_snprintf_l",
-      "_sprintf_l",
-      "_vsnprintf",
-      "_vsprintf",
-  };
-  for (const auto sym : kPrivateExact) {
-    if (name == sym) {
-      return true;
-    }
-  }
-  static constexpr std::string_view kPrivatePrefixes[] = {
-      "__security_", "__chkstk",        "_chkstk",   "__C_specific_handler",
-      "__GSHandler", "__isa_available", "__vcrt_",   "__acrt_",
-      "__scrt_",     "_RTC_",           "__report_",
-  };
-  for (const auto prefix : kPrivatePrefixes) {
-    if (name.starts_with(prefix)) {
-      return true;
-    }
-  }
-  return false;
-}
-}  // namespace link_internal
-bool IsExportableDevDepsSymbol(std::string_view name) {
-  if (name.empty() || name.size() > 512) {
-    return false;
-  }
-  if (name.front() == '.' || name.front() == '?' || name.front() == '@') {
-    return false;
-  }
-  for (const char c : name) {
-    const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-                    (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '$';
-    if (!ok) {
-      return false;
-    }
-  }
-  static constexpr std::string_view kBlockedExact[] = {
-      "main",
-      "wmain",
-      "WinMain",
-      "wWinMain",
-      "DllMain",
-      "_DllMainCRTStartup",
-      "mainCRTStartup",
-      "wmainCRTStartup",
-      "__local_stdio_printf_options",
-      "__local_stdio_scanf_options",
-      "printf",
-      "fprintf",
-      "sprintf",
-      "snprintf",
-      "vprintf",
-      "vfprintf",
-      "vsprintf",
-      "vsnprintf",
-      "sscanf",
-      "vsscanf",
-      "_vfprintf_l",
-      "_vsnprintf_l",
-      "_vsprintf_l",
-      "_vsscanf_l",
-      "_snprintf_l",
-      "_sprintf_l",
-      "_vsnprintf",
-      "_vsprintf",
-  };
-  for (const auto blocked : kBlockedExact) {
-    if (name == blocked) {
-      return false;
-    }
-  }
-  static constexpr std::string_view kBlockedPrefixes[] = {
-      "__security_", "__chkstk",        "_chkstk",   "__C_specific_handler",
-      "__GSHandler", "__isa_available", "__vcrt_",   "__acrt_",
-      "__scrt_",     "_RTC_",           "__report_",
-  };
-  for (const auto prefix : kBlockedPrefixes) {
-    if (name.starts_with(prefix)) {
-      return false;
-    }
-  }
-  return true;
 }
 
-std::vector<bool> PartitionDevDepsWindows(
-    const std::vector<CoffSymbolSummary>& exe_objects,
-    const std::vector<DevDepsCandidate>& candidates) {
-  const std::size_t n = candidates.size();
-  std::vector<bool> in_dll(n, false);
-  std::unordered_set<std::string_view> exe_undefs;
-  std::unordered_set<std::string_view> exe_defs;
+auto PartitionDevDepsWindows(const std::vector<CoffSymbolSummary>& exeObjects,
+                             const std::vector<DevDepsCandidate>& candidates) -> std::vector<bool>
+{
+    const std::size_t k_N = candidates.size();
+    std::vector<bool> inDll(k_N, false);
+    std::unordered_set<std::string_view> exeUndefs;
+    std::unordered_set<std::string_view> exeDefs;
 
-  auto add_to_exe = [&](const CoffSymbolSummary& s) {
-    for (const auto& sym : s.undefined) {
-      exe_undefs.insert(sym);
+    const auto k_AddToExe = [&](const CoffSymbolSummary& s)
+    {
+        for (const auto& sym : s.m_Undefined)
+        {
+            exeUndefs.insert(sym);
+        }
+        for (const auto& sym : s.m_DefinedCode)
+        {
+            if (!LinkInternal::IsMsvcPrivateComdatSymbol(sym))
+            {
+                exeDefs.insert(sym);
+            }
+        }
+        for (const auto& sym : s.m_DefinedData)
+        {
+            if (!LinkInternal::IsMsvcPrivateComdatSymbol(sym))
+            {
+                exeDefs.insert(sym);
+            }
+        }
+    };
+    for (const auto& obj : exeObjects)
+    {
+        k_AddToExe(obj);
     }
-    for (const auto& sym : s.defined_code) {
-      if (!link_internal::IsMsvcPrivateComdatSymbol(sym)) {
-        exe_defs.insert(sym);
-      }
+    for (std::size_t i = 0; i < k_N; ++i)
+    {
+        const auto& c = candidates[i];
+        bool ok = c.m_Eligible && !c.m_Symbols.m_HasWeakExternal;
+        if (ok && c.m_Kind == DevDepsCandidate::Kind::StdCgu)
+        {
+            if (c.m_Symbols.m_HasCrtSection || c.m_Symbols.m_HasDrectve)
+            {
+                ok = false;
+            }
+        }
+        if (ok)
+        {
+            inDll[i] = true;
+        }
+        else
+        {
+            k_AddToExe(c.m_Symbols);
+        }
     }
-    for (const auto& sym : s.defined_data) {
-      if (!link_internal::IsMsvcPrivateComdatSymbol(sym)) {
-        exe_defs.insert(sym);
-      }
-    }
-  };
-  for (const auto& obj : exe_objects) {
-    add_to_exe(obj);
-  }
-  for (std::size_t i = 0; i < n; ++i) {
-    const auto& c = candidates[i];
-    bool ok = c.eligible && !c.symbols.has_weak_external;
-    if (ok && c.kind == DevDepsCandidate::Kind::kStdCgu) {
-      if (c.symbols.has_crt_section || c.symbols.has_drectve) {
-        ok = false;
-      }
-    }
-    if (ok) {
-      in_dll[i] = true;
-    } else {
-      add_to_exe(c.symbols);
-    }
-  }
 
-  bool changed = true;
-  while (changed) {
-    changed = false;
-    for (std::size_t i = 0; i < n; ++i) {
-      if (!in_dll[i]) {
-        continue;
-      }
-      const auto& s = candidates[i].symbols;
-      bool kick = false;
-      // Rule 1: never put a candidate in the DLL if EXE references any of its
-      // DATA symbols.
-      for (const auto& sym : s.defined_data) {
-        if (exe_undefs.contains(sym)) {
-          kick = true;
-          break;
+    bool changed = true;
+    while (changed)
+    {
+        changed = false;
+        for (std::size_t i = 0; i < k_N; ++i)
+        {
+            if (!inDll[i])
+            {
+                continue;
+            }
+            const auto& s = candidates[i].m_Symbols;
+            bool kick = false;
+            // Rule 1: never put a candidate in the DLL if EXE references any of its
+            // DATA symbols.
+            for (const auto& sym : s.m_DefinedData)
+            {
+                if (exeUndefs.contains(sym))
+                {
+                    kick = true;
+                    break;
+                }
+            }
+            // Rule 2: never put a candidate in the DLL if EXE references a
+            // non-exportable code sym.
+            if (!kick)
+            {
+                for (const auto& sym : s.m_DefinedCode)
+                {
+                    if (exeUndefs.contains(sym) && !IsExportableDevDepsSymbol(sym))
+                    {
+                        kick = true;
+                        break;
+                    }
+                }
+            }
+            // Rule 3: DLL must be self-contained (never reference a symbol defined in
+            // EXE).
+            if (!kick)
+            {
+                for (const auto& sym : s.m_Undefined)
+                {
+                    if (exeDefs.contains(sym))
+                    {
+                        kick = true;
+                        break;
+                    }
+                }
+            }
+            // Rule 4: never define the same symbol in BOTH the EXE and the DLL
+            // (prevents duplicate definitions, COMDAT/linkonce_odr identity splits,
+            // dyn/vtable splits, or user overrides).
+            if (!kick)
+            {
+                for (const auto& sym : s.m_DefinedCode)
+                {
+                    if (exeDefs.contains(sym))
+                    {
+                        kick = true;
+                        break;
+                    }
+                }
+            }
+            if (!kick)
+            {
+                for (const auto& sym : s.m_DefinedData)
+                {
+                    if (exeDefs.contains(sym))
+                    {
+                        kick = true;
+                        break;
+                    }
+                }
+            }
+            if (kick)
+            {
+                inDll[i] = false;
+                k_AddToExe(s);
+                changed = true;
+            }
         }
-      }
-      // Rule 2: never put a candidate in the DLL if EXE references a
-      // non-exportable code sym.
-      if (!kick) {
-        for (const auto& sym : s.defined_code) {
-          if (exe_undefs.contains(sym) && !IsExportableDevDepsSymbol(sym)) {
-            kick = true;
-            break;
-          }
-        }
-      }
-      // Rule 3: DLL must be self-contained (never reference a symbol defined in
-      // EXE).
-      if (!kick) {
-        for (const auto& sym : s.undefined) {
-          if (exe_defs.contains(sym)) {
-            kick = true;
-            break;
-          }
-        }
-      }
-      // Rule 4: never define the same symbol in BOTH the EXE and the DLL
-      // (prevents duplicate definitions, COMDAT/linkonce_odr identity splits,
-      // dyn/vtable splits, or user overrides).
-      if (!kick) {
-        for (const auto& sym : s.defined_code) {
-          if (exe_defs.contains(sym)) {
-            kick = true;
-            break;
-          }
-        }
-      }
-      if (!kick) {
-        for (const auto& sym : s.defined_data) {
-          if (exe_defs.contains(sym)) {
-            kick = true;
-            break;
-          }
-        }
-      }
-      if (kick) {
-        in_dll[i] = false;
-        add_to_exe(s);
-        changed = true;
-      }
     }
-  }
 
-  std::size_t dll_std = 0;
-  std::size_t dll_vendor = 0;
-  bool has_runtime_candidate = false;
-  bool runtime_in_dll = false;
-  std::unordered_set<std::string_view> exports;
-  for (std::size_t i = 0; i < n; ++i) {
-    const auto& c = candidates[i];
-    if (c.kind == DevDepsCandidate::Kind::kRuntime) {
-      has_runtime_candidate = true;
-      runtime_in_dll = in_dll[i];
+    std::size_t dllStd = 0;
+    std::size_t dllVendor = 0;
+    bool hasRuntimeCandidate = false;
+    bool runtimeInDll = false;
+    std::unordered_set<std::string_view> exports;
+    for (std::size_t i = 0; i < k_N; ++i)
+    {
+        const auto& c = candidates[i];
+        if (c.m_Kind == DevDepsCandidate::Kind::Runtime)
+        {
+            hasRuntimeCandidate = true;
+            runtimeInDll = inDll[i];
+        }
+        if (!inDll[i])
+        {
+            continue;
+        }
+        if (c.m_Kind == DevDepsCandidate::Kind::StdCgu)
+        {
+            ++dllStd;
+        }
+        else if (c.m_Kind == DevDepsCandidate::Kind::VendorArchive)
+        {
+            ++dllVendor;
+        }
+        for (const auto& sym : c.m_Symbols.m_DefinedCode)
+        {
+            if (IsExportableDevDepsSymbol(sym))
+            {
+                exports.insert(sym);
+            }
+        }
     }
-    if (!in_dll[i]) {
-      continue;
+    if ((hasRuntimeCandidate && !runtimeInDll) || (dllVendor == 0 && dllStd < k_StdBundleMinObjects) ||
+        exports.empty() || exports.size() > k_DevDepsMaxExports)
+    {
+        return {};
     }
-    if (c.kind == DevDepsCandidate::Kind::kStdCgu) {
-      ++dll_std;
-    } else if (c.kind == DevDepsCandidate::Kind::kVendorArchive) {
-      ++dll_vendor;
-    }
-    for (const auto& sym : c.symbols.defined_code) {
-      if (IsExportableDevDepsSymbol(sym)) {
-        exports.insert(sym);
-      }
-    }
-  }
-  if ((has_runtime_candidate && !runtime_in_dll) ||
-      (dll_vendor == 0 && dll_std < kStdBundleMinObjects) || exports.empty() ||
-      exports.size() > kDevDepsMaxExports) {
-    return {};
-  }
-  return in_dll;
+    return inDll;
 }
 
-}  // namespace Agni
+} // namespace Agni

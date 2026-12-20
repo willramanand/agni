@@ -29,520 +29,628 @@
 #include "source/Span.hpp"
 #include "typed_walk.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-using reach_internal::CollectConcreteNominalsImpl;
-using reach_internal::ForEachDynConformanceMethod;
+using ReachInternal::CollectConcreteNominalsImpl;
+using ReachInternal::ForEachDynConformanceMethod;
 using typed_walk::walk_reach_expr_impl;
 using typed_walk::walk_reach_stmt_impl;
 
-bool ReachabilityEnabled(const ReachabilityOptions& opts) {
-  if (opts.disabled) {
-    return false;
-  }
-  const auto raw = TryEnvironmentValue("AGNI_INTERNAL_REACHABILITY");
-  return !raw || !*raw || **raw != "off";
+auto ReachabilityEnabled(const ReachabilityOptions& opts) -> bool
+{
+    if (opts.m_Disabled)
+    {
+        return false;
+    }
+    const auto k_Raw = TryEnvironmentValue("AGNI_INTERNAL_REACHABILITY");
+    return !k_Raw || !*k_Raw || **k_Raw != "off";
 }
-std::expected<Reachability, ReachabilityError> ComputeReachability(
-    const Program& program, Partition& partition,
-    const ReachabilityOptions& opts, const ReachabilityExpander& expander,
-    const ReachabilityReplay& replay) {
-  Reachability reach;
-  if (!ReachabilityEnabled(opts)) {
-    reach.pruned = false;
-    return reach;
-  }
-  reach.pruned = true;
-  if (program.m_Units.empty()) {
-    return reach;
-  }
-  std::optional<ReachabilityError> fatal_error;
+auto ComputeReachability(const Program& program, Partition& partition, const ReachabilityOptions& opts,
+                         const ReachabilityExpander& expander, const ReachabilityReplay& replay)
+    -> std::expected<Reachability, ReachabilityError>
+{
+    Reachability reach;
+    if (!ReachabilityEnabled(opts))
+    {
+        reach.m_Pruned = false;
+        return reach;
+    }
+    reach.m_Pruned = true;
+    if (program.m_Units.empty())
+    {
+        return reach;
+    }
+    std::optional<ReachabilityError> fatalError;
 
-  std::unordered_map<const Function*, size_t> fn_unit;
-  size_t est_fns = 0;
-  for (const auto& u : program.m_Units) {
-    est_fns +=
-        u->m_Module.m_Functions.size() + u->m_Module.m_SynthesizedMethods.size();
-  }
-  fn_unit.reserve(est_fns);
-  reach.reachable_functions.reserve(est_fns);
-  std::vector<std::unordered_map<std::string_view, const Function*>>
-      unit_extern_fns(program.m_Units.size());
-  std::vector<std::unordered_map<std::string_view, const GlobalDeclaration*>>
-      unit_extern_globals(program.m_Units.size());
-  for (size_t u = 0; u < program.m_Units.size(); ++u) {
-    for (const auto& f : program.m_Units[u]->m_Module.m_Functions) {
-      fn_unit.emplace(&f, u);
-      if (f.m_CAbi == Function::CAbi::Extern && !f.m_LinkName.empty()) {
-        unit_extern_fns[u].emplace(f.m_LinkName, &f);
-      }
-      if (f.m_AsyncPoll) {
-        fn_unit.emplace(f.m_AsyncPoll, u);
-      }
+    std::unordered_map<const Function*, size_t> fnUnit;
+    size_t estFns = 0;
+    for (const auto& u : program.m_Units)
+    {
+        estFns += u->m_Module.m_Functions.size() + u->m_Module.m_SynthesizedMethods.size();
     }
-    for (const auto& fp : program.m_Units[u]->m_Module.m_SynthesizedMethods) {
-      fn_unit.emplace(fp.get(), u);
-      if (fp->m_AsyncPoll) {
-        fn_unit.emplace(fp->m_AsyncPoll, u);
-      }
-    }
-    for (const auto& g : program.m_Units[u]->m_Module.m_Globals) {
-      if (g.m_CExtern) {
-        const std::string_view sym = g.m_LinkName.empty()
-                                         ? std::string_view(g.m_Name)
-                                         : std::string_view(g.m_LinkName);
-        if (!sym.empty()) {
-          unit_extern_globals[u].emplace(sym, &g);
+    fnUnit.reserve(estFns);
+    reach.m_ReachableFunctions.reserve(estFns);
+    std::vector<std::unordered_map<std::string_view, const Function*>> unitExternFns(program.m_Units.size());
+    std::vector<std::unordered_map<std::string_view, const GlobalDeclaration*>> unitExternGlobals(
+        program.m_Units.size());
+    for (size_t u = 0; u < program.m_Units.size(); ++u)
+    {
+        for (const auto& f : program.m_Units[u]->m_Module.m_Functions)
+        {
+            fnUnit.emplace(&f, u);
+            if (f.m_CAbi == Function::CAbi::Extern && !f.m_LinkName.empty())
+            {
+                unitExternFns[u].emplace(f.m_LinkName, &f);
+            }
+            if (f.m_AsyncPoll)
+            {
+                fnUnit.emplace(f.m_AsyncPoll, u);
+            }
         }
-      }
-    }
-  }
-  auto require_fn_unit = [&](const Function* f) -> std::optional<size_t> {
-    const auto it = fn_unit.find(f);
-    if (it == fn_unit.end()) {
-      if (!fatal_error) {
-        fatal_error = ReachabilityError{
-            ReachabilityError::Kind::kInternalError,
-            "internal compiler error: missing declaring unit for reachable "
-            "function '" +
-                f->m_LinkName + "'"};
-      }
-      return std::nullopt;
-    }
-    return it->second;
-  };
-
-  struct InstReq {
-    std::shared_ptr<const InstanceCall> call;
-    Span span;
-    size_t span_unit;
-  };
-
-  std::vector<const Function*> fn_worklist;
-  fn_worklist.reserve(std::min<size_t>(est_fns, 1024));
-  std::vector<InstReq> inst_worklist;
-  std::vector<std::string_view> nominal_worklist;
-  nominal_worklist.reserve(256);
-  std::unordered_set<const Constant*> seen_constants;
-  std::unordered_set<std::string_view> seen_nominals;
-  seen_nominals.reserve(256);
-  std::unordered_set<std::string> seen_inst_keys;
-
-  // For summary-eligible non-root units (dependencies/stdlib in per-unit
-  // non-library builds): prune completely dead units (0 CGUs), but once a unit
-  // is live, retain all its non-generic functions and statics stably so caller
-  // edits never churn CGU keys, reshuffle LPT buckets, or trigger SummaryStale.
-  const bool summary_eligible_units =
-      !opts.whole_program && !opts.library && opts.fuzz_target.empty();
-  std::vector<uint8_t> unit_expanded(program.m_Units.size(), 0);
-  std::vector<uint8_t> replayed_unit_insts(program.m_Units.size(), 0);
-  std::function<void(size_t)> mark_unit_live_if_summary_eligible;
-
-  std::function<void(const Type&)> mark_type;
-  auto mark_fn = [&](const Function* f) {
-    if (!f || f->m_Builtin || !f->m_Generics.empty() || f->m_Instance) {
-      return;
-    }
-    if (f->m_CAbi == Function::CAbi::Extern) {
-      if (reach.reachable_extern_functions.insert(f).second) {
-        mark_type(f->m_Result);
-        for (const auto& p : f->m_Parameters) {
-          mark_type(p.m_Type);
+        for (const auto& fp : program.m_Units[u]->m_Module.m_SynthesizedMethods)
+        {
+            fnUnit.emplace(fp.get(), u);
+            if (fp->m_AsyncPoll)
+            {
+                fnUnit.emplace(fp->m_AsyncPoll, u);
+            }
         }
-      }
-      return;
-    }
-    const auto u = require_fn_unit(f);
-    if (!u) {
-      return;
-    }
-    if (reach.reachable_functions.insert(f).second) {
-      fn_worklist.push_back(f);
-      mark_unit_live_if_summary_eligible(*u);
-    }
-  };
-
-  auto mark_nominal_name = [&](std::string_view name) {
-    if (!name.empty() && name != "void" && seen_nominals.insert(name).second) {
-      nominal_worklist.push_back(name);
-    }
-  };
-
-  mark_type = [&](const Type& root_type) {
-    CollectConcreteNominalsImpl(root_type, mark_nominal_name);
-  };
-
-  auto queue_instance = [&](const std::shared_ptr<const InstanceCall>& call,
-                            Span span, size_t span_unit) {
-    if (!call || !call->m_Generic || call->m_Generic->m_Builtin) {
-      return;
-    }
-    for (const auto& arg : call->m_Args) {
-      if (TypeMentionsAnyParameter(arg)) {
-        return;
-      }
-    }
-    const std::string link =
-        InstanceLinkName(call->m_Generic->m_LinkName, call->m_Args);
-    if (seen_inst_keys.insert(link).second) {
-      inst_worklist.push_back({call, span, span_unit});
-    }
-  };
-
-  size_t active_unit = 0;
-  std::function<void(const Expr&)> walk_expr_node;
-  std::function<void(const Constant*)> mark_constant = [&](const Constant* c) {
-    if (!c || !seen_constants.insert(c).second) {
-      return;
-    }
-    mark_type(c->m_Type);
-    if (c->m_Expr) {
-      walk_reach_expr_impl(
-          *c->m_Expr, walk_expr_node,
-          [&](const Stmt& st) {
-            walk_reach_stmt_impl(st, walk_expr_node, mark_type);
-          },
-          mark_type);
-    }
-  };
-
-  std::function<void(const GlobalDeclaration*)> mark_static =
-      [&](const GlobalDeclaration* g) {
-        if (!g || !g->m_IsStatic) {
-          return;
+        for (const auto& g : program.m_Units[u]->m_Module.m_Globals)
+        {
+            if (g.m_CExtern)
+            {
+                const std::string_view k_Sym =
+                    g.m_LinkName.empty() ? std::string_view(g.m_Name) : std::string_view(g.m_LinkName);
+                if (!k_Sym.empty())
+                {
+                    unitExternGlobals[u].emplace(k_Sym, &g);
+                }
+            }
         }
-        if (reach.reachable_statics.insert(g).second) {
-          mark_type(g->m_Type);
-          if (g->m_Initializer) {
-            const size_t saved_unit = active_unit;
-            active_unit = g->m_Unit;
+    }
+    auto requireFnUnit = [&](const Function* f) -> std::optional<size_t>
+    {
+        const auto k_It = fnUnit.find(f);
+        if (k_It == fnUnit.end())
+        {
+            if (!fatalError)
+            {
+                fatalError = ReachabilityError{ReachabilityError::Kind::InternalError,
+                                               "internal compiler error: missing declaring unit for reachable "
+                                               "function '" +
+                                                   f->m_LinkName + "'"};
+            }
+            return std::nullopt;
+        }
+        return k_It->second;
+    };
+
+    struct InstReq
+    {
+        std::shared_ptr<const InstanceCall> m_Call;
+        Span m_Span;
+        size_t m_SpanUnit;
+    };
+
+    std::vector<const Function*> fnWorklist;
+    fnWorklist.reserve(std::min<size_t>(estFns, 1024));
+    std::vector<InstReq> instWorklist;
+    std::vector<std::string_view> nominalWorklist;
+    nominalWorklist.reserve(256);
+    std::unordered_set<const Constant*> seenConstants;
+    std::unordered_set<std::string_view> seenNominals;
+    seenNominals.reserve(256);
+    std::unordered_set<std::string> seenInstKeys;
+
+    // For summary-eligible non-root units (dependencies/stdlib in per-unit
+    // non-library builds): prune completely dead units (0 CGUs), but once a unit
+    // is live, retain all its non-generic functions and statics stably so caller
+    // edits never churn CGU keys, reshuffle LPT buckets, or trigger SummaryStale.
+    const bool k_SummaryEligibleUnits = !opts.m_WholeProgram && !opts.m_Library && opts.m_FuzzTarget.empty();
+    std::vector<uint8_t> unitExpanded(program.m_Units.size(), 0);
+    std::vector<uint8_t> replayedUnitInsts(program.m_Units.size(), 0);
+    std::function<void(size_t)> markUnitLiveIfSummaryEligible;
+
+    std::function<void(const Type&)> markType;
+    auto markFn = [&](const Function* f)
+    {
+        if (!f || f->m_Builtin || !f->m_Generics.empty() || f->m_Instance)
+        {
+            return;
+        }
+        if (f->m_CAbi == Function::CAbi::Extern)
+        {
+            if (reach.m_ReachableExternFunctions.insert(f).second)
+            {
+                markType(f->m_Result);
+                for (const auto& p : f->m_Parameters)
+                {
+                    markType(p.m_Type);
+                }
+            }
+            return;
+        }
+        const auto k_U = requireFnUnit(f);
+        if (!k_U)
+        {
+            return;
+        }
+        if (reach.m_ReachableFunctions.insert(f).second)
+        {
+            fnWorklist.push_back(f);
+            markUnitLiveIfSummaryEligible(*k_U);
+        }
+    };
+
+    auto markNominalName = [&](std::string_view name)
+    {
+        if (!name.empty() && name != "void" && seenNominals.insert(name).second)
+        {
+            nominalWorklist.push_back(name);
+        }
+    };
+
+    markType = [&](const Type& rootType)
+    {
+        CollectConcreteNominalsImpl(rootType, markNominalName);
+    };
+
+    auto queueInstance = [&](const std::shared_ptr<const InstanceCall>& call, Span span, size_t spanUnit)
+    {
+        if (!call || !call->m_Generic || call->m_Generic->m_Builtin)
+        {
+            return;
+        }
+        for (const auto& arg : call->m_Args)
+        {
+            if (TypeMentionsAnyParameter(arg))
+            {
+                return;
+            }
+        }
+        const std::string k_Link = InstanceLinkName(call->m_Generic->m_LinkName, call->m_Args);
+        if (seenInstKeys.insert(k_Link).second)
+        {
+            instWorklist.push_back({call, span, spanUnit});
+        }
+    };
+
+    size_t activeUnit = 0;
+    std::function<void(const Expr&)> walkExprNode;
+    std::function<void(const Constant*)> markConstant = [&](const Constant* c)
+    {
+        if (!c || !seenConstants.insert(c).second)
+        {
+            return;
+        }
+        markType(c->m_Type);
+        if (c->m_Expr)
+        {
             walk_reach_expr_impl(
-                *g->m_Initializer, walk_expr_node,
-                [&](const Stmt& st) {
-                  walk_reach_stmt_impl(st, walk_expr_node, mark_type);
+                *c->m_Expr, walkExprNode,
+                [&](const Stmt& st)
+                {
+                    walk_reach_stmt_impl(st, walkExprNode, markType);
                 },
-                mark_type);
-            active_unit = saved_unit;
-          }
-          mark_unit_live_if_summary_eligible(g->m_Unit);
+                markType);
         }
-      };
+    };
 
-  mark_unit_live_if_summary_eligible = [&](size_t u) {
-    if (!summary_eligible_units || u == 0 || u >= program.m_Units.size() ||
-        unit_expanded[u]) {
-      return;
-    }
-    unit_expanded[u] = true;
-    const auto& mod = program.m_Units[u]->m_Module;
-    for (const auto& uf : mod.m_Functions) {
-      if (uf.m_CAbi != Function::CAbi::Extern && uf.m_Generics.empty() &&
-          !uf.m_Test && !uf.m_Bench) {
-        mark_fn(&uf);
-      }
-    }
-    for (const auto& ufp : mod.m_SynthesizedMethods) {
-      if (ufp->m_Generics.empty()) {
-        mark_fn(ufp.get());
-      }
-    }
-    for (const auto& ug : mod.m_Globals) {
-      if (ug.m_IsStatic) {
-        mark_static(&ug);
-      }
-    }
-  };
+    std::function<void(const GlobalDeclaration*)> markStatic = [&](const GlobalDeclaration* g)
+    {
+        if (!g || !g->m_IsStatic)
+        {
+            return;
+        }
+        if (reach.m_ReachableStatics.insert(g).second)
+        {
+            markType(g->m_Type);
+            if (g->m_Initializer)
+            {
+                const size_t k_SavedUnit = activeUnit;
+                activeUnit = g->m_Unit;
+                walk_reach_expr_impl(
+                    *g->m_Initializer, walkExprNode,
+                    [&](const Stmt& st)
+                    {
+                        walk_reach_stmt_impl(st, walkExprNode, markType);
+                    },
+                    markType);
+                activeUnit = k_SavedUnit;
+            }
+            markUnitLiveIfSummaryEligible(g->m_Unit);
+        }
+    };
 
-  auto mark_link_name = [&](std::string_view link) {
-    if (link.empty()) {
-      return;
-    }
-    if (active_unit < unit_extern_fns.size()) {
-      if (const auto ufit = unit_extern_fns[active_unit].find(link);
-          ufit != unit_extern_fns[active_unit].end()) {
-        mark_fn(ufit->second);
-        return;
-      }
-    }
-    if (const auto fit = partition.functions.find(link);
-        fit != partition.functions.end()) {
-      mark_fn(fit->second);
-      return;
-    }
-    if (const auto sit = partition.statics.find(link);
-        sit != partition.statics.end()) {
-      mark_static(sit->second);
-      return;
-    }
-    if (const auto cit = partition.constants.find(link);
-        cit != partition.constants.end()) {
-      mark_constant(cit->second);
-      return;
-    }
-    if (active_unit < unit_extern_globals.size()) {
-      if (const auto ugit = unit_extern_globals[active_unit].find(link);
-          ugit != unit_extern_globals[active_unit].end()) {
-        const GlobalDeclaration* g = ugit->second;
-        if (reach.reachable_extern_globals.insert(g).second) {
-          mark_type(g->m_Type);
+    markUnitLiveIfSummaryEligible = [&](size_t u)
+    {
+        if (!k_SummaryEligibleUnits || u == 0 || u >= program.m_Units.size() || unitExpanded[u])
+        {
+            return;
         }
-        return;
-      }
-    }
-    if (const auto git = partition.foreign_globals.find(link);
-        git != partition.foreign_globals.end()) {
-      const GlobalDeclaration* g = git->second;
-      if (reach.reachable_extern_globals.insert(g).second) {
-        mark_type(g->m_Type);
-      }
-      return;
-    }
-  };
+        unitExpanded[u] = true;
+        const auto& mod = program.m_Units[u]->m_Module;
+        for (const auto& uf : mod.m_Functions)
+        {
+            if (uf.m_CAbi != Function::CAbi::Extern && uf.m_Generics.empty() && !uf.m_Test && !uf.m_Bench)
+            {
+                markFn(&uf);
+            }
+        }
+        for (const auto& ufp : mod.m_SynthesizedMethods)
+        {
+            if (ufp->m_Generics.empty())
+            {
+                markFn(ufp.get());
+            }
+        }
+        for (const auto& ug : mod.m_Globals)
+        {
+            if (ug.m_IsStatic)
+            {
+                markStatic(&ug);
+            }
+        }
+    };
 
-  walk_expr_node = [&](const Expr& e) {
-    if (e.m_InstanceCall && !e.m_InstanceCall->m_Generic->m_Builtin) {
-      queue_instance(e.m_InstanceCall, e.m_Span, active_unit);
-    }
-    if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Kind::Cast) {
-      mark_link_name(e.m_LinkName);
-    }
-    if (e.m_Kind == Expr::Kind::Cast &&
-        (e.m_DynInterface || e.m_Type.InterfaceReference() ||
-         e.m_Type.OwnedClosure())) {
-      for (const auto& slot : e.m_FieldNames) {
-        mark_link_name(slot);
-      }
-      if (e.m_DynSlotCalls) {
-        for (const auto& call : *e.m_DynSlotCalls) {
-          if (call) {
-            queue_instance(call, e.m_Span, active_unit);
-          }
+    auto markLinkName = [&](std::string_view link)
+    {
+        if (link.empty())
+        {
+            return;
         }
-      }
-      ForEachDynConformanceMethod(program, e,
-                                  [&](const Function* m) { mark_fn(m); });
-    }
-  };
+        if (activeUnit < unitExternFns.size())
+        {
+            if (const auto k_Ufit = unitExternFns[activeUnit].find(link); k_Ufit != unitExternFns[activeUnit].end())
+            {
+                markFn(k_Ufit->second);
+                return;
+            }
+        }
+        if (const auto k_Fit = partition.m_Functions.find(link); k_Fit != partition.m_Functions.end())
+        {
+            markFn(k_Fit->second);
+            return;
+        }
+        if (const auto k_Sit = partition.m_Statics.find(link); k_Sit != partition.m_Statics.end())
+        {
+            markStatic(k_Sit->second);
+            return;
+        }
+        if (const auto k_Cit = partition.m_Constants.find(link); k_Cit != partition.m_Constants.end())
+        {
+            markConstant(k_Cit->second);
+            return;
+        }
+        if (activeUnit < unitExternGlobals.size())
+        {
+            if (const auto k_Ugit = unitExternGlobals[activeUnit].find(link);
+                k_Ugit != unitExternGlobals[activeUnit].end())
+            {
+                const GlobalDeclaration* g = k_Ugit->second;
+                if (reach.m_ReachableExternGlobals.insert(g).second)
+                {
+                    markType(g->m_Type);
+                }
+                return;
+            }
+        }
+        if (const auto k_Git = partition.m_ForeignGlobals.find(link); k_Git != partition.m_ForeignGlobals.end())
+        {
+            const GlobalDeclaration* g = k_Git->second;
+            if (reach.m_ReachableExternGlobals.insert(g).second)
+            {
+                markType(g->m_Type);
+            }
+            return;
+        }
+    };
 
-  auto walk_function_body = [&](const Function& f, size_t unit_idx) {
-    active_unit = unit_idx;
-    mark_type(f.m_Result);
-    for (const auto& p : f.m_Parameters) {
-      mark_type(p.m_Type);
-    }
-    if (f.m_AsyncOp) {
-      mark_type(f.m_AsyncOp->m_Type);
-    }
-    if (f.m_AsyncPoll) {
-      mark_fn(f.m_AsyncPoll);
-    }
-    if (f.m_AsyncBody) {
-      mark_fn(f.m_AsyncBody);
-    }
-    if (f.m_SummarySkipped) {
-      const auto* outgoing = replay.Outgoing(unit_idx, f);
-      if (!outgoing) {
-        if (!fatal_error) {
-          fatal_error =
-              ReachabilityError{ReachabilityError::Kind::kSummaryStale, {}};
+    walkExprNode = [&](const Expr& e)
+    {
+        if (e.m_InstanceCall && !e.m_InstanceCall->m_Generic->m_Builtin)
+        {
+            queueInstance(e.m_InstanceCall, e.m_Span, activeUnit);
         }
-        return;
-      }
-      for (const auto& c : outgoing->callees) {
-        mark_link_name(c);
-      }
-      for (const auto& t : outgoing->nominal_types) {
-        mark_nominal_name(t);
-      }
-      auto queue_calls = [&](std::span<const ReachabilityReplay::Call> calls) {
-        for (const auto& call : calls) {
-          if (call && call->m_Generic && !call->m_Generic->m_Builtin) {
-            queue_instance(call, call->m_Generic->m_Span, unit_idx);
-          }
+        if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Kind::Cast)
+        {
+            markLinkName(e.m_LinkName);
         }
-      };
-      queue_calls(replay.FunctionCalls(f));
-      if (!replayed_unit_insts[unit_idx] && unit_idx < replay.by_unit.size()) {
-        replayed_unit_insts[unit_idx] = 1;
-        queue_calls(replay.by_unit[unit_idx]);
-      }
-      return;
-    }
-    if (f.m_Body) {
-      walk_reach_stmt_impl(*f.m_Body, walk_expr_node, mark_type);
-    }
-  };
+        if (e.m_Kind == Expr::Kind::Cast &&
+            (e.m_DynInterface || e.m_Type.InterfaceReference() || e.m_Type.OwnedClosure()))
+        {
+            for (const auto& slot : e.m_FieldNames)
+            {
+                markLinkName(slot);
+            }
+            if (e.m_DynSlotCalls)
+            {
+                for (const auto& call : *e.m_DynSlotCalls)
+                {
+                    if (call)
+                    {
+                        queueInstance(call, e.m_Span, activeUnit);
+                    }
+                }
+            }
+            ForEachDynConformanceMethod(program, e,
+                                        [&](const Function* m)
+                                        {
+                                            markFn(m);
+                                        });
+        }
+    };
 
-  // --- Seed Roots ---
-  const auto& root_pkg = program.m_Units[0]->m_PackageId;
-  if (opts.is_exec && !opts.test_build && !opts.bench_build &&
-      opts.fuzz_target.empty()) {
-    for (const auto& f : program.m_Units[0]->m_Module.m_Functions) {
-      if (f.m_Name == "main") {
-        mark_fn(&f);
-      }
-    }
-  }
-  if (!opts.fuzz_target.empty()) {
-    if (const auto found = partition.functions.find(opts.fuzz_target);
-        found != partition.functions.end()) {
-      mark_fn(found->second);
-    } else {
-      for (const auto& f : program.m_Units[0]->m_Module.m_Functions) {
-        if (f.m_Name == opts.fuzz_target || f.m_LinkName == opts.fuzz_target) {
-          mark_fn(&f);
+    const auto k_WalkFunctionBody = [&](const Function& f, size_t unitIdx)
+    {
+        activeUnit = unitIdx;
+        markType(f.m_Result);
+        for (const auto& p : f.m_Parameters)
+        {
+            markType(p.m_Type);
         }
-      }
-    }
-  }
-  for (size_t u = 0; u < program.m_Units.size(); ++u) {
-    const auto& unit = *program.m_Units[u];
-    const bool root_user_unit =
-        !unit.m_ShippedStd && unit.m_PackageId == root_pkg;
-    for (const auto& f : unit.m_Module.m_Functions) {
-      if (f.m_CAbi == Function::CAbi::Export || f.m_PanicHook ||
-          (root_user_unit && ((opts.test_build && (f.m_Test || f.m_Bench)) ||
-                              (opts.bench_build && f.m_Bench)))) {
-        mark_fn(&f);
-      }
-    }
-  }
+        if (f.m_AsyncOp)
+        {
+            markType(f.m_AsyncOp->m_Type);
+        }
+        if (f.m_AsyncPoll)
+        {
+            markFn(f.m_AsyncPoll);
+        }
+        if (f.m_AsyncBody)
+        {
+            markFn(f.m_AsyncBody);
+        }
+        if (f.m_SummarySkipped)
+        {
+            const auto* outgoing = replay.Outgoing(unitIdx, f);
+            if (!outgoing)
+            {
+                if (!fatalError)
+                {
+                    fatalError = ReachabilityError{ReachabilityError::Kind::SummaryStale, {}};
+                }
+                return;
+            }
+            for (const auto& c : outgoing->m_Callees)
+            {
+                markLinkName(c);
+            }
+            for (const auto& t : outgoing->m_NominalTypes)
+            {
+                markNominalName(t);
+            }
+            const auto k_QueueCalls = [&](std::span<const ReachabilityReplay::Call> calls)
+            {
+                for (const auto& call : calls)
+                {
+                    if (call && call->m_Generic && !call->m_Generic->m_Builtin)
+                    {
+                        queueInstance(call, call->m_Generic->m_Span, unitIdx);
+                    }
+                }
+            };
+            k_QueueCalls(replay.FunctionCalls(f));
+            if (!replayedUnitInsts[unitIdx] && unitIdx < replay.m_ByUnit.size())
+            {
+                replayedUnitInsts[unitIdx] = 1;
+                k_QueueCalls(replay.m_ByUnit[unitIdx]);
+            }
+            return;
+        }
+        if (f.m_Body)
+        {
+            walk_reach_stmt_impl(*f.m_Body, walkExprNode, markType);
+        }
+    };
 
-  // --- Fixpoint Worklist ---
-  size_t walked_instances = 0;
-  while (!fatal_error && (!fn_worklist.empty() || !nominal_worklist.empty() ||
-                          !inst_worklist.empty())) {
-    while (!fatal_error && !fn_worklist.empty()) {
-      const Function* f = fn_worklist.back();
-      fn_worklist.pop_back();
-      const auto unit_opt = require_fn_unit(f);
-      if (!unit_opt) {
-        break;
-      }
-      const size_t unit_idx = *unit_opt;
-      const Function* walked = f;
-      if (program.m_HasConstFor && !f->m_SummarySkipped && f->m_Body &&
-          ContainsConstFor(*f->m_Body) && expander.expand_concrete) {
-        const Function*& exp = reach.expanded_non_generic[f];
-        if (!exp) {
-          exp = expander.expand_concrete(*f, unit_idx);
-          reach.reachable_functions.insert(exp);
-          fn_unit.emplace(exp, unit_idx);
-          if (partition.exported.contains(f)) {
-            partition.exported.insert(exp);
-          }
-          partition.functions[exp->m_LinkName] = exp;
-          if (partition.cross_unit_inline) {
-            partition.function_units.emplace(exp, unit_idx);
-          }
+    // --- Seed Roots ---
+    const auto& rootPkg = program.m_Units[0]->m_PackageId;
+    if (opts.m_IsExec && !opts.m_TestBuild && !opts.m_BenchBuild && opts.m_FuzzTarget.empty())
+    {
+        for (const auto& f : program.m_Units[0]->m_Module.m_Functions)
+        {
+            if (f.m_Name == "main")
+            {
+                markFn(&f);
+            }
         }
-        walked = exp;
-      }
-      walk_function_body(*walked, unit_idx);
     }
-    while (!fatal_error && !nominal_worklist.empty()) {
-      const std::string_view name = nominal_worklist.back();
-      nominal_worklist.pop_back();
-      if (program.m_Structures) {
-        if (const auto s_it = program.m_Structures->find(name);
-            s_it != program.m_Structures->end()) {
-          const Structure* s = s_it->second;
-          if (s->m_Destructor) {
-            mark_fn(s->m_Destructor);
-          }
-          if (s->m_InstanceOf && s->m_InstanceOf->m_Destructor && !s->m_Poisoned &&
-              std::ranges::none_of(s->m_InstanceArgs,
-                                   TypeMentionsAnyParameter)) {
-            if (reach.reachable_generic_destructors.emplace(name).second) {
-              auto call = std::make_shared<InstanceCall>();
-              call->m_Generic = s->m_InstanceOf->m_Destructor;
-              call->m_Args = s->m_InstanceArgs;
-              const auto u = require_fn_unit(call->m_Generic);
-              if (!u) {
+    if (!opts.m_FuzzTarget.empty())
+    {
+        if (const auto k_Found = partition.m_Functions.find(opts.m_FuzzTarget); k_Found != partition.m_Functions.end())
+        {
+            markFn(k_Found->second);
+        }
+        else
+        {
+            for (const auto& f : program.m_Units[0]->m_Module.m_Functions)
+            {
+                if (f.m_Name == opts.m_FuzzTarget || f.m_LinkName == opts.m_FuzzTarget)
+                {
+                    markFn(&f);
+                }
+            }
+        }
+    }
+    for (size_t u = 0; u < program.m_Units.size(); ++u)
+    {
+        const auto& unit = *program.m_Units[u];
+        const bool k_RootUserUnit = !unit.m_ShippedStd && unit.m_PackageId == rootPkg;
+        for (const auto& f : unit.m_Module.m_Functions)
+        {
+            if (f.m_CAbi == Function::CAbi::Export || f.m_PanicHook ||
+                (k_RootUserUnit && ((opts.m_TestBuild && (f.m_Test || f.m_Bench)) || (opts.m_BenchBuild && f.m_Bench))))
+            {
+                markFn(&f);
+            }
+        }
+    }
+
+    // --- Fixpoint Worklist ---
+    size_t walkedInstances = 0;
+    while (!fatalError && (!fnWorklist.empty() || !nominalWorklist.empty() || !instWorklist.empty()))
+    {
+        while (!fatalError && !fnWorklist.empty())
+        {
+            const Function* f = fnWorklist.back();
+            fnWorklist.pop_back();
+            const auto k_UnitOpt = requireFnUnit(f);
+            if (!k_UnitOpt)
+            {
                 break;
-              }
-              queue_instance(call, call->m_Generic->m_Span, *u);
             }
-          }
-          if (s->m_Closure) {
-            if (s->m_Closure->m_Generics.empty()) {
-              mark_fn(s->m_Closure);
-            } else if (s->m_InstanceOf && s->m_InstanceOf->m_Closure &&
-                       std::ranges::none_of(s->m_InstanceArgs,
-                                            TypeMentionsAnyParameter)) {
-              auto call = std::make_shared<InstanceCall>();
-              call->m_Generic = s->m_InstanceOf->m_Closure;
-              call->m_Args = s->m_InstanceArgs;
-              const auto u = require_fn_unit(call->m_Generic);
-              if (!u) {
-                break;
-              }
-              queue_instance(call, call->m_Generic->m_Span, *u);
+            const size_t k_UnitIdx = *k_UnitOpt;
+            const Function* walked = f;
+            if (program.m_HasConstFor && !f->m_SummarySkipped && f->m_Body && ContainsConstFor(*f->m_Body) &&
+                expander.m_ExpandConcrete)
+            {
+                const Function*& exp = reach.m_ExpandedNonGeneric[f];
+                if (!exp)
+                {
+                    exp = expander.m_ExpandConcrete(*f, k_UnitIdx);
+                    reach.m_ReachableFunctions.insert(exp);
+                    fnUnit.emplace(exp, k_UnitIdx);
+                    if (partition.m_Exported.contains(f))
+                    {
+                        partition.m_Exported.insert(exp);
+                    }
+                    partition.m_Functions[exp->m_LinkName] = exp;
+                    if (partition.m_CrossUnitInline)
+                    {
+                        partition.m_FunctionUnits.emplace(exp, k_UnitIdx);
+                    }
+                }
+                walked = exp;
             }
-          }
-          for (const auto& field : s->m_Fields) {
-            mark_type(field.m_Type);
-          }
-          for (const auto& arg : s->m_InstanceArgs) {
-            mark_type(arg);
-          }
-          continue;
+            k_WalkFunctionBody(*walked, k_UnitIdx);
         }
-      }
-      if (program.m_Enumerations) {
-        if (const auto e_it = program.m_Enumerations->find(name);
-            e_it != program.m_Enumerations->end()) {
-          const Enumeration* en = e_it->second;
-          if (en->m_Destructor) {
-            mark_fn(en->m_Destructor);
-          }
-          if (en->m_InstanceOf && en->m_InstanceOf->m_Destructor && !en->m_Poisoned &&
-              std::ranges::none_of(en->m_InstanceArgs,
-                                   TypeMentionsAnyParameter)) {
-            if (reach.reachable_generic_destructors.emplace(name).second) {
-              auto call = std::make_shared<InstanceCall>();
-              call->m_Generic = en->m_InstanceOf->m_Destructor;
-              call->m_Args = en->m_InstanceArgs;
-              const auto u = require_fn_unit(call->m_Generic);
-              if (!u) {
-                break;
-              }
-              queue_instance(call, call->m_Generic->m_Span, *u);
+        while (!fatalError && !nominalWorklist.empty())
+        {
+            const std::string_view k_Name = nominalWorklist.back();
+            nominalWorklist.pop_back();
+            if (program.m_Structures)
+            {
+                if (const auto k_SIt = program.m_Structures->find(k_Name); k_SIt != program.m_Structures->end())
+                {
+                    const Structure* s = k_SIt->second;
+                    if (s->m_Destructor)
+                    {
+                        markFn(s->m_Destructor);
+                    }
+                    if (s->m_InstanceOf && s->m_InstanceOf->m_Destructor && !s->m_Poisoned &&
+                        std::ranges::none_of(s->m_InstanceArgs, TypeMentionsAnyParameter))
+                    {
+                        if (reach.m_ReachableGenericDestructors.emplace(k_Name).second)
+                        {
+                            const auto k_Call = std::make_shared<InstanceCall>();
+                            k_Call->m_Generic = s->m_InstanceOf->m_Destructor;
+                            k_Call->m_Args = s->m_InstanceArgs;
+                            const auto k_U = requireFnUnit(k_Call->m_Generic);
+                            if (!k_U)
+                            {
+                                break;
+                            }
+                            queueInstance(k_Call, k_Call->m_Generic->m_Span, *k_U);
+                        }
+                    }
+                    if (s->m_Closure)
+                    {
+                        if (s->m_Closure->m_Generics.empty())
+                        {
+                            markFn(s->m_Closure);
+                        }
+                        else if (s->m_InstanceOf && s->m_InstanceOf->m_Closure &&
+                                 std::ranges::none_of(s->m_InstanceArgs, TypeMentionsAnyParameter))
+                        {
+                            const auto k_Call = std::make_shared<InstanceCall>();
+                            k_Call->m_Generic = s->m_InstanceOf->m_Closure;
+                            k_Call->m_Args = s->m_InstanceArgs;
+                            const auto k_U = requireFnUnit(k_Call->m_Generic);
+                            if (!k_U)
+                            {
+                                break;
+                            }
+                            queueInstance(k_Call, k_Call->m_Generic->m_Span, *k_U);
+                        }
+                    }
+                    for (const auto& field : s->m_Fields)
+                    {
+                        markType(field.m_Type);
+                    }
+                    for (const auto& arg : s->m_InstanceArgs)
+                    {
+                        markType(arg);
+                    }
+                    continue;
+                }
             }
-          }
-          if (en->m_ReprType) {
-            mark_type(*en->m_ReprType);
-          }
-          for (const auto& variant : en->m_Variants) {
-            for (const auto& field : variant.m_Fields) {
-              mark_type(field.m_Type);
+            if (program.m_Enumerations)
+            {
+                if (const auto k_EIt = program.m_Enumerations->find(k_Name); k_EIt != program.m_Enumerations->end())
+                {
+                    const Enumeration* en = k_EIt->second;
+                    if (en->m_Destructor)
+                    {
+                        markFn(en->m_Destructor);
+                    }
+                    if (en->m_InstanceOf && en->m_InstanceOf->m_Destructor && !en->m_Poisoned &&
+                        std::ranges::none_of(en->m_InstanceArgs, TypeMentionsAnyParameter))
+                    {
+                        if (reach.m_ReachableGenericDestructors.emplace(k_Name).second)
+                        {
+                            const auto k_Call = std::make_shared<InstanceCall>();
+                            k_Call->m_Generic = en->m_InstanceOf->m_Destructor;
+                            k_Call->m_Args = en->m_InstanceArgs;
+                            const auto k_U = requireFnUnit(k_Call->m_Generic);
+                            if (!k_U)
+                            {
+                                break;
+                            }
+                            queueInstance(k_Call, k_Call->m_Generic->m_Span, *k_U);
+                        }
+                    }
+                    if (en->m_ReprType)
+                    {
+                        markType(*en->m_ReprType);
+                    }
+                    for (const auto& variant : en->m_Variants)
+                    {
+                        for (const auto& field : variant.m_Fields)
+                        {
+                            markType(field.m_Type);
+                        }
+                    }
+                    for (const auto& arg : en->m_InstanceArgs)
+                    {
+                        markType(arg);
+                    }
+                }
             }
-          }
-          for (const auto& arg : en->m_InstanceArgs) {
-            mark_type(arg);
-          }
         }
-      }
+        if (!fatalError && !instWorklist.empty())
+        {
+            const InstReq k_Req = std::move(instWorklist.back());
+            instWorklist.pop_back();
+            if (expander.m_Instantiate)
+            {
+                expander.m_Instantiate(k_Req.m_Call, k_Req.m_Span, k_Req.m_SpanUnit);
+            }
+            while (!fatalError && walkedInstances < partition.m_Instances.size())
+            {
+                const size_t k_Idx = walkedInstances++;
+                const size_t k_InstUnit =
+                    k_Idx < partition.m_InstanceUnits.size() ? partition.m_InstanceUnits[k_Idx] : 0;
+                k_WalkFunctionBody(*partition.m_Instances[k_Idx], k_InstUnit);
+            }
+        }
     }
-    if (!fatal_error && !inst_worklist.empty()) {
-      const InstReq req = std::move(inst_worklist.back());
-      inst_worklist.pop_back();
-      if (expander.instantiate) {
-        expander.instantiate(req.call, req.span, req.span_unit);
-      }
-      while (!fatal_error && walked_instances < partition.instances.size()) {
-        const size_t idx = walked_instances++;
-        const size_t inst_unit = idx < partition.instance_units.size()
-                                     ? partition.instance_units[idx]
-                                     : 0;
-        walk_function_body(*partition.instances[idx], inst_unit);
-      }
+    if (fatalError)
+    {
+        return std::unexpected(std::move(*fatalError));
     }
-  }
-  if (fatal_error) {
-    return std::unexpected(std::move(*fatal_error));
-  }
-  return reach;
+    return reach;
 }
 
-}  // namespace Agni
+} // namespace Agni

@@ -7,27 +7,29 @@
 
 #include "base/Digest.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-struct InstanceVerdictKeyInputs {
-  std::string instance_id;
-  Digest slot_digest{};
-  Digest template_digest{};
-  Digest substitution_digest{};
-  Digest layout_digest{};
-  Digest impl_digest{};
-  Digest const_digest{};
-  Digest receiver_result_digest{};
-  std::vector<Digest> dep_keys;
+struct InstanceVerdictKeyInputs
+{
+    std::string m_InstanceId;
+    Digest m_SlotDigest{};
+    Digest m_TemplateDigest{};
+    Digest m_SubstitutionDigest{};
+    Digest m_LayoutDigest{};
+    Digest m_ImplDigest{};
+    Digest m_ConstDigest{};
+    Digest m_ReceiverResultDigest{};
+    std::vector<Digest> m_DepKeys;
 
-  Digest CombinedKey(const Digest& secret) const;
+    [[nodiscard]]
+    auto CombinedKey(const Digest& secret) const -> Digest;
 };
 
 // Propagate callee identities in dependency order. Each recursive component
 // shares one identity. Its callers inherit changes to any of its members.
 // The canonicalized dependencies in inputs are also written to the record.
-std::vector<Digest> ComputeVerdictKeys(
-    const Digest& secret, std::span<InstanceVerdictKeyInputs> inputs,
-    std::span<const std::vector<size_t>> callees);
+auto ComputeVerdictKeys(const Digest& secret, std::span<InstanceVerdictKeyInputs> inputs,
+                        std::span<const std::vector<size_t>> callees) -> std::vector<Digest>;
 
-}  // namespace Agni
+} // namespace Agni

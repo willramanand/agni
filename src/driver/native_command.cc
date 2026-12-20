@@ -117,7 +117,7 @@ void NativeCommandPlan::AddSharedDependencies(
     if (windows_os) {
       const auto crt_args = WindowsDevDepsDynamicCrtArgs();
       link_extra.insert(link_extra.end(), crt_args.begin(), crt_args.end());
-      if (shared.result->includes_runtime) {
+      if (shared.result->m_IncludesRuntime) {
         // Moving runtime objects into dev-deps-*.dll removes their embedded
         // `#pragma comment(lib, ...)` directives
         // (`runtime/{panic,crash,os_random}.c`) from the EXE link; kicked-out
@@ -196,8 +196,8 @@ bool NativeCommandPlan::AddExports(Source& source,
           }
         }
       }
-      if (!library_header.abi_symbol.empty()) {
-        script += "    " + library_header.abi_symbol + ";\n";
+      if (!library_header.m_AbiSymbol.empty()) {
+        script += "    " + library_header.m_AbiSymbol + ";\n";
       }
       if (is_reloadable) {
         script += "    crux_rt_bind_host;\n";

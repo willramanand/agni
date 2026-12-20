@@ -5,9 +5,10 @@
 #include "model/Function.hpp"
 #include "model/Program.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // Generic calls whose parameter substitution can grow on recursion.
-std::unordered_set<const Function*> ExpandingGenerics(const Program& program);
+auto ExpandingGenerics(const Program& program) -> std::unordered_set<const Function*>;
 
-}  // namespace Agni
+} // namespace Agni

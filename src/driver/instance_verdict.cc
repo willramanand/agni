@@ -38,12 +38,12 @@ namespace fs = std::filesystem;
 namespace {
 std::expected<InstanceVerdicts, std::string> LoadInstanceVerdicts(
     const Program& program, const Instantiator& inst, const Partition& result) {
-  const size_t n = result.instances.size();
+  const size_t n = result.m_Instances.size();
   if (n == 0 || program.m_Units.empty() || !InstanceVerdictCacheEnabled() ||
       RecheckMode() == "fault" ||
       (program.m_BodySummaries && !program.m_BodySummaries->m_Read)) {
     InstanceVerdicts bypass(n);
-    bypass.stats.new_count = n;
+    bypass.m_Stats.m_NewCount = n;
     return bypass;
   }
 
@@ -58,9 +58,9 @@ std::expected<InstanceVerdicts, std::string> LoadInstanceVerdicts(
     secret = *loaded;
   }
   const bool whole_program =
-      result.cgus.size() == 1 && result.cgus[0].whole_program;
+      result.m_Cgus.size() == 1 && result.m_Cgus[0].m_WholeProgram;
   const Digest slot_key = ComputeInstanceVerdictSlotKey(
-      secret, program, whole_program, result.cross_unit_inline,
+      secret, program, whole_program, result.m_CrossUnitInline,
       !RecheckMode().empty());
   bool tamper_fallback = false;
 
@@ -72,7 +72,7 @@ std::expected<InstanceVerdicts, std::string> LoadInstanceVerdicts(
     const bool existed = fs::exists(file, ec) && !ec;
     prev_cache = ReadInstanceVerdictCache(secret, file,
                                           InstanceVerdictSizeBound(n + 1024));
-    if (!prev_cache || !DigestEqual(prev_cache->slot_key, slot_key)) {
+    if (!prev_cache || !DigestEqual(prev_cache->m_SlotKey, slot_key)) {
       if (existed) {
         tamper_fallback = true;
         if (const auto trace_env =
@@ -89,7 +89,7 @@ std::expected<InstanceVerdicts, std::string> LoadInstanceVerdicts(
   auto decision =
       EvaluateInstanceVerdicts(program, inst, result, secret, slot_key,
                                prev_cache ? &*prev_cache : nullptr);
-  decision.stats.tamper_fallback = tamper_fallback;
+  decision.m_Stats.m_TamperFallback = tamper_fallback;
   return decision;
 }
 
@@ -120,32 +120,32 @@ void WriteVerdictJsonReport(const fs::path& path,
   };
   std::string body = "{\n";
   body +=
-      "  \"total_instances\": " + std::to_string(stats.total_instances) + ",\n";
-  body += "  \"new\": " + std::to_string(stats.new_count) + ",\n";
-  body += "  \"reused\": " + std::to_string(stats.reused_count) + ",\n";
+      "  \"total_instances\": " + std::to_string(stats.m_TotalInstances) + ",\n";
+  body += "  \"new\": " + std::to_string(stats.m_NewCount) + ",\n";
+  body += "  \"reused\": " + std::to_string(stats.m_ReusedCount) + ",\n";
   body +=
-      "  \"invalidated\": " + std::to_string(stats.invalidated_count) + ",\n";
+      "  \"invalidated\": " + std::to_string(stats.m_InvalidatedCount) + ",\n";
   body += "  \"cache_loaded\": " +
-          std::string(stats.cache_loaded ? "true" : "false") + ",\n";
+          std::string(stats.m_CacheLoaded ? "true" : "false") + ",\n";
   body += "  \"tamper_fallback\": " +
-          std::string(stats.tamper_fallback ? "true" : "false") + ",\n";
+          std::string(stats.m_TamperFallback ? "true" : "false") + ",\n";
   body +=
-      "  \"written\": " + std::string(stats.written ? "true" : "false") + ",\n";
+      "  \"written\": " + std::string(stats.m_Written ? "true" : "false") + ",\n";
   body += "  \"invalidated_by_reason\": {";
-  body += "\"template\": " + std::to_string(stats.inv_template) + ", ";
-  body += "\"substitution\": " + std::to_string(stats.inv_substitution) + ", ";
-  body += "\"layout\": " + std::to_string(stats.inv_layout) + ", ";
-  body += "\"impl\": " + std::to_string(stats.inv_impl) + ", ";
-  body += "\"const\": " + std::to_string(stats.inv_const) + ", ";
-  body += "\"receiver_result\": " + std::to_string(stats.inv_receiver_result) +
+  body += "\"template\": " + std::to_string(stats.m_InvTemplate) + ", ";
+  body += "\"substitution\": " + std::to_string(stats.m_InvSubstitution) + ", ";
+  body += "\"layout\": " + std::to_string(stats.m_InvLayout) + ", ";
+  body += "\"impl\": " + std::to_string(stats.m_InvImpl) + ", ";
+  body += "\"const\": " + std::to_string(stats.m_InvConst) + ", ";
+  body += "\"receiver_result\": " + std::to_string(stats.m_InvReceiverResult) +
           ", ";
-  body += "\"dependency\": " + std::to_string(stats.inv_dependency) + "},\n";
+  body += "\"dependency\": " + std::to_string(stats.m_InvDependency) + "},\n";
   body += "  \"instances\": {\n";
   if (cache) {
-    for (size_t i = 0; i < cache->entries.size() && i < labels.size(); ++i) {
-      body += "    \"" + json_esc(cache->entries[i].instance_id) + "\": \"" +
+    for (size_t i = 0; i < cache->m_Entries.size() && i < labels.size(); ++i) {
+      body += "    \"" + json_esc(cache->m_Entries[i].m_InstanceId) + "\": \"" +
               json_esc(labels[i]) + "\"";
-      if (i + 1 < cache->entries.size() && i + 1 < labels.size()) {
+      if (i + 1 < cache->m_Entries.size() && i + 1 < labels.size()) {
         body.push_back(',');
       }
       body.push_back('\n');
@@ -175,9 +175,9 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
     return;
   }
   auto& decision = *loaded_decision;
-  auto& stats = decision.stats;
-  const auto& next_cache = decision.next;
-  RecheckInstances(program, result, decision.need_recheck, borrow_work,
+  auto& stats = decision.m_Stats;
+  const auto& next_cache = decision.m_Next;
+  RecheckInstances(program, result, decision.m_NeedRecheck, borrow_work,
                    inst.WorkCounters());
 
   const bool has_errors = std::any_of(
@@ -202,34 +202,34 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
         secret = *loaded;
       }
       if (WriteInstanceVerdictCache(secret, *dir, *next_cache)) {
-        stats.written = true;
+        stats.m_Written = true;
       }
     }
   }
   if (const auto trace_env =
           TryEnvironmentValue("AGNI_INTERNAL_TRACE_INSTANCE_VERDICTS");
       trace_env && *trace_env == "1") {
-    std::cerr << "[instance-verdict] total=" << stats.total_instances
-              << " new=" << stats.new_count << " reused=" << stats.reused_count
-              << " invalidated=" << stats.invalidated_count
-              << " reasons(tpl=" << stats.inv_template
-              << ",sub=" << stats.inv_substitution
-              << ",lay=" << stats.inv_layout << ",impl=" << stats.inv_impl
-              << ",const=" << stats.inv_const
-              << ",recv=" << stats.inv_receiver_result
-              << ",dep=" << stats.inv_dependency << ")"
-              << " tamper=" << (stats.tamper_fallback ? 1 : 0)
-              << " written=" << (stats.written ? 1 : 0) << "\n";
+    std::cerr << "[instance-verdict] total=" << stats.m_TotalInstances
+              << " new=" << stats.m_NewCount << " reused=" << stats.m_ReusedCount
+              << " invalidated=" << stats.m_InvalidatedCount
+              << " reasons(tpl=" << stats.m_InvTemplate
+              << ",sub=" << stats.m_InvSubstitution
+              << ",lay=" << stats.m_InvLayout << ",impl=" << stats.m_InvImpl
+              << ",const=" << stats.m_InvConst
+              << ",recv=" << stats.m_InvReceiverResult
+              << ",dep=" << stats.m_InvDependency << ")"
+              << " tamper=" << (stats.m_TamperFallback ? 1 : 0)
+              << " written=" << (stats.m_Written ? 1 : 0) << "\n";
   }
   if (const auto report_env =
           TryEnvironmentValue("AGNI_INTERNAL_INSTANCE_VERDICT_REPORT");
       report_env && *report_env && !(*report_env)->empty()) {
     WriteVerdictJsonReport(fs::path(**report_env), stats,
                            next_cache ? &*next_cache : nullptr,
-                           decision.labels);
+                           decision.m_Labels);
   }
-  result.instance_verdict_hits = stats.reused_count;
-  result.instance_verdict_misses = stats.new_count + stats.invalidated_count;
+  result.m_InstanceVerdictHits = stats.m_ReusedCount;
+  result.m_InstanceVerdictMisses = stats.m_NewCount + stats.m_InvalidatedCount;
 }
 
 }  // namespace Agni

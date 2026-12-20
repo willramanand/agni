@@ -5,15 +5,15 @@
 
 #include "base/OriginWork.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Partition;
 
 // Unmarked instances in the verdict mask have already passed rechecking.
 // Missing entries require a full recheck. Always check concrete expansions.
-void RecheckInstances(Program& program, const Partition& result,
-                      std::span<const uint8_t> need_recheck,
-                      uint64_t* borrow_work, OriginCounters counters);
+void RecheckInstances(Program& program, const Partition& result, std::span<const uint8_t> needRecheck,
+                      uint64_t* borrowWork, OriginCounters counters);
 
-}  // namespace Agni
+} // namespace Agni

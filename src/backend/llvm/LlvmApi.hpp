@@ -22,16 +22,17 @@
 
 // R10.3: vendored third_party/llvm/MANIFEST omits llvm-c/BitWriter.h, while
 // LLVM-C.lib / libLLVM-23.so already export LLVMWriteBitcodeToMemoryBuffer.
-extern "C" LLVMMemoryBufferRef LLVMWriteBitcodeToMemoryBuffer(
-    LLVMModuleRef module);
+extern "C" auto LLVMWriteBitcodeToMemoryBuffer(LLVMModuleRef module) -> LLVMMemoryBufferRef;
 
-namespace Agni {
-struct LlvmApi {
+namespace Agni
+{
+struct LlvmApi
+{
 // The argument names a member and a global function: it cannot be
 // parenthesized. NOLINTNEXTLINE(bugprone-macro-parentheses)
-#define AGNI_LLVM_FN(name) decltype(&::name) name = nullptr;
+#define AGNI_LLVM_FN(member, symbol) decltype(&::symbol) member = nullptr;
 // NOLINTNEXTLINE(bugprone-macro-parentheses)
-#define AGNI_LLVM_INIT(name) void (*name)() = nullptr;
+#define AGNI_LLVM_INIT(member, symbol) void (*member)() = nullptr;
 #include "backend/llvm/llvm_api.inc"
 };
 
@@ -40,13 +41,14 @@ struct LlvmApi {
 // <p>: <os error>" or "LLVM library <p> lacks <sym>". On success the library
 // stays loaded for the life of the process; on a missing symbol it is unloaded
 // again and `api` is left empty.
-std::string LoadLlvmApi(const std::filesystem::path& library, LlvmApi& api);
+auto LoadLlvmApi(const std::filesystem::path& library, LlvmApi& api) -> std::string;
 // "" when `major` is 23, else "LLVM library is <v>, agni needs 23.x".
-std::string CheckLlvmVersion(unsigned major, unsigned minor, unsigned patch);
+auto CheckLlvmVersion(unsigned major, unsigned minor, unsigned patch) -> std::string;
 // The table for the selected LLVM 23 library, loaded and version-checked once.
 // Returns the load / version message on failure.
-[[nodiscard]] std::expected<const LlvmApi*, std::string> TryGetLlvmApi();
+[[nodiscard]]
+auto TryGetLlvmApi() -> std::expected<const LlvmApi*, std::string>;
 // The table for the selected LLVM 23 library, loaded and version-checked once.
 // Aborts after writing the load / version message to stderr on failure.
-const LlvmApi& GetLlvmApi();
-}  // namespace Agni
+auto GetLlvmApi() -> const LlvmApi&;
+} // namespace Agni

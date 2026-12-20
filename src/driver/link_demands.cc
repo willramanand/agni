@@ -261,7 +261,7 @@ std::expected<ProgramLinkDemands, std::string> CollectProgramLinkDemandsImpl(
           }
         }
       };
-  for (const auto& [unit_idx, fn] : cgus.reached_extern_functions) {
+  for (const auto& [unit_idx, fn] : cgus.m_ReachedExternFunctions) {
     if (fn) {
       record_from_annotations(unit_idx, fn->m_Annotations);
       if (vendor_error) {
@@ -269,7 +269,7 @@ std::expected<ProgramLinkDemands, std::string> CollectProgramLinkDemandsImpl(
       }
     }
   }
-  for (const auto& [unit_idx, gl] : cgus.reached_extern_globals) {
+  for (const auto& [unit_idx, gl] : cgus.m_ReachedExternGlobals) {
     if (gl) {
       record_from_annotations(unit_idx, gl->m_Annotations);
       if (vendor_error) {

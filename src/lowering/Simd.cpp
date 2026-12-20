@@ -14,95 +14,111 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::Lowering {
-namespace {
-bool half_lanes(const Type& t) {
+namespace Agni::Lowering
+{
+namespace
+{
+auto HalfLanes(const Type& t) -> bool
+{
     return t.m_Element->Half();
 }
 } // namespace
 
 // `<N x T>` with every lane the integer `digits` (a scalar integer for a scalar `type`).
-Value Backend::lane_integer(IrType type, const std::string& digits) {
-    if (type->kind != IrTypeNode::Vector) {
-        return fn.integer(type, digits);
+auto Backend::LaneInteger(class IrType type, const std::string& digits) -> Value
+{
+    if (type->m_Kind != IrTypeNode::Kind::Vector)
+    {
+        return m_Fn.Integer(type, digits);
     }
-    return fn.splat(fn.integer(type->element, digits), type->length);
+    return m_Fn.Splat(m_Fn.Integer(type->m_Element, digits), type->m_Length);
 }
 // One i1: some lane of the `<N x i1>` mask is set.
-Value Backend::any_lane(const Value& mask) {
-    return fn.intrinsic_call("llvm.vector.reduce.or." + intrinsic_suffix(mask.type), types.i1(),
-                             {mask});
+auto Backend::AnyLane(const Value& mask) -> Value
+{
+    return m_Fn.IntrinsicCall("llvm.vector.reduce.or." + IntrinsicSuffix(mask.m_Type), m_Types.I1(), {mask});
 }
 // f16 / bf16 lanes widen to `<N x float>` for an operation; other lanes stay.
-Value Backend::lanes_wide(const Value& v, const Type& t) {
-    return half_lanes(t) ? fn.cast(CastOp::FPExt, v, types.vector(t.m_Length, types.f32())) : v;
+auto Backend::LanesWide(const Value& v, const Type& t) -> Value
+{
+    return HalfLanes(t) ? m_Fn.Cast(CastOp::FPExt, v, m_Types.Vector(t.m_Length, m_Types.F32())) : v;
 }
-Value Backend::lanes_narrow(const Value& v, const Type& t) {
-    return half_lanes(t) ? fn.cast(CastOp::FPTrunc, v, ir(t)) : v;
+auto Backend::LanesNarrow(const Value& v, const Type& t) -> Value
+{
+    return HalfLanes(t) ? m_Fn.Cast(CastOp::FPTrunc, v, Ir(t)) : v;
 }
 // `llvm.<name>.<vN T>(args..)`: the overload of the first argument's type.
-Value Backend::lane_intrinsic(const std::string& name, const std::vector<Value>& arguments) {
-    return fn.intrinsic_call("llvm." + name + "." + intrinsic_suffix(arguments[0].type),
-                             arguments[0].type, arguments);
+auto Backend::LaneIntrinsic(const std::string& name, const std::vector<Value>& arguments) -> Value
+{
+    return m_Fn.IntrinsicCall("llvm." + name + "." + IntrinsicSuffix(arguments[0].m_Type), arguments[0].m_Type,
+                              arguments);
 }
 
-Value Backend::simd_arithmetic(const Expr& e, const Value& x, const Value& y) {
+auto Backend::SimdArithmetic(const Expr& e, const Value& x, const Value& y) -> Value
+{
     const auto& t = e.m_Args[0]->m_Type;
     const Type& lane = *t.m_Element;
     const auto& op = e.m_Text;
-    if (lane.Floating()) {
-        const auto left = lanes_wide(x, t), right = lanes_wide(y, t);
-        const auto kind = op == "+"   ? BinOp::FAdd
-                          : op == "-" ? BinOp::FSub
-                          : op == "*" ? BinOp::FMul
-                                      : BinOp::FDiv;
-        return lanes_narrow(fn.binary(kind, left, right), t);
+    if (lane.Floating())
+    {
+        const auto k_Left = LanesWide(x, t);
+        const auto k_Right = LanesWide(y, t);
+        const auto k_Kind = op == "+" ? BinOp::FAdd : op == "-" ? BinOp::FSub : op == "*" ? BinOp::FMul : BinOp::FDiv;
+        return LanesNarrow(m_Fn.Binary(k_Kind, k_Left, k_Right), t);
     }
-    const bool is_signed = lane.SignedInt();
-    if (op == "+%" || op == "-%" || op == "*%") {
-        return fn.binary(op == "+%" ? BinOp::Add : op == "-%" ? BinOp::Sub : BinOp::Mul, x, y);
+    const bool k_IsSigned = lane.SignedInt();
+    if (op == "+%" || op == "-%" || op == "*%")
+    {
+        return m_Fn.Binary(op == "+%" ? BinOp::Add : op == "-%" ? BinOp::Sub : BinOp::Mul, x, y);
     }
-    if (op == "+" || op == "-" || op == "*") {
-        const auto kind = op == "+"   ? (is_signed ? Overflow::SAdd : Overflow::UAdd)
-                          : op == "-" ? (is_signed ? Overflow::SSub : Overflow::USub)
-                                      : (is_signed ? Overflow::SMul : Overflow::UMul);
-        const auto pair = fn.overflow(kind, x, y);
-        guard(any_lane(fn.extract(pair, 1)), "P0001", e.m_Span);
-        return fn.extract(pair, 0);
+    if (op == "+" || op == "-" || op == "*")
+    {
+        const auto k_Kind = op == "+"   ? (k_IsSigned ? Overflow::SAdd : Overflow::UAdd)
+                            : op == "-" ? (k_IsSigned ? Overflow::SSub : Overflow::USub)
+                                        : (k_IsSigned ? Overflow::SMul : Overflow::UMul);
+        const auto k_Pair = m_Fn.Overflow(k_Kind, x, y);
+        Guard(AnyLane(m_Fn.Extract(k_Pair, 1)), "P0001", e.m_Span);
+        return m_Fn.Extract(k_Pair, 0);
     }
-    if (op == "/" || op == "%") {
-        guard(any_lane(fn.icmp(Pred::Eq, y, lane_integer(y.type, "0"))), "P0002", e.m_Span);
-        if (is_signed) {
-            const auto low = fn.icmp(Pred::Eq, x, lane_integer(x.type, WideDecimal(Minimum(lane))));
-            const auto neg = fn.icmp(Pred::Eq, y, lane_integer(y.type, "-1"));
-            guard(any_lane(fn.binary(BinOp::And, low, neg)), "P0001", e.m_Span);
+    if (op == "/" || op == "%")
+    {
+        Guard(AnyLane(m_Fn.Icmp(Pred::Eq, y, LaneInteger(y.m_Type, "0"))), "P0002", e.m_Span);
+        if (k_IsSigned)
+        {
+            const auto k_Low = m_Fn.Icmp(Pred::Eq, x, LaneInteger(x.m_Type, WideDecimal(Minimum(lane))));
+            const auto k_Neg = m_Fn.Icmp(Pred::Eq, y, LaneInteger(y.m_Type, "-1"));
+            Guard(AnyLane(m_Fn.Binary(BinOp::And, k_Low, k_Neg)), "P0001", e.m_Span);
         }
-        const auto kind = op == "/" ? (is_signed ? BinOp::SDiv : BinOp::UDiv)
-                                    : (is_signed ? BinOp::SRem : BinOp::URem);
-        return fn.binary(kind, x, y);
+        const auto k_Kind =
+            op == "/" ? (k_IsSigned ? BinOp::SDiv : BinOp::UDiv) : (k_IsSigned ? BinOp::SRem : BinOp::URem);
+        return m_Fn.Binary(k_Kind, x, y);
     }
-    if (op == "<<" || op == ">>") {
+    if (op == "<<" || op == ">>")
+    {
         // Count lanes have the operand's width: one unsigned `count >= bits` also rejects
         // negative signed counts (D48).
-        const auto invalid =
-            fn.icmp(Pred::Uge, y, lane_integer(y.type, std::to_string(lane.Bits())));
-        guard(any_lane(invalid), "P0003", e.m_Span);
-        const auto kind = op == "<<" ? BinOp::Shl : is_signed ? BinOp::AShr : BinOp::LShr;
-        return fn.binary(kind, x, y);
+        const auto k_Invalid = m_Fn.Icmp(Pred::Uge, y, LaneInteger(y.m_Type, std::to_string(lane.Bits())));
+        Guard(AnyLane(k_Invalid), "P0003", e.m_Span);
+        const auto k_Kind = op == "<<" ? BinOp::Shl : k_IsSigned ? BinOp::AShr : BinOp::LShr;
+        return m_Fn.Binary(k_Kind, x, y);
     }
-    return fn.binary(op == "&" ? BinOp::And : op == "|" ? BinOp::Or : BinOp::Xor, x, y);
+    return m_Fn.Binary(op == "&" ? BinOp::And : op == "|" ? BinOp::Or : BinOp::Xor, x, y);
 }
 
-Value Backend::simd_unary(const Expr& e, const Value& a) {
+auto Backend::SimdUnary(const Expr& e, const Value& a) -> Value
+{
     const Type& lane = *e.m_Type.m_Element;
-    if (e.m_Text == "~") {
-        return fn.binary(BinOp::Xor, a, lane_integer(a.type, "-1"));
+    if (e.m_Text == "~")
+    {
+        return m_Fn.Binary(BinOp::Xor, a, LaneInteger(a.m_Type, "-1"));
     }
-    if (e.m_Text == "-%") {
-        return fn.binary(BinOp::Sub, lane_integer(a.type, "0"), a);
+    if (e.m_Text == "-%")
+    {
+        return m_Fn.Binary(BinOp::Sub, LaneInteger(a.m_Type, "0"), a);
     }
-    if (lane.Floating()) {
-        return fn.fneg(a);
+    if (lane.Floating())
+    {
+        return m_Fn.Fneg(a);
     }
     Expr subtract;
     subtract.m_Text = "-";
@@ -110,55 +126,63 @@ Value Backend::simd_unary(const Expr& e, const Value& a) {
     auto operand = MakeExpr();
     operand->m_Type = e.m_Type;
     subtract.m_Args.push_back(std::move(operand));
-    return simd_arithmetic(subtract, lane_integer(a.type, "0"), a);
+    return SimdArithmetic(subtract, LaneInteger(a.m_Type, "0"), a);
 }
 
 // `[a, b, c, d]` with an expected Simd type: one insertelement per lane.
-Value Backend::simd_literal(const Expr& e) {
-    auto vector = fn.poison(ir(e.m_Type));
-    for (size_t i = 0; i < e.m_Args.size(); ++i) {
-        vector = fn.insert_element(vector, expression(*e.m_Args[i]),
-                                   fn.integer(types.i64(), std::to_string(i)));
+auto Backend::SimdLiteral(const Expr& e) -> Value
+{
+    auto vector = m_Fn.Poison(Ir(e.m_Type));
+    for (size_t i = 0; i < e.m_Args.size(); ++i)
+    {
+        vector = m_Fn.InsertElement(vector, Expression(*e.m_Args[i]), m_Fn.Integer(m_Types.I64(), std::to_string(i)));
     }
-    for (const auto& arg : e.m_Args) {
-        consume(*arg);
+    for (const auto& arg : e.m_Args)
+    {
+        Consume(*arg);
     }
     return vector;
 }
 
 // `v.to_array()` into an array place: lane i to element i (the array has no tail padding).
-void Backend::simd_to_array(const Expr& e, const Addr& dest) {
-    const auto v = expression(*e.m_Args[0]);
-    for (uint64_t i = 0; i < e.m_CastType->m_Length; ++i) {
-        const auto index = fn.integer(types.i64(), std::to_string(i));
-        fn.store(fn.extract_element(v, index), fn.element(dest, index, true));
+void Backend::SimdToArray(const Expr& e, const Addr& dest)
+{
+    const auto k_V = Expression(*e.m_Args[0]);
+    for (uint64_t i = 0; i < e.m_CastType->m_Length; ++i)
+    {
+        const auto k_Index = m_Fn.Integer(m_Types.I64(), std::to_string(i));
+        m_Fn.Store(m_Fn.ExtractElement(k_V, k_Index), m_Fn.Element(dest, k_Index, true));
     }
 }
 
 // Sequential `acc = op(acc, lane i)` over every lane: ordered float sums (each step rounds,
 // f16 / bf16 in f32), min / max by minimumNumber (D-H7.4) and checked i128 sums.
-Value Backend::lane_fold(const Expr& e, const Value& v, const std::string& op) {
+auto Backend::LaneFold(const Expr& e, const Value& v, const std::string& op) -> Value
+{
     const Type& t = e.m_CastType;
     const Type& lane = *t.m_Element;
-    const auto at = [&](uint64_t i) {
-        return fn.extract_element(v, fn.integer(types.i64(), std::to_string(i)));
+    const auto k_At = [&](uint64_t i)
+    {
+        return m_Fn.ExtractElement(v, m_Fn.Integer(m_Types.I64(), std::to_string(i)));
     };
-    auto acc = at(0);
-    for (uint64_t i = 1; i < t.m_Length; ++i) {
-        const auto next = at(i);
-        if (lane.Floating()) {
-            const bool half = lane.Half();
-            const auto a = half ? fn.cast(CastOp::FPExt, acc, types.f32()) : acc;
-            const auto b = half ? fn.cast(CastOp::FPExt, next, types.f32()) : next;
-            const auto r = op == "add"
-                               ? fn.binary(BinOp::FAdd, a, b)
-                               : lane_intrinsic(op == "min" ? "minimumnum" : "maximumnum", {a, b});
-            acc = half ? fn.cast(CastOp::FPTrunc, r, acc.type) : r;
-        } else {
-            const auto pair =
-                fn.overflow(lane.SignedInt() ? Overflow::SAdd : Overflow::UAdd, acc, next);
-            guard(fn.extract(pair, 1), "P0001", e.m_Span);
-            acc = fn.extract(pair, 0);
+    auto acc = k_At(0);
+    for (uint64_t i = 1; i < t.m_Length; ++i)
+    {
+        const auto k_Next = k_At(i);
+        if (lane.Floating())
+        {
+            const bool k_Half = lane.Half();
+            const auto k_A = k_Half ? m_Fn.Cast(CastOp::FPExt, acc, m_Types.F32()) : acc;
+            const auto k_B = k_Half ? m_Fn.Cast(CastOp::FPExt, k_Next, m_Types.F32()) : k_Next;
+            const auto k_R = op == "add" ? m_Fn.Binary(BinOp::FAdd, k_A, k_B)
+                                         : LaneIntrinsic(op == "min" ? "minimumnum" : "maximumnum", {k_A, k_B});
+            acc = k_Half ? m_Fn.Cast(CastOp::FPTrunc, k_R, acc.m_Type) : k_R;
+        }
+        else
+        {
+            const auto k_Pair = m_Fn.Overflow(lane.SignedInt() ? Overflow::SAdd : Overflow::UAdd, acc, k_Next);
+            Guard(m_Fn.Extract(k_Pair, 1), "P0001", e.m_Span);
+            acc = m_Fn.Extract(k_Pair, 0);
         }
     }
     return acc;
@@ -166,193 +190,224 @@ Value Backend::lane_fold(const Expr& e, const Value& v, const std::string& op) {
 
 // Checked integer `reduce_add`: lanes widened to twice their width (exact for N <= 64), one
 // wrapping reduce, then one range check (history.md#simd Lane semantics); i128 lanes add in order.
-Value Backend::checked_reduce_add(const Expr& e, const Value& v) {
+auto Backend::CheckedReduceAdd(const Expr& e, const Value& v) -> Value
+{
     const Type& t = e.m_CastType;
     const Type& lane = *t.m_Element;
-    if (lane.Bits() >= 128) {
-        return lane_fold(e, v, "add");
+    if (lane.Bits() >= 128)
+    {
+        return LaneFold(e, v, "add");
     }
-    const auto wide_lane = types.integer(static_cast<unsigned>(2 * lane.Bits()));
-    const auto wide = fn.cast(lane.SignedInt() ? CastOp::Sext : CastOp::Zext, v,
-                              types.vector(t.m_Length, wide_lane));
-    const auto sum = fn.intrinsic_call("llvm.vector.reduce.add." + intrinsic_suffix(wide.type),
-                                       wide_lane, {wide});
-    const auto high = fn.icmp(lane.SignedInt() ? Pred::Sgt : Pred::Ugt, sum,
-                              fn.integer(wide_lane, WideDecimal(Maximum(lane))));
-    Value bad = high;
-    if (lane.SignedInt()) {
-        const auto low = fn.icmp(Pred::Slt, sum, fn.integer(wide_lane, WideDecimal(Minimum(lane))));
-        bad = fn.binary(BinOp::Or, high, low);
+    const auto k_WideLane = m_Types.Integer(static_cast<unsigned>(2 * lane.Bits()));
+    const auto k_Wide =
+        m_Fn.Cast(lane.SignedInt() ? CastOp::Sext : CastOp::Zext, v, m_Types.Vector(t.m_Length, k_WideLane));
+    const auto k_Sum =
+        m_Fn.IntrinsicCall("llvm.vector.reduce.add." + IntrinsicSuffix(k_Wide.m_Type), k_WideLane, {k_Wide});
+    const auto k_High = m_Fn.Icmp(lane.SignedInt() ? Pred::Sgt : Pred::Ugt, k_Sum,
+                                  m_Fn.Integer(k_WideLane, WideDecimal(Maximum(lane))));
+    Value bad = k_High;
+    if (lane.SignedInt())
+    {
+        const auto k_Low = m_Fn.Icmp(Pred::Slt, k_Sum, m_Fn.Integer(k_WideLane, WideDecimal(Minimum(lane))));
+        bad = m_Fn.Binary(BinOp::Or, k_High, k_Low);
     }
-    guard(bad, "P0001", e.m_Span);
-    return fn.cast(CastOp::Trunc, sum, ir(lane));
+    Guard(bad, "P0001", e.m_Span);
+    return m_Fn.Cast(CastOp::Trunc, k_Sum, Ir(lane));
 }
 
 // `X.load(xs, i)` (`stored` null) / `v.store(ys, i)`: lanes xs[i .. i + N] at the lane
 // alignment (unaligned for the vector); `i > len` or `len - i < N` panics P0006 first.
-Value Backend::simd_memory(const Expr& e, const Value* stored) {
+auto Backend::SimdMemory(const Expr& e, const Value* stored) -> Value
+{
     const Type& t = e.m_CastType;
-    const size_t first = stored ? 1 : 0;
-    const auto view = expression(*e.m_Args[first]);
-    const auto index = expression(*e.m_Args[first + 1]);
-    const auto data = fn.extract(view, 0);
-    const auto length = fn.extract(view, 1);
-    const auto past = fn.icmp(Pred::Ugt, index, length);
-    const auto room = fn.binary(BinOp::Sub, length, index);
-    const auto short_ = fn.icmp(Pred::Ult, room, fn.integer(types.i64(), std::to_string(t.m_Length)));
-    guard(fn.binary(BinOp::Or, past, short_), "P0006", e.m_Span);
-    const auto lane = ir(*t.m_Element);
-    const auto at = fn.pointer_offset(data, lane, index, true);
-    const auto align = static_cast<unsigned>(types.alloc_size(lane));
-    if (stored) {
-        fn.raw_store(*stored, at, align, false);
+    const size_t k_First = stored ? 1 : 0;
+    const auto k_View = Expression(*e.m_Args[k_First]);
+    const auto k_Index = Expression(*e.m_Args[k_First + 1]);
+    const auto k_Data = m_Fn.Extract(k_View, 0);
+    const auto k_Length = m_Fn.Extract(k_View, 1);
+    const auto k_Past = m_Fn.Icmp(Pred::Ugt, k_Index, k_Length);
+    const auto k_Room = m_Fn.Binary(BinOp::Sub, k_Length, k_Index);
+    const auto k_Short = m_Fn.Icmp(Pred::Ult, k_Room, m_Fn.Integer(m_Types.I64(), std::to_string(t.m_Length)));
+    Guard(m_Fn.Binary(BinOp::Or, k_Past, k_Short), "P0006", e.m_Span);
+    const auto k_Lane = Ir(*t.m_Element);
+    const auto k_At = m_Fn.PointerOffset(k_Data, k_Lane, k_Index, true);
+    const auto k_Align = static_cast<unsigned>(m_Types.AllocSize(k_Lane));
+    if (stored)
+    {
+        m_Fn.RawStore(*stored, k_At, k_Align, false);
         return *stored;
     }
-    return fn.raw_load(ir(t), at, align, false);
+    return m_Fn.RawLoad(Ir(t), k_At, k_Align, false);
 }
 
-Value Backend::simd_method(const Expr& e) {
-    const std::string_view op = std::string_view(e.m_Text).substr(std::string_view("simd.").size());
+auto Backend::SimdMethod(const Expr& e) -> Value
+{
+    const std::string_view k_Op = std::string_view(e.m_Text).substr(std::string_view("simd.").size());
     const Type& t = e.m_CastType;
     const Type& lane = *t.m_Element;
-    const bool is_signed = lane.SignedInt();
-    if (op == "splat") {
-        return fn.splat(expression(*e.m_Args[0]), t.m_Length);
+    const bool k_IsSigned = lane.SignedInt();
+    if (k_Op == "splat")
+    {
+        return m_Fn.Splat(Expression(*e.m_Args[0]), t.m_Length);
     }
-    if (op == "from_array") {
+    if (k_Op == "from_array")
+    {
         // Lane i = element i (history.md#simd Lane semantics); O2 merges the loads.
-        const auto from = view(*e.m_Args[0]);
-        auto vector = fn.poison(ir(t));
-        for (uint64_t i = 0; i < t.m_Length; ++i) {
-            const auto index = fn.integer(types.i64(), std::to_string(i));
-            vector = fn.insert_element(vector, fn.load(fn.element(from, index, true)), index);
+        const auto k_From = View(*e.m_Args[0]);
+        auto vector = m_Fn.Poison(Ir(t));
+        for (uint64_t i = 0; i < t.m_Length; ++i)
+        {
+            const auto k_Index = m_Fn.Integer(m_Types.I64(), std::to_string(i));
+            vector = m_Fn.InsertElement(vector, m_Fn.Load(m_Fn.Element(k_From, k_Index, true)), k_Index);
         }
-        consume(*e.m_Args[0]);
+        Consume(*e.m_Args[0]);
         return vector;
     }
-    if (op == "load") {
-        return simd_memory(e, nullptr);
+    if (k_Op == "load")
+    {
+        return SimdMemory(e, nullptr);
     }
-    if (op == "shuffle") {
-        const auto a = expression(*e.m_Args[0]);
-        const auto b = e.m_Args.size() == 3 ? expression(*e.m_Args[1]) : a;
+    if (k_Op == "shuffle")
+    {
+        const auto k_A = Expression(*e.m_Args[0]);
+        const auto k_B = e.m_Args.size() == 3 ? Expression(*e.m_Args[1]) : k_A;
         std::vector<uint32_t> mask;
-        for (const auto& index : e.m_Args.back()->m_Args) {
+        for (const auto& index : e.m_Args.back()->m_Args)
+        {
             mask.push_back(static_cast<uint32_t>(*index->m_Constant));
         }
-        return fn.shuffle(a, b, mask);
+        return m_Fn.Shuffle(k_A, k_B, mask);
     }
-    const auto v = expression(*e.m_Args[0]);
-    if (lane.Floating() && e.m_Args.size() <= 2 && simd_lane_math_op(op)) {
-        return simd_lane_math(e, op, v);
+    const auto k_V = Expression(*e.m_Args[0]);
+    if (lane.Floating() && e.m_Args.size() <= 2 && SimdLaneMathOp(k_Op))
+    {
+        return SimdLaneMath(e, k_Op, k_V);
     }
-    if (op == "store") {
-        simd_memory(e, &v);
+    if (k_Op == "store")
+    {
+        SimdMemory(e, &k_V);
         return Value{}; // `store` is void
     }
-    if (op == "select") {
+    if (k_Op == "select")
+    {
         // D897: the mask lane's sign bit picks a.
-        const auto truth = fn.icmp(Pred::Slt, v, lane_integer(v.type, "0"));
-        const auto a = expression(*e.m_Args[1]);
-        const auto b = expression(*e.m_Args[2]);
-        return fn.select(truth, a, b);
+        const auto k_Truth = m_Fn.Icmp(Pred::Slt, k_V, LaneInteger(k_V.m_Type, "0"));
+        const auto k_A = Expression(*e.m_Args[1]);
+        const auto k_B = Expression(*e.m_Args[2]);
+        return m_Fn.Select(k_Truth, k_A, k_B);
     }
-    if (op == "any" || op == "all") {
-        const auto truth = fn.icmp(Pred::Slt, v, lane_integer(v.type, "0"));
-        return fn.intrinsic_call(std::string("llvm.vector.reduce.") +
-                                     (op == "any" ? "or." : "and.") + intrinsic_suffix(truth.type),
-                                 types.i1(), {truth});
+    if (k_Op == "any" || k_Op == "all")
+    {
+        const auto k_Truth = m_Fn.Icmp(Pred::Slt, k_V, LaneInteger(k_V.m_Type, "0"));
+        return m_Fn.IntrinsicCall(std::string("llvm.vector.reduce.") + (k_Op == "any" ? "or." : "and.") +
+                                      IntrinsicSuffix(k_Truth.m_Type),
+                                  m_Types.I1(), {k_Truth});
     }
-    if (op.starts_with("lanes_")) {
-        const auto o = expression(*e.m_Args[1]);
-        const auto cmp = op.substr(std::string_view("lanes_").size());
-        Value truth;
-        if (lane.Floating()) {
-            const auto pred = cmp == "eq"   ? FPred::Oeq
-                              : cmp == "ne" ? FPred::Une
-                              : cmp == "lt" ? FPred::Olt
-                              : cmp == "le" ? FPred::Ole
-                              : cmp == "gt" ? FPred::Ogt
-                                            : FPred::Oge;
-            truth = fn.fcmp(pred, lanes_wide(v, t), lanes_wide(o, t));
-        } else {
-            const auto pred = cmp == "eq"   ? Pred::Eq
-                              : cmp == "ne" ? Pred::Ne
-                              : cmp == "lt" ? (is_signed ? Pred::Slt : Pred::Ult)
-                              : cmp == "le" ? (is_signed ? Pred::Sle : Pred::Ule)
-                              : cmp == "gt" ? (is_signed ? Pred::Sgt : Pred::Ugt)
-                                            : (is_signed ? Pred::Sge : Pred::Uge);
-            truth = fn.icmp(pred, v, o);
+    if (k_Op.starts_with("lanes_"))
+    {
+        const auto k_O = Expression(*e.m_Args[1]);
+        const auto k_Cmp = k_Op.substr(std::string_view("lanes_").size());
+        const Value k_Truth;
+        if (lane.Floating())
+        {
+            const auto k_Pred = k_Cmp == "eq"   ? FPred::Oeq
+                                : k_Cmp == "ne" ? FPred::Une
+                                : k_Cmp == "lt" ? FPred::Olt
+                                : k_Cmp == "le" ? FPred::Ole
+                                : k_Cmp == "gt" ? FPred::Ogt
+                                                : FPred::Oge;
+            k_Truth = m_Fn.Fcmp(k_Pred, LanesWide(k_V, t), LanesWide(k_O, t));
         }
-        return fn.cast(CastOp::Sext, truth, ir(e.m_Type)); // D898: all ones / zero
-    }
-    if (op == "min" || op == "max") {
-        const auto o = expression(*e.m_Args[1]);
-        if (lane.Floating()) {
-            return lanes_narrow(lane_intrinsic(op == "min" ? "minimumnum" : "maximumnum",
-                                               {lanes_wide(v, t), lanes_wide(o, t)}),
-                                t);
+        else
+        {
+            const auto k_Pred = k_Cmp == "eq"   ? Pred::Eq
+                                : k_Cmp == "ne" ? Pred::Ne
+                                : k_Cmp == "lt" ? (k_IsSigned ? Pred::Slt : Pred::Ult)
+                                : k_Cmp == "le" ? (k_IsSigned ? Pred::Sle : Pred::Ule)
+                                : k_Cmp == "gt" ? (k_IsSigned ? Pred::Sgt : Pred::Ugt)
+                                                : (k_IsSigned ? Pred::Sge : Pred::Uge);
+            k_Truth = m_Fn.Icmp(k_Pred, k_V, k_O);
         }
-        const std::string name = std::string(is_signed ? "s" : "u") + std::string(op);
-        return lane_intrinsic(name, {v, o});
+        return m_Fn.Cast(CastOp::Sext, truth, Ir(e.m_Type)); // D898: all ones / zero
     }
-    if (op == "abs") {
-        if (lane.Floating()) {
-            return fn.intrinsic_call("llvm.fabs." + intrinsic_suffix(v.type), v.type, {v});
+    if (k_Op == "min" || k_Op == "max")
+    {
+        const auto k_O = Expression(*e.m_Args[1]);
+        if (lane.Floating())
+        {
+            return LanesNarrow(
+                LaneIntrinsic(k_Op == "min" ? "minimumnum" : "maximumnum", {LanesWide(k_V, t), LanesWide(k_O, t)}), t);
+        }
+        const std::string k_Name = std::string(k_IsSigned ? "s" : "u") + std::string(k_Op);
+        return LaneIntrinsic(k_Name, {k_V, k_O});
+    }
+    if (k_Op == "abs")
+    {
+        if (lane.Floating())
+        {
+            return m_Fn.IntrinsicCall("llvm.fabs." + IntrinsicSuffix(k_V.m_Type), k_V.m_Type, {k_V});
         }
         // Scalar rule per lane: |MIN| does not fit (P0001).
-        guard(any_lane(fn.icmp(Pred::Eq, v, lane_integer(v.type, WideDecimal(Minimum(lane))))), "P0001",
+        Guard(AnyLane(m_Fn.Icmp(Pred::Eq, k_V, LaneInteger(k_V.m_Type, WideDecimal(Minimum(lane))))), "P0001",
               e.m_Span);
-        return fn.intrinsic_call("llvm.abs." + intrinsic_suffix(v.type), v.type,
-                                 {v, fn.boolean(false)});
+        return m_Fn.IntrinsicCall("llvm.abs." + IntrinsicSuffix(k_V.m_Type), k_V.m_Type, {k_V, m_Fn.Boolean(false)});
     }
-    if (op == "sqrt") {
-        return lanes_narrow(lane_intrinsic("sqrt", {lanes_wide(v, t)}), t);
+    if (k_Op == "sqrt")
+    {
+        return LanesNarrow(LaneIntrinsic("sqrt", {LanesWide(k_V, t)}), t);
     }
-    if (op == "floor" || op == "ceil" || op == "round" || op == "trunc") {
+    if (k_Op == "floor" || k_Op == "ceil" || k_Op == "round" || k_Op == "trunc")
+    {
         // `round` = half away from zero; f16 / bf16 lanes are exact through f32; no libm call
         // below SSE4.1 (D931).
-        return lanes_narrow(float_rounding(op, lanes_wide(v, t)), t);
+        return LanesNarrow(FloatRounding(k_Op, LanesWide(k_V, t)), t);
     }
-    if (op == "mul_add") {
-        const auto b = expression(*e.m_Args[1]);
-        const auto c = expression(*e.m_Args[2]);
-        if (lane.Half()) {
+    if (k_Op == "mul_add")
+    {
+        const auto k_B = Expression(*e.m_Args[1]);
+        const auto k_C = Expression(*e.m_Args[2]);
+        if (lane.Half())
+        {
             // D-H7.5: through f64 (the product is exact, 53 >= 2p + 2).
-            const auto f64s = types.vector(t.m_Length, types.f64());
-            const auto r =
-                float_fma(fn.cast(CastOp::FPExt, v, f64s), fn.cast(CastOp::FPExt, b, f64s),
-                          fn.cast(CastOp::FPExt, c, f64s));
-            return fn.cast(CastOp::FPTrunc, r, ir(t));
+            const auto k_F64s = m_Types.Vector(t.m_Length, m_Types.F64());
+            const auto k_R = FloatFma(m_Fn.Cast(CastOp::FPExt, k_V, k_F64s), m_Fn.Cast(CastOp::FPExt, k_B, k_F64s),
+                                      m_Fn.Cast(CastOp::FPExt, k_C, k_F64s));
+            return m_Fn.Cast(CastOp::FPTrunc, k_R, Ir(t));
         }
-        return float_fma(v, b, c);
+        return FloatFma(k_V, k_B, k_C);
     }
-    if (op == "reduce_add") {
-        if (lane.Floating()) {
-            if (lane.Half()) {
-                return lane_fold(e, v, "add");
+    if (k_Op == "reduce_add")
+    {
+        if (lane.Floating())
+        {
+            if (lane.Half())
+            {
+                return LaneFold(e, k_V, "add");
             }
             // Ordered: start -0.0, no reassoc -> sequential (history.md#simd Lane semantics).
-            const auto start = fn.floating_constant(ir(lane), FloatingBits(-0.0));
-            return fn.intrinsic_call("llvm.vector.reduce.fadd." + intrinsic_suffix(v.type),
-                                     ir(lane), {start, v});
+            const auto k_Start = m_Fn.FloatingConstant(Ir(lane), FloatingBits(-0.0));
+            return m_Fn.IntrinsicCall("llvm.vector.reduce.fadd." + IntrinsicSuffix(k_V.m_Type), Ir(lane),
+                                      {k_Start, k_V});
         }
-        return checked_reduce_add(e, v);
+        return CheckedReduceAdd(e, k_V);
     }
-    if (op == "reduce_min" || op == "reduce_max") {
-        if (lane.Floating()) {
-            return lane_fold(e, v, op == "reduce_min" ? "min" : "max");
+    if (k_Op == "reduce_min" || k_Op == "reduce_max")
+    {
+        if (lane.Floating())
+        {
+            return LaneFold(e, k_V, k_Op == "reduce_min" ? "min" : "max");
         }
-        const std::string name = std::string("llvm.vector.reduce.") + (is_signed ? "s" : "u") +
-                                 (op == "reduce_min" ? "min." : "max.") + intrinsic_suffix(v.type);
-        return fn.intrinsic_call(name, ir(lane), {v});
+        const std::string k_Name = std::string("llvm.vector.reduce.") + (k_IsSigned ? "s" : "u") +
+                                   (k_Op == "reduce_min" ? "min." : "max.") + IntrinsicSuffix(k_V.m_Type);
+        return m_Fn.IntrinsicCall(k_Name, Ir(lane), {k_V});
     }
-    if (op == "reduce_and" || op == "reduce_or" || op == "reduce_xor") {
-        return fn.intrinsic_call("llvm.vector." + std::string(op.substr(0, 6)) + "." +
-                                     std::string(op.substr(7)) + "." + intrinsic_suffix(v.type),
-                                 ir(lane), {v});
+    if (k_Op == "reduce_and" || k_Op == "reduce_or" || k_Op == "reduce_xor")
+    {
+        return m_Fn.IntrinsicCall("llvm.vector." + std::string(k_Op.substr(0, 6)) + "." + std::string(k_Op.substr(7)) +
+                                      "." + IntrinsicSuffix(k_V.m_Type),
+                                  Ir(lane), {k_V});
     }
-    fail_internal("internal error: unknown Simd method " + e.m_Text);
+    FailInternal("internal error: unknown Simd method " + e.m_Text);
     return {};
 }
 } // namespace Agni::Lowering

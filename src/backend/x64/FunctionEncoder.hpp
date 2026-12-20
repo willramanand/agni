@@ -13,72 +13,81 @@
 #include "backend/x64/Registers.hpp"
 #include "ir/Builder.hpp"
 
-namespace Agni::x64 {
+namespace Agni::X64
+{
 
 using Lowering::IrType;
 using Lowering::Ref;
 
 // Per-function state shared by the frame planner and instruction encoders.
 // Label, slot and PHI indices are local to one encoding request.
-class FunctionEncoder {
- public:
-  FunctionEncoder(FastFunc& function, FunctionEnvironment environment)
-      : function_(function), environment_(environment) {}
-  EncodedFunction Encode();
-
- private:
-  unsigned ValBytes(IrType t);
-  void LoadI128(Ref r, Reg dst_lo, Reg dst_hi);
-  void StoreSlotI128(uint32_t v_idx, Reg src_lo, Reg src_hi);
-  void EmitSymAddr(Reg dst, const std::string& sym, int64_t addend);
-  void LoadScalarGpr(Ref r, IrType t, Reg dst);
-  void LoadFpXmm(Ref r, bool is_f64, Xmm dst, Reg scratch_gpr);
-  void StoreSlotGpr(uint32_t v_idx, IrType t, Reg src);
-  void StoreSlotFp(uint32_t v_idx, bool is_f64, Xmm src);
-  void EmitCopyBytes(Reg dst_ptr, Reg src_ptr, uint64_t n);
-  void EmitZeroBytes(Reg dst_ptr, uint64_t n);
-  void StoreValToMem(Ref src, IrType t, Reg dst_base, int32_t dst_disp);
-  void CopyRbpSlot(int32_t dst_off, int32_t src_off, IrType t);
-  void EmitPhiCopies(uint32_t pred, uint32_t succ);
-  bool HasPhiCopies(uint32_t pred, uint32_t succ);
-  void EmitIntrinsic(const FastInst& inst);
-  void EmitCall(const FastInst& inst, bool is_indirect);
-  uint64_t PlanFrame();
-  void EmitPrologue(uint64_t total_frame);
-  void EmitAtomicRmw(const FastInst& inst);
-  void EmitGep(const FastInst& inst);
-  void EmitICmp(const FastInst& inst);
-  void EmitFCmp(const FastInst& inst);
-  void EmitBinary(const FastInst& inst);
-  void EmitCast(const FastInst& inst);
-  void EmitSwitch(const FastInst& inst, uint32_t bi);
-  void EmitRet(const FastInst& inst);
-  void EmitInstruction(const FastInst& inst, uint32_t bi);
-
-  struct PhiStage {
-    uint32_t src_val = 0;
-    IrType type{};
-    int32_t tmp_rbp_off = 0;
-  };
-
-  FastFunc& function_;
-  FunctionEnvironment environment_;
-  X64Asm assembler_;
-  std::unordered_map<uint64_t, std::vector<PhiStage>> phi_staged_;
-  int32_t i128_tmp_a_ = 0;
-  int32_t i128_tmp_b_ = 0;
-  std::vector<uint32_t> block_labels_;
-  uint32_t epilogue_label_ = 0;
-  AbiReturnPlan return_plan_;
-  std::string error_;
-  [[nodiscard]] bool HasError() const noexcept {
-    return !error_.empty() || assembler_.HasError();
-  }
-  void FailUnsupported(std::string msg) {
-    if (error_.empty()) {
-      error_ = std::move(msg);
+class FunctionEncoder
+{
+public:
+    FunctionEncoder(FastFunc& function, FunctionEnvironment environment)
+        : m_Function(function), m_Environment(environment)
+    {
     }
-  }
+    auto Encode() -> EncodedFunction;
+
+private:
+    auto ValBytes(IrType t) -> unsigned;
+    void LoadI128(Ref r, Reg dstLo, Reg dstHi);
+    void StoreSlotI128(uint32_t vIdx, Reg srcLo, Reg srcHi);
+    void EmitSymAddr(Reg dst, const std::string& sym, int64_t addend);
+    void LoadScalarGpr(Ref r, IrType t, Reg dst);
+    void LoadFpXmm(Ref r, bool isF64, Xmm dst, Reg scratchGpr);
+    void StoreSlotGpr(uint32_t vIdx, IrType t, Reg src);
+    void StoreSlotFp(uint32_t vIdx, bool isF64, Xmm src);
+    void EmitCopyBytes(Reg dstPtr, Reg srcPtr, uint64_t n);
+    void EmitZeroBytes(Reg dstPtr, uint64_t n);
+    void StoreValToMem(Ref src, IrType t, Reg dstBase, int32_t dstDisp);
+    void CopyRbpSlot(int32_t dstOff, int32_t srcOff, IrType t);
+    void EmitPhiCopies(uint32_t pred, uint32_t succ);
+    auto HasPhiCopies(uint32_t pred, uint32_t succ) -> bool;
+    void EmitIntrinsic(const FastInst& inst);
+    void EmitCall(const FastInst& inst, bool isIndirect);
+    auto PlanFrame() -> uint64_t;
+    void EmitPrologue(uint64_t totalFrame);
+    void EmitAtomicRmw(const FastInst& inst);
+    void EmitGep(const FastInst& inst);
+    void EmitICmp(const FastInst& inst);
+    void EmitFCmp(const FastInst& inst);
+    void EmitBinary(const FastInst& inst);
+    void EmitCast(const FastInst& inst);
+    void EmitSwitch(const FastInst& inst, uint32_t bi);
+    void EmitRet(const FastInst& inst);
+    void EmitInstruction(const FastInst& inst, uint32_t bi);
+
+    struct PhiStage
+    {
+        uint32_t m_SrcVal = 0;
+        IrType m_Type{};
+        int32_t m_TmpRbpOff = 0;
+    };
+
+    FastFunc& m_Function;
+    FunctionEnvironment m_Environment;
+    X64Asm m_Assembler;
+    std::unordered_map<uint64_t, std::vector<PhiStage>> m_PhiStaged;
+    int32_t m_I128TmpA = 0;
+    int32_t m_I128TmpB = 0;
+    std::vector<uint32_t> m_BlockLabels;
+    uint32_t m_EpilogueLabel = 0;
+    AbiReturnPlan m_ReturnPlan;
+    std::string m_Error;
+    [[nodiscard]]
+    auto HasError() const noexcept -> bool
+    {
+        return !m_Error.empty() || m_Assembler.HasError();
+    }
+    void FailUnsupported(std::string msg)
+    {
+        if (m_Error.empty())
+        {
+            m_Error = std::move(msg);
+        }
+    }
 };
 
-}  // namespace Agni::x64
+} // namespace Agni::X64

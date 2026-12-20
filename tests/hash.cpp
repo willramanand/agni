@@ -1505,9 +1505,9 @@ void summary_reach_format(const Digest& secret, const fs::path& directory) {
     const std::string valid = signed_reach("unit " + p + " 1\nfn 3:foo 1 1\nc 3:bar\nt 3:Baz\n");
     const auto parsed = ParseSummaryReach(secret, valid, valid.size());
     const std::string pbytes(reinterpret_cast<const char*>(test_key(5).data()), test_key(5).size());
-    require(parsed && parsed->units.size() == 1 &&
-                parsed->units.at(pbytes).at("foo").callees == std::vector<std::string>{"bar"} &&
-                parsed->units.at(pbytes).at("foo").nominal_types == std::vector<std::string>{"Baz"},
+    require(parsed && parsed->m_Units.size() == 1 &&
+                parsed->m_Units.at(pbytes).at("foo").m_Callees == std::vector<std::string>{"bar"} &&
+                parsed->m_Units.at(pbytes).at("foo").m_NominalTypes == std::vector<std::string>{"Baz"},
             "summary_reach round trip");
     // 1. Tampered MAC / wrong secret / single flipped byte.
     require(!ParseSummaryReach(test_key(77), valid, valid.size()),
@@ -2503,7 +2503,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
 
         // Member product_digest mismatch on disk must be refused before bundling/caching.
         std::vector<StdBundleMember> bad_members;
-        for (size_t i = 0; i < kStdBundleMinObjects; ++i) {
+        for (size_t i = 0; i < k_StdBundleMinObjects; ++i) {
             const fs::path obj = scratch / ("bundle_m" + std::to_string(i) + ".o");
             const std::string data = "dummy-obj-payload-" + std::to_string(i);
             write_bytes(obj, data);
@@ -2629,20 +2629,20 @@ int stdlib_cache_tests(const fs::path& scratch) {
         CoffSymbolSummary s1;
         require(InspectCoffObject(obj1, s1),
                 "dev-deps: inspect_coff_object failed on valid COFF");
-        require(s1.defined_code == std::vector<std::string>{"my_long_function_name"},
+        require(s1.m_DefinedCode == std::vector<std::string>{"my_long_function_name"},
                 "dev-deps: code symbol misclassified");
-        require(s1.defined_data == std::vector<std::string>{"my_long_global_data"},
+        require(s1.m_DefinedData == std::vector<std::string>{"my_long_global_data"},
                 "dev-deps: data symbol misclassified");
-        require(s1.undefined == std::vector<std::string>{"ext_dep_fn"},
+        require(s1.m_Undefined == std::vector<std::string>{"ext_dep_fn"},
                 "dev-deps: undefined symbol missing");
-        require(!s1.has_crt_section && !s1.has_drectve && !s1.has_weak_external,
+        require(!s1.m_HasCrtSection && !s1.m_HasDrectve && !s1.m_HasWeakExternal,
                 "dev-deps: unexpected special flags");
 
         // Special sections (.CRT$ / .drectve) and BigObj rejection.
         const std::string obj_crt =
             make_coff({{".CRT$XCU", 0x40000040U}, {".drectve", 0x00100A00U}}, {});
         CoffSymbolSummary s_crt;
-        require(InspectCoffObject(obj_crt, s_crt) && s_crt.has_crt_section && s_crt.has_drectve,
+        require(InspectCoffObject(obj_crt, s_crt) && s_crt.m_HasCrtSection && s_crt.m_HasDrectve,
                 "dev-deps: failed to flag .CRT$ and .drectve");
         std::string bigobj(56, '\0');
         bigobj[2] = '\xFF';
@@ -2670,11 +2670,11 @@ int stdlib_cache_tests(const fs::path& scratch) {
         CoffSymbolSummary ar_sum;
         require(InspectCoffArchive(make_ar({{"a.o/", m_a}, {"b.o/", m_b}}), ar_sum),
                 "dev-deps: inspect_coff_archive failed");
-        require(ar_sum.defined_code == (std::vector<std::string>{"fn_a", "fn_b"}),
+        require(ar_sum.m_DefinedCode == (std::vector<std::string>{"fn_a", "fn_b"}),
                 "dev-deps: archive defined_code mismatch");
-        require(ar_sum.defined_data == (std::vector<std::string>{"internal_tbl"}),
+        require(ar_sum.m_DefinedData == (std::vector<std::string>{"internal_tbl"}),
                 "dev-deps: archive defined_data mismatch");
-        require(ar_sum.undefined == (std::vector<std::string>{"outside_fn"}),
+        require(ar_sum.m_Undefined == (std::vector<std::string>{"outside_fn"}),
                 "dev-deps: archive should strip intra-archive def from undefined");
 
         // 3. Export symbol filter.
@@ -2692,23 +2692,23 @@ int stdlib_cache_tests(const fs::path& scratch) {
         // 4. Sound partitioning fixpoint: EXE->DATA kickout + transitive DLL->EXE kickout,
         // while internal-only DLL data stays safely inside the DLL.
         CoffSymbolSummary exe_obj;
-        exe_obj.defined_code = {"main"};
-        exe_obj.undefined = {"data_sym_0", "fn_safe_2", "fn_internal_holder"};
+        exe_obj.m_DefinedCode = {"main"};
+        exe_obj.m_Undefined = {"data_sym_0", "fn_safe_2", "fn_internal_holder"};
         std::vector<DevDepsCandidate> cands;
         // cand 0: defines data_sym_0 (referenced by EXE -> must move to EXE!)
         cands.push_back(
-            {DevDepsCandidate::Kind::kStdCgu, {{"fn_from_0"}, {"data_sym_0"}, {}}, true});
+            {DevDepsCandidate::Kind::StdCgu, {{"fn_from_0"}, {"data_sym_0"}, {}}, true});
         // cand 1: calls fn_from_0 (now in EXE -> must transitively move to EXE!)
-        cands.push_back({DevDepsCandidate::Kind::kStdCgu, {{"fn_from_1"}, {}, {"fn_from_0"}}, true});
+        cands.push_back({DevDepsCandidate::Kind::StdCgu, {{"fn_from_1"}, {}, {"fn_from_0"}}, true});
         // cand 2..5: clean std CGUs + one with internal-only data NOT referenced by EXE
         cands.push_back(
-            {DevDepsCandidate::Kind::kStdCgu, {{"fn_safe_2"}, {"internal_only_static"}, {}}, true});
-        cands.push_back({DevDepsCandidate::Kind::kStdCgu,
+            {DevDepsCandidate::Kind::StdCgu, {{"fn_safe_2"}, {"internal_only_static"}, {}}, true});
+        cands.push_back({DevDepsCandidate::Kind::StdCgu,
                          {{"fn_internal_holder"}, {}, {"internal_only_static"}},
                          true});
-        cands.push_back({DevDepsCandidate::Kind::kStdCgu, {{"fn_safe_4"}, {}, {}}, true});
-        cands.push_back({DevDepsCandidate::Kind::kStdCgu, {{"fn_safe_5"}, {}, {}}, true});
-        cands.push_back({DevDepsCandidate::Kind::kRuntime, {{"crux_allocate"}, {}, {}}, true});
+        cands.push_back({DevDepsCandidate::Kind::StdCgu, {{"fn_safe_4"}, {}, {}}, true});
+        cands.push_back({DevDepsCandidate::Kind::StdCgu, {{"fn_safe_5"}, {}, {}}, true});
+        cands.push_back({DevDepsCandidate::Kind::Runtime, {{"crux_allocate"}, {}, {}}, true});
         const auto mask = PartitionDevDepsWindows({exe_obj}, cands);
         require(mask.size() == cands.size(), "dev-deps: partition unexpectedly failed");
         require(!mask[0] && !mask[1],
@@ -2719,10 +2719,10 @@ int stdlib_cache_tests(const fs::path& scratch) {
         // 4b. Weak externals in a VendorArchive must keep that archive out of the DLL.
         {
             CoffSymbolSummary weak_v;
-            weak_v.defined_code = {"vendor_weak_fn"};
-            weak_v.has_weak_external = true;
+            weak_v.m_DefinedCode = {"vendor_weak_fn"};
+            weak_v.m_HasWeakExternal = true;
             std::vector<DevDepsCandidate> wc = cands;
-            wc.push_back({DevDepsCandidate::Kind::kVendorArchive, weak_v, true});
+            wc.push_back({DevDepsCandidate::Kind::VendorArchive, weak_v, true});
             const auto wmask = PartitionDevDepsWindows({exe_obj}, wc);
             require(wmask.size() == wc.size() && !wmask.back(),
                     "dev-deps: vendor archive with weak externals must stay out of DLL");
@@ -2732,21 +2732,21 @@ int stdlib_cache_tests(const fs::path& scratch) {
         // candidate (and any DLL candidate depending on it) back to EXE!
         {
             CoffSymbolSummary dup_exe = exe_obj;
-            dup_exe.defined_code.push_back("fn_safe_2"); // collides with cand 2's defined_code
+            dup_exe.m_DefinedCode.push_back("fn_safe_2"); // collides with cand 2's defined_code
             std::vector<DevDepsCandidate> dc = cands;
             // Add 2 extra clean std CGUs so kicking cand 2 + cand 3 + fn_caller_of_2 still leaves
             // >= kStdBundleMinObjects (4) clean std CGUs in the DLL.
-            dc.push_back({DevDepsCandidate::Kind::kStdCgu, {{"fn_safe_6"}, {}, {}}, true});
-            dc.push_back({DevDepsCandidate::Kind::kStdCgu, {{"fn_safe_7"}, {}, {}}, true});
+            dc.push_back({DevDepsCandidate::Kind::StdCgu, {{"fn_safe_6"}, {}, {}}, true});
+            dc.push_back({DevDepsCandidate::Kind::StdCgu, {{"fn_safe_7"}, {}, {}}, true});
             // Add a candidate that calls `fn_safe_2` so we also test cascading fixpoint kick-out.
             dc.push_back(
-                {DevDepsCandidate::Kind::kStdCgu, {{"fn_caller_of_2"}, {}, {"fn_safe_2"}}, true});
+                {DevDepsCandidate::Kind::StdCgu, {{"fn_caller_of_2"}, {}, {"fn_safe_2"}}, true});
             const auto dmask = PartitionDevDepsWindows({dup_exe}, dc);
             require(dmask.size() == dc.size() && !dmask[2] && !dmask[3] && !dmask.back(),
                     "dev-deps: duplicate EXE+DLL code symbol must kick cand & dependents to EXE");
             // Duplicate defined_data must also kick the DLL candidate back to EXE!
             CoffSymbolSummary dup_data_exe = exe_obj;
-            dup_data_exe.defined_data.push_back("internal_only_static");
+            dup_data_exe.m_DefinedData.push_back("internal_only_static");
             const auto ddmask = PartitionDevDepsWindows({dup_data_exe}, dc);
             require(ddmask.size() == dc.size() && !ddmask[2] && !ddmask[3] && !ddmask.back(),
                     "dev-deps: duplicate EXE+DLL data symbol must kick cand & dependents to EXE");
@@ -2799,10 +2799,10 @@ int stdlib_cache_tests(const fs::path& scratch) {
                              FileDigest{ProductDigest(secret, "lib-bytes"), 8192}};
         const std::string dmeta = FormatDevDepsMeta(secret, dm);
         const auto parsed_dm = ParseDevDepsMeta(secret, dmeta);
-        require(parsed_dm.has_value() && parsed_dm->dll.size == dm.dll.size &&
-                    parsed_dm->implib.size == dm.implib.size &&
-                    DigestEqual(parsed_dm->dll.digest, dm.dll.digest) &&
-                    DigestEqual(parsed_dm->implib.digest, dm.implib.digest),
+        require(parsed_dm.has_value() && parsed_dm->m_Dll.size == dm.m_Dll.size &&
+                    parsed_dm->m_Implib.size == dm.m_Implib.size &&
+                    DigestEqual(parsed_dm->m_Dll.digest, dm.m_Dll.digest) &&
+                    DigestEqual(parsed_dm->m_Implib.digest, dm.m_Implib.digest),
                 "dev-deps: meta round-trip failed");
         std::string bad_dm = dmeta;
         const auto mpos = bad_dm.find("mac ");
@@ -2813,16 +2813,16 @@ int stdlib_cache_tests(const fs::path& scratch) {
                 "dev-deps: truncated meta accepted");
 
         DevDepsKeyInput ki1;
-        ki1.triple = "x86_64-pc-windows-msvc";
-        ki1.arch = "x86_64";
-        ki1.debug_name = "none";
-        ki1.linker_identity = "lld-link";
-        ki1.runtime_fp = "rt1";
-        ki1.int128_fp = "i128";
-        ki1.include_runtime = true;
-        ki1.vendor_members.push_back({"sqlite.a", "deadbeef", scratch / "sqlite.a"});
+        ki1.m_Triple = "x86_64-pc-windows-msvc";
+        ki1.m_Arch = "x86_64";
+        ki1.m_DebugName = "none";
+        ki1.m_LinkerIdentity = "lld-link";
+        ki1.m_RuntimeFp = "rt1";
+        ki1.m_Int128Fp = "i128";
+        ki1.m_IncludeRuntime = true;
+        ki1.m_VendorMembers.push_back({"sqlite.a", "deadbeef", scratch / "sqlite.a"});
         DevDepsKeyInput ki2 = ki1;
-        ki2.debug_name = "lines";
+        ki2.m_DebugName = "lines";
         require(!DigestEqual(DevDepsKey(secret, ki1), DevDepsKey(secret, ki2)),
                 "dev-deps: debug level must differentiate key");
 
@@ -2847,12 +2847,12 @@ int stdlib_cache_tests(const fs::path& scratch) {
                             FileDigest{ProductDigest(secret, dummy_lib), dummy_lib.size()}}));
         // Clean EXE (references only code symbol) hits fast path!
         CoffSymbolSummary clean_exe;
-        clean_exe.defined_code = {"main"};
-        clean_exe.undefined = {"fn_safe_2"};
+        clean_exe.m_DefinedCode = {"main"};
+        clean_exe.m_Undefined = {"fn_safe_2"};
         if (SharedLinkAvailable()) {
             const auto fast_ok =
                 TryDevDepsFastHitWindows(secret, ki1, {clean_exe}, dd_cache, nullptr);
-            require(fast_ok.has_value() && fast_ok->cache_hit,
+            require(fast_ok.has_value() && fast_ok->m_CacheHit,
                     "dev-deps: clean EXE must hit Bloom fast-path");
         }
         // EXE referencing `data_sym_0` (in Bloom filter) MUST miss fast path!
@@ -2863,12 +2863,12 @@ int stdlib_cache_tests(const fs::path& scratch) {
         // M2: EXE defining a code or data symbol present in DLL MUST miss fast path!
         {
             CoffSymbolSummary dup_code_exe;
-            dup_code_exe.defined_code = {"fn_safe_2"};
+            dup_code_exe.m_DefinedCode = {"fn_safe_2"};
             require(!TryDevDepsFastHitWindows(secret, ki1, {dup_code_exe}, dd_cache, nullptr)
                          .has_value(),
                     "dev-deps: EXE defining DLL code symbol must miss Bloom fast-path");
             CoffSymbolSummary dup_data_exe;
-            dup_data_exe.defined_data = {"data_sym_0"};
+            dup_data_exe.m_DefinedData = {"data_sym_0"};
             require(!TryDevDepsFastHitWindows(secret, ki1, {dup_data_exe}, dd_cache, nullptr)
                          .has_value(),
                     "dev-deps: EXE defining DLL data symbol must miss Bloom fast-path");
@@ -3570,11 +3570,11 @@ int daemon_tests(const fs::path& scratch) {
 }
 
 int fast_x64_tests(const fs::path&) {
-    const auto a = x64::FastX64SelftestObjects();
-    const auto b = x64::FastX64SelftestObjects();
-    require(!a.coff_bytes.empty() && a.coff_bytes == b.coff_bytes,
+    const auto a = X64::FastX64SelftestObjects();
+    const auto b = X64::FastX64SelftestObjects();
+    require(!a.m_CoffBytes.empty() && a.m_CoffBytes == b.m_CoffBytes,
             "fast_x64 COFF output must be 100% deterministic");
-    require(!a.elf_bytes.empty() && a.elf_bytes == b.elf_bytes,
+    require(!a.m_ElfBytes.empty() && a.m_ElfBytes == b.m_ElfBytes,
             "fast_x64 ELF64 output must be 100% deterministic");
 
     auto rd16 = [](const std::string& s, size_t o) -> uint16_t {
@@ -3592,51 +3592,51 @@ int fast_x64_tests(const fs::path&) {
     };
 
     // Validate COFF header, sections, relocations, symbol table, string table, and timestamp==0.
-    require(a.coff_bytes.size() >= 20, "COFF header size");
-    require(rd16(a.coff_bytes, 0) == 0x8664U, "COFF machine AMD64");
-    const uint16_t coff_secs = rd16(a.coff_bytes, 2);
+    require(a.m_CoffBytes.size() >= 20, "COFF header size");
+    require(rd16(a.m_CoffBytes, 0) == 0x8664U, "COFF machine AMD64");
+    const uint16_t coff_secs = rd16(a.m_CoffBytes, 2);
     require(coff_secs == 6,
             "COFF expected 6 sections (.text, .rdata, .rdata$vtab, .data, .bss, COMDAT)");
-    require(rd32(a.coff_bytes, 4) == 0U, "COFF TimeDateStamp must be 0");
-    const uint32_t coff_sym_off = rd32(a.coff_bytes, 8);
-    const uint32_t coff_num_syms = rd32(a.coff_bytes, 12);
+    require(rd32(a.m_CoffBytes, 4) == 0U, "COFF TimeDateStamp must be 0");
+    const uint32_t coff_sym_off = rd32(a.m_CoffBytes, 8);
+    const uint32_t coff_num_syms = rd32(a.m_CoffBytes, 12);
     require(coff_sym_off > 20U + coff_secs * 40U && coff_num_syms >= 10,
             "COFF symbol table offset & count");
     const size_t strtab_off = coff_sym_off + static_cast<size_t>(coff_num_syms) * 18U;
-    require(strtab_off + 4 <= a.coff_bytes.size(), "COFF string table present");
-    require(strtab_off + rd32(a.coff_bytes, strtab_off) == a.coff_bytes.size(),
+    require(strtab_off + 4 <= a.m_CoffBytes.size(), "COFF string table present");
+    require(strtab_off + rd32(a.m_CoffBytes, strtab_off) == a.m_CoffBytes.size(),
             "COFF string table exact end");
     // Verify COMDAT section flag on section 5 (.text$comdat_fn)
-    const uint32_t comdat_flags = rd32(a.coff_bytes, 20U + 5U * 40U + 36U);
+    const uint32_t comdat_flags = rd32(a.m_CoffBytes, 20U + 5U * 40U + 36U);
     require((comdat_flags & 0x00001000U) != 0, "COFF COMDAT section flag set");
 
     // Validate ELF64 header, section headers, .rodata vs .data.rel.ro (SHF_WRITE),
     // R_X86_64_REX_GOTPCRELX, SHT_GROUP, SHT_RELA, .note.GNU-stack, .symtab.
-    require(a.elf_bytes.size() >= 64, "ELF64 header size");
-    require(a.elf_bytes[0] == 0x7F && a.elf_bytes[1] == 'E' && a.elf_bytes[2] == 'L' &&
-                a.elf_bytes[3] == 'F',
+    require(a.m_ElfBytes.size() >= 64, "ELF64 header size");
+    require(a.m_ElfBytes[0] == 0x7F && a.m_ElfBytes[1] == 'E' && a.m_ElfBytes[2] == 'L' &&
+                a.m_ElfBytes[3] == 'F',
             "ELF64 magic");
-    require(static_cast<uint8_t>(a.elf_bytes[4]) == 2U, "ELFCLASS64");
-    require(static_cast<uint8_t>(a.elf_bytes[5]) == 1U, "ELFDATA2LSB");
-    require(rd16(a.elf_bytes, 16) == 1U, "ET_REL");
-    require(rd16(a.elf_bytes, 18) == 62U, "EM_X86_64");
-    const uint64_t shoff = rd64(a.elf_bytes, 40);
-    const uint16_t shnum = rd16(a.elf_bytes, 60);
-    const uint16_t shstrndx = rd16(a.elf_bytes, 62);
+    require(static_cast<uint8_t>(a.m_ElfBytes[4]) == 2U, "ELFCLASS64");
+    require(static_cast<uint8_t>(a.m_ElfBytes[5]) == 1U, "ELFDATA2LSB");
+    require(rd16(a.m_ElfBytes, 16) == 1U, "ET_REL");
+    require(rd16(a.m_ElfBytes, 18) == 62U, "EM_X86_64");
+    const uint64_t shoff = rd64(a.m_ElfBytes, 40);
+    const uint16_t shnum = rd16(a.m_ElfBytes, 60);
+    const uint16_t shstrndx = rd16(a.m_ElfBytes, 62);
     require(shnum >= 11 && shstrndx < shnum, "ELF64 section count & shstrndx");
-    require(shoff + static_cast<uint64_t>(shnum) * 64U == a.elf_bytes.size(),
+    require(shoff + static_cast<uint64_t>(shnum) * 64U == a.m_ElfBytes.size(),
             "ELF64 section headers exact end");
     const size_t shstr_hdr = static_cast<size_t>(shoff) + static_cast<size_t>(shstrndx) * 64U;
-    const uint64_t shstr_off = rd64(a.elf_bytes, shstr_hdr + 24);
-    const uint64_t shstr_sz = rd64(a.elf_bytes, shstr_hdr + 32);
+    const uint64_t shstr_off = rd64(a.m_ElfBytes, shstr_hdr + 24);
+    const uint64_t shstr_sz = rd64(a.m_ElfBytes, shstr_hdr + 32);
     auto sec_name = [&](uint32_t name_off) -> std::string {
         if (name_off >= shstr_sz) {
             return {};
         }
         std::string out;
         for (size_t k = static_cast<size_t>(shstr_off + name_off);
-             k < static_cast<size_t>(shstr_off + shstr_sz) && a.elf_bytes[k] != '\0'; ++k) {
-            out.push_back(a.elf_bytes[k]);
+             k < static_cast<size_t>(shstr_off + shstr_sz) && a.m_ElfBytes[k] != '\0'; ++k) {
+            out.push_back(a.m_ElfBytes[k]);
         }
         return out;
     };
@@ -3647,11 +3647,11 @@ int fast_x64_tests(const fs::path&) {
     std::vector<uint32_t> group_members;
     for (uint16_t i = 0; i < shnum; ++i) {
         const size_t off = static_cast<size_t>(shoff) + static_cast<size_t>(i) * 64U;
-        const std::string nm = sec_name(rd32(a.elf_bytes, off + 0));
-        const uint32_t shtype = rd32(a.elf_bytes, off + 4);
-        const uint64_t shflags = rd64(a.elf_bytes, off + 8);
-        const uint64_t foff = rd64(a.elf_bytes, off + 24);
-        const uint64_t fsz = rd64(a.elf_bytes, off + 32);
+        const std::string nm = sec_name(rd32(a.m_ElfBytes, off + 0));
+        const uint32_t shtype = rd32(a.m_ElfBytes, off + 4);
+        const uint64_t shflags = rd64(a.m_ElfBytes, off + 8);
+        const uint64_t foff = rd64(a.m_ElfBytes, off + 24);
+        const uint64_t fsz = rd64(a.m_ElfBytes, off + 32);
         if (nm == ".rodata") {
             saw_rodata = true;
             require((shflags & 0x3U) == 0x2U, "ELF64 .rodata must be SHF_ALLOC without SHF_WRITE");
@@ -3663,15 +3663,15 @@ int fast_x64_tests(const fs::path&) {
             saw_eh_frame = true;
             require(shtype == 1U && (shflags & 0x2U) == 0x2U && fsz >= 24 + 32,
                     "ELF64 .eh_frame must have CIE (24B) + FDEs (32B each)");
-            require(rd32(a.elf_bytes, static_cast<size_t>(foff)) == 20U &&
-                        rd32(a.elf_bytes, static_cast<size_t>(foff + 4)) == 0U,
+            require(rd32(a.m_ElfBytes, static_cast<size_t>(foff)) == 20U &&
+                        rd32(a.m_ElfBytes, static_cast<size_t>(foff + 4)) == 0U,
                     "ELF64 .eh_frame CIE header valid");
         } else if (nm == ".rela.eh_frame") {
             saw_rela_eh_frame = true;
             require(shtype == 4U && fsz >= 48U, "ELF64 .rela.eh_frame has FDE relocations");
             for (uint64_t p = 0; p + 24 <= fsz; p += 24) {
                 const uint32_t rtype = static_cast<uint32_t>(
-                    rd64(a.elf_bytes, static_cast<size_t>(foff + p + 8)) & 0xFFFFFFFFULL);
+                    rd64(a.m_ElfBytes, static_cast<size_t>(foff + p + 8)) & 0xFFFFFFFFULL);
                 require(rtype == 2U, "ELF64 .rela.eh_frame entries must be R_X86_64_PC32");
             }
         } else if (nm == ".rela.text.comdat_fn") {
@@ -3681,17 +3681,17 @@ int fast_x64_tests(const fs::path&) {
         if (shtype == 17U) {
             saw_group = true;
             for (uint64_t p = 4; p + 4 <= fsz; p += 4) {
-                group_members.push_back(rd32(a.elf_bytes, static_cast<size_t>(foff + p)));
+                group_members.push_back(rd32(a.m_ElfBytes, static_cast<size_t>(foff + p)));
             }
         } else if (shtype == 2U) {
             saw_symtab = true;
-            const uint32_t first_global = rd32(a.elf_bytes, off + 44);
+            const uint32_t first_global = rd32(a.m_ElfBytes, off + 44);
             require(first_global >= 1, "ELF64 .symtab sh_info >= 1");
         } else if (shtype == 4U) {
             saw_rela = true;
             for (uint64_t p = 0; p + 24 <= fsz; p += 24) {
                 const uint32_t rtype = static_cast<uint32_t>(
-                    rd64(a.elf_bytes, static_cast<size_t>(foff + p + 8)) & 0xFFFFFFFFULL);
+                    rd64(a.m_ElfBytes, static_cast<size_t>(foff + p + 8)) & 0xFFFFFFFFULL);
                 if (rtype == 42U) { // R_X86_64_REX_GOTPCRELX
                     saw_gotpcrelx = true;
                 }
@@ -3709,10 +3709,10 @@ int fast_x64_tests(const fs::path&) {
     // Validate ELF64 PIC visibility policy via FastX64Sink: default-visibility defined symbol
     // (`ext_def_g`) uses R_X86_64_REX_GOTPCRELX (42), while local defined symbol (`loc_def_g`)
     // uses R_X86_64_PC32 (2).
-    require(a.pic_vis_elf == b.pic_vis_elf && a.pic_vis_elf.size() >= 64,
+    require(a.m_PicVisElf == b.m_PicVisElf && a.m_PicVisElf.size() >= 64,
             "PIC visibility ELF64 deterministic");
     {
-        const auto& elf = a.pic_vis_elf;
+        const auto& elf = a.m_PicVisElf;
         const uint64_t p_shoff = rd64(elf, 40);
         const uint16_t p_shnum = rd16(elf, 60);
         const uint16_t p_shstrndx = rd16(elf, 62);
@@ -3771,24 +3771,24 @@ int fast_x64_tests(const fs::path&) {
     }
 
     // Validate multi-PHI swap-cycle staging and Win64 .xdata 12-byte UNWIND_INFO (RBP/RDI/RSI).
-    require(a.phi_swap_staged && b.phi_swap_staged, "PHI swap cycle staged temp slot");
-    require(a.phi_swap_coff == b.phi_swap_coff && a.phi_swap_elf == b.phi_swap_elf,
+    require(a.m_PhiSwapStaged && b.m_PhiSwapStaged, "PHI swap cycle staged temp slot");
+    require(a.m_PhiSwapCoff == b.m_PhiSwapCoff && a.m_PhiSwapElf == b.m_PhiSwapElf,
             "PHI swap cycle COFF/ELF64 deterministic");
-    require(a.phi_swap_coff.size() >= 20 && a.phi_swap_elf.size() >= 64,
+    require(a.m_PhiSwapCoff.size() >= 20 && a.m_PhiSwapElf.size() >= 64,
             "PHI swap cycle objects non-empty");
-    const uint16_t phi_coff_secs = rd16(a.phi_swap_coff, 2);
+    const uint16_t phi_coff_secs = rd16(a.m_PhiSwapCoff, 2);
     bool saw_xdata_12 = false;
     for (uint16_t s = 0; s < phi_coff_secs; ++s) {
         const size_t sh = 20U + static_cast<size_t>(s) * 40U;
-        if (std::string_view(a.phi_swap_coff.data() + sh, 6) == ".xdata") {
-            const uint32_t sz = rd32(a.phi_swap_coff, sh + 16);
-            const uint32_t ptr = rd32(a.phi_swap_coff, sh + 20);
-            require(sz == 12 && ptr + 12 <= a.phi_swap_coff.size(),
+        if (std::string_view(a.m_PhiSwapCoff.data() + sh, 6) == ".xdata") {
+            const uint32_t sz = rd32(a.m_PhiSwapCoff, sh + 16);
+            const uint32_t ptr = rd32(a.m_PhiSwapCoff, sh + 20);
+            require(sz == 12 && ptr + 12 <= a.m_PhiSwapCoff.size(),
                     "Win64 .xdata 12-byte UNWIND_INFO");
-            require(static_cast<uint8_t>(a.phi_swap_coff[ptr + 0]) == 0x01U &&
-                        static_cast<uint8_t>(a.phi_swap_coff[ptr + 1]) == 0x06U &&
-                        static_cast<uint8_t>(a.phi_swap_coff[ptr + 2]) == 0x04U &&
-                        static_cast<uint8_t>(a.phi_swap_coff[ptr + 3]) == 0x05U,
+            require(static_cast<uint8_t>(a.m_PhiSwapCoff[ptr + 0]) == 0x01U &&
+                        static_cast<uint8_t>(a.m_PhiSwapCoff[ptr + 1]) == 0x06U &&
+                        static_cast<uint8_t>(a.m_PhiSwapCoff[ptr + 2]) == 0x04U &&
+                        static_cast<uint8_t>(a.m_PhiSwapCoff[ptr + 3]) == 0x05U,
                     "Win64 UNWIND_INFO header (prolog=6, codes=4, frame=RBP)");
             saw_xdata_12 = true;
         }
@@ -3796,12 +3796,12 @@ int fast_x64_tests(const fs::path&) {
     require(saw_xdata_12, "Win64 .xdata UNWIND_INFO present in COFF function object");
 
     // Validate Phase 6A native --debug=lines emission (CodeView .debug$S/.debug$T + DWARF v4).
-    require(a.debug_lines_coff == b.debug_lines_coff && a.debug_lines_coff.size() >= 20,
+    require(a.m_DebugLinesCoff == b.m_DebugLinesCoff && a.m_DebugLinesCoff.size() >= 20,
             "COFF --debug=lines object must be deterministic");
-    require(a.debug_lines_elf == b.debug_lines_elf && a.debug_lines_elf.size() >= 64,
+    require(a.m_DebugLinesElf == b.m_DebugLinesElf && a.m_DebugLinesElf.size() >= 64,
             "ELF64 --debug=lines object must be deterministic");
     {
-        const auto& coff = a.debug_lines_coff;
+        const auto& coff = a.m_DebugLinesCoff;
         const uint16_t nsec = rd16(coff, 2);
         bool saw_debug_t = false, saw_debug_s = false, saw_assoc_debug_s = false;
         bool has_f1 = false, has_f2 = false, has_f3 = false, has_f4 = false;
@@ -3853,7 +3853,7 @@ int fast_x64_tests(const fs::path&) {
                 "COFF .debug$S has Symbols, Lines, StringTable, FileChecksums");
     }
     {
-        const auto& elf = a.debug_lines_elf;
+        const auto& elf = a.m_DebugLinesElf;
         const uint64_t d_shoff = rd64(elf, 40);
         const uint16_t d_shnum = rd16(elf, 60);
         const uint16_t d_shstrndx = rd16(elf, 62);
@@ -3909,7 +3909,7 @@ int fast_x64_tests(const fs::path&) {
 
     // Validate COFF BigObj (> 65279 sections) and ELF64 extended sections (>= 0xFF00 / SHN_XINDEX).
     {
-        const auto& bo = a.bigobj_coff;
+        const auto& bo = a.m_BigobjCoff;
         require(bo.size() >= 56 && rd16(bo, 0) == 0x0000U && rd16(bo, 2) == 0xFFFFU &&
                     rd16(bo, 4) == 2U && rd16(bo, 6) == 0x8664U,
                 "BigObj header magic/version/machine valid");
@@ -3931,7 +3931,7 @@ int fast_x64_tests(const fs::path&) {
                 "BigObj string table exact end");
     }
     {
-        const auto& ex = a.elf_xindex;
+        const auto& ex = a.m_ElfXindex;
         require(ex.size() >= 64U && rd16(ex, 60) == 0U && rd16(ex, 62) == 0xFFFFU,
                 "ELF64 extended section header uses e_shnum=0 and e_shstrndx=SHN_XINDEX");
         const uint64_t ex_shoff = rd64(ex, 40);
@@ -3979,8 +3979,8 @@ int fast_x64_tests(const fs::path&) {
 
     std::printf("ok fast_x64 objects (coff=%zu bytes, elf64=%zu bytes, phi_swap_coff=%zu, "
                 "dbg_coff=%zu, dbg_elf=%zu)\n",
-                a.coff_bytes.size(), a.elf_bytes.size(), a.phi_swap_coff.size(),
-                a.debug_lines_coff.size(), a.debug_lines_elf.size());
+                a.m_CoffBytes.size(), a.m_ElfBytes.size(), a.m_PhiSwapCoff.size(),
+                a.m_DebugLinesCoff.size(), a.m_DebugLinesElf.size());
     return 0;
 }
 

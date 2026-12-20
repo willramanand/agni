@@ -16,258 +16,308 @@
 #include "link/ParseDecimal.hpp"
 #include "link/SortUnique.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-bool InspectCoffObject(std::string_view bytes, CoffSymbolSummary& out) {
-  out = {};
-  if (bytes.size() < 20) {
-    return false;
-  }
-  const auto* raw = reinterpret_cast<const unsigned char*>(bytes.data());
-  const std::uint16_t machine = link_internal::ReadLe16(raw + 0);
-  const std::uint16_t num_sections = link_internal::ReadLe16(raw + 2);
-  const std::uint32_t sym_offset = link_internal::ReadLe32(raw + 8);
-  const std::uint32_t num_symbols = link_internal::ReadLe32(raw + 12);
-  const std::uint16_t opt_header_size = link_internal::ReadLe16(raw + 16);
-  // Validate known COFF target machines (also rejects BigObj/import header
-  // where machine == 0).
-  if (machine != 0x8664U /*AMD64*/ && machine != 0xAA64U /*ARM64*/ &&
-      machine != 0x014CU /*I386*/) {
-    return false;
-  }
-  const std::size_t sec_table = 20U + static_cast<std::size_t>(opt_header_size);
-  const std::size_t sec_bytes = static_cast<std::size_t>(num_sections) * 40U;
-  if (sec_table > bytes.size() || sec_bytes > bytes.size() - sec_table) {
-    return false;
-  }
-  bool has_str_table = false;
-  std::size_t str_offset = 0;
-  std::uint32_t str_size = 0;
-  if (sym_offset != 0 && num_symbols != 0) {
-    const std::uint64_t sym_table_bytes =
-        static_cast<std::uint64_t>(num_symbols) * 18U;
-    if (sym_offset > bytes.size() ||
-        sym_table_bytes > bytes.size() - sym_offset) {
-      return false;
-    }
-    str_offset = static_cast<std::size_t>(sym_offset) +
-                 static_cast<std::size_t>(sym_table_bytes);
-    if (str_offset + 4U > bytes.size()) {
-      return false;
-    }
-    str_size = link_internal::ReadLe32(raw + str_offset);
-    if (str_size < 4U || str_size > bytes.size() - str_offset) {
-      return false;
-    }
-    has_str_table = true;
-  }
-  auto lookup_str =
-      [&](std::uint64_t offset) -> std::optional<std::string_view> {
-    if (!has_str_table || offset < 4U || offset >= str_size) {
-      return std::nullopt;
-    }
-    const std::size_t start = str_offset + static_cast<std::size_t>(offset);
-    const std::size_t str_end = str_offset + static_cast<std::size_t>(str_size);
-    const std::size_t nul = bytes.find('\0', start);
-    if (nul == std::string_view::npos || nul >= str_end) {
-      return std::nullopt;
-    }
-    return bytes.substr(start, nul - start);
-  };
-  std::vector<bool> sec_is_code(num_sections, false);
-  for (std::uint16_t s = 0; s < num_sections; ++s) {
-    const std::size_t sh = sec_table + static_cast<std::size_t>(s) * 40U;
-    const std::string_view raw_name(bytes.data() + sh, 8);
-    const std::size_t nul = raw_name.find('\0');
-    std::string_view sec_name =
-        nul == std::string_view::npos ? raw_name : raw_name.substr(0, nul);
-    if (sec_name.starts_with('/')) {
-      const auto off =
-          link_internal::ParseBundleU64(sec_name.substr(1), str_size);
-      if (!off) {
+auto InspectCoffObject(std::string_view bytes, CoffSymbolSummary& out) -> bool
+{
+    out = {};
+    if (bytes.size() < 20)
+    {
         return false;
-      }
-      const auto resolved = lookup_str(*off);
-      if (!resolved) {
-        return false;
-      }
-      sec_name = *resolved;
     }
-    if (sec_name.starts_with(".CRT$")) {
-      out.has_crt_section = true;
-    } else if (sec_name.starts_with(".drectve")) {
-      out.has_drectve = true;
-    }
-    const std::uint32_t chars = link_internal::ReadLe32(raw + sh + 36U);
-    // IMAGE_SCN_CNT_CODE (0x20) | IMAGE_SCN_MEM_EXECUTE (0x20000000)
-    sec_is_code[s] = (chars & 0x20000020U) != 0U;
-  }
-  if (sym_offset == 0 || num_symbols == 0) {
-    return true;
-  }
-  auto resolve_sym = [&](std::size_t off) -> std::optional<std::string_view> {
-    const std::uint32_t n_zeros = link_internal::ReadLe32(raw + off);
-    const std::uint32_t n_str_off = link_internal::ReadLe32(raw + off + 4U);
-    if (n_zeros == 0) {
-      return lookup_str(n_str_off);
-    }
-    const std::string_view short_name(bytes.data() + off, 8);
-    const std::size_t nul = short_name.find('\0');
-    return nul == std::string_view::npos ? short_name
-                                         : short_name.substr(0, nul);
-  };
-  for (std::uint32_t i = 0; i < num_symbols;) {
-    const std::size_t off = static_cast<std::size_t>(sym_offset) +
-                            static_cast<std::size_t>(i) * 18U;
-    const std::uint32_t value = link_internal::ReadLe32(raw + off + 8U);
-    const auto sec_num =
-        static_cast<std::int16_t>(link_internal::ReadLe16(raw + off + 12U));
-    const std::uint8_t sclass = raw[off + 16U];
-    const std::uint8_t naux = raw[off + 17U];
-    if (sclass == 105U) {
-      out.has_weak_external = true;
-      const auto name = resolve_sym(off);
-      if (!name) {
+    const auto* raw = reinterpret_cast<const unsigned char*>(bytes.data());
+    const std::uint16_t k_Machine = LinkInternal::ReadLe16(raw + 0);
+    const std::uint16_t k_NumSections = LinkInternal::ReadLe16(raw + 2);
+    const std::uint32_t k_SymOffset = LinkInternal::ReadLe32(raw + 8);
+    const std::uint32_t k_NumSymbols = LinkInternal::ReadLe32(raw + 12);
+    const std::uint16_t k_OptHeaderSize = LinkInternal::ReadLe16(raw + 16);
+    // Validate known COFF target machines (also rejects BigObj/import header
+    // where machine == 0).
+    if (k_Machine != 0x8664U /*AMD64*/ && k_Machine != 0xAA64U /*ARM64*/ && k_Machine != 0x014CU /*I386*/)
+    {
         return false;
-      }
-      if (!name->empty()) {
-        out.undefined.emplace_back(*name);
-      }
-    } else if (sclass == 2U) {
-      const auto name = resolve_sym(off);
-      if (!name) {
+    }
+    const std::size_t k_SecTable = 20U + static_cast<std::size_t>(k_OptHeaderSize);
+    const std::size_t k_SecBytes = static_cast<std::size_t>(k_NumSections) * 40U;
+    if (k_SecTable > bytes.size() || k_SecBytes > bytes.size() - k_SecTable)
+    {
         return false;
-      }
-      if (!name->empty()) {
-        if (sec_num == 0 && value == 0) {
-          out.undefined.emplace_back(*name);
-        } else if (sec_num > 0) {
-          if (static_cast<std::size_t>(sec_num) > num_sections) {
+    }
+    bool hasStrTable = false;
+    std::size_t strOffset = 0;
+    std::uint32_t strSize = 0;
+    if (k_SymOffset != 0 && k_NumSymbols != 0)
+    {
+        const std::uint64_t k_SymTableBytes = static_cast<std::uint64_t>(k_NumSymbols) * 18U;
+        if (k_SymOffset > bytes.size() || k_SymTableBytes > bytes.size() - k_SymOffset)
+        {
             return false;
-          }
-          if (sec_is_code[static_cast<std::size_t>(sec_num - 1)]) {
-            out.defined_code.emplace_back(*name);
-          } else {
-            out.defined_data.emplace_back(*name);
-          }
-        } else if (sec_num == -1 || (sec_num == 0 && value > 0)) {
-          out.defined_data.emplace_back(*name);
         }
-      }
+        strOffset = static_cast<std::size_t>(k_SymOffset) + static_cast<std::size_t>(k_SymTableBytes);
+        if (strOffset + 4U > bytes.size())
+        {
+            return false;
+        }
+        strSize = LinkInternal::ReadLe32(raw + strOffset);
+        if (strSize < 4U || strSize > bytes.size() - strOffset)
+        {
+            return false;
+        }
+        hasStrTable = true;
     }
-    const std::uint32_t step = 1U + static_cast<std::uint32_t>(naux);
-    if (step > num_symbols - i) {
-      return false;
+    auto lookupStr = [&](std::uint64_t offset) -> std::optional<std::string_view>
+    {
+        if (!hasStrTable || offset < 4U || offset >= strSize)
+        {
+            return std::nullopt;
+        }
+        const std::size_t k_Start = strOffset + static_cast<std::size_t>(offset);
+        const std::size_t k_StrEnd = strOffset + static_cast<std::size_t>(strSize);
+        const std::size_t k_Nul = bytes.find('\0', k_Start);
+        if (k_Nul == std::string_view::npos || k_Nul >= k_StrEnd)
+        {
+            return std::nullopt;
+        }
+        return bytes.substr(k_Start, k_Nul - k_Start);
+    };
+    std::vector<bool> secIsCode(k_NumSections, false);
+    for (std::uint16_t s = 0; s < k_NumSections; ++s)
+    {
+        const std::size_t k_Sh = k_SecTable + static_cast<std::size_t>(s) * 40U;
+        const std::string_view k_RawName(bytes.data() + k_Sh, 8);
+        const std::size_t k_Nul = k_RawName.find('\0');
+        std::string_view secName = k_Nul == std::string_view::npos ? k_RawName : k_RawName.substr(0, k_Nul);
+        if (secName.starts_with('/'))
+        {
+            const auto k_Off = LinkInternal::ParseBundleU64(secName.substr(1), strSize);
+            if (!k_Off)
+            {
+                return false;
+            }
+            const auto k_Resolved = lookupStr(*k_Off);
+            if (!k_Resolved)
+            {
+                return false;
+            }
+            secName = *k_Resolved;
+        }
+        if (secName.starts_with(".CRT$"))
+        {
+            out.m_HasCrtSection = true;
+        }
+        else if (secName.starts_with(".drectve"))
+        {
+            out.m_HasDrectve = true;
+        }
+        const std::uint32_t k_Chars = LinkInternal::ReadLe32(raw + k_Sh + 36U);
+        // IMAGE_SCN_CNT_CODE (0x20) | IMAGE_SCN_MEM_EXECUTE (0x20000000)
+        secIsCode[s] = (k_Chars & 0x20000020U) != 0U;
     }
-    i += step;
-  }
-  link_internal::SortUniqueStrings(out.defined_code);
-  link_internal::SortUniqueStrings(out.defined_data);
-  link_internal::SortUniqueStrings(out.undefined);
-  if (!out.defined_data.empty() && !out.defined_code.empty()) {
-    std::unordered_set<std::string_view> data_set(out.defined_data.begin(),
-                                                  out.defined_data.end());
-    out.defined_code.erase(
-        std::remove_if(
-            out.defined_code.begin(), out.defined_code.end(),
-            [&](const std::string& s) { return data_set.contains(s); }),
-        out.defined_code.end());
-  }
-  return true;
+    if (k_SymOffset == 0 || k_NumSymbols == 0)
+    {
+        return true;
+    }
+    const auto k_ResolveSym = [&](std::size_t off) -> std::optional<std::string_view>
+    {
+        const std::uint32_t k_NZeros = LinkInternal::ReadLe32(raw + off);
+        const std::uint32_t k_NStrOff = LinkInternal::ReadLe32(raw + off + 4U);
+        if (k_NZeros == 0)
+        {
+            return lookupStr(k_NStrOff);
+        }
+        const std::string_view k_ShortName(bytes.data() + off, 8);
+        const std::size_t k_Nul = k_ShortName.find('\0');
+        return k_Nul == std::string_view::npos ? k_ShortName : k_ShortName.substr(0, k_Nul);
+    };
+    for (std::uint32_t i = 0; i < k_NumSymbols;)
+    {
+        const std::size_t k_Off = static_cast<std::size_t>(k_SymOffset) + static_cast<std::size_t>(i) * 18U;
+        const std::uint32_t k_Value = LinkInternal::ReadLe32(raw + k_Off + 8U);
+        const auto k_SecNum = static_cast<std::int16_t>(LinkInternal::ReadLe16(raw + k_Off + 12U));
+        const std::uint8_t k_Sclass = raw[k_Off + 16U];
+        const std::uint8_t k_Naux = raw[k_Off + 17U];
+        if (k_Sclass == 105U)
+        {
+            out.m_HasWeakExternal = true;
+            const auto k_Name = k_ResolveSym(k_Off);
+            if (!k_Name)
+            {
+                return false;
+            }
+            if (!k_Name->empty())
+            {
+                out.m_Undefined.emplace_back(*k_Name);
+            }
+        }
+        else if (k_Sclass == 2U)
+        {
+            const auto k_Name = k_ResolveSym(k_Off);
+            if (!k_Name)
+            {
+                return false;
+            }
+            if (!k_Name->empty())
+            {
+                if (k_SecNum == 0 && k_Value == 0)
+                {
+                    out.m_Undefined.emplace_back(*k_Name);
+                }
+                else if (k_SecNum > 0)
+                {
+                    if (static_cast<std::size_t>(k_SecNum) > k_NumSections)
+                    {
+                        return false;
+                    }
+                    if (secIsCode[static_cast<std::size_t>(k_SecNum - 1)])
+                    {
+                        out.m_DefinedCode.emplace_back(*k_Name);
+                    }
+                    else
+                    {
+                        out.m_DefinedData.emplace_back(*k_Name);
+                    }
+                }
+                else if (k_SecNum == -1 || (k_SecNum == 0 && k_Value > 0))
+                {
+                    out.m_DefinedData.emplace_back(*k_Name);
+                }
+            }
+        }
+        const std::uint32_t k_Step = 1U + static_cast<std::uint32_t>(k_Naux);
+        if (k_Step > k_NumSymbols - i)
+        {
+            return false;
+        }
+        i += k_Step;
+    }
+    LinkInternal::SortUniqueStrings(out.m_DefinedCode);
+    LinkInternal::SortUniqueStrings(out.m_DefinedData);
+    LinkInternal::SortUniqueStrings(out.m_Undefined);
+    if (!out.m_DefinedData.empty() && !out.m_DefinedCode.empty())
+    {
+        std::unordered_set<std::string_view> dataSet(out.m_DefinedData.begin(), out.m_DefinedData.end());
+        out.m_DefinedCode.erase(std::remove_if(out.m_DefinedCode.begin(), out.m_DefinedCode.end(),
+                                               [&](const std::string& s)
+                                               {
+                                                   return dataSet.contains(s);
+                                               }),
+                                out.m_DefinedCode.end());
+    }
+    return true;
 }
 
-bool InspectCoffArchive(std::string_view bytes, CoffSymbolSummary& out) {
-  out = {};
-  if (bytes.size() < 8U || bytes.substr(0, 8U) != "!<arch>\n") {
-    return false;
-  }
-  std::unordered_set<std::string> code_set;
-  std::unordered_set<std::string> data_set;
-  std::unordered_set<std::string> undef_set;
-  std::size_t member_count = 0;
-  std::size_t pos = 8U;
-  while (pos < bytes.size()) {
-    if (bytes.size() - pos < 60U) {
-      return false;
+auto InspectCoffArchive(std::string_view bytes, CoffSymbolSummary& out) -> bool
+{
+    out = {};
+    if (bytes.size() < 8U || !bytes.starts_with("!<arch>\n"))
+    {
+        return false;
     }
-    const std::string_view hdr = bytes.substr(pos, 60U);
-    if (hdr[58] != '`' || hdr[59] != '\n') {
-      return false;
+    std::unordered_set<std::string> codeSet;
+    std::unordered_set<std::string> dataSet;
+    std::unordered_set<std::string> undefSet;
+    std::size_t memberCount = 0;
+    std::size_t pos = 8U;
+    while (pos < bytes.size())
+    {
+        if (bytes.size() - pos < 60U)
+        {
+            return false;
+        }
+        const std::string_view k_Hdr = bytes.substr(pos, 60U);
+        if (k_Hdr[58] != '`' || k_Hdr[59] != '\n')
+        {
+            return false;
+        }
+        std::string_view name = k_Hdr.substr(0, 16);
+        while (!name.empty() && name.back() == ' ')
+        {
+            name.remove_suffix(1);
+        }
+        std::string_view szText = k_Hdr.substr(48, 10);
+        while (!szText.empty() && szText.back() == ' ')
+        {
+            szText.remove_suffix(1);
+        }
+        while (!szText.empty() && szText.front() == ' ')
+        {
+            szText.remove_prefix(1);
+        }
+        if (szText.empty())
+        {
+            return false;
+        }
+        std::uint64_t sz = 0;
+        const auto [k_Ptr, k_Ec] = std::from_chars(szText.data(), szText.data() + szText.size(), sz);
+        if (k_Ec != std::errc{} || k_Ptr != szText.data() + szText.size())
+        {
+            return false;
+        }
+        pos += 60U;
+        if (sz > bytes.size() - pos)
+        {
+            return false;
+        }
+        const std::string_view k_Body = bytes.substr(pos, static_cast<std::size_t>(sz));
+        pos += static_cast<std::size_t>(sz);
+        if ((sz & 1U) != 0U && pos < bytes.size())
+        {
+            ++pos;
+        }
+        if (name == "/" || name == "//" || name == "/<ECSYMBOLS>/" || name == "/SYM64/")
+        {
+            continue;
+        }
+        if (name.starts_with("#1/"))
+        {
+            return false; // BSD extended member name: reject cleanly
+        }
+        CoffSymbolSummary member;
+        if (!InspectCoffObject(k_Body, member))
+        {
+            return false;
+        }
+        ++memberCount;
+        out.m_HasCrtSection = out.m_HasCrtSection || member.m_HasCrtSection;
+        out.m_HasDrectve = out.m_HasDrectve || member.m_HasDrectve;
+        out.m_HasWeakExternal = out.m_HasWeakExternal || member.m_HasWeakExternal;
+        for (auto& s : member.m_DefinedCode)
+        {
+            codeSet.insert(std::move(s));
+        }
+        for (auto& s : member.m_DefinedData)
+        {
+            dataSet.insert(std::move(s));
+        }
+        for (auto& s : member.m_Undefined)
+        {
+            undefSet.insert(std::move(s));
+        }
     }
-    std::string_view name = hdr.substr(0, 16);
-    while (!name.empty() && name.back() == ' ') {
-      name.remove_suffix(1);
+    if (memberCount == 0)
+    {
+        return false;
     }
-    std::string_view sz_text = hdr.substr(48, 10);
-    while (!sz_text.empty() && sz_text.back() == ' ') {
-      sz_text.remove_suffix(1);
+    for (const auto& s : dataSet)
+    {
+        codeSet.erase(s);
     }
-    while (!sz_text.empty() && sz_text.front() == ' ') {
-      sz_text.remove_prefix(1);
+    for (const auto& s : codeSet)
+    {
+        undefSet.erase(s);
     }
-    if (sz_text.empty()) {
-      return false;
+    for (const auto& s : dataSet)
+    {
+        undefSet.erase(s);
     }
-    std::uint64_t sz = 0;
-    const auto [ptr, ec] =
-        std::from_chars(sz_text.data(), sz_text.data() + sz_text.size(), sz);
-    if (ec != std::errc{} || ptr != sz_text.data() + sz_text.size()) {
-      return false;
-    }
-    pos += 60U;
-    if (sz > bytes.size() - pos) {
-      return false;
-    }
-    const std::string_view body =
-        bytes.substr(pos, static_cast<std::size_t>(sz));
-    pos += static_cast<std::size_t>(sz);
-    if ((sz & 1U) != 0U && pos < bytes.size()) {
-      ++pos;
-    }
-    if (name == "/" || name == "//" || name == "/<ECSYMBOLS>/" ||
-        name == "/SYM64/") {
-      continue;
-    }
-    if (name.starts_with("#1/")) {
-      return false;  // BSD extended member name: reject cleanly
-    }
-    CoffSymbolSummary member;
-    if (!InspectCoffObject(body, member)) {
-      return false;
-    }
-    ++member_count;
-    out.has_crt_section = out.has_crt_section || member.has_crt_section;
-    out.has_drectve = out.has_drectve || member.has_drectve;
-    out.has_weak_external = out.has_weak_external || member.has_weak_external;
-    for (auto& s : member.defined_code) {
-      code_set.insert(std::move(s));
-    }
-    for (auto& s : member.defined_data) {
-      data_set.insert(std::move(s));
-    }
-    for (auto& s : member.undefined) {
-      undef_set.insert(std::move(s));
-    }
-  }
-  if (member_count == 0) {
-    return false;
-  }
-  for (const auto& s : data_set) {
-    code_set.erase(s);
-  }
-  for (const auto& s : code_set) {
-    undef_set.erase(s);
-  }
-  for (const auto& s : data_set) {
-    undef_set.erase(s);
-  }
-  out.defined_code.assign(code_set.begin(), code_set.end());
-  out.defined_data.assign(data_set.begin(), data_set.end());
-  out.undefined.assign(undef_set.begin(), undef_set.end());
-  link_internal::SortUniqueStrings(out.defined_code);
-  link_internal::SortUniqueStrings(out.defined_data);
-  link_internal::SortUniqueStrings(out.undefined);
-  return true;
+    out.m_DefinedCode.assign(codeSet.begin(), codeSet.end());
+    out.m_DefinedData.assign(dataSet.begin(), dataSet.end());
+    out.m_Undefined.assign(undefSet.begin(), undefSet.end());
+    LinkInternal::SortUniqueStrings(out.m_DefinedCode);
+    LinkInternal::SortUniqueStrings(out.m_DefinedData);
+    LinkInternal::SortUniqueStrings(out.m_Undefined);
+    return true;
 }
 
-}  // namespace Agni
+} // namespace Agni

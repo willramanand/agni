@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
         case CommandRoute::kLanguageServer:
           return Agni::lsp::RunLanguageServer(argc - 1, argv + 1);
         case CommandRoute::kBindC:
-          return Agni::bind_c::RunBindC(argc - 1, argv + 1);
+          return Agni::BindC::RunBindC(argc - 1, argv + 1);
         case CommandRoute::kFile:
           // Handled before opening the menu or starting a frontend thread.
           return 1;

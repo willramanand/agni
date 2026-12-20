@@ -27,7 +27,8 @@ auto RemapSourcePath(const std::string& path, const std::vector<std::pair<std::s
         {
             return true;
         }
-        const auto k_UnsignedA = static_cast<unsigned char>(a), k_UnsignedB = static_cast<unsigned char>(b);
+        const auto k_UnsignedA = static_cast<unsigned char>(a);
+        const auto k_UnsignedB = static_cast<unsigned char>(b);
         if (k_Windows && k_UnsignedA < 0x80 && k_UnsignedB < 0x80)
         {
             return std::tolower(k_UnsignedA) == std::tolower(k_UnsignedB);
@@ -36,19 +37,19 @@ auto RemapSourcePath(const std::string& path, const std::vector<std::pair<std::s
     };
     for (auto entry = remap.rbegin(); entry != remap.rend(); ++entry)
     {
-        const auto& [from, to] = *entry;
-        if (from.empty() || from.size() > path.size())
+        const auto& [k_From, k_To] = *entry;
+        if (k_From.empty() || k_From.size() > path.size())
         {
             continue;
         }
         bool match = true;
-        for (size_t i = 0; i < from.size() && match; ++i)
+        for (size_t i = 0; i < k_From.size() && match; ++i)
         {
-            match = k_Same(path[i], from[i]);
+            match = k_Same(path[i], k_From[i]);
         }
-        if (match && (path.size() == from.size() || k_Separator(from.back()) || k_Separator(path[from.size()])))
+        if (match && (path.size() == k_From.size() || k_Separator(k_From.back()) || k_Separator(path[k_From.size()])))
         {
-            return to + path.substr(from.size());
+            return k_To + path.substr(k_From.size());
         }
     }
     return path;

@@ -23,208 +23,230 @@
 #include "support/ToolName.hpp"
 #include "target/ObjectFormat.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
-struct HostCpuInfo {
-  std::string name;
-  std::string features;
+namespace
+{
+struct HostCpuInfo
+{
+    std::string m_Name;
+    std::string m_Features;
 };
-const HostCpuInfo& GetHostCpuInfo() {
-  static const HostCpuInfo kInfo = [] {
-    HostCpuInfo info;
-    ReadLlvmHostCpu(info.name, info.features);
-    return info;
-  }();
-  return kInfo;
+auto GetHostCpuInfo() -> const HostCpuInfo&
+{
+    static const HostCpuInfo k_Info = []
+    {
+        HostCpuInfo info;
+        ReadLlvmHostCpu(info.m_Name, info.m_Features);
+        return info;
+    }();
+    return k_Info;
 }
-void InitializeLlvmTimePasses(const LlvmApi& api) {
-  const auto time_passes = TryEnvironmentValue("AGNI_INTERNAL_LLVM_TIME_PASSES");
-  if (!time_passes || *time_passes != "1") {
-    return;
-  }
-  static std::once_flag once;
-  std::call_once(once, [&api] {
-    static const char* const kArguments[] = {k_ToolName.data(), "-time-passes"};
-    api.LLVMParseCommandLineOptions(static_cast<int>(std::size(kArguments)),
-                                    kArguments, nullptr);
-  });
+void InitializeLlvmTimePasses(const LlvmApi& api)
+{
+    const auto k_TimePasses = TryEnvironmentValue("AGNI_INTERNAL_LLVM_TIME_PASSES");
+    if (!k_TimePasses || *k_TimePasses != "1")
+    {
+        return;
+    }
+    static std::once_flag s_Once;
+    std::call_once(s_Once,
+                   [&api]
+                   {
+                       static const char* const k_Arguments[] = {k_ToolName.data(), "-time-passes"};
+                       api.m_LlvmParseCommandLineOptions(static_cast<int>(std::size(k_Arguments)), k_Arguments,
+                                                         nullptr);
+                   });
 }
-void InitializeCoffAsanOptions(const LlvmApi& api) {
-  static std::once_flag once;
-  std::call_once(once, [&api] {
-    // COFF has no weak non-COMDAT symbols for ASan's `__odr_asan_gen_*`
-    // indicators, so multi-CGU `linkonce_odr` COMDAT vtables (`crux_vt$*`)
-    // would fail linking with duplicate ODR indicator symbols unless ODR
-    // indicators are disabled for COFF ASan builds.
-    static const char* const kArguments[] = {k_ToolName.data(),
-                                             "-asan-use-odr-indicator=0"};
-    api.LLVMParseCommandLineOptions(static_cast<int>(std::size(kArguments)),
-                                    kArguments, nullptr);
-  });
+void InitializeCoffAsanOptions(const LlvmApi& api)
+{
+    static std::once_flag s_Once;
+    std::call_once(s_Once,
+                   [&api]
+                   {
+                       // COFF has no weak non-COMDAT symbols for ASan's `__odr_asan_gen_*`
+                       // indicators, so multi-CGU `linkonce_odr` COMDAT vtables (`crux_vt$*`)
+                       // would fail linking with duplicate ODR indicator symbols unless ODR
+                       // indicators are disabled for COFF ASan builds.
+                       static const char* const k_Arguments[] = {k_ToolName.data(), "-asan-use-odr-indicator=0"};
+                       api.m_LlvmParseCommandLineOptions(static_cast<int>(std::size(k_Arguments)), k_Arguments,
+                                                         nullptr);
+                   });
 }
-}  // namespace
-EmitResult EmitObject(LLVMModuleRef module, const EmitOptions& options,
-                      LlvmPoolPolicy pool) {
-  EmitResult result;
-  const auto api_res = TryGetLlvmApi();
-  if (!api_res) {
-    result.error = api_res.error();
-    return result;
-  }
-  const LlvmApi& api = **api_res;
-  if (!InitializeLlvmTarget(options.triple)) {
-    result.error = "no LLVM target for " + options.triple;
-    return result;
-  }
-  LLVMTargetRef target = nullptr;
-  char* message = nullptr;
-  if (api.LLVMGetTargetFromTriple(options.triple.c_str(), &target, &message)) {
-    result.error = TakeLlvmMessage(api, message);
-    return result;
-  }
-  // The cc1 codegen flags of `clang -target <triple> -O0|-O2 -x ir -c`:
-  // -target-cpu x86-64, no feature list (H5.2: the configured CPU / features),
-  // -mrelocation-model pic (Windows and Linux; Linux links PIE). cc1's
-  // -faddrsig has no C API setter: no .llvm_addrsig section (p1b plan Calls
-  // D25).
-  std::string resolved_cpu;
-  std::string resolved_features;
-  if (options.cpu == "native") {
-    const auto& host = GetHostCpuInfo();
-    resolved_cpu = host.name;
-    resolved_features = host.features;
-    if (!options.features.empty()) {
-      if (!resolved_features.empty()) {
-        resolved_features += ',';
-      }
-      resolved_features += options.features;
+} // namespace
+auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy pool) -> EmitResult
+{
+    EmitResult result;
+    const auto k_ApiRes = TryGetLlvmApi();
+    if (!k_ApiRes)
+    {
+        result.m_Error = k_ApiRes.error();
+        return result;
     }
-  }
-  const OptRecipe recipe = SelectOptRecipe(options);
-  if (recipe.pipeline.empty()) {
-    result.error = "AGNI_INTERNAL_O1_PIPELINE: malformed recipe";
+    const LlvmApi& api = **k_ApiRes;
+    if (!InitializeLlvmTarget(options.m_Triple))
+    {
+        result.m_Error = "no LLVM target for " + options.m_Triple;
+        return result;
+    }
+    LLVMTargetRef target = nullptr;
+    char* message = nullptr;
+    if (api.m_LlvmGetTargetFromTriple(options.m_Triple.c_str(), &target, &message))
+    {
+        result.m_Error = TakeLlvmMessage(api, message);
+        return result;
+    }
+    // The cc1 codegen flags of `clang -target <triple> -O0|-O2 -x ir -c`:
+    // -target-cpu x86-64, no feature list (H5.2: the configured CPU / features),
+    // -mrelocation-model pic (Windows and Linux; Linux links PIE). cc1's
+    // -faddrsig has no C API setter: no .llvm_addrsig section (p1b plan Calls
+    // D25).
+    std::string resolvedCpu;
+    std::string resolvedFeatures;
+    if (options.m_Cpu == "native")
+    {
+        const auto& host = GetHostCpuInfo();
+        resolvedCpu = host.m_Name;
+        resolvedFeatures = host.m_Features;
+        if (!options.m_Features.empty())
+        {
+            if (!resolvedFeatures.empty())
+            {
+                resolvedFeatures += ',';
+            }
+            resolvedFeatures += options.m_Features;
+        }
+    }
+    const OptRecipe k_Recipe = SelectOptRecipe(options);
+    if (k_Recipe.m_Pipeline.empty())
+    {
+        result.m_Error = "AGNI_INTERNAL_O1_PIPELINE: malformed recipe";
+        return result;
+    }
+    const std::string_view k_CpuEff =
+        options.m_Cpu == "native" ? std::string_view(resolvedCpu) : std::string_view(options.m_Cpu);
+    const std::string_view k_FeatEff =
+        options.m_Cpu == "native" ? std::string_view(resolvedFeatures) : std::string_view(options.m_Features);
+    std::string tmKey;
+    tmKey.reserve(options.m_Triple.size() + k_CpuEff.size() + k_FeatEff.size() + 32);
+    tmKey += options.m_Triple;
+    tmKey.push_back('\0');
+    tmKey += k_CpuEff;
+    tmKey.push_back('\0');
+    tmKey += k_FeatEff;
+    tmKey.push_back('\0');
+    tmKey += std::to_string(static_cast<int>(k_Recipe.m_Codegen));
+    tmKey.push_back(options.m_Pic ? 'P' : 'S');
+    // Code model is currently LLVMCodeModelDefault everywhere.
+    tmKey.push_back('D');
+    LlvmInternal::MachineLease machine(api, tmKey, pool);
+    if (!machine.m_Pm.m_Tm)
+    {
+        const OwnedLlvm k_MachineOptions(api.m_LlvmCreateTargetMachineOptions(), api.m_LlvmDisposeTargetMachineOptions);
+        api.m_LlvmTargetMachineOptionsSetCpu(k_MachineOptions.m_Handle,
+                                             options.m_Cpu == "native" ? resolvedCpu.c_str() : options.m_Cpu.c_str());
+        api.m_LlvmTargetMachineOptionsSetFeatures(k_MachineOptions.m_Handle, options.m_Cpu == "native"
+                                                                                 ? resolvedFeatures.c_str()
+                                                                                 : options.m_Features.c_str());
+        api.m_LlvmTargetMachineOptionsSetCodeGenOptLevel(k_MachineOptions.m_Handle, k_Recipe.m_Codegen);
+        api.m_LlvmTargetMachineOptionsSetRelocMode(k_MachineOptions.m_Handle,
+                                                   options.m_Pic ? LLVMRelocPIC : LLVMRelocStatic);
+        machine.m_Pm.m_Tm =
+            api.m_LlvmCreateTargetMachineWithOptions(target, options.m_Triple.c_str(), k_MachineOptions.m_Handle);
+        if (!machine.m_Pm.m_Tm)
+        {
+            result.m_Error = "cannot create an LLVM target machine for " + options.m_Triple;
+            return result;
+        }
+        machine.m_Pm.m_DataLayout = api.m_LlvmCreateTargetDataLayout(machine.m_Pm.m_Tm);
+    }
+    api.m_LlvmSetTarget(module, options.m_Triple.c_str());
+    api.m_LlvmSetModuleDataLayout(module, machine.m_Pm.m_DataLayout);
+    // PipelineTuningOptions per recipe (clang's O2: loop + SLP vectorization,
+    // interleaving, unrolling), pooled per worker across CGUs.
+    LlvmInternal::PassOptionsLease passOptions(api, k_Recipe, pool.m_Resident);
+    // H1.5 (D81): sanitizer passes after default<Ox> (clang's OptimizerLast
+    // slot), sancov first.
+    std::string pipeline = k_Recipe.m_Pipeline;
+    if (options.m_FuzzerCoverage)
+    {
+        pipeline += ",sancov-module";
+    }
+    if (options.m_AddressSanitizer)
+    {
+        if (ObjectFormatForTriple(options.m_Triple) == ObjectFormat::Coff)
+        {
+            InitializeCoffAsanOptions(api);
+        }
+        pipeline += ",asan";
+    }
+    if (options.m_ThreadSanitizer)
+    {
+        // R8.2: the module pass adds the `tsan.module_ctor`; the function pass
+        // instruments accesses + atomics of functions carrying `sanitize_thread`.
+        pipeline += ",tsan-module,function(tsan)";
+    }
+    InitializeLlvmTimePasses(api);
+    const auto k_PassesStart = std::chrono::steady_clock::now();
+    if (LLVMErrorRef error = api.m_LlvmRunPasses(module, pipeline.c_str(), machine.m_Pm.m_Tm, passOptions.m_Handle))
+    {
+        result.m_Error = TakePassError(api, error, "LLVM pass pipeline failed");
+        return result;
+    }
+    result.m_LlvmPassesMs =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - k_PassesStart).count();
+    const bool k_EmitBitcode = options.m_ThinLto && options.m_Optimize;
+    if (!k_EmitBitcode)
+    {
+        if ((options.m_FuzzerCoverage || options.m_AddressSanitizer || options.m_ThreadSanitizer) &&
+            options.m_Triple.find("linux") != std::string::npos)
+        {
+            LlvmInternal::CtorsToInitArray(api, module);
+        }
+        LlvmInternal::FunctionSections(api, module, ObjectFormatForTriple(options.m_Triple));
+    }
+    if (options.m_VerifyAfterPasses)
+    {
+        char* verifyMessage = nullptr;
+        const bool k_Broken = api.m_LlvmVerifyModule(module, LLVMReturnStatusAction, &verifyMessage);
+        auto text = TakeLlvmMessage(api, verifyMessage);
+        if (k_Broken)
+        {
+            result.m_Error = "LLVM verifier after passes: " + text;
+            return result;
+        }
+    }
+    const auto k_McStart = std::chrono::steady_clock::now();
+    LLVMMemoryBufferRef buffer = nullptr;
+    if (k_EmitBitcode)
+    {
+        buffer = api.m_LlvmWriteBitcodeToMemoryBuffer(module);
+        if (!buffer)
+        {
+            result.m_Error = "LLVMWriteBitcodeToMemoryBuffer failed";
+            return result;
+        }
+    }
+    else if (api.m_LlvmTargetMachineEmitToMemoryBuffer(machine.m_Pm.m_Tm, module, LLVMObjectFile, &message, &buffer))
+    {
+        result.m_Error = TakeLlvmMessage(api, message);
+        return result;
+    }
+    result.m_LlvmMcEmitMs =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - k_McStart).count();
+    const OwnedLlvm k_Object(buffer, api.m_LlvmDisposeMemoryBuffer);
+    result.m_Object.assign(api.m_LlvmGetBufferStart(k_Object.m_Handle), api.m_LlvmGetBufferSize(k_Object.m_Handle));
+    machine.m_Reusable = true;
     return result;
-  }
-  const std::string_view cpu_eff = options.cpu == "native"
-                                       ? std::string_view(resolved_cpu)
-                                       : std::string_view(options.cpu);
-  const std::string_view feat_eff = options.cpu == "native"
-                                        ? std::string_view(resolved_features)
-                                        : std::string_view(options.features);
-  std::string tm_key;
-  tm_key.reserve(options.triple.size() + cpu_eff.size() + feat_eff.size() + 32);
-  tm_key += options.triple;
-  tm_key.push_back('\0');
-  tm_key += cpu_eff;
-  tm_key.push_back('\0');
-  tm_key += feat_eff;
-  tm_key.push_back('\0');
-  tm_key += std::to_string(static_cast<int>(recipe.codegen));
-  tm_key.push_back(options.pic ? 'P' : 'S');
-  // Code model is currently LLVMCodeModelDefault everywhere.
-  tm_key.push_back('D');
-  llvm_internal::MachineLease machine(api, tm_key, pool);
-  if (!machine.pm.tm) {
-    const OwnedLlvm machine_options(api.LLVMCreateTargetMachineOptions(),
-                                    api.LLVMDisposeTargetMachineOptions);
-    api.LLVMTargetMachineOptionsSetCPU(
-        machine_options.handle,
-        options.cpu == "native" ? resolved_cpu.c_str() : options.cpu.c_str());
-    api.LLVMTargetMachineOptionsSetFeatures(machine_options.handle,
-                                            options.cpu == "native"
-                                                ? resolved_features.c_str()
-                                                : options.features.c_str());
-    api.LLVMTargetMachineOptionsSetCodeGenOptLevel(machine_options.handle,
-                                                   recipe.codegen);
-    api.LLVMTargetMachineOptionsSetRelocMode(
-        machine_options.handle, options.pic ? LLVMRelocPIC : LLVMRelocStatic);
-    machine.pm.tm = api.LLVMCreateTargetMachineWithOptions(
-        target, options.triple.c_str(), machine_options.handle);
-    if (!machine.pm.tm) {
-      result.error =
-          "cannot create an LLVM target machine for " + options.triple;
-      return result;
-    }
-    machine.pm.data_layout = api.LLVMCreateTargetDataLayout(machine.pm.tm);
-  }
-  api.LLVMSetTarget(module, options.triple.c_str());
-  api.LLVMSetModuleDataLayout(module, machine.pm.data_layout);
-  // PipelineTuningOptions per recipe (clang's O2: loop + SLP vectorization,
-  // interleaving, unrolling), pooled per worker across CGUs.
-  llvm_internal::PassOptionsLease pass_options(api, recipe, pool.resident);
-  // H1.5 (D81): sanitizer passes after default<Ox> (clang's OptimizerLast
-  // slot), sancov first.
-  std::string pipeline = recipe.pipeline;
-  if (options.fuzzer_coverage) {
-    pipeline += ",sancov-module";
-  }
-  if (options.address_sanitizer) {
-    if (ObjectFormatForTriple(options.triple) == ObjectFormat::Coff) {
-      InitializeCoffAsanOptions(api);
-    }
-    pipeline += ",asan";
-  }
-  if (options.thread_sanitizer) {
-    // R8.2: the module pass adds the `tsan.module_ctor`; the function pass
-    // instruments accesses + atomics of functions carrying `sanitize_thread`.
-    pipeline += ",tsan-module,function(tsan)";
-  }
-  InitializeLlvmTimePasses(api);
-  const auto passes_start = std::chrono::steady_clock::now();
-  if (LLVMErrorRef error = api.LLVMRunPasses(
-          module, pipeline.c_str(), machine.pm.tm, pass_options.handle)) {
-    result.error = TakePassError(api, error, "LLVM pass pipeline failed");
-    return result;
-  }
-  result.llvm_passes_ms = std::chrono::duration<double, std::milli>(
-                              std::chrono::steady_clock::now() - passes_start)
-                              .count();
-  const bool emit_bitcode = options.thin_lto && options.optimize;
-  if (!emit_bitcode) {
-    if ((options.fuzzer_coverage || options.address_sanitizer ||
-         options.thread_sanitizer) &&
-        options.triple.find("linux") != std::string::npos) {
-      llvm_internal::CtorsToInitArray(api, module);
-    }
-    llvm_internal::FunctionSections(api, module,
-                                    ObjectFormatForTriple(options.triple));
-  }
-  if (options.verify_after_passes) {
-    char* verify_message = nullptr;
-    const bool broken =
-        api.LLVMVerifyModule(module, LLVMReturnStatusAction, &verify_message);
-    auto text = TakeLlvmMessage(api, verify_message);
-    if (broken) {
-      result.error = "LLVM verifier after passes: " + text;
-      return result;
-    }
-  }
-  const auto mc_start = std::chrono::steady_clock::now();
-  LLVMMemoryBufferRef buffer = nullptr;
-  if (emit_bitcode) {
-    buffer = api.LLVMWriteBitcodeToMemoryBuffer(module);
-    if (!buffer) {
-      result.error = "LLVMWriteBitcodeToMemoryBuffer failed";
-      return result;
-    }
-  } else if (api.LLVMTargetMachineEmitToMemoryBuffer(
-                 machine.pm.tm, module, LLVMObjectFile, &message, &buffer)) {
-    result.error = TakeLlvmMessage(api, message);
-    return result;
-  }
-  result.llvm_mc_emit_ms = std::chrono::duration<double, std::milli>(
-                               std::chrono::steady_clock::now() - mc_start)
-                               .count();
-  const OwnedLlvm object(buffer, api.LLVMDisposeMemoryBuffer);
-  result.object.assign(api.LLVMGetBufferStart(object.handle),
-                       api.LLVMGetBufferSize(object.handle));
-  machine.reusable = true;
-  return result;
 }
-LlvmFatalScope::LlvmFatalScope(const LlvmApi& llvm) : api_(llvm) {
-  api_.LLVMInstallFatalErrorHandler(CrashFatalError);
+LlvmFatalScope::LlvmFatalScope(const LlvmApi& llvm) : m_Api(llvm)
+{
+    m_Api.m_LlvmInstallFatalErrorHandler(CrashFatalError);
 }
-LlvmFatalScope::~LlvmFatalScope() { api_.LLVMResetFatalErrorHandler(); }
+LlvmFatalScope::~LlvmFatalScope()
+{
+    m_Api.m_LlvmResetFatalErrorHandler();
+}
 
-}  // namespace Agni
+} // namespace Agni

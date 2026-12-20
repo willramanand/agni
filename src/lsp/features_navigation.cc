@@ -498,12 +498,12 @@ Json Server::Hover(Document& document, const Json& params) {
       const auto& text = unit->m_Source->m_Text;
       const auto cli = k_ToolName;
       std::string marker = "C import (" + std::string(cli) + " bind-c).";
-      constexpr auto kPrefix = bind_c::kBannerAgni;
-      const auto start = kPrefix.size() + bind_c::kBannerFrom.size();
+      constexpr auto kPrefix = BindC::k_BannerAgni;
+      const auto start = kPrefix.size() + BindC::k_BannerFrom.size();
       if (text.starts_with(kPrefix) &&
-          text.compare(kPrefix.size(), bind_c::kBannerFrom.size(),
-                       bind_c::kBannerFrom) == 0) {
-        const auto end = text.find(bind_c::kBannerEnd, start);
+          text.compare(kPrefix.size(), BindC::k_BannerFrom.size(),
+                       BindC::k_BannerFrom) == 0) {
+        const auto end = text.find(BindC::k_BannerEnd, start);
         if (end != std::string::npos && end - start <= 256) {
           marker = "C import from `" + text.substr(start, end - start) + "` (" +
                    std::string(cli) + " bind-c).";

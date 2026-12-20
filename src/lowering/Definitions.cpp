@@ -46,70 +46,71 @@ void Backend::DeclareInputs(DefinitionState& state)
     // ModuleBuilder::callee, so a function nothing reaches (most of a C binding's wrappers) is
     // never lowered. LLVM would drop those internal definitions at O2 anyway; skipping them
     // saves their lowering, verification and optimization time.
-    const bool k_Lazy = cgu.whole_program;
-    for (size_t i = 0; i < cgu.fns.size(); ++i)
+    const bool k_Lazy = m_Cgu.m_WholeProgram;
+    for (size_t i = 0; i < m_Cgu.m_Fns.size(); ++i)
     {
-        const Function& f = *cgu.fns[i].function;
+        const Function& f = *m_Cgu.m_Fns[i].m_Function;
         // R6a.1: an `extern C fn` is declared on first call (ModuleBuilder::callee), so the
         // sink prints its foreign declaration only when the CGU uses it.
-        if ((f.m_Test && !options.test) || (f.m_Bench && !options.bench && !options.test) ||
+        if ((f.m_Test && !m_Options.m_Test) || (f.m_Bench && !m_Options.m_Bench && !m_Options.m_Test) ||
             f.m_CAbi == Function::CAbi::Extern || f.m_Builtin)
         {
             continue;
         }
         if (k_Lazy && f.m_CAbi != Function::CAbi::Export && !f.m_Test && !f.m_Bench && !f.m_PanicHook)
         {
-            lazy_pending.emplace(f.m_LinkName, i);
+            m_LazyPending.emplace(f.m_LinkName, i);
             continue;
         }
-        module.declare(signature(f));
-        lower_queue.push_back(i);
+        m_Module.Declare(Signature(f));
+        m_LowerQueue.push_back(i);
     }
     // The constants of the CGU's units (internal); imported ones are copied on first use.
     // (Instances, R4c c4, may return to a unit already seen: each unit's globals come once.)
-    define_statics();
-    for (size_t i = 0; i < cgu.fns.size(); ++i)
+    DefineStatics();
+    for (size_t i = 0; i < m_Cgu.m_Fns.size(); ++i)
     {
-        if (!state.m_UnitSources.contains(cgu.fns[i].unit))
+        if (!state.m_UnitSources.contains(m_Cgu.m_Fns[i].m_Unit))
         {
-            state.m_UnitSources.emplace(cgu.fns[i].unit, Addr{});
-            declare_constants(*program.m_Units[cgu.fns[i].unit]);
+            state.m_UnitSources.emplace(m_Cgu.m_Fns[i].m_Unit, Addr{});
+            DeclareConstants(*m_Program.m_Units[m_Cgu.m_Fns[i].m_Unit]);
         }
     }
 }
 
 auto Backend::ResolveImport(DefinitionState& state, const std::string& name) -> std::optional<Callee>
 {
-    if (has_failure())
+    if (HasFailure())
     {
         return std::nullopt;
     }
-    const bool k_LoopHot = partition.cross_unit_inline && state.m_CurrentDepth == 0 && state.m_LoopCalls.contains(name);
-    if (partition.cross_unit_inline)
+    const bool k_LoopHot =
+        m_Partition.m_CrossUnitInline && state.m_CurrentDepth == 0 && state.m_LoopCalls.contains(name);
+    if (m_Partition.m_CrossUnitInline)
     {
-        if (const auto k_Found = partition.functions.find(name);
-            k_Found != partition.functions.end() && !k_Found->second->m_Builtin)
+        if (const auto k_Found = m_Partition.m_Functions.find(name);
+            k_Found != m_Partition.m_Functions.end() && !k_Found->second->m_Builtin)
         {
             const Function& f = *k_Found->second;
-            if (const auto k_From = CopiedFrom(partition, f, k_LoopHot, state.m_CurrentDepth);
+            if (const auto k_From = CopiedFrom(m_Partition, f, k_LoopHot, state.m_CurrentDepth);
                 k_From && state.m_Budget.Exceeded(f, *k_From, k_LoopHot, state.m_CurrentDepth))
             {
-                if (cgu.instances || *k_From != cgu.unit)
+                if (m_Cgu.m_Instances || *k_From != m_Cgu.m_Unit)
                 {
-                    cross_unit_callees.push_back(k_LoopHot ? "*" + f.m_LinkName : f.m_LinkName);
+                    m_CrossUnitCallees.push_back(k_LoopHot ? "*" + f.m_LinkName : f.m_LinkName);
                 }
-                return signature(f);
+                return Signature(f);
             }
         }
     }
-    const size_t k_Before = imports.size();
+    const size_t k_Before = m_Imports.size();
     auto resolved = ResolveCallee(name, k_LoopHot, state.m_CurrentDepth);
-    if (imports.size() > k_Before)
+    if (m_Imports.size() > k_Before)
     {
-        state.m_ImportDepths.resize(imports.size(), state.m_CurrentDepth + 1);
-        for (size_t idx = k_Before; idx < imports.size(); ++idx)
+        state.m_ImportDepths.resize(m_Imports.size(), state.m_CurrentDepth + 1);
+        for (size_t idx = k_Before; idx < m_Imports.size(); ++idx)
         {
-            state.m_Budget.Record(imports[idx], k_LoopHot, state.m_CurrentDepth);
+            state.m_Budget.Record(m_Imports[idx], k_LoopHot, state.m_CurrentDepth);
         }
     }
     return resolved;
@@ -120,18 +121,18 @@ void Backend::SelectSourceUnit(DefinitionState& state, size_t index)
     if (index != state.m_LoweredUnit)
     {
         state.m_LoweredUnit = index;
-        current_unit = index;
-        projections.clear();
-        const auto& unit = *program.m_Units[index];
-        source = unit.m_Source;
+        m_CurrentUnit = index;
+        m_Projections.clear();
+        const auto& unit = *m_Program.m_Units[index];
+        m_Source = unit.m_Source;
         const auto k_Path =
-            RemapSourcePath(unit.m_RuntimePath.empty() ? source->m_Path : unit.m_RuntimePath, options.remap);
-        if (debug())
+            RemapSourcePath(unit.m_RuntimePath.empty() ? m_Source->m_Path : unit.m_RuntimePath, m_Options.m_Remap);
+        if (Debug())
         {
             // File per module (H1.1): directory + name, both after remapping.
             const auto k_Slash = k_Path.find_last_of("/\\");
-            sink.debug_file(k_Slash == std::string::npos ? std::string(".") : k_Path.substr(0, k_Slash),
-                            k_Slash == std::string::npos ? k_Path : k_Path.substr(k_Slash + 1));
+            m_Sink.DebugFile(k_Slash == std::string::npos ? std::string(".") : k_Path.substr(0, k_Slash),
+                             k_Slash == std::string::npos ? k_Path : k_Path.substr(k_Slash + 1));
         }
         // One unit per CGU (O0): `@.source`, whatever the unit's index in this program; an
         // instance from another unit (R4c c4) names its provider's path by index.
@@ -139,28 +140,28 @@ void Backend::SelectSourceUnit(DefinitionState& state, size_t index)
         if (!known)
         {
             const std::string k_SourceSymbol =
-                (cgu.std_instances || (unit.m_ShippedStd && (cgu.whole_program || index != cgu.unit)))
+                (m_Cgu.m_StdInstances || (unit.m_ShippedStd && (m_Cgu.m_WholeProgram || index != m_Cgu.m_Unit)))
                     ? "@.source." + unit.m_Module.m_Name
-                : cgu.whole_program || index != cgu.unit ? "@.source." + std::to_string(index)
-                                                         : std::string("@.source");
-            known = module.global(k_SourceSymbol, "private unnamed_addr constant",
-                                  types.array(k_Path.size() + 1, types.i8()), Init::bytes(k_Path));
+                : m_Cgu.m_WholeProgram || index != m_Cgu.m_Unit ? "@.source." + std::to_string(index)
+                                                                : std::string("@.source");
+            known = m_Module.Global(k_SourceSymbol, "private unnamed_addr constant",
+                                    m_Types.Array(k_Path.size() + 1, m_Types.I8()), Init::Bytes(k_Path));
         }
-        source_global = known;
+        m_SourceGlobal = known;
     }
 }
 
 void Backend::EmitDefinition(DefinitionState& state, size_t i)
 {
-    if (has_failure())
+    if (HasFailure())
     {
         return;
     }
     // A copy: lowering may import more bodies, growing `imports`.
-    state.m_CurrentDepth = i < cgu.fns.size() ? 0 : state.m_ImportDepths[i - cgu.fns.size()];
-    const CguFunction k_Queued = i < cgu.fns.size() ? cgu.fns[i] : imports[i - cgu.fns.size()];
-    const auto& [index, function] = k_Queued;
-    const auto& f = *function;
+    state.m_CurrentDepth = i < m_Cgu.m_Fns.size() ? 0 : state.m_ImportDepths[i - m_Cgu.m_Fns.size()];
+    const CguFunction k_Queued = i < m_Cgu.m_Fns.size() ? m_Cgu.m_Fns[i] : m_Imports[i - m_Cgu.m_Fns.size()];
+    const auto& [k_Index, k_Function] = k_Queued;
+    const auto& f = *k_Function;
     struct RestoreLoweringFn
     {
         const Function*& m_Slot;
@@ -169,10 +170,10 @@ void Backend::EmitDefinition(DefinitionState& state, size_t i)
         {
             m_Slot = m_Previous;
         }
-    } restoreLoweringFunction{lowering_fn, std::exchange(lowering_fn, function)};
-    SelectSourceUnit(state, index);
-    current_result = f.m_Result;
-    current_function_name = f.m_Name.empty() ? f.m_LinkName : f.m_Name;
+    } restoreLoweringFunction{m_LoweringFn, std::exchange(m_LoweringFn, k_Function)};
+    SelectSourceUnit(state, k_Index);
+    m_CurrentResult = f.m_Result;
+    m_CurrentFunctionName = f.m_Name.empty() ? f.m_LinkName : f.m_Name;
     struct ClearFnName
     {
         std::string& m_Name;
@@ -180,84 +181,84 @@ void Backend::EmitDefinition(DefinitionState& state, size_t i)
         {
             m_Name.clear();
         }
-    } clearFunctionName{current_function_name};
-    owned_temporary_id = 0;
-    scratch_id = 0;
-    locals.clear();
-    owned_temporaries.clear();
-    deferred_calls.clear();
-    matches.clear();
-    pending_temporaries.clear();
-    scopes = {{}};
-    begin_function(f);
-    if (options.type_fault)
+    } clearFunctionName{m_CurrentFunctionName};
+    m_OwnedTemporaryId = 0;
+    m_ScratchId = 0;
+    m_Locals.clear();
+    m_OwnedTemporaries.clear();
+    m_DeferredCalls.clear();
+    m_Matches.clear();
+    m_PendingTemporaries.clear();
+    m_Scopes = {{}};
+    BeginFunction(f);
+    if (m_Options.m_TypeFault)
     {
         // Fault injection: an i64 stored through a pointer to i32 must never print.
-        fn.store(fn.integer(types.i64(), "0"), fn.stack_slot("%crux.fault", types.i32()));
-        if (fn.has_error())
+        m_Fn.Store(m_Fn.Integer(m_Types.I64(), "0"), m_Fn.StackSlot("%crux.fault", m_Types.I32()));
+        if (m_Fn.HasError())
         {
-            fail_internal(std::string(fn.error()));
-            close_function();
+            FailInternal(std::string(m_Fn.Error()));
+            CloseFunction();
             return;
         }
     }
     if (f.m_AsyncOp)
     {
-        lower_async_constructor(f); // R9 step 4: the body lowers in `<f>$op.poll`
-        close_function();
+        LowerAsyncConstructor(f); // R9 step 4: the body lowers in `<f>$op.poll`
+        CloseFunction();
         return;
     }
     if (f.m_AsyncBody)
     {
-        lower_async_poll(f);
-        close_function();
+        LowerAsyncPoll(f);
+        CloseFunction();
         return;
     }
-    statement(*f.m_Body);
-    if (has_failure())
+    Statement(*f.m_Body);
+    if (HasFailure())
     {
-        close_function();
+        CloseFunction();
         return;
     }
-    if (!fn.ended())
+    if (!m_Fn.Ended())
     {
-        cleanup_from(0);
+        CleanupFrom(0);
         if (f.m_Result.m_Name == "void" && !f.m_NeverResult)
         {
-            fn.ret();
+            m_Fn.Ret();
         }
         else
         {
-            fn.unreachable();
+            m_Fn.Unreachable();
         }
     }
-    close_function();
+    CloseFunction();
 }
 
 void Backend::DrainDefinitions(DefinitionState& state)
 {
-    const bool k_Entry = cgu.entry;
-    if (k_Entry && !options.abi_symbol.empty())
+    const bool k_Entry = m_Cgu.m_Entry;
+    if (k_Entry && !m_Options.m_AbiSymbol.empty())
     {
         // The generated C header's ABI tie (ffi/c_header.h): exported like an `export C fn`.
-        module.global("@" + options.abi_symbol, options.dll_export ? "dllexport constant" : "constant", types.i8(),
-                      Init::integer("1"));
+        m_Module.Global("@" + m_Options.m_AbiSymbol, m_Options.m_DllExport ? "dllexport constant" : "constant",
+                        m_Types.I8(), Init::Integer("1"));
     }
     // Functions, then the entry point, drop glue and thunks; each of those may reach a function
     // still pending (RF1.i), so repeat until nothing new is queued. Every queue only grows.
     size_t lowered = 0;
     size_t drops = 0;
-    size_t functionThunksDone = 0;
+    const size_t k_FunctionThunksDone = 0;
     size_t onceThunksDone = 0;
-    size_t vendorDone = 0;
+    const size_t k_VendorDone = 0;
     bool entryDone = !k_Entry;
-    while (!has_failure())
+    while (!HasFailure())
     {
-        while (lowered < lower_queue.size() && !has_failure())
+        while (lowered < m_LowerQueue.size() && !HasFailure())
         {
-            EmitDefinition(state, lower_queue[lowered++]);
+            EmitDefinition(state, m_LowerQueue[lowered++]);
         }
-        if (has_failure())
+        if (HasFailure())
         {
             break;
         }
@@ -265,35 +266,35 @@ void Backend::DrainDefinitions(DefinitionState& state)
         {
             entryDone = true;
             state.m_CurrentDepth = 0;
-            emit_entry_point();
+            EmitEntryPoint();
             continue;
         }
-        if (drops < drop_types.size())
+        if (drops < m_DropTypes.size())
         {
             // Emitting a child helper can grow the queue.
             state.m_CurrentDepth = 0;
-            auto type = drop_types[drops++];
-            EmitDrop(type);
+            const auto k_Type = m_DropTypes[drops++];
+            EmitDrop(k_Type);
             continue;
         }
-        if (functionThunksDone < fn_thunk_queue.size())
+        if (k_FunctionThunksDone < m_FnThunkQueue.size())
         {
             state.m_CurrentDepth = 0;
-            const auto k_Thunk = fn_thunk_queue[functionThunksDone++];
+            const auto k_Thunk = m_FnThunkQueue[k_FunctionThunksDone++];
             EmitPointerThunk(k_Thunk.first, k_Thunk.second);
             continue;
         }
-        if (vendorDone < vendor_queue.size())
+        if (k_VendorDone < m_VendorQueue.size())
         {
             state.m_CurrentDepth = 0;
-            const auto [row, immediate] = vendor_queue[vendorDone++];
-            emit_vendor_thunk(*row, immediate);
+            const auto [k_Row, k_Immediate] = m_VendorQueue[k_VendorDone++];
+            EmitVendorThunk(*k_Row, k_Immediate);
             continue;
         }
-        if (onceThunksDone < once_thunk_queue.size())
+        if (onceThunksDone < m_OnceThunkQueue.size())
         {
             state.m_CurrentDepth = 0;
-            const auto k_Thunk = once_thunk_queue[onceThunksDone++];
+            const auto k_Thunk = m_OnceThunkQueue[onceThunksDone++];
             EmitOnceThunk(k_Thunk);
             continue;
         }
@@ -305,36 +306,36 @@ void Backend::EmitFaults()
 {
     // ir-verify goes to the entry CGU only; llvm-fatal to whichever CGU the driver set it for
     // (the entry CGU unless AGNI_INTERNAL_IR_FAULT_CGU names another, P1c 13).
-    if (cgu.entry && options.verify_fault)
+    if (m_Cgu.m_Entry && m_Options.m_VerifyFault)
     {
         // Fault injection: a definition whose entry block never ends; only the LLVM verifier
         // can reject it (the builder takes it as already terminated).
-        module.declare({"crux.fault", types.void_type(), {}, {}, {}});
-        fn.define("internal", module.callee("crux.fault"), {}, {});
-        fn.set_ended(true);
-        close_function();
+        m_Module.Declare({"crux.fault", m_Types.VoidType(), {}, {}, {}});
+        m_Fn.Define("internal", m_Module.LookupCallee("crux.fault"), {}, {});
+        m_Fn.SetEnded(true);
+        CloseFunction();
     }
-    if (options.fatal_fault)
+    if (m_Options.m_FatalFault)
     {
         // Fault injection (D24): an AArch64-only intrinsic the verifier accepts and x86
         // instruction selection cannot select, so LLVM reports a fatal error during emission.
-        module.declare({"crux.fault.fatal", types.void_type(), {}, {}, {}});
-        fn.define("internal", module.callee("crux.fault.fatal"), {}, {});
-        const auto k_Pointer = types.ptr();
-        const auto& irg = module.intrinsic({"llvm.aarch64.irg", k_Pointer, {k_Pointer, types.i64()}, {{}, {}}, {}});
-        fn.call(irg, {fn.poison(k_Pointer), fn.integer(types.i64(), "0")});
-        fn.ret();
-        close_function();
+        m_Module.Declare({"crux.fault.fatal", m_Types.VoidType(), {}, {}, {}});
+        m_Fn.Define("internal", m_Module.LookupCallee("crux.fault.fatal"), {}, {});
+        const auto k_Pointer = m_Types.Ptr();
+        const auto& irg = m_Module.Intrinsic({"llvm.aarch64.irg", k_Pointer, {k_Pointer, m_Types.I64()}, {{}, {}}, {}});
+        m_Fn.Call(irg, {m_Fn.Poison(k_Pointer), m_Fn.Integer(m_Types.I64(), "0")});
+        m_Fn.Ret();
+        CloseFunction();
     }
 }
 
 void Backend::EmitDefinitions()
 {
-    DefinitionState state(partition);
+    DefinitionState state(m_Partition);
     DeclareInputs(state);
-    if (partition.cross_unit_inline)
+    if (m_Partition.m_CrossUnitInline)
     {
-        state.m_LoopCalls = CollectLoopCalled(cgu);
+        state.m_LoopCalls = CollectLoopCalled(m_Cgu);
     }
 
     // Only the definition queue resolves imports against its live counters.
@@ -342,19 +343,19 @@ void Backend::EmitDefinitions()
     struct RestoreResolver
     {
         ModuleBuilder& m_Builder;
-        decltype(ModuleBuilder::resolve) m_Previous;
+        decltype(ModuleBuilder::m_Resolve) m_Previous;
         ~RestoreResolver()
         {
-            m_Builder.resolve = std::move(m_Previous);
+            m_Builder.m_Resolve = std::move(m_Previous);
         }
-    } restore{module, std::move(module.resolve)};
-    module.resolve = [this, &state](const std::string& name)
+    } restore{m_Module, std::move(m_Module.m_Resolve)};
+    m_Module.m_Resolve = [this, &state](const std::string& name)
     {
         return ResolveImport(state, name);
     };
 
     DrainDefinitions(state);
-    if (!has_failure())
+    if (!HasFailure())
     {
         EmitFaults();
     }

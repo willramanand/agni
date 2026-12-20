@@ -6,7 +6,8 @@
 
 #include "partition/Reachability.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct InstanceCounters;
 class Instantiator;
@@ -15,41 +16,36 @@ struct Program;
 
 // Called once per placement, while the instance graph and the diagnostic scope
 // are still live. The driver owns persistence and reporting.
-using InstanceCheck = void(Program&, const Instantiator&, Partition&,
-                           uint64_t*);
+using InstanceCheck = void(Program&, const Instantiator&, Partition&, uint64_t*);
 
 // Clone and substitute all instances reached by unpruned codegen units.
 // Record providers and exports before checking the specialized bodies.
 // E0002 diagnoses polymorphic recursion beyond the type nesting limit.
-void PlaceInstances(Program& program, Partition& result,
-                    InstanceCounters counters, InstanceCheck& check);
+void PlaceInstances(Program& program, Partition& result, InstanceCounters counters, InstanceCheck& check);
 
 // The plan owns its instantiator until both placement and memo capture
 // have finished. The checked program and destination partition outlive it.
-struct ReachablePlan {
-  Reachability reach;
-  std::unique_ptr<Instantiator> instantiator;
-  ReachablePlan();
-  ~ReachablePlan();
-  ReachablePlan(ReachablePlan&&) noexcept;
-  ReachablePlan& operator=(ReachablePlan&&) noexcept;
+struct ReachablePlan
+{
+    Reachability m_Reach;
+    std::unique_ptr<Instantiator> m_Instantiator;
+    ReachablePlan();
+    ~ReachablePlan();
+    ReachablePlan(ReachablePlan&&) noexcept;
+    auto operator=(ReachablePlan&&) noexcept -> ReachablePlan&;
 };
 
 // Compute whole-program reachability with demand-driven generic
 // instantiation and expansion of concrete constant loops.
-[[nodiscard]] std::expected<ReachablePlan, ReachabilityError>
-PlanReachableInstances(Program& program, Partition& result,
-                       const ReachabilityOptions& opts,
-                       const ReachabilityReplay& replay,
-                       InstanceCounters counters);
+[[nodiscard]]
+auto PlanReachableInstances(Program& program, Partition& result, const ReachabilityOptions& opts,
+                            const ReachabilityReplay& replay, InstanceCounters counters)
+    -> std::expected<ReachablePlan, ReachabilityError>;
 
 // Place the reached instances after assigning ordinary functions to units.
-void FinalizeReachableInstances(Program& program, Partition& result,
-                                ReachablePlan& plan,
-                                const ReachabilityReplay& replay,
-                                InstanceCheck& check,
-                                uint64_t* borrow_work = nullptr);
+void FinalizeReachableInstances(Program& program, Partition& result, ReachablePlan& plan,
+                                const ReachabilityReplay& replay, InstanceCheck& check, uint64_t* borrowWork = nullptr);
 
-bool InstanceRecheckForced();
+auto InstanceRecheckForced() -> bool;
 
-}  // namespace Agni
+} // namespace Agni

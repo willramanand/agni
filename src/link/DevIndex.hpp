@@ -10,7 +10,8 @@
 #include "link/DevDeps.hpp"
 #include "link/DevPartition.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // Phase 8B fast-path index for Windows `--dev-shared-deps`: a MAC-verified
 // zero-false-negative Bloom filter snapshot stored in
@@ -18,14 +19,12 @@ namespace Agni {
 // candidate stdlib+vendor set is unchanged, verifying only the tiny user EXE
 // objects against the Bloom filters proves Rules 1-4 without reading
 // any stdlib `.o` or vendor `.a`.
-std::optional<DevDepsResult> TryDevDepsFastHitWindows(
-    const Digest& secret, const DevDepsKeyInput& all_candidates_key,
-    const std::vector<CoffSymbolSummary>& exe_objects,
-    const std::filesystem::path& cache_root, StatIndex* stat_index);
+auto TryDevDepsFastHitWindows(const Digest& secret, const DevDepsKeyInput& allCandidatesKey,
+                              const std::vector<CoffSymbolSummary>& exeObjects, const std::filesystem::path& cacheRoot,
+                              StatIndex* statIndex) -> std::optional<DevDepsResult>;
 
-void WriteDevDepsFastIndexWindows(
-    const Digest& secret, const DevDepsKeyInput& all_candidates_key,
-    const std::vector<DevDepsCandidate>& candidates,
-    const std::filesystem::path& cache_root);
+void WriteDevDepsFastIndexWindows(const Digest& secret, const DevDepsKeyInput& allCandidatesKey,
+                                  const std::vector<DevDepsCandidate>& candidates,
+                                  const std::filesystem::path& cacheRoot);
 
-}  // namespace Agni
+} // namespace Agni

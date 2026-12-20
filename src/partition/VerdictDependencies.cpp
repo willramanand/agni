@@ -13,168 +13,202 @@
 #include "base/Hash.hpp"
 #include "partition/VerdictFields.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
-struct Components {
-  std::vector<std::vector<size_t>> members;
-  std::vector<size_t> membership;
+namespace
+{
+struct Components
+{
+    std::vector<std::vector<size_t>> m_Members;
+    std::vector<size_t> m_Membership;
 };
 
 // Iterative Tarjan traversal. Components are emitted in reverse topological
 // order, so outgoing dependencies are available before each caller.
-Components FindComponents(size_t n,
-                          std::span<const std::vector<size_t>> callees) {
-  std::vector<int64_t> disc(n, -1);
-  std::vector<int64_t> low(n, 0);
-  std::vector<uint8_t> on_stack(n, 0);
-  std::vector<size_t> tarjan_stack;
-  tarjan_stack.reserve(n);
-  std::vector<std::vector<size_t>> sccs;
-  std::vector<size_t> scc_of(n, SIZE_MAX);
-  struct TarjanFrame {
-    size_t u;
-    size_t next_edge;
-  };
-  std::vector<TarjanFrame> dfs;
-  dfs.reserve(n);
-  int64_t next_disc = 0;
+auto FindComponents(size_t n, std::span<const std::vector<size_t>> callees) -> Components
+{
+    std::vector<int64_t> disc(n, -1);
+    std::vector<int64_t> low(n, 0);
+    std::vector<uint8_t> onStack(n, 0);
+    std::vector<size_t> tarjanStack;
+    tarjanStack.reserve(n);
+    std::vector<std::vector<size_t>> sccs;
+    std::vector<size_t> sccOf(n, SIZE_MAX);
+    struct TarjanFrame
+    {
+        size_t m_U;
+        size_t m_NextEdge;
+    };
+    std::vector<TarjanFrame> dfs;
+    dfs.reserve(n);
+    int64_t nextDisc = 0;
 
-  for (size_t root = 0; root < n; ++root) {
-    if (disc[root] != -1) {
-      continue;
+    for (size_t root = 0; root < n; ++root)
+    {
+        if (disc[root] != -1)
+        {
+            continue;
+        }
+        disc[root] = low[root] = nextDisc++;
+        tarjanStack.push_back(root);
+        onStack[root] = 1;
+        dfs.push_back({root, 0});
+
+        while (!dfs.empty())
+        {
+            auto& top = dfs.back();
+            const size_t k_U = top.m_U;
+            const size_t k_Deg = k_U < callees.size() ? callees[k_U].size() : 0;
+            if (top.m_NextEdge < k_Deg)
+            {
+                const size_t k_C = callees[k_U][top.m_NextEdge++];
+                if (k_C >= n || k_C == k_U)
+                {
+                    continue;
+                }
+                if (disc[k_C] == -1)
+                {
+                    disc[k_C] = low[k_C] = nextDisc++;
+                    tarjanStack.push_back(k_C);
+                    onStack[k_C] = 1;
+                    dfs.push_back({k_C, 0});
+                }
+                else if (onStack[k_C])
+                {
+                    low[k_U] = std::min(low[k_U], disc[k_C]);
+                }
+                continue;
+            }
+            if (low[k_U] == disc[k_U])
+            {
+                const size_t k_Cid = sccs.size();
+                sccs.emplace_back();
+                auto& comp = sccs.back();
+                while (true)
+                {
+                    const size_t k_W = tarjanStack.back();
+                    tarjanStack.pop_back();
+                    onStack[k_W] = 0;
+                    sccOf[k_W] = k_Cid;
+                    comp.push_back(k_W);
+                    if (k_W == k_U)
+                    {
+                        break;
+                    }
+                }
+            }
+            dfs.pop_back();
+            if (!dfs.empty())
+            {
+                low[dfs.back().m_U] = std::min(low[dfs.back().m_U], low[k_U]);
+            }
+        }
     }
-    disc[root] = low[root] = next_disc++;
-    tarjan_stack.push_back(root);
-    on_stack[root] = 1;
-    dfs.push_back({root, 0});
 
-    while (!dfs.empty()) {
-      auto& top = dfs.back();
-      const size_t u = top.u;
-      const size_t deg = u < callees.size() ? callees[u].size() : 0;
-      if (top.next_edge < deg) {
-        const size_t c = callees[u][top.next_edge++];
-        if (c >= n || c == u) {
-          continue;
-        }
-        if (disc[c] == -1) {
-          disc[c] = low[c] = next_disc++;
-          tarjan_stack.push_back(c);
-          on_stack[c] = 1;
-          dfs.push_back({c, 0});
-        } else if (on_stack[c]) {
-          low[u] = std::min(low[u], disc[c]);
-        }
-        continue;
-      }
-      if (low[u] == disc[u]) {
-        const size_t cid = sccs.size();
-        sccs.emplace_back();
-        auto& comp = sccs.back();
-        while (true) {
-          const size_t w = tarjan_stack.back();
-          tarjan_stack.pop_back();
-          on_stack[w] = 0;
-          scc_of[w] = cid;
-          comp.push_back(w);
-          if (w == u) {
-            break;
-          }
-        }
-      }
-      dfs.pop_back();
-      if (!dfs.empty()) {
-        low[dfs.back().u] = std::min(low[dfs.back().u], low[u]);
-      }
-    }
-  }
-
-  return {std::move(sccs), std::move(scc_of)};
+    return {std::move(sccs), std::move(sccOf)};
 }
 
-void Canonicalize(std::vector<Digest>& deps) {
-  std::sort(deps.begin(), deps.end(), [](const Digest& a, const Digest& b) {
-    return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
-  });
-  deps.erase(std::unique(deps.begin(), deps.end(),
-                         [](const Digest& a, const Digest& b) {
-                           return DigestEqual(a, b);
-                         }),
-             deps.end());
+void Canonicalize(std::vector<Digest>& deps)
+{
+    std::sort(deps.begin(), deps.end(),
+              [](const Digest& a, const Digest& b)
+              {
+                  return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
+              });
+    deps.erase(std::unique(deps.begin(), deps.end(),
+                           [](const Digest& a, const Digest& b)
+                           {
+                               return DigestEqual(a, b);
+                           }),
+               deps.end());
 }
-}  // namespace
+} // namespace
 
-Digest InstanceVerdictKeyInputs::CombinedKey(const Digest& secret) const {
-  Hasher hasher(secret);
-  hasher.Update("crux-instance-verdict-key-1\n");
-  hasher.UpdateField(instance_id);
-  const auto append_digest = [&](const Digest& digest) {
-    hasher.UpdateField(std::string_view(
-        reinterpret_cast<const char*>(digest.data()), digest.size()));
-  };
-  append_digest(slot_digest);
-  append_digest(template_digest);
-  append_digest(substitution_digest);
-  append_digest(layout_digest);
-  append_digest(impl_digest);
-  append_digest(const_digest);
-  append_digest(receiver_result_digest);
-  std::vector<Digest> deps = dep_keys;
-  std::sort(deps.begin(), deps.end(), [](const Digest& a, const Digest& b) {
-    return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
-  });
-  hasher.UpdateField(std::to_string(deps.size()));
-  for (const auto& dep : deps) {
-    append_digest(dep);
-  }
-  return hasher.GetDigest();
+auto InstanceVerdictKeyInputs::CombinedKey(const Digest& secret) const -> Digest
+{
+    Hasher hasher(secret);
+    hasher.Update("crux-instance-verdict-key-1\n");
+    hasher.UpdateField(m_InstanceId);
+    const auto k_AppendDigest = [&](const Digest& digest)
+    {
+        hasher.UpdateField(std::string_view(reinterpret_cast<const char*>(digest.data()), digest.size()));
+    };
+    k_AppendDigest(m_SlotDigest);
+    k_AppendDigest(m_TemplateDigest);
+    k_AppendDigest(m_SubstitutionDigest);
+    k_AppendDigest(m_LayoutDigest);
+    k_AppendDigest(m_ImplDigest);
+    k_AppendDigest(m_ConstDigest);
+    k_AppendDigest(m_ReceiverResultDigest);
+    std::vector<Digest> deps = m_DepKeys;
+    std::sort(deps.begin(), deps.end(),
+              [](const Digest& a, const Digest& b)
+              {
+                  return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
+              });
+    hasher.UpdateField(std::to_string(deps.size()));
+    for (const auto& dep : deps)
+    {
+        k_AppendDigest(dep);
+    }
+    return hasher.GetDigest();
 }
 
-std::vector<Digest> ComputeVerdictKeys(
-    const Digest& secret, std::span<InstanceVerdictKeyInputs> key_inputs,
-    std::span<const std::vector<size_t>> callees) {
-  const size_t n = key_inputs.size();
-  const auto [sccs, scc_of] = FindComponents(n, callees);
-  std::vector<Digest> final_keys(n);
-  for (size_t cid = 0; cid < sccs.size(); ++cid) {
-    const auto& comp = sccs[cid];
-    for (const size_t u : comp) {
-      if (u < callees.size()) {
-        for (const size_t c : callees[u]) {
-          if (c < n && scc_of[c] != cid) {
-            key_inputs[u].dep_keys.push_back(final_keys[c]);
-          }
+auto ComputeVerdictKeys(const Digest& secret, std::span<InstanceVerdictKeyInputs> keyInputs,
+                        std::span<const std::vector<size_t>> callees) -> std::vector<Digest>
+{
+    const size_t k_N = keyInputs.size();
+    const auto [k_Sccs, k_SccOf] = FindComponents(k_N, callees);
+    std::vector<Digest> finalKeys(k_N);
+    for (size_t cid = 0; cid < k_Sccs.size(); ++cid)
+    {
+        const auto& comp = k_Sccs[cid];
+        for (const size_t k_U : comp)
+        {
+            if (k_U < callees.size())
+            {
+                for (const size_t k_C : callees[k_U])
+                {
+                    if (k_C < k_N && k_SccOf[k_C] != cid)
+                    {
+                        keyInputs[k_U].m_DepKeys.push_back(finalKeys[k_C]);
+                    }
+                }
+                Canonicalize(keyInputs[k_U].m_DepKeys);
+            }
         }
-        Canonicalize(key_inputs[u].dep_keys);
-      }
+        if (comp.size() == 1)
+        {
+            const size_t k_U = comp[0];
+            finalKeys[k_U] = keyInputs[k_U].CombinedKey(secret);
+            continue;
+        }
+        std::vector<size_t> ordered = comp;
+        std::sort(ordered.begin(), ordered.end(),
+                  [&](size_t a, size_t b)
+                  {
+                      return keyInputs[a].m_InstanceId < keyInputs[b].m_InstanceId;
+                  });
+        Hasher hScc(secret);
+        hScc.Update("iver-scc-1\n");
+        VerdictU64(hScc, ordered.size());
+        for (const size_t k_U : ordered)
+        {
+            const Digest k_BaseU = keyInputs[k_U].CombinedKey(secret);
+            VerdictField(hScc, keyInputs[k_U].m_InstanceId);
+            hScc.Update(k_BaseU.data(), k_BaseU.size());
+        }
+        const Digest k_SccDigest = hScc.GetDigest();
+        for (const size_t k_U : comp)
+        {
+            keyInputs[k_U].m_DepKeys.push_back(k_SccDigest);
+            Canonicalize(keyInputs[k_U].m_DepKeys);
+            finalKeys[k_U] = keyInputs[k_U].CombinedKey(secret);
+        }
     }
-    if (comp.size() == 1) {
-      const size_t u = comp[0];
-      final_keys[u] = key_inputs[u].CombinedKey(secret);
-      continue;
-    }
-    std::vector<size_t> ordered = comp;
-    std::sort(ordered.begin(), ordered.end(), [&](size_t a, size_t b) {
-      return key_inputs[a].instance_id < key_inputs[b].instance_id;
-    });
-    Hasher h_scc(secret);
-    h_scc.Update("iver-scc-1\n");
-    VerdictU64(h_scc, ordered.size());
-    for (const size_t u : ordered) {
-      const Digest base_u = key_inputs[u].CombinedKey(secret);
-      VerdictField(h_scc, key_inputs[u].instance_id);
-      h_scc.Update(base_u.data(), base_u.size());
-    }
-    const Digest scc_digest = h_scc.GetDigest();
-    for (const size_t u : comp) {
-      key_inputs[u].dep_keys.push_back(scc_digest);
-      Canonicalize(key_inputs[u].dep_keys);
-      final_keys[u] = key_inputs[u].CombinedKey(secret);
-    }
-  }
 
-  return final_keys;
+    return finalKeys;
 }
 
-}  // namespace Agni
+} // namespace Agni

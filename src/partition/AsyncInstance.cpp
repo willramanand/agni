@@ -28,50 +28,51 @@
 #include "source/Span.hpp"
 #include "transform/AsyncTransform.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-std::unique_ptr<Function> Instantiator::MakeAsyncInstance(
-    Function& f, const Structure& op_template, const Function& poll,
-    const std::vector<Type>& args) {
-  auto& mutable_program = MutableProgram();
-  mutable_program.m_PartitionMutatedAsync = true;
-  const Type op_type =
-      OperationInstanceType(mutable_program, op_template, args);
-  auto& op = *mutable_program.m_Structures->at(op_type.m_Name);
-  auto made = std::make_unique<Function>();
-  auto& p = *made;
-  p.m_Name = poll.m_Name;
-  p.m_LinkName = InstanceLinkName(poll.m_LinkName, args);
-  p.m_Span = poll.m_Span;
-  p.m_PublicSymbol = poll.m_PublicSymbol;
-  p.m_Receiver = poll.m_Receiver;
-  p.m_MethodType = op.m_Type;
-  p.m_Instance = true;
-  p.m_Parameters = poll.m_Parameters;
-  p.m_Parameters[0].m_Type = Type::Compose(Type::Form::MutableReference, op.m_Type);
-  p.m_Result = Substitute(poll.m_Result);
-  p.m_AsyncBody = &f;
-  f.m_AsyncFunction = true;
-  f.m_AsyncOp = &op;
-  f.m_AsyncPoll = &p;
-  op.m_AsyncFn = &f;
-  AsyncTransformInstance(mutable_program,
-                           *program_.m_Units[current_unit_]->m_Source, f,
-                           WorkCounters());
-  frames_.push_back(&op);
-  return made;
+auto Instantiator::MakeAsyncInstance(Function& f, const Structure& opTemplate, const Function& poll,
+                                     const std::vector<Type>& args) -> std::unique_ptr<Function>
+{
+    auto& mutableProgram = MutableProgram();
+    mutableProgram.m_PartitionMutatedAsync = true;
+    const Type k_OpType = OperationInstanceType(mutableProgram, opTemplate, args);
+    auto& op = *mutableProgram.m_Structures->at(k_OpType.m_Name);
+    auto made = std::make_unique<Function>();
+    auto& p = *made;
+    p.m_Name = poll.m_Name;
+    p.m_LinkName = InstanceLinkName(poll.m_LinkName, args);
+    p.m_Span = poll.m_Span;
+    p.m_PublicSymbol = poll.m_PublicSymbol;
+    p.m_Receiver = poll.m_Receiver;
+    p.m_MethodType = op.m_Type;
+    p.m_Instance = true;
+    p.m_Parameters = poll.m_Parameters;
+    p.m_Parameters[0].m_Type = Type::Compose(Type::Form::MutableReference, op.m_Type);
+    p.m_Result = Substitute(poll.m_Result);
+    p.m_AsyncBody = &f;
+    f.m_AsyncFunction = true;
+    f.m_AsyncOp = &op;
+    f.m_AsyncPoll = &p;
+    op.m_AsyncFn = &f;
+    AsyncTransformInstance(mutableProgram, *m_Program.m_Units[m_CurrentUnit]->m_Source, f, WorkCounters());
+    m_Frames.push_back(&op);
+    return made;
 }
 
-void Instantiator::FinishFrameLayouts() {
-  if (frames_.empty()) {
-    return;
-  }
-  auto& mutable_program = MutableProgram();
-  mutable_program.m_PartitionMutatedAsync = true;
-  RemeasureAsyncFrames(mutable_program, frames_);
-  for (const auto& [name, storage] : structural_storage_) {
-    CheckStorage(storage.type, storage.unit, storage.span);
-  }
+void Instantiator::FinishFrameLayouts()
+{
+    if (m_Frames.empty())
+    {
+        return;
+    }
+    auto& mutableProgram = MutableProgram();
+    mutableProgram.m_PartitionMutatedAsync = true;
+    RemeasureAsyncFrames(mutableProgram, m_Frames);
+    for (const auto& [k_Name, k_Storage] : m_StructuralStorage)
+    {
+        CheckStorage(k_Storage.m_Type, k_Storage.m_Unit, k_Storage.m_Span);
+    }
 }
 
-}  // namespace Agni
+} // namespace Agni

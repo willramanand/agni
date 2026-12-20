@@ -11,246 +11,259 @@
 #include "backend/llvm/SinkSupport.hpp"
 #include "ir/Builder.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 using Lowering::IrType;
 using Lowering::Ref;
 
-namespace {
-LLVMIntPredicate Predicate(Lowering::Pred pred) {
-  switch (pred) {
+namespace
+{
+auto Predicate(Lowering::Pred pred) -> LLVMIntPredicate
+{
+    switch (pred)
+    {
     case Lowering::Pred::Eq:
-      return LLVMIntEQ;
+        return LLVMIntEQ;
     case Lowering::Pred::Ne:
-      return LLVMIntNE;
+        return LLVMIntNE;
     case Lowering::Pred::Slt:
-      return LLVMIntSLT;
+        return LLVMIntSLT;
     case Lowering::Pred::Sle:
-      return LLVMIntSLE;
+        return LLVMIntSLE;
     case Lowering::Pred::Sgt:
-      return LLVMIntSGT;
+        return LLVMIntSGT;
     case Lowering::Pred::Sge:
-      return LLVMIntSGE;
+        return LLVMIntSGE;
     case Lowering::Pred::Ult:
-      return LLVMIntULT;
+        return LLVMIntULT;
     case Lowering::Pred::Ule:
-      return LLVMIntULE;
+        return LLVMIntULE;
     case Lowering::Pred::Ugt:
-      return LLVMIntUGT;
+        return LLVMIntUGT;
     case Lowering::Pred::Uge:
-      return LLVMIntUGE;
-  }
-  llvm_internal::SinkError("unknown icmp predicate");
+        return LLVMIntUGE;
+    }
+    LlvmInternal::SinkError("unknown icmp predicate");
 }
-LLVMRealPredicate Predicate(Lowering::FPred pred) {
-  switch (pred) {
+auto Predicate(Lowering::FPred pred) -> LLVMRealPredicate
+{
+    switch (pred)
+    {
     case Lowering::FPred::Oeq:
-      return LLVMRealOEQ;
+        return LLVMRealOEQ;
     case Lowering::FPred::Une:
-      return LLVMRealUNE;
+        return LLVMRealUNE;
     case Lowering::FPred::Olt:
-      return LLVMRealOLT;
+        return LLVMRealOLT;
     case Lowering::FPred::Ole:
-      return LLVMRealOLE;
+        return LLVMRealOLE;
     case Lowering::FPred::Ogt:
-      return LLVMRealOGT;
+        return LLVMRealOGT;
     case Lowering::FPred::Oge:
-      return LLVMRealOGE;
+        return LLVMRealOGE;
     case Lowering::FPred::Uno:
-      return LLVMRealUNO;
-  }
-  llvm_internal::SinkError("unknown fcmp predicate");
+        return LLVMRealUNO;
+    }
+    LlvmInternal::SinkError("unknown fcmp predicate");
 }
-LLVMOpcode Opcode(Lowering::BinOp op) {
-  switch (op) {
+auto Opcode(Lowering::BinOp op) -> LLVMOpcode
+{
+    switch (op)
+    {
     case Lowering::BinOp::Add:
-      return LLVMAdd;
+        return LLVMAdd;
     case Lowering::BinOp::Sub:
-      return LLVMSub;
+        return LLVMSub;
     case Lowering::BinOp::Mul:
-      return LLVMMul;
+        return LLVMMul;
     case Lowering::BinOp::SDiv:
-      return LLVMSDiv;
+        return LLVMSDiv;
     case Lowering::BinOp::UDiv:
-      return LLVMUDiv;
+        return LLVMUDiv;
     case Lowering::BinOp::SRem:
-      return LLVMSRem;
+        return LLVMSRem;
     case Lowering::BinOp::URem:
-      return LLVMURem;
+        return LLVMURem;
     case Lowering::BinOp::Shl:
-      return LLVMShl;
+        return LLVMShl;
     case Lowering::BinOp::AShr:
-      return LLVMAShr;
+        return LLVMAShr;
     case Lowering::BinOp::LShr:
-      return LLVMLShr;
+        return LLVMLShr;
     case Lowering::BinOp::And:
-      return LLVMAnd;
+        return LLVMAnd;
     case Lowering::BinOp::Or:
-      return LLVMOr;
+        return LLVMOr;
     case Lowering::BinOp::Xor:
-      return LLVMXor;
+        return LLVMXor;
     case Lowering::BinOp::FAdd:
-      return LLVMFAdd;
+        return LLVMFAdd;
     case Lowering::BinOp::FSub:
-      return LLVMFSub;
+        return LLVMFSub;
     case Lowering::BinOp::FMul:
-      return LLVMFMul;
+        return LLVMFMul;
     case Lowering::BinOp::FDiv:
-      return LLVMFDiv;
+        return LLVMFDiv;
     case Lowering::BinOp::ExactSDiv:
-      return LLVMSDiv;
-  }
-  llvm_internal::SinkError("unknown binary operator");
+        return LLVMSDiv;
+    }
+    LlvmInternal::SinkError("unknown binary operator");
 }
-LLVMOpcode Opcode(Lowering::CastOp op) {
-  switch (op) {
+auto Opcode(Lowering::CastOp op) -> LLVMOpcode
+{
+    switch (op)
+    {
     case Lowering::CastOp::Sext:
-      return LLVMSExt;
+        return LLVMSExt;
     case Lowering::CastOp::Zext:
-      return LLVMZExt;
+        return LLVMZExt;
     case Lowering::CastOp::Trunc:
-      return LLVMTrunc;
+        return LLVMTrunc;
     case Lowering::CastOp::SIToFP:
-      return LLVMSIToFP;
+        return LLVMSIToFP;
     case Lowering::CastOp::UIToFP:
-      return LLVMUIToFP;
+        return LLVMUIToFP;
     case Lowering::CastOp::FPToSI:
-      return LLVMFPToSI;
+        return LLVMFPToSI;
     case Lowering::CastOp::FPToUI:
-      return LLVMFPToUI;
+        return LLVMFPToUI;
     case Lowering::CastOp::FPTrunc:
-      return LLVMFPTrunc;
+        return LLVMFPTrunc;
     case Lowering::CastOp::FPExt:
-      return LLVMFPExt;
+        return LLVMFPExt;
     case Lowering::CastOp::PtrToInt:
-      return LLVMPtrToInt;
+        return LLVMPtrToInt;
     case Lowering::CastOp::PtrToAddr:
-      return LLVMPtrToAddr;
+        return LLVMPtrToAddr;
     case Lowering::CastOp::IntToPtr:
-      return LLVMIntToPtr;
+        return LLVMIntToPtr;
     case Lowering::CastOp::Bitcast:
-      return LLVMBitCast;
-  }
-  llvm_internal::SinkError("unknown cast");
+        return LLVMBitCast;
+    }
+    LlvmInternal::SinkError("unknown cast");
 }
-}  // namespace
-Ref LlvmSink::gep(IrType source, Ref base,
-                  const std::vector<std::pair<IrType, Ref>>& indices,
-                  bool inbounds) {
-  LLVMValueRef small_ops[8];
-  std::vector<LLVMValueRef> heap_ops;
-  LLVMValueRef* op_data = small_ops;
-  if (indices.size() > std::size(small_ops)) {
-    heap_ops.resize(indices.size());
-    op_data = heap_ops.data();
-  }
-  bool constant_indices = true;
-  for (size_t i = 0; i < indices.size(); ++i) {
-    const auto* rec = static_cast<const Record*>(indices[i].second.p);
-    op_data[i] = rec->value;
-    constant_indices = constant_indices && rec->integer;
-  }
-  auto* built =
-      inbounds
-          ? api_.LLVMBuildInBoundsGEP2(
-                resources_.builder, LlvmType(source), ValueOf(base), op_data,
-                static_cast<unsigned>(indices.size()), TemporaryName())
-          : api_.LLVMBuildGEP2(
-                resources_.builder, LlvmType(source), ValueOf(base), op_data,
-                static_cast<unsigned>(indices.size()), TemporaryName());
-  // TextSink's rule (a global or null base, or such a GEP; integer() indices),
-  // decided on what each operand was made as: the IRBuilder also folds a GEP on
-  // a constant TextSink prints as
-  // `%vN` (an extract of a constant aggregate), which stays a counted
-  // instruction there.
-  const auto* from = static_cast<const Record*>(base.p);
-  const bool constant_base = from->folded_gep || from->address;
-  auto made = MakeRef(built);
-  records_.back().folded_gep = constant_base && constant_indices;
-  return made;
+} // namespace
+auto LlvmSink::Gep(IrType source, Ref base, const std::vector<std::pair<IrType, Ref>>& indices, bool inbounds) -> Ref
+{
+    LLVMValueRef smallOps[8];
+    std::vector<LLVMValueRef> heapOps;
+    LLVMValueRef* opData = smallOps;
+    if (indices.size() > std::size(smallOps))
+    {
+        heapOps.resize(indices.size());
+        opData = heapOps.data();
+    }
+    bool constantIndices = true;
+    for (size_t i = 0; i < indices.size(); ++i)
+    {
+        const auto* rec = static_cast<const Record*>(indices[i].second.m_P);
+        opData[i] = rec->m_Value;
+        constantIndices = constantIndices && rec->m_Integer;
+    }
+    auto* built = inbounds
+                      ? m_Api.m_LlvmBuildInBoundsGeP2(m_Resources.m_Builder, LlvmType(source), ValueOf(base), opData,
+                                                      static_cast<unsigned>(indices.size()), TemporaryName())
+                      : m_Api.m_LlvmBuildGeP2(m_Resources.m_Builder, LlvmType(source), ValueOf(base), opData,
+                                              static_cast<unsigned>(indices.size()), TemporaryName());
+    // TextSink's rule (a global or null base, or such a GEP; integer() indices),
+    // decided on what each operand was made as: the IRBuilder also folds a GEP on
+    // a constant TextSink prints as
+    // `%vN` (an extract of a constant aggregate), which stays a counted
+    // instruction there.
+    const auto* from = static_cast<const Record*>(base.m_P);
+    const bool k_ConstantBase = from->m_FoldedGep || from->m_Address;
+    auto made = MakeRef(built);
+    m_Records.back().m_FoldedGep = k_ConstantBase && constantIndices;
+    return made;
 }
-bool LlvmSink::folded(Ref folded_value) const {
-  if (!folded_value) {
-    llvm_internal::SinkError("use of a null IR value");
-  }
-  return static_cast<const Record*>(folded_value.p)->folded_gep;
+auto LlvmSink::Folded(Ref foldedValue) const -> bool
+{
+    if (!foldedValue)
+    {
+        LlvmInternal::SinkError("use of a null IR value");
+    }
+    return static_cast<const Record*>(foldedValue.m_P)->m_FoldedGep;
 }
-Ref LlvmSink::icmp(Lowering::Pred pred, IrType, Ref a, Ref b) {
-  return MakeRef(api_.LLVMBuildICmp(resources_.builder, Predicate(pred),
-                                    ValueOf(a), ValueOf(b), TemporaryName()));
+auto LlvmSink::Icmp(Lowering::Pred pred, IrType, Ref a, Ref b) -> Ref
+{
+    return MakeRef(
+        m_Api.m_LlvmBuildICmp(m_Resources.m_Builder, Predicate(pred), ValueOf(a), ValueOf(b), TemporaryName()));
 }
-Ref LlvmSink::fcmp(Lowering::FPred pred, IrType, Ref a, Ref b) {
-  return MakeRef(api_.LLVMBuildFCmp(resources_.builder, Predicate(pred),
-                                    ValueOf(a), ValueOf(b), TemporaryName()));
+auto LlvmSink::Fcmp(Lowering::FPred pred, IrType, Ref a, Ref b) -> Ref
+{
+    return MakeRef(
+        m_Api.m_LlvmBuildFCmp(m_Resources.m_Builder, Predicate(pred), ValueOf(a), ValueOf(b), TemporaryName()));
 }
-Ref LlvmSink::select(IrType, Ref condition, Ref a, Ref b) {
-  return MakeRef(api_.LLVMBuildSelect(resources_.builder, ValueOf(condition),
-                                      ValueOf(a), ValueOf(b), TemporaryName()));
+auto LlvmSink::Select(IrType, Ref condition, Ref a, Ref b) -> Ref
+{
+    return MakeRef(
+        m_Api.m_LlvmBuildSelect(m_Resources.m_Builder, ValueOf(condition), ValueOf(a), ValueOf(b), TemporaryName()));
 }
-Ref LlvmSink::binary(Lowering::BinOp op, IrType, Ref a, Ref b) {
-  if (op == Lowering::BinOp::ExactSDiv) {
-    return MakeRef(api_.LLVMBuildExactSDiv(resources_.builder, ValueOf(a),
-                                           ValueOf(b), TemporaryName()));
-  }
-  return MakeRef(api_.LLVMBuildBinOp(resources_.builder, Opcode(op), ValueOf(a),
-                                     ValueOf(b), TemporaryName()));
+auto LlvmSink::Binary(Lowering::BinOp op, IrType, Ref a, Ref b) -> Ref
+{
+    if (op == Lowering::BinOp::ExactSDiv)
+    {
+        return MakeRef(m_Api.m_LlvmBuildExactSDiv(m_Resources.m_Builder, ValueOf(a), ValueOf(b), TemporaryName()));
+    }
+    return MakeRef(m_Api.m_LlvmBuildBinOp(m_Resources.m_Builder, Opcode(op), ValueOf(a), ValueOf(b), TemporaryName()));
 }
-Ref LlvmSink::fneg(IrType, Ref a) {
-  return MakeRef(
-      api_.LLVMBuildFNeg(resources_.builder, ValueOf(a), TemporaryName()));
+auto LlvmSink::Fneg(IrType, Ref a) -> Ref
+{
+    return MakeRef(m_Api.m_LlvmBuildFNeg(m_Resources.m_Builder, ValueOf(a), TemporaryName()));
 }
-Ref LlvmSink::cast(Lowering::CastOp op, IrType, Ref operand, IrType to) {
-  return MakeRef(api_.LLVMBuildCast(resources_.builder, Opcode(op),
-                                    ValueOf(operand), LlvmType(to),
-                                    TemporaryName()));
+auto LlvmSink::Cast(Lowering::CastOp op, IrType, Ref operand, IrType to) -> Ref
+{
+    return MakeRef(
+        m_Api.m_LlvmBuildCast(m_Resources.m_Builder, Opcode(op), ValueOf(operand), LlvmType(to), TemporaryName()));
 }
-Ref LlvmSink::extract(IrType, Ref aggregate, size_t index) {
-  return MakeRef(api_.LLVMBuildExtractValue(
-      resources_.builder, ValueOf(aggregate), static_cast<unsigned>(index),
-      TemporaryName()));
+auto LlvmSink::Extract(IrType, Ref aggregate, size_t index) -> Ref
+{
+    return MakeRef(m_Api.m_LlvmBuildExtractValue(m_Resources.m_Builder, ValueOf(aggregate),
+                                                 static_cast<unsigned>(index), TemporaryName()));
 }
-Ref LlvmSink::insert(IrType, Ref aggregate, IrType, Ref element, size_t index) {
-  return MakeRef(api_.LLVMBuildInsertValue(
-      resources_.builder, ValueOf(aggregate), ValueOf(element),
-      static_cast<unsigned>(index), TemporaryName()));
+auto LlvmSink::Insert(IrType, Ref aggregate, IrType, Ref element, size_t index) -> Ref
+{
+    return MakeRef(m_Api.m_LlvmBuildInsertValue(m_Resources.m_Builder, ValueOf(aggregate), ValueOf(element),
+                                                static_cast<unsigned>(index), TemporaryName()));
 }
-Ref LlvmSink::extract_element(IrType, Ref vector, Ref index) {
-  return MakeRef(api_.LLVMBuildExtractElement(
-      resources_.builder, ValueOf(vector), ValueOf(index), TemporaryName()));
+auto LlvmSink::ExtractElement(IrType, Ref vector, Ref index) -> Ref
+{
+    return MakeRef(
+        m_Api.m_LlvmBuildExtractElement(m_Resources.m_Builder, ValueOf(vector), ValueOf(index), TemporaryName()));
 }
-Ref LlvmSink::insert_element(IrType, Ref vector, Ref element, Ref index) {
-  return MakeRef(api_.LLVMBuildInsertElement(resources_.builder,
-                                             ValueOf(vector), ValueOf(element),
-                                             ValueOf(index), TemporaryName()));
+auto LlvmSink::InsertElement(IrType, Ref vector, Ref element, Ref index) -> Ref
+{
+    return MakeRef(m_Api.m_LlvmBuildInsertElement(m_Resources.m_Builder, ValueOf(vector), ValueOf(element),
+                                                  ValueOf(index), TemporaryName()));
 }
-Ref LlvmSink::shuffle(IrType, Ref a, Ref b, IrType,
-                      const std::vector<uint32_t>& mask) {
-  auto* i32 = api_.LLVMInt32TypeInContext(context_);
-  std::vector<LLVMValueRef> lanes;
-  lanes.reserve(mask.size());
-  for (const auto index : mask) {
-    lanes.push_back(api_.LLVMConstInt(i32, index, 0));
-  }
-  auto* constant =
-      api_.LLVMConstVector(lanes.data(), static_cast<unsigned>(lanes.size()));
-  return MakeRef(api_.LLVMBuildShuffleVector(
-      resources_.builder, ValueOf(a), ValueOf(b), constant, TemporaryName()));
+auto LlvmSink::Shuffle(IrType, Ref a, Ref b, IrType, const std::vector<uint32_t>& mask) -> Ref
+{
+    auto* i32 = m_Api.m_LlvmInt32TypeInContext(m_Context);
+    std::vector<LLVMValueRef> lanes;
+    lanes.reserve(mask.size());
+    for (const auto k_Index : mask)
+    {
+        lanes.push_back(m_Api.m_LlvmConstInt(i32, k_Index, 0));
+    }
+    auto* constant = m_Api.m_LlvmConstVector(lanes.data(), static_cast<unsigned>(lanes.size()));
+    return MakeRef(
+        m_Api.m_LlvmBuildShuffleVector(m_Resources.m_Builder, ValueOf(a), ValueOf(b), constant, TemporaryName()));
 }
-Ref LlvmSink::phi(IrType ir,
-                  const std::vector<std::pair<Ref, std::string>>& incoming) {
-  auto* built =
-      api_.LLVMBuildPhi(resources_.builder, LlvmType(ir), TemporaryName());
-  std::vector<LLVMValueRef> values;
-  std::vector<LLVMBasicBlockRef> blocks;
-  values.reserve(incoming.size());
-  blocks.reserve(incoming.size());
-  for (const auto& [operand, from] : incoming) {
-    values.push_back(ValueOf(operand));
-    blocks.push_back(BlockFor(from));
-  }
-  api_.LLVMAddIncoming(built, values.data(), blocks.data(),
-                       static_cast<unsigned>(values.size()));
-  return MakeRef(built);
+auto LlvmSink::Phi(IrType ir, const std::vector<std::pair<Ref, std::string>>& incoming) -> Ref
+{
+    auto* built = m_Api.m_LlvmBuildPhi(m_Resources.m_Builder, LlvmType(ir), TemporaryName());
+    std::vector<LLVMValueRef> values;
+    std::vector<LLVMBasicBlockRef> blocks;
+    values.reserve(incoming.size());
+    blocks.reserve(incoming.size());
+    for (const auto& [k_Operand, k_From] : incoming)
+    {
+        values.push_back(ValueOf(k_Operand));
+        blocks.push_back(BlockFor(k_From));
+    }
+    m_Api.m_LlvmAddIncoming(built, values.data(), blocks.data(), static_cast<unsigned>(values.size()));
+    return MakeRef(built);
 }
 
-}  // namespace Agni
+} // namespace Agni

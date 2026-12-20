@@ -19,126 +19,141 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <windows.h>  // IWYU pragma: keep
+#include <windows.h> // IWYU pragma: keep
 #endif
 
-namespace Agni {
-namespace fs = std::filesystem;
+namespace Agni
+{
+namespace Fs = std::filesystem;
 
-namespace {
+namespace
+{
 // The response file's bytes. Windows arguments are narrow strings in the ANSI
 // code page (that is what RunProcess() gives _spawnv), but lld-link reads a
 // response file without a BOM as UTF-8, so a non-ASCII path would not open.
 // Transcode ACP -> UTF-8 (pure ASCII is identical either way).
-std::string ResponseFileBytes(const std::string& text) {
+auto ResponseFileBytes(const std::string& text) -> std::string
+{
 #ifdef _WIN32
-  bool ascii = true;
-  for (const char c : text) {
-    ascii = ascii && static_cast<unsigned char>(c) < 0x80;
-  }
-  if (ascii) {
-    return text;
-  }
-  const int length = static_cast<int>(text.size());
-  const int wide_size =
-      MultiByteToWideChar(CP_ACP, 0, text.data(), length, nullptr, 0);
-  if (wide_size <= 0) {
-    return text;
-  }
-  std::wstring wide(static_cast<std::size_t>(wide_size), L'\0');
-  MultiByteToWideChar(CP_ACP, 0, text.data(), length, wide.data(), wide_size);
-  const int utf8_size = WideCharToMultiByte(CP_UTF8, 0, wide.data(), wide_size,
-                                            nullptr, 0, nullptr, nullptr);
-  if (utf8_size <= 0) {
-    return text;
-  }
-  std::string utf8(static_cast<std::size_t>(utf8_size), '\0');
-  WideCharToMultiByte(CP_UTF8, 0, wide.data(), wide_size, utf8.data(),
-                      utf8_size, nullptr, nullptr);
-  return utf8;
+    bool ascii = true;
+    for (const char k_C : text)
+    {
+        ascii = ascii && static_cast<unsigned char>(k_C) < 0x80;
+    }
+    if (ascii)
+    {
+        return text;
+    }
+    const int k_Length = static_cast<int>(text.size());
+    const int k_WideSize = MultiByteToWideChar(CP_ACP, 0, text.data(), k_Length, nullptr, 0);
+    if (k_WideSize <= 0)
+    {
+        return text;
+    }
+    std::wstring wide(static_cast<std::size_t>(k_WideSize), L'\0');
+    MultiByteToWideChar(CP_ACP, 0, text.data(), k_Length, wide.data(), k_WideSize);
+    const int k_Utf8Size = WideCharToMultiByte(CP_UTF8, 0, wide.data(), k_WideSize, nullptr, 0, nullptr, nullptr);
+    if (k_Utf8Size <= 0)
+    {
+        return text;
+    }
+    std::string utf8(static_cast<std::size_t>(k_Utf8Size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), k_WideSize, utf8.data(), k_Utf8Size, nullptr, nullptr);
+    return utf8;
 #else
-  return text;
+    return text;
 #endif
 }
-}  // namespace
+} // namespace
 
-std::size_t LinkResponseThreshold() {
-  constexpr std::size_t kFallback = 30000;
-  const auto raw = TryEnvironmentValue("AGNI_INTERNAL_LINK_RSP_THRESHOLD");
-  if (!raw || !*raw || (*raw)->empty()) {
-    return kFallback;
-  }
-  const char* value = (*raw)->c_str();
-  // strtoull skips leading spaces and accepts a sign (" -1" wraps): digits
-  // only.
-  if (*value < '0' || *value > '9') {
-    return kFallback;
-  }
-  char* end = nullptr;
-  errno = 0;
-  const auto parsed = std::strtoull(value, &end, 10);
-  if (errno != 0 || *end != '\0') {
-    return kFallback;
-  }
-  return static_cast<std::size_t>(parsed);
+auto LinkResponseThreshold() -> std::size_t
+{
+    constexpr std::size_t k_Fallback = 30000;
+    const auto k_Raw = TryEnvironmentValue("AGNI_INTERNAL_LINK_RSP_THRESHOLD");
+    if (!k_Raw || !*k_Raw || (*k_Raw)->empty())
+    {
+        return k_Fallback;
+    }
+    const char* value = (*k_Raw)->c_str();
+    // strtoull skips leading spaces and accepts a sign (" -1" wraps): digits
+    // only.
+    if (*value < '0' || *value > '9')
+    {
+        return k_Fallback;
+    }
+    char* end = nullptr;
+    errno = 0;
+    const auto k_Parsed = std::strtoull(value, &end, 10);
+    if (errno != 0 || *end != '\0')
+    {
+        return k_Fallback;
+    }
+    return static_cast<std::size_t>(k_Parsed);
 }
 
-std::string ResponseFileArgument(std::string_view argument) {
-  std::string quoted = "\"";
+auto ResponseFileArgument(std::string_view argument) -> std::string
+{
+    std::string quoted = "\"";
 #ifdef _WIN32
-  // CommandLineToArgvW rules (LLVM's Windows tokenizer, lld-link's default): 2n
-  // backslashes
-  // + quote -> n backslashes and a toggle, 2n+1 + quote -> n and a literal
-  // quote; other backslashes are literal. Same scheme as RunProcess() puts on
-  // the command line.
-  std::size_t slashes = 0;
-  for (const char c : argument) {
-    if (c == '\\') {
-      ++slashes;
-      continue;
+    // CommandLineToArgvW rules (LLVM's Windows tokenizer, lld-link's default): 2n
+    // backslashes
+    // + quote -> n backslashes and a toggle, 2n+1 + quote -> n and a literal
+    // quote; other backslashes are literal. Same scheme as RunProcess() puts on
+    // the command line.
+    std::size_t slashes = 0;
+    for (const char k_C : argument)
+    {
+        if (k_C == '\\')
+        {
+            ++slashes;
+            continue;
+        }
+        quoted.append(slashes * (k_C == '"' ? 2 : 1), '\\');
+        slashes = 0;
+        if (k_C == '"')
+        {
+            quoted += '\\';
+        }
+        quoted += k_C;
     }
-    quoted.append(slashes * (c == '"' ? 2 : 1), '\\');
-    slashes = 0;
-    if (c == '"') {
-      quoted += '\\';
-    }
-    quoted += c;
-  }
-  quoted.append(slashes * 2, '\\');
+    quoted.append(slashes * 2, '\\');
 #else
-  // GNU rules (ld.lld's default on a non-Windows host): inside double quotes a
-  // backslash escapes the next character, whatever it is (a newline included).
-  for (const char c : argument) {
-    if (c == '\\' || c == '"') {
-      quoted += '\\';
+    // GNU rules (ld.lld's default on a non-Windows host): inside double quotes a
+    // backslash escapes the next character, whatever it is (a newline included).
+    for (const char c : argument)
+    {
+        if (c == '\\' || c == '"')
+        {
+            quoted += '\\';
+        }
+        quoted += c;
     }
-    quoted += c;
-  }
 #endif
-  quoted += '"';
-  return quoted;
+    quoted += '"';
+    return quoted;
 }
 
-std::expected<std::vector<std::string>, std::string> WithResponseFile(
-    std::vector<std::string> arguments, const fs::path& response_file) {
-  // The joined length as the command line holds it: each argument quoted,
-  // space-separated (the response file's newline separators count the same).
-  std::string listed;
-  for (std::size_t i = 1; i < arguments.size(); ++i) {
-    listed += ResponseFileArgument(arguments[i]);
-    listed += '\n';
-  }
-  const std::size_t joined =
-      ResponseFileArgument(arguments[0]).size() + listed.size();
-  if (joined <= LinkResponseThreshold()) {
-    return arguments;
-  }
-  if (const auto written =
-          TryWriteWholeFile(response_file, ResponseFileBytes(listed));
-      !written) {
-    return std::unexpected(written.error());
-  }
-  return std::vector<std::string>{arguments[0], "@" + response_file.string()};
+auto WithResponseFile(std::vector<std::string> arguments, const Fs::path& responseFile)
+    -> std::expected<std::vector<std::string>, std::string>
+{
+    // The joined length as the command line holds it: each argument quoted,
+    // space-separated (the response file's newline separators count the same).
+    std::string listed;
+    for (std::size_t i = 1; i < arguments.size(); ++i)
+    {
+        listed += ResponseFileArgument(arguments[i]);
+        listed += '\n';
+    }
+    const std::size_t k_Joined = ResponseFileArgument(arguments[0]).size() + listed.size();
+    if (k_Joined <= LinkResponseThreshold())
+    {
+        return arguments;
+    }
+    if (const auto k_Written = TryWriteWholeFile(responseFile, ResponseFileBytes(listed)); !k_Written)
+    {
+        return std::unexpected(k_Written.error());
+    }
+    return std::vector<std::string>{arguments[0], "@" + responseFile.string()};
 }
 
-}  // namespace Agni
+} // namespace Agni

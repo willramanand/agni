@@ -24,113 +24,131 @@
 #include "sema/Substitution.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-const Function* Instantiator::ExpandConcrete(const Function& g, size_t unit) {
-  if (Bailed()) {
-    return &g;
-  }
-  generic_ = nullptr;
-  arguments_ = nullptr;
-  current_ = 0;
-  current_depth_ = 1;
-  current_unit_ = unit;
-  request_span_ = g.m_Span;
-  request_unit_ = unit;
-  struct ConcreteGuard {
-    bool& flag;
-    bool prev;
-    ~ConcreteGuard() { flag = prev; }
-  } concrete_guard{expanding_concrete_, expanding_concrete_};
-  expanding_concrete_ = true;
-  auto f = std::make_unique<Function>();
-  f->m_Name = g.m_Name;
-  f->m_LinkName = g.m_LinkName;
-  f->m_InlineHint = g.m_InlineHint;
-  f->m_BorrowFrom = g.m_BorrowFrom;
-  f->m_BorrowSource = g.m_BorrowSource;
-  f->m_BorrowFromFields = g.m_BorrowFromFields;
-  f->m_BorrowFromMore = g.m_BorrowFromMore;
-  f->m_BorrowSourcesMore = g.m_BorrowSourcesMore;
-  f->m_BorrowField = g.m_BorrowField;
-  f->m_BorrowCarried = g.m_BorrowCarried;
-  f->m_StoreInto = g.m_StoreInto;
-  f->m_StoreResult = g.m_StoreResult;
-  f->m_ReceiverViewWritten = g.m_ReceiverViewWritten;
-  f->m_ReceiverViewSpan = g.m_ReceiverViewSpan;
-  f->m_ReceiverViewEntries = g.m_ReceiverViewEntries;
-  f->m_ExportedReceiverView = g.m_ExportedReceiverView;
-  f->m_InferredReceiverView = g.m_InferredReceiverView;
-  f->m_Span = g.m_Span;
-  f->m_Receiver = g.m_Receiver;
-  f->m_UnsafeFunction = g.m_UnsafeFunction;
-  f->m_UserAnnotations = g.m_UserAnnotations;
-  f->m_TargetFeatures = g.m_TargetFeatures;
-  f->m_CAbi = g.m_CAbi;
-  f->m_Abi = g.m_Abi;
-  f->m_NeverResult = g.m_NeverResult;
-  f->m_FreshLoan = g.m_FreshLoan;
-  f->m_CarriedView = g.m_CarriedView;
-  f->m_LinearConsumer = g.m_LinearConsumer;
-  f->m_ScopeBody = g.m_ScopeBody;
-  f->m_Test = g.m_Test;
-  f->m_Bench = g.m_Bench;
-  f->m_Result = g.m_Result;
-  f->m_Parameters = g.m_Parameters;
-  f->m_ReplacesParameters = g.m_ReplacesParameters;
-  f->m_ReplacementSpans = g.m_ReplacementSpans;
-  f->m_ReplacementCalls = g.m_ReplacementCalls;
-  f->m_PartialMoves = g.m_PartialMoves;
-  next_symbol_ = CachedMaxSymbol(g) + 1;
-  active_partial_moves_ = &f->m_PartialMoves;
-  f->m_Body = Clone(*g.m_Body);
-  active_partial_moves_ = nullptr;
-  if (Bailed()) {
-    return &g;
-  }
-  const Function* ptr = f.get();
-  result_.expanded_functions.push_back(std::move(f));
-  result_.expanded_units.push_back(unit);
-  return ptr;
-}
-
-int Instantiator::CachedMaxSymbol(const Function& g) {
-  if (const auto it = max_sym_cache_.find(&g); it != max_sym_cache_.end()) {
-    return it->second;
-  }
-  const int val = MaxSymbolInFn(g);
-  max_sym_cache_.emplace(&g, val);
-  return val;
-}
-
-int Instantiator::RemapSymbol(int sym) const {
-  if (sym < 0) {
-    return sym;
-  }
-  for (auto it = symbol_remaps_.rbegin(); it != symbol_remaps_.rend(); ++it) {
-    if (const auto found = it->find(sym); found != it->end()) {
-      return found->second;
+auto Instantiator::ExpandConcrete(const Function& g, size_t unit) -> const Function*
+{
+    if (Bailed())
+    {
+        return &g;
     }
-  }
-  return sym;
-}
-
-int Instantiator::DeclareRemappedSymbol(int sym) {
-  if (symbol_remaps_.empty() || sym < 0) {
-    return sym;
-  }
-  const int fresh = next_symbol_++;
-  symbol_remaps_.back()[sym] = fresh;
-  if (active_partial_moves_) {
-    const size_t n = active_partial_moves_->size();
-    for (size_t i = 0; i < n; ++i) {
-      if ((*active_partial_moves_)[i].first == sym) {
-        active_partial_moves_->emplace_back(fresh,
-                                            (*active_partial_moves_)[i].second);
-      }
+    m_Generic = nullptr;
+    m_Arguments = nullptr;
+    m_Current = 0;
+    m_CurrentDepth = 1;
+    m_CurrentUnit = unit;
+    m_RequestSpan = g.m_Span;
+    m_RequestUnit = unit;
+    struct ConcreteGuard
+    {
+        bool& m_Flag;
+        bool m_Prev;
+        ~ConcreteGuard()
+        {
+            m_Flag = m_Prev;
+        }
+    } concreteGuard{m_ExpandingConcrete, m_ExpandingConcrete};
+    m_ExpandingConcrete = true;
+    auto f = std::make_unique<Function>();
+    f->m_Name = g.m_Name;
+    f->m_LinkName = g.m_LinkName;
+    f->m_InlineHint = g.m_InlineHint;
+    f->m_BorrowFrom = g.m_BorrowFrom;
+    f->m_BorrowSource = g.m_BorrowSource;
+    f->m_BorrowFromFields = g.m_BorrowFromFields;
+    f->m_BorrowFromMore = g.m_BorrowFromMore;
+    f->m_BorrowSourcesMore = g.m_BorrowSourcesMore;
+    f->m_BorrowField = g.m_BorrowField;
+    f->m_BorrowCarried = g.m_BorrowCarried;
+    f->m_StoreInto = g.m_StoreInto;
+    f->m_StoreResult = g.m_StoreResult;
+    f->m_ReceiverViewWritten = g.m_ReceiverViewWritten;
+    f->m_ReceiverViewSpan = g.m_ReceiverViewSpan;
+    f->m_ReceiverViewEntries = g.m_ReceiverViewEntries;
+    f->m_ExportedReceiverView = g.m_ExportedReceiverView;
+    f->m_InferredReceiverView = g.m_InferredReceiverView;
+    f->m_Span = g.m_Span;
+    f->m_Receiver = g.m_Receiver;
+    f->m_UnsafeFunction = g.m_UnsafeFunction;
+    f->m_UserAnnotations = g.m_UserAnnotations;
+    f->m_TargetFeatures = g.m_TargetFeatures;
+    f->m_CAbi = g.m_CAbi;
+    f->m_Abi = g.m_Abi;
+    f->m_NeverResult = g.m_NeverResult;
+    f->m_FreshLoan = g.m_FreshLoan;
+    f->m_CarriedView = g.m_CarriedView;
+    f->m_LinearConsumer = g.m_LinearConsumer;
+    f->m_ScopeBody = g.m_ScopeBody;
+    f->m_Test = g.m_Test;
+    f->m_Bench = g.m_Bench;
+    f->m_Result = g.m_Result;
+    f->m_Parameters = g.m_Parameters;
+    f->m_ReplacesParameters = g.m_ReplacesParameters;
+    f->m_ReplacementSpans = g.m_ReplacementSpans;
+    f->m_ReplacementCalls = g.m_ReplacementCalls;
+    f->m_PartialMoves = g.m_PartialMoves;
+    m_NextSymbol = CachedMaxSymbol(g) + 1;
+    m_ActivePartialMoves = &f->m_PartialMoves;
+    f->m_Body = Clone(*g.m_Body);
+    m_ActivePartialMoves = nullptr;
+    if (Bailed())
+    {
+        return &g;
     }
-  }
-  return fresh;
+    const Function* ptr = f.get();
+    m_Result.m_ExpandedFunctions.push_back(std::move(f));
+    m_Result.m_ExpandedUnits.push_back(unit);
+    return ptr;
 }
 
-}  // namespace Agni
+auto Instantiator::CachedMaxSymbol(const Function& g) -> int
+{
+    if (const auto k_It = m_MaxSymCache.find(&g); k_It != m_MaxSymCache.end())
+    {
+        return k_It->second;
+    }
+    const int k_Val = MaxSymbolInFn(g);
+    m_MaxSymCache.emplace(&g, k_Val);
+    return k_Val;
+}
+
+auto Instantiator::RemapSymbol(int sym) const -> int
+{
+    if (sym < 0)
+    {
+        return sym;
+    }
+    for (auto it = m_SymbolRemaps.rbegin(); it != m_SymbolRemaps.rend(); ++it)
+    {
+        if (const auto k_Found = it->find(sym); k_Found != it->end())
+        {
+            return k_Found->second;
+        }
+    }
+    return sym;
+}
+
+auto Instantiator::DeclareRemappedSymbol(int sym) -> int
+{
+    if (m_SymbolRemaps.empty() || sym < 0)
+    {
+        return sym;
+    }
+    const int k_Fresh = m_NextSymbol++;
+    m_SymbolRemaps.back()[sym] = k_Fresh;
+    if (m_ActivePartialMoves)
+    {
+        const size_t k_N = m_ActivePartialMoves->size();
+        for (size_t i = 0; i < k_N; ++i)
+        {
+            if ((*m_ActivePartialMoves)[i].first == sym)
+            {
+                m_ActivePartialMoves->emplace_back(k_Fresh, (*m_ActivePartialMoves)[i].second);
+            }
+        }
+    }
+    return k_Fresh;
+}
+
+} // namespace Agni

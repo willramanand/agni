@@ -2,13 +2,14 @@
 
 #include <string>
 
-namespace Agni {
+namespace Agni
+{
 
-namespace llvm_internal {
+namespace LlvmInternal
+{
 // Compare complete printed modules after simplification. The first differing
 // entity determines the diagnostic irrespective of declaration order.
-std::string CompareSinkIr(const std::string& text_printed,
-                          const std::string& llvm_printed);
-}  // namespace llvm_internal
+auto CompareSinkIr(const std::string& textPrinted, const std::string& llvmPrinted) -> std::string;
+} // namespace LlvmInternal
 
-}  // namespace Agni
+} // namespace Agni

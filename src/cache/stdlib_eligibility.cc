@@ -10,36 +10,36 @@ namespace Agni {
 
 bool IsStdCacheEligible(const Program& program, const Partition& cgus,
                         size_t index) {
-  if (index >= cgus.cgus.size()) {
+  if (index >= cgus.m_Cgus.size()) {
     return false;
   }
-  const auto& cgu = cgus.cgus[index];
-  if (cgu.whole_program || cgu.entry || cgu.unit == 0 ||
-      cgu.unit >= program.m_Units.size()) {
+  const auto& cgu = cgus.m_Cgus[index];
+  if (cgu.m_WholeProgram || cgu.m_Entry || cgu.m_Unit == 0 ||
+      cgu.m_Unit >= program.m_Units.size()) {
     return false;
   }
-  if (cgu.instances && !cgu.std_instances) {
+  if (cgu.m_Instances && !cgu.m_StdInstances) {
     return false;
   }
-  if (!program.m_Units[cgu.unit]->m_ShippedStd) {
+  if (!program.m_Units[cgu.m_Unit]->m_ShippedStd) {
     return false;
   }
-  for (const size_t provider : cgu.providers) {
+  for (const size_t provider : cgu.m_Providers) {
     if (provider == 0 || provider >= program.m_Units.size() ||
         !program.m_Units[provider]->m_ShippedStd) {
       return false;
     }
   }
-  if (cgu.std_instances) {
-    for (const auto& [u, _] : cgu.generic_providers) {
+  if (cgu.m_StdInstances) {
+    for (const auto& [u, _] : cgu.m_GenericProviders) {
       if (u == 0 || u >= program.m_Units.size() ||
           !program.m_Units[u]->m_ShippedStd) {
         return false;
       }
     }
-    for (const auto& fn : cgu.fns) {
-      if (fn.unit == 0 || fn.unit >= program.m_Units.size() ||
-          !program.m_Units[fn.unit]->m_ShippedStd) {
+    for (const auto& fn : cgu.m_Fns) {
+      if (fn.m_Unit == 0 || fn.m_Unit >= program.m_Units.size() ||
+          !program.m_Units[fn.m_Unit]->m_ShippedStd) {
         return false;
       }
     }

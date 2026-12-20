@@ -4,31 +4,40 @@
 
 #include <utility>
 
-namespace Agni {
+namespace Agni
+{
 
-namespace llvm_internal {
-SinkResources::~SinkResources() {
-  if (di) {
-    api.LLVMDisposeDIBuilder(di);
-  }
-  if (frame_builder) {
-    api.LLVMDisposeBuilder(frame_builder);
-  }
-  if (builder) {
-    api.LLVMDisposeBuilder(builder);
-  }
-  if (module) {
-    api.LLVMDisposeModule(module);
-  }
+namespace LlvmInternal
+{
+SinkResources::~SinkResources()
+{
+    if (m_Di)
+    {
+        m_Api.m_LlvmDisposeDiBuilder(m_Di);
+    }
+    if (m_FrameBuilder)
+    {
+        m_Api.m_LlvmDisposeBuilder(m_FrameBuilder);
+    }
+    if (m_Builder)
+    {
+        m_Api.m_LlvmDisposeBuilder(m_Builder);
+    }
+    if (m_Module)
+    {
+        m_Api.m_LlvmDisposeModule(m_Module);
+    }
 }
-LLVMModuleRef SinkResources::TakeModule() {
-  if (di) {
-    api.LLVMDIBuilderFinalize(di);
-    api.LLVMDisposeDIBuilder(di);
-    di = nullptr;
-  }
-  return std::exchange(module, nullptr);
+auto SinkResources::TakeModule() -> LLVMModuleRef
+{
+    if (m_Di)
+    {
+        m_Api.m_LlvmdiBuilderFinalize(m_Di);
+        m_Api.m_LlvmDisposeDiBuilder(m_Di);
+        m_Di = nullptr;
+    }
+    return std::exchange(m_Module, nullptr);
 }
-}  // namespace llvm_internal
+} // namespace LlvmInternal
 
-}  // namespace Agni
+} // namespace Agni

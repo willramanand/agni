@@ -21,14 +21,14 @@ void TestNested()
 {
     const auto k_Program = CheckModule(k_Nested);
     const auto& outer = k_Program.m_Units[0]->m_Module.m_Structures.at(1);
-    const auto k_Record = record_layout(k_Program, outer);
-    Require(k_Record.whole.m_Size == 20 && k_Record.whole.m_Align == 4 && k_Record.fields.size() == 3 &&
-                k_Record.fields.at(0).offset == 0 && k_Record.fields.at(1).offset == 4 &&
-                k_Record.fields.at(2).offset == 12 && k_Record.fields.at(2).storage.m_Size == 6 &&
+    const auto k_Record = RecordLayout(k_Program, outer);
+    Require(k_Record.m_Whole.m_Size == 20 && k_Record.m_Whole.m_Align == 4 && k_Record.m_Fields.size() == 3 &&
+                k_Record.m_Fields.at(0).m_Offset == 0 && k_Record.m_Fields.at(1).m_Offset == 4 &&
+                k_Record.m_Fields.at(2).m_Offset == 12 && k_Record.m_Fields.at(2).m_Storage.m_Size == 6 &&
                 k_Program.m_NominalDepths->at("test.Outer") == 2,
             "nested record offsets or aggregate depth changed");
-    const auto k_Storage = storage_layout(k_Program, outer.m_Type);
-    Require(k_Storage.m_Size == k_Record.whole.m_Size && k_Storage.m_Align == k_Record.whole.m_Align,
+    const auto k_Storage = ComputeStorageLayout(k_Program, outer.m_Type);
+    Require(k_Storage.m_Size == k_Record.m_Whole.m_Size && k_Storage.m_Align == k_Record.m_Whole.m_Align,
             "stored and reported layouts disagree");
 }
 
@@ -37,14 +37,14 @@ void TestRecordRules()
     const auto k_Program = CheckModule("c union U{a:u8;b:u64;} @layout::packed(1) c struct P{a:u8;b:u64;} "
                                        "@layout::align(16) struct A{x:u8;}");
     const auto& declarations = k_Program.m_Units[0]->m_Module.m_Structures;
-    const auto k_Overlap = record_layout(k_Program, declarations.at(0));
-    Require(k_Overlap.whole.m_Size == 8 && k_Overlap.whole.m_Align == 8 && k_Overlap.fields.at(1).offset == 0,
+    const auto k_Overlap = RecordLayout(k_Program, declarations.at(0));
+    Require(k_Overlap.m_Whole.m_Size == 8 && k_Overlap.m_Whole.m_Align == 8 && k_Overlap.m_Fields.at(1).m_Offset == 0,
             "union alternatives stopped overlapping");
-    const auto k_Packed = record_layout(k_Program, declarations.at(1));
-    Require(k_Packed.whole.m_Size == 9 && k_Packed.whole.m_Align == 1 && k_Packed.fields.at(1).offset == 1,
+    const auto k_Packed = RecordLayout(k_Program, declarations.at(1));
+    Require(k_Packed.m_Whole.m_Size == 9 && k_Packed.m_Whole.m_Align == 1 && k_Packed.m_Fields.at(1).m_Offset == 1,
             "packed field alignment changed");
-    const auto k_Aligned = record_layout(k_Program, declarations.at(2));
-    Require(k_Aligned.whole.m_Size == 16 && k_Aligned.whole.m_Align == 16,
+    const auto k_Aligned = RecordLayout(k_Program, declarations.at(2));
+    Require(k_Aligned.m_Whole.m_Size == 16 && k_Aligned.m_Whole.m_Align == 16,
             "record alignment did not round up total size");
 }
 

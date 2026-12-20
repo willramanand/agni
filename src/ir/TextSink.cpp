@@ -10,620 +10,686 @@
 #include "ir/Builder.hpp"
 #include "model/Function.hpp"
 
-namespace Agni::Lowering {
-namespace {
+namespace Agni::Lowering
+{
+namespace
+{
 // A parameter's type as the definition and every call print it: `T` or `T
 // attrs`.
-std::string param_text(const Callee& callee, size_t i) {
-  auto out = callee.params[i].text();
-  if (i < callee.param_attributes.size() &&
-      !callee.param_attributes[i].empty()) {
-    out += ' ' + attributes_text(callee.param_attributes[i]);
-  }
-  return out;
+auto ParamText(const Callee& callee, size_t i) -> std::string
+{
+    auto out = callee.m_Params[i].Text();
+    if (i < callee.m_ParamAttributes.size() && !callee.m_ParamAttributes[i].Empty())
+    {
+        out += ' ' + AttributesText(callee.m_ParamAttributes[i]);
+    }
+    return out;
 }
 // H6.1: the calling convention keyword (`x86_64_sysvcc `, ..) printed before
 // the result in a `define`, `declare` and `call`, or nothing for the C default.
-std::string conv_text(const Callee& callee) {
-  switch (callee.call_conv) {
+auto ConvText(const Callee& callee) -> std::string
+{
+    switch (callee.m_CallConv)
+    {
     case 0:
-      return {};
+        return {};
     case 78:
-      return "x86_64_sysvcc ";
+        return "x86_64_sysvcc ";
     case 79:
-      return "win64cc ";
+        return "win64cc ";
     case 80:
-      return "x86_vectorcallcc ";
+        return "x86_vectorcallcc ";
     default:
-      return "cc " + std::to_string(callee.call_conv) + ' ';
-  }
+        return "cc " + std::to_string(callee.m_CallConv) + ' ';
+    }
 }
-std::string result_text(const Callee& callee) {
-  return conv_text(callee) + (callee.result_attributes.empty()
-                                  ? callee.result.text()
-                                  : attributes_text(callee.result_attributes) +
-                                        ' ' + callee.result.text());
+auto ResultText(const Callee& callee) -> std::string
+{
+    return ConvText(callee) + (callee.m_ResultAttributes.Empty()
+                                   ? callee.m_Result.Text()
+                                   : AttributesText(callee.m_ResultAttributes) + ' ' + callee.m_Result.Text());
 }
-std::string sret_text(const Callee& callee) {
-  std::string out = "ptr noalias sret(" + callee.sret.text() + ')';
-  if (!callee.sret_attributes.empty()) {
-    out += ' ' + attributes_text(callee.sret_attributes);
-  }
-  return out;
+auto SretText(const Callee& callee) -> std::string
+{
+    std::string out = "ptr noalias sret(" + callee.m_Sret.Text() + ')';
+    if (!callee.m_SretAttributes.Empty())
+    {
+        out += ' ' + AttributesText(callee.m_SretAttributes);
+    }
+    return out;
 }
 // `@name`, or `@"name"` when the name needs quoting (llvm_name).
-std::string function_name(const std::string& name) {
-  return llvm_name('@', name);
+auto FunctionName(const std::string& name) -> std::string
+{
+    return LlvmName('@', name);
 }
-}  // namespace
+} // namespace
 
-std::string TextSink::finish() const {
-  std::string out =
-      "; Agni typed value lowering; runtime checks precede optimization\n" +
-      (datalayout.empty()
-           ? std::string()
-           : std::string("target datalayout = \"") + datalayout + "\"\n") +
-      std::string("target triple = \"") + triple + "\"\n" + type_defs.str() +
-      globals.str() +
-      "\ndeclare void @crux_panic(ptr, ptr, i32, i32) cold nounwind "
-      "noreturn\n" +
-      "declare ptr @crux_allocate(i64, i64, ptr, ptr, i32, i32)\n"
-      "declare void @crux_deallocate(ptr, i64, i64, ptr)\n"
-      "declare void @crux_note_drop(ptr)\n" +
-      declarations.str() + "\n" + code.str();
-  for (size_t i = 0; i < branch_weights.size(); ++i) {
-    out += "!" + std::to_string(i) + " = !{!\"branch_weights\", i32 " +
-           std::to_string(branch_weights[i].first) + ", i32 " +
-           std::to_string(branch_weights[i].second) + "}\n";
-  }
-  return out;
-}
-std::string TextSink::take_code() {
-  auto result = code.str();
-  code.str("");
-  return result;
-}
-const std::string& TextSink::spelling(Ref ref) const {
-  if (!ref) {
-    types.fail("internal error: IR type mismatch: use of a null IR value");
-    static const std::string kNullSpelling{};
-    return kNullSpelling;
-  }
-  return *static_cast<const std::string*>(ref.p);
-}
-std::string TextSink::text(Ref ref) const { return spelling(ref); }
-Ref TextSink::make(std::string operand) {
-  strings.push_back(std::move(operand));
-  return Ref{&strings.back()};
-}
-Ref TextSink::named(const std::string& operand) {
-  auto found = interned.find(operand);
-  if (found == interned.end()) {
-    found = interned.emplace(operand, make(operand)).first;
-  }
-  return found->second;
-}
-void TextSink::line(const std::string& instruction_text) {
-  body << "  " << instruction_text << '\n';
-}
-void TextSink::frame_line(const std::string& instruction_text) {
-  frame << "  " << instruction_text << '\n';
-}
-Ref TextSink::instruction(const std::string& instruction_text) {
-  auto v = "%v" + std::to_string(temporary++);
-  line(v + " = " + instruction_text);
-  return make(std::move(v));
-}
-
-void TextSink::named_type(IrType named_struct, IrType struct_body) {
-  type_defs << named_struct.text() << " = type " << struct_body.text() << '\n';
-}
-Ref TextSink::global(const std::string& name, const std::string& linkage,
-                     IrType type, const Init& init) {
-  // ModuleBuilder::global checked the pair.
-  const auto spelled = init_spelling(init);
-  if (!spelled) {
-    types.fail("internal error: unknown initializer kind");
-    return {};
-  }
-  globals << name << " = " << linkage << ' ' << type.text() << ' ' << *spelled
-          << '\n';
-  return named(name);
-}
-Ref TextSink::external_global(const std::string& name, IrType type,
-                              bool dllimport) {
-  globals << name
-          << (dllimport ? " = external dllimport global "
-                        : " = external global ")
-          << type.text() << '\n';
-  return named(name);
-}
-Ref TextSink::static_storage(const std::string& name, IrType type,
-                             const Init* init, bool writable, uint64_t align,
-                             ThreadLocal tls) {
-  const char* model = tls == ThreadLocal::local_exec
-                          ? "thread_local(localexec) "
-                      : tls == ThreadLocal::general_dynamic ? "thread_local "
-                                                            : "";
-  if (init) {
-    const auto spelled = init_spelling(*init);
-    if (!spelled) {
-      types.fail("internal error: unknown initializer kind");
-      return {};
+auto TextSink::Finish() const -> std::string
+{
+    std::string out =
+        "; Agni typed value lowering; runtime checks precede optimization\n" +
+        (m_Datalayout.empty() ? std::string() : std::string("target datalayout = \"") + m_Datalayout + "\"\n") +
+        std::string("target triple = \"") + m_Triple + "\"\n" + m_TypeDefs.str() + m_Globals.str() +
+        "\ndeclare void @crux_panic(ptr, ptr, i32, i32) cold nounwind "
+        "noreturn\n" +
+        "declare ptr @crux_allocate(i64, i64, ptr, ptr, i32, i32)\n"
+        "declare void @crux_deallocate(ptr, i64, i64, ptr)\n"
+        "declare void @crux_note_drop(ptr)\n" +
+        m_Declarations.str() + "\n" + m_Code.str();
+    for (size_t i = 0; i < m_BranchWeights.size(); ++i)
+    {
+        out += "!" + std::to_string(i) + " = !{!\"branch_weights\", i32 " + std::to_string(m_BranchWeights[i].first) +
+               ", i32 " + std::to_string(m_BranchWeights[i].second) + "}\n";
     }
-    globals << name << " = hidden " << model
-            << (writable ? "global " : "constant ") << type.text() << ' '
-            << *spelled;
-  } else {
-    globals << name << " = external hidden " << model << "global "
-            << type.text();
-  }
-  globals << ", align " << align << '\n';
-  return named(name);
+    return out;
 }
-void TextSink::declare(const Callee& callee) {
-  declarations << "declare " << callee.result.text() << ' '
-               << function_name(symbol_of(callee)) << '(' << join(callee.params)
-               << ")\n";
+auto TextSink::TakeCode() -> std::string
+{
+    auto result = m_Code.str();
+    m_Code.str("");
+    return result;
 }
-void TextSink::declare_external(const Callee& callee) {
-  declarations << (callee.foreign ? "declare " : "declare hidden ")
-               << result_text(callee) << ' ' << function_name(symbol_of(callee))
-               << '(';
-  const char* separator = "";
-  if (callee.sret) {
-    declarations << sret_text(callee);
-    separator = ", ";
-  }
-  const size_t count = callee.variadic ? callee.fixed : callee.params.size();
-  for (size_t i = 0; i < count; ++i) {
-    declarations << separator << param_text(callee, i);
-    separator = ", ";
-  }
-  declarations << (callee.variadic ? std::string(separator) + "...)\n" : ")\n");
+auto TextSink::Spelling(Ref ref) const -> const std::string&
+{
+    if (!ref)
+    {
+        m_Types.Fail("internal error: IR type mismatch: use of a null IR value");
+        static const std::string k_NullSpelling{};
+        return k_NullSpelling;
+    }
+    return *static_cast<const std::string*>(ref.m_P);
 }
-namespace {
+auto TextSink::Text(Ref ref) const -> std::string
+{
+    return Spelling(ref);
+}
+auto TextSink::Make(std::string operand) -> Ref
+{
+    m_Strings.push_back(std::move(operand));
+    return Ref{&m_Strings.back()};
+}
+auto TextSink::Named(const std::string& operand) -> Ref
+{
+    auto found = m_Interned.find(operand);
+    if (found == m_Interned.end())
+    {
+        found = m_Interned.emplace(operand, Make(operand)).first;
+    }
+    return found->second;
+}
+void TextSink::Line(const std::string& instructionText)
+{
+    m_Body << "  " << instructionText << '\n';
+}
+void TextSink::FrameLine(const std::string& instructionText)
+{
+    m_Frame << "  " << instructionText << '\n';
+}
+auto TextSink::Instruction(const std::string& instructionText) -> Ref
+{
+    auto v = "%v" + std::to_string(m_Temporary++);
+    Line(v + " = " + instructionText);
+    return Make(std::move(v));
+}
+
+void TextSink::NamedType(IrType namedStruct, IrType structBody)
+{
+    m_TypeDefs << namedStruct.Text() << " = type " << structBody.Text() << '\n';
+}
+auto TextSink::Global(const std::string& name, const std::string& linkage, IrType type, const Init& init) -> Ref
+{
+    // ModuleBuilder::global checked the pair.
+    const auto k_Spelled = InitSpelling(init);
+    if (!k_Spelled)
+    {
+        m_Types.Fail("internal error: unknown initializer kind");
+        return {};
+    }
+    m_Globals << name << " = " << linkage << ' ' << type.Text() << ' ' << *k_Spelled << '\n';
+    return Named(name);
+}
+auto TextSink::ExternalGlobal(const std::string& name, IrType type, bool dllimport) -> Ref
+{
+    m_Globals << name << (dllimport ? " = external dllimport global " : " = external global ") << type.Text() << '\n';
+    return Named(name);
+}
+auto TextSink::StaticStorage(const std::string& name, IrType type, const Init* init, bool writable, uint64_t align,
+                             ThreadLocal tls) -> Ref
+{
+    const char* model = tls == ThreadLocal::LocalExec        ? "thread_local(localexec) "
+                        : tls == ThreadLocal::GeneralDynamic ? "thread_local "
+                                                             : "";
+    if (init)
+    {
+        const auto k_Spelled = InitSpelling(*init);
+        if (!k_Spelled)
+        {
+            m_Types.Fail("internal error: unknown initializer kind");
+            return {};
+        }
+        m_Globals << name << " = hidden " << model << (writable ? "global " : "constant ") << type.Text() << ' '
+                  << *k_Spelled;
+    }
+    else
+    {
+        m_Globals << name << " = external hidden " << model << "global " << type.Text();
+    }
+    m_Globals << ", align " << align << '\n';
+    return Named(name);
+}
+void TextSink::Declare(const Callee& callee)
+{
+    m_Declarations << "declare " << callee.m_Result.Text() << ' ' << FunctionName(SymbolOf(callee)) << '('
+                   << Join(callee.m_Params) << ")\n";
+}
+void TextSink::DeclareExternal(const Callee& callee)
+{
+    m_Declarations << (callee.m_Foreign ? "declare " : "declare hidden ") << ResultText(callee) << ' '
+                   << FunctionName(SymbolOf(callee)) << '(';
+    const char* separator = "";
+    if (callee.m_Sret)
+    {
+        m_Declarations << SretText(callee);
+        separator = ", ";
+    }
+    const size_t k_Count = callee.m_Variadic ? callee.m_Fixed : callee.m_Params.size();
+    for (size_t i = 0; i < k_Count; ++i)
+    {
+        m_Declarations << separator << ParamText(callee, i);
+        separator = ", ";
+    }
+    m_Declarations << (callee.m_Variadic ? std::string(separator) + "...)\n" : ")\n");
+}
+namespace
+{
 // ` <attributes>` after a header, or nothing.
-std::string spaced(const Attributes& attributes) {
-  return attributes.empty() ? std::string() : ' ' + attributes_text(attributes);
+auto Spaced(const Attributes& attributes) -> std::string
+{
+    return attributes.Empty() ? std::string() : ' ' + AttributesText(attributes);
 }
-}  // namespace
-void TextSink::entry_point(const Callee& main, const Attributes& attributes,
-                           const StartupHooks& hooks) {
-  const bool returns_status = main.result == types.i32();
-  code << (hooks.takes_arguments() ? "define i32 @main(i32 %argc, ptr %argv)"
-                                   : "define i32 @main()")
-       << spaced(attributes) << " {\nentry:\n";
-  if (hooks.args) {
-    declarations << "declare void @crux_rt_set_args(i32, ptr)\n";
-    code << "  call void @crux_rt_set_args(i32 %argc, ptr %argv)\n";
-  }
-  if (hooks.ignore_sigpipe) {
-    declarations << "declare void @crux_rt_ignore_sigpipe()\n";
-    code << "  call void @crux_rt_ignore_sigpipe()\n";
-  }
-  if (hooks.main_thread) {
-    declarations << "declare void @crux_rt_record_main_thread()\n";
-    code << "  call void @crux_rt_record_main_thread()\n";
-  }
-  if (hooks.executable) {
-    declarations << "declare void @crux_rt_mark_executable()\n";
-    code << "  call void @crux_rt_mark_executable()\n";
-  }
-  if (!hooks.panic_hook.empty()) {
-    const std::string hook_sym = function_name(hooks.panic_hook);
-    declarations << "declare void @crux_rt_set_panic_hook(ptr)\n";
-    if (hooks.panic_hook_external) {
-      declarations << "declare void " << hook_sym << "(ptr)\n";
+} // namespace
+void TextSink::EntryPoint(const Callee& main, const Attributes& attributes, const StartupHooks& hooks)
+{
+    const bool k_ReturnsStatus = main.m_Result == m_Types.I32();
+    m_Code << (hooks.TakesArguments() ? "define i32 @main(i32 %argc, ptr %argv)" : "define i32 @main()")
+           << Spaced(attributes) << " {\nentry:\n";
+    if (hooks.m_Args)
+    {
+        m_Declarations << "declare void @crux_rt_set_args(i32, ptr)\n";
+        m_Code << "  call void @crux_rt_set_args(i32 %argc, ptr %argv)\n";
     }
-    code << "  call void @crux_rt_set_panic_hook(ptr " << hook_sym << ")\n";
-  }
-  if (returns_status) {
-    code << "  %status = call i32 " << function_name(symbol_of(main))
-         << "()\n  ret i32 %status\n";
-  } else if (main.result->kind == IrTypeNode::Int) {
-    // SO.2 (D-B4): any integer status, converted to the C `int` exit code.
-    const auto bits = main.result->bits;
-    const char* convert = bits > 32             ? "trunc"
-                          : hooks.signed_status ? "sext"
-                                                : "zext";
-    code << "  %result = call " << main.result.text() << ' '
-         << function_name(symbol_of(main)) << "()\n  %status = " << convert
-         << ' ' << main.result.text() << " %result to i32\n  ret i32 %status\n";
-  } else {
-    code << "  call void " << function_name(symbol_of(main))
-         << "()\n  ret i32 0\n";
-  }
-  code << "}\n";
+    if (hooks.m_IgnoreSigpipe)
+    {
+        m_Declarations << "declare void @crux_rt_ignore_sigpipe()\n";
+        m_Code << "  call void @crux_rt_ignore_sigpipe()\n";
+    }
+    if (hooks.m_MainThread)
+    {
+        m_Declarations << "declare void @crux_rt_record_main_thread()\n";
+        m_Code << "  call void @crux_rt_record_main_thread()\n";
+    }
+    if (hooks.m_Executable)
+    {
+        m_Declarations << "declare void @crux_rt_mark_executable()\n";
+        m_Code << "  call void @crux_rt_mark_executable()\n";
+    }
+    if (!hooks.m_PanicHook.empty())
+    {
+        const std::string k_HookSym = FunctionName(hooks.m_PanicHook);
+        m_Declarations << "declare void @crux_rt_set_panic_hook(ptr)\n";
+        if (hooks.m_PanicHookExternal)
+        {
+            m_Declarations << "declare void " << k_HookSym << "(ptr)\n";
+        }
+        m_Code << "  call void @crux_rt_set_panic_hook(ptr " << k_HookSym << ")\n";
+    }
+    if (k_ReturnsStatus)
+    {
+        m_Code << "  %status = call i32 " << FunctionName(SymbolOf(main)) << "()\n  ret i32 %status\n";
+    }
+    else if (main.m_Result->m_Kind == IrTypeNode::Kind::Int)
+    {
+        // SO.2 (D-B4): any integer status, converted to the C `int` exit code.
+        const auto k_Bits = main.m_Result->m_Bits;
+        const char* convert = k_Bits > 32 ? "trunc" : hooks.m_SignedStatus ? "sext" : "zext";
+        m_Code << "  %result = call " << main.m_Result.Text() << ' ' << FunctionName(SymbolOf(main))
+               << "()\n  %status = " << convert << ' ' << main.m_Result.Text()
+               << " %result to i32\n  ret i32 %status\n";
+    }
+    else
+    {
+        m_Code << "  call void " << FunctionName(SymbolOf(main)) << "()\n  ret i32 0\n";
+    }
+    m_Code << "}\n";
 }
-void TextSink::test_entry_point(const std::vector<Callee>& tests,
-                                const std::string& list,
-                                const Attributes& attributes) {
-  const auto count = std::to_string(tests.size());
-  globals << "@.test.table = private unnamed_addr constant [" << count
-          << " x ptr] ";
-  if (tests.empty()) {
-    globals << "zeroinitializer";
-  }
-  for (size_t i = 0; i < tests.size(); ++i) {
-    globals << (i ? ", " : "[") << "ptr " << function_name(symbol_of(tests[i]));
-  }
-  globals << (tests.empty() ? "\n" : "]\n");
-  global("@.test.list", "private unnamed_addr constant",
-         types.array(list.size() + 1, types.i8()), Init::bytes(list));
-  declarations << "declare i32 @crux_test_main(i32, ptr, i64, ptr, ptr)\n";
-  code << "define i32 @main(i32 %argc, ptr %argv)" << spaced(attributes)
-       << " {\nentry:\n  %status = call i32 @crux_test_main(i32 %argc, ptr "
-          "%argv, i64 "
-       << count
-       << ", ptr @.test.table, ptr @.test.list)\n  ret i32 %status\n}\n";
+void TextSink::TestEntryPoint(const std::vector<Callee>& tests, const std::string& list, const Attributes& attributes)
+{
+    const auto k_Count = std::to_string(tests.size());
+    m_Globals << "@.test.table = private unnamed_addr constant [" << k_Count << " x ptr] ";
+    if (tests.empty())
+    {
+        m_Globals << "zeroinitializer";
+    }
+    for (size_t i = 0; i < tests.size(); ++i)
+    {
+        m_Globals << (i ? ", " : "[") << "ptr " << FunctionName(SymbolOf(tests[i]));
+    }
+    m_Globals << (tests.empty() ? "\n" : "]\n");
+    Global("@.test.list", "private unnamed_addr constant", m_Types.Array(list.size() + 1, m_Types.I8()),
+           Init::Bytes(list));
+    m_Declarations << "declare i32 @crux_test_main(i32, ptr, i64, ptr, ptr)\n";
+    m_Code << "define i32 @main(i32 %argc, ptr %argv)" << Spaced(attributes)
+           << " {\nentry:\n  %status = call i32 @crux_test_main(i32 %argc, ptr "
+              "%argv, i64 "
+           << k_Count << ", ptr @.test.table, ptr @.test.list)\n  ret i32 %status\n}\n";
 }
-void TextSink::bench_entry_point(const std::vector<Callee>& benches,
-                                 const std::string& list,
-                                 const Attributes& attributes) {
-  const auto count = std::to_string(benches.size());
-  globals << "@.bench.table = private unnamed_addr constant [" << count
-          << " x ptr] ";
-  if (benches.empty()) {
-    globals << "zeroinitializer";
-  }
-  for (size_t i = 0; i < benches.size(); ++i) {
-    globals << (i ? ", " : "[") << "ptr "
-            << function_name(symbol_of(benches[i]));
-  }
-  globals << (benches.empty() ? "\n" : "]\n");
-  global("@.bench.list", "private unnamed_addr constant",
-         types.array(list.size() + 1, types.i8()), Init::bytes(list));
-  declarations << "declare i32 @crux_bench_main(i32, ptr, i64, ptr, ptr)\n";
-  code << "define i32 @main(i32 %argc, ptr %argv)" << spaced(attributes)
-       << " {\nentry:\n  %status = call i32 @crux_bench_main(i32 %argc, ptr "
-          "%argv, i64 "
-       << count
-       << ", ptr @.bench.table, ptr @.bench.list)\n  ret i32 %status\n}\n";
+void TextSink::BenchEntryPoint(const std::vector<Callee>& benches, const std::string& list,
+                               const Attributes& attributes)
+{
+    const auto k_Count = std::to_string(benches.size());
+    m_Globals << "@.bench.table = private unnamed_addr constant [" << k_Count << " x ptr] ";
+    if (benches.empty())
+    {
+        m_Globals << "zeroinitializer";
+    }
+    for (size_t i = 0; i < benches.size(); ++i)
+    {
+        m_Globals << (i ? ", " : "[") << "ptr " << FunctionName(SymbolOf(benches[i]));
+    }
+    m_Globals << (benches.empty() ? "\n" : "]\n");
+    Global("@.bench.list", "private unnamed_addr constant", m_Types.Array(list.size() + 1, m_Types.I8()),
+           Init::Bytes(list));
+    m_Declarations << "declare i32 @crux_bench_main(i32, ptr, i64, ptr, ptr)\n";
+    m_Code << "define i32 @main(i32 %argc, ptr %argv)" << Spaced(attributes)
+           << " {\nentry:\n  %status = call i32 @crux_bench_main(i32 %argc, ptr "
+              "%argv, i64 "
+           << k_Count << ", ptr @.bench.table, ptr @.bench.list)\n  ret i32 %status\n}\n";
 }
-void TextSink::fuzz_entry_point(const Callee& target,
-                                const Attributes& attributes) {
-  code << "define i32 @LLVMFuzzerTestOneInput(ptr %data, i64 %size)"
-       << spaced(attributes) << " {\nentry:\n  call void "
-       << function_name(symbol_of(target)) << "(" << param_text(target, 0)
-       << " %data, " << param_text(target, 1) << " %size)\n"
-       << "  ret i32 0\n}\n";
+void TextSink::FuzzEntryPoint(const Callee& target, const Attributes& attributes)
+{
+    m_Code << "define i32 @LLVMFuzzerTestOneInput(ptr %data, i64 %size)" << Spaced(attributes)
+           << " {\nentry:\n  call void " << FunctionName(SymbolOf(target)) << "(" << ParamText(target, 0) << " %data, "
+           << ParamText(target, 1) << " %size)\n"
+           << "  ret i32 0\n}\n";
 }
 
-void TextSink::define(const std::string& linkage, const Callee& callee,
-                      const std::vector<Parameter>& parameters,
-                      const Attributes& attributes) {
-  const auto name = function_name(symbol_of(callee));
-  const bool comdat = comdats && linkage.starts_with("linkonce_odr");
-  if (comdat) {
-    declarations << '$' << name.substr(1) << " = comdat any\n";
-  }
-  code << "define " << linkage << ' ' << result_text(callee) << ' ' << name
-       << '(';
-  const char* separator = "";
-  if (callee.sret) {
-    code << sret_text(callee) << " %ret";
-    separator = ", ";
-  }
-  for (size_t i = 0; i < parameters.size(); ++i) {
-    code << separator << param_text(callee, i) << ' ';
-    if (!parameters[i].attributes.empty()) {
-      code << attributes_text(parameters[i].attributes) << ' ';
+void TextSink::Define(const std::string& linkage, const Callee& callee, const std::vector<Parameter>& parameters,
+                      const Attributes& attributes)
+{
+    const auto k_Name = FunctionName(SymbolOf(callee));
+    const bool k_Comdat = m_Comdats && linkage.starts_with("linkonce_odr");
+    if (k_Comdat)
+    {
+        m_Declarations << '$' << k_Name.substr(1) << " = comdat any\n";
     }
-    code << parameters[i].name;
-    separator = ", ";
-  }
-  code << ')';
-  if (!attributes.empty()) {
-    code << ' ' << attributes_text(attributes);
-  }
-  code << (comdat ? " comdat {\n" : " {\n");
+    m_Code << "define " << linkage << ' ' << ResultText(callee) << ' ' << k_Name << '(';
+    const char* separator = "";
+    if (callee.m_Sret)
+    {
+        m_Code << SretText(callee) << " %ret";
+        separator = ", ";
+    }
+    for (size_t i = 0; i < parameters.size(); ++i)
+    {
+        m_Code << separator << ParamText(callee, i) << ' ';
+        if (!parameters[i].m_Attributes.Empty())
+        {
+            m_Code << AttributesText(parameters[i].m_Attributes) << ' ';
+        }
+        m_Code << parameters[i].m_Name;
+        separator = ", ";
+    }
+    m_Code << ')';
+    if (!attributes.Empty())
+    {
+        m_Code << ' ' << AttributesText(attributes);
+    }
+    m_Code << (k_Comdat ? " comdat {\n" : " {\n");
 }
-void TextSink::open(const std::string&, IrType) {
-  code << "entry:\n";
-  temporary = 0;
+void TextSink::Open(const std::string&, IrType)
+{
+    m_Code << "entry:\n";
+    m_Temporary = 0;
 }
-void TextSink::close() {
-  code << frame.str() << body.str() << "}\n\n";
-  frame.str("");
-  body.str("");
+void TextSink::Close()
+{
+    m_Code << m_Frame.str() << m_Body.str() << "}\n\n";
+    m_Frame.str("");
+    m_Body.str("");
 }
-void TextSink::begin(const std::string& label) { body << label << ":\n"; }
-Ref TextSink::parameter(const std::string& name) { return named(name); }
-Ref TextSink::frame_alloca(const std::string& slot, IrType type) {
-  frame_line(slot + " = alloca " + type.text());
-  return named(slot);
+void TextSink::begin(const std::string& label)
+{
+    m_Body << label << ":\n";
 }
-void TextSink::frame_store(Ref value, IrType type, Ref dest) {
-  frame_line("store " + type.text() + " " + spelling(value) + ", ptr " +
-             spelling(dest));
+auto TextSink::ParamRef(const std::string& name) -> Ref
+{
+    return Named(name);
+}
+auto TextSink::FrameAlloca(const std::string& slot, IrType type) -> Ref
+{
+    FrameLine(slot + " = alloca " + type.Text());
+    return Named(slot);
+}
+void TextSink::FrameStore(Ref value, IrType type, Ref dest)
+{
+    FrameLine("store " + type.Text() + " " + Spelling(value) + ", ptr " + Spelling(dest));
 }
 
-Ref TextSink::integer(IrType, const std::string& digits) {
-  return named(digits);
+auto TextSink::Integer(IrType, const std::string& digits) -> Ref
+{
+    return Named(digits);
 }
-Ref TextSink::floating(IrType, const std::string& bits) { return named(bits); }
-Ref TextSink::poison(IrType) { return named("poison"); }
-Ref TextSink::boolean(bool value) { return named(value ? "true" : "false"); }
-std::optional<bool> TextSink::known_bool(Ref value) const {
-  const auto& operand = spelling(value);
-  if (operand == "true" || operand == "1") {
-    return true;
-  }
-  if (operand == "false" || operand == "0") {
-    return false;
-  }
-  return std::nullopt;
+auto TextSink::Floating(IrType, const std::string& bits) -> Ref
+{
+    return Named(bits);
+}
+auto TextSink::Poison(IrType) -> Ref
+{
+    return Named("poison");
+}
+auto TextSink::Boolean(bool value) -> Ref
+{
+    return Named(value ? "true" : "false");
+}
+auto TextSink::KnownBool(Ref value) const -> std::optional<bool>
+{
+    const auto& operand = Spelling(value);
+    if (operand == "true" || operand == "1")
+    {
+        return true;
+    }
+    if (operand == "false" || operand == "0")
+    {
+        return false;
+    }
+    return std::nullopt;
 }
 
-Ref TextSink::load(IrType type, Ref from) {
-  return instruction("load " + type.text() + ", ptr " + spelling(from));
+auto TextSink::Load(IrType type, Ref from) -> Ref
+{
+    return Instruction("load " + type.Text() + ", ptr " + Spelling(from));
 }
-void TextSink::store(IrType type, Ref value, Ref dest) {
-  line("store " + type.text() + " " + spelling(value) + ", ptr " +
-       spelling(dest));
+void TextSink::Store(IrType type, Ref value, Ref dest)
+{
+    Line("store " + type.Text() + " " + Spelling(value) + ", ptr " + Spelling(dest));
 }
-Ref TextSink::null_pointer() { return named("null"); }
-Ref TextSink::load_access(IrType type, Ref from, unsigned align,
-                          bool is_volatile) {
-  return instruction(
-      std::string("load ") + (is_volatile ? "volatile " : "") + type.text() +
-      ", ptr " + spelling(from) +
-      (align ? ", align " + std::to_string(align) : std::string()));
+auto TextSink::NullPointer() -> Ref
+{
+    return Named("null");
 }
-void TextSink::store_access(IrType type, Ref value, Ref dest, unsigned align,
-                            bool is_volatile) {
-  line(std::string("store ") + (is_volatile ? "volatile " : "") + type.text() +
-       " " + spelling(value) + ", ptr " + spelling(dest) +
-       (align ? ", align " + std::to_string(align) : std::string()));
+auto TextSink::LoadAccess(IrType type, Ref from, unsigned align, bool isVolatile) -> Ref
+{
+    return Instruction(std::string("load ") + (isVolatile ? "volatile " : "") + type.Text() + ", ptr " +
+                       Spelling(from) + (align ? ", align " + std::to_string(align) : std::string()));
 }
-Ref TextSink::atomic_load(IrType type, Ref from, unsigned align,
-                          AtomicOrder order) {
-  return instruction("load atomic " + type.text() + ", ptr " + spelling(from) +
-                     " " + Lowering::text(order) + ", align " +
-                     std::to_string(align));
+void TextSink::StoreAccess(IrType type, Ref value, Ref dest, unsigned align, bool isVolatile)
+{
+    Line(std::string("store ") + (isVolatile ? "volatile " : "") + type.Text() + " " + Spelling(value) + ", ptr " +
+         Spelling(dest) + (align ? ", align " + std::to_string(align) : std::string()));
 }
-void TextSink::atomic_store(IrType type, Ref value, Ref dest, unsigned align,
-                            AtomicOrder order) {
-  line("store atomic " + type.text() + " " + spelling(value) + ", ptr " +
-       spelling(dest) + " " + Lowering::text(order) + ", align " +
-       std::to_string(align));
+auto TextSink::AtomicLoad(IrType type, Ref from, unsigned align, AtomicOrder order) -> Ref
+{
+    return Instruction("load atomic " + type.Text() + ", ptr " + Spelling(from) + " " + Lowering::Text(order) +
+                       ", align " + std::to_string(align));
 }
-Ref TextSink::atomic_rmw(AtomicRmw op, IrType type, Ref dest, Ref value,
-                         unsigned align, AtomicOrder order) {
-  return instruction(std::string("atomicrmw ") + Lowering::text(op) + " ptr " +
-                     spelling(dest) + ", " + type.text() + " " +
-                     spelling(value) + " " + Lowering::text(order) +
-                     ", align " + std::to_string(align));
+void TextSink::AtomicStore(IrType type, Ref value, Ref dest, unsigned align, AtomicOrder order)
+{
+    Line("store atomic " + type.Text() + " " + Spelling(value) + ", ptr " + Spelling(dest) + " " +
+         Lowering::Text(order) + ", align " + std::to_string(align));
 }
-Ref TextSink::cmpxchg(IrType type, Ref dest, Ref expected, Ref desired,
-                      unsigned align, AtomicOrder success, AtomicOrder failure,
-                      bool weak) {
-  return instruction(
-      std::string("cmpxchg ") + (weak ? "weak " : "") + "ptr " +
-      spelling(dest) + ", " + type.text() + " " + spelling(expected) + ", " +
-      type.text() + " " + spelling(desired) + " " + Lowering::text(success) +
-      " " + Lowering::text(failure) + ", align " + std::to_string(align));
+auto TextSink::AtomicRmw(enum AtomicRmw op, IrType type, Ref dest, Ref value, unsigned align, AtomicOrder order) -> Ref
+{
+    return Instruction(std::string("atomicrmw ") + Lowering::Text(op) + " ptr " + Spelling(dest) + ", " + type.Text() +
+                       " " + Spelling(value) + " " + Lowering::Text(order) + ", align " + std::to_string(align));
 }
-void TextSink::fence(AtomicOrder order, bool single_thread) {
-  line(std::string("fence ") +
-       (single_thread ? "syncscope(\"singlethread\") " : "") +
-       Lowering::text(order));
+auto TextSink::Cmpxchg(IrType type, Ref dest, Ref expected, Ref desired, unsigned align, AtomicOrder success,
+                       AtomicOrder failure, bool weak) -> Ref
+{
+    return Instruction(std::string("cmpxchg ") + (weak ? "weak " : "") + "ptr " + Spelling(dest) + ", " + type.Text() +
+                       " " + Spelling(expected) + ", " + type.Text() + " " + Spelling(desired) + " " +
+                       Lowering::Text(success) + " " + Lowering::Text(failure) + ", align " + std::to_string(align));
 }
-void TextSink::black_box_barrier(Ref pointer) {
-  if (!pointer) {
-    line("call void asm sideeffect \"\", \"~{memory}\"()");
-    return;
-  }
-  line("call void asm sideeffect \"\", \"r,~{memory}\"(ptr " +
-       spelling(pointer) + ")");
+void TextSink::Fence(AtomicOrder order, bool singleThread)
+{
+    Line(std::string("fence ") + (singleThread ? "syncscope(\"singlethread\") " : "") + Lowering::Text(order));
 }
-Ref TextSink::gep(IrType source, Ref base,
-                  const std::vector<std::pair<IrType, Ref>>& indices,
-                  bool inbounds) {
-  // W1b (capi-audit): the LlvmSink's IRBuilder folds a GEP on a global, on null
-  // or on such a fold with constant indices into a DataLayout-free constant
-  // expression. Spell the same constant expression here, so the parser builds
-  // it through the same fold; an instruction would be folded by instsimplify
-  // with the DataLayout to an `i8` offset instead. The number stays used, as
-  // the IRBuilder's name counter does.
-  const auto& base_text = spelling(base);
-  const bool constant_base = base_text.starts_with('@') ||
-                             base_text == "null" ||
-                             base_text.starts_with("getelementptr ");
-  const bool constant_indices =
-      std::all_of(indices.begin(), indices.end(), [this](const auto& entry) {
-        const auto& index = spelling(entry.second);
-        const auto digits = index.starts_with('-') ? index.substr(1) : index;
-        return !digits.empty() &&
-               std::all_of(digits.begin(), digits.end(), [](char c) {
-                 return std::isdigit(static_cast<unsigned char>(c)) != 0;
-               });
-      });
-  auto operands = source.text() + ", ptr " + base_text;
-  for (const auto& [type, index] : indices) {
-    operands += ", " + type.text() + " " + spelling(index);
-  }
-  const std::string head =
-      std::string("getelementptr ") + (inbounds ? "inbounds " : "");
-  if (constant_base && constant_indices) {
-    ++temporary;
-    return make(head + "(" + operands + ")");
-  }
-  return instruction(head + operands);
-}
-bool TextSink::folded(Ref value) const {
-  return spelling(value).starts_with("getelementptr ");
-}
-Ref TextSink::icmp(Pred pred, IrType type, Ref a, Ref b) {
-  return instruction(std::string("icmp ") + Lowering::text(pred) + " " +
-                     type.text() + " " + spelling(a) + ", " + spelling(b));
-}
-Ref TextSink::fcmp(FPred pred, IrType type, Ref a, Ref b) {
-  return instruction(std::string("fcmp ") + Lowering::text(pred) + " " +
-                     type.text() + " " + spelling(a) + ", " + spelling(b));
-}
-Ref TextSink::select(IrType type, Ref condition, Ref a, Ref b) {
-  const std::string truth = type->kind == IrTypeNode::Vector
-                                ? "<" + std::to_string(type->length) + " x i1>"
-                                : std::string("i1");
-  return instruction("select " + truth + " " + spelling(condition) + ", " +
-                     type.text() + " " + spelling(a) + ", " + type.text() +
-                     " " + spelling(b));
-}
-Ref TextSink::extract_element(IrType vector, Ref value, Ref index) {
-  return instruction("extractelement " + vector.text() + " " + spelling(value) +
-                     ", i64 " + spelling(index));
-}
-Ref TextSink::insert_element(IrType vector, Ref value, Ref element, Ref index) {
-  return instruction("insertelement " + vector.text() + " " + spelling(value) +
-                     ", " + vector->element.text() + " " + spelling(element) +
-                     ", i64 " + spelling(index));
-}
-Ref TextSink::shuffle(IrType vector, Ref a, Ref b, IrType result,
-                      const std::vector<uint32_t>& mask) {
-  std::string out = "shufflevector " + vector.text() + " " + spelling(a) +
-                    ", " + vector.text() + " " + spelling(b) + ", <" +
-                    std::to_string(result->length) + " x i32> <";
-  for (size_t i = 0; i < mask.size(); ++i) {
-    out += (i ? ", i32 " : "i32 ") + std::to_string(mask[i]);
-  }
-  return instruction(out + ">");
-}
-Ref TextSink::binary(BinOp op, IrType type, Ref a, Ref b) {
-  return instruction(std::string(Lowering::text(op)) + " " + type.text() + " " +
-                     spelling(a) + ", " + spelling(b));
-}
-Ref TextSink::fneg(IrType type, Ref a) {
-  return instruction("fneg " + type.text() + " " + spelling(a));
-}
-Ref TextSink::cast(CastOp op, IrType from, Ref value, IrType to) {
-  return instruction(std::string(Lowering::text(op)) + " " + from.text() + " " +
-                     spelling(value) + " to " + to.text());
-}
-Ref TextSink::extract(IrType aggregate, Ref value, size_t index) {
-  return instruction("extractvalue " + aggregate.text() + " " +
-                     spelling(value) + ", " + std::to_string(index));
-}
-Ref TextSink::insert(IrType aggregate, Ref value, IrType element_type,
-                     Ref element, size_t index) {
-  return instruction("insertvalue " + aggregate.text() + " " + spelling(value) +
-                     ", " + element_type.text() + " " + spelling(element) +
-                     ", " + std::to_string(index));
-}
-Ref TextSink::phi(IrType type,
-                  const std::vector<std::pair<Ref, std::string>>& incoming) {
-  std::string instruction_text = "phi " + type.text();
-  for (size_t i = 0; i < incoming.size(); ++i) {
-    instruction_text += i ? ", [ " : " [ ";
-    instruction_text += spelling(incoming[i].first);
-    instruction_text += ", %";
-    instruction_text += incoming[i].second;
-    instruction_text += " ]";
-  }
-  return instruction(instruction_text);
-}
-Ref TextSink::call(const Callee& callee, const std::vector<Ref>& arguments,
-                   Ref sret) {
-  return call_text(callee, function_name(symbol_of(callee)), arguments, sret);
-}
-Ref TextSink::vtable(const std::string& name, bool comdat,
-                     const std::vector<Callee>& slots,
-                     const std::vector<uint64_t>& words) {
-  const auto spelled = function_name(name);
-  if (comdat && comdats) {
-    declarations << '$' << spelled.substr(1) << " = comdat any\n";
-  }
-  const size_t count = slots.size() + words.size();
-  globals << spelled << " = " << (comdat ? "linkonce_odr hidden" : "internal")
-          << " constant [" << count << " x ptr] ";
-  if (count == 0) {
-    globals << "zeroinitializer";
-  }
-  for (size_t i = 0; i < slots.size(); ++i) {
-    globals << (i ? ", " : "[") << "ptr "
-            << (slots[i].name.empty() ? std::string("null")
-                                      : function_name(symbol_of(slots[i])));
-  }
-  for (size_t i = 0; i < words.size(); ++i) {
-    globals << (i || !slots.empty() ? ", " : "[") << "ptr inttoptr (i64 "
-            << words[i] << " to ptr)";
-  }
-  globals << (count == 0 ? "" : "]")
-          << (comdat && comdats ? ", comdat\n" : "\n");
-  return named(spelled);
-}
-Ref TextSink::function_address(const Callee& callee) {
-  return named(function_name(symbol_of(callee)));
-}
-Ref TextSink::call_indirect(const Callee& callee, Ref target,
-                            const std::vector<Ref>& arguments, Ref sret) {
-  return call_text(callee, spelling(target), arguments, sret);
-}
-Ref TextSink::call_text(const Callee& callee, const std::string& target,
-                        const std::vector<Ref>& arguments, Ref sret) {
-  std::string args;
-  if (callee.sret) {
-    args = sret_text(callee) + " " + spelling(sret);
-  }
-  for (size_t i = 0; i < arguments.size(); ++i) {
-    args.append(args.empty() ? "" : ", ")
-        .append(param_text(callee, i))
-        .append(" ")
-        .append(spelling(arguments[i]));
-  }
-  std::string shape;
-  if (callee.variadic) {
-    // H9.1a: a variadic call spells the callee's function type: `call i32 (ptr,
-    // ...) @f(..)`.
-    shape = " (";
-    if (callee.sret) {
-      shape += "ptr, ";
+void TextSink::BlackBoxBarrier(Ref pointer)
+{
+    if (!pointer)
+    {
+        Line("call void asm sideeffect \"\", \"~{memory}\"()");
+        return;
     }
-    for (size_t i = 0; i < callee.fixed; ++i) {
-      shape += callee.params[i].text() + ", ";
+    Line("call void asm sideeffect \"\", \"r,~{memory}\"(ptr " + Spelling(pointer) + ")");
+}
+auto TextSink::Gep(IrType source, Ref base, const std::vector<std::pair<IrType, Ref>>& indices, bool inbounds) -> Ref
+{
+    // W1b (capi-audit): the LlvmSink's IRBuilder folds a GEP on a global, on null
+    // or on such a fold with constant indices into a DataLayout-free constant
+    // expression. Spell the same constant expression here, so the parser builds
+    // it through the same fold; an instruction would be folded by instsimplify
+    // with the DataLayout to an `i8` offset instead. The number stays used, as
+    // the IRBuilder's name counter does.
+    const auto& baseText = Spelling(base);
+    const bool k_ConstantBase =
+        baseText.starts_with('@') || baseText == "null" || baseText.starts_with("getelementptr ");
+    const bool k_ConstantIndices = std::all_of(
+        indices.begin(), indices.end(),
+        [this](const auto& entry)
+        {
+            const auto& index = Spelling(entry.second);
+            const auto k_Digits = index.starts_with('-') ? index.substr(1) : index;
+            return !k_Digits.empty() && std::all_of(k_Digits.begin(), k_Digits.end(),
+                                                    [](char c)
+                                                    {
+                                                        return std::isdigit(static_cast<unsigned char>(c)) != 0;
+                                                    });
+        });
+    auto operands = source.Text() + ", ptr " + baseText;
+    for (const auto& [k_Type, k_Index] : indices)
+    {
+        operands += ", " + k_Type.Text() + " " + Spelling(k_Index);
     }
-    shape += "...)";
-  }
-  auto instruction_text =
-      "call " + result_text(callee) + shape + ' ' + target + "(" + args + ")";
-  if (callee.result == types.void_type()) {
-    line(instruction_text);
-    return {};
-  }
-  return instruction(instruction_text);
+    const std::string k_Head = std::string("getelementptr ") + (inbounds ? "inbounds " : "");
+    if (k_ConstantBase && k_ConstantIndices)
+    {
+        ++m_Temporary;
+        return Make(k_Head + "(" + operands + ")");
+    }
+    return Instruction(k_Head + operands);
+}
+auto TextSink::Folded(Ref value) const -> bool
+{
+    return Spelling(value).starts_with("getelementptr ");
+}
+auto TextSink::Icmp(Pred pred, IrType type, Ref a, Ref b) -> Ref
+{
+    return Instruction(std::string("icmp ") + Lowering::Text(pred) + " " + type.Text() + " " + Spelling(a) + ", " +
+                       Spelling(b));
+}
+auto TextSink::Fcmp(FPred pred, IrType type, Ref a, Ref b) -> Ref
+{
+    return Instruction(std::string("fcmp ") + Lowering::Text(pred) + " " + type.Text() + " " + Spelling(a) + ", " +
+                       Spelling(b));
+}
+auto TextSink::Select(IrType type, Ref condition, Ref a, Ref b) -> Ref
+{
+    const std::string k_Truth =
+        type->m_Kind == IrTypeNode::Kind::Vector ? "<" + std::to_string(type->m_Length) + " x i1>" : std::string("i1");
+    return Instruction("select " + k_Truth + " " + Spelling(condition) + ", " + type.Text() + " " + Spelling(a) + ", " +
+                       type.Text() + " " + Spelling(b));
+}
+auto TextSink::ExtractElement(IrType vector, Ref value, Ref index) -> Ref
+{
+    return Instruction("extractelement " + vector.Text() + " " + Spelling(value) + ", i64 " + Spelling(index));
+}
+auto TextSink::InsertElement(IrType vector, Ref value, Ref element, Ref index) -> Ref
+{
+    return Instruction("insertelement " + vector.Text() + " " + Spelling(value) + ", " + vector->m_Element.Text() +
+                       " " + Spelling(element) + ", i64 " + Spelling(index));
+}
+auto TextSink::Shuffle(IrType vector, Ref a, Ref b, IrType result, const std::vector<uint32_t>& mask) -> Ref
+{
+    std::string out = "shufflevector " + vector.Text() + " " + Spelling(a) + ", " + vector.Text() + " " + Spelling(b) +
+                      ", <" + std::to_string(result->m_Length) + " x i32> <";
+    for (size_t i = 0; i < mask.size(); ++i)
+    {
+        out += (i ? ", i32 " : "i32 ") + std::to_string(mask[i]);
+    }
+    return Instruction(out + ">");
+}
+auto TextSink::Binary(BinOp op, IrType type, Ref a, Ref b) -> Ref
+{
+    return Instruction(std::string(Lowering::Text(op)) + " " + type.Text() + " " + Spelling(a) + ", " + Spelling(b));
+}
+auto TextSink::Fneg(IrType type, Ref a) -> Ref
+{
+    return Instruction("fneg " + type.Text() + " " + Spelling(a));
+}
+auto TextSink::Cast(CastOp op, IrType from, Ref value, IrType to) -> Ref
+{
+    return Instruction(std::string(Lowering::Text(op)) + " " + from.Text() + " " + Spelling(value) + " to " +
+                       to.Text());
+}
+auto TextSink::Extract(IrType aggregate, Ref value, size_t index) -> Ref
+{
+    return Instruction("extractvalue " + aggregate.Text() + " " + Spelling(value) + ", " + std::to_string(index));
+}
+auto TextSink::Insert(IrType aggregate, Ref value, IrType elementType, Ref element, size_t index) -> Ref
+{
+    return Instruction("insertvalue " + aggregate.Text() + " " + Spelling(value) + ", " + elementType.Text() + " " +
+                       Spelling(element) + ", " + std::to_string(index));
+}
+auto TextSink::Phi(IrType type, const std::vector<std::pair<Ref, std::string>>& incoming) -> Ref
+{
+    std::string instructionText = "phi " + type.Text();
+    for (size_t i = 0; i < incoming.size(); ++i)
+    {
+        instructionText += i ? ", [ " : " [ ";
+        instructionText += Spelling(incoming[i].first);
+        instructionText += ", %";
+        instructionText += incoming[i].second;
+        instructionText += " ]";
+    }
+    return Instruction(instructionText);
+}
+auto TextSink::Call(const Callee& callee, const std::vector<Ref>& arguments, Ref sret) -> Ref
+{
+    return CallText(callee, FunctionName(SymbolOf(callee)), arguments, sret);
+}
+auto TextSink::Vtable(const std::string& name, bool comdat, const std::vector<Callee>& slots,
+                      const std::vector<uint64_t>& words) -> Ref
+{
+    const auto k_Spelled = FunctionName(name);
+    if (comdat && m_Comdats)
+    {
+        m_Declarations << '$' << k_Spelled.substr(1) << " = comdat any\n";
+    }
+    const size_t k_Count = slots.size() + words.size();
+    m_Globals << k_Spelled << " = " << (comdat ? "linkonce_odr hidden" : "internal") << " constant [" << k_Count
+              << " x ptr] ";
+    if (k_Count == 0)
+    {
+        m_Globals << "zeroinitializer";
+    }
+    for (size_t i = 0; i < slots.size(); ++i)
+    {
+        m_Globals << (i ? ", " : "[") << "ptr "
+                  << (slots[i].m_Name.empty() ? std::string("null") : FunctionName(SymbolOf(slots[i])));
+    }
+    for (size_t i = 0; i < words.size(); ++i)
+    {
+        m_Globals << (i || !slots.empty() ? ", " : "[") << "ptr inttoptr (i64 " << words[i] << " to ptr)";
+    }
+    m_Globals << (k_Count == 0 ? "" : "]") << (comdat && m_Comdats ? ", comdat\n" : "\n");
+    return Named(k_Spelled);
+}
+auto TextSink::FunctionAddress(const Callee& callee) -> Ref
+{
+    return Named(FunctionName(SymbolOf(callee)));
+}
+auto TextSink::CallIndirect(const Callee& callee, Ref target, const std::vector<Ref>& arguments, Ref sret) -> Ref
+{
+    return CallText(callee, Spelling(target), arguments, sret);
+}
+auto TextSink::CallText(const Callee& callee, const std::string& target, const std::vector<Ref>& arguments, Ref sret)
+    -> Ref
+{
+    std::string args;
+    if (callee.m_Sret)
+    {
+        args = SretText(callee) + " " + Spelling(sret);
+    }
+    for (size_t i = 0; i < arguments.size(); ++i)
+    {
+        args.append(args.empty() ? "" : ", ").append(ParamText(callee, i)).append(" ").append(Spelling(arguments[i]));
+    }
+    std::string shape;
+    if (callee.m_Variadic)
+    {
+        // H9.1a: a variadic call spells the callee's function type: `call i32 (ptr,
+        // ...) @f(..)`.
+        shape = " (";
+        if (callee.m_Sret)
+        {
+            shape += "ptr, ";
+        }
+        for (size_t i = 0; i < callee.m_Fixed; ++i)
+        {
+            shape += callee.m_Params[i].Text() + ", ";
+        }
+        shape += "...)";
+    }
+    auto instructionText = "call " + ResultText(callee) + shape + ' ' + target + "(" + args + ")";
+    if (callee.m_Result == m_Types.VoidType())
+    {
+        Line(instructionText);
+        return {};
+    }
+    return Instruction(instructionText);
 }
 
-void TextSink::br(const std::string& target) { line("br label %" + target); }
-void TextSink::cond_br(Ref condition, const std::string& yes,
-                       const std::string& no) {
-  line("br i1 " + spelling(condition) + ", label %" + yes + ", label %" + no);
+void TextSink::Br(const std::string& target)
+{
+    Line("br label %" + target);
 }
-void TextSink::cond_br_weighted(Ref condition, const std::string& yes,
-                                const std::string& no, uint32_t yes_weight,
-                                uint32_t no_weight) {
-  const auto [it, inserted] = branch_weight_ids.emplace(
-      std::make_pair(yes_weight, no_weight), branch_weights.size());
-  if (inserted) {
-    branch_weights.emplace_back(yes_weight, no_weight);
-  }
-  line("br i1 " + spelling(condition) + ", label %" + yes + ", label %" + no +
-       ", !prof !" + std::to_string(it->second));
+void TextSink::CondBr(Ref condition, const std::string& yes, const std::string& no)
+{
+    Line("br i1 " + Spelling(condition) + ", label %" + yes + ", label %" + no);
 }
-void TextSink::switch_(IrType type, Ref value, const std::string& otherwise,
-                       const std::vector<std::pair<Ref, std::string>>& cases) {
-  std::string instruction_text = "switch " + type.text() + " " +
-                                 spelling(value) + ", label %" + otherwise +
-                                 " [";
-  for (const auto& [match, target] : cases) {
-    instruction_text +=
-        " " + type.text() + " " + spelling(match) + ", label %" + target;
-  }
-  line(instruction_text + " ]");
+void TextSink::CondBrWeighted(Ref condition, const std::string& yes, const std::string& no, uint32_t yesWeight,
+                              uint32_t noWeight)
+{
+    const auto [k_It, k_Inserted] =
+        m_BranchWeightIds.emplace(std::make_pair(yesWeight, noWeight), m_BranchWeights.size());
+    if (k_Inserted)
+    {
+        m_BranchWeights.emplace_back(yesWeight, noWeight);
+    }
+    Line("br i1 " + Spelling(condition) + ", label %" + yes + ", label %" + no + ", !prof !" +
+         std::to_string(k_It->second));
 }
-void TextSink::ret(IrType type, Ref value) {
-  line("ret " + type.text() + " " + spelling(value));
+void TextSink::Switch(IrType type, Ref value, const std::string& otherwise,
+                      const std::vector<std::pair<Ref, std::string>>& cases)
+{
+    std::string instructionText = "switch " + type.Text() + " " + Spelling(value) + ", label %" + otherwise + " [";
+    for (const auto& [k_Match, k_Target] : cases)
+    {
+        instructionText += " " + type.Text() + " " + Spelling(k_Match) + ", label %" + k_Target;
+    }
+    Line(instructionText + " ]");
 }
-void TextSink::ret_void() { line("ret void"); }
-void TextSink::unreachable() { line("unreachable"); }
-}  // namespace Agni::Lowering
+void TextSink::Ret(IrType type, Ref value)
+{
+    Line("ret " + type.Text() + " " + Spelling(value));
+}
+void TextSink::RetVoid()
+{
+    Line("ret void");
+}
+void TextSink::Unreachable()
+{
+    Line("unreachable");
+}
+} // namespace Agni::Lowering

@@ -24,13 +24,13 @@ auto OptionalCost(const Partition& partition, const Function& function, std::siz
                   std::size_t depth) -> std::optional<CopyCost>
 {
     if (function.m_Instance
-            ? !partition.instances_owned
-            : unit < partition.unit_buckets.size() && !CguVisible(partition, function, partition.unit_buckets[unit]))
+            ? !partition.m_InstancesOwned
+            : unit < partition.m_UnitBuckets.size() && !CguVisible(partition, function, partition.m_UnitBuckets[unit]))
     {
         return std::nullopt;
     }
-    const auto& budget = partition.cross_unit_budget;
-    const auto k_Origin = unit < partition.unit_origins.size() ? partition.unit_origins[unit] : CopyOrigin::kRoot;
+    const auto& budget = partition.m_CrossUnitBudget;
+    const auto k_Origin = unit < partition.m_UnitOrigins.size() ? partition.m_UnitOrigins[unit] : CopyOrigin::Root;
     const auto k_Bytes = FunctionSourceBytes(function);
     const bool k_Explicit = function.m_InlineHint == "inline";
     const bool k_Hot = k_Explicit || (loopHot && depth == 0 && k_Bytes > budget.CalleeMaxBytes(k_Origin));
@@ -49,21 +49,21 @@ auto CopyBudget::Exceeded(const Function& function, std::size_t unit, bool loopH
     {
         return true;
     }
-    const auto& budget = m_Partition.cross_unit_budget;
-    if (k_Cost->m_Bytes <= budget.tiny_callee_max_bytes)
+    const auto& budget = m_Partition.m_CrossUnitBudget;
+    if (k_Cost->m_Bytes <= budget.m_TinyCalleeMaxBytes)
     {
         return false;
     }
     const auto& pool = k_Cost->m_Hot ? m_Hot : m_Plain;
-    const auto k_Clones = k_Cost->m_Hot ? budget.hot_max_clones_per_cgu : budget.max_clones_per_cgu;
-    const auto k_Bytes = k_Cost->m_Hot ? budget.hot_max_bytes_per_cgu : budget.max_bytes_per_cgu;
+    const auto k_Clones = k_Cost->m_Hot ? budget.m_HotMaxClonesPerCgu : budget.m_MaxClonesPerCgu;
+    const auto k_Bytes = k_Cost->m_Hot ? budget.m_HotMaxBytesPerCgu : budget.m_MaxBytesPerCgu;
     return pool.m_Clones >= k_Clones || pool.m_Bytes + k_Cost->m_Bytes > k_Bytes;
 }
 
 void CopyBudget::Record(const CguFunction& imported, bool loopHot, std::size_t depth)
 {
-    const auto k_Cost = OptionalCost(m_Partition, *imported.function, imported.unit, loopHot, depth);
-    if (k_Cost && k_Cost->m_Bytes > m_Partition.cross_unit_budget.tiny_callee_max_bytes)
+    const auto k_Cost = OptionalCost(m_Partition, *imported.m_Function, imported.m_Unit, loopHot, depth);
+    if (k_Cost && k_Cost->m_Bytes > m_Partition.m_CrossUnitBudget.m_TinyCalleeMaxBytes)
     {
         auto& pool = k_Cost->m_Hot ? m_Hot : m_Plain;
         ++pool.m_Clones;

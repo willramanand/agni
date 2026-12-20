@@ -58,7 +58,7 @@ void CheckInputs() {
   Require(Agni::ValidateDeclaredLinkLibraries(program),
           "valid library rejected");
   Agni::Partition partition;
-  partition.reached_extern_functions.emplace_back(1, &vendor);
+  partition.m_ReachedExternFunctions.emplace_back(1, &vendor);
   auto selected =
       Agni::TryCollectProgramLinkDemands(program, partition, &VendorRoot);
   Require(selected.has_value(), selected ? "" : selected.error().c_str());
@@ -66,7 +66,7 @@ void CheckInputs() {
               selected->vendor_needed == std::vector<std::string>{"sqlite"} &&
               selected->system_links.empty(),
           "unreached declarations and explicit vendors");
-  partition.reached_extern_globals.emplace_back(1, &system);
+  partition.m_ReachedExternGlobals.emplace_back(1, &system);
   selected =
       Agni::TryCollectProgramLinkDemands(program, partition, &VendorRoot);
   Require(selected.has_value(), selected ? "" : selected.error().c_str());

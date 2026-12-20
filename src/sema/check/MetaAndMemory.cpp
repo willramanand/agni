@@ -629,7 +629,7 @@ void Checker::LayoutQuery(E& e, const std::string& name)
         {
             return;
         }
-        e->m_Constant = Wide(name == "size_of" ? m_LayoutTypes.alloc_size(*laid) : m_LayoutTypes.alignment(*laid));
+        e->m_Constant = Wide(name == "size_of" ? m_LayoutTypes.AllocSize(*laid) : m_LayoutTypes.Alignment(*laid));
     }
 }
 // c-static-assert-ed4: each `.f` of a checked offset_of path links to its field
@@ -966,7 +966,7 @@ void Checker::ByteOperation(E& e, const std::string& name)
         std::set<std::string> open;
         if (auto laid = LayoutType(t, open))
         {
-            return m_LayoutTypes.alloc_size(*laid);
+            return m_LayoutTypes.AllocSize(*laid);
         }
         return std::nullopt;
     };

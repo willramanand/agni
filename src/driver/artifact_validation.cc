@@ -54,8 +54,8 @@ namespace {
 namespace fs = std::filesystem;
 
 struct ValidationPass final : ArtifactValidation {
-  const size_t cgu_count = cgus.cgus.size();
-  const bool copying = cgus.cross_unit_inline;
+  const size_t cgu_count = cgus.m_Cgus.size();
+  const bool copying = cgus.m_CrossUnitInline;
   std::string cgu_explain;
 
   explicit ValidationPass(const ArtifactValidation& request)
@@ -69,9 +69,9 @@ struct ValidationPass final : ArtifactValidation {
          file_plan.option, file_request.trace_resources, file_request.emit_llvm,
          file_plan.debug_name, file_plan.remap_text, file_plan.sanitize_key,
          file_plan.unsafe_checks_key,
-         library_header.abi_symbol.empty()
+         library_header.m_AbiSymbol.empty()
              ? file_request.library_kind
-             : file_request.library_kind + " " + library_header.abi_symbol,
+             : file_request.library_kind + " " + library_header.m_AbiSymbol,
          O2CgusName(GetO2Cgus()), file_request.test_build,
          file_request.bench_build, file_plan.lto_key, file_plan.backend_key},
         program, cgus, unit_input);
@@ -105,9 +105,9 @@ struct ValidationPass final : ArtifactValidation {
           found != by_base.end()) {
         artifacts.callees[i] = found->second->callees;
         const size_t cgu_unit =
-            (cgus.cgus[i].whole_program || cgus.cgus[i].instances)
+            (cgus.m_Cgus[i].m_WholeProgram || cgus.m_Cgus[i].m_Instances)
                 ? SIZE_MAX
-                : cgus.cgus[i].unit;
+                : cgus.m_Cgus[i].m_Unit;
         artifacts.keys[i] =
             CopyKey(cache_state.secret, artifacts.base_keys[i], program, cgus,
                     *artifacts.callees[i], unit_input, cgu_unit);
@@ -118,9 +118,9 @@ struct ValidationPass final : ArtifactValidation {
                 snapshots.std_cache->GetCallees(artifacts.base_keys[i])) {
           artifacts.callees[i] = std::move(*std_callees);
           const size_t cgu_unit =
-              (cgus.cgus[i].whole_program || cgus.cgus[i].instances)
+              (cgus.m_Cgus[i].m_WholeProgram || cgus.m_Cgus[i].m_Instances)
                   ? SIZE_MAX
-                  : cgus.cgus[i].unit;
+                  : cgus.m_Cgus[i].m_Unit;
           artifacts.keys[i] =
               CopyKey(cache_state.secret, artifacts.base_keys[i], program, cgus,
                       *artifacts.callees[i], unit_input, cgu_unit);
@@ -242,13 +242,13 @@ struct ValidationPass final : ArtifactValidation {
     CheckStandardObjects(present, reads, std_hits);
     ResolveObjects(recorded, present, reads, std_hits);
     auto cgu_label = [&](size_t idx) {
-      const auto& cgu = cgus.cgus[idx];
-      std::string name = cgu.whole_program   ? std::string("<program>")
-                         : cgu.std_instances ? std::string("<std-instances>")
-                         : cgu.instances ? std::string("<instances>")
-                                         : program.m_Units[cgu.unit]->m_Module.m_Name;
-      if (cgu.buckets > 1) {
-        name += '#' + std::to_string(cgu.bucket);
+      const auto& cgu = cgus.m_Cgus[idx];
+      std::string name = cgu.m_WholeProgram   ? std::string("<program>")
+                         : cgu.m_StdInstances ? std::string("<std-instances>")
+                         : cgu.m_Instances ? std::string("<instances>")
+                                         : program.m_Units[cgu.m_Unit]->m_Module.m_Name;
+      if (cgu.m_Buckets > 1) {
+        name += '#' + std::to_string(cgu.m_Bucket);
       }
       return name;
     };
@@ -337,7 +337,7 @@ struct ValidationPass final : ArtifactValidation {
               const auto st = fs::symlink_status(rt_file, rt_ec);
               if (!rt_ec && fs::is_regular_file(st) && !fs::is_symlink(st)) {
                 if (const auto rt_dig = cache_state.stat_index.ProductDigestOf(
-                        rt_file, kDevDepsMaxBytes);
+                        rt_file, k_DevDepsMaxBytes);
                     rt_dig && rt_dig->size == parsed->digest.size &&
                     DigestEqual(rt_dig->digest, parsed->digest.digest)) {
                   cache_state.placed_dev_deps_runtime = rt_file;
@@ -380,9 +380,9 @@ struct ValidationPass final : ArtifactValidation {
       for (const auto i : artifacts.misses) {
         // P2 b7: an instance CGU lowers generic bodies, which are always
         // checked.
-        const auto& cgu = cgus.cgus[i];
-        if (cgu.whole_program ||
-            (!cgu.instances && summaries->Skips(cgu.unit))) {
+        const auto& cgu = cgus.m_Cgus[i];
+        if (cgu.m_WholeProgram ||
+            (!cgu.m_Instances && summaries->Skips(cgu.m_Unit))) {
           return std::unexpected(SummaryStale{});
         }
       }
@@ -394,11 +394,11 @@ struct ValidationPass final : ArtifactValidation {
       }
     } else if (warm.reused && warm.cached) {
       for (const auto i : artifacts.misses) {
-        const auto& cgu = cgus.cgus[i];
-        if (cgu.whole_program ||
-            (!cgu.instances &&
-             cgu.unit < warm.cached->unit_had_skipped_bodies.size() &&
-             warm.cached->unit_had_skipped_bodies[cgu.unit])) {
+        const auto& cgu = cgus.m_Cgus[i];
+        if (cgu.m_WholeProgram ||
+            (!cgu.m_Instances &&
+             cgu.m_Unit < warm.cached->unit_had_skipped_bodies.size() &&
+             warm.cached->unit_had_skipped_bodies[cgu.m_Unit])) {
           return std::unexpected(SummaryStale{});
         }
       }

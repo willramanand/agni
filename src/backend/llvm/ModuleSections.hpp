@@ -4,13 +4,14 @@
 
 #include "target/ObjectFormat.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct LlvmApi;
-namespace llvm_internal {
-void FunctionSections(const LlvmApi& api, LLVMModuleRef module,
-                      ObjectFormat format);
+namespace LlvmInternal
+{
+void FunctionSections(const LlvmApi& api, LLVMModuleRef module, ObjectFormat format);
 void CtorsToInitArray(const LlvmApi& api, LLVMModuleRef module);
-}  // namespace llvm_internal
+} // namespace LlvmInternal
 
-}  // namespace Agni
+} // namespace Agni

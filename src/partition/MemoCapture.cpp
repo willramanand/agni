@@ -18,155 +18,181 @@
 #include "partition/Partition.hpp"
 #include "partition/Reachability.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-bool CapturePartitionMemo(const Program& program, const Partition& result,
-                          const ReachablePlan& plan, PartitionMemo& memo) {
-  memo.instances_owned = result.instances_owned;
-  memo.cross_unit_inline = result.cross_unit_inline;
-  memo.reachability_pruned = result.reachability_pruned;
-  memo.instances_placed = result.instances_placed;
+auto CapturePartitionMemo(const Program& program, const Partition& result, const ReachablePlan& plan,
+                          PartitionMemo& memo) -> bool
+{
+    memo.m_InstancesOwned = result.m_InstancesOwned;
+    memo.m_CrossUnitInline = result.m_CrossUnitInline;
+    memo.m_ReachabilityPruned = result.m_ReachabilityPruned;
+    memo.m_InstancesPlaced = result.m_InstancesPlaced;
 
-  memo.exported_fns.clear();
-  memo.exported_fns.reserve(result.exported.size());
-  for (const Function* fn : result.exported) {
-    if (fn && !fn->m_LinkName.empty()) {
-      memo.exported_fns.emplace_back(fn->m_LinkName);
-    }
-  }
-  std::sort(memo.exported_fns.begin(), memo.exported_fns.end());
-
-  memo.reached_extern_functions.clear();
-  memo.reached_extern_functions.reserve(result.reached_extern_functions.size());
-  for (const auto& [u, fn] : result.reached_extern_functions) {
-    if (!fn || fn->m_LinkName.empty() || u >= program.m_Units.size()) {
-      return false;
-    }
-    memo.reached_extern_functions.push_back(
-        {static_cast<uint32_t>(u), fn->m_LinkName});
-  }
-
-  memo.reached_extern_globals.clear();
-  memo.reached_extern_globals.reserve(result.reached_extern_globals.size());
-  for (const auto& [u, g] : result.reached_extern_globals) {
-    if (!g || u >= program.m_Units.size()) {
-      return false;
-    }
-    const std::string name = g->m_LinkName.empty() ? g->m_Name : g->m_LinkName;
-    if (name.empty()) {
-      return false;
-    }
-    memo.reached_extern_globals.push_back({static_cast<uint32_t>(u), name});
-  }
-
-  memo.const_for_fns.clear();
-  {
-    std::unordered_map<const Function*, size_t> expanded_unit_of;
-    for (size_t i = 0; i < result.expanded_functions.size(); ++i) {
-      if (i < result.expanded_units.size()) {
-        expanded_unit_of.emplace(result.expanded_functions[i].get(),
-                                 result.expanded_units[i]);
-      }
-    }
-    for (const auto& [orig, exp] : plan.reach.expanded_non_generic) {
-      if (!orig || !exp || orig->m_LinkName.empty()) {
-        continue;
-      }
-      const auto uit = expanded_unit_of.find(exp);
-      if (uit == expanded_unit_of.end()) {
-        continue;
-      }
-      memo.const_for_fns.push_back(
-          {static_cast<uint32_t>(uit->second), orig->m_LinkName});
-    }
-    std::sort(memo.const_for_fns.begin(), memo.const_for_fns.end(),
-              [](const MemoFnRef& a, const MemoFnRef& b) {
-                if (a.unit != b.unit) {
-                  return a.unit < b.unit;
-                }
-                return a.link_name < b.link_name;
-              });
-  }
-
-  const Instantiator* inst = plan.instantiator.get();
-  if (!result.instances.empty() && !inst) {
-    return false;
-  }
-
-  std::unordered_map<const Function*, uint32_t> inst_index_of;
-  inst_index_of.reserve(result.instances.size());
-  memo.instances.clear();
-  memo.instances.reserve(result.instances.size());
-  for (size_t i = 0; i < result.instances.size(); ++i) {
-    const auto& fn = result.instances[i];
-    if (!fn || !inst || i >= result.instance_units.size() ||
-        i >= inst->templates_.size() || i >= inst->args_of_.size() ||
-        !inst->templates_[i]) {
-      return false;
-    }
-    inst_index_of.emplace(fn.get(), static_cast<uint32_t>(i));
-    MemoInstanceSpec spec;
-    spec.unit = static_cast<uint32_t>(result.instance_units[i]);
-    spec.is_async_poll = fn->m_AsyncBody != nullptr;
-    spec.template_link_name = inst->templates_[i]->m_LinkName;
-    spec.link_name = fn->m_LinkName;
-    spec.encoded_args.reserve(inst->args_of_[i].size());
-    for (const auto& arg : inst->args_of_[i]) {
-      auto enc = EncodeMemoType(program, arg);
-      if (enc.empty()) {
-        return false;
-      }
-      spec.encoded_args.push_back(std::move(enc));
-    }
-    if (i < result.instance_layout_types.size()) {
-      spec.layout_types = result.instance_layout_types[i];
-    }
-    memo.instances.push_back(std::move(spec));
-  }
-
-  memo.cgus.clear();
-  memo.cgus.reserve(result.cgus.size());
-  for (const auto& cgu : result.cgus) {
-    MemoCguSpec mc;
-    mc.unit = static_cast<uint32_t>(cgu.unit);
-    mc.bucket = static_cast<uint32_t>(cgu.bucket);
-    mc.buckets = static_cast<uint32_t>(cgu.buckets);
-    mc.entry = cgu.entry;
-    mc.whole_program = cgu.whole_program;
-    mc.statics = cgu.statics;
-    mc.instances = cgu.instances;
-    mc.std_instances = cgu.std_instances;
-    for (const auto& cf : cgu.fns) {
-      if (!cf.function || cf.function->m_LinkName.empty()) {
-        return false;
-      }
-      if (cf.function->m_Instance) {
-        const auto it = inst_index_of.find(cf.function);
-        if (it == inst_index_of.end()) {
-          return false;
+    memo.m_ExportedFns.clear();
+    memo.m_ExportedFns.reserve(result.m_Exported.size());
+    for (const Function* fn : result.m_Exported)
+    {
+        if (fn && !fn->m_LinkName.empty())
+        {
+            memo.m_ExportedFns.emplace_back(fn->m_LinkName);
         }
-        mc.placed_instances.push_back(it->second);
-      } else {
-        mc.non_generic_fns.push_back(
-            {static_cast<uint32_t>(cf.unit), cf.function->m_LinkName});
-      }
     }
-    mc.providers.reserve(cgu.providers.size());
-    for (const size_t pv : cgu.providers) {
-      mc.providers.push_back(static_cast<uint32_t>(pv));
+    std::sort(memo.m_ExportedFns.begin(), memo.m_ExportedFns.end());
+
+    memo.m_ReachedExternFunctions.clear();
+    memo.m_ReachedExternFunctions.reserve(result.m_ReachedExternFunctions.size());
+    for (const auto& [k_U, k_Fn] : result.m_ReachedExternFunctions)
+    {
+        if (!k_Fn || k_Fn->m_LinkName.empty() || k_U >= program.m_Units.size())
+        {
+            return false;
+        }
+        memo.m_ReachedExternFunctions.push_back({static_cast<uint32_t>(k_U), k_Fn->m_LinkName});
     }
-    mc.generic_providers.reserve(cgu.generic_providers.size());
-    for (const auto& [gu, tmpl] : cgu.generic_providers) {
-      if (!tmpl || tmpl->m_LinkName.empty()) {
+
+    memo.m_ReachedExternGlobals.clear();
+    memo.m_ReachedExternGlobals.reserve(result.m_ReachedExternGlobals.size());
+    for (const auto& [k_U, k_G] : result.m_ReachedExternGlobals)
+    {
+        if (!k_G || k_U >= program.m_Units.size())
+        {
+            return false;
+        }
+        const std::string k_Name = k_G->m_LinkName.empty() ? k_G->m_Name : k_G->m_LinkName;
+        if (k_Name.empty())
+        {
+            return false;
+        }
+        memo.m_ReachedExternGlobals.push_back({static_cast<uint32_t>(k_U), k_Name});
+    }
+
+    memo.m_ConstForFns.clear();
+    {
+        std::unordered_map<const Function*, size_t> expandedUnitOf;
+        for (size_t i = 0; i < result.m_ExpandedFunctions.size(); ++i)
+        {
+            if (i < result.m_ExpandedUnits.size())
+            {
+                expandedUnitOf.emplace(result.m_ExpandedFunctions[i].get(), result.m_ExpandedUnits[i]);
+            }
+        }
+        for (const auto& [k_Orig, k_Exp] : plan.m_Reach.m_ExpandedNonGeneric)
+        {
+            if (!k_Orig || !k_Exp || k_Orig->m_LinkName.empty())
+            {
+                continue;
+            }
+            const auto k_Uit = expandedUnitOf.find(k_Exp);
+            if (k_Uit == expandedUnitOf.end())
+            {
+                continue;
+            }
+            memo.m_ConstForFns.push_back({static_cast<uint32_t>(k_Uit->second), k_Orig->m_LinkName});
+        }
+        std::sort(memo.m_ConstForFns.begin(), memo.m_ConstForFns.end(),
+                  [](const MemoFnRef& a, const MemoFnRef& b)
+                  {
+                      if (a.m_Unit != b.m_Unit)
+                      {
+                          return a.m_Unit < b.m_Unit;
+                      }
+                      return a.m_LinkName < b.m_LinkName;
+                  });
+    }
+
+    const Instantiator* inst = plan.m_Instantiator.get();
+    if (!result.m_Instances.empty() && !inst)
+    {
         return false;
-      }
-      mc.generic_providers.push_back(
-          {static_cast<uint32_t>(gu), tmpl->m_LinkName});
     }
-    mc.layout_types = cgu.layout_types;
-    memo.cgus.push_back(std::move(mc));
-  }
-  return true;
+
+    std::unordered_map<const Function*, uint32_t> instIndexOf;
+    instIndexOf.reserve(result.m_Instances.size());
+    memo.m_Instances.clear();
+    memo.m_Instances.reserve(result.m_Instances.size());
+    for (size_t i = 0; i < result.m_Instances.size(); ++i)
+    {
+        const auto& fn = result.m_Instances[i];
+        if (!fn || !inst || i >= result.m_InstanceUnits.size() || i >= inst->m_Templates.size() ||
+            i >= inst->m_ArgsOf.size() || !inst->m_Templates[i])
+        {
+            return false;
+        }
+        instIndexOf.emplace(fn.get(), static_cast<uint32_t>(i));
+        MemoInstanceSpec spec;
+        spec.m_Unit = static_cast<uint32_t>(result.m_InstanceUnits[i]);
+        spec.m_IsAsyncPoll = fn->m_AsyncBody != nullptr;
+        spec.m_TemplateLinkName = inst->m_Templates[i]->m_LinkName;
+        spec.m_LinkName = fn->m_LinkName;
+        spec.m_EncodedArgs.reserve(inst->m_ArgsOf[i].size());
+        for (const auto& arg : inst->m_ArgsOf[i])
+        {
+            auto enc = EncodeMemoType(program, arg);
+            if (enc.empty())
+            {
+                return false;
+            }
+            spec.m_EncodedArgs.push_back(std::move(enc));
+        }
+        if (i < result.m_InstanceLayoutTypes.size())
+        {
+            spec.m_LayoutTypes = result.m_InstanceLayoutTypes[i];
+        }
+        memo.m_Instances.push_back(std::move(spec));
+    }
+
+    memo.m_Cgus.clear();
+    memo.m_Cgus.reserve(result.m_Cgus.size());
+    for (const auto& cgu : result.m_Cgus)
+    {
+        MemoCguSpec mc;
+        mc.m_Unit = static_cast<uint32_t>(cgu.m_Unit);
+        mc.m_Bucket = static_cast<uint32_t>(cgu.m_Bucket);
+        mc.m_Buckets = static_cast<uint32_t>(cgu.m_Buckets);
+        mc.m_Entry = cgu.m_Entry;
+        mc.m_WholeProgram = cgu.m_WholeProgram;
+        mc.m_Statics = cgu.m_Statics;
+        mc.m_Instances = cgu.m_Instances;
+        mc.m_StdInstances = cgu.m_StdInstances;
+        for (const auto& cf : cgu.m_Fns)
+        {
+            if (!cf.m_Function || cf.m_Function->m_LinkName.empty())
+            {
+                return false;
+            }
+            if (cf.m_Function->m_Instance)
+            {
+                const auto k_It = instIndexOf.find(cf.m_Function);
+                if (k_It == instIndexOf.end())
+                {
+                    return false;
+                }
+                mc.m_PlacedInstances.push_back(k_It->second);
+            }
+            else
+            {
+                mc.m_NonGenericFns.push_back({static_cast<uint32_t>(cf.m_Unit), cf.m_Function->m_LinkName});
+            }
+        }
+        mc.m_Providers.reserve(cgu.m_Providers.size());
+        for (const size_t k_Pv : cgu.m_Providers)
+        {
+            mc.m_Providers.push_back(static_cast<uint32_t>(k_Pv));
+        }
+        mc.m_GenericProviders.reserve(cgu.m_GenericProviders.size());
+        for (const auto& [k_Gu, k_Tmpl] : cgu.m_GenericProviders)
+        {
+            if (!k_Tmpl || k_Tmpl->m_LinkName.empty())
+            {
+                return false;
+            }
+            mc.m_GenericProviders.push_back({static_cast<uint32_t>(k_Gu), k_Tmpl->m_LinkName});
+        }
+        mc.m_LayoutTypes = cgu.m_LayoutTypes;
+        memo.m_Cgus.push_back(std::move(mc));
+    }
+    return true;
 }
 
-}  // namespace Agni
+} // namespace Agni

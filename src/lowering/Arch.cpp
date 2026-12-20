@@ -18,342 +18,427 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::Lowering {
-namespace {
+namespace Agni::Lowering
+{
+namespace
+{
 
-void recipe_error(IrTypes& types, std::string_view row, std::string_view what) {
-    types.fail("internal error: vendor intrinsic " + std::string(row) + ": " + std::string(what));
+void RecipeError(const IrTypes& types, std::string_view row, std::string_view what)
+{
+    types.Fail("internal error: vendor intrinsic " + std::string(row) + ": " + std::string(what));
 }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && s.front() == ' ') {
+auto Trim(std::string_view s) -> std::string_view
+{
+    while (!s.empty() && s.front() == ' ')
+    {
         s.remove_prefix(1);
     }
-    while (!s.empty() && s.back() == ' ') {
+    while (!s.empty() && s.back() == ' ')
+    {
         s.remove_suffix(1);
     }
     return s;
 }
 
-uint64_t number(IrTypes& types, std::string_view text, std::string_view row) {
+auto Number(IrTypes& types, std::string_view text, std::string_view row) -> uint64_t
+{
     uint64_t value = 0;
-    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (ec != std::errc{} || end != text.data() + text.size()) {
-        recipe_error(types, row, "number '" + std::string(text) + "'");
+    const auto [end, k_Ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (k_Ec != std::errc{} || end != text.data() + text.size())
+    {
+        RecipeError(types, row, "number '" + std::string(text) + "'");
         return 0;
     }
     return value;
 }
 
 // Wider than an XMM register: crosses the thunk boundary by pointer.
-bool wide(IrType t) {
-    if (t->kind != IrTypeNode::Vector) {
+auto Wide(class IrType t) -> bool
+{
+    if (t->m_Kind != IrTypeNode::Kind::Vector)
+    {
         return false;
     }
-    const auto lane = t->element;
-    const uint64_t bits = lane->kind == IrTypeNode::Int      ? lane->bits
-                          : lane->kind == IrTypeNode::Double ? 64
-                          : lane->kind == IrTypeNode::Float  ? 32
-                                                             : 16;
-    return bits * t->length > 128;
+    const auto k_Lane = t->m_Element;
+    const uint64_t k_Bits = k_Lane->m_Kind == IrTypeNode::Kind::Int      ? k_Lane->m_Bits
+                            : k_Lane->m_Kind == IrTypeNode::Kind::Double ? 64
+                            : k_Lane->m_Kind == IrTypeNode::Kind::Float  ? 32
+                                                                         : 16;
+    return k_Bits * t->m_Length > 128;
 }
 
-struct Replay {
-    IrTypes& types;
-    FunctionBuilder& fn;
-    std::string_view row;
-    std::unordered_map<std::string, Value> values;
+struct Replay
+{
+    IrTypes& m_Types;
+    FunctionBuilder& m_Fn;
+    std::string_view m_Row;
+    std::unordered_map<std::string, Value> m_Values;
 
-    IrType type(std::string_view text) {
-        text = trim(text);
-        if (text == "void") {
-            return types.void_type();
+    auto Type(std::string_view text) -> class IrType
+    {
+        text = Trim(text);
+        if (text == "void")
+        {
+            return m_Types.VoidType();
         }
-        if (text == "ptr") {
-            return types.ptr();
+        if (text == "ptr")
+        {
+            return m_Types.Ptr();
         }
-        if (text == "float") {
-            return types.f32();
+        if (text == "float")
+        {
+            return m_Types.F32();
         }
-        if (text == "double") {
-            return types.f64();
+        if (text == "double")
+        {
+            return m_Types.F64();
         }
-        if (text.size() > 1 && text[0] == 'i') {
-            return types.integer(static_cast<unsigned>(number(types, text.substr(1), row)));
+        if (text.size() > 1 && text[0] == 'i')
+        {
+            return m_Types.Integer(static_cast<unsigned>(Number(m_Types, text.substr(1), m_Row)));
         }
-        if (text.size() > 2 && text.front() == '<' && text.back() == '>') {
-            const auto x = text.find(" x ");
-            if (x == std::string_view::npos) {
-                recipe_error(types, row, "vector type '" + std::string(text) + "'");
+        if (text.size() > 2 && text.front() == '<' && text.back() == '>')
+        {
+            const auto k_X = text.find(" x ");
+            if (k_X == std::string_view::npos)
+            {
+                RecipeError(m_Types, m_Row, "vector type '" + std::string(text) + "'");
                 return {};
             }
-            const auto lanes = number(types, text.substr(1, x - 1), row);
-            const auto elem = type(text.substr(x + 3, text.size() - x - 4));
-            if (types.has_error()) {
+            const auto k_Lanes = Number(m_Types, text.substr(1, k_X - 1), m_Row);
+            const auto k_Elem = Type(text.substr(k_X + 3, text.size() - k_X - 4));
+            if (m_Types.HasError())
+            {
                 return {};
             }
-            return types.vector(lanes, elem);
+            return m_Types.Vector(k_Lanes, k_Elem);
         }
-        recipe_error(types, row, "type '" + std::string(text) + "'");
+        RecipeError(m_Types, m_Row, "type '" + std::string(text) + "'");
         return {};
     }
     // `T operand` -> its type and operand text (the type is one token or one `<..>` group).
-    std::pair<IrType, std::string_view> typed(std::string_view text) {
-        text = trim(text);
+    auto;
+    Typed(std::string_view text)->std::pair<IrType, std::string_view>
+    {
+        text = Trim(text);
         size_t end = 0;
-        if (!text.empty() && text[0] == '<') {
+        if (!text.empty() && text[0] == '<')
+        {
             end = text.find('>') + 1;
-        } else {
+        }
+        else
+        {
             end = text.find(' ');
         }
-        if (end == 0 || end == std::string_view::npos || end >= text.size()) {
-            recipe_error(types, row, "operand '" + std::string(text) + "'");
+        if (end == 0 || end == std::string_view::npos || end >= text.size())
+        {
+            RecipeError(m_Types, m_Row, "operand '" + std::string(text) + "'");
             return {{}, {}};
         }
-        return {type(text.substr(0, end)), trim(text.substr(end))};
+        return {Type(text.substr(0, end)), Trim(text.substr(end))};
     }
-    Value zero(IrType t) {
-        if (!t || types.has_error()) {
+    auto Zero(IrType t) -> Value
+    {
+        if (!t || m_Types.HasError())
+        {
             return {};
         }
-        if (t->kind == IrTypeNode::Vector) {
-            return fn.splat(zero(t->element), t->length);
+        if (t->m_Kind == IrTypeNode::Kind::Vector)
+        {
+            return m_Fn.Splat(Zero(t->m_Element), t->m_Length);
         }
-        if (t->kind == IrTypeNode::Int) {
-            return fn.integer(t, "0");
+        if (t->m_Kind == IrTypeNode::Kind::Int)
+        {
+            return m_Fn.Integer(t, "0");
         }
-        return fn.floating_constant(t, "0x0000000000000000");
+        return m_Fn.FloatingConstant(t, "0x0000000000000000");
     }
-    Value operand(IrType t, std::string_view text) {
-        if (!t || types.has_error()) {
+    auto Operand(IrType t, std::string_view text) -> Value
+    {
+        if (!t || m_Types.HasError())
+        {
             return {};
         }
-        text = trim(text);
-        if (text.starts_with('%')) {
-            const auto found = values.find(std::string(text));
-            if (found == values.end()) {
-                recipe_error(types, row, "unknown value " + std::string(text));
+        text = Trim(text);
+        if (text.starts_with('%'))
+        {
+            const auto k_Found = m_Values.find(std::string(text));
+            if (k_Found == m_Values.end())
+            {
+                RecipeError(m_Types, m_Row, "unknown value " + std::string(text));
                 return {};
             }
-            return found->second;
+            return k_Found->second;
         }
-        if (text == "poison") {
-            return fn.poison(t);
+        if (text == "poison")
+        {
+            return m_Fn.Poison(t);
         }
-        if (text == "zeroinitializer") {
-            return zero(t);
+        if (text == "zeroinitializer")
+        {
+            return Zero(t);
         }
-        if (text == "true" || text == "false") {
-            return fn.boolean(text == "true");
+        if (text == "true" || text == "false")
+        {
+            return m_Fn.Boolean(text == "true");
         }
-        if (text.starts_with("0x")) {
-            return fn.floating_constant(t, std::string(text));
+        if (text.starts_with("0x"))
+        {
+            return m_Fn.FloatingConstant(t, std::string(text));
         }
-        if (text.starts_with("splat (")) {
-            const auto [lane, value] = typed(text.substr(7, text.size() - 8));
-            return fn.splat(operand(lane, value), t->length);
+        if (text.starts_with("splat ("))
+        {
+            const auto [k_Lane, k_Value] = Typed(text.substr(7, text.size() - 8));
+            return m_Fn.Splat(Operand(k_Lane, k_Value), t->m_Length);
         }
-        if (text.starts_with('<')) {
-            Value built = fn.poison(t);
+        if (text.starts_with('<'))
+        {
+            Value built = m_Fn.Poison(t);
             uint64_t index = 0;
-            for (const auto element : split_arch_list(text.substr(1, text.size() - 2))) {
-                const auto [lane, value] = typed(element);
-                built = fn.insert_element(built, operand(lane, value),
-                                          fn.integer(types.i64(), std::to_string(index++)));
+            for (const auto k_Element : split_arch_list(text.substr(1, text.size() - 2)))
+            {
+                const auto [k_Lane, k_Value] = Typed(k_Element);
+                built = m_Fn.InsertElement(built, Operand(k_Lane, k_Value),
+                                           m_Fn.Integer(m_Types.I64(), std::to_string(index++)));
             }
             return built;
         }
-        return fn.integer(t, std::string(text));
+        return m_Fn.Integer(t, std::string(text));
     }
-    Value typed_operand(std::string_view text) {
-        const auto [t, value] = typed(text);
-        return operand(t, value);
+    auto TypedOperand(std::string_view text) -> Value
+    {
+        const auto [k_T, k_Value] = Typed(text);
+        return Operand(k_T, k_Value);
     }
-    std::vector<uint32_t> mask(std::string_view text) {
-        const auto [t, value] = typed(text);
-        if (!t || types.has_error()) {
+    auto Mask(std::string_view text) -> std::vector<uint32_t>
+    {
+        const auto [k_T, k_Value] = Typed(text);
+        if (!k_T || m_Types.HasError())
+        {
             return {};
         }
-        if (value == "zeroinitializer") {
-            return std::vector<uint32_t>(t->length, 0);
+        if (k_Value == "zeroinitializer")
+        {
+            return std::vector<uint32_t>(k_T->m_Length, 0);
         }
-        if (value.starts_with("splat (")) {
-            const auto [lane, lane_value] = typed(value.substr(7, value.size() - 8));
-            return std::vector<uint32_t>(t->length, static_cast<uint32_t>(number(types, lane_value, row)));
+        if (k_Value.starts_with("splat ("))
+        {
+            const auto [k_Lane, k_LaneValue] = Typed(k_Value.substr(7, k_Value.size() - 8));
+            return std::vector<uint32_t>(k_T->m_Length, static_cast<uint32_t>(Number(m_Types, k_LaneValue, m_Row)));
         }
         std::vector<uint32_t> lanes;
-        for (const auto element : split_arch_list(value.substr(1, value.size() - 2))) {
-            const auto lane = typed(element).second;
+        for (const auto k_Element : split_arch_list(k_Value.substr(1, k_Value.size() - 2)))
+        {
+            const auto k_Lane = Typed(k_Element).second;
             // A poison lane picks lane 0: defined where clang's is undefined, never less correct.
             // The mask text then differs from clang's (`i32 0` for `i32 poison`), so an IR diff
             // vs clang (H7.5 check, debt `## H7.5 slice 1`) must normalize poison mask lanes.
-            lanes.push_back(lane == "poison" ? 0 : static_cast<uint32_t>(number(types, lane, row)));
+            lanes.push_back(k_Lane == "poison" ? 0 : static_cast<uint32_t>(Number(m_Types, k_Lane, m_Row)));
         }
         return lanes;
     }
     // `binop T a, b` / `icmp pred T a, b`: the two operands of type T.
-    std::pair<Value, Value> pair(std::string_view rest) {
-        const auto [t, ops] = typed(rest);
-        if (!t || types.has_error()) {
+    auto Pair(std::string_view rest) -> std::pair<Value, Value>
+    {
+        const auto [k_T, k_Ops] = Typed(rest);
+        if (!k_T || m_Types.HasError())
+        {
             return {{}, {}};
         }
-        const auto parts = split_arch_list(ops);
-        if (parts.size() != 2) {
-            recipe_error(types, row, "operands '" + std::string(rest) + "'");
+        const auto k_Parts = split_arch_list(k_Ops);
+        if (k_Parts.size() != 2)
+        {
+            RecipeError(m_Types, m_Row, "operands '" + std::string(rest) + "'");
             return {{}, {}};
         }
-        return {operand(t, parts[0]), operand(t, parts[1])};
+        return {Operand(k_T, k_Parts[0]), Operand(k_T, k_Parts[1])};
     }
-    static std::optional<BinOp> binop(std::string_view op) {
-        static const std::unordered_map<std::string_view, BinOp> ops{
-            {"add", BinOp::Add},   {"sub", BinOp::Sub},   {"mul", BinOp::Mul},
-            {"and", BinOp::And},   {"or", BinOp::Or},     {"xor", BinOp::Xor},
-            {"shl", BinOp::Shl},   {"lshr", BinOp::LShr}, {"ashr", BinOp::AShr},
-            {"fadd", BinOp::FAdd}, {"fsub", BinOp::FSub}, {"fmul", BinOp::FMul},
-            {"fdiv", BinOp::FDiv}, {"udiv", BinOp::UDiv}, {"sdiv", BinOp::SDiv},
-            {"urem", BinOp::URem}, {"srem", BinOp::SRem}};
-        const auto found = ops.find(op);
-        return found == ops.end() ? std::nullopt : std::optional<BinOp>{found->second};
+    static auto Binop(std::string_view op) -> std::optional<BinOp>
+    {
+        static const std::unordered_map<std::string_view, BinOp> k_Ops{
+            {"add", BinOp::Add},   {"sub", BinOp::Sub},   {"mul", BinOp::Mul},   {"and", BinOp::And},
+            {"or", BinOp::Or},     {"xor", BinOp::Xor},   {"shl", BinOp::Shl},   {"lshr", BinOp::LShr},
+            {"ashr", BinOp::AShr}, {"fadd", BinOp::FAdd}, {"fsub", BinOp::FSub}, {"fmul", BinOp::FMul},
+            {"fdiv", BinOp::FDiv}, {"udiv", BinOp::UDiv}, {"sdiv", BinOp::SDiv}, {"urem", BinOp::URem},
+            {"srem", BinOp::SRem}};
+        const auto k_Found = k_Ops.find(op);
+        return k_Found == k_Ops.end() ? std::nullopt : std::optional<BinOp>{k_Found->second};
     }
-    static std::optional<CastOp> castop(std::string_view op) {
-        static const std::unordered_map<std::string_view, CastOp> ops{
+    static auto Castop(std::string_view op) -> std::optional<CastOp>
+    {
+        static const std::unordered_map<std::string_view, CastOp> k_Ops{
             {"bitcast", CastOp::Bitcast}, {"sext", CastOp::Sext},     {"zext", CastOp::Zext},
             {"trunc", CastOp::Trunc},     {"sitofp", CastOp::SIToFP}, {"uitofp", CastOp::UIToFP},
             {"fptosi", CastOp::FPToSI},   {"fptoui", CastOp::FPToUI}, {"fptrunc", CastOp::FPTrunc},
             {"fpext", CastOp::FPExt}};
-        const auto found = ops.find(op);
-        return found == ops.end() ? std::nullopt : std::optional<CastOp>{found->second};
+        const auto k_Found = k_Ops.find(op);
+        return k_Found == k_Ops.end() ? std::nullopt : std::optional<CastOp>{k_Found->second};
     }
-    Pred ipred(std::string_view p) {
-        static const std::unordered_map<std::string_view, Pred> preds{
-            {"eq", Pred::Eq},   {"ne", Pred::Ne},   {"slt", Pred::Slt}, {"sle", Pred::Sle},
-            {"sgt", Pred::Sgt}, {"sge", Pred::Sge}, {"ult", Pred::Ult}, {"ule", Pred::Ule},
-            {"ugt", Pred::Ugt}, {"uge", Pred::Uge}};
-        const auto found = preds.find(p);
-        if (found == preds.end()) {
-            recipe_error(types, row, "icmp " + std::string(p));
+    auto Ipred(std::string_view p) -> Pred
+    {
+        static const std::unordered_map<std::string_view, Pred> k_Preds{
+            {"eq", Pred::Eq},   {"ne", Pred::Ne},   {"slt", Pred::Slt}, {"sle", Pred::Sle}, {"sgt", Pred::Sgt},
+            {"sge", Pred::Sge}, {"ult", Pred::Ult}, {"ule", Pred::Ule}, {"ugt", Pred::Ugt}, {"uge", Pred::Uge}};
+        const auto k_Found = k_Preds.find(p);
+        if (k_Found == k_Preds.end())
+        {
+            RecipeError(m_Types, m_Row, "icmp " + std::string(p));
             return Pred::Eq;
         }
-        return found->second;
+        return k_Found->second;
     }
-    FPred fpred(std::string_view p) {
-        static const std::unordered_map<std::string_view, FPred> preds{
+    auto Fpred(std::string_view p) -> FPred
+    {
+        static const std::unordered_map<std::string_view, FPred> k_Preds{
             {"oeq", FPred::Oeq}, {"une", FPred::Une}, {"olt", FPred::Olt}, {"ole", FPred::Ole},
             {"ogt", FPred::Ogt}, {"oge", FPred::Oge}, {"uno", FPred::Uno}};
-        const auto found = preds.find(p);
-        if (found == preds.end()) {
-            recipe_error(types, row, "fcmp " + std::string(p));
+        const auto k_Found = k_Preds.find(p);
+        if (k_Found == k_Preds.end())
+        {
+            RecipeError(m_Types, m_Row, "fcmp " + std::string(p));
             return FPred::Oeq;
         }
-        return found->second;
+        return k_Found->second;
     }
     // `ptr %p, align A` -> the pointer and A.
-    std::pair<Value, unsigned> place(std::string_view text) {
-        const auto parts = split_arch_list(text);
-        if (parts.size() != 2 || !parts[1].starts_with("align ")) {
-            recipe_error(types, row, "place '" + std::string(text) + "'");
+    auto Place(std::string_view text) -> std::pair<Value, unsigned>
+    {
+        const auto k_Parts = split_arch_list(text);
+        if (k_Parts.size() != 2 || !k_Parts[1].starts_with("align "))
+        {
+            RecipeError(m_Types, m_Row, "place '" + std::string(text) + "'");
             return {{}, 0};
         }
-        return {typed_operand(parts[0]),
-                static_cast<unsigned>(number(types, trim(parts[1].substr(6)), row))};
+        return {TypedOperand(k_Parts[0]), static_cast<unsigned>(Number(m_Types, Trim(k_Parts[1].substr(6)), m_Row))};
     }
     // One body line; returns the `ret` value line's value (nullopt otherwise / `ret void`).
-    bool replay_line(std::string_view text, std::optional<Value>& returned) {
-        if (types.has_error()) {
+    auto ReplayLine(std::string_view text, std::optional<Value>& returned) -> bool
+    {
+        if (m_Types.HasError())
+        {
             return true;
         }
-        if (text == "ret void") {
+        if (text == "ret void")
+        {
             return true;
         }
-        if (text.starts_with("ret ")) {
-            returned = typed_operand(text.substr(4));
+        if (text.starts_with("ret "))
+        {
+            returned = TypedOperand(text.substr(4));
             return true;
         }
-        if (text.starts_with("store ")) {
-            const auto comma = split_arch_list(text.substr(6));
-            if (comma.size() != 3) {
-                recipe_error(types, row, "store");
+        if (text.starts_with("store "))
+        {
+            const auto k_Comma = split_arch_list(text.substr(6));
+            if (k_Comma.size() != 3)
+            {
+                RecipeError(m_Types, m_Row, "store");
                 return true;
             }
-            const auto value = typed_operand(comma[0]);
-            const auto [pointer, align] =
-                place(std::string(comma[1]) + ", " + std::string(comma[2]));
-            if (types.has_error()) {
+            const auto k_Value = TypedOperand(k_Comma[0]);
+            const auto [k_Pointer, k_Align] = Place(std::string(k_Comma[1]) + ", " + std::string(k_Comma[2]));
+            if (m_Types.HasError())
+            {
                 return true;
             }
-            fn.raw_store(value, pointer, align, false);
+            m_Fn.RawStore(k_Value, k_Pointer, k_Align, false);
             return false;
         }
-        const auto eq = text.find(" = ");
-        if (eq == std::string_view::npos) {
-            recipe_error(types, row, "line '" + std::string(text) + "'");
+        const auto k_Eq = text.find(" = ");
+        if (k_Eq == std::string_view::npos)
+        {
+            RecipeError(m_Types, m_Row, "line '" + std::string(text) + "'");
             return true;
         }
-        const std::string dest(text.substr(0, eq));
-        auto rest = text.substr(eq + 3);
-        const auto space = rest.find(' ');
-        const auto op = rest.substr(0, space);
-        rest = rest.substr(space + 1);
+        const std::string k_Dest(text.substr(0, k_Eq));
+        auto rest = text.substr(k_Eq + 3);
+        const auto k_Space = rest.find(' ');
+        const auto k_Op = rest.substr(0, k_Space);
+        rest = rest.substr(k_Space + 1);
         Value result;
-        if (const auto b = binop(op)) {
-            const auto [a, c] = pair(rest);
-            result = fn.binary(*b, a, c);
-        } else if (op == "fneg") {
-            result = fn.fneg(typed_operand(rest));
-        } else if (const auto cast = castop(op)) {
-            const auto to = rest.rfind(" to ");
-            result = fn.cast(*cast, typed_operand(rest.substr(0, to)), type(rest.substr(to + 4)));
-        } else if (op == "icmp" || op == "fcmp") {
-            const auto pred_end = rest.find(' ');
-            const auto pred = rest.substr(0, pred_end);
-            const auto [a, c] = pair(rest.substr(pred_end + 1));
-            result = op == "icmp" ? fn.icmp(ipred(pred), a, c) : fn.fcmp(fpred(pred), a, c);
-        } else if (op == "select") {
-            const auto parts = split_arch_list(rest);
-            result = fn.select(typed_operand(parts.at(0)), typed_operand(parts.at(1)),
-                               typed_operand(parts.at(2)));
-        } else if (op == "insertelement") {
-            const auto parts = split_arch_list(rest);
-            result = fn.insert_element(typed_operand(parts.at(0)), typed_operand(parts.at(1)),
-                                       typed_operand(parts.at(2)));
-        } else if (op == "extractelement") {
-            const auto parts = split_arch_list(rest);
-            result = fn.extract_element(typed_operand(parts.at(0)), typed_operand(parts.at(1)));
-        } else if (op == "shufflevector") {
-            const auto parts = split_arch_list(rest);
-            result = fn.shuffle(typed_operand(parts.at(0)), typed_operand(parts.at(1)),
-                                mask(parts.at(2)));
-        } else if (op == "load") {
-            const auto comma = rest.find(", ");
-            const auto [pointer, align] = place(rest.substr(comma + 2));
-            result = fn.raw_load(type(rest.substr(0, comma)), pointer, align, false);
-        } else if (op == "call") {
-            const auto at = rest.find(" @");
-            const auto open = rest.find('(', at);
-            const auto returns = type(rest.substr(0, at));
-            const std::string callee(rest.substr(at + 2, open - at - 2));
+        if (const auto k_B = Binop(k_Op))
+        {
+            const auto [k_A, k_C] = Pair(rest);
+            result = m_Fn.Binary(*k_B, k_A, k_C);
+        }
+        else if (k_Op == "fneg")
+        {
+            result = m_Fn.Fneg(TypedOperand(rest));
+        }
+        else if (const auto k_Cast = Castop(k_Op))
+        {
+            const auto k_To = rest.rfind(" to ");
+            result = m_Fn.Cast(*k_Cast, TypedOperand(rest.substr(0, k_To)), Type(rest.substr(k_To + 4)));
+        }
+        else if (k_Op == "icmp" || k_Op == "fcmp")
+        {
+            const auto k_PredEnd = rest.find(' ');
+            const auto k_Pred = rest.substr(0, k_PredEnd);
+            const auto [k_A, k_C] = Pair(rest.substr(k_PredEnd + 1));
+            result = k_Op == "icmp" ? m_Fn.Icmp(Ipred(k_Pred), k_A, k_C) : m_Fn.Fcmp(Fpred(k_Pred), k_A, k_C);
+        }
+        else if (k_Op == "select")
+        {
+            const auto k_Parts = split_arch_list(rest);
+            result = m_Fn.Select(TypedOperand(k_Parts.at(0)), TypedOperand(k_Parts.at(1)), TypedOperand(k_Parts.at(2)));
+        }
+        else if (k_Op == "insertelement")
+        {
+            const auto k_Parts = split_arch_list(rest);
+            result = m_Fn.InsertElement(TypedOperand(k_Parts.at(0)), TypedOperand(k_Parts.at(1)),
+                                        TypedOperand(k_Parts.at(2)));
+        }
+        else if (k_Op == "extractelement")
+        {
+            const auto k_Parts = split_arch_list(rest);
+            result = m_Fn.ExtractElement(TypedOperand(k_Parts.at(0)), TypedOperand(k_Parts.at(1)));
+        }
+        else if (k_Op == "shufflevector")
+        {
+            const auto k_Parts = split_arch_list(rest);
+            result = m_Fn.Shuffle(TypedOperand(k_Parts.at(0)), TypedOperand(k_Parts.at(1)), Mask(k_Parts.at(2)));
+        }
+        else if (k_Op == "load")
+        {
+            const auto k_Comma = rest.find(", ");
+            const auto [k_Pointer, k_Align] = Place(rest.substr(k_Comma + 2));
+            result = m_Fn.RawLoad(Type(rest.substr(0, k_Comma)), k_Pointer, k_Align, false);
+        }
+        else if (k_Op == "call")
+        {
+            const auto k_At = rest.find(" @");
+            const auto k_Open = rest.find('(', k_At);
+            const auto k_Returns = Type(rest.substr(0, k_At));
+            const std::string k_Callee(rest.substr(k_At + 2, k_Open - k_At - 2));
             std::vector<Value> arguments;
-            for (const auto arg : split_arch_list(rest.substr(open + 1, rest.size() - open - 2))) {
-                arguments.push_back(typed_operand(arg));
+            for (const auto k_Arg : split_arch_list(rest.substr(k_Open + 1, rest.size() - k_Open - 2)))
+            {
+                arguments.push_back(TypedOperand(k_Arg));
             }
-            result = fn.intrinsic_call(callee, returns, arguments);
-        } else {
-            recipe_error(types, row, "opcode '" + std::string(op) + "'");
+            result = m_Fn.IntrinsicCall(k_Callee, k_Returns, arguments);
+        }
+        else
+        {
+            RecipeError(m_Types, m_Row, "opcode '" + std::string(k_Op) + "'");
             return true;
         }
-        if (types.has_error()) {
+        if (m_Types.HasError())
+        {
             return true;
         }
-        values[dest] = result;
+        m_Values[k_Dest] = result;
         return false;
     }
 };
 
 // `crux.arch._mm_add_ps`; an immediate row gets one thunk per value (`.._mm_shuffle_ps.27`,
 // negative `.m3`), since the value changes the IR (D-C395).
-std::string thunk_name(const ArchIntrinsic& row, long long immediate) {
+auto ThunkName(const ArchIntrinsic& row, long long immediate) -> std::string
+{
     std::string name = "crux.arch." + std::string(row.name);
-    if (row.imm >= 0) {
+    if (row.imm >= 0)
+    {
         name += immediate < 0 ? ".m" + std::to_string(-immediate) : "." + std::to_string(immediate);
     }
     return name;
@@ -361,126 +446,155 @@ std::string thunk_name(const ArchIntrinsic& row, long long immediate) {
 
 } // namespace
 
-const Callee& Backend::vendor_thunk(const ArchIntrinsic& row, long long immediate) {
-    const std::string name = thunk_name(row, immediate);
-    if (vendor_thunks.insert(name).second) {
-        Replay parse{types, fn, row.name, {}};
-        Callee thunk{name, parse.type(row.ir_result), {}, {}, {}};
-        if (has_failure()) {
-            return module.callee(name);
+auto Backend::VendorThunk(const ArchIntrinsic& row, long long immediate) -> const Callee&
+{
+    const std::string k_Name = ThunkName(row, immediate);
+    if (m_VendorThunks.insert(k_Name).second)
+    {
+        Replay parse{m_Types, m_Fn, row.name, {}};
+        Callee thunk{k_Name, parse.Type(row.ir_result), {}, {}, {}};
+        if (HasFailure())
+        {
+            return m_Module.LookupCallee(k_Name);
         }
-        if (wide(thunk.result)) {
-            thunk.sret = thunk.result;
-            thunk.result = types.void_type();
+        if (Wide(thunk.m_Result))
+        {
+            thunk.m_Sret = thunk.m_Result;
+            thunk.m_Result = m_Types.VoidType();
         }
-        for (const auto param : split_arch_list(row.ir_params)) {
-            const auto t = parse.type(param);
-            if (has_failure()) {
-                return module.callee(name);
+        for (const auto k_Param : split_arch_list(row.ir_params))
+        {
+            const auto k_T = parse.Type(k_Param);
+            if (HasFailure())
+            {
+                return m_Module.LookupCallee(k_Name);
             }
-            thunk.params.push_back(wide(t) ? types.ptr() : t);
-            thunk.pointees.push_back(wide(t) ? t : IrType());
+            thunk.m_Params.push_back(Wide(k_T) ? m_Types.Ptr() : k_T);
+            thunk.m_Pointees.push_back(Wide(k_T) ? k_T : IrType());
         }
-        module.declare(thunk);
-        vendor_queue.emplace_back(&row, immediate);
+        m_Module.Declare(thunk);
+        m_VendorQueue.emplace_back(&row, immediate);
     }
-    return module.callee(name);
+    return m_Module.LookupCallee(k_Name);
 }
 
-void Backend::emit_vendor_thunk(const ArchIntrinsic& row, long long immediate) {
-    const auto& callee = module.callee(thunk_name(row, immediate));
+void Backend::EmitVendorThunk(const ArchIntrinsic& row, long long immediate)
+{
+    const auto& callee = m_Module.LookupCallee(ThunkName(row, immediate));
     std::vector<Parameter> parameters;
-    parameters.reserve(callee.params.size());
-    for (size_t i = 0; i < callee.params.size(); ++i) {
+    parameters.reserve(callee.m_Params.size());
+    for (size_t i = 0; i < callee.m_Params.size(); ++i)
+    {
         parameters.push_back({{}, "%a" + std::to_string(i)});
     }
     Attributes attributes;
-    attributes.kinds.push_back(Attribute::AlwaysInline);
+    attributes.m_Kinds.push_back(Attribute::AlwaysInline);
     std::vector<std::string> features;
-    for (const auto feature : split_arch_list(row.features)) {
-        features.emplace_back(feature);
+    for (const auto k_Feature : split_arch_list(row.features))
+    {
+        features.emplace_back(k_Feature);
     }
-    attributes.strings.emplace_back("target-features",
-                                    llvm_function_features(program.m_Build, features));
-    fn.define("internal", callee, parameters, attributes);
-    if (debug()) {
-        sink.debug_artificial(callee.name);
+    attributes.m_Strings.emplace_back("target-features", llvm_function_features(m_Program.m_Build, features));
+    m_Fn.Define("internal", callee, parameters, attributes);
+    if (Debug())
+    {
+        m_Sink.DebugArtificial(callee.m_Name);
     }
-    Replay replay{types, fn, row.name, {}};
-    for (size_t i = 0; i < callee.params.size(); ++i) {
-        const auto arg = "%a" + std::to_string(i);
-        replay.values["%" + std::to_string(i)] =
-            callee.pointees[i] ? fn.load(fn.parameter(arg, callee.pointees[i])) : fn.argument(arg);
+    Replay replay{m_Types, m_Fn, row.name, {}};
+    for (size_t i = 0; i < callee.m_Params.size(); ++i)
+    {
+        const auto k_Arg = "%a" + std::to_string(i);
+        replay.m_Values["%" + std::to_string(i)] =
+            callee.m_Pointees[i] ? m_Fn.Load(m_Fn.ParamAddr(k_Arg, callee.m_Pointees[i])) : m_Fn.Argument(k_Arg);
     }
     std::optional<Value> returned;
-    const auto text_body = arch_immediate_body(row, immediate);
-    if (!text_body) {
-        recipe_error(types, row.name, "immediate " + std::to_string(immediate) + " refused"); // E0852
-        close_function();
+    const auto k_TextBody = arch_immediate_body(row, immediate);
+    if (!k_TextBody)
+    {
+        RecipeError(m_Types, row.name, "immediate " + std::to_string(immediate) + " refused"); // E0852
+        CloseFunction();
         return;
     }
-    std::string_view body = *text_body;
-    while (!body.empty() && !has_failure()) {
+    std::string_view body = *k_TextBody;
+    while (!body.empty() && !HasFailure())
+    {
         const auto end = body.find('\n');
-        const auto text = body.substr(0, end);
+        const auto k_Text = body.substr(0, end);
         body = end == std::string_view::npos ? std::string_view{} : body.substr(end + 1);
-        if (replay.replay_line(text, returned)) {
+        if (replay.ReplayLine(k_Text, returned))
+        {
             break;
         }
     }
-    if (has_failure()) {
-        close_function();
+    if (HasFailure())
+    {
+        CloseFunction();
         return;
     }
-    if (callee.sret && returned) {
-        fn.store(*returned, fn.parameter("%ret", callee.sret));
-        fn.ret();
-    } else if (returned) {
-        fn.ret(*returned);
-    } else {
-        fn.ret();
+    if (callee.m_Sret && returned)
+    {
+        m_Fn.Store(*returned, m_Fn.ParamAddr("%ret", callee.m_Sret));
+        m_Fn.Ret();
     }
-    close_function();
+    else if (returned)
+    {
+        m_Fn.Ret(*returned);
+    }
+    else
+    {
+        m_Fn.Ret();
+    }
+    CloseFunction();
 }
 
-Value Backend::vendor_call(const Expr& e) {
+auto Backend::VendorCall(const Expr& e) -> Value
+{
     // The checker refused (E0802) a row of another arch's module, so the target's table has it.
-    const auto* row =
-        find_arch_intrinsic(program.m_Target->arch, std::string_view(e.m_Text).substr(12));
-    if (!row) {
-        recipe_error(types, e.m_Text, "no table row");
+    const auto* row = find_arch_intrinsic(m_Program.m_Target->arch, std::string_view(e.m_Text).substr(12));
+    if (!row)
+    {
+        RecipeError(m_Types, e.m_Text, "no table row");
         return {};
     }
     long long immediate = 0;
-    if (row->imm >= 0) { // checked constant (E0852); the thunk bakes it in, no argument
+    if (row->imm >= 0)
+    { // checked constant (E0852); the thunk bakes it in, no argument
         immediate = static_cast<long long>(*e.m_Args.at(static_cast<size_t>(row->imm))->m_Constant);
     }
-    const auto& callee = vendor_thunk(*row, immediate);
-    if (has_failure()) {
+    const auto& callee = VendorThunk(*row, immediate);
+    if (HasFailure())
+    {
         return {};
     }
     std::vector<Arg> arguments;
-    for (size_t i = 0, slot_index = 0; i < e.m_Args.size(); ++i) {
-        if (static_cast<int>(i) == row->imm) {
+    for (size_t i = 0, slotIndex = 0; i < e.m_Args.size(); ++i)
+    {
+        if (static_cast<int>(i) == row->imm)
+        {
             continue;
         }
-        const auto value = expression(*e.m_Args[i]);
-        const size_t param = slot_index++;
-        if (callee.pointees[param]) {
-            auto slot = scratch(e.m_Args[i]->m_Type);
-            fn.store(value, slot);
-            arguments.emplace_back(slot, types);
-        } else {
-            arguments.emplace_back(value);
+        const auto k_Value = Expression(*e.m_Args[i]);
+        const size_t k_Param = slotIndex++;
+        if (callee.m_Pointees[k_Param])
+        {
+            auto slot = Scratch(e.m_Args[i]->m_Type);
+            m_Fn.Store(k_Value, slot);
+            arguments.emplace_back(slot, m_Types);
+        }
+        else
+        {
+            arguments.emplace_back(k_Value);
         }
     }
-    if (callee.sret) {
-        auto dest = scratch(e.m_Type);
-        fn.call(callee, arguments, &dest);
-        return fn.load(dest);
+    if (callee.m_Sret)
+    {
+        const auto k_Dest = Scratch(e.m_Type);
+        m_Fn.Call(callee, arguments, &dest);
+        return m_Fn.Load(dest);
     }
-    if (const auto result = fn.call(callee, arguments)) {
-        return *result;
+    if (const auto k_Result = m_Fn.Call(callee, arguments))
+    {
+        return *k_Result;
     }
     return {};
 }

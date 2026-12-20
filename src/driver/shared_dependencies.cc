@@ -30,21 +30,21 @@
 namespace Agni {
 DevDepsKeyInput SharedDependencyPlan::Key(bool include_runtime) const {
   DevDepsKeyInput key;
-  key.triple = file_plan.triple;
-  key.arch = file_plan.selected->arch;
-  key.debug_name = file_plan.debug_name;
-  key.linker_identity = build_identity.request.toolchain.linker + "\n" +
+  key.m_Triple = file_plan.triple;
+  key.m_Arch = file_plan.selected->arch;
+  key.m_DebugName = file_plan.debug_name;
+  key.m_LinkerIdentity = build_identity.request.toolchain.linker + "\n" +
                         build_identity.request.toolchain.environment;
-  key.runtime_fp = build_identity.runtime_fp;
-  key.int128_fp = build_identity.int128_fp;
-  key.system_links = runtime.system_links;
+  key.m_RuntimeFp = build_identity.runtime_fp;
+  key.m_Int128Fp = build_identity.int128_fp;
+  key.m_SystemLinks = runtime.system_links;
 
-  key.include_runtime = include_runtime;
+  key.m_IncludeRuntime = include_runtime;
   return key;
 }
 
 void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
-  const size_t cgu_count = cgus.cgus.size();
+  const size_t cgu_count = cgus.m_Cgus.size();
   std::vector<CoffSymbolSummary> exe_summaries;
   bool exe_ok = true;
   for (size_t i = 0; i < cgu_count && exe_ok; ++i) {
@@ -84,7 +84,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
         continue;
       }
       cand_cgu_idx.push_back(i);
-      all_cand_key.std_members.push_back(StdBundleMember{
+      all_cand_key.m_StdMembers.push_back(StdBundleMember{
           artifacts.keys[i], artifacts.digests[i], artifacts.objects[i]});
     }
     bool all_vendor_digests_ok = true;
@@ -94,7 +94,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
           runtime.vendored.m_Archives[v], kObjectSizeLimit);
       if (raw_dig) {
         vendor_digests[v] = *raw_dig;
-        all_cand_key.vendor_members.push_back(DevDepsVendorMember{
+        all_cand_key.m_VendorMembers.push_back(DevDepsVendorMember{
             runtime.vendored.m_Archives[v].filename().string(), *raw_dig,
             runtime.vendored.m_Archives[v]});
       } else {
@@ -118,32 +118,32 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
       candidates.reserve(cand_cgu_idx.size() + cand_vendor_idx.size() + 1);
       for (const size_t i : cand_cgu_idx) {
         DevDepsCandidate cand;
-        cand.kind = DevDepsCandidate::Kind::kStdCgu;
+        cand.m_Kind = DevDepsCandidate::Kind::StdCgu;
         const std::string key_str = "o:" + ToHex(artifacts.digests[i]);
-        cand.eligible =
+        cand.m_Eligible =
             InspectCachedCoff(key_str, artifacts.objects[i], kObjectSizeLimit,
-                              false, cand.symbols);
+                              false, cand.m_Symbols);
         candidates.push_back(std::move(cand));
       }
       const size_t vendor_start = candidates.size();
       for (const size_t v : cand_vendor_idx) {
         DevDepsCandidate cand;
-        cand.kind = DevDepsCandidate::Kind::kVendorArchive;
+        cand.m_Kind = DevDepsCandidate::Kind::VendorArchive;
         if (!vendor_digests[v].empty()) {
-          cand.eligible = InspectCachedCoff(
+          cand.m_Eligible = InspectCachedCoff(
               "a:" + vendor_digests[v], runtime.vendored.m_Archives[v],
-              kObjectSizeLimit, true, cand.symbols);
+              kObjectSizeLimit, true, cand.m_Symbols);
         } else {
-          cand.eligible = false;
+          cand.m_Eligible = false;
         }
         candidates.push_back(std::move(cand));
       }
       {
         DevDepsCandidate rt_cand;
-        rt_cand.kind = DevDepsCandidate::Kind::kRuntime;
-        rt_cand.eligible = InspectCachedCoff(
+        rt_cand.m_Kind = DevDepsCandidate::Kind::Runtime;
+        rt_cand.m_Eligible = InspectCachedCoff(
             "rt:" + build_identity.runtime_fp, runtime.linked_runtime,
-            kObjectSizeLimit, false, rt_cand.symbols);
+            kObjectSizeLimit, false, rt_cand.m_Symbols);
         candidates.push_back(std::move(rt_cand));
       }
       const auto mask = PartitionDevDepsWindows(exe_summaries, candidates);
@@ -158,16 +158,16 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
           }
           if (k < vendor_start) {
             const size_t cgu_i = cand_cgu_idx[k];
-            key_in.std_members.push_back(
+            key_in.m_StdMembers.push_back(
                 StdBundleMember{artifacts.keys[cgu_i], artifacts.digests[cgu_i],
                                 artifacts.objects[cgu_i]});
           } else if (k < vendor_start + cand_vendor_idx.size()) {
             const size_t v = cand_vendor_idx[k - vendor_start];
-            key_in.vendor_members.push_back(DevDepsVendorMember{
+            key_in.m_VendorMembers.push_back(DevDepsVendorMember{
                 runtime.vendored.m_Archives[v].filename().string(),
                 vendor_digests[v], runtime.vendored.m_Archives[v]});
           }
-          for (const auto& sym : candidates[k].symbols.defined_code) {
+          for (const auto& sym : candidates[k].m_Symbols.m_DefinedCode) {
             if (IsExportableDevDepsSymbol(sym)) {
               export_syms.push_back(sym);
             }
@@ -219,7 +219,7 @@ void SharedDependencyPlan::PrepareElf(SharedDependencies& shared) const {
       all_digests_ok = false;
       break;
     }
-    key_in.vendor_members.push_back(
+    key_in.m_VendorMembers.push_back(
         DevDepsVendorMember{archive.filename().string(), *raw_dig, archive});
   }
   if (all_digests_ok) {
@@ -248,7 +248,7 @@ void SharedDependencyPlan::PrepareElf(SharedDependencies& shared) const {
 SharedDependencies SharedDependencyPlan::Prepare(
     bool windows_os, bool use_persistent_link_cache) const {
   SharedDependencies shared;
-  shared.units.resize(cgus.cgus.size(), false);
+  shared.units.resize(cgus.m_Cgus.size(), false);
   shared.archives.resize(runtime.vendored.m_Archives.size(), false);
   if (file_plan.dev_shared_deps_active && use_persistent_link_cache &&
       !(windows_os && file_request.link_cpp)) {

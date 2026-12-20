@@ -27,7 +27,7 @@ auto Checker::NaturalAlignment(const Type& type) -> uint64_t
     {
         return 1;
     }
-    return k_Laid ? m_LayoutTypes.alignment(*k_Laid) : 1;
+    return k_Laid ? m_LayoutTypes.Alignment(*k_Laid) : 1;
 }
 // H3.3a (history.md#layout-control "Bitfields", L18): a constant written to a
 // `@layout::bits(W)` field must fit W bits (run-time values: P0004 in lowering).

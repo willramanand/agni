@@ -67,10 +67,10 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
   auto planned_cgus =
       TryPlanPartition(program, file_request.opt_level, ReachabilityOptions{});
   if (!planned_cgus) {
-    if (planned_cgus.error().kind == ReachabilityError::Kind::kSummaryStale) {
+    if (planned_cgus.error().m_Kind == ReachabilityError::Kind::SummaryStale) {
       return std::unexpected(SummaryStale{});
     }
-    return fail("E9000", planned_cgus.error().message);
+    return fail("E9000", planned_cgus.error().m_Message);
   }
   if (!source.m_Diagnostics.empty()) {
     return 1;
@@ -132,38 +132,38 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
     return true;
   };
   const progress::Scope codegen_stage(progress::Stage::codegen,
-                                      cgus.cgus.size());
-  for (std::size_t cgu = 0; cgu < cgus.cgus.size(); ++cgu) {
+                                      cgus.m_Cgus.size());
+  for (std::size_t cgu = 0; cgu < cgus.m_Cgus.size(); ++cgu) {
     const progress::Step step(nullptr);
     if (allow_fast_obj &&
         FastX64Eligible(*file_plan.selected, file_request.opt_level,
-                        lowering_options, cgus.cgus[cgu], false,
+                        lowering_options, cgus.m_Cgus[cgu], false,
                         file_plan.thin_lto, check_sinks_obj)) {
       auto fast = EmitCguFastX64(program, cgus, cgu, lowering_options);
-      if (!fast.supported &&
-          fast.failure != Lowering::LowerFailureKind::None) {
-        if (fast.failure == Lowering::LowerFailureKind::SummaryStale) {
+      if (!fast.m_Supported &&
+          fast.m_Failure != Lowering::LowerFailureKind::None) {
+        if (fast.m_Failure == Lowering::LowerFailureKind::SummaryStale) {
           return std::unexpected(SummaryStale{});
         }
-        if (fast.failure == Lowering::LowerFailureKind::Diagnostic &&
-            fast.diagnostic) {
-          const auto& d = *fast.diagnostic;
-          const Source& loc_src = d.source ? *d.source : source;
-          RecordFailure(source, Diagnostic{d.code, d.message, d.span,
-                                           loc_src.Locate(d.span)});
+        if (fast.m_Failure == Lowering::LowerFailureKind::Diagnostic &&
+            fast.m_Diagnostic) {
+          const auto& d = *fast.m_Diagnostic;
+          const Source& loc_src = d.m_Source ? *d.m_Source : source;
+          RecordFailure(source, Diagnostic{d.m_Code, d.m_Message, d.m_Span,
+                                           loc_src.Locate(d.m_Span)});
           return 1;
         }
-        return fail("E9000", fast.fallback_reason);
+        return fail("E9000", fast.m_FallbackReason);
       }
-      if (fast.supported) {
+      if (fast.m_Supported) {
         if (auto wr = TryWriteWholeFile(
                 file_request.output / ("cgu-" + std::to_string(cgu) + ".o"),
-                fast.object);
+                fast.m_Object);
             !wr) {
           return fail("E9000", wr.error());
         }
-        timings.counters.functions_lowered += fast.counts.functions;
-        timings.counters.ir_instructions += fast.counts.instructions;
+        timings.counters.functions_lowered += fast.m_Counts.m_Functions;
+        timings.counters.ir_instructions += fast.m_Counts.m_Instructions;
         ++timings.counters.cgus_built;
         ++timings.counters.fast_cgus;
         continue;
@@ -180,43 +180,43 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
     Lowering::LowerFailureKind failure = Lowering::LowerFailureKind::None;
     Lowering::LowerDiagnostic diag;
     auto lowered = LowerToLlvm(program, cgus, cgu, lowering_options,
-                               built.context, false, nullptr, &failure, &diag);
+                               built.m_Context, false, nullptr, &failure, &diag);
     if (!lowered) {
       if (failure == Lowering::LowerFailureKind::SummaryStale) {
         return std::unexpected(SummaryStale{});
       }
       if (failure == Lowering::LowerFailureKind::Diagnostic) {
-        const Source& loc_src = diag.source ? *diag.source : source;
-        RecordFailure(source, Diagnostic{diag.code, diag.message, diag.span,
-                                         loc_src.Locate(diag.span)});
+        const Source& loc_src = diag.m_Source ? *diag.m_Source : source;
+        RecordFailure(source, Diagnostic{diag.m_Code, diag.m_Message, diag.m_Span,
+                                         loc_src.Locate(diag.m_Span)});
         return 1;
       }
       return fail("E9000", lowered.error());
     }
-    built.module = *lowered;
+    built.m_Module = *lowered;
     char* message = nullptr;
-    if (built.api.LLVMVerifyModule(built.module, LLVMReturnStatusAction,
+    if (built.m_Api.m_LlvmVerifyModule(built.m_Module, LLVMReturnStatusAction,
                                    &message)) {
       return fail("E9000",
                   "internal compiler error: LLVM rejected the generated IR: " +
-                      TakeLlvmMessage(built.api, message, "no diagnostic") +
+                      TakeLlvmMessage(built.m_Api, message, "no diagnostic") +
                       "; please report");
     } else if (message) {
-      built.api.LLVMDisposeMessage(message);
+      built.m_Api.m_LlvmDisposeMessage(message);
     }
     const auto emitted =
-        EmitObject(built.module,
+        EmitObject(built.m_Module,
                    {file_plan.triple, file_plan.optimize, true, check_sinks_obj,
                     false, false, false, llvm_target_cpu(file_plan.build),
                     llvm_target_features(file_plan.build),
                     file_request.opt_level, file_plan.thin_lto},
                    DriverLlvmPool());
-    if (!emitted.error.empty()) {
-      return fail("E9001", "LLVM object generation failed: " + emitted.error);
+    if (!emitted.m_Error.empty()) {
+      return fail("E9001", "LLVM object generation failed: " + emitted.m_Error);
     }
     if (auto wr = TryWriteWholeFile(
             file_request.output / ("cgu-" + std::to_string(cgu) + ".o"),
-            emitted.object);
+            emitted.m_Object);
         !wr) {
       return fail("E9000", wr.error());
     }
@@ -253,7 +253,7 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
   source.Report(file_request.json, session.checks, "build", file_request.target,
                 std::cout, std::cerr, false, file_request.version);
   if (!file_request.json) {
-    std::cout << "Emitted " << cgus.cgus.size() << " object(s) to "
+    std::cout << "Emitted " << cgus.m_Cgus.size() << " object(s) to "
               << file_request.output.string() << '\n';
   }
   return 0;

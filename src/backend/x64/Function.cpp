@@ -13,324 +13,378 @@
 #include "backend/x64/ValueTypes.hpp"
 #include "ir/Builder.hpp"
 
-namespace Agni::x64 {
+namespace Agni::X64
+{
 
 using Lowering::AtomicOrder;
 using Lowering::IrTypeNode;
 
-void FunctionEncoder::EmitInstruction(const FastInst& inst, uint32_t bi) {
-  switch (inst.kind) {
-    case InstKind::kLoad: {
-      LoadScalarGpr(inst.a, environment_.types.ptr(), kR9);
-      if (IsFpType(inst.type)) {
-        const bool is_f64 = inst.type->kind == IrTypeNode::Double;
-        assembler_.MovfpLoad(is_f64, kXmm0, kR9, 0);
-        StoreSlotFp(inst.result, is_f64, kXmm0);
-      } else if (IsI128(inst.type)) {
-        assembler_.LoadMem(8, kRax, kR9, 0);
-        assembler_.LoadMem(8, kRdx, kR9, 8);
-        StoreSlotI128(inst.result, kRax, kRdx);
-      } else if (IsScalarType(inst.type)) {
-        assembler_.LoadMem(ValBytes(inst.type), kRax, kR9, 0);
-        StoreSlotGpr(inst.result, inst.type, kRax);
-      } else {
-        const uint64_t sz = environment_.types.alloc_size(inst.type);
-        assembler_.LeaMem(kR10, kRbp, -function_.vals[inst.result].rbp_off);
-        EmitCopyBytes(kR10, kR9, sz);
-      }
-      break;
-    }
-    case InstKind::kStore: {
-      LoadScalarGpr(inst.b, environment_.types.ptr(), kR9);
-      StoreValToMem(inst.a, inst.type, kR9, 0);
-      break;
-    }
-    case InstKind::kAtomicLoad: {
-      const unsigned b = ValBytes(inst.type);
-      LoadScalarGpr(inst.a, environment_.types.ptr(), kR9);
-      // On x86-64 TSO, naturally aligned MOV provides Acquire/SeqCst load
-      // semantics when paired with locked/XCHG SeqCst stores.
-      assembler_.LoadMem(b, kRax, kR9, 0);
-      StoreSlotGpr(inst.result, inst.type, kRax);
-      break;
-    }
-    case InstKind::kAtomicStore: {
-      const unsigned b = ValBytes(inst.type);
-      const auto order = static_cast<AtomicOrder>(inst.op);
-      LoadScalarGpr(inst.a, inst.type, kRax);
-      LoadScalarGpr(inst.b, environment_.types.ptr(), kR9);
-      if (order == AtomicOrder::SeqCst) {
-        assembler_.XchgMemR(b, kR9, 0, kRax);  // implicitly locked full barrier
-      } else {
-        assembler_.StoreMem(b, kR9, 0, kRax);
-      }
-      break;
-    }
-    case InstKind::kAtomicRmw:
-      EmitAtomicRmw(inst);
-      break;
-    case InstKind::kCmpXchg: {
-      const unsigned b = ValBytes(inst.type2);
-      LoadScalarGpr(inst.a, environment_.types.ptr(), kR9);
-      LoadScalarGpr(inst.b, inst.type2, kRax);
-      LoadScalarGpr(inst.c, inst.type2, kRcx);
-      assembler_.LockCmpxchgMemR(b, kR9, 0, kRcx);
-      assembler_.Setcc(kCcE, kRdx);
-      const int32_t dst_off = function_.vals[inst.result].rbp_off;
-      const auto ok_off =
-          PhysicalFieldOffset(environment_.types, inst.type, 1);
-      if (!ok_off) {
-        FailUnsupported(ok_off.error());
-        return;
-      }
-      assembler_.StoreMem(b, kRbp, -dst_off, kRax);
-      assembler_.StoreMem(1, kRbp, -dst_off + static_cast<int32_t>(*ok_off),
-                          kRdx);
-      break;
-    }
-    case InstKind::kFence: {
-      const bool single_thread = inst.target1 != 0;
-      const auto order = static_cast<AtomicOrder>(inst.op);
-      if (!single_thread && order == AtomicOrder::SeqCst) {
-        assembler_.Mfence();
-      }
-      break;
-    }
-    case InstKind::kGep:
-      EmitGep(inst);
-      break;
-    case InstKind::kICmp:
-      EmitICmp(inst);
-      break;
-    case InstKind::kFCmp:
-      EmitFCmp(inst);
-      break;
-    case InstKind::kSelect: {
-      LoadScalarGpr(inst.a, environment_.types.i1(), kRax);
-      const uint32_t take_b = assembler_.NewLabel(),
-                     done = assembler_.NewLabel();
-      assembler_.TestR8Imm8(kRax, 1);
-      assembler_.Jcc(kCcE, take_b);
-      StoreValToMem(inst.b, inst.type, kRbp,
-                    -function_.vals[inst.result].rbp_off);
-      assembler_.Jmp(done);
-      assembler_.Bind(take_b);
-      StoreValToMem(inst.c, inst.type, kRbp,
-                    -function_.vals[inst.result].rbp_off);
-      assembler_.Bind(done);
-      break;
-    }
-    case InstKind::kBinary:
-      EmitBinary(inst);
-      break;
-    case InstKind::kFNeg: {
-      const bool is_f64 = inst.type->kind == IrTypeNode::Double;
-      const unsigned b = is_f64 ? 8U : 4U;
-      LoadScalarGpr(inst.a, inst.type, kRax);
-      assembler_.MovImm64(kRcx, is_f64 ? 0x8000000000000000ULL : 0x80000000ULL);
-      assembler_.XorRr(b, kRax, kRcx);
-      StoreSlotGpr(inst.result, inst.type, kRax);
-      break;
-    }
-    case InstKind::kCast:
-      EmitCast(inst);
-      break;
-    case InstKind::kExtract: {
-      const auto foff =
-          PhysicalFieldOffset(environment_.types, inst.type2, inst.op);
-      if (!foff) {
-        FailUnsupported(foff.error());
-        return;
-      }
-      const uint64_t fsz = environment_.types.alloc_size(inst.type);
-      if (fsz == 0) {
+void FunctionEncoder::EmitInstruction(const FastInst& inst, uint32_t bi)
+{
+    switch (inst.m_Kind)
+    {
+    case InstKind::Load:
+    {
+        LoadScalarGpr(inst.m_A, m_Environment.m_Types.Ptr(), R9);
+        if (IsFpType(inst.m_Type))
+        {
+            const bool k_IsF64 = inst.m_Type->m_Kind == IrTypeNode::Kind::Double;
+            m_Assembler.MovfpLoad(k_IsF64, Xmm0, R9, 0);
+            StoreSlotFp(inst.m_Result, k_IsF64, Xmm0);
+        }
+        else if (IsI128(inst.m_Type))
+        {
+            m_Assembler.LoadMem(8, Rax, R9, 0);
+            m_Assembler.LoadMem(8, Rdx, R9, 8);
+            StoreSlotI128(inst.m_Result, Rax, Rdx);
+        }
+        else if (IsScalarType(inst.m_Type))
+        {
+            m_Assembler.LoadMem(ValBytes(inst.m_Type), Rax, R9, 0);
+            StoreSlotGpr(inst.m_Result, inst.m_Type, Rax);
+        }
+        else
+        {
+            const uint64_t k_Sz = m_Environment.m_Types.AllocSize(inst.m_Type);
+            m_Assembler.LeaMem(R10, Rbp, -m_Function.m_Vals[inst.m_Result].m_RbpOff);
+            EmitCopyBytes(R10, R9, k_Sz);
+        }
         break;
-      }
-      const auto& agg_v = function_.vals[DecodeIdx(inst.a)];
-      if (agg_v.kind == ValKind::kPoison) {
-        assembler_.LeaMem(kR10, kRbp, -function_.vals[inst.result].rbp_off);
-        EmitZeroBytes(kR10, fsz);
-      } else {
-        assembler_.LeaMem(kR10, kRbp, -function_.vals[inst.result].rbp_off);
-        assembler_.LeaMem(kR11, kRbp,
-                          -agg_v.rbp_off + static_cast<int32_t>(*foff));
-        EmitCopyBytes(kR10, kR11, fsz);
-      }
-      break;
     }
-    case InstKind::kInsert: {
-      const uint64_t agg_sz = environment_.types.alloc_size(inst.type);
-      const int32_t dst_off = function_.vals[inst.result].rbp_off;
-      const auto& agg_v = function_.vals[DecodeIdx(inst.a)];
-      if (agg_v.kind == ValKind::kPoison) {
-        assembler_.LeaMem(kR10, kRbp, -dst_off);
-        EmitZeroBytes(kR10, agg_sz);
-      } else if (agg_sz > 0) {
-        assembler_.LeaMem(kR10, kRbp, -dst_off);
-        assembler_.LeaMem(kR11, kRbp, -agg_v.rbp_off);
-        EmitCopyBytes(kR10, kR11, agg_sz);
-      }
-      const auto foff =
-          PhysicalFieldOffset(environment_.types, inst.type, inst.op);
-      if (!foff) {
-        FailUnsupported(foff.error());
-        return;
-      }
-      StoreValToMem(inst.c, inst.type2, kRbp,
-                    -dst_off + static_cast<int32_t>(*foff));
-      break;
+    case InstKind::Store:
+    {
+        LoadScalarGpr(inst.m_B, m_Environment.m_Types.Ptr(), R9);
+        StoreValToMem(inst.m_A, inst.m_Type, R9, 0);
+        break;
     }
-    case InstKind::kCall: {
-      const std::string sym = Lowering::symbol_of(inst.callee);
-      if (sym.starts_with("llvm.")) {
-        EmitIntrinsic(inst);
-      } else {
-        EmitCall(inst, false);
-      }
-      break;
+    case InstKind::AtomicLoad:
+    {
+        const unsigned k_B = ValBytes(inst.m_Type);
+        LoadScalarGpr(inst.m_A, m_Environment.m_Types.Ptr(), R9);
+        // On x86-64 TSO, naturally aligned MOV provides Acquire/SeqCst load
+        // semantics when paired with locked/XCHG SeqCst stores.
+        m_Assembler.LoadMem(k_B, Rax, R9, 0);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Rax);
+        break;
     }
-    case InstKind::kCallIndirect: {
-      EmitCall(inst, true);
-      break;
-    }
-    case InstKind::kBr: {
-      EmitPhiCopies(bi, inst.target1);
-      if (inst.target1 != bi + 1) {
-        assembler_.Jmp(block_labels_[inst.target1]);
-      }
-      break;
-    }
-    case InstKind::kCondBr: {
-      LoadScalarGpr(inst.a, environment_.types.i1(), kRax);
-      assembler_.TestR8Imm8(kRax, 1);
-      const bool yes_phi = HasPhiCopies(bi, inst.target1);
-      const bool no_phi = HasPhiCopies(bi, inst.target2);
-      if (!yes_phi && !no_phi) {
-        assembler_.Jcc(kCcNe, block_labels_[inst.target1]);
-        if (inst.target2 != bi + 1) {
-          assembler_.Jmp(block_labels_[inst.target2]);
+    case InstKind::AtomicStore:
+    {
+        const unsigned k_B = ValBytes(inst.m_Type);
+        const auto k_Order = static_cast<AtomicOrder>(inst.m_Op);
+        LoadScalarGpr(inst.m_A, inst.m_Type, Rax);
+        LoadScalarGpr(inst.m_B, m_Environment.m_Types.Ptr(), R9);
+        if (k_Order == AtomicOrder::SeqCst)
+        {
+            m_Assembler.XchgMemR(k_B, R9, 0, Rax); // implicitly locked full barrier
         }
-      } else {
-        const uint32_t no_tramp = assembler_.NewLabel();
-        assembler_.Jcc(kCcE, no_tramp);
-        EmitPhiCopies(bi, inst.target1);
-        assembler_.Jmp(block_labels_[inst.target1]);
-        assembler_.Bind(no_tramp);
-        EmitPhiCopies(bi, inst.target2);
-        if (inst.target2 != bi + 1) {
-          assembler_.Jmp(block_labels_[inst.target2]);
+        else
+        {
+            m_Assembler.StoreMem(k_B, R9, 0, Rax);
         }
-      }
-      break;
+        break;
     }
-    case InstKind::kSwitch:
-      EmitSwitch(inst, bi);
-      break;
-    case InstKind::kRet:
-      EmitRet(inst);
-      break;
-    case InstKind::kRetVoid: {
-      if (function_.callee.sret) {
-        // Return sret pointer in RAX (matches Win64 & SysV sret ABI).
-        assembler_.LoadMem(8, kRax, kRbp,
-                           -function_.vals[function_.param_vals[0]].rbp_off);
-      }
-      assembler_.Jmp(epilogue_label_);
-      break;
+    case InstKind::AtomicRmw:
+        EmitAtomicRmw(inst);
+        break;
+    case InstKind::CmpXchg:
+    {
+        const unsigned k_B = ValBytes(inst.m_Type2);
+        LoadScalarGpr(inst.m_A, m_Environment.m_Types.Ptr(), R9);
+        LoadScalarGpr(inst.m_B, inst.m_Type2, Rax);
+        LoadScalarGpr(inst.m_C, inst.m_Type2, Rcx);
+        m_Assembler.LockCmpxchgMemR(k_B, R9, 0, Rcx);
+        m_Assembler.Setcc(CcE, Rdx);
+        const int32_t k_DstOff = m_Function.m_Vals[inst.m_Result].m_RbpOff;
+        const auto k_OkOff = PhysicalFieldOffset(m_Environment.m_Types, inst.m_Type, 1);
+        if (!k_OkOff)
+        {
+            FailUnsupported(k_OkOff.error());
+            return;
+        }
+        m_Assembler.StoreMem(k_B, Rbp, -k_DstOff, Rax);
+        m_Assembler.StoreMem(1, Rbp, -k_DstOff + static_cast<int32_t>(*k_OkOff), Rdx);
+        break;
     }
-    case InstKind::kUnreachable: {
-      assembler_.Ud2();
-      break;
+    case InstKind::Fence:
+    {
+        const bool k_SingleThread = inst.m_Target1 != 0;
+        const auto k_Order = static_cast<AtomicOrder>(inst.m_Op);
+        if (!k_SingleThread && k_Order == AtomicOrder::SeqCst)
+        {
+            m_Assembler.Mfence();
+        }
+        break;
     }
-  }
+    case InstKind::Gep:
+        EmitGep(inst);
+        break;
+    case InstKind::ICmp:
+        EmitICmp(inst);
+        break;
+    case InstKind::FCmp:
+        EmitFCmp(inst);
+        break;
+    case InstKind::Select:
+    {
+        LoadScalarGpr(inst.m_A, m_Environment.m_Types.I1(), Rax);
+        const uint32_t k_TakeB = m_Assembler.NewLabel();
+        const uint32_t k_Done = m_Assembler.NewLabel();
+        m_Assembler.TestR8Imm8(Rax, 1);
+        m_Assembler.Jcc(CcE, k_TakeB);
+        StoreValToMem(inst.m_B, inst.m_Type, Rbp, -m_Function.m_Vals[inst.m_Result].m_RbpOff);
+        m_Assembler.Jmp(k_Done);
+        m_Assembler.Bind(k_TakeB);
+        StoreValToMem(inst.m_C, inst.m_Type, Rbp, -m_Function.m_Vals[inst.m_Result].m_RbpOff);
+        m_Assembler.Bind(k_Done);
+        break;
+    }
+    case InstKind::Binary:
+        EmitBinary(inst);
+        break;
+    case InstKind::FNeg:
+    {
+        const bool k_IsF64 = inst.m_Type->m_Kind == IrTypeNode::Kind::Double;
+        const unsigned k_B = k_IsF64 ? 8U : 4U;
+        LoadScalarGpr(inst.m_A, inst.m_Type, Rax);
+        m_Assembler.MovImm64(Rcx, k_IsF64 ? 0x8000000000000000ULL : 0x80000000ULL);
+        m_Assembler.XorRr(k_B, Rax, Rcx);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Rax);
+        break;
+    }
+    case InstKind::Cast:
+        EmitCast(inst);
+        break;
+    case InstKind::Extract:
+    {
+        const auto k_Foff = PhysicalFieldOffset(m_Environment.m_Types, inst.m_Type2, inst.m_Op);
+        if (!k_Foff)
+        {
+            FailUnsupported(k_Foff.error());
+            return;
+        }
+        const uint64_t k_Fsz = m_Environment.m_Types.AllocSize(inst.m_Type);
+        if (k_Fsz == 0)
+        {
+            break;
+        }
+        const auto& aggV = m_Function.m_Vals[DecodeIdx(inst.m_A)];
+        if (aggV.m_Kind == ValKind::Poison)
+        {
+            m_Assembler.LeaMem(R10, Rbp, -m_Function.m_Vals[inst.m_Result].m_RbpOff);
+            EmitZeroBytes(R10, k_Fsz);
+        }
+        else
+        {
+            m_Assembler.LeaMem(R10, Rbp, -m_Function.m_Vals[inst.m_Result].m_RbpOff);
+            m_Assembler.LeaMem(R11, Rbp, -aggV.m_RbpOff + static_cast<int32_t>(*k_Foff));
+            EmitCopyBytes(R10, R11, k_Fsz);
+        }
+        break;
+    }
+    case InstKind::Insert:
+    {
+        const uint64_t k_AggSz = m_Environment.m_Types.AllocSize(inst.m_Type);
+        const int32_t k_DstOff = m_Function.m_Vals[inst.m_Result].m_RbpOff;
+        const auto& aggV = m_Function.m_Vals[DecodeIdx(inst.m_A)];
+        if (aggV.m_Kind == ValKind::Poison)
+        {
+            m_Assembler.LeaMem(R10, Rbp, -k_DstOff);
+            EmitZeroBytes(R10, k_AggSz);
+        }
+        else if (k_AggSz > 0)
+        {
+            m_Assembler.LeaMem(R10, Rbp, -k_DstOff);
+            m_Assembler.LeaMem(R11, Rbp, -aggV.m_RbpOff);
+            EmitCopyBytes(R10, R11, k_AggSz);
+        }
+        const auto k_Foff = PhysicalFieldOffset(m_Environment.m_Types, inst.m_Type, inst.m_Op);
+        if (!k_Foff)
+        {
+            FailUnsupported(k_Foff.error());
+            return;
+        }
+        StoreValToMem(inst.m_C, inst.m_Type2, Rbp, -k_DstOff + static_cast<int32_t>(*k_Foff));
+        break;
+    }
+    case InstKind::Call:
+    {
+        const std::string k_Sym = Lowering::SymbolOf(inst.m_Callee);
+        if (k_Sym.starts_with("llvm."))
+        {
+            EmitIntrinsic(inst);
+        }
+        else
+        {
+            EmitCall(inst, false);
+        }
+        break;
+    }
+    case InstKind::CallIndirect:
+    {
+        EmitCall(inst, true);
+        break;
+    }
+    case InstKind::Br:
+    {
+        EmitPhiCopies(bi, inst.m_Target1);
+        if (inst.m_Target1 != bi + 1)
+        {
+            m_Assembler.Jmp(m_BlockLabels[inst.m_Target1]);
+        }
+        break;
+    }
+    case InstKind::CondBr:
+    {
+        LoadScalarGpr(inst.m_A, m_Environment.m_Types.I1(), Rax);
+        m_Assembler.TestR8Imm8(Rax, 1);
+        const bool k_YesPhi = HasPhiCopies(bi, inst.m_Target1);
+        const bool k_NoPhi = HasPhiCopies(bi, inst.m_Target2);
+        if (!k_YesPhi && !k_NoPhi)
+        {
+            m_Assembler.Jcc(CcNe, m_BlockLabels[inst.m_Target1]);
+            if (inst.m_Target2 != bi + 1)
+            {
+                m_Assembler.Jmp(m_BlockLabels[inst.m_Target2]);
+            }
+        }
+        else
+        {
+            const uint32_t k_NoTramp = m_Assembler.NewLabel();
+            m_Assembler.Jcc(CcE, k_NoTramp);
+            EmitPhiCopies(bi, inst.m_Target1);
+            m_Assembler.Jmp(m_BlockLabels[inst.m_Target1]);
+            m_Assembler.Bind(k_NoTramp);
+            EmitPhiCopies(bi, inst.m_Target2);
+            if (inst.m_Target2 != bi + 1)
+            {
+                m_Assembler.Jmp(m_BlockLabels[inst.m_Target2]);
+            }
+        }
+        break;
+    }
+    case InstKind::Switch:
+        EmitSwitch(inst, bi);
+        break;
+    case InstKind::Ret:
+        EmitRet(inst);
+        break;
+    case InstKind::RetVoid:
+    {
+        if (m_Function.m_Callee.m_Sret)
+        {
+            // Return sret pointer in RAX (matches Win64 & SysV sret ABI).
+            m_Assembler.LoadMem(8, Rax, Rbp, -m_Function.m_Vals[m_Function.m_ParamVals[0]].m_RbpOff);
+        }
+        m_Assembler.Jmp(m_EpilogueLabel);
+        break;
+    }
+    case InstKind::Unreachable:
+    {
+        m_Assembler.Ud2();
+        break;
+    }
+    }
 }
 
-EncodedFunction FunctionEncoder::Encode() {
-  const auto frame_size = PlanFrame();
-  if (HasError()) {
-    return {{}, {}, {}, error_.empty() ? assembler_.Error() : error_};
-  }
-  EmitPrologue(frame_size);
-  if (HasError()) {
-    return {{}, {}, {}, error_.empty() ? assembler_.Error() : error_};
-  }
-  // Allocate assembler labels for every basic block
-  block_labels_.resize(function_.blocks.size());
-  for (size_t b = 0; b < function_.blocks.size(); ++b) {
-    block_labels_[b] = assembler_.NewLabel();
-  }
-
-  epilogue_label_ = assembler_.NewLabel();
-  const auto return_plan_res =
-      PlanReturnAbi(environment_.types, function_.callee);
-  if (!return_plan_res) {
-    FailUnsupported(return_plan_res.error());
-    return {{}, {}, {}, error_};
-  }
-  return_plan_ = *return_plan_res;
-  // Emit each basic block (collecting --debug=lines entries if enabled)
-  std::vector<DbgLineEntry> fn_lines;
-  if (environment_.debug_lines && function_.has_debug) {
-    if (function_.is_artificial) {
-      fn_lines.push_back(DbgLineEntry{0U, 0U, 0U});
-    } else if (function_.dbg_line > 0) {
-      fn_lines.push_back(DbgLineEntry{0U, function_.dbg_line, 1U});
+auto FunctionEncoder::Encode() -> EncodedFunction
+{
+    const auto k_FrameSize = PlanFrame();
+    if (HasError())
+    {
+        return {{}, {}, {}, m_Error.empty() ? m_Assembler.Error() : m_Error};
     }
-  }
-  for (uint32_t bi = 0; bi < static_cast<uint32_t>(function_.blocks.size());
-       ++bi) {
-    assembler_.Bind(block_labels_[bi]);
-    const auto& blk = function_.blocks[bi];
-    for (const auto& inst : blk.insts) {
-      const uint32_t inst_start_off =
-          static_cast<uint32_t>(assembler_.Code().size());
-      EmitInstruction(inst, bi);
-      if (HasError()) {
-        return {{}, {}, {}, error_.empty() ? assembler_.Error() : error_};
-      }
-      const uint32_t inst_end_off =
-          static_cast<uint32_t>(assembler_.Code().size());
-      if (environment_.debug_lines && function_.has_debug &&
-          !function_.is_artificial && inst.dbg_line > 0 &&
-          inst_end_off > inst_start_off) {
-        if (fn_lines.empty() || fn_lines.back().line != inst.dbg_line ||
-            fn_lines.back().col != inst.dbg_col) {
-          if (!fn_lines.empty() && fn_lines.back().offset == inst_start_off) {
-            fn_lines.back().line = inst.dbg_line;
-            fn_lines.back().col = inst.dbg_col;
-          } else {
-            fn_lines.push_back(
-                DbgLineEntry{inst_start_off, inst.dbg_line, inst.dbg_col});
-          }
+    EmitPrologue(k_FrameSize);
+    if (HasError())
+    {
+        return {{}, {}, {}, m_Error.empty() ? m_Assembler.Error() : m_Error};
+    }
+    // Allocate assembler labels for every basic block
+    m_BlockLabels.resize(m_Function.m_Blocks.size());
+    for (size_t b = 0; b < m_Function.m_Blocks.size(); ++b)
+    {
+        m_BlockLabels[b] = m_Assembler.NewLabel();
+    }
+
+    m_EpilogueLabel = m_Assembler.NewLabel();
+    const auto k_ReturnPlanRes = PlanReturnAbi(m_Environment.m_Types, m_Function.m_Callee);
+    if (!k_ReturnPlanRes)
+    {
+        FailUnsupported(k_ReturnPlanRes.error());
+        return {{}, {}, {}, m_Error};
+    }
+    m_ReturnPlan = *k_ReturnPlanRes;
+    // Emit each basic block (collecting --debug=lines entries if enabled)
+    std::vector<DbgLineEntry> fnLines;
+    if (m_Environment.m_DebugLines && m_Function.m_HasDebug)
+    {
+        if (m_Function.m_IsArtificial)
+        {
+            fnLines.push_back(DbgLineEntry{0U, 0U, 0U});
         }
-      }
+        else if (m_Function.m_DbgLine > 0)
+        {
+            fnLines.push_back(DbgLineEntry{0U, m_Function.m_DbgLine, 1U});
+        }
     }
-  }
+    for (uint32_t bi = 0; bi < static_cast<uint32_t>(m_Function.m_Blocks.size()); ++bi)
+    {
+        m_Assembler.Bind(m_BlockLabels[bi]);
+        const auto& blk = m_Function.m_Blocks[bi];
+        for (const auto& inst : blk.m_Insts)
+        {
+            const uint32_t k_InstStartOff = static_cast<uint32_t>(m_Assembler.Code().size());
+            EmitInstruction(inst, bi);
+            if (HasError())
+            {
+                return {{}, {}, {}, m_Error.empty() ? m_Assembler.Error() : m_Error};
+            }
+            const uint32_t k_InstEndOff = static_cast<uint32_t>(m_Assembler.Code().size());
+            if (m_Environment.m_DebugLines && m_Function.m_HasDebug && !m_Function.m_IsArtificial &&
+                inst.m_DbgLine > 0 && k_InstEndOff > k_InstStartOff)
+            {
+                if (fnLines.empty() || fnLines.back().m_Line != inst.m_DbgLine || fnLines.back().m_Col != inst.m_DbgCol)
+                {
+                    if (!fnLines.empty() && fnLines.back().m_Offset == k_InstStartOff)
+                    {
+                        fnLines.back().m_Line = inst.m_DbgLine;
+                        fnLines.back().m_Col = inst.m_DbgCol;
+                    }
+                    else
+                    {
+                        fnLines.push_back(DbgLineEntry{k_InstStartOff, inst.m_DbgLine, inst.m_DbgCol});
+                    }
+                }
+            }
+        }
+    }
 
-  // Emit epilogue
-  assembler_.Bind(epilogue_label_);
-  assembler_.MovR64R64(kRsp, kRbp);
-  if (environment_.is_windows) {
-    assembler_.Pop(kRsi);
-    assembler_.Pop(kRdi);
-  }
-  assembler_.Pop(kRbp);
-  assembler_.Ret();
+    // Emit epilogue
+    m_Assembler.Bind(m_EpilogueLabel);
+    m_Assembler.MovR64R64(Rsp, Rbp);
+    if (m_Environment.m_IsWindows)
+    {
+        m_Assembler.Pop(Rsi);
+        m_Assembler.Pop(Rdi);
+    }
+    m_Assembler.Pop(Rbp);
+    m_Assembler.Ret();
 
-  if (const auto finalized = assembler_.FinalizeLabels(); !finalized) {
-    FailUnsupported(finalized.error());
-    return {{}, {}, {}, error_};
-  }
-  if (HasError()) {
-    return {{}, {}, {}, error_.empty() ? assembler_.Error() : error_};
-  }
+    if (const auto k_Finalized = m_Assembler.FinalizeLabels(); !k_Finalized)
+    {
+        FailUnsupported(k_Finalized.error());
+        return {{}, {}, {}, m_Error};
+    }
+    if (HasError())
+    {
+        return {{}, {}, {}, m_Error.empty() ? m_Assembler.Error() : m_Error};
+    }
 
-  return {std::move(assembler_.Code()), std::move(assembler_.Relocs()),
-          std::move(fn_lines), {}};
+    return {std::move(m_Assembler.Code()), std::move(m_Assembler.Relocs()), std::move(fnLines), {}};
 }
 
-EncodedFunction EncodeFunction(FastFunc& fn, FunctionEnvironment environment) {
-  return FunctionEncoder(fn, environment).Encode();
+auto EncodeFunction(FastFunc& fn, FunctionEnvironment environment) -> EncodedFunction
+{
+    return FunctionEncoder(fn, environment).Encode();
 }
 
-}  // namespace Agni::x64
+} // namespace Agni::X64

@@ -6,63 +6,61 @@
 #include <string_view>
 #include <vector>
 
-namespace Agni::bind_c {
+namespace Agni::BindC
+{
 
-struct ValidatedHeaderSpec {
-  std::string inner_path;
-  bool is_angled_system = false;
+struct ValidatedHeaderSpec
+{
+    std::string m_InnerPath;
+    bool m_IsAngledSystem = false;
 };
 
-struct ResolvedPkgConfig {
-  std::vector<std::string> include_dirs;
-  std::vector<std::string> system_includes;
-  std::vector<std::string> defines;
-  std::vector<std::string> libs;
-  std::vector<std::string> library_dirs;
+struct ResolvedPkgConfig
+{
+    std::vector<std::string> m_IncludeDirs;
+    std::vector<std::string> m_SystemIncludes;
+    std::vector<std::string> m_Defines;
+    std::vector<std::string> m_Libs;
+    std::vector<std::string> m_LibraryDirs;
 };
 
 // Validates an import C header specifier ("foo/bar.h" or "<vulkan/vulkan.h>").
 // Rejects leading '/', '\\', drive letters, UNC paths, NUL/control chars, and
 // '.' / '..' segments.
-std::optional<ValidatedHeaderSpec> ValidateHeaderSpec(std::string_view raw_spec,
-                                                      std::string& error);
+auto ValidateHeaderSpec(std::string_view rawSpec, std::string& error) -> std::optional<ValidatedHeaderSpec>;
 
 // Canonicalizes `path` (weakly_canonical over absolute), returning empty on
 // error.
-std::filesystem::path CanonicalConfinedPath(const std::filesystem::path& path);
+auto CanonicalConfinedPath(const std::filesystem::path& path) -> std::filesystem::path;
 
 // Returns true iff `candidate` equals or lies strictly underneath canonical
 // `root`.
-bool PathWithinRoot(const std::filesystem::path& candidate,
-                    const std::filesystem::path& root);
+auto PathWithinRoot(const std::filesystem::path& candidate, const std::filesystem::path& root) -> bool;
 
 // Confines a path against at least one canonical root in `allowed_roots`.
-bool PathWithinAnyRoot(const std::filesystem::path& candidate,
-                       const std::vector<std::filesystem::path>& allowed_roots);
+auto PathWithinAnyRoot(const std::filesystem::path& candidate, const std::vector<std::filesystem::path>& allowedRoots)
+    -> bool;
 
 // Expands and confines a package-relative or `${ENV}/sub` entry.
 // When `is_root_package == false`, `${ENV}` interpolation is rejected
 // (dependencies stay strictly package-confined).
-std::optional<std::filesystem::path> ResolveInteropPath(
-    const std::filesystem::path& package_root, std::string_view entry,
-    bool is_root_package, std::string& error,
-    std::filesystem::path* out_env_root = nullptr);
+auto ResolveInteropPath(const std::filesystem::path& packageRoot, std::string_view entry, bool isRootPackage,
+                        std::string& error, std::filesystem::path* outEnvRoot = nullptr)
+    -> std::optional<std::filesystem::path>;
 
 // Validates a library stem (`[c-interop].libs` or `-l<stem>`). Rejects empty,
 // '-', ':', '/', '\\'.
-bool ValidLinkLibName(std::string_view name);
+auto ValidLinkLibName(std::string_view name) -> bool;
 
 // Spawns `pkg-config` directly (argv-only, no shell) with `--` separator,
 // allowlisting only
 // `-I`, `-isystem`, `-D`, `-l`, and `-L` flags. Refuses specs when
 // `is_root_package == false`.
-std::optional<ResolvedPkgConfig> ResolvePkgConfig(
-    const std::vector<std::string>& specs, bool is_root_package,
-    std::string_view pkg_config_bin, unsigned timeout_ms, std::string& error);
+auto ResolvePkgConfig(const std::vector<std::string>& specs, bool isRootPackage, std::string_view pkgConfigBin,
+                      unsigned timeoutMs, std::string& error) -> std::optional<ResolvedPkgConfig>;
 
 // Parses raw `pkg-config --cflags --libs` output directly (exposed for unit
 // testing & reuse).
-std::optional<ResolvedPkgConfig> ParsePkgConfigFlags(
-    std::string_view stdout_text, std::string& error);
+auto ParsePkgConfigFlags(std::string_view stdoutText, std::string& error) -> std::optional<ResolvedPkgConfig>;
 
-}  // namespace Agni::bind_c
+} // namespace Agni::BindC

@@ -26,106 +26,112 @@
 #include "model/Type.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct Partition;
 
-struct ReachabilityOptions {
-  bool is_exec = true;
-  bool library = false;
-  bool test_build = false;
-  bool bench_build = false;
-  bool whole_program = false;
-  std::string fuzz_target;
-  // Safe default: callers (e.g. `main.cpp` build/run, NOT `--emit-obj` or panic
-  // gate) explicitly opt in (`disabled = false`).
-  bool disabled = true;
+struct ReachabilityOptions
+{
+    bool m_IsExec = true;
+    bool m_Library = false;
+    bool m_TestBuild = false;
+    bool m_BenchBuild = false;
+    bool m_WholeProgram = false;
+    std::string m_FuzzTarget;
+    // Safe default: callers (e.g. `main.cpp` build/run, NOT `--emit-obj` or panic
+    // gate) explicitly opt in (`disabled = false`).
+    bool m_Disabled = true;
 };
 
 // Direct outgoing reachability edges of one checked plain function, persisted
 // in `summaries.reach` so a later build that skips lexing/parsing this body via
 // module summaries still computes the exact same reachability closure.
-struct SummaryFunctionReach {
-  std::string link_name;
-  std::vector<std::string> callees;
-  std::vector<std::string> nominal_types;
+struct SummaryFunctionReach
+{
+    std::string m_LinkName;
+    std::vector<std::string> m_Callees;
+    std::vector<std::string> m_NominalTypes;
 };
 
 // NOLINTNEXTLINE(bugprone-exception-escape): MSVC move may allocate
-struct SummaryReachMap {
-  // Keyed by raw predict digest bytes -> function link_name ->
-  // SummaryFunctionReach.
-  std::unordered_map<std::string,
-                     std::unordered_map<std::string, SummaryFunctionReach>>
-      units;
+struct SummaryReachMap
+{
+    // Keyed by raw predict digest bytes -> function link_name ->
+    // SummaryFunctionReach.
+    std::unordered_map<std::string, std::unordered_map<std::string, SummaryFunctionReach>> m_Units;
 };
 
 // Non-owning view of a single build's skipped bodies. The summary records live
 // in the caller throughout reachability and placement. No cache I/O during
 // either pass.
-struct ReachabilityReplay {
-  using Call = std::shared_ptr<const InstanceCall>;
-  using Calls = std::vector<Call>;
-  const SummaryReachMap* edges = nullptr;
-  std::span<const Digest> predictions;
-  const std::unordered_map<const Function*, Calls>* by_function = nullptr;
-  std::span<const Calls> by_unit;
+struct ReachabilityReplay
+{
+    using Call = std::shared_ptr<const InstanceCall>;
+    using Calls = std::vector<Call>;
+    const SummaryReachMap* m_Edges = nullptr;
+    std::span<const Digest> m_Predictions;
+    const std::unordered_map<const Function*, Calls>* m_ByFunction = nullptr;
+    std::span<const Calls> m_ByUnit;
 
-  const SummaryFunctionReach* Outgoing(size_t unit, const Function& fn) const;
-  std::span<const Call> FunctionCalls(const Function& fn) const;
+    [[nodiscard]]
+    auto Outgoing(size_t unit, const Function& fn) const -> const SummaryFunctionReach*;
+    [[nodiscard]]
+    auto FunctionCalls(const Function& fn) const -> std::span<const Call>;
 };
 
 // NOLINTNEXTLINE(bugprone-exception-escape): MSVC move may allocate
-struct Reachability {
-  bool pruned = false;
-  std::unordered_set<const Function*> reachable_functions;
-  std::unordered_set<const Function*> reachable_extern_functions;
-  std::unordered_set<const GlobalDeclaration*> reachable_statics;
-  std::unordered_set<const GlobalDeclaration*> reachable_extern_globals;
-  std::unordered_set<std::string> reachable_generic_destructors;
-  std::unordered_map<const Function*, const Function*> expanded_non_generic;
+struct Reachability
+{
+    bool m_Pruned = false;
+    std::unordered_set<const Function*> m_ReachableFunctions;
+    std::unordered_set<const Function*> m_ReachableExternFunctions;
+    std::unordered_set<const GlobalDeclaration*> m_ReachableStatics;
+    std::unordered_set<const GlobalDeclaration*> m_ReachableExternGlobals;
+    std::unordered_set<std::string> m_ReachableGenericDestructors;
+    std::unordered_map<const Function*, const Function*> m_ExpandedNonGeneric;
 };
 
-struct ReachabilityExpander {
-  std::function<const Function*(const Function&, size_t unit)> expand_concrete;
-  std::function<void(const std::shared_ptr<const InstanceCall>&, Span,
-                     size_t unit)>
-      instantiate;
+struct ReachabilityExpander
+{
+    std::function<const Function*(const Function&, size_t unit)> m_ExpandConcrete;
+    std::function<void(const std::shared_ptr<const InstanceCall>&, Span, size_t unit)> m_Instantiate;
 };
 
-bool ReachabilityEnabled(const ReachabilityOptions& opts);
+auto ReachabilityEnabled(const ReachabilityOptions& opts) -> bool;
 
-bool TypeMentionsAnyParameter(const Type& t);
+auto TypeMentionsAnyParameter(const Type& t) -> bool;
 
 // Single O(nodes) pass collecting concrete nominal type names
 // (`std::string_view` referencing `TypeName::str()`, no copy) from subtrees
 // that contain no type parameters.
-void CollectConcreteNominals(
-    const Type& t, const std::function<void(std::string_view)>& on_name);
+void CollectConcreteNominals(const Type& t, const std::function<void(std::string_view)>& onName);
 
 // Shared AST walk visiting every reachable expression and embedded type
 // annotation (including match patterns, guard expressions, drop paths, and
 // `const for` metadata).
-void WalkReachStmt(const Stmt& s,
-                   const std::function<void(const Expr&)>& on_expr,
-                   const std::function<void(const Type&)>& on_type);
+void WalkReachStmt(const Stmt& s, const std::function<void(const Expr&)>& onExpr,
+                   const std::function<void(const Type&)>& onType);
 
-struct ReachabilityError {
-  enum class Kind { kSummaryStale, kInternalError };
-  Kind kind = Kind::kInternalError;
-  std::string message;
+struct ReachabilityError
+{
+    enum class Kind
+    {
+        SummaryStale,
+        InternalError
+    };
+    Kind m_Kind = Kind::InternalError;
+    std::string m_Message;
 };
 
 // Computes the conservative whole-program reachability closure over `program`,
 // driving demand-driven `const for` expansion and generic monomorphization
 // through `expander`.
-[[nodiscard]] std::expected<Reachability, ReachabilityError>
-ComputeReachability(const Program& program, Partition& partition,
-                    const ReachabilityOptions& opts,
-                    const ReachabilityExpander& expander,
-                    const ReachabilityReplay& replay);
+[[nodiscard]]
+auto ComputeReachability(const Program& program, Partition& partition, const ReachabilityOptions& opts,
+                         const ReachabilityExpander& expander, const ReachabilityReplay& replay)
+    -> std::expected<Reachability, ReachabilityError>;
 
 // Extracts direct outgoing reachability targets from a checked function (used
 // for `summaries.reach`).
-SummaryFunctionReach ExtractFunctionReach(const Program& program,
-                                          const Function& f);
-}  // namespace Agni
+auto ExtractFunctionReach(const Program& program, const Function& f) -> SummaryFunctionReach;
+} // namespace Agni

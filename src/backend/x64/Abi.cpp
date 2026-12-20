@@ -10,7 +10,8 @@
 #include "backend/x64/ValueTypes.hpp"
 #include "ir/Builder.hpp"
 
-namespace Agni::x64 {
+namespace Agni::X64
+{
 
 using Lowering::Attribute;
 using Lowering::Attributes;
@@ -19,318 +20,390 @@ using Lowering::IrType;
 using Lowering::IrTypeNode;
 using Lowering::IrTypes;
 
-namespace {
-std::expected<void, std::string> CheckParamAttrs(const Attributes& attrs) {
-  if (attrs.byval || attrs.stack_align != 0) {
-    return std::unexpected(
-        "byval/alignstack ABI attribute not supported in fast_x64");
-  }
-  for (const auto k : attrs.kinds) {
-    if (k == Attribute::InReg) {
-      return std::unexpected("inreg attribute not supported in fast_x64");
+namespace
+{
+auto CheckParamAttrs(const Attributes& attrs) -> std::expected<void, std::string>
+{
+    if (attrs.m_Byval || attrs.m_StackAlign != 0)
+    {
+        return std::unexpected("byval/alignstack ABI attribute not supported in fast_x64");
     }
-  }
-  return {};
+    for (const auto k_K : attrs.m_Kinds)
+    {
+        if (k_K == Attribute::InReg)
+        {
+            return std::unexpected("inreg attribute not supported in fast_x64");
+        }
+    }
+    return {};
 }
 
-void AssignWindowsArguments(AbiCallPlan& plan) {
-  static constexpr Reg kWinInt[4] = {kRcx, kRdx, kR8, kR9};
-  static constexpr Xmm kWinFp[4] = {kXmm0, kXmm1, kXmm2, kXmm3};
-  uint32_t slot = 0;
-  for (auto& leaf : plan.leaves) {
-    if (slot < 4) {
-      leaf.in_reg = true;
-      leaf.reg = leaf.is_fp ? static_cast<uint8_t>(kWinFp[slot])
-                            : static_cast<uint8_t>(kWinInt[slot]);
-    } else {
-      leaf.in_reg = false;
-      leaf.stack_slot = static_cast<int32_t>(slot - 4);
+void AssignWindowsArguments(AbiCallPlan& plan)
+{
+    static constexpr Reg k_WinInt[4] = {Rcx, Rdx, R8, R9};
+    static constexpr Xmm k_WinFp[4] = {Xmm0, Xmm1, Xmm2, Xmm3};
+    uint32_t slot = 0;
+    for (auto& leaf : plan.m_Leaves)
+    {
+        if (slot < 4)
+        {
+            leaf.m_InReg = true;
+            leaf.m_Reg = leaf.m_IsFp ? static_cast<uint8_t>(k_WinFp[slot]) : static_cast<uint8_t>(k_WinInt[slot]);
+        }
+        else
+        {
+            leaf.m_InReg = false;
+            leaf.m_StackSlot = static_cast<int32_t>(slot - 4);
+        }
+        ++slot;
     }
-    ++slot;
-  }
-  const uint32_t stack_slots = slot > 4 ? (slot - 4) : 0;
-  plan.outgoing_bytes = 32U + stack_slots * 8U;
+    const uint32_t k_StackSlots = slot > 4 ? (slot - 4) : 0;
+    plan.m_OutgoingBytes = 32U + k_StackSlots * 8U;
 }
 
-void AssignSystemVArguments(AbiCallPlan& plan) {
-  static constexpr Reg kSysVInt[6] = {kRdi, kRsi, kRdx, kRcx, kR8, kR9};
-  static constexpr Xmm kSysVFp[8] = {kXmm0, kXmm1, kXmm2, kXmm3,
-                                     kXmm4, kXmm5, kXmm6, kXmm7};
-  uint32_t ic = 0, fc = 0, stack_slots = 0;
-  for (size_t i = 0; i < plan.leaves.size(); ++i) {
-    auto& leaf = plan.leaves[i];
-    if (leaf.i128_half == 1 && i + 1 < plan.leaves.size() &&
-        plan.leaves[i + 1].i128_half == 2) {
-      auto& hi = plan.leaves[i + 1];
-      if (ic + 2 <= 6) {
-        leaf.in_reg = true;
-        leaf.reg = static_cast<uint8_t>(kSysVInt[ic++]);
-        hi.in_reg = true;
-        hi.reg = static_cast<uint8_t>(kSysVInt[ic++]);
-      } else {
-        if (stack_slots & 1U) {
-          ++stack_slots;  // 16-byte stack alignment for i128 on SysV
+void AssignSystemVArguments(AbiCallPlan& plan)
+{
+    static constexpr Reg k_SysVInt[6] = {Rdi, Rsi, Rdx, Rcx, R8, R9};
+    static constexpr Xmm k_SysVFp[8] = {Xmm0, Xmm1, Xmm2, Xmm3, Xmm4, Xmm5, Xmm6, Xmm7};
+    uint32_t ic = 0;
+    uint32_t fc = 0;
+    uint32_t stackSlots = 0;
+    for (size_t i = 0; i < plan.m_Leaves.size(); ++i)
+    {
+        auto& leaf = plan.m_Leaves[i];
+        if (leaf.m_I128Half == 1 && i + 1 < plan.m_Leaves.size() && plan.m_Leaves[i + 1].m_I128Half == 2)
+        {
+            auto& hi = plan.m_Leaves[i + 1];
+            if (ic + 2 <= 6)
+            {
+                leaf.m_InReg = true;
+                leaf.m_Reg = static_cast<uint8_t>(k_SysVInt[ic++]);
+                hi.m_InReg = true;
+                hi.m_Reg = static_cast<uint8_t>(k_SysVInt[ic++]);
+            }
+            else
+            {
+                if (stackSlots & 1U)
+                {
+                    ++stackSlots; // 16-byte stack alignment for i128 on SysV
+                }
+                leaf.m_InReg = false;
+                leaf.m_StackSlot = static_cast<int32_t>(stackSlots++);
+                hi.m_InReg = false;
+                hi.m_StackSlot = static_cast<int32_t>(stackSlots++);
+            }
+            ++i;
         }
-        leaf.in_reg = false;
-        leaf.stack_slot = static_cast<int32_t>(stack_slots++);
-        hi.in_reg = false;
-        hi.stack_slot = static_cast<int32_t>(stack_slots++);
-      }
-      ++i;
-    } else if (leaf.is_fp) {
-      if (fc < 8) {
-        leaf.in_reg = true;
-        leaf.reg = static_cast<uint8_t>(kSysVFp[fc++]);
-      } else {
-        leaf.in_reg = false;
-        leaf.stack_slot = static_cast<int32_t>(stack_slots++);
-      }
-    } else {
-      if (ic < 6) {
-        leaf.in_reg = true;
-        leaf.reg = static_cast<uint8_t>(kSysVInt[ic++]);
-      } else {
-        leaf.in_reg = false;
-        leaf.stack_slot = static_cast<int32_t>(stack_slots++);
-      }
+        else if (leaf.m_IsFp)
+        {
+            if (fc < 8)
+            {
+                leaf.m_InReg = true;
+                leaf.m_Reg = static_cast<uint8_t>(k_SysVFp[fc++]);
+            }
+            else
+            {
+                leaf.m_InReg = false;
+                leaf.m_StackSlot = static_cast<int32_t>(stackSlots++);
+            }
+        }
+        else
+        {
+            if (ic < 6)
+            {
+                leaf.m_InReg = true;
+                leaf.m_Reg = static_cast<uint8_t>(k_SysVInt[ic++]);
+            }
+            else
+            {
+                leaf.m_InReg = false;
+                leaf.m_StackSlot = static_cast<int32_t>(stackSlots++);
+            }
+        }
     }
-  }
-  plan.xmm_args = static_cast<uint8_t>(fc);
-  plan.outgoing_bytes = stack_slots * 8U;
+    plan.m_XmmArgs = static_cast<uint8_t>(fc);
+    plan.m_OutgoingBytes = stackSlots * 8U;
 }
 
-}  // namespace
+} // namespace
 
-std::expected<AbiReturnPlan, std::string> PlanReturnAbi(const IrTypes& types,
-                                                         const Callee& callee) {
-  if (callee.call_conv != 0) {
-    return std::unexpected(
-        "non-default calling convention not supported in fast_x64");
-  }
-  if (auto ok = CheckParamAttrs(callee.result_attributes); !ok) {
-    return std::unexpected(std::move(ok).error());
-  }
-  for (const auto& pa : callee.param_attributes) {
-    if (auto ok = CheckParamAttrs(pa); !ok) {
-      return std::unexpected(std::move(ok).error());
+auto PlanReturnAbi(const IrTypes& types, const Callee& callee) -> std::expected<AbiReturnPlan, std::string>
+{
+    if (callee.m_CallConv != 0)
+    {
+        return std::unexpected("non-default calling convention not supported in fast_x64");
     }
-  }
-  if (auto ok = CheckSupportedType(types, callee.result); !ok) {
-    return std::unexpected(std::move(ok).error());
-  }
-  for (const auto pt : callee.params) {
-    if (auto ok = CheckSupportedType(types, pt); !ok) {
-      return std::unexpected(std::move(ok).error());
+    if (auto ok = CheckParamAttrs(callee.m_ResultAttributes); !ok)
+    {
+        return std::unexpected(std::move(ok).error());
     }
-  }
-  AbiReturnPlan plan;
-  if (callee.result->kind == IrTypeNode::Void) {
-    plan.is_void = true;
-    return plan;
-  }
-  if (IsI128(callee.result)) {
-    plan.is_void = false;
-    plan.is_struct = false;
-    plan.leaves.push_back({types.i64(), 0, false, 0});
-    plan.leaves.push_back({types.i64(), 8, false, 1});
-    return plan;
-  }
-  if (IsScalarType(callee.result)) {
-    plan.is_void = false;
-    plan.is_struct = false;
-    plan.leaves.push_back({callee.result, 0, IsFpType(callee.result), 0});
-    return plan;
-  }
-  if (callee.result->kind == IrTypeNode::Struct ||
-      callee.result->kind == IrTypeNode::Array) {
-    plan.is_void = false;
-    plan.is_struct = true;
-    uint8_t int_idx = 0;
-    uint8_t fp_idx = 0;
-    auto collect_ret = [&](auto& self, IrType t,
-                           uint64_t base_off) -> std::expected<void, std::string> {
-      if (IrTypes::is_align_marker(t)) {
-        return {};
-      }
-      if (IsI128(t)) {
-        if (int_idx + 2 > 3) {
-          return std::unexpected(
-              "aggregate return with >3 int leaves -> LLVM fallback");
+    for (const auto& pa : callee.m_ParamAttributes)
+    {
+        if (auto ok = CheckParamAttrs(pa); !ok)
+        {
+            return std::unexpected(std::move(ok).error());
         }
-        plan.leaves.push_back({types.i64(), base_off, false, int_idx++});
-        plan.leaves.push_back({types.i64(), base_off + 8, false, int_idx++});
-        return {};
-      }
-      if (IsScalarType(t)) {
-        if (IsFpType(t)) {
-          if (fp_idx >= 4) {
-            return std::unexpected(
-                "aggregate return with >4 float leaves -> LLVM fallback");
-          }
-          plan.leaves.push_back({t, base_off, true, fp_idx++});
-        } else {
-          if (int_idx >= 3) {
-            return std::unexpected(
-                "aggregate return with >3 int leaves -> LLVM fallback");
-          }
-          plan.leaves.push_back({t, base_off, false, int_idx++});
-        }
-        return {};
-      }
-      if (t->kind == IrTypeNode::Struct) {
-        const auto* fields = types.fields(t);
-        if (!fields) {
-          return std::unexpected("opaque struct return");
-        }
-        for (size_t i = 0; i < fields->size(); ++i) {
-          const IrType ft = (*fields)[i];
-          if (IrTypes::is_align_marker(ft)) {
-            continue;
-          }
-          auto off = PhysicalFieldOffset(types, t, i);
-          if (!off) {
-            return std::unexpected(std::move(off).error());
-          }
-          if (auto ok = self(self, ft, base_off + *off); !ok) {
-            return ok;
-          }
-        }
-        return {};
-      }
-      if (t->kind == IrTypeNode::Array) {
-        const uint64_t elem_sz = types.alloc_size(t->element);
-        for (uint64_t i = 0; i < t->length; ++i) {
-          if (auto ok = self(self, t->element, base_off + i * elem_sz); !ok) {
-            return ok;
-          }
-        }
-        return {};
-      }
-      return std::unexpected("unsupported return type in fast_x64");
-    };
-    if (auto ok = collect_ret(collect_ret, callee.result, 0); !ok) {
-      return std::unexpected(std::move(ok).error());
     }
-    if (plan.leaves.empty()) {
-      plan.is_void = true;
+    if (auto ok = CheckSupportedType(types, callee.m_Result); !ok)
+    {
+        return std::unexpected(std::move(ok).error());
     }
-    return plan;
-  }
-  return std::unexpected("unsupported return type in fast_x64");
+    for (const auto k_Pt : callee.m_Params)
+    {
+        if (auto ok = CheckSupportedType(types, k_Pt); !ok)
+        {
+            return std::unexpected(std::move(ok).error());
+        }
+    }
+    AbiReturnPlan plan;
+    if (callee.m_Result->m_Kind == IrTypeNode::Kind::Void)
+    {
+        plan.m_IsVoid = true;
+        return plan;
+    }
+    if (IsI128(callee.m_Result))
+    {
+        plan.m_IsVoid = false;
+        plan.m_IsStruct = false;
+        plan.m_Leaves.push_back({types.I64(), 0, false, 0});
+        plan.m_Leaves.push_back({types.I64(), 8, false, 1});
+        return plan;
+    }
+    if (IsScalarType(callee.m_Result))
+    {
+        plan.m_IsVoid = false;
+        plan.m_IsStruct = false;
+        plan.m_Leaves.push_back({callee.m_Result, 0, IsFpType(callee.m_Result), 0});
+        return plan;
+    }
+    if (callee.m_Result->m_Kind == IrTypeNode::Kind::Struct || callee.m_Result->m_Kind == IrTypeNode::Kind::Array)
+    {
+        plan.m_IsVoid = false;
+        plan.m_IsStruct = true;
+        uint8_t intIdx = 0;
+        uint8_t fpIdx = 0;
+        auto collectRet = [&](auto& self, IrType t, uint64_t baseOff) -> std::expected<void, std::string>
+        {
+            if (IrTypes::IsAlignMarker(t))
+            {
+                return {};
+            }
+            if (IsI128(t))
+            {
+                if (intIdx + 2 > 3)
+                {
+                    return std::unexpected("aggregate return with >3 int leaves -> LLVM fallback");
+                }
+                plan.m_Leaves.push_back({types.I64(), baseOff, false, intIdx++});
+                plan.m_Leaves.push_back({types.I64(), baseOff + 8, false, intIdx++});
+                return {};
+            }
+            if (IsScalarType(t))
+            {
+                if (IsFpType(t))
+                {
+                    if (fpIdx >= 4)
+                    {
+                        return std::unexpected("aggregate return with >4 float leaves -> LLVM fallback");
+                    }
+                    plan.m_Leaves.push_back({t, baseOff, true, fpIdx++});
+                }
+                else
+                {
+                    if (intIdx >= 3)
+                    {
+                        return std::unexpected("aggregate return with >3 int leaves -> LLVM fallback");
+                    }
+                    plan.m_Leaves.push_back({t, baseOff, false, intIdx++});
+                }
+                return {};
+            }
+            if (t->m_Kind == IrTypeNode::Kind::Struct)
+            {
+                const auto* fields = types.Fields(t);
+                if (!fields)
+                {
+                    return std::unexpected("opaque struct return");
+                }
+                for (size_t i = 0; i < fields->size(); ++i)
+                {
+                    const IrType k_Ft = (*fields)[i];
+                    if (IrTypes::IsAlignMarker(k_Ft))
+                    {
+                        continue;
+                    }
+                    auto off = PhysicalFieldOffset(types, t, i);
+                    if (!off)
+                    {
+                        return std::unexpected(std::move(off).error());
+                    }
+                    if (auto ok = self(self, k_Ft, baseOff + *off); !ok)
+                    {
+                        return ok;
+                    }
+                }
+                return {};
+            }
+            if (t->m_Kind == IrTypeNode::Kind::Array)
+            {
+                const uint64_t k_ElemSz = types.AllocSize(t->m_Element);
+                for (uint64_t i = 0; i < t->m_Length; ++i)
+                {
+                    if (auto ok = self(self, t->m_Element, baseOff + i * k_ElemSz); !ok)
+                    {
+                        return ok;
+                    }
+                }
+                return {};
+            }
+            return std::unexpected("unsupported return type in fast_x64");
+        };
+        if (auto ok = collectRet(collectRet, callee.m_Result, 0); !ok)
+        {
+            return std::unexpected(std::move(ok).error());
+        }
+        if (plan.m_Leaves.empty())
+        {
+            plan.m_IsVoid = true;
+        }
+        return plan;
+    }
+    return std::unexpected("unsupported return type in fast_x64");
 }
 
-std::expected<AbiCallPlan, std::string> PlanCallAbi(const IrTypes& types,
-                                                      const Callee& callee,
-                                                      bool is_windows) {
-  AbiCallPlan plan;
-  uint32_t p_idx = 0;
-  auto expand_param = [&](IrType pt,
-                          const Attributes* attrs) -> std::expected<void, std::string> {
-    bool zext = false, sext = false;
-    if (attrs) {
-      for (const auto k : attrs->kinds) {
-        if (k == Attribute::ZeroExt) {
-          zext = true;
-        } else if (k == Attribute::SignExt) {
-          sext = true;
-        }
-      }
-    }
-    if (IsI128(pt)) {
-      plan.leaves.push_back(
-          {p_idx, 0, types.i64(), false, false, false, false, 0, 0, 1});
-      plan.leaves.push_back(
-          {p_idx, 8, types.i64(), false, false, false, false, 0, 0, 2});
-      ++p_idx;
-      return {};
-    }
-    if (IsScalarType(pt)) {
-      plan.leaves.push_back(
-          {p_idx, 0, pt, IsFpType(pt),
-           zext || (pt->kind == IrTypeNode::Int && pt->bits == 1), sext, false,
-           0, 0, 0});
-      ++p_idx;
-      return {};
-    }
-    if (pt->kind == IrTypeNode::Struct || pt->kind == IrTypeNode::Array) {
-      auto collect_param = [&](auto& self, IrType t,
-                               uint64_t base_off) -> std::expected<void, std::string> {
-        if (IrTypes::is_align_marker(t)) {
-          return {};
-        }
-        if (IsI128(t)) {
-          plan.leaves.push_back({p_idx, base_off, types.i64(), false, false,
-                                 false, false, 0, 0, 1});
-          plan.leaves.push_back({p_idx, base_off + 8, types.i64(), false, false,
-                                 false, false, 0, 0, 2});
-          return {};
-        }
-        if (IsScalarType(t)) {
-          plan.leaves.push_back({p_idx, base_off, t, IsFpType(t),
-                                 t->kind == IrTypeNode::Int && t->bits == 1,
-                                 false, false, 0, 0, 0});
-          return {};
-        }
-        if (t->kind == IrTypeNode::Struct) {
-          const auto* fields = types.fields(t);
-          if (!fields) {
-            return std::unexpected("opaque struct parameter in fast_x64");
-          }
-          for (size_t i = 0; i < fields->size(); ++i) {
-            const IrType ft = (*fields)[i];
-            if (IrTypes::is_align_marker(ft)) {
-              continue;
+auto PlanCallAbi(const IrTypes& types, const Callee& callee, bool isWindows) -> std::expected<AbiCallPlan, std::string>
+{
+    AbiCallPlan plan;
+    uint32_t pIdx = 0;
+    const auto k_ExpandParam = [&](IrType pt, const Attributes* attrs) -> std::expected<void, std::string>
+    {
+        bool zext = false;
+        bool sext = false;
+        if (attrs)
+        {
+            for (const auto k_K : attrs->m_Kinds)
+            {
+                if (k_K == Attribute::ZeroExt)
+                {
+                    zext = true;
+                }
+                else if (k_K == Attribute::SignExt)
+                {
+                    sext = true;
+                }
             }
-            auto off = PhysicalFieldOffset(types, t, i);
-            if (!off) {
-              return std::unexpected(std::move(off).error());
-            }
-            if (auto ok = self(self, ft, base_off + *off); !ok) {
-              return ok;
-            }
-          }
-          return {};
         }
-        if (t->kind == IrTypeNode::Array) {
-          const uint64_t elem_sz = types.alloc_size(t->element);
-          for (uint64_t i = 0; i < t->length; ++i) {
-            if (auto ok = self(self, t->element, base_off + i * elem_sz); !ok) {
-              return ok;
+        if (IsI128(pt))
+        {
+            plan.m_Leaves.push_back({pIdx, 0, types.I64(), false, false, false, false, 0, 0, 1});
+            plan.m_Leaves.push_back({pIdx, 8, types.I64(), false, false, false, false, 0, 0, 2});
+            ++pIdx;
+            return {};
+        }
+        if (IsScalarType(pt))
+        {
+            plan.m_Leaves.push_back({pIdx, 0, pt, IsFpType(pt),
+                                     zext || (pt->m_Kind == IrTypeNode::Kind::Int && pt->m_Bits == 1), sext, false, 0,
+                                     0, 0});
+            ++pIdx;
+            return {};
+        }
+        if (pt->m_Kind == IrTypeNode::Kind::Struct || pt->m_Kind == IrTypeNode::Kind::Array)
+        {
+            auto collectParam = [&](auto& self, IrType t, uint64_t baseOff) -> std::expected<void, std::string>
+            {
+                if (IrTypes::IsAlignMarker(t))
+                {
+                    return {};
+                }
+                if (IsI128(t))
+                {
+                    plan.m_Leaves.push_back({pIdx, baseOff, types.I64(), false, false, false, false, 0, 0, 1});
+                    plan.m_Leaves.push_back({pIdx, baseOff + 8, types.I64(), false, false, false, false, 0, 0, 2});
+                    return {};
+                }
+                if (IsScalarType(t))
+                {
+                    plan.m_Leaves.push_back({pIdx, baseOff, t, IsFpType(t),
+                                             t->m_Kind == IrTypeNode::Kind::Int && t->m_Bits == 1, false, false, 0, 0,
+                                             0});
+                    return {};
+                }
+                if (t->m_Kind == IrTypeNode::Kind::Struct)
+                {
+                    const auto* fields = types.Fields(t);
+                    if (!fields)
+                    {
+                        return std::unexpected("opaque struct parameter in fast_x64");
+                    }
+                    for (size_t i = 0; i < fields->size(); ++i)
+                    {
+                        const IrType k_Ft = (*fields)[i];
+                        if (IrTypes::IsAlignMarker(k_Ft))
+                        {
+                            continue;
+                        }
+                        auto off = PhysicalFieldOffset(types, t, i);
+                        if (!off)
+                        {
+                            return std::unexpected(std::move(off).error());
+                        }
+                        if (auto ok = self(self, k_Ft, baseOff + *off); !ok)
+                        {
+                            return ok;
+                        }
+                    }
+                    return {};
+                }
+                if (t->m_Kind == IrTypeNode::Kind::Array)
+                {
+                    const uint64_t k_ElemSz = types.AllocSize(t->m_Element);
+                    for (uint64_t i = 0; i < t->m_Length; ++i)
+                    {
+                        if (auto ok = self(self, t->m_Element, baseOff + i * k_ElemSz); !ok)
+                        {
+                            return ok;
+                        }
+                    }
+                    return {};
+                }
+                return std::unexpected("unsupported parameter type in fast_x64");
+            };
+            if (auto ok = collectParam(collectParam, pt, 0); !ok)
+            {
+                return ok;
             }
-          }
-          return {};
+            ++pIdx;
+            return {};
         }
         return std::unexpected("unsupported parameter type in fast_x64");
-      };
-      if (auto ok = collect_param(collect_param, pt, 0); !ok) {
-        return ok;
-      }
-      ++p_idx;
-      return {};
-    }
-    return std::unexpected("unsupported parameter type in fast_x64");
-  };
+    };
 
-  if (callee.sret) {
-    if (auto ok = expand_param(types.ptr(), nullptr); !ok) {
-      return std::unexpected(std::move(ok).error());
+    if (callee.m_Sret)
+    {
+        if (auto ok = k_ExpandParam(types.Ptr(), nullptr); !ok)
+        {
+            return std::unexpected(std::move(ok).error());
+        }
     }
-  }
-  for (size_t i = 0; i < callee.params.size(); ++i) {
-    const Attributes* pa = i < callee.param_attributes.size()
-                               ? &callee.param_attributes[i]
-                               : nullptr;
-    if (auto ok = expand_param(callee.params[i], pa); !ok) {
-      return std::unexpected(std::move(ok).error());
+    for (size_t i = 0; i < callee.m_Params.size(); ++i)
+    {
+        const Attributes* pa = i < callee.m_ParamAttributes.size() ? &callee.m_ParamAttributes[i] : nullptr;
+        if (auto ok = k_ExpandParam(callee.m_Params[i], pa); !ok)
+        {
+            return std::unexpected(std::move(ok).error());
+        }
     }
-  }
 
-  if (is_windows) {
-    AssignWindowsArguments(plan);
-  } else {
-    AssignSystemVArguments(plan);
-  }
-  return plan;
+    if (isWindows)
+    {
+        AssignWindowsArguments(plan);
+    }
+    else
+    {
+        AssignSystemVArguments(plan);
+    }
+    return plan;
 }
 
-}  // namespace Agni::x64
+} // namespace Agni::X64

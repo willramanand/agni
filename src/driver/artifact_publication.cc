@@ -39,7 +39,7 @@ void PublishBuiltObjects(const Program& program, const Partition& cgus,
                          const SnapshotPlan& snapshots,
                          const CacheState& cache_state, CguArtifacts& artifacts,
                          size_t jobs) {
-  const bool copying = cgus.cross_unit_inline;
+  const bool copying = cgus.m_CrossUnitInline;
   // Built objects go to the store (D40) before the link; one that cannot be
   // stored
   // is linked from staging.
@@ -54,10 +54,10 @@ void PublishBuiltObjects(const Program& program, const Partition& cgus,
     if (snapshots.std_cache && snapshots.std_cache->Enabled()) {
       std::unordered_set<const Function*> std_instance_fns;
       if (copying) {
-        for (const auto& c : cgus.cgus) {
-          if (c.std_instances) {
-            for (const auto& cf : c.fns) {
-              std_instance_fns.insert(cf.function);
+        for (const auto& c : cgus.m_Cgus) {
+          if (c.m_StdInstances) {
+            for (const auto& cf : c.m_Fns) {
+              std_instance_fns.insert(cf.m_Function);
             }
           }
         }
@@ -67,17 +67,17 @@ void PublishBuiltObjects(const Program& program, const Partition& cgus,
           return true;
         }
         for (const auto& entry : *artifacts.callees[cgu_idx]) {
-          const auto name = DecodeCrossUnitCallee(entry).name;
-          const auto fit = cgus.functions.find(name);
-          if (fit == cgus.functions.end()) {
+          const auto name = DecodeCrossUnitCallee(entry).m_Name;
+          const auto fit = cgus.m_Functions.find(name);
+          if (fit == cgus.m_Functions.end()) {
             return false;
           }
           if (fit->second->m_Instance &&
               !std_instance_fns.contains(fit->second)) {
             return false;
           }
-          const auto uit = cgus.function_units.find(fit->second);
-          if (uit == cgus.function_units.end() || uit->second == 0 ||
+          const auto uit = cgus.m_FunctionUnits.find(fit->second);
+          if (uit == cgus.m_FunctionUnits.end() || uit->second == 0 ||
               uit->second >= program.m_Units.size() ||
               !program.m_Units[uit->second]->m_ShippedStd) {
             return false;
@@ -112,7 +112,7 @@ void PublishBuiltObjects(const Program& program, const Partition& cgus,
 std::expected<void, std::string> PublishObjectManifest(
     const Partition& cgus, const CacheState& cache_state,
     const CguArtifacts& artifacts, const Digest& executable) {
-  const size_t cgu_count = cgus.cgus.size();
+  const size_t cgu_count = cgus.m_Cgus.size();
   // Written last (D40): it vouches only for objects already in the store and
   // the
   // executable already published; an interrupted build leaves the old manifest,
@@ -124,7 +124,7 @@ std::expected<void, std::string> PublishObjectManifest(
     std::fflush(nullptr);
     std::_Exit(75);
   }
-  if (cgus.cross_unit_inline) {
+  if (cgus.m_CrossUnitInline) {
     // P2 a4: before the manifest whose copy_key entries it steers to (a build
     // cut off between the two only misses: a record never vouches for an
     // object).

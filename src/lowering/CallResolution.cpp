@@ -22,20 +22,20 @@ namespace
 constexpr char k_CopySuffix[] = ".copy";
 
 [[nodiscard]]
-auto RuntimeSignature(IrTypes& types, const std::string& name) -> std::optional<Callee>
+auto RuntimeSignature(const IrTypes& types, const std::string& name) -> std::optional<Callee>
 {
     // R5.1b: the raw `std::memory` trio, declared on first use only (no IR in
     // programs that never call it).
-    const auto k_Pointer = types.ptr();
-    const auto k_I64 = types.i64();
+    const auto k_Pointer = types.Ptr();
+    const auto k_I64 = types.I64();
     if (name.starts_with("crux_math_"))
     {
         // H7.7 (D920): the correctly-rounded math members of builtins.a (runtime/math.cpp),
         // declared on first use: f32 names end in `f`; sincos writes through two pointers.
-        const auto k_Float = name.ends_with('f') ? types.f32() : types.f64();
+        const auto k_Float = name.ends_with('f') ? types.F32() : types.F64();
         if (name.starts_with("crux_math_sincos"))
         {
-            return Callee{name, types.void_type(), {k_Float, k_Pointer, k_Pointer}, {}, {}};
+            return Callee{name, types.VoidType(), {k_Float, k_Pointer, k_Pointer}, {}, {}};
         }
         if (name.starts_with("crux_math_hypot") || name.starts_with("crux_math_pow") ||
             name.starts_with("crux_math_atan2"))
@@ -62,7 +62,7 @@ auto RuntimeSignature(IrTypes& types, const std::string& name) -> std::optional<
     }
     if (name == "crux_rt_deallocate")
     {
-        return Callee{name, types.void_type(), {k_Pointer, k_I64, k_I64}, {}, {}};
+        return Callee{name, types.VoidType(), {k_Pointer, k_I64, k_I64}, {}, {}};
     }
     if (name == "crux_rt_reallocate")
     {
@@ -70,8 +70,8 @@ auto RuntimeSignature(IrTypes& types, const std::string& name) -> std::optional<
     }
     if (name == "crux_error_trace_record")
     {
-        const auto k_I32 = types.i32();
-        return Callee{name, types.void_type(), {k_I32, k_Pointer, k_Pointer, k_I32, k_I32}, {}, {}};
+        const auto k_I32 = types.I32();
+        return Callee{name, types.VoidType(), {k_I32, k_Pointer, k_Pointer, k_I32, k_I32}, {}, {}};
     }
     return std::nullopt;
 }
@@ -84,31 +84,31 @@ auto PrivateDropOwner(const Program& program, const Partition& partition, const 
 {
     std::optional<size_t> owner;
     size_t buckets = 1;
-    if (const auto k_Unit = partition.function_units.find(&function); k_Unit != partition.function_units.end())
+    if (const auto k_Unit = partition.m_FunctionUnits.find(&function); k_Unit != partition.m_FunctionUnits.end())
     {
         owner = k_Unit->second;
-        if (k_Unit->second < partition.unit_buckets.size())
+        if (k_Unit->second < partition.m_UnitBuckets.size())
         {
-            buckets = partition.unit_buckets[k_Unit->second];
+            buckets = partition.m_UnitBuckets[k_Unit->second];
         }
     }
     else
     {
-        for (const auto& candidate : partition.cgus)
+        for (const auto& candidate : partition.m_Cgus)
         {
-            if (candidate.instances)
+            if (candidate.m_Instances)
             {
                 continue;
             }
-            const bool k_InCgu = std::ranges::any_of(candidate.fns,
+            const bool k_InCgu = std::ranges::any_of(candidate.m_Fns,
                                                      [&](const auto& cf)
                                                      {
-                                                         return cf.function == &function;
+                                                         return cf.m_Function == &function;
                                                      });
             if (k_InCgu)
             {
-                owner = candidate.unit;
-                buckets = candidate.buckets;
+                owner = candidate.m_Unit;
+                buckets = candidate.m_Buckets;
                 break;
             }
         }
@@ -147,69 +147,69 @@ auto PrivateDropOwner(const Program& program, const Partition& partition, const 
 
 auto Backend::ResolveCallee(const std::string& name, bool loopHot, size_t depth) -> std::optional<Callee>
 {
-    if (has_failure())
+    if (HasFailure())
     {
         return std::nullopt;
     }
-    if (const auto k_Lazy = lazy_pending.find(name); k_Lazy != lazy_pending.end())
+    if (const auto k_Lazy = m_LazyPending.find(name); k_Lazy != m_LazyPending.end())
     {
         // RF1.i (D-C376): first reference to a function of this CGU: define it after all.
         const size_t k_Index = k_Lazy->second;
-        lazy_pending.erase(k_Lazy);
-        module.declare(signature(*cgu.fns[k_Index].function));
-        lower_queue.push_back(k_Index);
+        m_LazyPending.erase(k_Lazy);
+        m_Module.Declare(Signature(*m_Cgu.m_Fns[k_Index].m_Function));
+        m_LowerQueue.push_back(k_Index);
         return std::nullopt; // registered here, so ModuleBuilder::callee finds it
     }
-    const auto k_Found = partition.functions.find(name);
-    if (k_Found == partition.functions.end())
+    const auto k_Found = m_Partition.m_Functions.find(name);
+    if (k_Found == m_Partition.m_Functions.end())
     {
-        return RuntimeSignature(types, name);
+        return RuntimeSignature(m_Types, name);
     }
     if (k_Found->second->m_Builtin)
     {
         // SA.6 slice 3: a builtin has no body or symbol; the checker binds only direct
         // intrinsic calls (E9000-class guard so a stray call never reaches the linker).
-        fail_internal("internal error: call to @runtime::builtin fn '" + name + "'");
+        FailInternal("internal error: call to @runtime::builtin fn '" + name + "'");
         return std::nullopt;
     }
-    if (partition.cross_unit_inline && ImportBody(*k_Found->second, loopHot, depth))
+    if (m_Partition.m_CrossUnitInline && ImportBody(*k_Found->second, loopHot, depth))
     {
         return std::nullopt; // registered here, so ModuleBuilder::callee finds it
     }
-    if ((in_async_drop || (lowering_fn && drop_copied_fns.contains(lowering_fn))) && !cgu.whole_program &&
+    if ((m_InAsyncDrop || (m_LoweringFn && m_DropCopiedFns.contains(m_LoweringFn))) && !m_Cgu.m_WholeProgram &&
         !k_Found->second->m_Instance)
     {
-        if (const auto k_Owner = PrivateDropOwner(program, partition, *k_Found->second))
+        if (const auto k_Owner = PrivateDropOwner(m_Program, m_Partition, *k_Found->second))
         {
             if (k_Found->second->m_SummarySkipped)
             {
-                fail_summary_stale();
+                FailSummaryStale();
                 return std::nullopt;
             }
-            auto copy = signature(*k_Found->second);
-            copies.insert(k_Found->second);
-            drop_copied_fns.insert(k_Found->second);
-            module.declare(copy);
-            lower_queue.push_back(cgu.fns.size() + imports.size());
-            imports.push_back({*k_Owner, k_Found->second});
+            auto copy = Signature(*k_Found->second);
+            m_Copies.insert(k_Found->second);
+            m_DropCopiedFns.insert(k_Found->second);
+            m_Module.Declare(copy);
+            m_LowerQueue.push_back(m_Cgu.m_Fns.size() + m_Imports.size());
+            m_Imports.push_back({*k_Owner, k_Found->second});
             return std::nullopt;
         }
     }
-    return signature(*k_Found->second);
+    return Signature(*k_Found->second);
 }
 
 auto Backend::ImportBody(const Function& f, bool loopHot, size_t depth) -> bool
 {
-    const auto k_Unit = partition.function_units.find(&f);
-    if (k_Unit == partition.function_units.end())
+    const auto k_Unit = m_Partition.m_FunctionUnits.find(&f);
+    if (k_Unit == m_Partition.m_FunctionUnits.end())
     {
         return false;
     }
-    if (cgu.instances || k_Unit->second != cgu.unit)
+    if (m_Cgu.m_Instances || k_Unit->second != m_Cgu.m_Unit)
     {
-        cross_unit_callees.push_back(loopHot ? "*" + f.m_LinkName : f.m_LinkName);
+        m_CrossUnitCallees.push_back(loopHot ? "*" + f.m_LinkName : f.m_LinkName);
     }
-    const auto k_From = CopiedFrom(partition, f, loopHot, depth);
+    const auto k_From = CopiedFrom(m_Partition, f, loopHot, depth);
     if (!k_From)
     {
         return false;
@@ -218,44 +218,44 @@ auto Backend::ImportBody(const Function& f, bool loopHot, size_t depth) -> bool
     {
         // P2 a4b: a copy of a body this build never checked (its unit's summary skipped it: no
         // CGU copied it last build). The build reruns without summaries; nothing is stored.
-        fail_summary_stale();
+        FailSummaryStale();
         return false;
     }
-    auto copy = signature(f);
-    if (!f.m_Instance || partition.instances_owned)
+    auto copy = Signature(f);
+    if (!f.m_Instance || m_Partition.m_InstancesOwned)
     {
-        copies.insert(&f);
+        m_Copies.insert(&f);
         // G0.3 A3 (C5): a function another CGU defines too (visible, or an owned instance)
         // keeps that symbol for its address (FunctionPointer); its copy serves direct calls
         // under a symbol of its own. A private function has no other definition to name.
-        if (f.m_Instance || CguVisible(partition, f, partition.unit_buckets[*k_From]))
+        if (f.m_Instance || CguVisible(m_Partition, f, m_Partition.m_UnitBuckets[*k_From]))
         {
-            copy.symbol = f.m_LinkName + k_CopySuffix;
+            copy.m_Symbol = f.m_LinkName + k_CopySuffix;
         }
     }
-    module.declare(copy);
-    lower_queue.push_back(cgu.fns.size() + imports.size());
-    imports.push_back({*k_From, &f});
+    m_Module.Declare(copy);
+    m_LowerQueue.push_back(m_Cgu.m_Fns.size() + m_Imports.size());
+    m_Imports.push_back({*k_From, &f});
     return true;
 }
 
 auto Backend::FunctionPointer(const std::string& name) -> Value
 {
-    const Callee& target = module.callee(name);
-    if (!target.symbol.ends_with(k_CopySuffix))
+    const Callee& target = m_Module.LookupCallee(name);
+    if (!target.m_Symbol.ends_with(k_CopySuffix))
     {
-        return module.function_address(target);
+        return m_Module.FunctionAddress(target);
     }
     // The original definition, under a registry key no link name spells.
     Callee original = target;
-    original.name = std::string(1, '\x01') + "addr " + name;
-    original.symbol = target.symbol.substr(0, target.symbol.size() - (sizeof k_CopySuffix - 1));
-    return module.function_address(module.external(original));
+    original.m_Name = std::string(1, '\x01') + "addr " + name;
+    original.m_Symbol = target.m_Symbol.substr(0, target.m_Symbol.size() - (sizeof k_CopySuffix - 1));
+    return m_Module.FunctionAddress(m_Module.External(original));
 }
 
 auto Backend::TakeCrossUnitCallees() -> std::vector<std::string>
 {
-    auto names = std::move(cross_unit_callees);
+    auto names = std::move(m_CrossUnitCallees);
     std::sort(names.begin(), names.end());
     names.erase(std::unique(names.begin(), names.end()), names.end());
     return names;
@@ -263,7 +263,7 @@ auto Backend::TakeCrossUnitCallees() -> std::vector<std::string>
 
 auto Backend::Linkage(const Function& f) const -> std::string
 {
-    if (copies.contains(&f))
+    if (m_Copies.contains(&f))
     {
         // P2 a3 (D-P2.30): a private copy, like an `available_externally` body but with the
         // local-linkage inlining bonus (a single-call helper inlines whatever its size), so the
@@ -275,8 +275,8 @@ auto Backend::Linkage(const Function& f) const -> std::string
     {
         // R6a.1: a C caller links to it by its plain name; RF2.a1: a DLL exports it, F-038
         // (D-C387): only the root package's.
-        return options.dll_export && current_unit < program.m_Units.size() &&
-                       LibraryExport(program, *program.m_Units[current_unit], f)
+        return m_Options.m_DllExport && m_CurrentUnit < m_Program.m_Units.size() &&
+                       LibraryExport(m_Program, *m_Program.m_Units[m_CurrentUnit], f)
                    ? "dllexport"
                    : "external";
     }
@@ -284,12 +284,12 @@ auto Backend::Linkage(const Function& f) const -> std::string
     {
         // D116: every CGU using a generic instance holds its own copy; the linker keeps one.
         // P2 b7 (D-P2.49): owned, its one instance shard defines it for every caller.
-        if (cgu.whole_program)
+        if (m_Cgu.m_WholeProgram)
         {
             return "internal";
         }
-        return partition.instances_owned ? "hidden" : "linkonce_odr hidden";
+        return m_Partition.m_InstancesOwned ? "hidden" : "linkonce_odr hidden";
     }
-    return !cgu.whole_program && CguVisible(partition, f, cgu.buckets) ? "hidden" : "internal";
+    return !m_Cgu.m_WholeProgram && CguVisible(m_Partition, f, m_Cgu.m_Buckets) ? "hidden" : "internal";
 }
 } // namespace Agni::Lowering

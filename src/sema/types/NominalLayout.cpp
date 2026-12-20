@@ -79,8 +79,8 @@ auto MeasureLayout(Program& program, WorkerLayouts* worker, std::set<std::string
         {
             return {};
         }
-        const auto k_Size = inner.m_Size != 0 && type.m_Length > Layout::kSaturatedSize / inner.m_Size
-                                ? Layout::kSaturatedSize
+        const auto k_Size = inner.m_Size != 0 && type.m_Length > Layout::k_SaturatedSize / inner.m_Size
+                                ? Layout::k_SaturatedSize
                                 : inner.m_Size * type.m_Length;
         return k_Check({{k_Size, inner.m_Align}, depth + 1});
     }
@@ -148,7 +148,7 @@ auto MeasureLayout(Program& program, WorkerLayouts* worker, std::set<std::string
         // (src/ir/record_layout.cc).
         if (owner && Layout::HasBitfields(*owner))
         {
-            return Layout::CStructPlaces(*owner, own, *program.m_Target).whole;
+            return Layout::CStructPlaces(*owner, own, *program.m_Target).m_Whole;
         }
         return Layout::FinishRecord(out);
     };

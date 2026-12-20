@@ -113,7 +113,7 @@ std::string BuildWarmKey(const FileRequest& file_request,
   add_field(std::to_string(ErrorLimit()));
   add_field(file_plan.option);
   add_field(O2CgusName(GetO2Cgus()));
-  add_field(GetInstancePlacement() == InstancePlacement::kOwned ? "owned"
+  add_field(GetInstancePlacement() == InstancePlacement::Owned ? "owned"
                                                                 : "copies");
   add_field(file_plan.debug_name);
   add_field(file_plan.remap_text);

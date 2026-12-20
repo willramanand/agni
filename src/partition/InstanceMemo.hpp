@@ -1,6 +1,7 @@
 #pragma once
 
-namespace Agni {
+namespace Agni
+{
 
 struct InstanceCounters;
 struct Partition;
@@ -10,11 +11,11 @@ struct ReachablePlan;
 
 // Record the placement only when all providers, layouts and reached
 // declarations have stable identities.
-bool CapturePartitionMemo(const Program& program, const Partition& result,
-                          const ReachablePlan& plan, PartitionMemo& memo);
+auto CapturePartitionMemo(const Program& program, const Partition& result, const ReachablePlan& plan,
+                          PartitionMemo& memo) -> bool;
 
 // Failure may leave partial state. The driver discards it before replanning.
-bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
-                              Partition& result, InstanceCounters counters);
+auto MaterializePartitionMemo(Program& program, const PartitionMemo& memo, Partition& result, InstanceCounters counters)
+    -> bool;
 
-}  // namespace Agni
+} // namespace Agni

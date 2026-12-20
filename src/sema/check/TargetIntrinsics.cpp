@@ -353,7 +353,7 @@ auto MetaFieldOffset(const Program& program, const Type& type, size_t fieldIndex
     const auto k_Offset = Lowering::FieldOffset(types, *k_Laid, {fieldIndex});
     if (!k_Offset)
     {
-        std::fprintf(stderr, "internal error: %.*s\n", static_cast<int>(types.error().size()), types.error().data());
+        std::fprintf(stderr, "internal error: %.*s\n", static_cast<int>(types.Error().size()), types.Error().data());
         std::fflush(stderr);
         std::abort();
     }

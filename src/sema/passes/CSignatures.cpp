@@ -72,7 +72,7 @@ auto CStorageFits(Program& program, Unit& unit, const Type& resolved, const Type
         Lowering::IrTypes types;
         std::set<std::string> open;
         const auto k_Laid = CheckedIrShape(types, program, resolved, open);
-        return !k_Laid || types.alloc_size(*k_Laid) != 0;
+        return !k_Laid || types.AllocSize(*k_Laid) != 0;
     }
     return false;
 }
@@ -103,7 +103,7 @@ auto CheckCSignatureType(Program& program, Unit& unit, Agni::Abi abi, const Type
         Lowering::IrTypes types;
         std::set<std::string> open;
         const auto k_Laid = CheckedIrShape(types, program, resolved, open);
-        if (k_Laid && types.alloc_size(*k_Laid) == 0)
+        if (k_Laid && types.AllocSize(*k_Laid) == 0)
         {
             return FailNonThrowing(*unit.m_Source, "E0609",
                                    std::string(record->m_CUnion ? "c union" : "c struct") + " '" +

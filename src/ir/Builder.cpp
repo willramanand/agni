@@ -12,974 +12,1138 @@
 #include "ir/Sink.hpp"
 #include "model/Function.hpp"
 
-namespace Agni::Lowering {
-namespace {
-bool integer(IrType type) { return type->kind == IrTypeNode::Int; }
-bool floating(IrType type) {
-  return type->kind == IrTypeNode::Float || type->kind == IrTypeNode::Double ||
-         type->kind == IrTypeNode::Half || type->kind == IrTypeNode::BFloat;
+namespace Agni::Lowering
+{
+namespace
+{
+auto Integer(IrType type) -> bool
+{
+    return type->m_Kind == IrTypeNode::Kind::Int;
+}
+auto Floating(IrType type) -> bool
+{
+    return type->m_Kind == IrTypeNode::Kind::Float || type->m_Kind == IrTypeNode::Kind::Double ||
+           type->m_Kind == IrTypeNode::Kind::Half || type->m_Kind == IrTypeNode::Kind::BFloat;
 }
 // Half and BFloat share rank 0: no fpext / fptrunc between them (lowering goes
 // through float).
-unsigned float_rank(IrType type) {
-  return type->kind == IrTypeNode::Double  ? 2
-         : type->kind == IrTypeNode::Float ? 1
-                                           : 0;
+auto FloatRank(IrType type) -> unsigned
+{
+    return type->m_Kind == IrTypeNode::Kind::Double ? 2 : type->m_Kind == IrTypeNode::Kind::Float ? 1 : 0;
 }
 // H7.3: the lane of a `<N x T>` vector, else the type itself; lane-wise ops
 // check the lane.
-IrType lane_of(IrType type) {
-  return type->kind == IrTypeNode::Vector ? type->element : type;
+auto LaneOf(IrType type) -> IrType
+{
+    return type->m_Kind == IrTypeNode::Kind::Vector ? type->m_Element : type;
 }
-bool integer_lanes(IrType type) { return Lowering::integer(lane_of(type)); }
-bool floating_lanes(IrType type) { return floating(lane_of(type)); }
+auto IntegerLanes(IrType type) -> bool
+{
+    return Lowering::Integer(LaneOf(type));
+}
+auto FloatingLanes(IrType type) -> bool
+{
+    return Floating(LaneOf(type));
+}
 // Same vector shape (lane count) on both sides of a lane-wise cast, or both
 // scalars.
-bool same_shape(IrType a, IrType b) {
-  return (a->kind == IrTypeNode::Vector) == (b->kind == IrTypeNode::Vector) &&
-         (a->kind != IrTypeNode::Vector || a->length == b->length);
+auto SameShape(IrType a, IrType b) -> bool
+{
+    return (a->m_Kind == IrTypeNode::Kind::Vector) == (b->m_Kind == IrTypeNode::Kind::Vector) &&
+           (a->m_Kind != IrTypeNode::Kind::Vector || a->m_Length == b->m_Length);
 }
-}  // namespace
+} // namespace
 
-Addr Addr::assume(IrTypes& types, const Value& pointer, IrType pointee) {
-  if (types.has_error()) {
-    return {};
-  }
-  if (!pointer.type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (pointer.type->kind != IrTypeNode::Ptr) {
-    types.fail(
-        "internal error: IR type mismatch: assume: expected ptr, got " +
-        pointer.type.text());
-    return {};
-  }
-  return {pointer.ref, pointee, pointer.ref};
-}
-
-std::string type_mismatch_message(const std::string& op,
-                                  const std::string& expected,
-                                  const std::string& got,
-                                  const std::string& function) {
-  return "internal error: IR type mismatch: " + op + ": expected " + expected +
-         ", got " + got + " in @" + function;
-}
-
-void type_mismatch(const IrTypes& types, const std::string& op,
-                   const std::string& expected, const std::string& got,
-                   const std::string& function) {
-  types.fail(type_mismatch_message(op, expected, got, function));
-}
-
-void FunctionBuilder::mismatch(const std::string& op, IrType expected,
-                               IrType got) const {
-  type_mismatch(types, op, expected ? expected.text() : "nothing",
-                got ? got.text() : "nothing", name);
-}
-void FunctionBuilder::mismatch(const std::string& op,
-                               const std::string& expected, IrType got) const {
-  type_mismatch(types, op, expected, got ? got.text() : "nothing", name);
-}
-bool FunctionBuilder::expect(const char* op, IrType expected,
-                             IrType got) const {
-  if (has_error()) {
-    return false;
-  }
-  if (!expected || !got) {
-    types.fail_null_type();
-    return false;
-  }
-  if (expected != got) {
-    mismatch(op, expected, got);
-    return false;
-  }
-  return true;
-}
-
-void FunctionBuilder::define(const std::string& linkage, const Callee& callee,
-                             const std::vector<Parameter>& parameters,
-                             const Attributes& attributes) {
-  if (has_error()) {
-    return;
-  }
-  if (parameters.size() != callee.params.size()) {
-    type_mismatch(types, "define @" + callee.name,
-                  std::to_string(callee.params.size()) + " parameters",
-                  std::to_string(parameters.size()), callee.name);
-    return;
-  }
-  const auto& registered = module.callee(callee.name);
-  if (has_error()) {
-    return;
-  }
-  if (!(registered == callee)) {
-    type_mismatch(types, "define @" + callee.name, "its registered signature",
-                  "a different one", callee.name);
-    return;
-  }
-  parameter_types.clear();
-  // Labels and counters number per function: a function's text never depends on
-  // what the CGU lowered before it (fast-builds-p1c 12a).
-  label_id = 0;
-  counter_id = 0;
-  for (size_t i = 0; i < parameters.size(); ++i) {
-    parameter_types[parameters[i].name] = callee.params[i];
-  }
-  ++module.counted.functions;
-  if (module.every_function.empty()) {
-    sink.define(linkage, callee, parameters, attributes);
-  } else {
-    auto all = attributes;
-    all.kinds.insert(all.kinds.end(), module.every_function.kinds.begin(),
-                     module.every_function.kinds.end());
-    // H7.4: a fn's own `target-features` (a superset of the module's) wins.
-    for (const auto& entry : module.every_function.strings) {
-      if (std::ranges::none_of(attributes.strings, [&](const auto& own) {
-            return own.first == entry.first;
-          })) {
-        all.strings.push_back(entry);
-      }
+auto Addr::Assume(IrTypes& types, const struct Value& pointer, IrType pointee) -> Addr
+{
+    if (types.HasError())
+    {
+        return {};
     }
-    sink.define(linkage, callee, parameters, all);
-  }
-  open(callee.name, callee.result);
-}
-void FunctionBuilder::open(const std::string& function_name,
-                           IrType result_type) {
-  if (has_error()) {
-    return;
-  }
-  name = function_name;
-  result = result_type;
-  sink.open(function_name, result_type);
-  block = "entry";
-  terminated = false;
-}
-void FunctionBuilder::close() {
-  if (!has_error()) {
-    sink.close();
-  }
-  slots.clear();
-  parameter_types.clear();
-  chain_successors.clear();
-}
-std::string FunctionBuilder::label() {
-  return "b" + std::to_string(label_id++);
-}
-void FunctionBuilder::begin(const std::string& target) {
-  if (has_error()) {
-    return;
-  }
-  sink.begin(target);
-  block = target;
-  terminated = false;
-}
-void FunctionBuilder::jump(const std::string& target) {
-  if (has_error()) {
-    return;
-  }
-  if (!terminated) {
-    emit().br(target);
-    terminated = true;
-  }
+    if (!pointer.m_Type)
+    {
+        types.FailNullType();
+        return {};
+    }
+    if (pointer.m_Type->m_Kind != IrTypeNode::Kind::Ptr)
+    {
+        types.Fail("internal error: IR type mismatch: assume: expected ptr, got " + pointer.m_Type.Text());
+        return {};
+    }
+    return {pointer.m_Ref, pointee, pointer.m_Ref};
 }
 
-Addr FunctionBuilder::stack_slot(const std::string& slot, IrType type) {
-  if (has_error()) {
-    return {};
-  }
-  if (!type) {
-    types.fail_null_type();
-    return {};
-  }
-  auto found = slots.find(slot);
-  if (found == slots.end()) {
-    found = slots.emplace(slot, emit().frame_alloca(slot, type)).first;
-  }
-  return {found->second, type, found->second};
-}
-Addr FunctionBuilder::flag(const std::string& slot) {
-  if (has_error()) {
-    return {};
-  }
-  auto found = slots.find(slot);
-  if (found == slots.end()) {
-    const auto ref = emit().frame_alloca(slot, types.i1());
-    emit().frame_store(sink.boolean(false), types.i1(), ref);
-    found = slots.emplace(slot, ref).first;
-  }
-  return {found->second, types.i1(), found->second};
-}
-void FunctionBuilder::frame_store(const Value& value, const Addr& dest) {
-  if (!expect("store", dest.pointee, value.type)) {
-    return;
-  }
-  emit().frame_store(value.ref, value.type, dest.ptr);
-}
-Addr FunctionBuilder::parameter(const std::string& parameter_name,
-                                IrType pointee) {
-  if (has_error()) {
-    return {};
-  }
-  const auto ref = sink.parameter(parameter_name);
-  return {ref, pointee, ref};
-}
-Value FunctionBuilder::argument(const std::string& argument_name) {
-  if (has_error()) {
-    return {};
-  }
-  auto found = parameter_types.find(argument_name);
-  if (found == parameter_types.end()) {
-    type_mismatch(types, "argument", "a parameter of @" + name, argument_name,
-                  name);
-    return {};
-  }
-  return {found->second, sink.parameter(argument_name)};
+auto TypeMismatchMessage(const std::string& op, const std::string& expected, const std::string& got,
+                         const std::string& function) -> std::string
+{
+    return "internal error: IR type mismatch: " + op + ": expected " + expected + ", got " + got + " in @" + function;
 }
 
-namespace {
+void TypeMismatch(const IrTypes& types, const std::string& op, const std::string& expected, const std::string& got,
+                  const std::string& function)
+{
+    types.Fail(TypeMismatchMessage(op, expected, got, function));
+}
+
+void FunctionBuilder::Mismatch(const std::string& op, IrType expected, IrType got) const
+{
+    TypeMismatch(m_Types, op, expected ? expected.Text() : "nothing", got ? got.Text() : "nothing", m_Name);
+}
+void FunctionBuilder::Mismatch(const std::string& op, const std::string& expected, IrType got) const
+{
+    TypeMismatch(m_Types, op, expected, got ? got.Text() : "nothing", m_Name);
+}
+auto FunctionBuilder::Expect(const char* op, IrType expected, IrType got) const -> bool
+{
+    if (HasError())
+    {
+        return false;
+    }
+    if (!expected || !got)
+    {
+        m_Types.FailNullType();
+        return false;
+    }
+    if (expected != got)
+    {
+        Mismatch(op, expected, got);
+        return false;
+    }
+    return true;
+}
+
+void FunctionBuilder::Define(const std::string& linkage, const Callee& callee, const std::vector<Parameter>& parameters,
+                             const Attributes& attributes)
+{
+    if (HasError())
+    {
+        return;
+    }
+    if (parameters.size() != callee.m_Params.size())
+    {
+        TypeMismatch(m_Types, "define @" + callee.m_Name, std::to_string(callee.m_Params.size()) + " parameters",
+                     std::to_string(parameters.size()), callee.m_Name);
+        return;
+    }
+    const auto& registered = m_Module.LookupCallee(callee.m_Name);
+    if (HasError())
+    {
+        return;
+    }
+    if (!(registered == callee))
+    {
+        TypeMismatch(m_Types, "define @" + callee.m_Name, "its registered signature", "a different one", callee.m_Name);
+        return;
+    }
+    m_ParameterTypes.clear();
+    // Labels and counters number per function: a function's text never depends on
+    // what the CGU lowered before it (fast-builds-p1c 12a).
+    m_LabelId = 0;
+    m_CounterId = 0;
+    for (size_t i = 0; i < parameters.size(); ++i)
+    {
+        m_ParameterTypes[parameters[i].m_Name] = callee.m_Params[i];
+    }
+    ++m_Module.m_Counted.m_Functions;
+    if (m_Module.m_EveryFunction.Empty())
+    {
+        m_Sink.Define(linkage, callee, parameters, attributes);
+    }
+    else
+    {
+        auto all = attributes;
+        all.m_Kinds.insert(all.m_Kinds.end(), m_Module.m_EveryFunction.m_Kinds.begin(),
+                           m_Module.m_EveryFunction.m_Kinds.end());
+        // H7.4: a fn's own `target-features` (a superset of the module's) wins.
+        for (const auto& entry : m_Module.m_EveryFunction.m_Strings)
+        {
+            if (std::ranges::none_of(attributes.m_Strings,
+                                     [&](const auto& own)
+                                     {
+                                         return own.first == entry.first;
+                                     }))
+            {
+                all.m_Strings.push_back(entry);
+            }
+        }
+        m_Sink.Define(linkage, callee, parameters, all);
+    }
+    Open(callee.m_Name, callee.m_Result);
+}
+void FunctionBuilder::Open(const std::string& functionName, IrType resultType)
+{
+    if (HasError())
+    {
+        return;
+    }
+    m_Name = functionName;
+    m_Result = resultType;
+    m_Sink.Open(functionName, resultType);
+    m_Block = "entry";
+    m_Terminated = false;
+}
+void FunctionBuilder::Close()
+{
+    if (!HasError())
+    {
+        m_Sink.Close();
+    }
+    m_Slots.clear();
+    m_ParameterTypes.clear();
+    m_ChainSuccessors.clear();
+}
+auto FunctionBuilder::Label() -> std::string
+{
+    return "b" + std::to_string(m_LabelId++);
+}
+void FunctionBuilder::begin(const std::string& target)
+{
+    if (HasError())
+    {
+        return;
+    }
+    m_Sink.begin(target);
+    m_Block = target;
+    m_Terminated = false;
+}
+void FunctionBuilder::Jump(const std::string& target)
+{
+    if (HasError())
+    {
+        return;
+    }
+    if (!m_Terminated)
+    {
+        Emit().Br(target);
+        m_Terminated = true;
+    }
+}
+
+auto FunctionBuilder::StackSlot(const std::string& slot, IrType type) -> Addr
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    auto found = m_Slots.find(slot);
+    if (found == m_Slots.end())
+    {
+        found = m_Slots.emplace(slot, Emit().FrameAlloca(slot, type)).first;
+    }
+    return {found->second, type, found->second};
+}
+auto FunctionBuilder::Flag(const std::string& slot) -> Addr
+{
+    if (HasError())
+    {
+        return {};
+    }
+    auto found = m_Slots.find(slot);
+    if (found == m_Slots.end())
+    {
+        const auto k_Ref = Emit().FrameAlloca(slot, m_Types.I1());
+        Emit().FrameStore(m_Sink.Boolean(false), m_Types.I1(), k_Ref);
+        found = m_Slots.emplace(slot, k_Ref).first;
+    }
+    return {found->second, m_Types.I1(), found->second};
+}
+void FunctionBuilder::FrameStore(const Value& value, const Addr& dest)
+{
+    if (!Expect("store", dest.m_Pointee, value.m_Type))
+    {
+        return;
+    }
+    Emit().FrameStore(value.m_Ref, value.m_Type, dest.m_Ptr);
+}
+auto FunctionBuilder::ParamAddr(const std::string& parameterName, IrType pointee) -> Addr
+{
+    if (HasError())
+    {
+        return {};
+    }
+    const auto k_Ref = m_Sink.ParamRef(parameterName);
+    return {k_Ref, pointee, k_Ref};
+}
+auto FunctionBuilder::Argument(const std::string& argumentName) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    const auto k_Found = m_ParameterTypes.find(argumentName);
+    if (k_Found == m_ParameterTypes.end())
+    {
+        TypeMismatch(m_Types, "argument", "a parameter of @" + m_Name, argumentName, m_Name);
+        return {};
+    }
+    return {k_Found->second, m_Sink.ParamRef(argumentName)};
+}
+
+namespace
+{
 // H3.3a: the bytes covering a bitfield place, as one integer (`span` bits,
 // align 1).
-unsigned bit_span(const Addr& place) {
-  return (place.bit_offset + place.bit_width + 7) / 8 * 8;
+auto BitSpan(const Addr& place) -> unsigned
+{
+    return (place.m_BitOffset + place.m_BitWidth + 7) / 8 * 8;
 }
 // `~(((1 << width) - 1) << offset)` in a `span`-bit integer, as signed decimal
 // digits.
-std::string keep_mask(unsigned span, unsigned offset, unsigned width) {
-  using Bits = unsigned _BitInt(256);
-  const Bits ones = ((Bits{1} << width) - 1) << offset;
-  const Bits full = (Bits{1} << span) - 1;
-  Bits keep = full & ~ones;
-  const bool negative = ((keep >> (span - 1)) & 1) != 0;
-  if (negative) {
-    keep = (full - keep) + 1;  // two's complement magnitude
-  }
-  std::string digits;
-  do {
-    digits += static_cast<char>('0' + static_cast<int>(keep % 10));
-    keep /= 10;
-  } while (keep != 0);
-  if (negative) {
-    digits += '-';
-  }
-  return {digits.rbegin(), digits.rend()};
-}
-}  // namespace
-Value FunctionBuilder::bit_load(const Addr& from) {
-  if (has_error()) {
-    return {};
-  }
-  if (!from.pointee) {
-    types.fail_null_type();
-    return {};
-  }
-  const unsigned span = bit_span(from);
-  const auto unit = types.integer(span);
-  Value word{unit, emit().load_access(unit, from.ptr, 1, false)};
-  if (from.bit_offset != 0) {
-    word = binary(BinOp::LShr, word,
-                  integer(unit, std::to_string(from.bit_offset)));
-  }
-  const auto field = from.pointee;
-  if (from.bit_width < field->bits) {
-    if (span > from.bit_width) {
-      word = cast(CastOp::Trunc, word, types.integer(from.bit_width));
+auto KeepMask(unsigned span, unsigned offset, unsigned width) -> std::string
+{
+    using Bits = unsigned _BitInt(256);
+    const Bits k_Ones = ((Bits{1} << width) - 1) << offset;
+    const Bits k_Full = (Bits{1} << span) - 1;
+    Bits keep = k_Full & ~k_Ones;
+    const bool k_Negative = ((keep >> (span - 1)) & 1) != 0;
+    if (k_Negative)
+    {
+        keep = (k_Full - keep) + 1; // two's complement magnitude
     }
-    return cast(from.bit_signed ? CastOp::Sext : CastOp::Zext, word, field);
-  }
-  return span > field->bits ? cast(CastOp::Trunc, word, field) : word;
-}
-void FunctionBuilder::bit_store(const Value& value, const Addr& dest) {
-  if (has_error()) {
-    return;
-  }
-  if (!value.type || !dest.pointee) {
-    types.fail_null_type();
-    return;
-  }
-  const unsigned span = bit_span(dest);
-  const auto unit = types.integer(span);
-  Value bits = value;
-  if (value.type->bits > dest.bit_width) {
-    bits = cast(CastOp::Trunc, bits, types.integer(dest.bit_width));
-  }
-  if (span > dest.bit_width) {
-    bits = cast(CastOp::Zext, bits, unit);
-    if (dest.bit_offset != 0) {
-      bits = binary(BinOp::Shl, bits,
-                    integer(unit, std::to_string(dest.bit_offset)));
+    std::string digits;
+    do
+    {
+        digits += static_cast<char>('0' + static_cast<int>(keep % 10));
+        keep /= 10;
+    } while (keep != 0);
+    if (k_Negative)
+    {
+        digits += '-';
     }
-    // Read-modify-write: the neighbours' bits in the covering bytes stay.
-    Value old{unit, emit().load_access(unit, dest.ptr, 1, false)};
-    old =
-        binary(BinOp::And, old,
-               integer(unit, keep_mask(span, dest.bit_offset, dest.bit_width)));
-    bits = binary(BinOp::Or, old, bits);
-  }
-  if (has_error()) {
-    return;
-  }
-  emit().store_access(unit, bits.ref, dest.ptr, 1, false);
+    return {digits.rbegin(), digits.rend()};
+}
+} // namespace
+auto FunctionBuilder::BitLoad(const Addr& from) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!from.m_Pointee)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    const unsigned k_Span = BitSpan(from);
+    const auto k_Unit = m_Types.Integer(k_Span);
+    Value word{k_Unit, Emit().LoadAccess(k_Unit, from.m_Ptr, 1, false)};
+    if (from.m_BitOffset != 0)
+    {
+        word = Binary(BinOp::LShr, word, Integer(k_Unit, std::to_string(from.m_BitOffset)));
+    }
+    const auto k_Field = from.m_Pointee;
+    if (from.m_BitWidth < k_Field->m_Bits)
+    {
+        if (k_Span > from.m_BitWidth)
+        {
+            word = Cast(CastOp::Trunc, word, m_Types.Integer(from.m_BitWidth));
+        }
+        return Cast(from.m_BitSigned ? CastOp::Sext : CastOp::Zext, word, k_Field);
+    }
+    return k_Span > k_Field->m_Bits ? Cast(CastOp::Trunc, word, k_Field) : word;
+}
+void FunctionBuilder::BitStore(const Value& value, const Addr& dest)
+{
+    if (HasError())
+    {
+        return;
+    }
+    if (!value.m_Type || !dest.m_Pointee)
+    {
+        m_Types.FailNullType();
+        return;
+    }
+    const unsigned k_Span = BitSpan(dest);
+    const auto k_Unit = m_Types.Integer(k_Span);
+    Value bits = value;
+    if (value.m_Type->m_Bits > dest.m_BitWidth)
+    {
+        bits = Cast(CastOp::Trunc, bits, m_Types.Integer(dest.m_BitWidth));
+    }
+    if (k_Span > dest.m_BitWidth)
+    {
+        bits = Cast(CastOp::Zext, bits, k_Unit);
+        if (dest.m_BitOffset != 0)
+        {
+            bits = Binary(BinOp::Shl, bits, Integer(k_Unit, std::to_string(dest.m_BitOffset)));
+        }
+        // Read-modify-write: the neighbours' bits in the covering bytes stay.
+        Value old{k_Unit, Emit().LoadAccess(k_Unit, dest.m_Ptr, 1, false)};
+        old = Binary(BinOp::And, old, Integer(k_Unit, KeepMask(k_Span, dest.m_BitOffset, dest.m_BitWidth)));
+        bits = Binary(BinOp::Or, old, bits);
+    }
+    if (HasError())
+    {
+        return;
+    }
+    Emit().StoreAccess(k_Unit, bits.m_Ref, dest.m_Ptr, 1, false);
 }
 
-Value FunctionBuilder::integer(IrType type, const std::string& digits) {
-  if (has_error()) {
-    return {};
-  }
-  if (!type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (!Lowering::integer(type)) {
-    mismatch("integer constant", "an integer type", type);
-    return {};
-  }
-  return {type, sink.integer(type, digits)};
+auto FunctionBuilder::Integer(IrType type, const std::string& digits) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (!Lowering::Integer(type))
+    {
+        Mismatch("integer constant", "an integer type", type);
+        return {};
+    }
+    return {type, m_Sink.Integer(type, digits)};
 }
-Value FunctionBuilder::floating_constant(IrType type, const std::string& bits) {
-  if (has_error()) {
-    return {};
-  }
-  if (!type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (!Lowering::floating(type)) {
-    mismatch("floating constant", "float or double", type);
-    return {};
-  }
-  return {type, sink.floating(type, bits)};
+auto FunctionBuilder::FloatingConstant(IrType type, const std::string& bits) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (!Lowering::Floating(type))
+    {
+        Mismatch("floating constant", "float or double", type);
+        return {};
+    }
+    return {type, m_Sink.Floating(type, bits)};
 }
-Value FunctionBuilder::boolean(bool value) {
-  if (has_error()) {
-    return {};
-  }
-  return {types.i1(), sink.boolean(value)};
+auto FunctionBuilder::Boolean(bool value) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    return {m_Types.I1(), m_Sink.Boolean(value)};
 }
-Value FunctionBuilder::poison(IrType type) {
-  if (has_error()) {
-    return {};
-  }
-  if (!type) {
-    types.fail_null_type();
-    return {};
-  }
-  return {type, sink.poison(type)};
+auto FunctionBuilder::Poison(IrType type) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    return {type, m_Sink.Poison(type)};
 }
-Value FunctionBuilder::null_pointer() {
-  if (has_error()) {
-    return {};
-  }
-  return {types.ptr(), sink.null_pointer()};
+auto FunctionBuilder::NullPointer() -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    return {m_Types.Ptr(), m_Sink.NullPointer()};
 }
-Value FunctionBuilder::size_of(IrType type) {
-  if (has_error()) {
-    return {};
-  }
-  const uint64_t bytes = types.alloc_size(type);
-  if (has_error()) {
-    return {};
-  }
-  return {types.i64(), sink.integer(types.i64(), std::to_string(bytes))};
+auto FunctionBuilder::SizeOf(IrType type) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    const uint64_t k_Bytes = m_Types.AllocSize(type);
+    if (HasError())
+    {
+        return {};
+    }
+    return {m_Types.I64(), m_Sink.Integer(m_Types.I64(), std::to_string(k_Bytes))};
 }
-std::optional<bool> FunctionBuilder::known_bool(const Value& value) const {
-  if (has_error() || value.type != types.i1()) {
-    return std::nullopt;
-  }
-  return sink.known_bool(value.ref);
+auto FunctionBuilder::KnownBool(const Value& value) const -> std::optional<bool>
+{
+    if (HasError() || value.m_Type != m_Types.I1())
+    {
+        return std::nullopt;
+    }
+    return m_Sink.KnownBool(value.m_Ref);
 }
 
-IrType FunctionBuilder::truth_type(IrType type) {
-  if (has_error()) {
-    return {};
-  }
-  if (!type) {
-    types.fail_null_type();
-    return {};
-  }
-  return type->kind == IrTypeNode::Vector
-             ? types.vector(type->length, types.i1())
-             : types.i1();
+auto FunctionBuilder::TruthType(IrType type) -> IrType
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    return type->m_Kind == IrTypeNode::Kind::Vector ? m_Types.Vector(type->m_Length, m_Types.I1()) : m_Types.I1();
 }
-Value FunctionBuilder::icmp(Pred pred, const Value& a, const Value& b) {
-  if (has_error()) {
-    return {};
-  }
-  if (!a.type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (!integer_lanes(a.type) && a.type->kind != IrTypeNode::Ptr) {
-    mismatch("icmp", "an integer or ptr", a.type);
-    return {};
-  }
-  if (!expect("icmp", a.type, b.type)) {
-    return {};
-  }
-  return {truth_type(a.type), emit().icmp(pred, a.type, a.ref, b.ref)};
+auto FunctionBuilder::Icmp(Pred pred, const Value& a, const Value& b) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!a.m_Type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (!IntegerLanes(a.m_Type) && a.m_Type->m_Kind != IrTypeNode::Kind::Ptr)
+    {
+        Mismatch("icmp", "an integer or ptr", a.m_Type);
+        return {};
+    }
+    if (!Expect("icmp", a.m_Type, b.m_Type))
+    {
+        return {};
+    }
+    return {TruthType(a.m_Type), Emit().Icmp(pred, a.m_Type, a.m_Ref, b.m_Ref)};
 }
-Value FunctionBuilder::fcmp(FPred pred, const Value& a, const Value& b) {
-  if (has_error()) {
-    return {};
-  }
-  if (!a.type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (!floating_lanes(a.type)) {
-    mismatch("fcmp", "a floating type", a.type);
-    return {};
-  }
-  if (!expect("fcmp", a.type, b.type)) {
-    return {};
-  }
-  return {truth_type(a.type), emit().fcmp(pred, a.type, a.ref, b.ref)};
+auto FunctionBuilder::Fcmp(FPred pred, const Value& a, const Value& b) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!a.m_Type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (!FloatingLanes(a.m_Type))
+    {
+        Mismatch("fcmp", "a floating type", a.m_Type);
+        return {};
+    }
+    if (!Expect("fcmp", a.m_Type, b.m_Type))
+    {
+        return {};
+    }
+    return {TruthType(a.m_Type), Emit().Fcmp(pred, a.m_Type, a.m_Ref, b.m_Ref)};
 }
-Value FunctionBuilder::select(const Value& condition, const Value& a,
-                              const Value& b) {
-  // A vector select takes one i1 per lane (sinks spell `<N x i1>` from the
-  // value type).
-  if (!expect("select", truth_type(a.type), condition.type) ||
-      !expect("select", a.type, b.type)) {
-    return {};
-  }
-  return {a.type, emit().select(a.type, condition.ref, a.ref, b.ref)};
+auto FunctionBuilder::Select(const Value& condition, const Value& a, const Value& b) -> Value
+{
+    // A vector select takes one i1 per lane (sinks spell `<N x i1>` from the
+    // value type).
+    if (!Expect("select", TruthType(a.m_Type), condition.m_Type) || !Expect("select", a.m_Type, b.m_Type))
+    {
+        return {};
+    }
+    return {a.m_Type, Emit().Select(a.m_Type, condition.m_Ref, a.m_Ref, b.m_Ref)};
 }
-Value FunctionBuilder::binary(BinOp op, const Value& a, const Value& b) {
-  if (has_error()) {
-    return {};
-  }
-  if (!a.type) {
-    types.fail_null_type();
-    return {};
-  }
-  bool fp = op == BinOp::FAdd || op == BinOp::FSub || op == BinOp::FMul ||
-            op == BinOp::FDiv;
-  if (fp ? !floating_lanes(a.type) : !integer_lanes(a.type)) {
-    mismatch(text(op), fp ? "a floating type" : "an integer type", a.type);
-    return {};
-  }
-  if (!expect(text(op), a.type, b.type)) {
-    return {};
-  }
-  return {a.type, emit().binary(op, a.type, a.ref, b.ref)};
+auto FunctionBuilder::Binary(BinOp op, const Value& a, const Value& b) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!a.m_Type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    const bool k_Fp = op == BinOp::FAdd || op == BinOp::FSub || op == BinOp::FMul || op == BinOp::FDiv;
+    if (k_Fp ? !FloatingLanes(a.m_Type) : !IntegerLanes(a.m_Type))
+    {
+        Mismatch(Text(op), k_Fp ? "a floating type" : "an integer type", a.m_Type);
+        return {};
+    }
+    if (!Expect(Text(op), a.m_Type, b.m_Type))
+    {
+        return {};
+    }
+    return {a.m_Type, Emit().Binary(op, a.m_Type, a.m_Ref, b.m_Ref)};
 }
-Value FunctionBuilder::fneg(const Value& a) {
-  if (has_error()) {
-    return {};
-  }
-  if (!a.type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (!floating_lanes(a.type)) {
-    mismatch("fneg", "a floating type", a.type);
-    return {};
-  }
-  return {a.type, emit().fneg(a.type, a.ref)};
+auto FunctionBuilder::Fneg(const Value& a) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!a.m_Type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (!FloatingLanes(a.m_Type))
+    {
+        Mismatch("fneg", "a floating type", a.m_Type);
+        return {};
+    }
+    return {a.m_Type, Emit().Fneg(a.m_Type, a.m_Ref)};
 }
-Value FunctionBuilder::cast(CastOp op, const Value& value, IrType to) {
-  if (has_error()) {
-    return {};
-  }
-  if (!value.type || !to) {
-    types.fail_null_type();
-    return {};
-  }
-  // H7.3: a lane-wise cast checks the lanes of two vectors of one length.
-  const bool shaped = same_shape(value.type, to);
-  auto from = lane_of(value.type);
-  const auto whole = to;
-  to = lane_of(to);
-  bool ok = false;
-  switch (op) {
+auto FunctionBuilder::Cast(CastOp op, const Value& value, IrType to) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!value.m_Type || !to)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    // H7.3: a lane-wise cast checks the lanes of two vectors of one length.
+    const bool k_Shaped = SameShape(value.m_Type, to);
+    const auto k_From = LaneOf(value.m_Type);
+    const auto k_Whole = to;
+    to = LaneOf(to);
+    bool ok = false;
+    switch (op)
+    {
     case CastOp::Sext:
     case CastOp::Zext:
-      ok = Lowering::integer(from) && Lowering::integer(to) &&
-           from->bits < to->bits;
-      break;
+        ok = Lowering::Integer(k_From) && Lowering::Integer(to) && k_From->m_Bits < to->m_Bits;
+        break;
     case CastOp::Trunc:
-      ok = Lowering::integer(from) && Lowering::integer(to) &&
-           from->bits > to->bits;
-      break;
+        ok = Lowering::Integer(k_From) && Lowering::Integer(to) && k_From->m_Bits > to->m_Bits;
+        break;
     case CastOp::SIToFP:
     case CastOp::UIToFP:
-      ok = Lowering::integer(from) && floating(to);
-      break;
+        ok = Lowering::Integer(k_From) && Floating(to);
+        break;
     case CastOp::FPToSI:
     case CastOp::FPToUI:
-      ok = floating(from) && Lowering::integer(to);
-      break;
+        ok = Floating(k_From) && Lowering::Integer(to);
+        break;
     case CastOp::FPTrunc:
-      ok = floating(from) && floating(to) && float_rank(from) > float_rank(to);
-      break;
+        ok = Floating(k_From) && Floating(to) && FloatRank(k_From) > FloatRank(to);
+        break;
     case CastOp::FPExt:
-      ok = floating(from) && floating(to) && float_rank(from) < float_rank(to);
-      break;
+        ok = Floating(k_From) && Floating(to) && FloatRank(k_From) < FloatRank(to);
+        break;
     case CastOp::PtrToInt:
-      ok = from->kind == IrTypeNode::Ptr && Lowering::integer(to);
-      break;
+        ok = k_From->m_Kind == IrTypeNode::Kind::Ptr && Lowering::Integer(to);
+        break;
     case CastOp::PtrToAddr:
-      // The address type of addrspace 0 is i64 (the only data layout Agni
-      // targets).
-      ok = from->kind == IrTypeNode::Ptr && to == types.i64();
-      break;
+        // The address type of addrspace 0 is i64 (the only data layout Agni
+        // targets).
+        ok = k_From->m_Kind == IrTypeNode::Kind::Ptr && to == m_Types.I64();
+        break;
     case CastOp::IntToPtr:
-      ok = Lowering::integer(from) && to->kind == IrTypeNode::Ptr;
-      break;
-    case CastOp::Bitcast: {
-      const auto bits = [](IrType t) -> uint64_t {
-        const auto lane = lane_of(t);
-        const uint64_t width = Lowering::integer(lane)            ? lane->bits
-                               : lane->kind == IrTypeNode::Double ? 64
-                               : lane->kind == IrTypeNode::Float  ? 32
-                               : floating(lane)                   ? 16
-                                                                  : 0;
-        return width * (t->kind == IrTypeNode::Vector ? t->length : 1);
-      };
-      ok = bits(value.type) != 0 && bits(value.type) == bits(whole);
-      if (!ok) {
-        mismatch("bitcast to " + whole.text(), "an equal-sized type",
-                 value.type);
+        ok = Lowering::Integer(k_From) && to->m_Kind == IrTypeNode::Kind::Ptr;
+        break;
+    case CastOp::Bitcast:
+    {
+        const auto k_Bits = [](IrType t) -> uint64_t
+        {
+            const auto k_Lane = LaneOf(t);
+            const uint64_t k_Width = Lowering::Integer(k_Lane)                    ? k_Lane->m_Bits
+                                     : k_Lane->m_Kind == IrTypeNode::Kind::Double ? 64
+                                     : k_Lane->m_Kind == IrTypeNode::Kind::Float  ? 32
+                                     : Floating(k_Lane)                           ? 16
+                                                                                  : 0;
+            return k_Width * (t->m_Kind == IrTypeNode::Kind::Vector ? t->m_Length : 1);
+        };
+        ok = k_Bits(value.m_Type) != 0 && k_Bits(value.m_Type) == k_Bits(k_Whole);
+        if (!ok)
+        {
+            Mismatch("bitcast to " + k_Whole.Text(), "an equal-sized type", value.m_Type);
+            return {};
+        }
+        return {k_Whole, Emit().Cast(op, value.m_Type, value.m_Ref, k_Whole)};
+    }
+    }
+    if (!ok || !k_Shaped)
+    {
+        Mismatch(std::string(Text(op)) + " to " + k_Whole.Text(), "a convertible type", value.m_Type);
         return {};
-      }
-      return {whole, emit().cast(op, value.type, value.ref, whole)};
     }
-  }
-  if (!ok || !shaped) {
-    mismatch(std::string(text(op)) + " to " + whole.text(),
-             "a convertible type", value.type);
-    return {};
-  }
-  return {whole, emit().cast(op, value.type, value.ref, whole)};
+    return {k_Whole, Emit().Cast(op, value.m_Type, value.m_Ref, k_Whole)};
 }
-Value FunctionBuilder::extract(const Value& aggregate, size_t index) {
-  if (has_error()) {
-    return {};
-  }
-  if (!aggregate.type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (aggregate.type->kind == IrTypeNode::Array &&
-      index < aggregate.type->length) {
-    // R6a.6c: an AArch64 `[2 x i64]` C coercion.
-    return {aggregate.type->element,
-            emit().extract(aggregate.type, aggregate.ref, index)};
-  }
-  const auto* fields = types.fields(aggregate.type);
-  if (!fields || index >= fields->size()) {
-    mismatch("extractvalue " + std::to_string(index),
-             "a struct with that field", aggregate.type);
-    return {};
-  }
-  return {(*fields)[index],
-          emit().extract(aggregate.type, aggregate.ref, index)};
-}
-Value FunctionBuilder::insert(const Value& aggregate, const Value& value,
-                              size_t index) {
-  if (has_error()) {
-    return {};
-  }
-  if (!aggregate.type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (aggregate.type->kind == IrTypeNode::Array &&
-      index < aggregate.type->length) {
-    if (!expect("insertvalue", aggregate.type->element, value.type)) {
-      return {};
+auto FunctionBuilder::Extract(const Value& aggregate, size_t index) -> Value
+{
+    if (HasError())
+    {
+        return {};
     }
-    return {aggregate.type, emit().insert(aggregate.type, aggregate.ref,
-                                          value.type, value.ref, index)};
-  }
-  const auto* fields = types.fields(aggregate.type);
-  if (!fields || index >= fields->size()) {
-    mismatch("insertvalue " + std::to_string(index), "a struct with that field",
-             aggregate.type);
-    return {};
-  }
-  if (!expect("insertvalue", (*fields)[index], value.type)) {
-    return {};
-  }
-  return {aggregate.type, emit().insert(aggregate.type, aggregate.ref,
-                                        value.type, value.ref, index)};
-}
-Value FunctionBuilder::overflow(Overflow op, const Value& a, const Value& b) {
-  if (has_error()) {
-    return {};
-  }
-  if (!a.type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (!integer_lanes(a.type)) {
-    mismatch("overflow", "an integer type", a.type);
-    return {};
-  }
-  if (!expect("overflow", a.type, b.type)) {
-    return {};
-  }
-  auto pair = types.literal({a.type, truth_type(a.type)}, true);
-  const auto& callee =
-      module.intrinsic({std::string("llvm.") + text(op) + ".with.overflow." +
-                            intrinsic_suffix(a.type),
-                        pair,
-                        {a.type, a.type},
-                        {{}, {}},
-                        {}});
-  const auto res = call(callee, {a, b});
-  return res ? *res : Value{};
-}
-Value FunctionBuilder::extract_element(const Value& vector,
-                                       const Value& index) {
-  if (has_error()) {
-    return {};
-  }
-  if (!vector.type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (vector.type->kind != IrTypeNode::Vector) {
-    mismatch("extractelement", "a vector", vector.type);
-    return {};
-  }
-  if (!expect("extractelement index", types.i64(), index.type)) {
-    return {};
-  }
-  return {vector.type->element,
-          emit().extract_element(vector.type, vector.ref, index.ref)};
-}
-Value FunctionBuilder::insert_element(const Value& vector, const Value& value,
-                                      const Value& index) {
-  if (has_error()) {
-    return {};
-  }
-  if (!vector.type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (vector.type->kind != IrTypeNode::Vector) {
-    mismatch("insertelement", "a vector", vector.type);
-    return {};
-  }
-  if (!expect("insertelement", vector.type->element, value.type) ||
-      !expect("insertelement index", types.i64(), index.type)) {
-    return {};
-  }
-  return {vector.type,
-          emit().insert_element(vector.type, vector.ref, value.ref, index.ref)};
-}
-Value FunctionBuilder::shuffle(const Value& a, const Value& b,
-                               const std::vector<uint32_t>& mask) {
-  if (has_error()) {
-    return {};
-  }
-  if (!a.type) {
-    types.fail_null_type();
-    return {};
-  }
-  if (a.type->kind != IrTypeNode::Vector || mask.empty()) {
-    mismatch("shufflevector", "a vector and a mask", a.type);
-    return {};
-  }
-  if (!expect("shufflevector", a.type, b.type)) {
-    return {};
-  }
-  for (const auto index : mask) {
-    if (index >= 2 * a.type->length) {
-      mismatch("shufflevector index " + std::to_string(index),
-               "a lane of the inputs", a.type);
-      return {};
+    if (!aggregate.m_Type)
+    {
+        m_Types.FailNullType();
+        return {};
     }
-  }
-  const auto shuffled = types.vector(mask.size(), a.type->element);
-  return {shuffled, emit().shuffle(a.type, a.ref, b.ref, shuffled, mask)};
-}
-Value FunctionBuilder::splat(const Value& lane, uint64_t lanes) {
-  if (has_error()) {
-    return {};
-  }
-  if (!lane.type) {
-    types.fail_null_type();
-    return {};
-  }
-  const auto vector = types.vector(lanes, lane.type);
-  const auto one =
-      insert_element(poison(vector), lane, integer(types.i64(), "0"));
-  return shuffle(one, poison(vector), std::vector<uint32_t>(lanes, 0));
-}
-Value FunctionBuilder::intrinsic_call(const std::string& intrinsic,
-                                      IrType returns,
-                                      const std::vector<Value>& arguments) {
-  if (has_error()) {
-    return {};
-  }
-  if (!returns) {
-    types.fail_null_type();
-    return {};
-  }
-  std::vector<IrType> parameters;
-  std::vector<Arg> args;
-  parameters.reserve(arguments.size());
-  for (const auto& argument : arguments) {
-    if (!argument.type) {
-      types.fail_null_type();
-      return {};
+    if (aggregate.m_Type->m_Kind == IrTypeNode::Kind::Array && index < aggregate.m_Type->m_Length)
+    {
+        // R6a.6c: an AArch64 `[2 x i64]` C coercion.
+        return {aggregate.m_Type->m_Element, Emit().Extract(aggregate.m_Type, aggregate.m_Ref, index)};
     }
-    parameters.push_back(argument.type);
-    args.emplace_back(argument);
-  }
-  const auto& callee = module.intrinsic({intrinsic,
-                                         returns,
-                                         parameters,
-                                         std::vector<IrType>(arguments.size()),
-                                         {}});
-  const auto res = call(callee, args);
-  return res ? *res : Value{};
+    const auto* fields = m_Types.Fields(aggregate.m_Type);
+    if (!fields || index >= fields->size())
+    {
+        Mismatch("extractvalue " + std::to_string(index), "a struct with that field", aggregate.m_Type);
+        return {};
+    }
+    return {(*fields)[index], Emit().Extract(aggregate.m_Type, aggregate.m_Ref, index)};
 }
-Value FunctionBuilder::phi(
-    IrType type, const std::vector<std::pair<Value, std::string>>& incoming) {
-  if (has_error()) {
-    return {};
-  }
-  if (!type) {
-    types.fail_null_type();
-    return {};
-  }
-  std::vector<std::pair<Ref, std::string>> edges;
-  edges.reserve(incoming.size());
-  for (const auto& [value, from] : incoming) {
-    if (!expect("phi", type, value.type)) {
-      return {};
+auto FunctionBuilder::Insert(const Value& aggregate, const Value& value, size_t index) -> Value
+{
+    if (HasError())
+    {
+        return {};
     }
-    const auto chained = chain_successors.find(from);
-    if (chained != chain_successors.end() &&
-        std::find(chained->second.begin(), chained->second.end(), block) ==
-            chained->second.end()) {
-      types.fail("internal error: IR type mismatch: phi in %" + block +
-                 " names %" + from +
-                 ", whose switch was lowered as a compare chain");
-      return {};
+    if (!aggregate.m_Type)
+    {
+        m_Types.FailNullType();
+        return {};
     }
-    edges.emplace_back(value.ref, from);
-  }
-  return {type, emit().phi(type, edges)};
+    if (aggregate.m_Type->m_Kind == IrTypeNode::Kind::Array && index < aggregate.m_Type->m_Length)
+    {
+        if (!Expect("insertvalue", aggregate.m_Type->m_Element, value.m_Type))
+        {
+            return {};
+        }
+        return {aggregate.m_Type, Emit().Insert(aggregate.m_Type, aggregate.m_Ref, value.m_Type, value.m_Ref, index)};
+    }
+    const auto* fields = m_Types.Fields(aggregate.m_Type);
+    if (!fields || index >= fields->size())
+    {
+        Mismatch("insertvalue " + std::to_string(index), "a struct with that field", aggregate.m_Type);
+        return {};
+    }
+    if (!Expect("insertvalue", (*fields)[index], value.m_Type))
+    {
+        return {};
+    }
+    return {aggregate.m_Type, Emit().Insert(aggregate.m_Type, aggregate.m_Ref, value.m_Type, value.m_Ref, index)};
+}
+auto FunctionBuilder::Overflow(enum Overflow op, const Value& a, const Value& b) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!a.m_Type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (!IntegerLanes(a.m_Type))
+    {
+        Mismatch("overflow", "an integer type", a.m_Type);
+        return {};
+    }
+    if (!Expect("overflow", a.m_Type, b.m_Type))
+    {
+        return {};
+    }
+    const auto k_Pair = m_Types.Literal({a.m_Type, TruthType(a.m_Type)}, true);
+    const auto& callee =
+        m_Module.Intrinsic({std::string("llvm.") + Text(op) + ".with.overflow." + IntrinsicSuffix(a.m_Type),
+                            k_Pair,
+                            {a.m_Type, a.m_Type},
+                            {{}, {}},
+                            {}});
+    const auto k_Res = Call(callee, {a, b});
+    return k_Res ? *k_Res : Value{};
+}
+auto FunctionBuilder::ExtractElement(const Value& vector, const Value& index) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!vector.m_Type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (vector.m_Type->m_Kind != IrTypeNode::Kind::Vector)
+    {
+        Mismatch("extractelement", "a vector", vector.m_Type);
+        return {};
+    }
+    if (!Expect("extractelement index", m_Types.I64(), index.m_Type))
+    {
+        return {};
+    }
+    return {vector.m_Type->m_Element, Emit().ExtractElement(vector.m_Type, vector.m_Ref, index.m_Ref)};
+}
+auto FunctionBuilder::InsertElement(const Value& vector, const Value& value, const Value& index) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!vector.m_Type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (vector.m_Type->m_Kind != IrTypeNode::Kind::Vector)
+    {
+        Mismatch("insertelement", "a vector", vector.m_Type);
+        return {};
+    }
+    if (!Expect("insertelement", vector.m_Type->m_Element, value.m_Type) ||
+        !Expect("insertelement index", m_Types.I64(), index.m_Type))
+    {
+        return {};
+    }
+    return {vector.m_Type, Emit().InsertElement(vector.m_Type, vector.m_Ref, value.m_Ref, index.m_Ref)};
+}
+auto FunctionBuilder::Shuffle(const Value& a, const Value& b, const std::vector<uint32_t>& mask) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!a.m_Type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    if (a.m_Type->m_Kind != IrTypeNode::Kind::Vector || mask.empty())
+    {
+        Mismatch("shufflevector", "a vector and a mask", a.m_Type);
+        return {};
+    }
+    if (!Expect("shufflevector", a.m_Type, b.m_Type))
+    {
+        return {};
+    }
+    for (const auto k_Index : mask)
+    {
+        if (k_Index >= 2 * a.m_Type->m_Length)
+        {
+            Mismatch("shufflevector index " + std::to_string(k_Index), "a lane of the inputs", a.m_Type);
+            return {};
+        }
+    }
+    const auto k_Shuffled = m_Types.Vector(mask.size(), a.m_Type->m_Element);
+    return {k_Shuffled, Emit().Shuffle(a.m_Type, a.m_Ref, b.m_Ref, k_Shuffled, mask)};
+}
+auto FunctionBuilder::Splat(const Value& lane, uint64_t lanes) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!lane.m_Type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    const auto k_Vector = m_Types.Vector(lanes, lane.m_Type);
+    const auto k_One = InsertElement(Poison(k_Vector), lane, Integer(m_Types.I64(), "0"));
+    return Shuffle(k_One, Poison(k_Vector), std::vector<uint32_t>(lanes, 0));
+}
+auto FunctionBuilder::IntrinsicCall(const std::string& intrinsic, IrType returns, const std::vector<Value>& arguments)
+    -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!returns)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    std::vector<IrType> parameters;
+    std::vector<Arg> args;
+    parameters.reserve(arguments.size());
+    for (const auto& argument : arguments)
+    {
+        if (!argument.m_Type)
+        {
+            m_Types.FailNullType();
+            return {};
+        }
+        parameters.push_back(argument.m_Type);
+        args.emplace_back(argument);
+    }
+    const auto& callee =
+        m_Module.Intrinsic({intrinsic, returns, parameters, std::vector<IrType>(arguments.size()), {}});
+    const auto k_Res = Call(callee, args);
+    return k_Res ? *k_Res : Value{};
+}
+auto FunctionBuilder::Phi(IrType type, const std::vector<std::pair<Value, std::string>>& incoming) -> Value
+{
+    if (HasError())
+    {
+        return {};
+    }
+    if (!type)
+    {
+        m_Types.FailNullType();
+        return {};
+    }
+    std::vector<std::pair<Ref, std::string>> edges;
+    edges.reserve(incoming.size());
+    for (const auto& [k_Value, k_From] : incoming)
+    {
+        if (!Expect("phi", type, k_Value.m_Type))
+        {
+            return {};
+        }
+        const auto k_Chained = m_ChainSuccessors.find(k_From);
+        if (k_Chained != m_ChainSuccessors.end() &&
+            std::find(k_Chained->second.begin(), k_Chained->second.end(), m_Block) == k_Chained->second.end())
+        {
+            m_Types.Fail("internal error: IR type mismatch: phi in %" + m_Block + " names %" + k_From +
+                         ", whose switch was lowered as a compare chain");
+            return {};
+        }
+        edges.emplace_back(k_Value.m_Ref, k_From);
+    }
+    return {type, Emit().Phi(type, edges)};
 }
 
-void FunctionBuilder::br(const Value& condition, const std::string& yes,
-                         const std::string& no) {
-  if (!expect("br", types.i1(), condition.type)) {
-    return;
-  }
-  emit().cond_br(condition.ref, yes, no);
-  terminated = true;
-}
-void FunctionBuilder::br_weighted(const Value& condition,
-                                  const std::string& yes, const std::string& no,
-                                  uint32_t yes_weight, uint32_t no_weight) {
-  if (!expect("br", types.i1(), condition.type)) {
-    return;
-  }
-  emit().cond_br_weighted(condition.ref, yes, no, yes_weight, no_weight);
-  terminated = true;
-}
-void FunctionBuilder::switch_(
-    const Value& value, const std::string& otherwise,
-    const std::vector<std::pair<Value, std::string>>& cases) {
-  if (has_error()) {
-    return;
-  }
-  if (!value.type) {
-    types.fail_null_type();
-    return;
-  }
-  if (!Lowering::integer(value.type)) {
-    mismatch("switch", "an integer type", value.type);
-    return;
-  }
-  // FastISel selects no `switch`: a few cases become an icmp + br chain, which
-  // it does select (simplifycfg turns the chain back into a switch at O2). The
-  // chain assumes no case target has a phi naming this block: only the first
-  // case (and `otherwise` when there is one case) is still entered from it.
-  // phi() enforces that.
-  if (cases.size() <= switch_chain_limit) {
-    if (!cases.empty()) {
-      auto& successors = chain_successors[block];
-      successors = {cases[0].second,
-                    cases.size() == 1 ? otherwise : std::string()};
-    }
-    for (size_t i = 0; i < cases.size(); ++i) {
-      if (!expect("switch case", value.type, cases[i].first.type)) {
+void FunctionBuilder::Br(const Value& condition, const std::string& yes, const std::string& no)
+{
+    if (!Expect("br", m_Types.I1(), condition.m_Type))
+    {
         return;
-      }
-      const bool last = i + 1 == cases.size();
-      auto next = last ? otherwise : label();
-      const auto cond = icmp(Pred::Eq, value, cases[i].first);
-      br(cond, cases[i].second, next);
-      if (has_error()) {
+    }
+    Emit().CondBr(condition.m_Ref, yes, no);
+    m_Terminated = true;
+}
+void FunctionBuilder::BrWeighted(const Value& condition, const std::string& yes, const std::string& no,
+                                 uint32_t yesWeight, uint32_t noWeight)
+{
+    if (!Expect("br", m_Types.I1(), condition.m_Type))
+    {
         return;
-      }
-      if (!last) {
-        begin(next);
-      }
     }
-    if (cases.empty()) {
-      jump(otherwise);
+    Emit().CondBrWeighted(condition.m_Ref, yes, no, yesWeight, noWeight);
+    m_Terminated = true;
+}
+void FunctionBuilder::Switch(const Value& value, const std::string& otherwise,
+                             const std::vector<std::pair<Value, std::string>>& cases)
+{
+    if (HasError())
+    {
+        return;
     }
-    return;
-  }
-  std::vector<std::pair<Ref, std::string>> targets;
-  targets.reserve(cases.size());
-  for (const auto& [match, target] : cases) {
-    if (!expect("switch case", value.type, match.type)) {
-      return;
+    if (!value.m_Type)
+    {
+        m_Types.FailNullType();
+        return;
     }
-    targets.emplace_back(match.ref, target);
-  }
-  emit().switch_(value.type, value.ref, otherwise, targets);
-  terminated = true;
+    if (!Lowering::Integer(value.m_Type))
+    {
+        Mismatch("switch", "an integer type", value.m_Type);
+        return;
+    }
+    // FastISel selects no `switch`: a few cases become an icmp + br chain, which
+    // it does select (simplifycfg turns the chain back into a switch at O2). The
+    // chain assumes no case target has a phi naming this block: only the first
+    // case (and `otherwise` when there is one case) is still entered from it.
+    // phi() enforces that.
+    if (cases.size() <= k_SwitchChainLimit)
+    {
+        if (!cases.empty())
+        {
+            auto& successors = m_ChainSuccessors[m_Block];
+            successors = {cases[0].second, cases.size() == 1 ? otherwise : std::string()};
+        }
+        for (size_t i = 0; i < cases.size(); ++i)
+        {
+            if (!Expect("switch case", value.m_Type, cases[i].first.m_Type))
+            {
+                return;
+            }
+            const bool k_Last = i + 1 == cases.size();
+            const auto k_Next = k_Last ? otherwise : Label();
+            const auto k_Cond = Icmp(Pred::Eq, value, cases[i].first);
+            Br(k_Cond, cases[i].second, k_Next);
+            if (HasError())
+            {
+                return;
+            }
+            if (!k_Last)
+            {
+                begin(k_Next);
+            }
+        }
+        if (cases.empty())
+        {
+            Jump(otherwise);
+        }
+        return;
+    }
+    std::vector<std::pair<Ref, std::string>> targets;
+    targets.reserve(cases.size());
+    for (const auto& [k_Match, k_Target] : cases)
+    {
+        if (!Expect("switch case", value.m_Type, k_Match.m_Type))
+        {
+            return;
+        }
+        targets.emplace_back(k_Match.m_Ref, k_Target);
+    }
+    Emit().Switch(value.m_Type, value.m_Ref, otherwise, targets);
+    m_Terminated = true;
 }
-void FunctionBuilder::ret() {
-  if (!expect("ret", result, types.void_type())) {
-    return;
-  }
-  emit().ret_void();
-  terminated = true;
+void FunctionBuilder::Ret()
+{
+    if (!Expect("ret", m_Result, m_Types.VoidType()))
+    {
+        return;
+    }
+    Emit().RetVoid();
+    m_Terminated = true;
 }
-void FunctionBuilder::ret(const Value& value) {
-  if (!expect("ret", result, value.type)) {
-    return;
-  }
-  emit().ret(value.type, value.ref);
-  terminated = true;
+void FunctionBuilder::Ret(const Value& value)
+{
+    if (!Expect("ret", m_Result, value.m_Type))
+    {
+        return;
+    }
+    Emit().Ret(value.m_Type, value.m_Ref);
+    m_Terminated = true;
 }
-void FunctionBuilder::unreachable() {
-  if (has_error()) {
-    return;
-  }
-  emit().unreachable();
-  terminated = true;
+void FunctionBuilder::Unreachable()
+{
+    if (HasError())
+    {
+        return;
+    }
+    Emit().Unreachable();
+    m_Terminated = true;
 }
-void FunctionBuilder::guard(const Value& failure, const Addr& message,
-                            const Addr& source, size_t line_number,
-                            size_t column) {
-  if (has_error()) {
-    return;
-  }
-  auto fail = label(), ok = label();
-  br_weighted(failure, fail, ok, 1, 2000);
-  if (has_error()) {
-    return;
-  }
-  begin(fail);
-  const auto& panic = module.callee("crux_panic");
-  if (has_error()) {
-    return;
-  }
-  call(panic, {Arg(message, types), Arg(source, types),
-               integer(types.i32(), std::to_string(line_number)),
-               integer(types.i32(), std::to_string(column))});
-  unreachable();
-  begin(ok);
+void FunctionBuilder::Guard(const Value& failure, const Addr& message, const Addr& source, size_t lineNumber,
+                            size_t column)
+{
+    if (HasError())
+    {
+        return;
+    }
+    const auto k_Fail = Label();
+    const auto k_Ok = Label();
+    BrWeighted(failure, k_Fail, k_Ok, 1, 2000);
+    if (HasError())
+    {
+        return;
+    }
+    begin(k_Fail);
+    const auto& panic = m_Module.LookupCallee("crux_panic");
+    if (HasError())
+    {
+        return;
+    }
+    Call(panic, {Arg(message, m_Types), Arg(source, m_Types), Integer(m_Types.I32(), std::to_string(lineNumber)),
+                 Integer(m_Types.I32(), std::to_string(column))});
+    Unreachable();
+    begin(k_Ok);
 }
-void FunctionBuilder::counter_loop(
-    const Value& count, const std::function<void(const Value&)>& loop_body) {
-  if (!expect("counter_loop", types.i64(), count.type)) {
-    return;
-  }
-  auto counter =
-      stack_slot("%counter" + std::to_string(counter_id++), types.i64());
-  store(integer(types.i64(), "0"), counter);
-  auto head = label(), step = label(), end = label();
-  jump(head);
-  begin(head);
-  auto index = load(counter);
-  auto more = icmp(Pred::Ult, index, count);
-  br(more, step, end);
-  begin(step);
-  loop_body(index);
-  auto next = binary(BinOp::Add, index, integer(types.i64(), "1"));
-  store(next, counter);
-  jump(head);
-  begin(end);
+void FunctionBuilder::CounterLoop(const Value& count, const std::function<void(const Value&)>& loopBody)
+{
+    if (!Expect("counter_loop", m_Types.I64(), count.m_Type))
+    {
+        return;
+    }
+    const auto k_Counter = StackSlot("%counter" + std::to_string(m_CounterId++), m_Types.I64());
+    Store(Integer(m_Types.I64(), "0"), k_Counter);
+    const auto k_Head = Label();
+    const auto k_Step = Label();
+    const auto end = Label();
+    Jump(k_Head);
+    begin(k_Head);
+    const auto k_Index = Load(k_Counter);
+    const auto k_More = Icmp(Pred::Ult, k_Index, count);
+    Br(k_More, k_Step, end);
+    begin(k_Step);
+    loopBody(k_Index);
+    const auto k_Next = Binary(BinOp::Add, k_Index, Integer(m_Types.I64(), "1"));
+    Store(k_Next, k_Counter);
+    Jump(k_Head);
+    begin(end);
 }
 
-std::optional<Value> FunctionBuilder::call(const Callee& callee,
-                                           const std::vector<Arg>& arguments,
-                                           const Addr* sret) {
-  return call_through(callee, nullptr, arguments, sret);
+auto FunctionBuilder::Call(const Callee& callee, const std::vector<Arg>& arguments, const Addr* sret)
+    -> std::optional<Value>
+{
+    return CallThrough(callee, nullptr, arguments, sret);
 }
-std::optional<Value> FunctionBuilder::call_indirect(
-    const Callee& signature, const Value& target,
-    const std::vector<Arg>& arguments, const Addr* sret) {
-  if (has_error()) {
-    return std::nullopt;
-  }
-  if (!target.type) {
-    types.fail_null_type();
-    return std::nullopt;
-  }
-  if (target.type != types.ptr()) {
-    mismatch("call_indirect target", types.ptr(), target.type);
-    return std::nullopt;
-  }
-  return call_through(signature, &target, arguments, sret);
+auto FunctionBuilder::CallIndirect(const Callee& signature, const Value& target, const std::vector<Arg>& arguments,
+                                   const Addr* sret) -> std::optional<Value>
+{
+    if (HasError())
+    {
+        return std::nullopt;
+    }
+    if (!target.m_Type)
+    {
+        m_Types.FailNullType();
+        return std::nullopt;
+    }
+    if (target.m_Type != m_Types.Ptr())
+    {
+        Mismatch("call_indirect target", m_Types.Ptr(), target.m_Type);
+        return std::nullopt;
+    }
+    return CallThrough(signature, &target, arguments, sret);
 }
-std::optional<Value> FunctionBuilder::call_through(
-    const Callee& callee, const Value* target,
-    const std::vector<Arg>& arguments, const Addr* sret) {
-  if (has_error()) {
-    return std::nullopt;
-  }
-  if (arguments.size() != callee.params.size()) {
-    type_mismatch(types, "call @" + callee.name,
-                  std::to_string(callee.params.size()) + " arguments",
-                  std::to_string(arguments.size()), name);
-    return std::nullopt;
-  }
-  Ref sret_pointer;
-  if (callee.sret) {
-    if (!sret) {
-      mismatch("call @" + callee.name + " sret", callee.sret, IrType());
-      return std::nullopt;
+auto FunctionBuilder::CallThrough(const Callee& callee, const Value* target, const std::vector<Arg>& arguments,
+                                  const Addr* sret) -> std::optional<Value>
+{
+    if (HasError())
+    {
+        return std::nullopt;
     }
-    if (callee.sret != sret->pointee) {
-      mismatch("call @" + callee.name + " sret", callee.sret, sret->pointee);
-      return std::nullopt;
+    if (arguments.size() != callee.m_Params.size())
+    {
+        TypeMismatch(m_Types, "call @" + callee.m_Name, std::to_string(callee.m_Params.size()) + " arguments",
+                     std::to_string(arguments.size()), m_Name);
+        return std::nullopt;
     }
-    sret_pointer = sret->ptr;
-  } else if (sret) {
-    mismatch("call @" + callee.name + " sret", IrType(), sret->pointee);
-    return std::nullopt;
-  }
-  // The checks name the argument only when one fails: building that text per
-  // argument was a measurable share of lowering.
-  const auto argument_op = [&](size_t i) {
-    return "call @" + callee.name + " argument " + std::to_string(i);
-  };
-  std::vector<Ref> operands;
-  operands.reserve(arguments.size());
-  for (size_t i = 0; i < arguments.size(); ++i) {
-    const auto& arg = arguments[i];
-    if (callee.params[i] != arg.value.type) {
-      mismatch(argument_op(i), callee.params[i], arg.value.type);
-      return std::nullopt;
+    Ref sretPointer;
+    if (callee.m_Sret)
+    {
+        if (!sret)
+        {
+            Mismatch("call @" + callee.m_Name + " sret", callee.m_Sret, IrType());
+            return std::nullopt;
+        }
+        if (callee.m_Sret != sret->m_Pointee)
+        {
+            Mismatch("call @" + callee.m_Name + " sret", callee.m_Sret, sret->m_Pointee);
+            return std::nullopt;
+        }
+        sretPointer = sret->m_Ptr;
     }
-    if (i < callee.pointees.size() && callee.pointees[i] &&
-        callee.pointees[i] != arg.pointee) {
-      mismatch(argument_op(i), callee.pointees[i], arg.pointee);
-      return std::nullopt;
+    else if (sret)
+    {
+        Mismatch("call @" + callee.m_Name + " sret", IrType(), sret->m_Pointee);
+        return std::nullopt;
     }
-    operands.push_back(arg.value.ref);
-  }
-  const auto ref =
-      target ? emit().call_indirect(callee, target->ref, operands, sret_pointer)
-             : emit().call(callee, operands, sret_pointer);
-  if (callee.result == types.void_type()) {
-    return std::nullopt;
-  }
-  return Value{callee.result, ref};
+    // The checks name the argument only when one fails: building that text per
+    // argument was a measurable share of lowering.
+    const auto k_ArgumentOp = [&](size_t i)
+    {
+        return "call @" + callee.m_Name + " argument " + std::to_string(i);
+    };
+    std::vector<Ref> operands;
+    operands.reserve(arguments.size());
+    for (size_t i = 0; i < arguments.size(); ++i)
+    {
+        const auto& arg = arguments[i];
+        if (callee.m_Params[i] != arg.m_Value.m_Type)
+        {
+            Mismatch(k_ArgumentOp(i), callee.m_Params[i], arg.m_Value.m_Type);
+            return std::nullopt;
+        }
+        if (i < callee.m_Pointees.size() && callee.m_Pointees[i] && callee.m_Pointees[i] != arg.m_Pointee)
+        {
+            Mismatch(k_ArgumentOp(i), callee.m_Pointees[i], arg.m_Pointee);
+            return std::nullopt;
+        }
+        operands.push_back(arg.m_Value.m_Ref);
+    }
+    const auto k_Ref = target ? Emit().CallIndirect(callee, target->m_Ref, operands, sretPointer)
+                              : Emit().Call(callee, operands, sretPointer);
+    if (callee.m_Result == m_Types.VoidType())
+    {
+        return std::nullopt;
+    }
+    return Value{callee.m_Result, k_Ref};
 }
-}  // namespace Agni::Lowering
+} // namespace Agni::Lowering

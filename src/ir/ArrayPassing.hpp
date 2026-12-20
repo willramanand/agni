@@ -11,5 +11,5 @@ void SettleLoweringMemos(const Program& program);
 
 // Whether the ABI must move this value through memory. Includes arrays,
 // packed records, bitfields and C unions. Never writes through the program.
-bool ContainsArray(const Program& program, const Type& type);
+auto ContainsArray(const Program& program, const Type& type) -> bool;
 } // namespace Agni

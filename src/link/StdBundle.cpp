@@ -16,122 +16,140 @@
 #include "platform/FileStat.hpp"
 #include "platform/Files.hpp"
 
-namespace Agni {
-namespace fs = std::filesystem;
+namespace Agni
+{
+namespace Fs = std::filesystem;
 
-std::optional<fs::path> PrepareStdBundle(
-    const Digest& secret, std::string_view triple, std::string_view arch,
-    std::vector<StdBundleMember> members, const fs::path& cache_root,
-    const fs::path& staging_output, StatIndex* stat_index, bool coff_indexed,
-    bool* cache_hit) {
-  if (cache_hit) {
-    *cache_hit = false;
-  }
-  if (members.size() < kStdBundleMinObjects) {
-    return std::nullopt;
-  }
-  if (const auto bundle_env = TryEnvironmentValue("AGNI_INTERNAL_STD_BUNDLE");
-      bundle_env && *bundle_env == "off") {
-    return std::nullopt;
-  }
-  std::sort(members.begin(), members.end(),
-            [](const StdBundleMember& a, const StdBundleMember& b) {
-              if (a.cgu_key != b.cgu_key) {
-                return a.cgu_key < b.cgu_key;
-              }
-              return a.product_digest < b.product_digest;
-            });
-  if (cache_root.empty()) {
-    if (!WriteStdBundleArchive(secret, members, staging_output, coff_indexed)) {
-      std::error_code ec;
-      fs::remove(staging_output, ec);
-      return std::nullopt;
+auto PrepareStdBundle(const Digest& secret, std::string_view triple, std::string_view arch,
+                      std::vector<StdBundleMember> members, const Fs::path& cacheRoot, const Fs::path& stagingOutput,
+                      StatIndex* statIndex, bool coffIndexed, bool* cacheHit) -> std::optional<Fs::path>
+{
+    if (cacheHit)
+    {
+        *cacheHit = false;
     }
-    return staging_output;
-  }
-
-  if (!TryRequireNoLinks(cache_root, fs::path("bundles"),
-                         "bundle cache directory")) {
-    return std::nullopt;
-  }
-  const fs::path bundles_dir = cache_root / "bundles";
-  std::error_code ec;
-  const auto dir_st = fs::symlink_status(bundles_dir, ec);
-  if (!ec && fs::exists(dir_st) && !fs::is_directory(dir_st)) {
-    return std::nullopt;
-  }
-  if (ec || !fs::exists(dir_st)) {
-    ec.clear();
-    fs::create_directories(bundles_dir, ec);
-    if (ec) {
-      return std::nullopt;
+    if (members.size() < k_StdBundleMinObjects)
+    {
+        return std::nullopt;
     }
-  }
-  if (!TryRequireNoLinks(cache_root, fs::path("bundles"),
-                         "bundle cache directory")) {
-    return std::nullopt;
-  }
-
-  const std::string hex = ToHex(StdBundleKey(secret, triple, arch, members));
-  const std::string bundle_name = hex + (coff_indexed ? ".lib" : ".a");
-  const std::string meta_name = hex + ".sha";
-  if (!TryRequireNoLinks(bundles_dir, fs::path(bundle_name),
-                         "bundle cache file") ||
-      !TryRequireNoLinks(bundles_dir, fs::path(meta_name),
-                         "bundle metadata file")) {
-    return std::nullopt;
-  }
-  fs::path bundle_path = bundles_dir / bundle_name;
-  const fs::path meta_path = bundles_dir / meta_name;
-
-  auto verify_existing = [&](const FileDigest& expected) -> bool {
-    if (!QueryFileStat(bundle_path)) {
-      return false;
+    if (const auto k_BundleEnv = TryEnvironmentValue("AGNI_INTERNAL_STD_BUNDLE"); k_BundleEnv && *k_BundleEnv == "off")
+    {
+        return std::nullopt;
     }
-
-    return MatchesCachedProduct(secret, stat_index, bundle_path,
-                                kStdBundleMaxBytes, expected);
-  };
-
-  if (QueryFileStat(meta_path)) {
-    const auto meta_read = ReadBounded(meta_path, kStdBundleMaxMetaBytes);
-    if (meta_read.m_Status == BoundedRead::Status::Ok) {
-      if (const auto expected = ParseStdBundleMeta(secret, meta_read.m_Text);
-          expected && verify_existing(*expected)) {
-        if (cache_hit) {
-          *cache_hit = true;
+    std::sort(members.begin(), members.end(),
+              [](const StdBundleMember& a, const StdBundleMember& b)
+              {
+                  if (a.m_CguKey != b.m_CguKey)
+                  {
+                      return a.m_CguKey < b.m_CguKey;
+                  }
+                  return a.m_ProductDigest < b.m_ProductDigest;
+              });
+    if (cacheRoot.empty())
+    {
+        if (!WriteStdBundleArchive(secret, members, stagingOutput, coffIndexed))
+        {
+            std::error_code ec;
+            Fs::remove(stagingOutput, ec);
+            return std::nullopt;
         }
-        return bundle_path;
-      }
+        return stagingOutput;
     }
-  }
 
-  const std::string suffix = link_internal::BundleUniqueSuffix();
-  const fs::path staged_bundle = bundles_dir / ("." + hex + ".tmp-" + suffix);
-  const auto written =
-      WriteStdBundleArchive(secret, members, staged_bundle, coff_indexed);
-  if (!written) {
-    fs::remove(staged_bundle, ec);
-    return std::nullopt;
-  }
-  if (!link_internal::PublishBundleBestEffort(staged_bundle, bundle_path)) {
-    if (verify_existing(*written)) {
-      return bundle_path;
+    if (!TryRequireNoLinks(cacheRoot, Fs::path("bundles"), "bundle cache directory"))
+    {
+        return std::nullopt;
     }
-    if (WriteStdBundleArchive(secret, members, staging_output, coff_indexed)) {
-      return staging_output;
+    const Fs::path k_BundlesDir = cacheRoot / "bundles";
+    std::error_code ec;
+    const auto k_DirSt = Fs::symlink_status(k_BundlesDir, ec);
+    if (!ec && Fs::exists(k_DirSt) && !Fs::is_directory(k_DirSt))
+    {
+        return std::nullopt;
     }
-    return std::nullopt;
-  }
-  const fs::path staged_meta =
-      bundles_dir / ("." + hex + ".sha.tmp-" + suffix);
-  const std::string meta_text = FormatStdBundleMeta(secret, *written);
-  if (TryWriteWholeFile(staged_meta, meta_text)) {
-    (void)link_internal::PublishBundleBestEffort(staged_meta, meta_path);
-  } else {
-    fs::remove(staged_meta, ec);
-  }
-  return bundle_path;
+    if (ec || !Fs::exists(k_DirSt))
+    {
+        ec.clear();
+        Fs::create_directories(k_BundlesDir, ec);
+        if (ec)
+        {
+            return std::nullopt;
+        }
+    }
+    if (!TryRequireNoLinks(cacheRoot, Fs::path("bundles"), "bundle cache directory"))
+    {
+        return std::nullopt;
+    }
+
+    const std::string k_Hex = ToHex(StdBundleKey(secret, triple, arch, members));
+    const std::string k_BundleName = k_Hex + (coffIndexed ? ".lib" : ".a");
+    const std::string k_MetaName = k_Hex + ".sha";
+    if (!TryRequireNoLinks(k_BundlesDir, Fs::path(k_BundleName), "bundle cache file") ||
+        !TryRequireNoLinks(k_BundlesDir, Fs::path(k_MetaName), "bundle metadata file"))
+    {
+        return std::nullopt;
+    }
+    Fs::path bundlePath = k_BundlesDir / k_BundleName;
+    const Fs::path k_MetaPath = k_BundlesDir / k_MetaName;
+
+    const auto k_VerifyExisting = [&](const FileDigest& expected) -> bool
+    {
+        if (!QueryFileStat(bundlePath))
+        {
+            return false;
+        }
+
+        return MatchesCachedProduct(secret, statIndex, bundlePath, k_StdBundleMaxBytes, expected);
+    };
+
+    if (QueryFileStat(k_MetaPath))
+    {
+        const auto k_MetaRead = ReadBounded(k_MetaPath, k_StdBundleMaxMetaBytes);
+        if (k_MetaRead.m_Status == BoundedRead::Status::Ok)
+        {
+            if (const auto k_Expected = ParseStdBundleMeta(secret, k_MetaRead.m_Text);
+                k_Expected && k_VerifyExisting(*k_Expected))
+            {
+                if (cacheHit)
+                {
+                    *cacheHit = true;
+                }
+                return bundlePath;
+            }
+        }
+    }
+
+    const std::string k_Suffix = LinkInternal::BundleUniqueSuffix();
+    const Fs::path k_StagedBundle = k_BundlesDir / ("." + k_Hex + ".tmp-" + k_Suffix);
+    const auto k_Written = WriteStdBundleArchive(secret, members, k_StagedBundle, coffIndexed);
+    if (!k_Written)
+    {
+        Fs::remove(k_StagedBundle, ec);
+        return std::nullopt;
+    }
+    if (!LinkInternal::PublishBundleBestEffort(k_StagedBundle, bundlePath))
+    {
+        if (k_VerifyExisting(*k_Written))
+        {
+            return bundlePath;
+        }
+        if (WriteStdBundleArchive(secret, members, stagingOutput, coffIndexed))
+        {
+            return stagingOutput;
+        }
+        return std::nullopt;
+    }
+    const Fs::path k_StagedMeta = k_BundlesDir / ("." + k_Hex + ".sha.tmp-" + k_Suffix);
+    const std::string k_MetaText = FormatStdBundleMeta(secret, *k_Written);
+    if (TryWriteWholeFile(k_StagedMeta, k_MetaText))
+    {
+        (void)LinkInternal::PublishBundleBestEffort(k_StagedMeta, k_MetaPath);
+    }
+    else
+    {
+        Fs::remove(k_StagedMeta, ec);
+    }
+    return bundlePath;
 }
 
-}  // namespace Agni
+} // namespace Agni

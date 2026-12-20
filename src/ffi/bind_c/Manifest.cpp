@@ -22,775 +22,907 @@
 #include "support/ToolName.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::bind_c {
-namespace fs = std::filesystem;
-namespace {
-bool Printable(std::string_view text) {
-  for (char c : text) {
-    if (static_cast<unsigned char>(c) < 0x20 ||
-        static_cast<unsigned char>(c) > 0x7e) {
-      return false;
+namespace Agni::BindC
+{
+namespace Fs = std::filesystem;
+namespace
+{
+auto Printable(std::string_view text) -> bool
+{
+    for (const char k_C : text)
+    {
+        if (static_cast<unsigned char>(k_C) < 0x20 || static_cast<unsigned char>(k_C) > 0x7e)
+        {
+            return false;
+        }
     }
-  }
-  return true;
+    return true;
 }
 
 // A bounded, non-empty, printable string field (no terminal escapes reach a
 // replayed report).
-std::optional<std::string> StringField(const toml::table& table,
-                                       std::string_view key, std::string& error,
-                                       std::string_view where) {
-  auto value = table[key].value_exact<std::string>();
-  if (!value || value->empty() || value->size() > kManifestMaxString ||
-      !Printable(*value)) {
-    error = std::string(where);
-    error += ": ";
-    error += key;
-    error += " must be a non-empty printable string of at most 4096 bytes";
-    return std::nullopt;
-  }
-  return value;
+auto StringField(const toml::table& table, std::string_view key, std::string& error, std::string_view where)
+    -> std::optional<std::string>
+{
+    auto value = table[key].value_exact<std::string>();
+    if (!value || value->empty() || value->size() > k_ManifestMaxString || !Printable(*value))
+    {
+        error = std::string(where);
+        error += ": ";
+        error += key;
+        error += " must be a non-empty printable string of at most 4096 bytes";
+        return std::nullopt;
+    }
+    return value;
 }
 
-const toml::array* TableArray(const toml::table& doc, std::string_view key,
-                              bool required, std::string& error) {
-  const toml::node* node = doc.get(key);
-  if (!node) {
-    if (required) {
-      error = "missing [[";
-      error += key;
-      error += "]]";
+auto TableArray(const toml::table& doc, std::string_view key, bool required, std::string& error) -> const toml::array*
+{
+    const toml::node* node = doc.get(key);
+    if (!node)
+    {
+        if (required)
+        {
+            error = "missing [[";
+            error += key;
+            error += "]]";
+        }
+        return nullptr;
     }
-    return nullptr;
-  }
-  const toml::array* array = node->as_array();
-  if (!array || !array->is_array_of_tables()) {
-    error = std::string(key);
-    error += " must be an array of tables";
-    return nullptr;
-  }
-  if (array->size() > kManifestMaxEntries) {
-    error = "too many [[";
-    error += key;
-    error += "]] entries";
-    return nullptr;
-  }
-  return array;
-}
-}  // namespace
-
-fs::path ManifestPath(const fs::path& out) {
-  fs::path result = out;
-  result.replace_extension(".bind-c.toml");
-  return result;
-}
-
-std::string TomlQuote(std::string_view text) {
-  static constexpr char kDigits[] = "0123456789abcdef";
-  std::string result = "\"";
-  for (char c : text) {
-    const auto byte = static_cast<unsigned char>(c);
-    if (c == '"' || c == '\\') {
-      result += '\\';
-      result += c;
-    } else if (byte < 0x20 || byte == 0x7f) {
-      result += "\\u00";
-      result += kDigits[byte >> 4];
-      result += kDigits[byte & 0xf];
-    } else {
-      result += c;
+    const toml::array* array = node->as_array();
+    if (!array || !array->is_array_of_tables())
+    {
+        error = std::string(key);
+        error += " must be an array of tables";
+        return nullptr;
     }
-  }
-  result += '"';
-  return result;
+    if (array->size() > k_ManifestMaxEntries)
+    {
+        error = "too many [[";
+        error += key;
+        error += "]] entries";
+        return nullptr;
+    }
+    return array;
+}
+} // namespace
+
+auto ManifestPath(const Fs::path& out) -> Fs::path
+{
+    Fs::path result = out;
+    result.replace_extension(".bind-c.toml");
+    return result;
 }
 
-std::string TextDigest(std::string_view bytes) {
-  if (bytes.find("\r\n") == std::string_view::npos) {
-    return HashHex(bytes);
-  }
-  std::string folded;
-  folded.reserve(bytes.size());
-  for (size_t i = 0; i < bytes.size(); ++i) {
-    if (bytes[i] == '\r' && i + 1 < bytes.size() && bytes[i + 1] == '\n') {
-      continue;
+auto TomlQuote(std::string_view text) -> std::string
+{
+    static constexpr char k_Digits[] = "0123456789abcdef";
+    std::string result = "\"";
+    for (const char k_C : text)
+    {
+        const auto k_Byte = static_cast<unsigned char>(k_C);
+        if (k_C == '"' || k_C == '\\')
+        {
+            result += '\\';
+            result += k_C;
+        }
+        else if (k_Byte < 0x20 || k_Byte == 0x7f)
+        {
+            result += "\\u00";
+            result += k_Digits[k_Byte >> 4];
+            result += k_Digits[k_Byte & 0xf];
+        }
+        else
+        {
+            result += k_C;
+        }
     }
-    folded += bytes[i];
-  }
-  return HashHex(folded);
+    result += '"';
+    return result;
 }
 
-bool HexDigest(std::string_view text) {
-  if (text.size() != 64) {
-    return false;
-  }
-  for (char c : text) {
-    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
-      return false;
+auto TextDigest(std::string_view bytes) -> std::string
+{
+    if (bytes.find("\r\n") == std::string_view::npos)
+    {
+        return HashHex(bytes);
     }
-  }
-  return true;
+    std::string folded;
+    folded.reserve(bytes.size());
+    for (size_t i = 0; i < bytes.size(); ++i)
+    {
+        if (bytes[i] == '\r' && i + 1 < bytes.size() && bytes[i + 1] == '\n')
+        {
+            continue;
+        }
+        folded += bytes[i];
+    }
+    return HashHex(folded);
 }
 
-bool SafeRelativePath(std::string_view path) {
-  if (path.empty() || path.size() > kManifestMaxString || !Printable(path) ||
-      path.front() == '/' || path.find('\\') != std::string_view::npos ||
-      path.find(':') != std::string_view::npos) {
-    return false;
-  }
-  size_t start = 0;
-  while (true) {
-    const size_t end = path.find('/', start);
-    const std::string_view part = path.substr(
-        start,
-        end == std::string_view::npos ? std::string_view::npos : end - start);
-    if (part.empty() || part == "." || part == "..") {
-      return false;
+auto HexDigest(std::string_view text) -> bool
+{
+    if (text.size() != 64)
+    {
+        return false;
     }
-    if (end == std::string_view::npos) {
-      return true;
+    for (const char k_C : text)
+    {
+        if ((k_C < '0' || k_C > '9') && (k_C < 'a' || k_C > 'f'))
+        {
+            return false;
+        }
     }
-    start = end + 1;
-  }
+    return true;
 }
 
-std::optional<Manifest> ParseManifest(std::string_view text,
-                                      std::string& error) {
-  if (text.size() > kManifestMaxBytes) {
-    error = "manifest exceeds 16 MiB";
-    return std::nullopt;
-  }
-  toml::parse_result parsed = toml::parse(text);
-  if (!parsed) {
-    error = "invalid TOML at line ";
-    error += std::to_string(parsed.error().source().begin.line);
-    return std::nullopt;
-  }
-  toml::table doc = std::move(parsed).table();
-  const auto version = doc["schema_version"].value_exact<int64_t>();
-  if (!version) {
-    error = "schema_version missing or not an integer";
-    return std::nullopt;
-  }
-  if (*version != kManifestSchemaVersion) {
-    error = "unsupported schema_version ";
-    error += std::to_string(*version);
-    error += " (this ";
-    error += k_ToolName;
-    error += " reads 1)";
-    return std::nullopt;
-  }
-  Manifest manifest;
-  // Informational for the reader, but a cache check refuses a manifest from
-  // another generator (absent = 0, never current): the same input may now
-  // generate different text.
-  if (doc.contains("generator")) {
-    const auto generator = doc["generator"].value_exact<int64_t>();
-    if (!generator) {
-      error = "generator is not an integer";
-      return std::nullopt;
+auto SafeRelativePath(std::string_view path) -> bool
+{
+    if (path.empty() || path.size() > k_ManifestMaxString || !Printable(path) || path.front() == '/' ||
+        path.find('\\') != std::string_view::npos || path.find(':') != std::string_view::npos)
+    {
+        return false;
     }
-    manifest.generator = *generator;
-  }
-  for (auto [key, slot] :
-       {std::pair{"target", &manifest.target},
-        std::pair{"module", &manifest.module}, std::pair{"key", &manifest.key},
-        std::pair{"output", &manifest.output}}) {
-    auto value = StringField(doc, key, error, "manifest");
-    if (!value) {
-      return std::nullopt;
+    size_t start = 0;
+    while (true)
+    {
+        const size_t end = path.find('/', start);
+        const std::string_view k_Part =
+            path.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
+        if (k_Part.empty() || k_Part == "." || k_Part == "..")
+        {
+            return false;
+        }
+        if (end == std::string_view::npos)
+        {
+            return true;
+        }
+        start = end + 1;
     }
-    *slot = std::move(*value);
-  }
-  if (!HexDigest(manifest.key) || !HexDigest(manifest.output)) {
-    error = "key and output must be 64 lower-case hex digits";
-    return std::nullopt;
-  }
-  if (doc.contains("options")) {
-    auto options = StringField(doc, "options", error, "manifest");
-    if (!options) {
-      return std::nullopt;
+}
+
+auto ParseManifest(std::string_view text, std::string& error) -> std::optional<Manifest>
+{
+    if (text.size() > k_ManifestMaxBytes)
+    {
+        error = "manifest exceeds 16 MiB";
+        return std::nullopt;
     }
-    if (!HexDigest(*options)) {
-      error = "options must be 64 lower-case hex digits";
-      return std::nullopt;
+    toml::parse_result parsed = toml::parse(text);
+    if (!parsed)
+    {
+        error = "invalid TOML at line ";
+        error += std::to_string(parsed.error().source().begin.line);
+        return std::nullopt;
     }
-    manifest.options = std::move(*options);
-  }
-  const toml::array* inputs = TableArray(doc, "input", true, error);
-  if (!inputs) {
-    return std::nullopt;
-  }
-  for (const toml::node& node : *inputs) {
-    const toml::table& table = *node.as_table();
-    const auto root = table["root"].value_exact<int64_t>();
-    if (!root || *root < 0 || *root > kManifestMaxRoot) {
-      error = "input: root must be an integer in 0..65535";
-      return std::nullopt;
+    toml::table doc = std::move(parsed).table();
+    const auto k_Version = doc["schema_version"].value_exact<int64_t>();
+    if (!k_Version)
+    {
+        error = "schema_version missing or not an integer";
+        return std::nullopt;
     }
-    auto path = StringField(table, "path", error, "input");
-    auto digest =
-        path ? StringField(table, "digest", error, "input") : std::nullopt;
-    if (!path || !digest) {
-      return std::nullopt;
+    if (*k_Version != k_ManifestSchemaVersion)
+    {
+        error = "unsupported schema_version ";
+        error += std::to_string(*k_Version);
+        error += " (this ";
+        error += k_ToolName;
+        error += " reads 1)";
+        return std::nullopt;
     }
-    if (!SafeRelativePath(*path)) {
-      error =
-          "input: path must be relative inside its root (no .., no absolute "
-          "path)";
-      return std::nullopt;
+    Manifest manifest;
+    // Informational for the reader, but a cache check refuses a manifest from
+    // another generator (absent = 0, never current): the same input may now
+    // generate different text.
+    if (doc.contains("generator"))
+    {
+        const auto k_Generator = doc["generator"].value_exact<int64_t>();
+        if (!k_Generator)
+        {
+            error = "generator is not an integer";
+            return std::nullopt;
+        }
+        manifest.m_Generator = *k_Generator;
     }
-    if (!HexDigest(*digest)) {
-      error = "input: digest must be 64 lower-case hex digits";
-      return std::nullopt;
-    }
-    manifest.inputs.push_back(
-        {static_cast<size_t>(*root), std::move(*path), std::move(*digest)});
-  }
-  const toml::array* skipped = TableArray(doc, "skipped", false, error);
-  if (!error.empty()) {
-    return std::nullopt;
-  }
-  if (skipped) {
-    for (const toml::node& node : *skipped) {
-      const toml::table& table = *node.as_table();
-      ManifestSkip skip;
-      for (auto [key, slot] :
-           {std::pair{"kind", &skip.kind}, std::pair{"name", &skip.name},
-            std::pair{"reason", &skip.reason}}) {
-        auto value = StringField(table, key, error, "skipped");
-        if (!value) {
-          return std::nullopt;
+    for (auto [key, slot] : {std::pair{"target", &manifest.m_Target}, std::pair{"module", &manifest.m_Module},
+                             std::pair{"key", &manifest.m_Key}, std::pair{"output", &manifest.m_Output}})
+    {
+        auto value = StringField(doc, key, error, "manifest");
+        if (!value)
+        {
+            return std::nullopt;
         }
         *slot = std::move(*value);
-      }
-      manifest.skipped.push_back(std::move(skip));
     }
-  }
-  return manifest;
+    if (!HexDigest(manifest.m_Key) || !HexDigest(manifest.m_Output))
+    {
+        error = "key and output must be 64 lower-case hex digits";
+        return std::nullopt;
+    }
+    if (doc.contains("options"))
+    {
+        auto options = StringField(doc, "options", error, "manifest");
+        if (!options)
+        {
+            return std::nullopt;
+        }
+        if (!HexDigest(*options))
+        {
+            error = "options must be 64 lower-case hex digits";
+            return std::nullopt;
+        }
+        manifest.m_Options = std::move(*options);
+    }
+    const toml::array* inputs = TableArray(doc, "input", true, error);
+    if (!inputs)
+    {
+        return std::nullopt;
+    }
+    for (const toml::node& node : *inputs)
+    {
+        const toml::table& table = *node.as_table();
+        const auto k_Root = table["root"].value_exact<int64_t>();
+        if (!k_Root || *k_Root < 0 || *k_Root > k_ManifestMaxRoot)
+        {
+            error = "input: root must be an integer in 0..65535";
+            return std::nullopt;
+        }
+        auto path = StringField(table, "path", error, "input");
+        auto digest = path ? StringField(table, "digest", error, "input") : std::nullopt;
+        if (!path || !digest)
+        {
+            return std::nullopt;
+        }
+        if (!SafeRelativePath(*path))
+        {
+            error = "input: path must be relative inside its root (no .., no absolute "
+                    "path)";
+            return std::nullopt;
+        }
+        if (!HexDigest(*digest))
+        {
+            error = "input: digest must be 64 lower-case hex digits";
+            return std::nullopt;
+        }
+        manifest.m_Inputs.push_back({static_cast<size_t>(*k_Root), std::move(*path), std::move(*digest)});
+    }
+    const toml::array* skipped = TableArray(doc, "skipped", false, error);
+    if (!error.empty())
+    {
+        return std::nullopt;
+    }
+    if (skipped)
+    {
+        for (const toml::node& node : *skipped)
+        {
+            const toml::table& table = *node.as_table();
+            ManifestSkip skip;
+            for (auto [key, slot] : {std::pair{"kind", &skip.m_Kind}, std::pair{"name", &skip.m_Name},
+                                     std::pair{"reason", &skip.m_Reason}})
+            {
+                auto value = StringField(table, key, error, "skipped");
+                if (!value)
+                {
+                    return std::nullopt;
+                }
+                *slot = std::move(*value);
+            }
+            manifest.m_Skipped.push_back(std::move(skip));
+        }
+    }
+    return manifest;
 }
 
-std::optional<Manifest> ReadManifest(const fs::path& path, std::string& error) {
-  const BoundedRead input = ReadBounded(path, kManifestMaxBytes);
-  if (input.m_Status == BoundedRead::Status::TooLarge) {
-    error = "manifest exceeds 16 MiB";
-    return std::nullopt;
-  }
-  if (input.m_Status != BoundedRead::Status::Ok) {
-    error = "cannot read manifest";
-    return std::nullopt;
-  }
-  return ParseManifest(input.m_Text, error);
+auto ReadManifest(const Fs::path& path, std::string& error) -> std::optional<Manifest>
+{
+    const BoundedRead k_Input = ReadBounded(path, k_ManifestMaxBytes);
+    if (k_Input.m_Status == BoundedRead::Status::TooLarge)
+    {
+        error = "manifest exceeds 16 MiB";
+        return std::nullopt;
+    }
+    if (k_Input.m_Status != BoundedRead::Status::Ok)
+    {
+        error = "cannot read manifest";
+        return std::nullopt;
+    }
+    return ParseManifest(k_Input.m_Text, error);
 }
 
-namespace {
-std::optional<std::string> LookupEnvVar(const char* name) {
+namespace
+{
+auto LookupEnvVar(const char* name) -> std::optional<std::string>
+{
 #ifdef _WIN32
-  char* raw = nullptr;
-  size_t len = 0;
-  if (_dupenv_s(&raw, &len, name) != 0 || !raw) {
-    return std::nullopt;
-  }
-  std::string val(raw);
-  std::free(raw);
-  return val;
+    char* raw = nullptr;
+    size_t len = 0;
+    if (_dupenv_s(&raw, &len, name) != 0 || !raw)
+    {
+        return std::nullopt;
+    }
+    std::string val(raw);
+    std::free(raw);
+    return val;
 #else
-  const char* raw = std::getenv(name);
-  return raw ? std::optional<std::string>(raw) : std::nullopt;
+    const char* raw = std::getenv(name);
+    return raw ? std::optional<std::string>(raw) : std::nullopt;
 #endif
 }
 
-bool ValidCMacroEntry(std::string_view entry) {
-  if (entry.empty() || entry.size() > 1024 || !Printable(entry)) {
-    return false;
-  }
-  const size_t eq = entry.find('=');
-  const std::string_view macro = entry.substr(0, eq);
-  if (macro.empty() || (macro[0] >= '0' && macro[0] <= '9')) {
-    return false;
-  }
-  for (char c : macro) {
-    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-          (c >= '0' && c <= '9') || c == '_')) {
-      return false;
+auto ValidCMacroEntry(std::string_view entry) -> bool
+{
+    if (entry.empty() || entry.size() > 1024 || !Printable(entry))
+    {
+        return false;
     }
-  }
-  return true;
-}
-
-bool HasParentSegment(std::string_view raw) {
-  size_t start = 0;
-  while (start <= raw.size()) {
-    const size_t slash = raw.find_first_of("/\\", start);
-    const std::string_view seg = slash == std::string_view::npos
-                                     ? raw.substr(start)
-                                     : raw.substr(start, slash - start);
-    if (seg == "..") {
-      return true;
+    const size_t k_Eq = entry.find('=');
+    const std::string_view k_Macro = entry.substr(0, k_Eq);
+    if (k_Macro.empty() || (k_Macro[0] >= '0' && k_Macro[0] <= '9'))
+    {
+        return false;
     }
-    if (slash == std::string_view::npos) {
-      break;
+    for (const char k_C : k_Macro)
+    {
+        if ((k_C < 'a' || k_C > 'z') && (k_C < 'A' || k_C > 'Z') && (k_C < '0' || k_C > '9') && k_C != '_')
+        {
+            return false;
+        }
     }
-    start = slash + 1;
-  }
-  return false;
-}
-
-bool ValidPkgConfigDir(std::string_view dir) {
-  return !dir.empty() && dir.size() <= kManifestMaxString && Printable(dir) &&
-         dir.front() != '-' && dir.front() != '@' && !HasParentSegment(dir);
-}
-
-bool TokenizeFlags(std::string_view text, std::vector<std::string>& out,
-                   std::string& error) {
-  std::string cur;
-  bool in_token = false;
-  bool in_single = false;
-  bool in_double = false;
-  for (size_t i = 0; i < text.size(); ++i) {
-    const char ch = text[i];
-    if (in_single) {
-      if (ch == '\'') {
-        in_single = false;
-      } else {
-        cur.push_back(ch);
-      }
-      continue;
-    }
-    if (in_double) {
-      if (ch == '"') {
-        in_double = false;
-      } else if (ch == '\\' && i + 1 < text.size() &&
-                 (text[i + 1] == '"'
-#ifndef _WIN32
-                  || text[i + 1] == '\\'
-#endif
-                  )) {
-        cur.push_back(text[++i]);
-      } else {
-        cur.push_back(ch);
-      }
-      continue;
-    }
-    if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
-      if (in_token) {
-        out.push_back(std::move(cur));
-        cur.clear();
-        in_token = false;
-      }
-      continue;
-    }
-    in_token = true;
-    if (ch == '\'') {
-      in_single = true;
-    } else if (ch == '"') {
-      in_double = true;
-#ifndef _WIN32
-    } else if (ch == '\\' && i + 1 < text.size()) {
-      cur.push_back(text[++i]);
-#endif
-    } else {
-      cur.push_back(ch);
-    }
-  }
-  if (in_single || in_double) {
-    error = "pkg-config output contains an unterminated quoted argument";
-    return false;
-  }
-  if (in_token) {
-    out.push_back(std::move(cur));
-  }
-  return true;
-}
-}  // namespace
-
-std::optional<ValidatedHeaderSpec> ValidateHeaderSpec(std::string_view raw_spec,
-                                                      std::string& error) {
-  if (raw_spec.empty() || raw_spec.size() > kManifestMaxString ||
-      !Printable(raw_spec)) {
-    error = "header specifier must be a non-empty printable ASCII path";
-    return std::nullopt;
-  }
-  ValidatedHeaderSpec result;
-  std::string_view inner = raw_spec;
-  const bool starts_angle = raw_spec.front() == '<';
-  const bool ends_angle = raw_spec.back() == '>';
-  if (starts_angle || ends_angle) {
-    if (!starts_angle || !ends_angle || raw_spec.size() < 3) {
-      error = "malformed angled system header specifier";
-      return std::nullopt;
-    }
-    inner = raw_spec.substr(1, raw_spec.size() - 2);
-    result.is_angled_system = true;
-  }
-  if (inner.find('<') != std::string_view::npos ||
-      inner.find('>') != std::string_view::npos) {
-    error = "header specifier contains invalid '<' or '>' character";
-    return std::nullopt;
-  }
-  if (!SafeRelativePath(inner)) {
-    error =
-        "header specifier must be a relative '/'-separated path (no '..', "
-        "leading '/', "
-        "'\\', drive letter, or UNC prefix)";
-    return std::nullopt;
-  }
-  result.inner_path = std::string(inner);
-  return result;
-}
-
-fs::path CanonicalConfinedPath(const fs::path& path) {
-  std::error_code ec;
-  const fs::path abs_path = fs::absolute(path, ec);
-  if (ec) {
-    return {};
-  }
-  const fs::path canon = fs::weakly_canonical(abs_path, ec);
-  return ec ? fs::path{} : canon;
-}
-
-bool PathWithinRoot(const fs::path& candidate, const fs::path& root) {
-  if (candidate.empty() || root.empty()) {
-    return false;
-  }
-  if (candidate == root) {
     return true;
-  }
-  const fs::path rel = candidate.lexically_relative(root);
-  return !rel.empty() && *rel.begin() != ".." && !rel.is_absolute();
 }
 
-bool PathWithinAnyRoot(const fs::path& candidate,
-                       const std::vector<fs::path>& allowed_roots) {
-  for (const fs::path& root : allowed_roots) {
-    if (PathWithinRoot(candidate, root)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-std::optional<fs::path> ResolveInteropPath(const fs::path& package_root,
-                                           std::string_view entry,
-                                           bool is_root_package,
-                                           std::string& error,
-                                           fs::path* out_env_root) {
-  if (entry.empty() || entry.size() > kManifestMaxString || !Printable(entry)) {
-    error = "interop path must be a non-empty printable ASCII string";
-    return std::nullopt;
-  }
-  if (entry.starts_with("${")) {
-    if (!is_root_package) {
-      error = "PKG0001: ${ENV} path roots are restricted to the root package";
-      return std::nullopt;
-    }
-    const size_t close = entry.find('}');
-    if (close == std::string_view::npos || close == 2) {
-      error = "PKG0001: malformed ${ENV} path syntax";
-      return std::nullopt;
-    }
-    const std::string env_name(entry.substr(2, close - 2));
-    for (size_t i = 0; i < env_name.size(); ++i) {
-      const char c = env_name[i];
-      const bool alpha =
-          (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
-      const bool digit = c >= '0' && c <= '9';
-      if (!alpha && (i == 0 || !digit)) {
-        error = "PKG0001: invalid environment variable name in ${ENV}";
-        return std::nullopt;
-      }
-    }
-    const std::optional<std::string> raw_env = LookupEnvVar(env_name.c_str());
-    if (!raw_env || raw_env->empty()) {
-      error =
-          "PKG0001: environment variable '" + env_name + "' is unset or empty";
-      return std::nullopt;
-    }
-    const fs::path env_path(*raw_env);
-    if (!env_path.is_absolute()) {
-      error = "PKG0001: environment variable '" + env_name +
-              "' must hold an absolute path";
-      return std::nullopt;
-    }
-    const fs::path env_canon = CanonicalConfinedPath(env_path);
-    if (env_canon.empty()) {
-      error = "PKG0001: failed to canonicalize environment variable '" +
-              env_name + "'";
-      return std::nullopt;
-    }
-    const std::string_view rest = entry.substr(close + 1);
-    fs::path target = env_canon;
-    if (!rest.empty()) {
-      if (rest.front() != '/') {
-        error = "PKG0001: ${ENV} sub-path must use '/' separator";
-        return std::nullopt;
-      }
-      const std::string_view sub = rest.substr(1);
-      if (!sub.empty()) {
-        if (!SafeRelativePath(sub)) {
-          error =
-              "PKG0001: ${ENV} sub-path contains forbidden segment or "
-              "character";
-          return std::nullopt;
+auto HasParentSegment(std::string_view raw) -> bool
+{
+    size_t start = 0;
+    while (start <= raw.size())
+    {
+        const size_t k_Slash = raw.find_first_of("/\\", start);
+        const std::string_view k_Seg =
+            k_Slash == std::string_view::npos ? raw.substr(start) : raw.substr(start, k_Slash - start);
+        if (k_Seg == "..")
+        {
+            return true;
         }
-        target = CanonicalConfinedPath(env_canon / fs::path(sub));
-        if (!PathWithinRoot(target, env_canon)) {
-          error = "PKG0001: ${ENV} sub-path escapes environment root";
-          return std::nullopt;
+        if (k_Slash == std::string_view::npos)
+        {
+            break;
         }
-      }
+        start = k_Slash + 1;
     }
-    if (out_env_root) {
-      *out_env_root = env_canon;
-    }
-    return target;
-  }
-
-  if (!SafeRelativePath(entry)) {
-    error =
-        "PKG0001: interop path must stay package-relative (no '..', leading "
-        "'/', '\\', "
-        "or drive colon)";
-    return std::nullopt;
-  }
-  const fs::path root_canon = CanonicalConfinedPath(package_root);
-  fs::path resolved = CanonicalConfinedPath(root_canon / fs::path(entry));
-  if (!PathWithinRoot(resolved, root_canon)) {
-    error = "PKG0001: interop path escapes package root";
-    return std::nullopt;
-  }
-  return resolved;
+    return false;
 }
 
-bool ValidLinkLibName(std::string_view name) {
-  if (name.empty() || name.size() > 256 || !Printable(name)) {
-    return false;
-  }
-  if (name.front() == '-' || name.front() == ':') {
-    return false;
-  }
-  for (char c : name) {
-    if (c == ' ' || c == '\t' || c == '/' || c == '\\' || c == '@') {
-      return false;
-    }
-  }
-  return true;
+auto ValidPkgConfigDir(std::string_view dir) -> bool
+{
+    return !dir.empty() && dir.size() <= k_ManifestMaxString && Printable(dir) && dir.front() != '-' &&
+           dir.front() != '@' && !HasParentSegment(dir);
 }
 
-std::optional<ResolvedPkgConfig> ParsePkgConfigFlags(
-    std::string_view stdout_text, std::string& error) {
-  std::vector<std::string> tokens;
-  if (!TokenizeFlags(stdout_text, tokens, error)) {
-    return std::nullopt;
-  }
-  ResolvedPkgConfig cfg;
-  for (size_t i = 0; i < tokens.size(); ++i) {
-    const std::string& tok = tokens[i];
-    auto need_next =
-        [&](std::string_view flag_name) -> std::optional<std::string> {
-      if (i + 1 >= tokens.size() || tokens[i + 1].empty()) {
-        error = "PKG0001: pkg-config flag '" + std::string(flag_name) +
-                "' missing value";
+auto TokenizeFlags(std::string_view text, std::vector<std::string>& out, std::string& error) -> bool
+{
+    std::string cur;
+    bool inToken = false;
+    bool inSingle = false;
+    bool inDouble = false;
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+        const char k_Ch = text[i];
+        if (inSingle)
+        {
+            if (k_Ch == '\'')
+            {
+                inSingle = false;
+            }
+            else
+            {
+                cur.push_back(k_Ch);
+            }
+            continue;
+        }
+        if (inDouble)
+        {
+            if (k_Ch == '"')
+            {
+                inDouble = false;
+            }
+            else if (k_Ch == '\\' && i + 1 < text.size() &&
+                     (text[i + 1] == '"'
+#ifndef _WIN32
+                      || text[i + 1] == '\\'
+#endif
+                      ))
+            {
+                cur.push_back(text[++i]);
+            }
+            else
+            {
+                cur.push_back(k_Ch);
+            }
+            continue;
+        }
+        if (k_Ch == ' ' || k_Ch == '\t' || k_Ch == '\r' || k_Ch == '\n')
+        {
+            if (inToken)
+            {
+                out.push_back(std::move(cur));
+                cur.clear();
+                inToken = false;
+            }
+            continue;
+        }
+        inToken = true;
+        if (k_Ch == '\'')
+        {
+            inSingle = true;
+        }
+        else if (k_Ch == '"')
+        {
+            inDouble = true;
+#ifndef _WIN32
+        }
+        else if (ch == '\\' && i + 1 < text.size())
+        {
+            cur.push_back(text[++i]);
+#endif
+        }
+        else
+        {
+            cur.push_back(k_Ch);
+        }
+    }
+    if (inSingle || inDouble)
+    {
+        error = "pkg-config output contains an unterminated quoted argument";
+        return false;
+    }
+    if (inToken)
+    {
+        out.push_back(std::move(cur));
+    }
+    return true;
+}
+} // namespace
+
+auto ValidateHeaderSpec(std::string_view rawSpec, std::string& error) -> std::optional<ValidatedHeaderSpec>
+{
+    if (rawSpec.empty() || rawSpec.size() > k_ManifestMaxString || !Printable(rawSpec))
+    {
+        error = "header specifier must be a non-empty printable ASCII path";
         return std::nullopt;
-      }
-      return tokens[++i];
+    }
+    ValidatedHeaderSpec result;
+    std::string_view inner = rawSpec;
+    const bool k_StartsAngle = rawSpec.front() == '<';
+    const bool k_EndsAngle = rawSpec.back() == '>';
+    if (k_StartsAngle || k_EndsAngle)
+    {
+        if (!k_StartsAngle || !k_EndsAngle || rawSpec.size() < 3)
+        {
+            error = "malformed angled system header specifier";
+            return std::nullopt;
+        }
+        inner = rawSpec.substr(1, rawSpec.size() - 2);
+        result.m_IsAngledSystem = true;
+    }
+    if (inner.find('<') != std::string_view::npos || inner.find('>') != std::string_view::npos)
+    {
+        error = "header specifier contains invalid '<' or '>' character";
+        return std::nullopt;
+    }
+    if (!SafeRelativePath(inner))
+    {
+        error = "header specifier must be a relative '/'-separated path (no '..', "
+                "leading '/', "
+                "'\\', drive letter, or UNC prefix)";
+        return std::nullopt;
+    }
+    result.m_InnerPath = std::string(inner);
+    return result;
+}
+
+auto CanonicalConfinedPath(const Fs::path& path) -> Fs::path
+{
+    std::error_code ec;
+    const Fs::path k_AbsPath = Fs::absolute(path, ec);
+    if (ec)
+    {
+        return {};
+    }
+    const Fs::path k_Canon = Fs::weakly_canonical(k_AbsPath, ec);
+    return ec ? Fs::path{} : k_Canon;
+}
+
+auto PathWithinRoot(const Fs::path& candidate, const Fs::path& root) -> bool
+{
+    if (candidate.empty() || root.empty())
+    {
+        return false;
+    }
+    if (candidate == root)
+    {
+        return true;
+    }
+    const Fs::path k_Rel = candidate.lexically_relative(root);
+    return !k_Rel.empty() && *k_Rel.begin() != ".." && !k_Rel.is_absolute();
+}
+
+auto PathWithinAnyRoot(const Fs::path& candidate, const std::vector<Fs::path>& allowedRoots) -> bool
+{
+    for (const Fs::path& root : allowedRoots)
+    {
+        if (PathWithinRoot(candidate, root))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+auto ResolveInteropPath(const Fs::path& packageRoot, std::string_view entry, bool isRootPackage, std::string& error,
+                        Fs::path* outEnvRoot) -> std::optional<Fs::path>
+{
+    if (entry.empty() || entry.size() > k_ManifestMaxString || !Printable(entry))
+    {
+        error = "interop path must be a non-empty printable ASCII string";
+        return std::nullopt;
+    }
+    if (entry.starts_with("${"))
+    {
+        if (!isRootPackage)
+        {
+            error = "PKG0001: ${ENV} path roots are restricted to the root package";
+            return std::nullopt;
+        }
+        const size_t k_Close = entry.find('}');
+        if (k_Close == std::string_view::npos || k_Close == 2)
+        {
+            error = "PKG0001: malformed ${ENV} path syntax";
+            return std::nullopt;
+        }
+        const std::string k_EnvName(entry.substr(2, k_Close - 2));
+        for (size_t i = 0; i < k_EnvName.size(); ++i)
+        {
+            const char k_C = k_EnvName[i];
+            const bool k_Alpha = (k_C >= 'A' && k_C <= 'Z') || (k_C >= 'a' && k_C <= 'z') || k_C == '_';
+            const bool k_Digit = k_C >= '0' && k_C <= '9';
+            if (!k_Alpha && (i == 0 || !k_Digit))
+            {
+                error = "PKG0001: invalid environment variable name in ${ENV}";
+                return std::nullopt;
+            }
+        }
+        const std::optional<std::string> k_RawEnv = LookupEnvVar(k_EnvName.c_str());
+        if (!k_RawEnv || k_RawEnv->empty())
+        {
+            error = "PKG0001: environment variable '" + k_EnvName + "' is unset or empty";
+            return std::nullopt;
+        }
+        const Fs::path k_EnvPath(*k_RawEnv);
+        if (!k_EnvPath.is_absolute())
+        {
+            error = "PKG0001: environment variable '" + k_EnvName + "' must hold an absolute path";
+            return std::nullopt;
+        }
+        const Fs::path k_EnvCanon = CanonicalConfinedPath(k_EnvPath);
+        if (k_EnvCanon.empty())
+        {
+            error = "PKG0001: failed to canonicalize environment variable '" + k_EnvName + "'";
+            return std::nullopt;
+        }
+        const std::string_view k_Rest = entry.substr(k_Close + 1);
+        Fs::path target = k_EnvCanon;
+        if (!k_Rest.empty())
+        {
+            if (k_Rest.front() != '/')
+            {
+                error = "PKG0001: ${ENV} sub-path must use '/' separator";
+                return std::nullopt;
+            }
+            const std::string_view k_Sub = k_Rest.substr(1);
+            if (!k_Sub.empty())
+            {
+                if (!SafeRelativePath(k_Sub))
+                {
+                    error = "PKG0001: ${ENV} sub-path contains forbidden segment or "
+                            "character";
+                    return std::nullopt;
+                }
+                target = CanonicalConfinedPath(k_EnvCanon / Fs::path(k_Sub));
+                if (!PathWithinRoot(target, k_EnvCanon))
+                {
+                    error = "PKG0001: ${ENV} sub-path escapes environment root";
+                    return std::nullopt;
+                }
+            }
+        }
+        if (outEnvRoot)
+        {
+            *outEnvRoot = k_EnvCanon;
+        }
+        return target;
+    }
+
+    if (!SafeRelativePath(entry))
+    {
+        error = "PKG0001: interop path must stay package-relative (no '..', leading "
+                "'/', '\\', "
+                "or drive colon)";
+        return std::nullopt;
+    }
+    const Fs::path k_RootCanon = CanonicalConfinedPath(packageRoot);
+    Fs::path resolved = CanonicalConfinedPath(k_RootCanon / Fs::path(entry));
+    if (!PathWithinRoot(resolved, k_RootCanon))
+    {
+        error = "PKG0001: interop path escapes package root";
+        return std::nullopt;
+    }
+    return resolved;
+}
+
+auto ValidLinkLibName(std::string_view name) -> bool
+{
+    if (name.empty() || name.size() > 256 || !Printable(name))
+    {
+        return false;
+    }
+    if (name.front() == '-' || name.front() == ':')
+    {
+        return false;
+    }
+    for (const char k_C : name)
+    {
+        if (k_C == ' ' || k_C == '\t' || k_C == '/' || k_C == '\\' || k_C == '@')
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+auto ParsePkgConfigFlags(std::string_view stdoutText, std::string& error) -> std::optional<ResolvedPkgConfig>
+{
+    std::vector<std::string> tokens;
+    if (!TokenizeFlags(stdoutText, tokens, error))
+    {
+        return std::nullopt;
+    }
+    ResolvedPkgConfig cfg;
+    for (size_t i = 0; i < tokens.size(); ++i)
+    {
+        const std::string& tok = tokens[i];
+        const auto k_NeedNext = [&](std::string_view flagName) -> std::optional<std::string>
+        {
+            if (i + 1 >= tokens.size() || tokens[i + 1].empty())
+            {
+                error = "PKG0001: pkg-config flag '" + std::string(flagName) + "' missing value";
+                return std::nullopt;
+            }
+            return tokens[++i];
+        };
+
+        if (tok == "-I" || tok.starts_with("-I"))
+        {
+            std::optional<std::string> val =
+                tok.size() == 2 ? k_NeedNext("-I") : std::optional<std::string>(tok.substr(2));
+            if (!val || !ValidPkgConfigDir(*val))
+            {
+                if (error.empty())
+                {
+                    error = "PKG0001: pkg-config -I directory invalid or disallowed prefix";
+                }
+                return std::nullopt;
+            }
+            cfg.m_IncludeDirs.push_back(std::move(*val));
+        }
+        else if (tok == "-isystem" || tok.starts_with("-isystem"))
+        {
+            std::optional<std::string> val =
+                tok.size() == 8 ? k_NeedNext("-isystem") : std::optional<std::string>(tok.substr(8));
+            if (!val || !ValidPkgConfigDir(*val))
+            {
+                if (error.empty())
+                {
+                    error = "PKG0001: pkg-config -isystem directory invalid or disallowed "
+                            "prefix";
+                }
+                return std::nullopt;
+            }
+            cfg.m_SystemIncludes.push_back(std::move(*val));
+        }
+        else if (tok == "-D" || tok.starts_with("-D"))
+        {
+            std::optional<std::string> val =
+                tok.size() == 2 ? k_NeedNext("-D") : std::optional<std::string>(tok.substr(2));
+            if (!val || !ValidCMacroEntry(*val))
+            {
+                if (error.empty())
+                {
+                    error = "PKG0001: pkg-config -D macro is invalid";
+                }
+                return std::nullopt;
+            }
+            cfg.m_Defines.push_back(std::move(*val));
+        }
+        else if (tok == "-L" || tok.starts_with("-L"))
+        {
+            std::optional<std::string> val =
+                tok.size() == 2 ? k_NeedNext("-L") : std::optional<std::string>(tok.substr(2));
+            if (!val || !ValidPkgConfigDir(*val))
+            {
+                if (error.empty())
+                {
+                    error = "PKG0001: pkg-config -L directory invalid or disallowed prefix";
+                }
+                return std::nullopt;
+            }
+            cfg.m_LibraryDirs.push_back(std::move(*val));
+        }
+        else if (tok == "-l" || tok.starts_with("-l"))
+        {
+            std::optional<std::string> val =
+                tok.size() == 2 ? k_NeedNext("-l") : std::optional<std::string>(tok.substr(2));
+            if (!val || !ValidLinkLibName(*val))
+            {
+                if (error.empty())
+                {
+                    error = "PKG0001: pkg-config -l library rejected (disallowed "
+                            "prefix/chars)";
+                }
+                return std::nullopt;
+            }
+            cfg.m_Libs.push_back(std::move(*val));
+        }
+        else
+        {
+            error = "PKG0001: pkg-config emitted disallowed flag '" + tok + "'";
+            return std::nullopt;
+        }
+    }
+    return cfg;
+}
+
+auto ResolvePkgConfig(const std::vector<std::string>& specs, bool isRootPackage, std::string_view pkgConfigBin,
+                      unsigned timeoutMs, std::string& error) -> std::optional<ResolvedPkgConfig>
+{
+    if (specs.empty())
+    {
+        return ResolvedPkgConfig{};
+    }
+    if (!isRootPackage)
+    {
+        error = "PKG0001: pkg_config is restricted to the root package";
+        return std::nullopt;
+    }
+    std::vector<std::string> args;
+    if (!pkgConfigBin.empty())
+    {
+        args.emplace_back(pkgConfigBin);
+    }
+    else if (const auto k_EnvBin = TryAgniEnv("PKG_CONFIG"); k_EnvBin && *k_EnvBin && !(*k_EnvBin)->empty())
+    {
+        args.push_back(**k_EnvBin);
+    }
+    else
+    {
+        args.emplace_back("pkg-config");
+    }
+    args.emplace_back("--cflags");
+    args.emplace_back("--libs");
+    args.emplace_back("--");
+    for (const std::string& spec : specs)
+    {
+        if (spec.empty() || spec.size() > 256 || !Printable(spec) || spec.front() == '-')
+        {
+            error = "PKG0001: invalid pkg_config spec '" + spec +
+                    "' (must be non-empty printable ASCII without leading '-')";
+            return std::nullopt;
+        }
+        args.push_back(spec);
+    }
+    auto proc = TryCaptureProcess(args, size_t{1024} * 1024, false, timeoutMs);
+    if (!proc)
+    {
+        error = "pkg-config invocation failed: " + proc.error();
+        return std::nullopt;
+    }
+    if (proc->m_ExitCode != 0)
+    {
+        error = "pkg-config failed (exit " + std::to_string(proc->m_ExitCode) + "): " + proc->m_Err;
+        return std::nullopt;
+    }
+    return ParsePkgConfigFlags(proc->m_Out, error);
+}
+
+auto ComputeCImportRequestKey(const CImportRequestKeyInput& input) -> std::string
+{
+    Hasher hasher;
+    const auto k_Field = [&](std::string_view value)
+    {
+        hasher.Update(std::to_string(value.size()));
+        hasher.Update(":");
+        hasher.Update(value);
     };
-
-    if (tok == "-I" || tok.starts_with("-I")) {
-      std::optional<std::string> val =
-          tok.size() == 2 ? need_next("-I")
-                          : std::optional<std::string>(tok.substr(2));
-      if (!val || !ValidPkgConfigDir(*val)) {
-        if (error.empty()) {
-          error =
-              "PKG0001: pkg-config -I directory invalid or disallowed prefix";
-        }
-        return std::nullopt;
-      }
-      cfg.include_dirs.push_back(std::move(*val));
-    } else if (tok == "-isystem" || tok.starts_with("-isystem")) {
-      std::optional<std::string> val =
-          tok.size() == 8 ? need_next("-isystem")
-                          : std::optional<std::string>(tok.substr(8));
-      if (!val || !ValidPkgConfigDir(*val)) {
-        if (error.empty()) {
-          error =
-              "PKG0001: pkg-config -isystem directory invalid or disallowed "
-              "prefix";
-        }
-        return std::nullopt;
-      }
-      cfg.system_includes.push_back(std::move(*val));
-    } else if (tok == "-D" || tok.starts_with("-D")) {
-      std::optional<std::string> val =
-          tok.size() == 2 ? need_next("-D")
-                          : std::optional<std::string>(tok.substr(2));
-      if (!val || !ValidCMacroEntry(*val)) {
-        if (error.empty()) {
-          error = "PKG0001: pkg-config -D macro is invalid";
-        }
-        return std::nullopt;
-      }
-      cfg.defines.push_back(std::move(*val));
-    } else if (tok == "-L" || tok.starts_with("-L")) {
-      std::optional<std::string> val =
-          tok.size() == 2 ? need_next("-L")
-                          : std::optional<std::string>(tok.substr(2));
-      if (!val || !ValidPkgConfigDir(*val)) {
-        if (error.empty()) {
-          error =
-              "PKG0001: pkg-config -L directory invalid or disallowed prefix";
-        }
-        return std::nullopt;
-      }
-      cfg.library_dirs.push_back(std::move(*val));
-    } else if (tok == "-l" || tok.starts_with("-l")) {
-      std::optional<std::string> val =
-          tok.size() == 2 ? need_next("-l")
-                          : std::optional<std::string>(tok.substr(2));
-      if (!val || !ValidLinkLibName(*val)) {
-        if (error.empty()) {
-          error =
-              "PKG0001: pkg-config -l library rejected (disallowed "
-              "prefix/chars)";
-        }
-        return std::nullopt;
-      }
-      cfg.libs.push_back(std::move(*val));
-    } else {
-      error = "PKG0001: pkg-config emitted disallowed flag '" + tok + "'";
-      return std::nullopt;
-    }
-  }
-  return cfg;
+    k_Field("agni-cimport-req-1");
+    k_Field(std::to_string(k_GeneratorVersion));
+    k_Field(input.m_TargetTriple);
+    k_Field(input.m_HeaderSpec);
+    k_Field(input.m_CallerDir);
+    k_Field(input.m_OptionsDigest);
+    k_Field(input.m_RootsDigest);
+    k_Field(input.m_OverlayDigest);
+    k_Field(input.m_ToolchainDigest);
+    return hasher.GetHexDigest();
 }
 
-std::optional<ResolvedPkgConfig> ResolvePkgConfig(
-    const std::vector<std::string>& specs, bool is_root_package,
-    std::string_view pkg_config_bin, unsigned timeout_ms, std::string& error) {
-  if (specs.empty()) {
-    return ResolvedPkgConfig{};
-  }
-  if (!is_root_package) {
-    error = "PKG0001: pkg_config is restricted to the root package";
-    return std::nullopt;
-  }
-  std::vector<std::string> args;
-  if (!pkg_config_bin.empty()) {
-    args.emplace_back(pkg_config_bin);
-  } else if (const auto env_bin = TryAgniEnv("PKG_CONFIG");
-             env_bin && *env_bin && !(*env_bin)->empty()) {
-    args.push_back(**env_bin);
-  } else {
-    args.emplace_back("pkg-config");
-  }
-  args.emplace_back("--cflags");
-  args.emplace_back("--libs");
-  args.emplace_back("--");
-  for (const std::string& spec : specs) {
-    if (spec.empty() || spec.size() > 256 || !Printable(spec) ||
-        spec.front() == '-') {
-      error = "PKG0001: invalid pkg_config spec '" + spec +
-              "' (must be non-empty printable ASCII without leading '-')";
-      return std::nullopt;
+auto BuildCImportCachePaths(const Fs::path& cacheDir, std::string_view targetProfile,
+                            const CImportRequestKeyInput& input) -> CImportCachePaths
+{
+    const std::string k_ReqHash = ComputeCImportRequestKey(input);
+    std::string safeTarget;
+    safeTarget.reserve(targetProfile.size());
+    for (const char k_C : targetProfile)
+    {
+        const bool k_Ok = (k_C >= 'a' && k_C <= 'z') || (k_C >= '0' && k_C <= '9') || k_C == '-' || k_C == '_';
+        safeTarget.push_back(k_Ok ? k_C : '_');
     }
-    args.push_back(spec);
-  }
-  auto proc = TryCaptureProcess(args, size_t{1024} * 1024, false, timeout_ms);
-  if (!proc) {
-    error = "pkg-config invocation failed: " + proc.error();
-    return std::nullopt;
-  }
-  if (proc->m_ExitCode != 0) {
-    error = "pkg-config failed (exit " + std::to_string(proc->m_ExitCode) +
-            "): " + proc->m_Err;
-    return std::nullopt;
-  }
-  return ParsePkgConfigFlags(proc->m_Out, error);
+    if (safeTarget.empty())
+    {
+        safeTarget = "host";
+    }
+    const std::string k_Stem = safeTarget + "-" + k_ReqHash;
+    return {
+        k_ReqHash,
+        cacheDir / (k_Stem + ".agni"),
+        cacheDir / (k_Stem + ".manifest.toml"),
+    };
 }
 
-std::string ComputeCImportRequestKey(const CImportRequestKeyInput& input) {
-  Hasher hasher;
-  const auto field = [&](std::string_view value) {
-    hasher.Update(std::to_string(value.size()));
-    hasher.Update(":");
-    hasher.Update(value);
-  };
-  field("agni-cimport-req-1");
-  field(std::to_string(kGeneratorVersion));
-  field(input.target_triple);
-  field(input.header_spec);
-  field(input.caller_dir);
-  field(input.options_digest);
-  field(input.roots_digest);
-  field(input.overlay_digest);
-  field(input.toolchain_digest);
-  return hasher.GetHexDigest();
-}
-
-CImportCachePaths BuildCImportCachePaths(const fs::path& cache_dir,
-                                    std::string_view target_profile,
-                                    const CImportRequestKeyInput& input) {
-  const std::string req_hash = ComputeCImportRequestKey(input);
-  std::string safe_target;
-  safe_target.reserve(target_profile.size());
-  for (char c : target_profile) {
-    const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
-                    c == '-' || c == '_';
-    safe_target.push_back(ok ? c : '_');
-  }
-  if (safe_target.empty()) {
-    safe_target = "host";
-  }
-  const std::string stem = safe_target + "-" + req_hash;
-  return {
-      req_hash,
-      cache_dir / (stem + ".agni"),
-      cache_dir / (stem + ".manifest.toml"),
-  };
-}
-
-std::optional<CImportCacheHit> ProbeCImportCache(
-    const CImportCachePaths& paths, const CImportRequestKeyInput& input,
-    std::string_view target_profile, std::string_view expected_module,
-    const std::vector<fs::path>& roots) {
-  std::error_code ec;
-  if (!fs::is_regular_file(paths.cx_path, ec) ||
-      !fs::is_regular_file(paths.manifest_path, ec)) {
-    return std::nullopt;
-  }
-  std::string why;
-  const auto manifest = ReadManifest(paths.manifest_path, why);
-  if (!manifest) {
-    return std::nullopt;
-  }
-  const std::string expected_key = ComputeCImportRequestKey(input);
-  if (manifest->generator != kGeneratorVersion ||
-      manifest->target != target_profile ||
-      manifest->module != expected_module || manifest->key != expected_key ||
-      manifest->options != input.options_digest) {
-    return std::nullopt;
-  }
-  for (const ManifestInput& entry : manifest->inputs) {
-    if (entry.root >= roots.size()) {
-      return std::nullopt;
+auto ProbeCImportCache(const CImportCachePaths& paths, const CImportRequestKeyInput& input,
+                       std::string_view targetProfile, std::string_view expectedModule,
+                       const std::vector<Fs::path>& roots) -> std::optional<CImportCacheHit>
+{
+    std::error_code ec;
+    if (!Fs::is_regular_file(paths.m_CxPath, ec) || !Fs::is_regular_file(paths.m_ManifestPath, ec))
+    {
+        return std::nullopt;
     }
-    const fs::path& root = roots[entry.root];
-    const fs::path file = root / fs::path(entry.path);
-    if (!PathWithinRoot(CanonicalConfinedPath(file), root)) {
-      return std::nullopt;
+    std::string why;
+    const auto k_Manifest = ReadManifest(paths.m_ManifestPath, why);
+    if (!k_Manifest)
+    {
+        return std::nullopt;
     }
-    const BoundedRead header_bytes = ReadBounded(file, kHeaderMaxBytes);
-    if (header_bytes.m_Status != BoundedRead::Status::Ok ||
-        TextDigest(header_bytes.m_Text) != entry.digest) {
-      return std::nullopt;
+    const std::string k_ExpectedKey = ComputeCImportRequestKey(input);
+    if (k_Manifest->m_Generator != k_GeneratorVersion || k_Manifest->m_Target != targetProfile ||
+        k_Manifest->m_Module != expectedModule || k_Manifest->m_Key != k_ExpectedKey ||
+        k_Manifest->m_Options != input.m_OptionsDigest)
+    {
+        return std::nullopt;
     }
-  }
-  const BoundedRead cx_bytes = ReadBounded(paths.cx_path, kHeaderMaxBytes);
-  if (cx_bytes.m_Status != BoundedRead::Status::Ok ||
-      TextDigest(cx_bytes.m_Text) != manifest->output) {
-    return std::nullopt;
-  }
-  return CImportCacheHit{paths, *manifest, cx_bytes.m_Text};
+    for (const ManifestInput& entry : k_Manifest->m_Inputs)
+    {
+        if (entry.m_Root >= roots.size())
+        {
+            return std::nullopt;
+        }
+        const Fs::path& root = roots[entry.m_Root];
+        const Fs::path k_File = root / Fs::path(entry.m_Path);
+        if (!PathWithinRoot(CanonicalConfinedPath(k_File), root))
+        {
+            return std::nullopt;
+        }
+        const BoundedRead k_HeaderBytes = ReadBounded(k_File, k_HeaderMaxBytes);
+        if (k_HeaderBytes.m_Status != BoundedRead::Status::Ok || TextDigest(k_HeaderBytes.m_Text) != entry.m_Digest)
+        {
+            return std::nullopt;
+        }
+    }
+    const BoundedRead k_CxBytes = ReadBounded(paths.m_CxPath, k_HeaderMaxBytes);
+    if (k_CxBytes.m_Status != BoundedRead::Status::Ok || TextDigest(k_CxBytes.m_Text) != k_Manifest->m_Output)
+    {
+        return std::nullopt;
+    }
+    return CImportCacheHit{paths, *k_Manifest, k_CxBytes.m_Text};
 }
-}  // namespace Agni::bind_c
+} // namespace Agni::BindC

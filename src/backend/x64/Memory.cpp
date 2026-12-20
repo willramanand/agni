@@ -13,176 +13,227 @@
 #include "backend/x64/ValueTypes.hpp"
 #include "ir/Builder.hpp"
 
-namespace Agni::x64 {
+namespace Agni::X64
+{
 
 using Lowering::AtomicRmw;
 using Lowering::IrType;
 using Lowering::IrTypeNode;
 using Lowering::Ref;
 
-void FunctionEncoder::EmitAtomicRmw(const FastInst& inst) {
-  const unsigned b = ValBytes(inst.type);
-  const auto rmw = static_cast<AtomicRmw>(inst.op);
-  LoadScalarGpr(inst.a, environment_.types.ptr(), kR9);
-  LoadScalarGpr(inst.b, inst.type, kRcx);
-  if (rmw == AtomicRmw::Xchg) {
-    assembler_.XchgMemR(b, kR9, 0, kRcx);
-    StoreSlotGpr(inst.result, inst.type, kRcx);
-  } else if (rmw == AtomicRmw::Add) {
-    assembler_.LockXaddMemR(b, kR9, 0, kRcx);
-    StoreSlotGpr(inst.result, inst.type, kRcx);
-  } else if (rmw == AtomicRmw::Sub) {
-    assembler_.NegR(b, kRcx);
-    assembler_.LockXaddMemR(b, kR9, 0, kRcx);
-    StoreSlotGpr(inst.result, inst.type, kRcx);
-  } else {
-    // CAS retry loop: RAX = old, RDX = desired, RCX = rhs, R9 = ptr
-    assembler_.LoadMem(b, kRax, kR9, 0);
-    const uint32_t retry = assembler_.NewLabel();
-    assembler_.Bind(retry);
-    assembler_.MovR64R64(kRdx, kRax);
-    switch (rmw) {
-      case AtomicRmw::And:
-        assembler_.AndRr(b, kRdx, kRcx);
-        break;
-      case AtomicRmw::Or:
-        assembler_.OrRr(b, kRdx, kRcx);
-        break;
-      case AtomicRmw::Xor:
-        assembler_.XorRr(b, kRdx, kRcx);
-        break;
-      case AtomicRmw::Nand:
-        assembler_.AndRr(b, kRdx, kRcx);
-        assembler_.NotR(b, kRdx);
-        break;
-      case AtomicRmw::Min: {
-        const uint32_t keep = assembler_.NewLabel();
-        assembler_.CmpRr(b, kRcx, kRdx);
-        assembler_.Jcc(kCcGe, keep);
-        assembler_.MovR64R64(kRdx, kRcx);
-        assembler_.Bind(keep);
-        break;
-      }
-      case AtomicRmw::Max: {
-        const uint32_t keep = assembler_.NewLabel();
-        assembler_.CmpRr(b, kRcx, kRdx);
-        assembler_.Jcc(kCcLe, keep);
-        assembler_.MovR64R64(kRdx, kRcx);
-        assembler_.Bind(keep);
-        break;
-      }
-      case AtomicRmw::UMin: {
-        const uint32_t keep = assembler_.NewLabel();
-        assembler_.CmpRr(b, kRcx, kRdx);
-        assembler_.Jcc(kCcAe, keep);
-        assembler_.MovR64R64(kRdx, kRcx);
-        assembler_.Bind(keep);
-        break;
-      }
-      case AtomicRmw::UMax: {
-        const uint32_t keep = assembler_.NewLabel();
-        assembler_.CmpRr(b, kRcx, kRdx);
-        assembler_.Jcc(kCcBe, keep);
-        assembler_.MovR64R64(kRdx, kRcx);
-        assembler_.Bind(keep);
-        break;
-      }
-      default:
-        FailUnsupported("unsupported atomic_rmw op");
-        return;
+void FunctionEncoder::EmitAtomicRmw(const FastInst& inst)
+{
+    const unsigned k_B = ValBytes(inst.m_Type);
+    const auto k_Rmw = static_cast<AtomicRmw>(inst.m_Op);
+    LoadScalarGpr(inst.m_A, m_Environment.m_Types.Ptr(), R9);
+    LoadScalarGpr(inst.m_B, inst.m_Type, Rcx);
+    if (k_Rmw == AtomicRmw::Xchg)
+    {
+        m_Assembler.XchgMemR(k_B, R9, 0, Rcx);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Rcx);
     }
-    assembler_.LockCmpxchgMemR(b, kR9, 0, kRdx);
-    assembler_.Jcc(kCcNe, retry);
-    StoreSlotGpr(inst.result, inst.type, kRax);
-  }
+    else if (k_Rmw == AtomicRmw::Add)
+    {
+        m_Assembler.LockXaddMemR(k_B, R9, 0, Rcx);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Rcx);
+    }
+    else if (k_Rmw == AtomicRmw::Sub)
+    {
+        m_Assembler.NegR(k_B, Rcx);
+        m_Assembler.LockXaddMemR(k_B, R9, 0, Rcx);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Rcx);
+    }
+    else
+    {
+        // CAS retry loop: RAX = old, RDX = desired, RCX = rhs, R9 = ptr
+        m_Assembler.LoadMem(k_B, Rax, R9, 0);
+        const uint32_t k_Retry = m_Assembler.NewLabel();
+        m_Assembler.Bind(k_Retry);
+        m_Assembler.MovR64R64(Rdx, Rax);
+        switch (k_Rmw)
+        {
+        case AtomicRmw::And:
+            m_Assembler.AndRr(k_B, Rdx, Rcx);
+            break;
+        case AtomicRmw::Or:
+            m_Assembler.OrRr(k_B, Rdx, Rcx);
+            break;
+        case AtomicRmw::Xor:
+            m_Assembler.XorRr(k_B, Rdx, Rcx);
+            break;
+        case AtomicRmw::Nand:
+            m_Assembler.AndRr(k_B, Rdx, Rcx);
+            m_Assembler.NotR(k_B, Rdx);
+            break;
+        case AtomicRmw::Min:
+        {
+            const uint32_t k_Keep = m_Assembler.NewLabel();
+            m_Assembler.CmpRr(k_B, Rcx, Rdx);
+            m_Assembler.Jcc(CcGe, k_Keep);
+            m_Assembler.MovR64R64(Rdx, Rcx);
+            m_Assembler.Bind(k_Keep);
+            break;
+        }
+        case AtomicRmw::Max:
+        {
+            const uint32_t k_Keep = m_Assembler.NewLabel();
+            m_Assembler.CmpRr(k_B, Rcx, Rdx);
+            m_Assembler.Jcc(CcLe, k_Keep);
+            m_Assembler.MovR64R64(Rdx, Rcx);
+            m_Assembler.Bind(k_Keep);
+            break;
+        }
+        case AtomicRmw::UMin:
+        {
+            const uint32_t k_Keep = m_Assembler.NewLabel();
+            m_Assembler.CmpRr(k_B, Rcx, Rdx);
+            m_Assembler.Jcc(CcAe, k_Keep);
+            m_Assembler.MovR64R64(Rdx, Rcx);
+            m_Assembler.Bind(k_Keep);
+            break;
+        }
+        case AtomicRmw::UMax:
+        {
+            const uint32_t k_Keep = m_Assembler.NewLabel();
+            m_Assembler.CmpRr(k_B, Rcx, Rdx);
+            m_Assembler.Jcc(CcBe, k_Keep);
+            m_Assembler.MovR64R64(Rdx, Rcx);
+            m_Assembler.Bind(k_Keep);
+            break;
+        }
+        default:
+            FailUnsupported("unsupported atomic_rmw op");
+            return;
+        }
+        m_Assembler.LockCmpxchgMemR(k_B, R9, 0, Rdx);
+        m_Assembler.Jcc(CcNe, k_Retry);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Rax);
+    }
 }
 
-void FunctionEncoder::EmitGep(const FastInst& inst) {
-  LoadScalarGpr(inst.a, environment_.types.ptr(), kRax);
-  IrType cur_ty = inst.type2;
-  for (size_t i = 0; i < inst.gep_indices.size(); ++i) {
-    const IrType idx_ty = inst.gep_indices[i].first;
-    const Ref idx_ref = inst.gep_indices[i].second;
-    uint64_t stride = 0;
-    if (i == 0) {
-      stride = environment_.types.alloc_size(cur_ty);
-    } else if (cur_ty->kind == IrTypeNode::Array) {
-      cur_ty = cur_ty->element;
-      stride = environment_.types.alloc_size(cur_ty);
-    } else if (cur_ty->kind == IrTypeNode::Struct) {
-      const auto& fv = function_.vals[DecodeIdx(idx_ref)];
-      const auto fi = static_cast<size_t>(fv.imm);
-      const auto foff = PhysicalFieldOffset(environment_.types, cur_ty, fi);
-      if (!foff) {
-        FailUnsupported(foff.error());
-        return;
-      }
-      if (*foff != 0) {
-        if (*foff > static_cast<uint64_t>(std::numeric_limits<int32_t>::max())) {
-          FailUnsupported("struct field offset exceeds int32");
-          return;
+void FunctionEncoder::EmitGep(const FastInst& inst)
+{
+    LoadScalarGpr(inst.m_A, m_Environment.m_Types.Ptr(), Rax);
+    IrType curTy = inst.m_Type2;
+    for (size_t i = 0; i < inst.m_GepIndices.size(); ++i)
+    {
+        const IrType k_IdxTy = inst.m_GepIndices[i].first;
+        const Ref k_IdxRef = inst.m_GepIndices[i].second;
+        uint64_t stride = 0;
+        if (i == 0)
+        {
+            stride = m_Environment.m_Types.AllocSize(curTy);
         }
-        assembler_.AddR64Imm32(kRax, static_cast<int32_t>(*foff));
-      }
-      cur_ty = (*environment_.types.fields(cur_ty))[fi];
-      continue;
-    }
-    if (stride == 0) {
-      continue;
-    }
-    if (IsFnRef(idx_ref) && function_.vals[DecodeIdx(idx_ref)].is_const_int) {
-      const auto& fv = function_.vals[DecodeIdx(idx_ref)];
-      int64_t ci = 0;
-      if (fv.type->bits == 64) {
-        ci = static_cast<int64_t>(fv.imm);
-      } else if (fv.type->bits == 32) {
-        ci = static_cast<int32_t>(fv.imm);
-      } else if (fv.type->bits == 16) {
-        ci = static_cast<int16_t>(fv.imm);
-      } else if (fv.type->bits == 8) {
-        const uint8_t u8 = static_cast<uint8_t>(fv.imm);
-        ci = (u8 & 0x80U) ? (static_cast<int64_t>(u8) - 256)
-                          : static_cast<int64_t>(u8);
-      } else if (fv.type->bits == 1) {
-        ci = (fv.imm & 1ULL) ? -1LL : 0LL;
-      } else {
-        FailUnsupported("unsupported GEP index width");
-        return;
-      }
-      const int64_t byte_off =
-          static_cast<int64_t>(static_cast<uint64_t>(ci) * stride);
-      if (byte_off != 0) {
-        if (byte_off >= std::numeric_limits<int32_t>::min() &&
-            byte_off <= std::numeric_limits<int32_t>::max()) {
-          assembler_.AddR64Imm32(kRax, static_cast<int32_t>(byte_off));
-        } else {
-          assembler_.MovImm64(kRcx, static_cast<uint64_t>(byte_off));
-          assembler_.AddRr(8, kRax, kRcx);
+        else if (curTy->m_Kind == IrTypeNode::Kind::Array)
+        {
+            curTy = curTy->m_Element;
+            stride = m_Environment.m_Types.AllocSize(curTy);
         }
-      }
-    } else {
-      LoadScalarGpr(idx_ref, idx_ty, kRcx);
-      if (idx_ty->bits == 32) {
-        assembler_.MovsxR64R32(kRcx, kRcx);
-      } else if (idx_ty->bits == 16) {
-        assembler_.MovsxR64R16(kRcx, kRcx);
-      } else if (idx_ty->bits == 8) {
-        assembler_.MovsxR64R8(kRcx, kRcx);
-      } else if (idx_ty->bits == 1) {
-        assembler_.AndR64Imm32(kRcx, 1);
-        assembler_.NegR64(kRcx);
-      } else if (idx_ty->bits != 64) {
-        FailUnsupported("unsupported GEP index width");
-        return;
-      }
-      if (stride != 1) {
-        assembler_.MovImm64(kRdx, stride);
-        assembler_.ImulRr(8, kRcx, kRdx);
-      }
-      assembler_.AddRr(8, kRax, kRcx);
+        else if (curTy->m_Kind == IrTypeNode::Kind::Struct)
+        {
+            const auto& fv = m_Function.m_Vals[DecodeIdx(k_IdxRef)];
+            const auto k_Fi = static_cast<size_t>(fv.m_Imm);
+            const auto k_Foff = PhysicalFieldOffset(m_Environment.m_Types, curTy, k_Fi);
+            if (!k_Foff)
+            {
+                FailUnsupported(k_Foff.error());
+                return;
+            }
+            if (*k_Foff != 0)
+            {
+                if (*k_Foff > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()))
+                {
+                    FailUnsupported("struct field offset exceeds int32");
+                    return;
+                }
+                m_Assembler.AddR64Imm32(Rax, static_cast<int32_t>(*k_Foff));
+            }
+            curTy = (*m_Environment.m_Types.Fields(curTy))[k_Fi];
+            continue;
+        }
+        if (stride == 0)
+        {
+            continue;
+        }
+        if (IsFnRef(k_IdxRef) && m_Function.m_Vals[DecodeIdx(k_IdxRef)].m_IsConstInt)
+        {
+            const auto& fv = m_Function.m_Vals[DecodeIdx(k_IdxRef)];
+            int64_t ci = 0;
+            if (fv.m_Type->m_Bits == 64)
+            {
+                ci = static_cast<int64_t>(fv.m_Imm);
+            }
+            else if (fv.m_Type->m_Bits == 32)
+            {
+                ci = static_cast<int32_t>(fv.m_Imm);
+            }
+            else if (fv.m_Type->m_Bits == 16)
+            {
+                ci = static_cast<int16_t>(fv.m_Imm);
+            }
+            else if (fv.m_Type->m_Bits == 8)
+            {
+                const uint8_t k_U8 = static_cast<uint8_t>(fv.m_Imm);
+                ci = (k_U8 & 0x80U) ? (static_cast<int64_t>(k_U8) - 256) : static_cast<int64_t>(k_U8);
+            }
+            else if (fv.m_Type->m_Bits == 1)
+            {
+                ci = (fv.m_Imm & 1ULL) ? -1LL : 0LL;
+            }
+            else
+            {
+                FailUnsupported("unsupported GEP index width");
+                return;
+            }
+            const int64_t k_ByteOff = static_cast<int64_t>(static_cast<uint64_t>(ci) * stride);
+            if (k_ByteOff != 0)
+            {
+                if (k_ByteOff >= std::numeric_limits<int32_t>::min() &&
+                    k_ByteOff <= std::numeric_limits<int32_t>::max())
+                {
+                    m_Assembler.AddR64Imm32(Rax, static_cast<int32_t>(k_ByteOff));
+                }
+                else
+                {
+                    m_Assembler.MovImm64(Rcx, static_cast<uint64_t>(k_ByteOff));
+                    m_Assembler.AddRr(8, Rax, Rcx);
+                }
+            }
+        }
+        else
+        {
+            LoadScalarGpr(k_IdxRef, k_IdxTy, Rcx);
+            if (k_IdxTy->m_Bits == 32)
+            {
+                m_Assembler.MovsxR64R32(Rcx, Rcx);
+            }
+            else if (k_IdxTy->m_Bits == 16)
+            {
+                m_Assembler.MovsxR64R16(Rcx, Rcx);
+            }
+            else if (k_IdxTy->m_Bits == 8)
+            {
+                m_Assembler.MovsxR64R8(Rcx, Rcx);
+            }
+            else if (k_IdxTy->m_Bits == 1)
+            {
+                m_Assembler.AndR64Imm32(Rcx, 1);
+                m_Assembler.NegR64(Rcx);
+            }
+            else if (k_IdxTy->m_Bits != 64)
+            {
+                FailUnsupported("unsupported GEP index width");
+                return;
+            }
+            if (stride != 1)
+            {
+                m_Assembler.MovImm64(Rdx, stride);
+                m_Assembler.ImulRr(8, Rcx, Rdx);
+            }
+            m_Assembler.AddRr(8, Rax, Rcx);
+        }
     }
-  }
-  StoreSlotGpr(inst.result, environment_.types.ptr(), kRax);
+    StoreSlotGpr(inst.m_Result, m_Environment.m_Types.Ptr(), Rax);
 }
 
-}  // namespace Agni::x64
+} // namespace Agni::X64

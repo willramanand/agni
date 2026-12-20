@@ -55,7 +55,7 @@ auto ConstGenericsOf(Program& program, Lowering::IrTypes& types, std::string sit
                 {
                     return std::nullopt;
                 }
-                return Wide(query == "size_of" ? types.alloc_size(*k_Laid) : types.alignment(*k_Laid));
+                return Wide(query == "size_of" ? types.AllocSize(*k_Laid) : types.Alignment(*k_Laid));
             },
             &program, std::move(siteModule)};
 }

@@ -9,28 +9,34 @@
 #include <string>
 #include <utility>
 
-namespace Agni::Lowering {
+namespace Agni::Lowering
+{
 // The pooled slots are allocas of the function that closes: none may reach the next function (a
 // Sink that builds LLVM values would hand it another function's alloca).
-void Backend::close_function() {
-    fn.close();
-    debug_position = {0, 0};
-    spare_scratch.clear();
-    taken_scratch.clear();
-    statement_slots.clear();
+void Backend::CloseFunction()
+{
+    m_Fn.Close();
+    m_DebugPosition = {0, 0};
+    m_SpareScratch.clear();
+    m_TakenScratch.clear();
+    m_StatementSlots.clear();
 }
-std::string Backend::label() {
-    return fn.label();
+auto Backend::Label() -> std::string
+{
+    return m_Fn.Label();
 }
-void Backend::begin(const std::string& name) {
-    fn.begin(name);
+void Backend::begin(const std::string& name)
+{
+    m_Fn.begin(name);
 }
-void Backend::jump(const std::string& target) {
-    fn.jump(target);
+void Backend::Jump(const std::string& target)
+{
+    m_Fn.Jump(target);
 }
 // The fixed text of each runtime check category (P0005 lives in the runtime allocator).
-static const char* panic_text(const std::string& category) {
-    static const std::map<std::string, const char*> texts{
+static auto PanicText(const std::string& category) -> const char*
+{
+    static const std::map<std::string, const char*> k_Texts{
         {"P0001", "integer overflow"},
         {"P0002", "division by zero"},
         {"P0003", "shift count out of range"},
@@ -45,204 +51,244 @@ static const char* panic_text(const std::string& category) {
         {"P0011.clamp", "invalid argument: clamp needs lo <= hi, neither NaN"},
         {"P0012", "async operation polled after it completed"},
     };
-    auto found = texts.find(category);
-    if (found == texts.end()) {
+    auto found = k_Texts.find(category);
+    if (found == k_Texts.end())
+    {
         return nullptr;
     }
     return found->second;
 }
-std::pair<size_t, size_t> Backend::locate_at(size_t at) {
-    const auto saved = debug_position;
-    if (debug() && inlining == 0) {
-        locate(source->Position(at));
+auto Backend::LocateAt(size_t at) -> std::pair<size_t, size_t>
+{
+    const auto k_Saved = m_DebugPosition;
+    if (Debug() && m_Inlining == 0)
+    {
+        Locate(m_Source->Position(at));
     }
-    return saved;
+    return k_Saved;
 }
-void Backend::locate(std::pair<size_t, size_t> position) {
-    if (!debug() || position == debug_position || position.first == 0) {
+void Backend::Locate(std::pair<size_t, size_t> position)
+{
+    if (!Debug() || position == m_DebugPosition || position.first == 0)
+    {
         return;
     }
-    debug_position = position;
-    sink.location(position.first, position.second);
+    m_DebugPosition = position;
+    m_Sink.Location(position.first, position.second);
 }
-void Backend::guard(const Value& failure, const std::string& category, Span span) {
-    auto [ln, col] = source->Position(span.m_Start);
+void Backend::Guard(const Value& failure, const std::string& category, Span span)
+{
+    auto [ln, col] = m_Source->Position(span.m_Start);
     // The check and its crux_panic call carry the failing site (H1.1).
-    const DebugRestore at(*this, span.m_Start);
-    auto found = panic_messages.find(category);
-    if (found == panic_messages.end()) {
+    const DebugRestore k_At(*this, span.m_Start);
+    auto found = m_PanicMessages.find(category);
+    if (found == m_PanicMessages.end())
+    {
         // `P0008.alignment` -> "P0008: unsafe precondition violated: alignment".
-        const char* text = panic_text(category);
-        if (!text) {
-            fail_internal("internal error: unknown panic category " + category);
+        const char* text = PanicText(category);
+        if (!text)
+        {
+            FailInternal("internal error: unknown panic category " + category);
             return;
         }
-        const std::string message = category.substr(0, 5) + ": " + text;
-        auto global =
-            module.global("@.panic." + category, "private unnamed_addr constant",
-                          types.array(message.size() + 1, types.i8()), Init::bytes(message));
-        found = panic_messages.emplace(category, global).first;
+        const std::string k_Message = category.substr(0, 5) + ": " + text;
+        auto global = m_Module.Global("@.panic." + category, "private unnamed_addr constant",
+                                      m_Types.Array(k_Message.size() + 1, m_Types.I8()), Init::Bytes(k_Message));
+        found = m_PanicMessages.emplace(category, global).first;
     }
-    fn.guard(failure, found->second, source_global, ln, col);
+    m_Fn.Guard(failure, found->second, m_SourceGlobal, ln, col);
 }
-void Backend::bit_range(const Value& value, const Addr& dest, Span span) {
-    if (dest.bit_width == 0 || dest.bit_width >= value.type->bits) {
+void Backend::BitRange(const Value& value, const Addr& dest, Span span)
+{
+    if (dest.m_BitWidth == 0 || dest.m_BitWidth >= value.m_Type->m_Bits)
+    {
         return;
     }
     // Fits iff narrowing to the width and widening back (sign by field) is the identity.
-    const auto narrow = fn.cast(CastOp::Trunc, value, types.integer(dest.bit_width));
-    const auto back = fn.cast(dest.bit_signed ? CastOp::Sext : CastOp::Zext, narrow, value.type);
-    guard(fn.icmp(Pred::Ne, back, value), "P0004", span);
+    const auto k_Narrow = m_Fn.Cast(CastOp::Trunc, value, m_Types.Integer(dest.m_BitWidth));
+    const auto k_Back = m_Fn.Cast(dest.m_BitSigned ? CastOp::Sext : CastOp::Zext, k_Narrow, value.m_Type);
+    Guard(m_Fn.Icmp(Pred::Ne, k_Back, value), "P0004", span);
 }
-void Backend::aligned(const Value& pointer, const Type& pointee, Span span) {
-    if (!options.unsafe_checks || pointee.m_Name == "void") {
+void Backend::Aligned(const Value& pointer, const Type& pointee, Span span)
+{
+    if (!m_Options.m_UnsafeChecks || pointee.m_Name == "void")
+    {
         return;
     }
-    const auto align = types.alignment(ir(pointee));
-    if (align <= 1) {
+    const auto k_Align = m_Types.Alignment(Ir(pointee));
+    if (k_Align <= 1)
+    {
         return; // always aligned (u8, ZST, packed): no IR
     }
     // `ptrtoaddr & (align - 1) != 0` (history.md#raw-memory Unsafe checks).
-    const auto i64 = types.i64();
-    const auto address = fn.cast(CastOp::PtrToAddr, pointer, i64);
-    const auto low = fn.binary(BinOp::And, address, fn.integer(i64, std::to_string(align - 1)));
-    guard(fn.icmp(Pred::Ne, low, fn.integer(i64, "0")), "P0008.alignment", span);
+    const auto k_I64 = m_Types.I64();
+    const auto k_Address = m_Fn.Cast(CastOp::PtrToAddr, pointer, k_I64);
+    const auto k_Low = m_Fn.Binary(BinOp::And, k_Address, m_Fn.Integer(k_I64, std::to_string(k_Align - 1)));
+    Guard(m_Fn.Icmp(Pred::Ne, k_Low, m_Fn.Integer(k_I64, "0")), "P0008.alignment", span);
 }
-void Backend::nonzero(const Value& pointer, Span span) {
-    if (!options.unsafe_checks) {
+void Backend::Nonzero(const Value& pointer, Span span)
+{
+    if (!m_Options.m_UnsafeChecks)
+    {
         return;
     }
-    const auto i64 = types.i64();
-    const auto address = fn.cast(CastOp::PtrToAddr, pointer, i64);
-    guard(fn.icmp(Pred::Eq, address, fn.integer(i64, "0")), "P0008.zero", span);
+    const auto k_I64 = m_Types.I64();
+    const auto k_Address = m_Fn.Cast(CastOp::PtrToAddr, pointer, k_I64);
+    Guard(m_Fn.Icmp(Pred::Eq, k_Address, m_Fn.Integer(k_I64, "0")), "P0008.zero", span);
 }
 // H2.4b (D686): `add` / `sub` (unsigned count) and `offset` (signed count) of `size`-byte
 // elements. Unsigned: `n > isize::MAX / size` (byte count beyond isize::MAX, which also
 // covers the multiply) or `uadd/usub.with.overflow(addr, n * size)`. Signed:
 // `smul.with.overflow(n, size)` or the address wraps (`addr + bytes < addr` xor bytes < 0).
 // A ZST pointee never moves: no IR.
-void Backend::offset_checked(const Value& base, IrType element, const Value& count,
-                             const std::string& op, Span span) {
-    const auto size = types.alloc_size(element);
-    if (!options.unsafe_checks || size == 0) {
+void Backend::OffsetChecked(const Value& base, class IrType element, const Value& count, const std::string& op,
+                            Span span)
+{
+    const auto k_Size = m_Types.AllocSize(element);
+    if (!m_Options.m_UnsafeChecks || k_Size == 0)
+    {
         return;
     }
-    const auto i64 = types.i64();
-    const auto address = fn.cast(CastOp::PtrToAddr, base, i64);
-    const auto width = fn.integer(i64, std::to_string(size));
-    if (op == "offset") {
-        const auto product = fn.overflow(Overflow::SMul, count, width);
-        const auto bytes = fn.extract(product, 0);
-        const auto wrapped = fn.binary(BinOp::Add, address, bytes);
-        const auto below = fn.icmp(Pred::Ult, wrapped, address);
-        const auto negative = fn.icmp(Pred::Slt, bytes, fn.integer(i64, "0"));
-        const auto wraps = fn.binary(BinOp::Xor, below, negative);
-        guard(fn.binary(BinOp::Or, fn.extract(product, 1), wraps), "P0008.overflow", span);
+    const auto k_I64 = m_Types.I64();
+    const auto k_Address = m_Fn.Cast(CastOp::PtrToAddr, base, k_I64);
+    const auto k_Width = m_Fn.Integer(k_I64, std::to_string(k_Size));
+    if (op == "offset")
+    {
+        const auto k_Product = m_Fn.Overflow(Overflow::SMul, count, k_Width);
+        const auto k_Bytes = m_Fn.Extract(k_Product, 0);
+        const auto k_Wrapped = m_Fn.Binary(BinOp::Add, k_Address, k_Bytes);
+        const auto k_Below = m_Fn.Icmp(Pred::Ult, k_Wrapped, k_Address);
+        const auto k_Negative = m_Fn.Icmp(Pred::Slt, k_Bytes, m_Fn.Integer(k_I64, "0"));
+        const auto k_Wraps = m_Fn.Binary(BinOp::Xor, k_Below, k_Negative);
+        Guard(m_Fn.Binary(BinOp::Or, m_Fn.Extract(k_Product, 1), k_Wraps), "P0008.overflow", span);
         return;
     }
-    const auto limit = std::numeric_limits<int64_t>::max() / static_cast<int64_t>(size);
-    const auto huge = fn.icmp(Pred::Ugt, count, fn.integer(i64, std::to_string(limit)));
-    const auto bytes = fn.binary(BinOp::Mul, count, width);
-    const auto moved = fn.overflow(op == "sub" ? Overflow::USub : Overflow::UAdd, address, bytes);
-    guard(fn.binary(BinOp::Or, huge, fn.extract(moved, 1)), "P0008.overflow", span);
+    const auto k_Limit = std::numeric_limits<int64_t>::max() / static_cast<int64_t>(k_Size);
+    const auto k_Huge = m_Fn.Icmp(Pred::Ugt, count, m_Fn.Integer(k_I64, std::to_string(k_Limit)));
+    const auto k_Bytes = m_Fn.Binary(BinOp::Mul, count, k_Width);
+    const auto k_Moved = m_Fn.Overflow(op == "sub" ? Overflow::USub : Overflow::UAdd, k_Address, k_Bytes);
+    Guard(m_Fn.Binary(BinOp::Or, k_Huge, m_Fn.Extract(k_Moved, 1)), "P0008.overflow", span);
 }
 // H2.4b (A13): `copy_nonoverlapping` regions `[src, src + bytes)` and `[dst, dst + bytes)`
 // overlap when `|dst - src| < bytes` (both wrapped differences tested, no select).
-void Backend::disjoint(const Value& origin, const Value& dest, const Value& bytes, Span span) {
-    if (!options.unsafe_checks) {
+void Backend::Disjoint(const Value& origin, const Value& dest, const Value& bytes, Span span)
+{
+    if (!m_Options.m_UnsafeChecks)
+    {
         return;
     }
-    const auto i64 = types.i64();
-    const auto from = fn.cast(CastOp::PtrToAddr, origin, i64);
-    const auto to = fn.cast(CastOp::PtrToAddr, dest, i64);
-    const auto ahead = fn.icmp(Pred::Ult, fn.binary(BinOp::Sub, to, from), bytes);
-    const auto behind = fn.icmp(Pred::Ult, fn.binary(BinOp::Sub, from, to), bytes);
-    guard(fn.binary(BinOp::Or, ahead, behind), "P0008.overlap", span);
+    const auto k_I64 = m_Types.I64();
+    const auto k_From = m_Fn.Cast(CastOp::PtrToAddr, origin, k_I64);
+    const auto k_To = m_Fn.Cast(CastOp::PtrToAddr, dest, k_I64);
+    const auto k_Ahead = m_Fn.Icmp(Pred::Ult, m_Fn.Binary(BinOp::Sub, k_To, k_From), bytes);
+    const auto k_Behind = m_Fn.Icmp(Pred::Ult, m_Fn.Binary(BinOp::Sub, k_From, k_To), bytes);
+    Guard(m_Fn.Binary(BinOp::Or, k_Ahead, k_Behind), "P0008.overlap", span);
 }
 // H2.4b (A24, D587): a view of `len` elements spans at most isize::MAX bytes. H2.6 (D688): so do
 // `count` elements of a copy / fill; a larger count would wrap `count * size` to a small byte
 // count (and defeat the overlap check).
-void Backend::byte_span_checked(const Value& count, IrType element, const std::string& category,
-                                Span span) {
-    const auto size = types.alloc_size(element);
-    if (!options.unsafe_checks || size == 0) {
+void Backend::ByteSpanChecked(const Value& count, class IrType element, const std::string& category, Span span)
+{
+    const auto k_Size = m_Types.AllocSize(element);
+    if (!m_Options.m_UnsafeChecks || k_Size == 0)
+    {
         return;
     }
-    const auto i64 = types.i64();
-    const auto limit = std::numeric_limits<int64_t>::max() / static_cast<int64_t>(size);
-    guard(fn.icmp(Pred::Ugt, count, fn.integer(i64, std::to_string(limit))), category, span);
+    const auto k_I64 = m_Types.I64();
+    const auto k_Limit = std::numeric_limits<int64_t>::max() / static_cast<int64_t>(k_Size);
+    Guard(m_Fn.Icmp(Pred::Ugt, count, m_Fn.Integer(k_I64, std::to_string(k_Limit))), category, span);
 }
-void Backend::copy(const Addr& dest, const Addr& from) {
-    fn.memcpy(dest, from);
+void Backend::Copy(const Addr& dest, const Addr& from)
+{
+    m_Fn.Memcpy(dest, from);
 }
 // Copies one value of `type` between two slots, whichever representation it has.
-void Backend::transfer(const Addr& dest, const Addr& from, const Type& type) {
-    if (memory(type)) {
-        copy(dest, from);
-    } else {
-        auto value = fn.load(from);
-        fn.store(value, dest);
+void Backend::Transfer(const Addr& dest, const Addr& from, const Type& type)
+{
+    if (Memory(type))
+    {
+        Copy(dest, from);
+    }
+    else
+    {
+        auto value = m_Fn.Load(from);
+        m_Fn.Store(value, dest);
     }
 }
-void Backend::zero(const Addr& dest) {
-    fn.memset0(dest);
+void Backend::Zero(const Addr& dest)
+{
+    m_Fn.Memset0(dest);
 }
 // An entry-block slot for an rvalue that has no owned temporary: a spare slot of the same type
 // when one is free, so -O0 frames do not grow with every call site.
-Addr Backend::spare_slot(IrType type) {
-    auto& spare = spare_scratch[type];
-    if (spare.empty()) {
-        return fn.stack_slot("%agg" + std::to_string(scratch_id++), type);
+auto Backend::SpareSlot(class IrType type) -> Addr
+{
+    auto& spare = m_SpareScratch[type];
+    if (spare.empty())
+    {
+        return m_Fn.StackSlot("%agg" + std::to_string(m_ScratchId++), type);
     }
     auto slot = spare.back();
     spare.pop_back();
     return slot;
 }
-Addr Backend::scratch(const Type& type) {
-    auto slot = spare_slot(ir(type));
-    taken_scratch.push_back(slot);
+auto Backend::Scratch(const Type& type) -> Addr
+{
+    auto slot = SpareSlot(Ir(type));
+    m_TakenScratch.push_back(slot);
     return slot;
 }
-void Backend::release_scratch(size_t mark) {
-    for (size_t i = mark; i < taken_scratch.size(); ++i) {
-        spare_scratch[taken_scratch[i].pointee].push_back(taken_scratch[i]);
+void Backend::ReleaseScratch(size_t mark)
+{
+    for (size_t i = mark; i < m_TakenScratch.size(); ++i)
+    {
+        m_SpareScratch[m_TakenScratch[i].m_Pointee].push_back(m_TakenScratch[i]);
     }
-    taken_scratch.resize(mark);
+    m_TakenScratch.resize(mark);
 }
-Addr Backend::statement_slot(const Type& type) {
-    auto slot = spare_slot(ir(type));
-    statement_slots.push_back(slot);
+auto Backend::StatementSlot(const Type& type) -> Addr
+{
+    auto slot = SpareSlot(Ir(type));
+    m_StatementSlots.push_back(slot);
     return slot;
 }
-void Backend::release_statement_slots(size_t mark) {
-    for (size_t i = mark; i < statement_slots.size(); ++i) {
-        const auto& slot = statement_slots[i];
+void Backend::ReleaseStatementSlots(size_t mark)
+{
+    for (size_t i = mark; i < m_StatementSlots.size(); ++i)
+    {
+        const auto& slot = m_StatementSlots[i];
         // Every drop that reads the slot, or a pointer into it, must already be emitted on every
         // path out.
-        auto holds = [&](const ResourceSlot& resource) {
-            return resource.pointer.root == slot.root;
+        const auto k_Holds = [&](const ResourceSlot& resource)
+        {
+            return resource.m_Pointer.m_Root == slot.m_Root;
         };
-        bool held = std::any_of(pending_temporaries.begin(), pending_temporaries.end(), holds);
-        for (const auto& scope : scopes) {
-            for (const auto& action : scope) {
-                held = held || (!action.deferred && holds(action.resource));
+        bool held = std::any_of(m_PendingTemporaries.begin(), m_PendingTemporaries.end(), k_Holds);
+        for (const auto& scope : m_Scopes)
+        {
+            for (const auto& action : scope)
+            {
+                held = held || (!action.m_Deferred && k_Holds(action.m_Resource));
             }
         }
-        if (held) {
-            fail_internal("internal error: statement slot released with a pending drop");
+        if (held)
+        {
+            FailInternal("internal error: statement slot released with a pending drop");
             return;
         }
-        spare_scratch[slot.pointee].push_back(slot);
+        m_SpareScratch[slot.m_Pointee].push_back(slot);
     }
-    statement_slots.resize(mark);
+    m_StatementSlots.resize(mark);
 }
-const Addr& Backend::place(int symbol) const {
-    auto found = locals.find(symbol);
-    if (found == locals.end() || !found->second.slot) {
-        fail_internal("internal error: local " + std::to_string(symbol) + " has no slot");
+auto Backend::Place(int symbol) const -> const Addr&
+{
+    auto found = m_Locals.find(symbol);
+    if (found == m_Locals.end() || !found->second.m_Slot)
+    {
+        FailInternal("internal error: local " + std::to_string(symbol) + " has no slot");
         static const Addr k_Empty{};
         return k_Empty;
     }
-    return found->second.slot;
+    return found->second.m_Slot;
 }
 } // namespace Agni::Lowering
