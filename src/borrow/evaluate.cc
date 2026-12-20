@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -11,6 +12,7 @@
 #include "borrow/flow_state.h"
 #include "borrow/places.h"
 #include "borrow/work.h"
+#include "diagnostic_rules.hpp"
 #include "model/ast.h"
 #include "model/type.h"
 #include "source/source_file.h"

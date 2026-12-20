@@ -1,8 +1,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -16,6 +18,7 @@
 #include "borrow/receiver_views.h"
 #include "borrow/work.h"
 #include "diagnostic_rules.hpp"
+#include "language/lang_items.h"
 #include "model/ast.h"
 #include "model/borrow_traits.h"
 #include "model/declarations.h"
