@@ -70,6 +70,15 @@ class HostFixtures(unittest.TestCase):
             (folder / "Untracked.cpp").touch()
             with self.assertRaisesRegex(RuntimeError, "unclassified"):
                 policy.inventory(folder, {})
+            (folder / "Untracked.cpp").unlink()
+            sub = folder / "sub"
+            sub.mkdir()
+            (sub / "Child.cpp").touch()
+            (folder / "Root.cpp").touch()
+            self.assertEqual(
+                policy.inventory(folder, {"Root.cpp": "cpp_source"}, submodules=("sub",)),
+                [folder / "Root.cpp"],
+            )
 
     def test_flags(self):
         flags = sorted(policy.REQUIRED)

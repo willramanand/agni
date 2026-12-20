@@ -1,5 +1,6 @@
 """Validate the migrated Agni host subtree against its own target commands."""
 import argparse
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -65,9 +66,14 @@ RULES = {"readability-identifier-naming", "readability-inconsistent-declaration-
          "bugprone-assert-side-effect"}
 
 
-def inventory(folder, roles):
+def inventory(folder, roles, submodules=()):
     configs = POLICY.keys() if folder == STANDARD else {".clang-format"}
-    names = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()} - configs
+    sub_prefixes = tuple(sub.rstrip("/") + "/" for sub in submodules)
+    names = {
+        p.relative_to(folder).as_posix()
+        for p in folder.rglob("*")
+        if p.is_file() and not p.relative_to(folder).as_posix().startswith(sub_prefixes)
+    } - configs
     if not names or names != roles.keys():
         raise RuntimeError(f"missing or unclassified host inputs: {sorted(names ^ roles.keys())}")
     if len(set(map(str.casefold, names))) != len(names):
@@ -217,21 +223,108 @@ def check_header(programs, path, rows):
             style.run([programs["compiler"], *flags, "-fsyntax-only", probe], cwd=row["directory"])
 
 
-def check(build, config, report):
+def tidy_header_only(tidy, path, rows):
+    with tempfile.TemporaryDirectory(prefix="agni-header-tidy-") as temporary:
+        probe = Path(temporary) / "HeaderTidy.cpp"
+        probe.write_text(f'#include "{path.as_posix()}"\n', encoding="utf-8")
+        for row in rows:
+            flags = style.header_flags(path, row)
+            style.run([*tidy, f"--header-filter={re.escape(path.name)}$", probe, "--", *flags],
+                      cwd=row["directory"])
+
+
+def _file_sha256(path, memo):
+    resolved = path.resolve()
+    digest = memo.get(resolved)
+    if digest is None:
+        digest = hashlib.sha256(resolved.read_bytes()).hexdigest()
+        memo[resolved] = digest
+    return digest
+
+
+def _transitive_deps(start, root, build, config, multi):
+    """Return sorted resolved paths for start and all transitive local includes, or None if unresolvable."""
+    pending = [start.resolve()]
+    visited = set()
+    generated_dirs = [build / "generated"]
+    if multi and config:
+        generated_dirs.insert(0, build / "generated" / config)
+        generated_dirs.append(build / "generated" / "formatter" / config)
+    else:
+        generated_dirs.append(build / "generated" / "formatter")
+    while pending:
+        path = pending.pop()
+        if path in visited:
+            continue
+        visited.add(path)
+        text = path.read_text(encoding="utf-8-sig").replace("\\\n", "")
+        if re.search(r"\*/[ \t]*#[ \t]*include|^[ \t]*#[ \t]*/\*", text, re.M):
+            return None
+        for quoted, angled in check_cpp.INCLUDE.findall(text):
+            name = quoted or angled
+            if not name:
+                return None
+            roots = [root / "src", root / "include", *generated_dirs]
+            if quoted:
+                roots.insert(0, path.parent)
+            for directory in roots:
+                candidate = Path(os.path.abspath(directory / name))
+                if candidate.is_file():
+                    if candidate.is_relative_to(root) or candidate.is_relative_to(build):
+                        pending.append(candidate.resolve())
+                    break
+    return sorted(visited)
+
+
+def _header_only_rows(path, commands, consumers_by_header, owned_units):
+    """Find compile commands to validate a header-only .hpp file."""
+    rows = []
+    seen = set()
+    candidates = []
+    if path.is_relative_to(ROOT / "src"):
+        rel = path.relative_to(ROOT / "src")
+        test_path = (ROOT / "tests" / rel.with_name(path.stem + "Tests.cpp")).resolve()
+        if test_path.is_file():
+            candidates.append(test_path)
+    for consumer in sorted(consumers_by_header.get(path.resolve(), ())):
+        candidates.append(consumer.resolve())
+    for candidate in candidates:
+        for row in commands:
+            if Path(row["directory"], row["file"]).resolve() == candidate:
+                key = (row["directory"], row["file"], tuple(style.arguments(row)))
+                if key not in seen:
+                    seen.add(key)
+                    rows.append(row)
+    if not rows:
+        raise RuntimeError(f"missing compiled consumer for header-only file: {path}")
+    has_owned_consumer = any(
+        Path(row["directory"], row["file"]).resolve() in owned_units for row in rows
+    )
+    return rows, has_owned_consumer
+
+
+def check(build, config, report, *, jobs=None, use_cache=True):
     files = inventory(STANDARD, FILES)
     role_map = {STANDARD / name: role for name, role in FILES.items()}
+    module_keys = sorted(MODULES.keys())
     for folder, roles in MODULES.items():
         directory = ROOT / folder
         if (directory / ".clang-format").read_bytes() != (STANDARD / ".clang-format").read_bytes():
             raise RuntimeError(f"{folder}: unexpected formatter policy")
-        files.extend(inventory(directory, roles))
+        submodules = [
+            other[len(folder) + 1:]
+            for other in module_keys
+            if other != folder and other.startswith(folder + "/")
+        ]
+        files.extend(inventory(directory, roles, submodules=submodules))
         for name, role in roles.items():
             role_map[directory / name] = role
     for name, digest in POLICY.items():
         if hashlib.sha256((STANDARD / name).read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"{name}: changed frozen host standard")
     cache = check_cpp.cmake_cache(build)
-    if not cache.get("CMAKE_CONFIGURATION_TYPES") and config != cache["CMAKE_BUILD_TYPE"]:
+    multi = bool(cache.get("CMAKE_CONFIGURATION_TYPES"))
+    if not multi and config != cache["CMAKE_BUILD_TYPE"]:
         raise RuntimeError(f"wrong host configuration: {config}")
     programs = tools(cache)
     tidy = [programs["clang-tidy"], f"--config-file={STANDARD / '.clang-tidy'}"]
@@ -242,47 +335,160 @@ def check(build, config, report):
         raise RuntimeError(f"missing host diagnostics: {sorted(RULES - enabled)}")
     report.update(version=cache["AGNI_LLVM_VERSION"], tools={k: str(p) for k, p in programs.items()},
                   config=config, checks=sorted(enabled), units=[])
+    cache_path = build / f"host-standard-cache-{config}.json"
+    stamp_in = {}
+    if use_cache and cache_path.is_file():
+        try:
+            loaded = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                stamp_in = loaded
+        except (OSError, ValueError):
+            stamp_in = {}
+    policy_fp = "|".join(
+        f"{k}={hashlib.sha256((STANDARD / k).read_bytes()).hexdigest()}"
+        for k in sorted(POLICY)
+    ) + f"|ver={cache['AGNI_LLVM_VERSION']}"
+    sha_memo = {}
+    worker_count = jobs or check_cpp.default_tidy_jobs()
     with check_cpp.compile_database(build, cache, config) as (database, commands):
+        all_sources = sorted({
+            Path(row["directory"], row["file"]).resolve()
+            for row in commands
+            if Path(row["directory"], row["file"]).is_file()
+            and (Path(row["directory"], row["file"]).resolve().is_relative_to(ROOT / "src")
+                 or Path(row["directory"], row["file"]).resolve().is_relative_to(ROOT / "tests"))
+        })
+        owned_units = {
+            p.resolve() for p in files if role_map[p] in {"cpp_source", "cpp_test"}
+        }
+        needs_header_consumers = any(
+            role_map[p] == "cpp_header" and not p.with_suffix(".cpp").is_file() for p in files
+        )
+        consumers_by_header = (
+            check_cpp.include_graph(all_sources, ROOT) or {}
+            if needs_header_consumers else {}
+        )
+
+        # Phase 1: fast synchronous validation (inventory, flags, matching-header-first)
+        tasks = []
         for path in files:
             role = role_map[path]
+            rel = path.relative_to(ROOT).as_posix()
             if role in FRAGMENT_ROLES:
                 check_fragment(path.read_text(encoding="utf-8"))
-                report["units"].append({"file": path.relative_to(ROOT).as_posix(), "commands": 0})
+                tasks.append((path, role, rel, [], False, None))
                 continue
             if role == "c_header":
-                source = path.read_bytes()
-                for token in style.cpp_source.LEXEME.finditer(source.decode("utf-8")):
-                    if re.match(r"/[/*]\s*clang-format\s+off\b", token[0]):
-                        raise RuntimeError(f"{path}: disabled host formatting")
-                if format_twice(programs["clang-format"], path, source) != source:
-                    raise RuntimeError(f"{path}: expected the Agni 1.1 layout")
                 unit = next((p for p in (path.with_suffix(".c"), path.with_suffix(".cpp")) if p.is_file()), None)
                 rows = commands_for(unit, commands) if unit is not None else []
-                check_c_header(programs, path, rows)
-                report["units"].append({"file": path.relative_to(ROOT).as_posix(), "commands": len(rows)})
+                tasks.append((path, role, rel, rows, False, None))
                 continue
-            unit = path.with_suffix(".cpp") if path.suffix == ".hpp" else path
-            rows = commands_for(unit, commands)
+            if role == "cpp_header":
+                sibling = path.with_suffix(".cpp")
+                if sibling.is_file():
+                    rows = commands_for(sibling, commands)
+                    for row in rows:
+                        args = style.arguments(row)
+                        if Path(args[0]).resolve() != programs["compiler"].resolve():
+                            raise RuntimeError(f"{path}: host compiler mismatch")
+                        validate_flags(args)
+                    first = style.cpp_source.without_comments(sibling.read_text(encoding="utf-8")).lstrip()
+                    if not first.startswith(f'#include "{path.relative_to(ROOT / "src").as_posix()}"'):
+                        raise RuntimeError(f"{sibling}: expected the matching header first")
+                    tasks.append((path, role, rel, rows, True, None))
+                else:
+                    rows, has_owned_consumer = _header_only_rows(path, commands, consumers_by_header, owned_units)
+                    for row in rows:
+                        args = style.arguments(row)
+                        if Path(args[0]).resolve() != programs["compiler"].resolve():
+                            raise RuntimeError(f"{path}: host compiler mismatch")
+                        validate_flags(args)
+                    tasks.append((path, "cpp_header_only", rel, rows, has_owned_consumer, None))
+                continue
+            rows = commands_for(path, commands)
             for row in rows:
                 args = style.arguments(row)
                 if Path(args[0]).resolve() != programs["compiler"].resolve():
                     raise RuntimeError(f"{path}: host compiler mismatch")
                 validate_flags(args)
+            tasks.append((path, role, rel, rows, False, None))
+
+        # Compute sound transitive content hashes
+        work_items = []
+        for path, role, rel, rows, has_owned_consumer, _ in tasks:
+            if role in FRAGMENT_ROLES:
+                work_items.append((path, role, rel, rows, has_owned_consumer, None))
+                continue
+            deps = _transitive_deps(path, ROOT, build, config, multi)
+            if deps is None:
+                key = None
+            else:
+                hasher = hashlib.sha256()
+                hasher.update(policy_fp.encode("utf-8"))
+                hasher.update(role.encode("utf-8"))
+                hasher.update(str(has_owned_consumer).encode("utf-8"))
+                for row in rows:
+                    hasher.update(row["directory"].encode("utf-8"))
+                    for arg in style.arguments(row):
+                        hasher.update(arg.encode("utf-8"))
+                        hasher.update(b"\0")
+                for dep in deps:
+                    hasher.update(str(dep).encode("utf-8"))
+                    hasher.update(_file_sha256(dep, sha_memo).encode("utf-8"))
+                key = hasher.hexdigest()
+            work_items.append((path, role, rel, rows, has_owned_consumer, key))
+
+        def run_item(item):
+            path, role, rel, rows, has_owned_consumer, key = item
+            if role in FRAGMENT_ROLES:
+                return rel, len(rows), key, False
+            if use_cache and key is not None and stamp_in.get(rel) == key:
+                return rel, len(rows), key, True
             source = path.read_bytes()
             for token in style.cpp_source.LEXEME.finditer(source.decode("utf-8")):
                 if re.match(r"/[/*]\s*clang-format\s+off\b", token[0]):
                     raise RuntimeError(f"{path}: disabled host formatting")
             if format_twice(programs["clang-format"], path, source) != source:
                 raise RuntimeError(f"{path}: expected the Agni 1.1 layout")
-            if path != unit:
+            if role == "c_header":
+                check_c_header(programs, path, rows)
+            elif role == "cpp_header":
                 check_header(programs, path, rows)
-                first = style.cpp_source.without_comments(unit.read_text(encoding="utf-8")).lstrip()
-                if not first.startswith(f'#include "{path.relative_to(ROOT / "src").as_posix()}"'):
-                    raise RuntimeError(f"{unit}: expected the matching header first")
+            elif role == "cpp_header_only":
+                check_header(programs, path, rows)
+                if not has_owned_consumer:
+                    tidy_header_only(tidy, path, rows)
             else:
                 style.run([*tidy, "-p", database, path])
-            report["units"].append({"file": path.relative_to(ROOT).as_posix(), "commands": len(rows)})
-    print(f"Agni 1.1 host profile: {len(files)} files, {len(enabled)} checks")
+            return rel, len(rows), key, False
+
+        # Schedule largest translation units first for best parallel load balance.
+        ordered = sorted(work_items, key=lambda item: -item[0].stat().st_size)
+        results = {}
+        errors = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, worker_count)) as pool:
+            future_map = {pool.submit(run_item, item): item[2] for item in ordered}
+            for future in concurrent.futures.as_completed(future_map):
+                rel = future_map[future]
+                try:
+                    results[rel] = future.result()
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(f"{rel}: {exc}")
+        if errors:
+            raise RuntimeError("\n".join(sorted(errors)))
+        stamp_out = {}
+        cached_count = 0
+        for path, _, rel, _, _, _ in tasks:
+            _, cmd_count, key, was_cached = results[rel]
+            report["units"].append({"file": rel, "commands": cmd_count})
+            if key is not None:
+                stamp_out[rel] = key
+            if was_cached:
+                cached_count += 1
+        if use_cache:
+            cache_path.write_text(json.dumps(stamp_out, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"Agni 1.1 host profile: {len(files)} files ({len(files) - cached_count} checked, {cached_count} cached), "
+          f"{len(enabled)} checks")
 
 
 if __name__ == "__main__":
@@ -290,10 +496,12 @@ if __name__ == "__main__":
     parser.add_argument("--build-dir", required=True, type=Path)
     parser.add_argument("--config", required=True)
     parser.add_argument("--report", required=True, type=Path)
+    parser.add_argument("--jobs", type=int, default=None)
+    parser.add_argument("--no-cache", action="store_true")
     args = parser.parse_args()
     report = {"passed": False}
     try:
-        check(args.build_dir.resolve(), args.config, report)
+        check(args.build_dir.resolve(), args.config, report, jobs=args.jobs, use_cache=not args.no_cache)
         report["passed"] = True
     finally:
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
