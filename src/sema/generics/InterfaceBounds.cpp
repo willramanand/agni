@@ -166,7 +166,7 @@ auto SatisfiesInterface(Program& program, const Type& type, const Interface* int
         EachNamedParameter(ActiveTypeParameters(program), type.m_Name.Str(),
                            [&](const GenericParam& p)
                            {
-                               for (const auto& [k__, k_Bound] : p.m_Interfaces)
+                               for (const auto& [k_Unused, k_Bound] : p.m_Interfaces)
                                {
                                    met = met || k_Bound == interface;
                                }

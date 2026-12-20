@@ -11,7 +11,7 @@ struct Program;
 struct Source;
 struct Type;
 struct Expr;
-auto MayNeedDrop(const Type& type) -> bool;
+auto MayNeedDrop(const Type& t) -> bool;
 void FailForeignDestructure(const Program& program, Source& s, const Type& type, std::string_view what, Span span);
 void FailUnconsumed(const Program& program, Source& s, const Type& type, std::string_view what, Span span,
                     const Expr* value = nullptr, const char* operation = "match-pattern");

@@ -28,7 +28,7 @@ auto MissingRequirementDiagnostic(const Source& source, const Interface& interfa
                                   Span span) -> Diagnostic
 {
     return DiagnosticRules::with_subject(
-        source, "E0412", std::move(message), span,
+        source, "E0412", message, span,
         MissingRequirement{kind, interface.m_ModuleName, interface.m_Name, owner, name});
 }
 // DF.3b (D124): a plain `type X;` is owned in every conformance (generic bodies
@@ -51,7 +51,10 @@ auto CheckAssociatedOwnership(Source& source, const Interface& interface, const 
             auto d = DiagnosticRules::error(source, DiagnosticRules::borrow_associated_type, span, std::move(message),
                                             "define-associated-type",
                                             "Use an owned type or declare a `ref type` in the interface.");
-            d.m_Facts->m_Place = name;
+            if (d.m_Facts)
+            {
+                d.m_Facts->m_Place = name;
+            }
             return RecordStop(source, std::move(d));
         }
     }

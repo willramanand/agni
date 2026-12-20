@@ -44,7 +44,7 @@ auto CompareDecimal(std::string_view digits, double v) -> int
             {
                 if (k_C >= '0' && k_C <= '9')
                 {
-                    exponent = std::min<int64_t>(int64_t{1} << 40, exponent * 10 + (k_C - '0'));
+                    exponent = std::min<int64_t>(static_cast<int64_t>(uint64_t{1} << 40U), exponent * 10 + (k_C - '0'));
                 }
             }
             exponent = k_Negative ? -exponent : exponent;
@@ -208,14 +208,14 @@ auto FloatingLiteralValue(const Program& program, const Expr& e, const Type& tar
             std::string hex;
             for (size_t end = digits.size(); end > 0;)
             {
-                const size_t begin = end > 4 ? end - 4 : 0;
+                const size_t k_Begin = end > 4 ? end - 4 : 0;
                 unsigned value = 0;
-                for (size_t i = begin; i < end; ++i)
+                for (size_t i = k_Begin; i < end; ++i)
                 {
                     value = value * 2 + static_cast<unsigned>(digits[i] - '0');
                 }
                 hex += "0123456789abcdef"[value];
-                end = begin;
+                end = k_Begin;
             }
             std::reverse(hex.begin(), hex.end());
             digits = std::move(hex);
@@ -246,7 +246,8 @@ auto FloatingLiteralValue(const Program& program, const Expr& e, const Type& tar
             for (size_t i = k_First == std::string::npos ? digits.size() : k_First; i < digits.size(); ++i)
             {
                 const char k_C = digits[i];
-                const int k_Nibble = k_C <= '9' ? k_C - '0' : (k_C | 0x20) - 'a' + 10;
+                const int k_Nibble =
+                    k_C <= '9' ? k_C - '0' : static_cast<int>(static_cast<unsigned char>(k_C) | 0x20U) - 'a' + 10;
                 exact = exact * 16 + k_Nibble;
             }
             value = IntegerToFloating(exact, target);

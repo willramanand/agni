@@ -316,7 +316,7 @@ auto Checker::BoundMethod(const Type& type, const std::string& name, Span span, 
         // Requirement types are the interface module's: no type parameter of ours there.
         const auto* scope = ActiveTypeParameters(m_Program);
         SetActiveTypeParameters(m_Program, nullptr);
-        struct Restore
+        const struct Restore
         {
             Program& m_Program;
             const std::vector<GenericParam>* m_Scope;
@@ -324,7 +324,7 @@ auto Checker::BoundMethod(const Type& type, const std::string& name, Span span, 
             {
                 SetActiveTypeParameters(m_Program, m_Scope);
             }
-        } restore{m_Program, scope};
+        } k_Restore{m_Program, scope};
         // c7 slice 3: a bound's omitted interface args are its defaults (`Rhs = Self`);
         // c7 slice 5 (D737): a written one (`Mul<f32>`) is already resolved here.
         // H9.3d: a part naming no interface parameter resolves whole, so `ID2D1Image*?` is
@@ -555,7 +555,7 @@ auto Checker::DynMethod(const Type& receiver, const std::string& name, Span span
     {
         const auto* scope = ActiveTypeParameters(m_Program);
         SetActiveTypeParameters(m_Program, nullptr);
-        struct Restore
+        const struct Restore
         {
             Program& m_Program;
             const std::vector<GenericParam>* m_Scope;
@@ -563,7 +563,7 @@ auto Checker::DynMethod(const Type& receiver, const std::string& name, Span span
             {
                 SetActiveTypeParameters(m_Program, m_Scope);
             }
-        } restore{m_Program, scope};
+        } k_Restore{m_Program, scope};
         Unit& owner = InterfaceUnit(*interface);
         for (size_t i = 0; i < requirement->m_Parameters.size(); ++i)
         {
@@ -614,7 +614,7 @@ auto Checker::MethodOrField(const Type& receiver, const std::string& name, Span 
     {
         return DynMethod(Type::Compose(Type::Form::MutableReference, *receiver.m_Element), name, span);
     }
-    struct Restore
+    const struct Restore
     {
         const Field**& m_Probe;
         const Field** m_Saved;
@@ -622,7 +622,7 @@ auto Checker::MethodOrField(const Type& receiver, const std::string& name, Span 
         {
             m_Probe = m_Saved;
         }
-    } restore{m_CallableFieldProbe, m_CallableFieldProbe};
+    } k_Restore{m_CallableFieldProbe, m_CallableFieldProbe};
     m_CallableFieldProbe = field;
     Function* f = FindMethod(receiver, name, span, failMissing);
     if (f)
@@ -933,7 +933,7 @@ void Checker::BoxedClosure(E& e, ExpectedType expected, ExpectedType callbackRes
     }
     {
         const bool k_PrevOwning = std::exchange(m_OwningClosureContext, true);
-        struct Restore
+        const struct Restore
         {
             bool& m_Slot;
             bool m_Prev;
@@ -941,7 +941,7 @@ void Checker::BoxedClosure(E& e, ExpectedType expected, ExpectedType callbackRes
             {
                 m_Slot = m_Prev;
             }
-        } restore{m_OwningClosureContext, k_PrevOwning};
+        } k_Restore{m_OwningClosureContext, k_PrevOwning};
         Expression(e->m_Args[0], {}, callbackResult);
     }
     if (Aborted())
@@ -980,7 +980,7 @@ void Checker::BoxedClosure(E& e, ExpectedType expected, ExpectedType callbackRes
             "a boxed closure must own its captures (all-owned rule), but it borrows " + borrowed +
                 "; move them in with `fn [move x, ..]`",
             "box-closure", "Keep the closure local or capture owned data that can leave this scope.");
-        if (e->m_Args[0]->m_Span.m_Start < e->m_Args[0]->m_Span.m_End &&
+        if (diagnostic.m_Facts && e->m_Args[0]->m_Span.m_Start < e->m_Args[0]->m_Span.m_End &&
             e->m_Args[0]->m_Span.m_End <= m_S.m_Text.size())
         {
             diagnostic.m_Facts->m_Origin.push_back(
@@ -996,7 +996,7 @@ void Checker::BoxedClosure(E& e, ExpectedType expected, ExpectedType callbackRes
         auto diagnostic = DiagnosticRules::error(
             m_S, DiagnosticRules::linear_storage, e->m_Span, "a boxed closure cannot own a linear capture",
             "box-closure", "Consume the value outside the closure and capture only non-linear data.");
-        if (e->m_Args[0]->m_Span.m_Start < e->m_Args[0]->m_Span.m_End &&
+        if (diagnostic.m_Facts && e->m_Args[0]->m_Span.m_Start < e->m_Args[0]->m_Span.m_End &&
             e->m_Args[0]->m_Span.m_End <= m_S.m_Text.size())
         {
             diagnostic.m_Facts->m_Origin.push_back(

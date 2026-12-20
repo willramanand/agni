@@ -17,10 +17,10 @@ struct ClosureContext
     std::optional<Type> m_Result;
 };
 
-auto ClosureNeedsInference(const Function& function) -> bool;
+auto ClosureNeedsInference(const Function& f) -> bool;
 // Prefer the expected signature. The callback fills only missing pieces.
 auto ClosureContextOf(const Type* expected, const Type* callbackResult) -> ClosureContext;
-auto FillClosureContext(Source& source, const Function* enclosing, Function& closure, const ClosureContext& context,
+auto FillClosureContext(Source& s, const Function* currentFunction, Function& f, const ClosureContext& ctx,
                         Span literalSpan) -> bool;
 
 } // namespace Agni

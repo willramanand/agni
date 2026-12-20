@@ -1,6 +1,4 @@
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <optional>
 #include <string_view>
 
@@ -97,16 +95,9 @@ void TestSimdMethods()
 
 auto main() -> int
 {
-    try
-    {
-        Agni::TestRejectedArrayBudget();
-        Agni::TestIntegerMethods();
-        Agni::TestFloatMethods();
-        Agni::TestSimdMethods();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestRejectedArrayBudget();
+    Agni::TestIntegerMethods();
+    Agni::TestFloatMethods();
+    Agni::TestSimdMethods();
+    return 0;
 }

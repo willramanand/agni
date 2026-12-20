@@ -21,9 +21,11 @@ auto ConstArgRangeCheck(Source& source, const GenericParam& param, const std::st
     -> Type
 {
     const Type& want = *param.m_ConstType;
-    const auto k_Bits = static_cast<int>(want.Bits());
-    const Wide k_Low = want.SignedInt() ? -(Wide{1} << (k_Bits - 1)) : Wide{0};
-    const Wide k_High = want.SignedInt() ? (Wide{1} << (k_Bits - 1)) - 1 : (Wide{1} << k_Bits) - 1;
+    using Bits = unsigned _BitInt(256);
+    const auto k_Bits = static_cast<unsigned>(want.Bits());
+    const Wide k_Low = want.SignedInt() ? -static_cast<Wide>(Bits{1} << (k_Bits - 1)) : Wide{0};
+    const Wide k_High = want.SignedInt() ? static_cast<Wide>((Bits{1} << (k_Bits - 1)) - 1)
+                                         : static_cast<Wide>((Bits{1} << k_Bits) - 1);
     if (value < k_Low || value > k_High)
     {
         RecordThreadStop(source, "E0102",

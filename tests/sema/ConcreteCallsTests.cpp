@@ -1,8 +1,6 @@
 #include "sema/generics/ConcreteCalls.hpp"
 
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -109,14 +107,7 @@ void TestDeferredReference()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestTransitiveRequirement();
-        Agni::TestDeferredReference();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestTransitiveRequirement();
+    Agni::TestDeferredReference();
+    return 0;
 }

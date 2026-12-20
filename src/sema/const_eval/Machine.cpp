@@ -115,7 +115,7 @@ auto Machine::Cells(const Value& v) -> uint64_t
 
 // A copy of a local / place: an aggregate is charged by its scalar cells (a scalar's copy
 // is in the read's own step).
-Value Machine::Copied(const Value& v, Span at)
+auto Machine::Copied(const Value& v, Span at) -> Value
 {
     if (!v.parts.empty() && !Charge(Cells(v), at))
     {
@@ -124,7 +124,7 @@ Value Machine::Copied(const Value& v, Span at)
     return v;
 }
 
-Value Machine::ZeroValue(const Type& t, Span at)
+auto Machine::ZeroValue(const Type& t, Span at) -> Value
 {
     if (!Tick(at))
     {
@@ -317,6 +317,7 @@ auto Machine::Binary(const Expr& e) -> Wide
         }
         return Checked(op == "/" ? k_A / k_B : k_A % k_B, t, op, e.m_Span);
     }
+    using Bits = unsigned _BitInt(256);
     if (op == "<<" || op == ">>")
     {
         if (k_B < 0 || k_B >= t.Bits())
@@ -325,19 +326,25 @@ auto Machine::Binary(const Expr& e) -> Wide
                  e.m_Span);
             return 0;
         }
-        return op == "<<" ? Wrap(k_A << static_cast<int>(k_B), t) : k_A >> static_cast<int>(k_B);
+        const auto k_Shift = static_cast<unsigned>(k_B);
+        if (op == "<<")
+        {
+            return Wrap(static_cast<Wide>(static_cast<Bits>(k_A) << k_Shift), t);
+        }
+        const Bits k_BitsA = static_cast<Bits>(k_A);
+        return k_A >= 0 ? static_cast<Wide>(k_BitsA >> k_Shift) : static_cast<Wide>(~((~k_BitsA) >> k_Shift));
     }
     if (op == "&")
     {
-        return k_A & k_B;
+        return static_cast<Wide>(static_cast<Bits>(k_A) & static_cast<Bits>(k_B));
     }
     if (op == "|")
     {
-        return k_A | k_B;
+        return static_cast<Wide>(static_cast<Bits>(k_A) | static_cast<Bits>(k_B));
     }
     if (op == "^")
     {
-        return k_A ^ k_B;
+        return static_cast<Wide>(static_cast<Bits>(k_A) ^ static_cast<Bits>(k_B));
     }
     Fail("operator '" + op + "' is not supported in const fn evaluation", e.m_Span);
     return 0;
@@ -397,7 +404,7 @@ auto Machine::Place(const Expr& e) -> Value*
 }
 
 // The field / element of aggregate `base` that Member / Index `e` selects.
-Value* Machine::Part(Value& base, const Expr& e)
+auto Machine::Part(Value& base, const Expr& e) -> Value*
 {
     const Wide k_At = e.m_Kind == Expr::Kind::Member ? Wide(e.m_FieldIndices.empty() ? -1 : Wide(e.m_FieldIndices[0]))
                                                      : EvalWideValue(*e.m_Args[1]);
@@ -420,7 +427,7 @@ Value* Machine::Part(Value& base, const Expr& e)
     return &base.parts[static_cast<size_t>(k_At)];
 }
 
-Value Machine::Aggregate(const Expr& e)
+auto Machine::Aggregate(const Expr& e) -> Value
 {
     Value out;
     if (e.m_Kind == Expr::Kind::ArrayRepeat)
@@ -464,7 +471,7 @@ Value Machine::Aggregate(const Expr& e)
     return out;
 }
 
-Value Machine::Eval(const Expr& e)
+auto Machine::Eval(const Expr& e) -> Value
 {
     if (!Tick(e.m_Span))
     {
@@ -589,7 +596,8 @@ Value Machine::Eval(const Expr& e)
         }
         if (e.m_Text == "~")
         {
-            return Wrap(~k_A, e.m_Type);
+            using Bits = unsigned _BitInt(256);
+            return Wrap(static_cast<Wide>(~static_cast<Bits>(k_A)), e.m_Type);
         }
         break;
     }
@@ -834,7 +842,16 @@ Value Machine::Eval(const Expr& e)
             Fail("this match arm has no value in const fn evaluation", e.m_Span);
         }
         return {};
-    default:
+    case Expr::Kind::Float:
+    case Expr::Kind::Borrow:
+    case Expr::Kind::Dereference:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::New:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::Length:
+    case Expr::Kind::Subslice:
+    case Expr::Kind::RawAddress:
         break;
     }
     Fail("this expression is not a compile-time value", e.m_Span);
@@ -903,7 +920,7 @@ auto Machine::Select(const Expr& e) -> const MatchArm*
     return nullptr;
 }
 
-Value Machine::Invoke(const Function& f, std::vector<Value> args, Span at, std::vector<Type> typeArgs)
+auto Machine::Invoke(const Function& f, std::vector<Value> args, Span at, std::vector<Type> typeArgs) -> Value
 {
     if (++m_Depth > depth_budget)
     {
@@ -1091,7 +1108,9 @@ auto Machine::Statement(const Stmt& st) -> Flow
             return Flow::Normal;
         }
         break;
-    default:
+    case Stmt::Kind::For:
+    case Stmt::Kind::Defer:
+    case Stmt::Kind::Discard:
         break;
     }
     Fail("this statement cannot run in const fn evaluation", st.m_Span);

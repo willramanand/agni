@@ -187,7 +187,12 @@ struct Subset
                 }
             }
             break;
-        default:
+        case Expr::Kind::Borrow:
+        case Expr::Kind::MethodCall:
+        case Expr::Kind::Try:
+        case Expr::Kind::Await:
+        case Expr::Kind::Length:
+        case Expr::Kind::Subslice:
             Refuse(e.m_Span, "this expression");
             return;
         }
@@ -279,7 +284,8 @@ struct Subset
         case Stmt::Kind::Defer:
             Refuse(st.m_Span, "a `defer`");
             return;
-        default:
+        case Stmt::Kind::For:
+        case Stmt::Kind::Discard:
             Refuse(st.m_Span, "this statement");
             return;
         }

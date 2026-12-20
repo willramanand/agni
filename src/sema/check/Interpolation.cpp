@@ -162,8 +162,8 @@ auto Checker::ParseHoleFormat(const Expr& join) -> Checker::HoleFormat
             align.remove_prefix(1);
         }
         uint64_t magnitude = 0;
-        const auto [end, k_Error] = std::from_chars(align.data(), align.data() + align.size(), magnitude);
-        if (align.empty() || k_Error != std::errc{} || end != align.data() + align.size() || magnitude > 999999999)
+        const auto [k_End, k_Error] = std::from_chars(align.data(), align.data() + align.size(), magnitude);
+        if (align.empty() || k_Error != std::errc{} || k_End != align.data() + align.size() || magnitude > 999999999)
         {
             FailNonthrowing(m_S, "E0125", "interpolation alignment must be an integer literal within +-999999999",
                             k_Span);
@@ -195,8 +195,8 @@ auto Checker::ParseHoleFormat(const Expr& join) -> Checker::HoleFormat
     out.m_HasDigits = !k_Digits.empty();
     if (!k_Digits.empty())
     {
-        const auto [end, k_Error] = std::from_chars(k_Digits.data(), k_Digits.data() + k_Digits.size(), out.m_Digits);
-        if (k_Error != std::errc{} || end != k_Digits.data() + k_Digits.size() || out.m_Digits > 999999999)
+        const auto [k_End, k_Error] = std::from_chars(k_Digits.data(), k_Digits.data() + k_Digits.size(), out.m_Digits);
+        if (k_Error != std::errc{} || k_End != k_Digits.data() + k_Digits.size() || out.m_Digits > 999999999)
         {
             FailNonthrowing(m_S, "E0125", "format precision must be a decimal number from 0 to 999999999", k_Span);
             return out;
@@ -641,24 +641,27 @@ void Checker::RejectTry(DiagnosticRules::Rule rule, const Expr& attempt, std::st
                                              : attempt.m_Text == "$return"     ? "return"
                                                                                : "try",
                                              std::move(note));
-    auto& origins = diagnostic.m_Facts->m_Origin;
-    if (operand)
+    if (diagnostic.m_Facts)
     {
-        const auto& t = operand->m_Type;
-        origins.push_back({"expression", m_S.Locate(operand->m_Span),
-                           t.m_Form == Type::Form::Result
-                               ? "this expression fails with " + DisplayDiagnosticType(m_Program, *t.m_Error)
-                               : "this expression has type " + DisplayDiagnosticType(m_Program, t)});
-    }
-    if (m_CurrentFunction && m_CurrentFunction->m_Body)
-    {
-        const Span k_Signature{m_CurrentFunction->m_Span.m_Start, m_CurrentFunction->m_Body->m_Span.m_Start};
-        if (k_Signature.m_Start < k_Signature.m_End && k_Signature.m_End <= m_S.m_Text.size())
+        auto& origins = diagnostic.m_Facts->m_Origin;
+        if (operand)
         {
-            origins.push_back({"contract", m_S.Locate(k_Signature),
-                               m_Result.m_Form == Type::Form::Result
-                                   ? "the enclosing function returns " + DisplayDiagnosticType(m_Program, m_Result)
-                                   : "this function has no failure contract"});
+            const auto& t = operand->m_Type;
+            origins.push_back({"expression", m_S.Locate(operand->m_Span),
+                               t.m_Form == Type::Form::Result
+                                   ? "this expression fails with " + DisplayDiagnosticType(m_Program, *t.m_Error)
+                                   : "this expression has type " + DisplayDiagnosticType(m_Program, t)});
+        }
+        if (m_CurrentFunction && m_CurrentFunction->m_Body)
+        {
+            const Span k_Signature{m_CurrentFunction->m_Span.m_Start, m_CurrentFunction->m_Body->m_Span.m_Start};
+            if (k_Signature.m_Start < k_Signature.m_End && k_Signature.m_End <= m_S.m_Text.size())
+            {
+                origins.push_back({"contract", m_S.Locate(k_Signature),
+                                   m_Result.m_Form == Type::Form::Result
+                                       ? "the enclosing function returns " + DisplayDiagnosticType(m_Program, m_Result)
+                                       : "this function has no failure contract"});
+            }
         }
     }
     RecordStop(m_S, std::move(diagnostic));

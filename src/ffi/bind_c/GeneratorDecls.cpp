@@ -335,7 +335,7 @@ void Generator::BindFunction(CXCursor cursor, const std::string& name) {
 
 // `c struct` / `c union` for a record definition; `agni_name` is its Agni
 // name (the typedef name for an anonymous `typedef struct { .. } T;`). A
-// bit-field binds as `@Layout::bits(N)` (H3 storage layout = the C layout,
+// bit-field binds as `@layout::bits(N)` (H3 storage layout = the C layout,
 // D-C253). RF1.e: the first named field of a record, looking through leading
 // anonymous members; it sits at the record's offset 0, so the enclosing
 // record's offset of it is the member's.
@@ -479,12 +479,12 @@ void Generator::Record(CXCursor cursor, const std::string& c_name,
             return kCxChildVisitBreak;
           }
           if (state.in_union) {
-            // E0801: `@Layout::bits` is for struct / c struct fields only.
+            // E0801: `@layout::bits` is for struct / c struct fields only.
             state.reason = "a bit-field in a union is not bound yet";
             state.ok = false;
             return kCxChildVisitBreak;
           }
-          bits = "@Layout::bits(" +
+          bits = "@layout::bits(" +
                  std::to_string(g.clang_.clang_getFieldDeclBitWidth(child)) +
                  ") ";
         }
@@ -634,8 +634,8 @@ void Generator::Record(CXCursor cursor, const std::string& c_name,
     fields.ok = false;
   }
   // R6a.9d: `__declspec(align(16))` / `_Alignas` on the record ->
-  // `@Layout::align(N)`,
-  // `#pragma pack(N)` -> `@Layout::packed(N)`. Then every non-bit-field
+  // `@layout::align(N)`,
+  // `#pragma pack(N)` -> `@layout::packed(N)`. Then every non-bit-field
   // offset and the size must be the natural layout under that rule; else (an
   // aligned field) skip, never emit a record whose Agni layout differs from
   // clang's.
@@ -645,12 +645,12 @@ void Generator::Record(CXCursor cursor, const std::string& c_name,
   std::string directive;
   long long cap = 0;
   if (fields.ok && align > fields.natural_align) {
-    directive = "@Layout::align(" + std::to_string(align) + ")\n";
+    directive = "@layout::align(" + std::to_string(align) + ")\n";
   } else if (fields.ok && align < fields.natural_align) {
-    directive = "@Layout::packed(" + std::to_string(align) + ")\n";
+    directive = "@layout::packed(" + std::to_string(align) + ")\n";
     cap = align;
     if (kind == "union") {
-      // E0801: `@Layout::packed` is for struct / c struct only, and an
+      // E0801: `@layout::packed` is for struct / c struct only, and an
       // unpacked union would claim a larger alignment than C's (RF1.e:
       // `#pragma pack` anonymous unions in winnt.h).
       fields.reason = "a packed union is not bound yet";

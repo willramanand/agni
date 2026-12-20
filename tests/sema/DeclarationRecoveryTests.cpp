@@ -1,6 +1,4 @@
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <string_view>
 
 #include "CheckedModule.hpp"
@@ -85,16 +83,9 @@ void TestWraps()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestPropagation();
-        Agni::TestLayoutCycle();
-        Agni::TestDuplicate();
-        Agni::TestWraps();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestPropagation();
+    Agni::TestLayoutCycle();
+    Agni::TestDuplicate();
+    Agni::TestWraps();
+    return 0;
 }

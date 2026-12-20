@@ -82,19 +82,22 @@ void RejectBorrowedArgument(const Program& program, Source& source, Span span, c
         "Pass owned data or review the entire borrowing design. A struct that "
         "stores borrowed "
         "fields must be a ref struct, and a returned borrow needs a source.");
-    auto& origins = diagnostic.m_Facts->m_Origin;
-    if (owner && parameter.m_Span.m_Start < parameter.m_Span.m_End &&
-        parameter.m_Span.m_End <= owner->m_Source->m_Text.size())
+    if (diagnostic.m_Facts)
     {
-        origins.push_back({"contract", owner->m_Source->Locate(parameter.m_Span),
-                           "'" + parameter.m_Name +
-                               "' excludes borrowed types here. Check result "
-                               "storage before admitting borrows."});
-    }
-    if (input && input->m_Start < input->m_End && input->m_End <= source.m_Text.size())
-    {
-        origins.push_back(
-            {"argument", source.Locate(*input), "this argument corresponds to '" + parameter.m_Name + "'"});
+        auto& origins = diagnostic.m_Facts->m_Origin;
+        if (owner && parameter.m_Span.m_Start < parameter.m_Span.m_End &&
+            parameter.m_Span.m_End <= owner->m_Source->m_Text.size())
+        {
+            origins.push_back({"contract", owner->m_Source->Locate(parameter.m_Span),
+                               "'" + parameter.m_Name +
+                                   "' excludes borrowed types here. Check result "
+                                   "storage before admitting borrows."});
+        }
+        if (input && input->m_Start < input->m_End && input->m_End <= source.m_Text.size())
+        {
+            origins.push_back(
+                {"argument", source.Locate(*input), "this argument corresponds to '" + parameter.m_Name + "'"});
+        }
     }
     RecordThreadStop(source, std::move(diagnostic));
 }
@@ -130,7 +133,13 @@ auto CopyReason(const Program& program, const Type& t, int depth) -> std::string
         return t.m_Element && !t.m_Element->Copyable() ? "its value " + k_Part(*t.m_Element)
                : t.m_Error                             ? "its error " + k_Part(*t.m_Error)
                                                        : std::string();
-    default:
+    case Type::Form::Named:
+    case Type::Form::SharedReference:
+    case Type::Form::Pointer:
+    case Type::Form::ConstPointer:
+    case Type::Form::Interface:
+    case Type::Form::FnPointer:
+    case Type::Form::Tuple:
         break;
     }
     if (t.m_Form != Type::Form::Named)
@@ -248,8 +257,8 @@ auto DeclaredBoundHelp(const Program& program, const Function& f) -> std::string
             size_t end = k_Text.rfind('\n', f.m_Span.m_Start == 0 ? 0 : f.m_Span.m_Start - 1);
             while (end != std::string_view::npos && end > 0)
             {
-                const size_t begin = k_Text.rfind('\n', end - 1);
-                const size_t k_From = begin == std::string_view::npos ? 0 : begin + 1;
+                const size_t k_Begin = k_Text.rfind('\n', end - 1);
+                const size_t k_From = k_Begin == std::string_view::npos ? 0 : k_Begin + 1;
                 auto line = k_Text.substr(k_From, end - k_From);
                 line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
                 if (line.ends_with('\r'))
@@ -266,7 +275,7 @@ auto DeclaredBoundHelp(const Program& program, const Function& f) -> std::string
                     hint += line.substr(k_Tag.size());
                     return hint;
                 }
-                end = begin;
+                end = k_Begin;
             }
             return {};
         }

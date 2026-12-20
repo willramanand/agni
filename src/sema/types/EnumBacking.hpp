@@ -6,7 +6,7 @@ namespace Agni
 struct Program;
 struct Type;
 struct Enumeration;
-auto IsBackingInteger(const Type& type) -> bool;
-auto BackedEnumeration(const Program& program, const Type& type) -> const Enumeration*;
+auto IsBackingInteger(const Type& t) -> bool;
+auto BackedEnumeration(const Program& program, const Type& t) -> const Enumeration*;
 
 } // namespace Agni

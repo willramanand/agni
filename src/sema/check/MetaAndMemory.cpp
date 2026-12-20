@@ -94,7 +94,7 @@ auto Checker::HoldsLinear(const Type& t, std::optional<std::unordered_set<std::s
     }
     return false;
 }
-std::optional<Lowering::IrType> Checker::LayoutType(const Type& t, std::set<std::string>& open)
+auto Checker::LayoutType(const Type& t, std::set<std::string>& open) -> std::optional<Lowering::IrType>
 {
     return CheckedIrShape(m_LayoutTypes, m_Program, t, open);
 }
@@ -302,7 +302,7 @@ void Checker::ReflectBuiltin(E& e, const std::string& name)
             return;
         }
         const auto& arg = e->m_Args[0];
-        Function* targetFn = nullptr;
+        const Function* targetFn = nullptr;
         if (arg && arg->m_Kind == Expr::Kind::Name && !m_Scopes.HasLocalRoot(arg->m_Text))
         {
             targetFn = FindFunction(arg->m_Text, arg->m_Span);
@@ -528,7 +528,7 @@ auto Checker::MetaBuiltin(E& e) -> bool
             return true;
         }
         const auto& arg = e->m_Args[0];
-        Function* targetFn = nullptr;
+        const Function* targetFn = nullptr;
         if (arg && arg->m_Kind == Expr::Kind::Name && !m_Scopes.HasLocalRoot(arg->m_Text))
         {
             targetFn = FindFunction(arg->m_Text, arg->m_Span);
@@ -1195,7 +1195,9 @@ void Checker::RawAllocation(E& e, const std::string& name)
     if (const auto& align = e->m_Args[alignAt]->m_Constant)
     {
         const Wide k_Value = *align;
-        if (k_Value <= 0 || (k_Value & (k_Value - 1)) != 0)
+        using UWide = unsigned _BitInt(256);
+        const auto k_Bits = static_cast<UWide>(k_Value);
+        if (k_Value <= 0 || (k_Bits & (k_Bits - 1U)) != 0)
         {
             FailNonthrowing(m_S, "E0844", k_Spelled + " alignment must be a power of two (1, 2, 4, ..)",
                             e->m_Args[alignAt]->m_Span);

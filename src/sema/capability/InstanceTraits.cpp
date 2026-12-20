@@ -181,7 +181,9 @@ auto TypeHoldsStructuralMarker(const Type& rootType, CapProp prop, const std::ve
         CapProp m_Prop;
     };
     std::vector<Entry> stack{{&rootType, prop}};
-    std::unordered_set<const Type*> seenShare, seenTransfer, seenReload;
+    std::unordered_set<const Type*> seenShare;
+    std::unordered_set<const Type*> seenTransfer;
+    std::unordered_set<const Type*> seenReload;
     const auto k_Bit = prop == CapProp::Share      ? k_MarkerNeedShare
                        : prop == CapProp::Transfer ? k_MarkerNeedTransfer
                                                    : k_MarkerNeedReloadSafe;
@@ -452,25 +454,33 @@ template <typename Item>
 void SettleTraitsDirectT(TypeTraits& traits, const Item& item, bool interior, bool noPadding, bool strictPromises)
 {
     const auto* root = RootDecl(item);
-    bool isClosure = false;
-    bool isAsync = false;
-    bool isCUnion = false;
-    bool isCOpaque = false;
-    bool isCEnum = false;
-    bool isEnum = false;
-    if constexpr (requires { item.m_Fields; })
+    struct KindFlags
     {
-        isClosure = root->m_Closure != nullptr;
-        isAsync = root->m_AsyncFn != nullptr;
-        isCUnion = root->m_CUnion;
-        isCOpaque = root->m_COpaque;
-        isCEnum = root->m_CEnum;
-    }
-    else
+        bool m_IsClosure = false;
+        bool m_IsAsync = false;
+        bool m_IsCUnion = false;
+        bool m_IsCOpaque = false;
+        bool m_IsCEnum = false;
+        bool m_IsEnum = false;
+    };
+    const KindFlags k_Flags = [&]
     {
-        isEnum = true;
-        traits.m_Enumeration = true;
-    }
+        KindFlags out;
+        if constexpr (requires { item.m_Fields; })
+        {
+            out.m_IsClosure = root->m_Closure != nullptr;
+            out.m_IsAsync = root->m_AsyncFn != nullptr;
+            out.m_IsCUnion = root->m_CUnion;
+            out.m_IsCOpaque = root->m_COpaque;
+            out.m_IsCEnum = root->m_CEnum;
+        }
+        else
+        {
+            out.m_IsEnum = true;
+            traits.m_Enumeration = true;
+        }
+        return out;
+    }();
     traits.m_InteriorRoot = traits.m_InteriorRoot || interior;
 
     auto storage = Caps::Aggregate(traits.m_Destructor, traits.m_LinearRoot);
@@ -482,11 +492,12 @@ void SettleTraitsDirectT(TypeTraits& traits, const Item& item, bool interior, bo
     traits.m_LoanDrop = false;
     bool share = !traits.m_InteriorRoot;
     bool transfer = true;
-    bool reloadSafe = !traits.m_Borrows && !isClosure;
-    bool plain = !isEnum && !traits.m_Parametric && !traits.m_NeverDrops && !traits.m_Destructor && !isCUnion &&
-                 !isCOpaque && !isClosure && !isAsync && noPadding;
-    bool zeroValid = !isEnum && (isCEnum || (!traits.m_Parametric && !traits.m_NeverDrops && !traits.m_Destructor &&
-                                             !isCOpaque && !isClosure && !isAsync));
+    bool reloadSafe = !traits.m_Borrows && !k_Flags.m_IsClosure;
+    bool plain = !k_Flags.m_IsEnum && !traits.m_Parametric && !traits.m_NeverDrops && !traits.m_Destructor &&
+                 !k_Flags.m_IsCUnion && !k_Flags.m_IsCOpaque && !k_Flags.m_IsClosure && !k_Flags.m_IsAsync && noPadding;
+    bool zeroValid = !k_Flags.m_IsEnum &&
+                     (k_Flags.m_IsCEnum || (!traits.m_Parametric && !traits.m_NeverDrops && !traits.m_Destructor &&
+                                            !k_Flags.m_IsCOpaque && !k_Flags.m_IsClosure && !k_Flags.m_IsAsync));
 
     EachField(item,
               [&](const Type& t)
@@ -514,7 +525,7 @@ void SettleTraitsDirectT(TypeTraits& traits, const Item& item, bool interior, bo
                   transfer = transfer && k_Fc.m_Transfer;
                   reloadSafe = reloadSafe && k_Fc.m_ReloadSafe;
                   plain = plain && k_Fc.m_Plain;
-                  zeroValid = zeroValid && (isCEnum || k_Fc.m_ZeroValid);
+                  zeroValid = zeroValid && (k_Flags.m_IsCEnum || k_Fc.m_ZeroValid);
               });
 
     if (root->m_NotShare || traits.m_InteriorRoot)
@@ -557,7 +568,7 @@ void SettleTraitsDirectT(TypeTraits& traits, const Item& item, bool interior, bo
         transfer = OverrideSatisfied(root->m_TransferNeeds, item.m_InstanceArgs);
     }
 
-    if (root->m_NotReloadSafe || traits.m_Borrows || isClosure)
+    if (root->m_NotReloadSafe || traits.m_Borrows || k_Flags.m_IsClosure)
     {
         reloadSafe = false;
     }
@@ -653,7 +664,7 @@ void SettleInstanceTraitsImplT(const Instance& instance, TypeTraits& traits, boo
     }
     traits.m_Destructor = declaration.m_Destructor != nullptr;
     traits.m_LinearRoot = DeriveLinearRootT(instance, declaration.m_Linear);
-    bool view;
+    bool view = false;
     if constexpr (requires { instance.m_Fields; })
     {
         view = declaration.m_RefStruct;
@@ -982,12 +993,15 @@ auto EvaluatePropT(Item& item, CapProp prop, bool interior, bool noPadding, bool
         break;
     case CapProp::ReloadSafe:
     {
-        bool isClosure = false;
-        if constexpr (requires { item.m_Fields; })
+        const bool k_IsClosure = [&]
         {
-            isClosure = root->m_Closure != nullptr;
-        }
-        if (root->m_NotReloadSafe || traits.m_Borrows || isClosure)
+            if constexpr (requires { item.m_Fields; })
+            {
+                return root->m_Closure != nullptr;
+            }
+            return false;
+        }();
+        if (root->m_NotReloadSafe || traits.m_Borrows || k_IsClosure)
         {
             next = false;
         }

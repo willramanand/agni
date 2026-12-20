@@ -76,7 +76,7 @@ void CheckLayouts(Program& program, const PhaseUnits& phaseUnits, DeclarationRec
             k_Measure(*unit.m_Source, enumeration);
         }
     }
-    // H3.4a: `@Layout::gpu` checks the measured layout (E0841,
+    // H3.4a: `@layout::gpu` checks the measured layout (E0841,
     // src/ir/record_layout.cc gpu_check).
     for (const size_t k_Index : phaseUnits.DependencyOrder())
     {

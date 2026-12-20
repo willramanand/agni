@@ -71,7 +71,7 @@ void CheckInstanceBoundParam(Program& program, const std::vector<GenericParam>& 
         if (std::string_view(code) == "E0863" || std::string_view(code) == "E0864")
         {
             RejectMarkerBound(program, errSrc, span, argument, p, BoundOwner(program, generics), boundName,
-                              "instantiate-type", std::move(message), hint);
+                              "instantiate-type", message, hint);
             return;
         }
         message += BoundFailureTail(program, boundName, argument);

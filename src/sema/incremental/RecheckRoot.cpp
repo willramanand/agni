@@ -152,7 +152,7 @@ void ForgetRootChecking(Program& program)
     // conformances naming them (or its own interfaces): the new root registers
     // its impls again.
     const Module* rootModule = &program.m_Units[0]->m_Module;
-    for (const auto& [k__, k_Structure] : *program.m_Structures)
+    for (const auto& [k_Unused, k_Structure] : *program.m_Structures)
     {
         if (k_Structure->m_InterfaceMethods)
         {

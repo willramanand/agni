@@ -131,7 +131,7 @@ auto MeasureLayout(Program& program, WorkerLayouts* worker, std::set<std::string
             {
                 return StorageLayout{};
             }
-            // H3.1b2: a field `@Layout::align(N)` raises the field's alignment, not
+            // H3.1b2: a field `@layout::align(N)` raises the field's alignment, not
             // its size; H3.2a / H3.2b: a packed record caps it (clang pack rule per
             // target, L13).
             own.push_back(owner ? Layout::FieldLayout(inner, *owner, field, *program.m_Target)
@@ -214,7 +214,7 @@ auto MeasureLayout(Program& program, WorkerLayouts* worker, std::set<std::string
                 return {};
             }
         }
-        // H3.1b: `@Layout::align(N)` raises the record (one engine rule,
+        // H3.1b: `@layout::align(N)` raises the record (one engine rule,
         // src/ir/record_layout.cc).
         result = Layout::Aligned(natural, Layout::RecordAlignment(structure.m_Annotations));
     }

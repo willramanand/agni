@@ -32,7 +32,10 @@ auto ReadsNominalCopy(const Type& type) -> bool
             }
             part = part->m_Error.get();
             break;
-        default:
+        case StorageRule::Parameter:
+        case StorageRule::Copy:
+        case StorageRule::Exclusive:
+        case StorageRule::Owner:
             return false;
         }
     }
@@ -78,9 +81,13 @@ auto ReadsNominalMarker(const Type& type) -> bool
                                                     {
                                                         return ReadsNominalMarker(p);
                                                     });
-    default:
+    case CapLeafRule::Parameter:
+    case CapLeafRule::RawPointer:
+    case CapLeafRule::Interface:
+    case CapLeafRule::FnPointer:
         return false;
     }
+    return false;
 }
 
 auto ReadsNominalReloadSafe(const Type& type) -> bool
@@ -102,9 +109,15 @@ auto ReadsNominalReloadSafe(const Type& type) -> bool
                                                     {
                                                         return ReadsNominalReloadSafe(p);
                                                     });
-    default:
+    case CapLeafRule::SharedRef:
+    case CapLeafRule::MutRef:
+    case CapLeafRule::Parameter:
+    case CapLeafRule::RawPointer:
+    case CapLeafRule::Interface:
+    case CapLeafRule::FnPointer:
         return false;
     }
+    return false;
 }
 
 auto SatisfiesNoDrop(const Type& t, const GenericParam* declared) -> bool

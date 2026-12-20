@@ -33,7 +33,7 @@ auto AssociatedConstType(Program& program, Unit& owner, const Interface& interfa
     {
         const auto* scope = program.m_TypeParameters;
         program.m_TypeParameters = nullptr;
-        struct Restore
+        const struct Restore
         {
             Program& m_Program;
             const std::vector<GenericParam>* m_Scope;
@@ -41,7 +41,7 @@ auto AssociatedConstType(Program& program, Unit& owner, const Interface& interfa
             {
                 m_Program.m_TypeParameters = m_Scope;
             }
-        } restore{program, scope};
+        } k_Restore{program, scope};
         if (MentionsRequirementSelf(interface, r.m_Type))
         {
             FailNonThrowing(*owner.m_Source, "E0901",
@@ -88,7 +88,7 @@ auto AssociatedConstants::CheckNonThrowing(Program& program, Unit& unit, Unit* i
             message.append(": ").append(DisplayType(r.m_Type)).append(" = ..;`");
             return RecordStop(source, MissingRequirementDiagnostic(source, interface, written,
                                                                    MissingRequirement::Kind::AssocConst, r.m_Name,
-                                                                   std::move(message), span));
+                                                                   message, span));
         }
         // D1016: one `const X.N` cannot serve two interfaces that both declare N.
         if (const auto [k_At, k_Fresh] = m_Claims.emplace(given, &interface); !k_Fresh && k_At->second != &interface)

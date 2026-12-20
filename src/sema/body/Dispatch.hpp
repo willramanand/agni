@@ -64,7 +64,8 @@ auto RunParallelBodyChecks(
                             {
                                 SetThreadBail(m_Saved);
                             }
-                        } guard;
+                        };
+                        const BailGuard k_Guard;
                         runOne(localResults[idx]);
                         if (CurrentThreadBail() == ThreadBailKind::Stop ||
                             CurrentThreadBail() == ThreadBailKind::Cancelled)

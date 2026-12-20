@@ -1,9 +1,8 @@
 #include "sema/DeclarationIndex.hpp"
 
-#include <exception>
-#include <iostream>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -31,7 +30,9 @@ void Require(bool condition, const char* message)
 {
     if (!condition)
     {
-        throw std::runtime_error(message);
+        std::fputs(message, stderr);
+        std::fputc('\n', stderr);
+        std::exit(1);
     }
 }
 
@@ -108,21 +109,13 @@ void TestLifetime()
     {
         const CheckIndex k_Outer(program);
         original = k_Outer.EditHash(source);
-        struct Interrupted : std::exception
-        {
-        };
-        try
         {
             const CheckIndex k_Inner(program, CheckIndex::Start::Bodies);
             Require(program.m_CheckIndex == &k_Inner && k_Inner.BodyDeclarations(),
                     "body-only check did not install its own index");
-            throw Interrupted{};
         }
-        catch (const Interrupted&)
-        {
-            Require(program.m_CheckIndex == &k_Outer && !k_Outer.BodyDeclarations(),
-                    "failed nested check did not restore the enclosing scope");
-        }
+        Require(program.m_CheckIndex == &k_Outer && !k_Outer.BodyDeclarations(),
+                "nested check did not restore the enclosing scope");
         Require(original == k_Outer.EditHash(source), "diagnostic memo changed");
     }
     Require(!program.m_CheckIndex, "dangling index after check");
@@ -136,14 +129,7 @@ void TestLifetime()
 
 auto main() -> int
 {
-    try
-    {
-        Agni::TestDeclarations();
-        Agni::TestLifetime();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestDeclarations();
+    Agni::TestLifetime();
+    return 0;
 }

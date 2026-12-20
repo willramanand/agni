@@ -1,8 +1,6 @@
 #include "sema/AssociatedTypes.hpp"
 
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <string>
 
 #include "CheckedModule.hpp"
@@ -63,7 +61,7 @@ struct Core<B: Backend> { raw:B.Device; held:Hold<B.Device>; }
     const auto* device = types.at("test.Device");
     const auto* backend = types.at("test.Null");
     const Structure* concrete = nullptr;
-    for (const auto& [k__, k_Record] : types)
+    for (const auto& [k_Name, k_Record] : types)
     {
         if (k_Record->m_InstanceOf == generic && k_Record->m_InstanceArgs.at(0) == backend->m_Type)
         {
@@ -118,15 +116,8 @@ void TestPromises()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestProjection();
-        Agni::TestEarlyInstance();
-        Agni::TestPromises();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestProjection();
+    Agni::TestEarlyInstance();
+    Agni::TestPromises();
+    return 0;
 }

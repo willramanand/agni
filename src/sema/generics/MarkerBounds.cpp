@@ -510,13 +510,15 @@ void RejectMarkerBound(const Program& program, Source& source, Span span, const 
                                k_Share        ? DiagnosticRules::share_bound
                                : k_ReloadSafe ? DiagnosticRules::reload_safe_bound
                                               : DiagnosticRules::transfer_bound,
-                               span, std::move(message), std::move(operation),
+                               span, message, operation,
                                k_Share        ? "Use data that can be shared or keep access local to one thread."
                                : k_ReloadSafe ? "Keep reload-unsafe state outside reload-persistent values."
                                               : "Pass transferable data or keep the owner on its original thread.");
-    auto& origins = diagnostic.m_Facts->m_Origin;
     MarkerWalk walk;
-    walk.m_Origins = &origins;
+    if (diagnostic.m_Facts)
+    {
+        walk.m_Origins = &diagnostic.m_Facts->m_Origin;
+    }
     std::string why;
     MarkerRule(program, argument,
                k_Share        ? MarkerKind::Share
@@ -528,15 +530,19 @@ void RejectMarkerBound(const Program& program, Source& source, Span span, const 
         diagnostic.m_Message += ": " + why;
     }
     diagnostic.m_Message += hint;
-    if (owner && parameter.m_Span.m_Start < parameter.m_Span.m_End &&
-        parameter.m_Span.m_End <= owner->m_Source->m_Text.size())
+    if (diagnostic.m_Facts)
     {
-        origins.push_back({"contract", owner->m_Source->Locate(parameter.m_Span),
-                           "'" + parameter.m_Name + "' requires " + bound + " here"});
+        auto& origins = diagnostic.m_Facts->m_Origin;
+        if (owner && parameter.m_Span.m_Start < parameter.m_Span.m_End &&
+            parameter.m_Span.m_End <= owner->m_Source->m_Text.size())
+        {
+            origins.push_back({"contract", owner->m_Source->Locate(parameter.m_Span),
+                               "'" + parameter.m_Name + "' requires " + bound + " here"});
+        }
+        // The recursive walk unwinds from the failing leaf. Present the contract and
+        // the outer capture or field before its nested cause.
+        std::ranges::reverse(origins);
     }
-    // The recursive walk unwinds from the failing leaf. Present the contract and
-    // the outer capture or field before its nested cause.
-    std::ranges::reverse(origins);
     RecordThreadStop(source, std::move(diagnostic));
 }
 

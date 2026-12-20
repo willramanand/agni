@@ -422,7 +422,7 @@ pub interface Metric {
     const SCALE: i32;
     fn measure(self: &Self): Self.Output;
 }
-@Layout::align(16)
+@layout::align(16)
 pub struct Vec2 impl Copy { pub x: i32; pub y: i32; }
 pub struct Boxed<T: Copy> impl Copy { pub val: T; }
 pub struct Counter impl Metric { pub hits: i32; }

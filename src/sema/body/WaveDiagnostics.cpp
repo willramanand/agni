@@ -20,8 +20,9 @@ void AssignRange(std::vector<Diagnostic>& source, size_t& cursor, size_t count, 
     {
         return;
     }
-    const auto begin = source.begin() + static_cast<std::ptrdiff_t>(cursor);
-    slot.assign(std::make_move_iterator(begin), std::make_move_iterator(begin + static_cast<std::ptrdiff_t>(count)));
+    const auto k_Begin = source.begin() + static_cast<std::ptrdiff_t>(cursor);
+    slot.assign(std::make_move_iterator(k_Begin),
+                std::make_move_iterator(k_Begin + static_cast<std::ptrdiff_t>(count)));
     cursor += count;
 }
 } // namespace

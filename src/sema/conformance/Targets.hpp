@@ -19,7 +19,7 @@ struct Unit;
 [[nodiscard]]
 auto IsStatementMethodTarget(const Program& program, const Type& t) -> bool;
 [[nodiscard]]
-auto NamesForeignType(Program& program, Unit& unit, const std::string& written, const std::string& name,
+auto NamesForeignType(const Program& program, const Unit& unit, const std::string& written, const std::string& name,
                       const std::string& moduleName) -> bool;
 [[nodiscard]]
 auto ResolveConformanceTargetNonThrowing(Program& program, Unit& unit, const Type& written, Span writtenSpan)
@@ -31,7 +31,7 @@ auto ResolveStatementTargetNonThrowing(Program& program, Unit& unit, const State
 auto ResolveStatementMethodTypeNonThrowing(const Program& program, Unit& unit, Function& f, const std::string& method)
     -> std::expected<std::optional<Type>, SemaBailKind>;
 [[nodiscard]]
-auto RegisterStatementMethodNonThrowing(Program& program, Unit& unit, Function& f, const std::string& owner,
+auto RegisterStatementMethodNonThrowing(const Program& program, Unit& unit, Function& f, const std::string& owner,
                                         const std::string& method) -> std::expected<Structure*, SemaBailKind>;
 [[nodiscard]]
 auto ResolveConformanceTarget(Program& program, Unit& unit, const Type& written, Span writtenSpan) -> Type;

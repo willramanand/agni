@@ -79,7 +79,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                 }
                 Interface* interface = resolved.m_Interface;
                 CheckConformanceSafety(source, impl.m_UnsafeMarker, *interface, impl.m_Span);
-                Module* home = resolved.m_Home;
+                const Module* home = resolved.m_Home;
                 Unit* owner = resolved.m_Owner;
                 const std::string& instance = resolved.m_Instance;
                 auto& arguments = resolved.m_Arguments;

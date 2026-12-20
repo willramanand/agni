@@ -15,19 +15,22 @@ namespace Agni
 
 namespace
 {
-void RecordRuleFailure(Checker& checker, Source& source, DiagnosticRules::Rule rule, Span span,
-                       const std::string& message, const std::string& operation, const std::string& note,
-                       const std::string& place = {}, std::initializer_list<DiagnosticRules::LocalOrigin> origins = {})
+void RecordRuleFailure(Checker& checker, Source& source, DiagnosticRules::Rule rule, Span span, std::string message,
+                       std::string operation, std::string note, std::string place = {},
+                       std::initializer_list<DiagnosticRules::LocalOrigin> origins = {})
 {
     auto diagnostic =
         DiagnosticRules::error(source, rule, span, std::move(message), std::move(operation), std::move(note));
-    auto& facts = *diagnostic.m_Facts;
-    facts.m_Place = std::move(place);
-    for (const auto& item : origins)
+    if (diagnostic.m_Facts)
     {
-        if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size())
+        auto& facts = *diagnostic.m_Facts;
+        facts.m_Place = std::move(place);
+        for (const auto& item : origins)
         {
-            facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
+            if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size())
+            {
+                facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
+            }
         }
     }
     checker.RecordStop(source, std::move(diagnostic));
@@ -257,7 +260,11 @@ auto Checker::CheckFloatMethod(E& e) -> bool
     {
         return true;
     }
-    const auto* method = k_SelfHint ? FindFloatMethod(*k_SelfHint, e->m_Text) : nullptr;
+    if (!k_SelfHint)
+    {
+        return false;
+    }
+    const auto* method = FindFloatMethod(*k_SelfHint, e->m_Text);
     if (!method)
     {
         return false;
@@ -324,12 +331,16 @@ auto Checker::CheckFloatMethod(E& e) -> bool
     }
     // so-0 (h7-7f nit): constant bounds that always panic P0011 (lo > hi or a NaN bound) are
     // E0501, like the other constant forms of a runtime panic.
-    if (k_Op == "clamp" && e->m_Args.size() == 3 && e->m_Args[1]->m_FloatingConstant &&
-        e->m_Args[2]->m_FloatingConstant && !(*e->m_Args[1]->m_FloatingConstant <= *e->m_Args[2]->m_FloatingConstant))
+    if (k_Op == "clamp" && e->m_Args.size() == 3)
     {
-        FailNonthrowing(m_S, "E0501", "clamp bounds are constant and always panic P0011: needs lo <= hi, neither NaN",
-                        e->m_Span);
-        return true;
+        const auto& lo = e->m_Args[1]->m_FloatingConstant;
+        const auto& hi = e->m_Args[2]->m_FloatingConstant;
+        if (lo && hi && !(*lo <= *hi))
+        {
+            FailNonthrowing(m_S, "E0501",
+                            "clamp bounds are constant and always panic P0011: needs lo <= hi, neither NaN", e->m_Span);
+            return true;
+        }
     }
     const Type k_ResultType = FloatMethodType(k_T, *method, e->m_Span);
     if (Aborted())
@@ -543,7 +554,11 @@ auto Checker::SimdMethod(E& e) -> bool
     {
         return true;
     }
-    const auto* method = k_SelfHint ? FindSimdMethod(*k_SelfHint, e->m_Text) : nullptr;
+    if (!k_SelfHint)
+    {
+        return false;
+    }
+    const auto* method = FindSimdMethod(*k_SelfHint, e->m_Text);
     if (!method)
     {
         return false;

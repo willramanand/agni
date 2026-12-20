@@ -1,8 +1,6 @@
 #include "sema/body/ClosureContext.hpp"
 
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -73,9 +71,9 @@ void ExpectRejected(Function& closure, const Type& result, std::string_view rule
     ValidateClosureBorrowResult(source, closure, result);
     const bool k_Stopped = CurrentThreadBail() == ThreadBailKind::Stop;
     ClearThreadBail();
-    Require(k_Stopped && source.m_Diagnostics.size() == 1 && source.m_Diagnostics[0].m_Facts &&
-                source.m_Diagnostics[0].m_Facts->m_Rule == rule,
-            "wrong closure result diagnostic");
+    Require(k_Stopped && source.m_Diagnostics.size() == 1, "wrong closure result diagnostic");
+    const auto& diagnostic = source.m_Diagnostics[0];
+    Require(diagnostic.m_Facts && diagnostic.m_Facts->m_Rule == rule, "wrong closure result diagnostic");
 }
 void TestLoanSources()
 {
@@ -117,14 +115,7 @@ void TestLoanSources()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestInference();
-        Agni::TestLoanSources();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestInference();
+    Agni::TestLoanSources();
+    return 0;
 }

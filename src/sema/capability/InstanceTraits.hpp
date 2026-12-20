@@ -25,7 +25,17 @@ constexpr auto IsUniversalProp(CapProp prop) noexcept -> bool
     case CapProp::Plain:
     case CapProp::ZeroValid:
         return true;
-    default:
+    case CapProp::Cleanup:
+    case CapProp::Results:
+    case CapProp::Linear:
+    case CapProp::ReleasedLinear:
+    case CapProp::Interior:
+    case CapProp::Borrows:
+    case CapProp::MutableBorrows:
+    case CapProp::LoanDrop:
+    case CapProp::NullableZeroValid:
+    case CapProp::LinearRoot:
+    case CapProp::Count:
         return false;
     }
 }

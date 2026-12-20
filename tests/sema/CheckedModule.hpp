@@ -1,7 +1,8 @@
 #pragma once
 
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -19,11 +20,19 @@ namespace Agni
 
 namespace Testing
 {
+[[noreturn]]
+inline void Fail(const char* message)
+{
+    std::fputs(message, stderr);
+    std::fputc('\n', stderr);
+    std::exit(1);
+}
+
 inline void Require(bool value, const char* message)
 {
     if (!value)
     {
-        throw std::runtime_error(message);
+        Fail(message);
     }
 }
 

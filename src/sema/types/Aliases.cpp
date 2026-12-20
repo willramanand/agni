@@ -83,7 +83,7 @@ auto ExpandWrittenAlias(Program& program, Unit& unit, const Type& written) -> Wr
         {
             return current;
         }
-        current = {&alias->m_Alias.m_Target, const_cast<Unit*>(&alias->m_Owner)};
+        current = {&alias->m_Alias.m_Target, &alias->m_Owner};
     }
 }
 // Whether a written C-boundary type is native `bool`, spelled directly or

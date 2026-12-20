@@ -51,7 +51,7 @@ auto ProbeNominal(Program& program, Unit& unit, const std::string& name) -> std:
     {
         return k_Alias->m_Alias.m_Resolved->m_Name;
     }
-    Module* target = &unit.m_Module;
+    const Module* target = &unit.m_Module;
     auto member = name;
     if (auto selected = FindModuleMember(program, unit, name))
     {

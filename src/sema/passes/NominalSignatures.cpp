@@ -131,8 +131,8 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                         const auto k_FailRefStructField = [&](DiagnosticRules::Rule rule, const std::string& msg,
                                                               const std::string& note) -> SemaBailKind
                         {
-                            auto d = DiagnosticRules::error(*unit->m_Source, rule, field.m_Span, std::move(msg),
-                                                            "declare-field", std::move(note));
+                            auto d =
+                                DiagnosticRules::error(*unit->m_Source, rule, field.m_Span, msg, "declare-field", note);
                             auto& facts = *d.m_Facts;
                             facts.m_Place = structure.m_Name + "." + field.m_Name;
                             if (structure.m_Span.m_Start < structure.m_Span.m_End &&

@@ -1,8 +1,7 @@
 #include <cstddef>
-#include <exception>
-#include <iostream>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -58,7 +57,9 @@ void Require(bool condition, const char* message)
 {
     if (!condition)
     {
-        throw std::runtime_error(message);
+        std::fputs(message, stderr);
+        std::fputc('\n', stderr);
+        std::exit(1);
     }
 }
 
@@ -184,14 +185,7 @@ void TestDependencies()
 
 auto main() -> int
 {
-    try
-    {
-        Agni::TestSurface();
-        Agni::TestDependencies();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestSurface();
+    Agni::TestDependencies();
+    return 0;
 }

@@ -94,9 +94,9 @@ private:
         };
         while (dot != std::string::npos)
         {
-            const auto begin = dot + 1;
-            dot = root->m_Text.find('.', begin);
-            if (!k_Project(root->m_Text.substr(begin, dot - begin)))
+            const auto k_Begin = dot + 1;
+            dot = root->m_Text.find('.', k_Begin);
+            if (!k_Project(root->m_Text.substr(k_Begin, dot - k_Begin)))
             {
                 return;
             }

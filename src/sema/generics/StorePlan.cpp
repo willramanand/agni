@@ -33,8 +33,8 @@ auto NamesToken(std::string_view text, std::string_view name) -> bool
     };
     for (size_t at = text.find(name); at != std::string_view::npos; at = text.find(name, at + 1))
     {
-        const size_t end = at + name.size();
-        if ((at == 0 || !k_Word(text[at - 1])) && (end == text.size() || !k_Word(text[end])))
+        const size_t k_End = at + name.size();
+        if ((at == 0 || !k_Word(text[at - 1])) && (k_End == text.size() || !k_Word(text[k_End])))
         {
             return true;
         }
@@ -165,14 +165,14 @@ auto BuildStorePlan(const Program& program, const Function& f, const Type* bound
     // A Fn bound uses the enclosing function's generic parameters. Its own
     // parameters occupy slots 1..n at the call, just like a direct call of a
     // capturing closure.
-    const size_t begin = bound ? 1 : 0;
-    const size_t end = bound ? bound->m_Params->size() + 1 : f.m_Parameters.size();
+    const size_t k_Begin = bound ? 1 : 0;
+    const size_t k_End = bound ? bound->m_Params->size() + 1 : f.m_Parameters.size();
     const auto k_Parameter = [&](size_t i) -> const Type&
     {
         return bound ? (*bound->m_Params)[i - 1] : f.m_Parameters[i].m_Type;
     };
     std::vector<StoreInto> plan;
-    for (size_t d = begin; d < end; ++d)
+    for (size_t d = k_Begin; d < k_End; ++d)
     {
         const auto& type = k_Parameter(d);
         if (type.m_Form != Type::Form::MutableReference)
@@ -209,7 +209,7 @@ auto BuildStorePlan(const Program& program, const Function& f, const Type* bound
             }
             StoreInto entry{{}, d, k_Exact};
             entry.m_Whole = k_Container;
-            for (size_t s = begin; s < end; ++s)
+            for (size_t s = k_Begin; s < k_End; ++s)
             {
                 const auto& source = k_Parameter(s);
                 if (s == d || !MayDeliver(source, f, generic.m_Name))

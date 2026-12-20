@@ -72,7 +72,7 @@ void BorrowChecker::SuggestArgumentMove(const Expr& e, const State& state, const
         return;
     }
     auto diagnostic = DiagnosticRules::error(m_Source, DiagnosticRules::consume_argument, e.m_Span, message,
-                                              "pass-by-value", "Use `move` only if the caller can give up this value.");
+                                             "pass-by-value", "Use `move` only if the caller can give up this value.");
     if (!diagnostic.m_Facts.has_value())
     {
         FailBorrow(m_Source, std::move(diagnostic));
@@ -192,10 +192,9 @@ void BorrowChecker::RejectDiscard(const Expr& e, const Local& local, const char*
         {
             continue;
         }
-        auto diagnostic =
-            DiagnosticRules::error(m_Source, DiagnosticRules::discard_owner, e.m_Span, message, "discard",
-                                    "Discard consumes the owner. Keep the value if it is still needed or "
-                                    "borrowed.");
+        auto diagnostic = DiagnosticRules::error(m_Source, DiagnosticRules::discard_owner, e.m_Span, message, "discard",
+                                                 "Discard consumes the owner. Keep the value if it is still needed or "
+                                                 "borrowed.");
         if (!diagnostic.m_Facts.has_value())
         {
             FailBorrow(m_Source, std::move(diagnostic));

@@ -1,7 +1,5 @@
 #include "sema/conformance/DefaultMethods.hpp"
 
-#include <exception>
-#include <iostream>
 #include <vector>
 
 #include "CheckedModule.hpp"
@@ -37,8 +35,8 @@ void TestDefaultMethodArena()
     {
         AstArena scratch;
         const AstArenaScope k_Active(&scratch);
-        auto* method = SynthesizeDefaultMethod(program, uses, unit, interface, requirement, target, "Item", "item_get",
-                                               {1, 2}, false, nullptr, {}, {});
+        const auto* method = SynthesizeDefaultMethod(program, uses, unit, interface, requirement, target, "Item",
+                                                     "item_get", {1, 2}, false, nullptr, {}, {});
         Require(g_CurrentAstArena == &scratch && scratch.AllocatedBytes() == 0 &&
                     method == unit.m_Module.m_SynthesizedMethods.back().get() && method->m_Body.IsArena() &&
                     uses.size() == 1 && uses.front().m_Synthesized == method &&
@@ -106,15 +104,8 @@ void TestMarkerDeferral()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestDefaultMethodArena();
-        Agni::TestStorePlan();
-        Agni::TestMarkerDeferral();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestDefaultMethodArena();
+    Agni::TestStorePlan();
+    Agni::TestMarkerDeferral();
+    return 0;
 }

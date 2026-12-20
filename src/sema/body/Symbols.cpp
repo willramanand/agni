@@ -32,7 +32,7 @@ namespace Agni
 // source_size_limit() bytes stays far below).
 auto BodySymbols::FreshId(Span span) -> int
 {
-    if (auto* ctx = g_ActiveBodyCtx; ctx && ctx->m_Result)
+    if (const auto* ctx = g_ActiveBodyCtx; ctx && ctx->m_Result)
     {
         const int32_t k_Id = ctx->m_Result->AllocSymbol();
         if (k_Id < 0 || ctx->m_Result->m_SymbolBudgetExhausted)

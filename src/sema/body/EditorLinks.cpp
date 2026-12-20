@@ -141,7 +141,7 @@ auto PathParts(const std::string& name) -> std::vector<std::string>
 } // namespace
 auto EditorLinks::IndexNominal(const std::string& name) -> std::optional<SymbolReference>
 {
-    Module* target = &m_Unit.m_Module;
+    const Module* target = &m_Unit.m_Module;
     auto member = name;
     if (auto selected = FindModuleMember(m_Program, m_Unit, name))
     {
@@ -223,7 +223,7 @@ auto EditorLinks::IndexQualifiers(const std::string& name, Span span) -> std::ve
         {
             break;
         }
-        if (auto* target = ExactModule(m_Program, m_Unit, prefix))
+        if (const auto* target = ExactModule(m_Program, m_Unit, prefix))
         {
             if (const auto* owner = FindUnitByModule(m_Program, target->m_Name))
             {
@@ -429,7 +429,7 @@ void EditorLinks::IndexGenericTypePath(const Expr& e)
         {
             return;
         }
-        if (auto* target = ExactModule(m_Program, m_Unit, prefix))
+        if (const auto* target = ExactModule(m_Program, m_Unit, prefix))
         {
             if (const auto* owner = FindUnitByModule(m_Program, target->m_Name))
             {
@@ -448,9 +448,9 @@ void EditorLinks::IndexGenericTypePath(const Expr& e)
 auto EditorLinks::OnTypeMember(Span span, const std::string& name) const -> Span
 {
     const auto& text = m_Source.m_Text;
-    const auto end = std::min(span.m_End, text.size());
+    const auto k_End = std::min(span.m_End, text.size());
     int depth = 0;
-    for (size_t i = span.m_Start; i < end; ++i)
+    for (size_t i = span.m_Start; i < k_End; ++i)
     {
         const char k_C = text[i];
         if (k_C == '<')
@@ -464,23 +464,23 @@ auto EditorLinks::OnTypeMember(Span span, const std::string& name) const -> Span
                 continue;
             }
             size_t at = i + 1;
-            while (at < end && (text[at] == ' ' || text[at] == '\t' || text[at] == '\n'))
+            while (at < k_End && (text[at] == ' ' || text[at] == '\t' || text[at] == '\n'))
             {
                 ++at;
             }
-            if (at >= end || text[at] != '.')
+            if (at >= k_End || text[at] != '.')
             {
                 return {};
             }
             ++at;
-            while (at < end && (text[at] == ' ' || text[at] == '\t' || text[at] == '\n'))
+            while (at < k_End && (text[at] == ' ' || text[at] == '\t' || text[at] == '\n'))
             {
                 ++at;
             }
             const auto k_Finish = at + name.size();
             const bool k_IdentAfter =
-                k_Finish < end && (std::isalnum(static_cast<unsigned char>(text[k_Finish])) || text[k_Finish] == '_');
-            if (k_Finish <= end && text.compare(at, name.size(), name) == 0 && !k_IdentAfter)
+                k_Finish < k_End && (std::isalnum(static_cast<unsigned char>(text[k_Finish])) || text[k_Finish] == '_');
+            if (k_Finish <= k_End && text.compare(at, name.size(), name) == 0 && !k_IdentAfter)
             {
                 return {at, k_Finish};
             }

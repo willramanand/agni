@@ -1,6 +1,4 @@
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <string_view>
 
 #include "CheckedModule.hpp"
@@ -75,13 +73,6 @@ void TestStorageAndSignatures()
 
 auto main() -> int
 {
-    try
-    {
-        Agni::TestStorageAndSignatures();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestStorageAndSignatures();
+    return 0;
 }

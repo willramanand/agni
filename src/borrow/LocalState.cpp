@@ -223,12 +223,12 @@ void BorrowChecker::PathMove(Span span, Span moved, const std::string& message, 
 {
     auto diagnostic =
         DiagnosticRules::error(m_Source, field ? DiagnosticRules::path_field_move : DiagnosticRules::path_move, span,
-                                message, overwrite ? "write-field" : "use",
-                                overwrite ? "Reinitialize the whole moved field before writing one of its "
-                                            "parts."
-                                          : "The value must be available on every incoming path. Return from "
-                                            "the "
-                                            "branch that moves it or move it once after the branches join.");
+                               message, overwrite ? "write-field" : "use",
+                               overwrite ? "Reinitialize the whole moved field before writing one of its "
+                                           "parts."
+                                         : "The value must be available on every incoming path. Return from "
+                                           "the "
+                                           "branch that moves it or move it once after the branches join.");
     if (span.m_Start < span.m_End && span.m_End <= m_Source.m_Text.size())
     {
         const auto k_Place = std::string_view(m_Source.m_Text).substr(span.m_Start, span.m_End - span.m_Start);

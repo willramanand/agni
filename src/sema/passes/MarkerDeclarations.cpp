@@ -96,7 +96,7 @@ auto ConditionalConformance(Module& module, ConformanceDecl& decl) -> bool
 // directly above the declaration whose first token is at `offset`. RF2.d.6
 // (D1097): a declaration's span starts at its first `@` annotation, so the
 // `///` block may sit above the annotations or between them and the head
-// (`@Layout::align(8)` / `/// invariant` / `struct X impl ..`).
+// (`@layout::align(8)` / `/// invariant` / `struct X impl ..`).
 auto TrimmedLine(std::string_view text, size_t from, size_t to) -> std::string_view
 {
     const auto k_Line = text.substr(from, to - from);
@@ -111,12 +111,12 @@ auto DocCommentAbove(std::string_view text, size_t offset) -> bool
     // the head.
     for (size_t at = lineFrom; TrimmedLine(text, at, text.size()).starts_with('@');)
     {
-        const size_t end = text.find('\n', at);
-        if (end == std::string_view::npos)
+        const size_t k_End = text.find('\n', at);
+        if (k_End == std::string_view::npos)
         {
             break;
         }
-        at = end + 1;
+        at = k_End + 1;
         const size_t k_NextEnd = std::min(text.find('\n', at), text.size());
         if (TrimmedLine(text, at, k_NextEnd).starts_with("///"))
         {
@@ -126,10 +126,10 @@ auto DocCommentAbove(std::string_view text, size_t offset) -> bool
     // Upward: the line directly above, skipping annotation lines.
     while (lineFrom > 0)
     {
-        const size_t end = lineFrom - 1; // the '\n' ending the line above
-        const size_t k_Previous = end == 0 ? std::string_view::npos : text.rfind('\n', end - 1);
+        const size_t k_End = lineFrom - 1; // the '\n' ending the line above
+        const size_t k_Previous = k_End == 0 ? std::string_view::npos : text.rfind('\n', k_End - 1);
         const size_t k_From = k_Previous == std::string_view::npos ? 0 : k_Previous + 1;
-        const auto k_Line = TrimmedLine(text, k_From, end);
+        const auto k_Line = TrimmedLine(text, k_From, k_End);
         if (k_Line.starts_with("///"))
         {
             return true;
@@ -221,12 +221,15 @@ auto MarkerNeeds(const Unit& unit, const ConformanceDecl& decl, const std::vecto
                                                         std::move(message), "constrain-marker",
                                                         "Review the declaration and restrict its conditions to marker "
                                                         "bounds.");
-                        d.m_Facts->m_Place = p.m_Name;
-                        if (decl.m_InterfaceSpan.m_Start < decl.m_InterfaceSpan.m_End &&
-                            decl.m_InterfaceSpan.m_End <= source.m_Text.size())
+                        if (d.m_Facts)
                         {
-                            d.m_Facts->m_Origin.push_back({"contract", source.Locate(decl.m_InterfaceSpan),
-                                                           "this marker depends on the condition"});
+                            d.m_Facts->m_Place = p.m_Name;
+                            if (decl.m_InterfaceSpan.m_Start < decl.m_InterfaceSpan.m_End &&
+                                decl.m_InterfaceSpan.m_End <= source.m_Text.size())
+                            {
+                                d.m_Facts->m_Origin.push_back({"contract", source.Locate(decl.m_InterfaceSpan),
+                                                               "this marker depends on the condition"});
+                            }
                         }
                         bail = RecordStop(source, std::move(d));
                         return {};
@@ -254,7 +257,8 @@ auto MarkerNeeds(const Unit& unit, const ConformanceDecl& decl, const std::vecto
                                                 "Review the declaration for every instance before naming the "
                                                 "declared "
                                                 "parameters.");
-                if (argument.m_Span.m_Start < argument.m_Span.m_End && argument.m_Span.m_End <= source.m_Text.size())
+                if (argument.m_Span.m_Start < argument.m_Span.m_End && argument.m_Span.m_End <= source.m_Text.size() &&
+                    d.m_Facts)
                 {
                     d.m_Facts->m_Origin.push_back(
                         {"expression", source.Locate(argument.m_Span), "this argument is not a parameter name"});
@@ -292,7 +296,7 @@ auto MarkerNeeds(const Unit& unit, const ConformanceDecl& decl, const std::vecto
                                             "Use the declared parameter names in order after reviewing the "
                                             "declaration.");
             if (generics[i].m_Span.m_Start < generics[i].m_Span.m_End &&
-                generics[i].m_Span.m_End <= source.m_Text.size())
+                generics[i].m_Span.m_End <= source.m_Text.size() && d.m_Facts)
             {
                 d.m_Facts->m_Origin.push_back({"declaration", source.Locate(generics[i].m_Span),
                                                "parameter '" + generics[i].m_Name + "' is declared here"});

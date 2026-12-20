@@ -30,7 +30,8 @@ void CheckBodySignatures(Program& program, Unit& unit, DeclarationRecovery& reco
                                    {
                                        m_Program.m_TypeParameters = m_Outer;
                                    }
-                               } guard{program, program.m_TypeParameters};
+                               };
+                               const TypeParamGuard k_Guard{program, program.m_TypeParameters};
                                program.m_TypeParameters = &structure.m_Generics;
                                for (const auto& field : structure.m_Fields)
                                {
@@ -66,7 +67,8 @@ void CheckBodySignatures(Program& program, Unit& unit, DeclarationRecovery& reco
                                    {
                                        m_Program.m_TypeParameters = m_Outer;
                                    }
-                               } guard{program, program.m_TypeParameters};
+                               };
+                               const TypeParamGuard k_Guard{program, program.m_TypeParameters};
                                program.m_TypeParameters = &enumeration.m_Generics;
                                for (const auto& variant : enumeration.m_Variants)
                                {

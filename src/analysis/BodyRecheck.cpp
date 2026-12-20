@@ -175,7 +175,8 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
             for (size_t v = 0; v < k_Vc; ++v)
             {
                 snap.m_EnumVariantSpans[i].push_back(unit.m_Module.m_Enumerations[i].m_Variants[v].m_Span);
-                unit.m_Module.m_Enumerations[i].m_Variants[v].m_Span = p.m_Module.m_Enumerations[i].m_Variants[v].m_Span;
+                unit.m_Module.m_Enumerations[i].m_Variants[v].m_Span =
+                    p.m_Module.m_Enumerations[i].m_Variants[v].m_Span;
             }
         }
         snap.m_AliasSpans.reserve(unit.m_Module.m_Aliases.size());

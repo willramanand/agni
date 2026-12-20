@@ -1,6 +1,4 @@
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <string_view>
 
 #include "CheckedModule.hpp"
@@ -111,16 +109,9 @@ void TestReborrows()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestNested();
-        Agni::TestMoves();
-        Agni::TestReturns();
-        Agni::TestReborrows();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestNested();
+    Agni::TestMoves();
+    Agni::TestReturns();
+    Agni::TestReborrows();
+    return 0;
 }

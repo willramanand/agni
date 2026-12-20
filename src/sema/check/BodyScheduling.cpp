@@ -118,12 +118,14 @@ auto Checker::RunSingleBodySerial(Function& f, bool focused) -> bool
     {
         return true; // L5.3 Part 2: declaration-only std body left unparsed
     }
-    if (focused && !f.m_ConstFn &&
-        (!f.m_Body || f.m_Body->m_Span.m_Start > *m_Program.m_Resolutions->m_ProbeFocus ||
-         *m_Program.m_Resolutions->m_ProbeFocus > f.m_Body->m_Span.m_End))
+    if (focused && !f.m_ConstFn)
     {
-        ++m_Program.m_Resolutions->m_ProbeBodiesSkipped;
-        return true;
+        const auto& focus = m_Program.m_Resolutions->m_ProbeFocus;
+        if (!f.m_Body || !focus || f.m_Body->m_Span.m_Start > *focus || *focus > f.m_Body->m_Span.m_End)
+        {
+            ++m_Program.m_Resolutions->m_ProbeBodiesSkipped;
+            return true;
+        }
     }
     auto* const k_Summaries = m_Program.m_BodySummaries;
     const bool k_Plain = k_Summaries && SummaryPlainFunction(f);
@@ -134,7 +136,7 @@ auto Checker::RunSingleBodySerial(Function& f, bool focused) -> bool
     const uint64_t k_RegStart = k_Plain ? RegistryEffectMark(m_Program) : 0;
     const uint64_t k_FxStart = k_Plain ? m_Program.m_BodyEffects : 0;
     const auto k_Reports = m_S.m_Diagnostics.size() + m_S.m_Warnings.size();
-    struct PlainBodyScope
+    const struct PlainBodyScope
     {
         BodySummaries* m_Summaries = nullptr;
         PlainBodyScope(BodySummaries* bs, bool active, const std::string& fnLink)
@@ -164,7 +166,7 @@ auto Checker::RunSingleBodySerial(Function& f, bool focused) -> bool
                 m_Summaries->m_CurrentPlainFn.clear();
             }
         }
-    } plainScope(k_Summaries, k_Plain, f.m_LinkName);
+    } k_PlainScope(k_Summaries, k_Plain, f.m_LinkName);
     const Unwind k_Restore(*this);
     const bool k_Checked = RecoverNonthrowing(m_S,
                                               [&]
@@ -279,11 +281,11 @@ void Checker::RunSerialPrefix(bool executable)
     const auto k_TargetMaskText = [](uint8_t mask)
     {
         static constexpr std::array<std::pair<uint8_t, std::string_view>, 5> k_Labels = {{
-            {1U << 0, "struct"},
-            {1U << 1, "enum"},
-            {1U << 2, "field"},
-            {1U << 3, "variant"},
-            {1U << 4, "fn"},
+            {1U << 0U, "struct"},
+            {1U << 1U, "enum"},
+            {1U << 2U, "field"},
+            {1U << 3U, "variant"},
+            {1U << 4U, "fn"},
         }};
         std::string out;
         for (const auto& [k_Bit, k_Label] : k_Labels)
@@ -797,8 +799,8 @@ auto Checker::RunSpeculativeWorker(Checker& parent, Function& orig, bool isSynth
     worker.InitWorkerFrom(parent);
 
     auto draft = CloneFunctionForBody(orig);
-    auto* const k_Summaries = parent.m_Program.m_BodySummaries;
-    const bool k_Plain = k_Summaries && SummaryPlainFunction(orig);
+    const auto* summaries = parent.m_Program.m_BodySummaries;
+    const bool k_Plain = summaries && SummaryPlainFunction(orig);
     out.m_Plain = k_Plain;
 
     BodyCheckContext ctx;
@@ -816,7 +818,7 @@ auto Checker::RunSpeculativeWorker(Checker& parent, Function& orig, bool isSynth
         ctx.m_RecordingPlain = true;
         ctx.m_CurrentPlainFn = orig.m_LinkName;
         ctx.m_CaptureFailed = orig.m_LinkName.empty();
-        ctx.m_TraceEffects = k_Summaries->m_Trace;
+        ctx.m_TraceEffects = summaries->m_Trace;
     }
 
     const ScopedWorkerContext k_CtxGuard(ctx);
@@ -1243,7 +1245,7 @@ void Checker::Body(Function& f)
     m_Scopes.Push();
     m_Result = f.m_Result;
     m_CurrentFunction = &f;
-    struct SelfEqGuard
+    const struct SelfEqGuard
     {
         std::unordered_set<std::string>& m_Set;
         std::unordered_set<std::string> m_Prev;
@@ -1256,9 +1258,9 @@ void Checker::Body(Function& f)
         {
             m_Set = std::move(m_Prev);
         }
-    } selfEqGuard(m_DefaultSelfEqParams, CanonicalCurrentFn(&f)->m_DefaultBodyTemplate
-                                             ? DefaultInterfaceSelfParams(m_Unit, *CanonicalCurrentFn(&f))
-                                             : std::unordered_set<std::string>{});
+    } k_SelfEqGuard(m_DefaultSelfEqParams, CanonicalCurrentFn(&f)->m_DefaultBodyTemplate
+                                               ? DefaultInterfaceSelfParams(m_Unit, *CanonicalCurrentFn(&f))
+                                               : std::unordered_set<std::string>{});
     if (f.m_AsyncFunction && !f.m_AsyncOp &&
         !(f.m_Closure &&
           (f.m_InferClosureResult || (f.m_Result.m_Form == Type::Form::Named && f.m_Result.m_Name.Empty()))))
@@ -1537,6 +1539,10 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
 
         auto Apply(const RecordedEffect& fx) -> bool
         {
+            if (!m_Replay)
+            {
+                return false;
+            }
             const size_t k_UnitIdx = m_Summaries->m_Current;
             auto action = m_Replay->Apply(fx, k_UnitIdx);
             if (HasThreadBail())
@@ -1564,7 +1570,7 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
                 }
                 return true;
             }
-            if (auto* op = std::get_if<ReplayAsyncOperation>(&action))
+            if (const auto* op = std::get_if<ReplayAsyncOperation>(&action))
             {
                 if (op->m_Owner >= m_Checkers.size() || !m_Checkers[op->m_Owner])
                 {
@@ -1619,7 +1625,7 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
     size_t plannedWorkers = 1;
     if (k_AllowParallel)
     {
-        auto plannedRes = PlanBodyTasks(program, order, 1, 1 << 16, true);
+        auto plannedRes = PlanBodyTasks(program, order, 1, 65536, true);
         if (!plannedRes)
         {
             std::fprintf(stderr, "internal error: %s\n", plannedRes.error().c_str());
@@ -1675,7 +1681,7 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
         std::vector<UnitPrefixCapture> prefixCaptures(program.m_Units.size());
         const auto k_Batches = PlanBodyBatches(program, order);
 
-        int32_t initialBaseSymbol = 1 << 16;
+        int32_t initialBaseSymbol = 65536;
         for (const auto& batch : k_Batches)
         {
             if (batch.empty())
@@ -1733,7 +1739,7 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
                     activeUnits.push_back(k_Index);
                 }
             }
-            auto keysRes = PlanBodyTasks(program, activeUnits, initialBaseSymbol, 1 << 16, true);
+            auto keysRes = PlanBodyTasks(program, activeUnits, initialBaseSymbol, 65536, true);
             if (!keysRes)
             {
                 std::fprintf(stderr, "internal error: %s\n", keysRes.error().c_str());

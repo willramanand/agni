@@ -203,20 +203,20 @@ auto InvertFormula(CapFormulaGraph& graph, uint32_t rootId, std::unordered_map<u
     return k_Out != memo.end() ? k_Out->second : CapFormulaGraph::k_True;
 }
 
-auto CapFormulaGraph::Substitute(const CapFormulaGraph& src, uint32_t rootId,
+auto CapFormulaGraph::Substitute(const CapFormulaGraph& src, uint32_t id,
                                  const std::vector<std::array<uint32_t, k_CapPropCount>>& argFormulas,
                                  const std::vector<uint32_t>& argIsOpt, const std::vector<uint32_t>& argNotOpt,
                                  std::unordered_map<uint32_t, uint32_t>& memo) -> uint32_t
 {
-    if (rootId == k_False || rootId == k_True)
+    if (id == k_False || id == k_True)
     {
-        return rootId;
+        return id;
     }
-    if (rootId >= src.m_Nodes.size())
+    if (id >= src.m_Nodes.size())
     {
         return k_False;
     }
-    if (const auto k_Hit = memo.find(rootId); k_Hit != memo.end())
+    if (const auto k_Hit = memo.find(id); k_Hit != memo.end())
     {
         return k_Hit->second;
     }
@@ -226,7 +226,7 @@ auto CapFormulaGraph::Substitute(const CapFormulaGraph& src, uint32_t rootId,
         bool m_Post;
     };
     std::vector<Frame> stack;
-    stack.push_back({rootId, false});
+    stack.push_back({id, false});
     std::unordered_map<uint32_t, uint32_t> invMemo;
     while (!stack.empty())
     {
@@ -308,7 +308,7 @@ auto CapFormulaGraph::Substitute(const CapFormulaGraph& src, uint32_t rootId,
         }
         memo.emplace(k_Id, result);
     }
-    const auto k_Out = memo.find(rootId);
+    const auto k_Out = memo.find(id);
     return k_Out != memo.end() ? k_Out->second : k_False;
 }
 
@@ -525,7 +525,8 @@ auto CapFormulas::CanonicalText() const -> std::string
             return "!p" + std::to_string(n.m_ParamIndex) + "?";
         case CapFormulaNode::Op::ParamNotLinear:
             return "!p" + std::to_string(n.m_ParamIndex) + ".L";
-        default:
+        case CapFormulaNode::Op::And:
+        case CapFormulaNode::Op::Or:
             return "?";
         }
     };

@@ -182,9 +182,9 @@ class Registry(unittest.TestCase):
     def check_typed_sites(self, root):
         # Keep every matching implementation on the typed path throughout a move.
         implementations = {".cpp", ".cc"}
-        borrowing = rule_files(root, ("borrowing", "check_borrows", "borrow_pass"), implementations)
-        checker = rule_files(root, ("checker", "check_program"), implementations)
-        parser = rule_files(root, ("parser",), implementations)
+        borrowing = rule_files(root, ("borrowing", "check_borrows", "borrow_pass", "BorrowPass"), implementations)
+        checker = rule_files(root, ("checker", "check_program", "CheckProgram"), implementations)
+        parser = rule_files(root, ("parser", "Parser"), implementations)
         parser.extend(root / name for name in parser_sources(root))
         # A split pass can emit diagnostics without going through the driver.
         passes = [path for path in source_paths(root)
@@ -192,7 +192,7 @@ class Registry(unittest.TestCase):
         results = [root / "borrow/Results.hpp"]
         self.assertTrue(results[0].is_file(), str(results[0]))
         for path in sorted(set(borrowing + checker + passes + parser)):
-            self.assertNotRegex(path.read_text(encoding="utf-8"), r'\bfail\s*\(\s*"E020[347]"', str(path))
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r'\b(?:fail|Fail)\s*\(\s*"E020[347]"', str(path))
         for path in sorted(set(borrowing + checker + passes + results)):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r'"E0[29]02"', str(path))
 

@@ -1,8 +1,8 @@
 #include "sema/body/Exhaustiveness.hpp"
 
 #include <array>
-#include <exception>
-#include <iostream>
+#include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -42,7 +42,7 @@ void TestScalarBoundaries()
     const auto k_After = k_Space.Missing({{Range(0, 0xd7ff)}}, k_Character);
     Require(k_After && k_After->at(0) == "'\\u{e000}'", "wrong scalar after surrogate gap");
     const std::array k_Wide = {Type{"u64"}};
-    const Wide k_Max = (Wide{1} << 64) - 1;
+    const Wide k_Max = Wide{std::numeric_limits<std::uint64_t>::max()};
     const auto k_Edge = k_Space.Missing({{Range(0, k_Max - 1)}}, k_Wide);
     Require(k_Edge && k_Edge->at(0) == "18446744073709551615" && WideDecimal(-k_Max) == "-18446744073709551615",
             "wide bound narrowed");
@@ -87,15 +87,8 @@ void TestVariants()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestScalarBoundaries();
-        Agni::TestProduct();
-        Agni::TestVariants();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestScalarBoundaries();
+    Agni::TestProduct();
+    Agni::TestVariants();
+    return 0;
 }

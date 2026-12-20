@@ -1,5 +1,3 @@
-#include <exception>
-#include <iostream>
 #include <memory>
 
 #include "base/StringHash.hpp"
@@ -82,13 +80,6 @@ void TestResultShape()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestResultShape();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestResultShape();
+    return 0;
 }

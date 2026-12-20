@@ -12,7 +12,7 @@ namespace Agni
 
 struct Program;
 struct Type;
-auto ScopeTypeParameter(const Program& program, const Type& type) -> const GenericParam*;
+auto ScopeTypeParameter(const Program& program, const Type& t) -> const GenericParam*;
 // R4-2 (D1013): calls `visit` on each non-projection scope parameter named
 // `name` and each bounded projection `T.Name` (GenericParam::projections) of
 // that spelling.

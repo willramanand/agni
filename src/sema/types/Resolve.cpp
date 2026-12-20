@@ -816,7 +816,7 @@ auto ResolveType(Program& program, Unit& unit, const Type& type, Span span, cons
         RecordThreadStop(src, "E0002", TypeNestingMessage(), span);
         return Type{};
     }
-    struct Nesting
+    const struct Nesting
     {
         size_t& m_Depth;
         explicit Nesting(size_t& value) : m_Depth(++value)
@@ -828,7 +828,7 @@ auto ResolveType(Program& program, Unit& unit, const Type& type, Span span, cons
         {
             --m_Depth;
         }
-    } nesting{ActiveTypeNesting(program)};
+    } k_Nesting{ActiveTypeNesting(program)};
     auto resolved = ResolveTypeShape(program, unit, type, span, locals);
     if (HasThreadBail())
     {

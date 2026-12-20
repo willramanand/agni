@@ -1,7 +1,5 @@
 #include "sema/body/WaveDiagnostics.hpp"
 
-#include <exception>
-#include <iostream>
 #include <memory>
 #include <vector>
 
@@ -63,13 +61,6 @@ void TestWave()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestWave();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestWave();
+    return 0;
 }

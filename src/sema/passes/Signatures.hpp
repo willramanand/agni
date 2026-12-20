@@ -25,17 +25,17 @@ using RequirementParts = std::map<std::pair<const Interface*, const Type*>, Type
 [[nodiscard]]
 auto ValidateCallerParameters(const Program& program, Source& source, const std::vector<Parameter>& parameters,
                               bool isCAbi) -> SemaBailKind;
-void ValidateFnBoundLending(Source& source, const GenericParam& parameter, const std::string& path, const Type& result);
+void ValidateFnBoundLending(Source& source, const GenericParam& p, const std::string& path, const Type& fnRes);
 [[nodiscard]]
-auto CheckClosureParameters(const Program& program, Source& source, const Function& function) -> SemaBailKind;
+auto CheckClosureParameters(const Program& program, Source& source, const Function& f) -> SemaBailKind;
 [[nodiscard]]
-auto CheckRequirementSources(Source& source, const Interface& interface, const Function& requirement,
-                             const RequirementParts& parts) -> SemaBailKind;
-auto MentionsRefAssociated(const Interface& interface, const Type& type) -> bool;
+auto CheckRequirementSources(Source& source, const Interface& interface, const Function& r,
+                             const RequirementParts& requirementParts) -> SemaBailKind;
+auto MentionsRefAssociated(const Interface& interface, const Type& t) -> bool;
 [[nodiscard]]
-auto CheckLendingImplementation(Source& source, const Interface& interface, const Function& requirement,
-                                const Function& implementation) -> SemaBailKind;
+auto CheckLendingImplementation(Source& source, const Interface& interface, const Function& r, const Function& f)
+    -> SemaBailKind;
 [[nodiscard]]
-auto CheckLendingRequirement(Source& source, const Interface& interface, const Function& requirement) -> SemaBailKind;
+auto CheckLendingRequirement(Source& source, const Interface& interface, const Function& r) -> SemaBailKind;
 
 } // namespace Agni

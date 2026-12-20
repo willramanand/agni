@@ -129,7 +129,7 @@ struct IrTypeNode {
   // union_members[i] at offset 0 (FunctionBuilder::field, FieldOffset); empty
   // otherwise.
   std::vector<IrType> union_members = {};
-  // Named struct of a `@Layout::packed[(N)]` record (H3.2a): source field i has
+  // Named struct of a `@layout::packed[(N)]` record (H3.2a): source field i has
   // shape packed_members[i].shape (its body member may be a `[S x i8]`
   // stand-in) and the place alignment packed_members[i].align (< its natural
   // alignment, 0 = natural).

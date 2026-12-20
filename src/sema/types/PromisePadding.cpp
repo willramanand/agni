@@ -101,7 +101,15 @@ auto ProbeTypeLayout(const Program& program, const Type& t, const std::vector<Ge
     }
     case Type::Form::Named:
         break;
-    default:
+    case Type::Form::Optional:
+    case Type::Form::SharedReference:
+    case Type::Form::MutableReference:
+    case Type::Form::Owner:
+    case Type::Form::Result:
+    case Type::Form::Pointer:
+    case Type::Form::ConstPointer:
+    case Type::Form::Interface:
+    case Type::Form::FnPointer:
         return std::nullopt;
     }
     if (const auto k_Bits = static_cast<uint64_t>(t.Bits()))

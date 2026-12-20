@@ -52,7 +52,7 @@ public:
     {
     }
     [[nodiscard]]
-    auto Lower(const MatchPattern& pattern, const Type& type) const -> Pat;
+    auto Lower(const MatchPattern& pat, const Type& type) const -> Pat;
     // One rendered pattern per column, or nullopt for complete coverage.
     [[nodiscard]]
     auto Missing(const std::vector<Row>& rows, std::span<const Type> columns) const
@@ -70,7 +70,7 @@ private:
     auto LookupStructure(const Type& type) const -> const Structure*;
     [[nodiscard]]
     auto LookupEnumeration(const Type& type) const -> const Enumeration*;
-    static auto Covers(const Pat& pattern, const Ctor& ctor) -> bool;
+    static auto Covers(const Pat& pat, const Ctor& ctor) -> bool;
     auto Constructors(const Type& type, const std::vector<Row>& rows, std::vector<Ctor>& present,
                       std::vector<Ctor>& absent) const -> bool;
     [[nodiscard]]

@@ -19,7 +19,7 @@ auto OwnerUnit(const Program& program, const Module& module) -> Unit&;
 // visible. Resolves and reports nothing.
 struct VisibleAlias
 {
-    const Unit& m_Owner;
+    Unit& m_Owner;
     const TypeAlias& m_Alias;
 };
 auto FindVisibleAlias(Program& program, Unit& unit, const std::string& name) -> std::optional<VisibleAlias>;

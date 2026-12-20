@@ -1,8 +1,6 @@
 #include "sema/types/ResolveAlias.hpp"
 
 #include <cstdint>
-#include <exception>
-#include <iostream>
 #include <string>
 #include <vector>
 
@@ -30,10 +28,10 @@ void TestAliasScope()
     auto& unit = *program.m_Units.front();
     Module* owner = nullptr;
     Require(!FindGenericAlias(program, unit, "Value", &owner) && !owner, "ordinary alias treated as generic");
-    auto* value = FindGenericAlias(program, unit, "Value", &owner, true);
+    const auto* value = FindGenericAlias(program, unit, "Value", &owner, true);
     Require(value && owner == &unit.m_Module && value->m_Resolved && value->m_Level == 1 && value->m_Depth == 1,
             "ordinary alias resolution lost owner or depth");
-    auto* generic = FindGenericAlias(program, unit, "Id", &owner);
+    const auto* generic = FindGenericAlias(program, unit, "Id", &owner);
     Require(generic && generic->m_Resolved && generic->m_Generics.size() == 1,
             "generic alias template was not resolved");
     std::vector<GenericParam> outer(1);
@@ -121,15 +119,8 @@ void TestTypeBudget()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestAliasScope();
-        Agni::TestWorkerReplay();
-        Agni::TestTypeBudget();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestAliasScope();
+    Agni::TestWorkerReplay();
+    Agni::TestTypeBudget();
+    return 0;
 }

@@ -76,9 +76,16 @@ auto IsCCompatible(const Program& program, const Type& t, std::set<std::string>&
         // hold any `T`; it is reached through pointers only, never by value in C.
         return k_Found != program.m_Structures->end() && k_Found->second->m_CLayout && !t.m_Args;
     }
-    default:
+    case Type::Form::SharedReference:
+    case Type::Form::MutableReference:
+    case Type::Form::Owner:
+    case Type::Form::Result:
+    case Type::Form::Parameter:
+    case Type::Form::Interface:
+    case Type::Form::Tuple:
         return false;
     }
+    return false;
 }
 } // namespace
 auto IsCCompatible(const Program& program, const Type& t) -> bool

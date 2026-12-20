@@ -14,11 +14,10 @@ struct Program;
 struct Type;
 struct Unit;
 
-auto SpellsSelf(const Type& type) -> bool;
+auto SpellsSelf(const Type& t) -> bool;
 auto ResolveSelfArgs(Program& program, Unit& unit, const Interface* interface, const Type& want, const Type& self,
                      Span span) -> Type;
-auto AsyncRequirementBorrows(Program& program, Unit* owner, const Interface& interface, const Function& requirement)
-    -> bool;
+auto AsyncRequirementBorrows(Program& program, Unit* owner, const Interface& interface, const Function& r) -> bool;
 void AppendAsyncOpProjections(Program& program, GenericParam& ownerParam, const Type& selfType, Unit* owner,
                               const Interface& interface, Span span, const std::string& prefix);
 

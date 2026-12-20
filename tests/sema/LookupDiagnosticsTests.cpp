@@ -1,7 +1,5 @@
 #include "sema/LookupDiagnostics.hpp"
 
-#include <exception>
-#include <iostream>
 #include <memory>
 #include <string>
 #include <utility>
@@ -41,7 +39,11 @@ void TestLookup()
         return source.m_Diagnostics.back();
     };
     const auto& unknown = k_Diagnose("ArrayList", "");
-    Require(unknown.m_Code == "E0100" && unknown.m_Facts && unknown.m_Facts->m_Place == "ArrayList" &&
+    if (!unknown.m_Facts)
+    {
+        Testing::Fail("lookup lost name or module origin");
+    }
+    Require(unknown.m_Code == "E0100" && unknown.m_Facts->m_Place == "ArrayList" &&
                 unknown.m_Facts->m_Rule == "resolution.unknown-type" &&
                 unknown.m_Facts->m_Origin.at(0).m_Location.m_Bytes.m_Start == 7,
             "lookup lost name or module origin");
@@ -109,15 +111,8 @@ void TestLayout()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestLookup();
-        Agni::TestPath();
-        Agni::TestLayout();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestLookup();
+    Agni::TestPath();
+    Agni::TestLayout();
+    return 0;
 }

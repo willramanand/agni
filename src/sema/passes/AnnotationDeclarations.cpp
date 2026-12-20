@@ -85,28 +85,28 @@ auto Representable(const Program& program, const Type& t, std::set<std::string>&
 }
 auto AnnotationTargets(const BuiltinAnnotation& annotation) -> uint8_t
 {
-    uint8_t targets = 0;
+    unsigned targets = 0;
     const auto k_AddTarget = [&](const std::string& t)
     {
         if (t == "struct")
         {
-            targets |= 1U << 0;
+            targets |= 1U << 0U;
         }
         else if (t == "enum")
         {
-            targets |= 1U << 1;
+            targets |= 1U << 1U;
         }
         else if (t == "field")
         {
-            targets |= 1U << 2;
+            targets |= 1U << 2U;
         }
         else if (t == "variant")
         {
-            targets |= 1U << 3;
+            targets |= 1U << 3U;
         }
         else if (t == "fn")
         {
-            targets |= 1U << 4;
+            targets |= 1U << 4U;
         }
     };
     if (annotation.m_Text)
@@ -118,7 +118,7 @@ auto AnnotationTargets(const BuiltinAnnotation& annotation) -> uint8_t
         k_AddTarget(more);
     }
 
-    return targets;
+    return static_cast<uint8_t>(targets);
 }
 } // namespace
 

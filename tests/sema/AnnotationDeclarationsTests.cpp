@@ -1,7 +1,5 @@
 #include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <iostream>
 #include <string_view>
 
 #include "CheckedModule.hpp"
@@ -63,14 +61,7 @@ void TestRejections()
 
 auto main() -> int
 {
-    try
-    {
-        Agni::TestAnnotationTargets();
-        Agni::TestRejections();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestAnnotationTargets();
+    Agni::TestRejections();
+    return 0;
 }

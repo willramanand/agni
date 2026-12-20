@@ -104,9 +104,9 @@ class LangItemInventory(unittest.TestCase):
                     text,
                 )
             if source == 'sema/capability/InstanceTraits.hpp':
-                # is_meta_descriptor() lacks Program context to query LangItem::Field..Method.
+                # IsMetaDescriptor() lacks Program context to query LangItem::Field..Method.
                 for meta_ty in ('Field', 'Variant', 'Type', 'Method'):
-                    text = text.replace(f'n == "std.meta.{meta_ty}"', '')
+                    text = text.replace(f'k_N == "std.meta.{meta_ty}"', '')
             for match in pattern.finditer(text):
                 self.fail(f'{source} uses a sealed role by spelling: {match[0]}')
 
@@ -125,7 +125,7 @@ class LangItemInventory(unittest.TestCase):
             self.assertIn('LiteralRole()', body)
             self.assertNotRegex(body, r'\bm_Name\b|\bname\b|_path\b')
 
-        source = compact(INDEX['sema/types/language_types.cpp'].read_text(encoding='utf-8'))
+        source = compact(INDEX['sema/types/LanguageTypes.cpp'].read_text(encoding='utf-8'))
         parameters = '(const Program& program, LangItem id, Source& source, Span span)'
         lookup = self.literal_body(source, 'RequireLangStruct' + parameters, 'const Structure*')
         resolver = self.literal_body(source, 'LangItemType' + parameters, 'Type')
@@ -149,7 +149,7 @@ class LangItemInventory(unittest.TestCase):
         declarations = 'syntax/Declarations.cpp' if 'syntax/Declarations.cpp' in INDEX else 'parser.cpp'
         language = [(entry, 'std.string.view'), (entry, 'std.ffi.cstr'),
                     (declarations, 'std.memory.core'),
-                    ('sema/types/simd.cpp', 'std.simd.Simd'),
+                    ('sema/types/Simd.cpp', 'std.simd.Simd'),
                     ('sema/check/GenericCalls.cpp', 'std.collection.array_list'),
                     ('sema/check/Interpolation.cpp', 'std.string'),
                     ('sema/check/Interpolation.cpp', 'std.string'),
@@ -227,7 +227,7 @@ class LangItemInventory(unittest.TestCase):
         for source, text in sources():
             if source == 'sema/check/GenericCalls.cpp':
                 # Fable Batch 3 ArrayList -> Slice coercion check (not a sealed role).
-                text = text.replace('root->module_name == "std.collection.array_list"', '')
+                text = text.replace('root->m_ModuleName == "std.collection.array_list"', '')
             self.assertNotRegex(text, pattern, source)
 
 

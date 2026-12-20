@@ -1,6 +1,4 @@
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <string>
 
 #include "CheckedModule.hpp"
@@ -103,15 +101,8 @@ void TestClosure()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestConditionalConformance();
-        Agni::TestCallableKind();
-        Agni::TestClosure();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestConditionalConformance();
+    Agni::TestCallableKind();
+    Agni::TestClosure();
+    return 0;
 }

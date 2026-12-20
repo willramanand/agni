@@ -342,7 +342,7 @@ auto InterfaceText(const Module& module) -> std::string
     // D-P2.20 (b5 audit): a pub static / `extern C let|var` is read in place by
     // importers: its type (layout, check; size and placement follow from it), the
     // storage an importer's declaration spells (symbol, thread-local,
-    // `@Layout::align`, `@link::dllimport`) and `var` (writes). Signature-phase
+    // `@layout::align`, `@link::dllimport`) and `var` (writes). Signature-phase
     // fields only: a summary prediction reads this text before the defining
     // unit's bodies run. The initializer image is not here: importers never fold
     // one.
@@ -536,9 +536,9 @@ auto InterfaceText(const Module& module) -> std::string
             // D475: a generic instance elsewhere maps `T.Name` through a statement's
             // resolved associated types, so a changed one must change the key (IS1
             // A5: was the legacy `impl` line).
-            if (c.m_StatementRecord && *c.m_StatementRecord < module.m_StatementRecords.size())
+            if (const auto k_Record = c.m_StatementRecord; k_Record && *k_Record < module.m_StatementRecords.size())
             {
-                for (const auto& a : module.m_StatementRecords[*c.m_StatementRecord].m_Types)
+                for (const auto& a : module.m_StatementRecords[*k_Record].m_Types)
                 {
                     out += " type ";
                     out += a.m_Name;
@@ -638,10 +638,10 @@ auto InterfaceText(const Module& module) -> std::string
             AppendSurfaceInt(out, static_cast<int>(f.m_CAbi));
             out += Agni::AbiName(f.m_Abi);
             out += " references=";
-            if (f.m_BorrowSource)
+            if (const auto k_BorrowSource = f.m_BorrowSource; k_BorrowSource)
             {
                 out += "from:";
-                AppendSurfaceInt(out, *f.m_BorrowSource);
+                AppendSurfaceInt(out, *k_BorrowSource);
                 for (const size_t k_Field : f.m_BorrowField)
                 {
                     out.push_back('.');

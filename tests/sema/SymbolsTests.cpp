@@ -1,8 +1,6 @@
 #include "sema/body/Symbols.hpp"
 
 #include <cstdint>
-#include <exception>
-#include <iostream>
 #include <string>
 
 #include "analysis/ResolutionIndex.hpp"
@@ -117,14 +115,7 @@ void TestBudgets()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestBindings();
-        Agni::TestBudgets();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestBindings();
+    Agni::TestBudgets();
+    return 0;
 }

@@ -16,8 +16,8 @@ auto ReadsNominalPlain(const Type& type) -> bool;
 auto ReadsNominalMarker(const Type& type) -> bool;
 auto ReadsNominalReloadSafe(const Type& type) -> bool;
 
-auto SatisfiesNoDrop(const Type& type, const GenericParam* declared) -> bool;
-auto SatisfiesOwned(const Type& type, const GenericParam* declared) -> bool;
-auto TryStructuralBound(Source& source, GenericParam& parameter, const std::string& path, bool shadowed) -> bool;
+auto SatisfiesNoDrop(const Type& t, const GenericParam* declared) -> bool;
+auto SatisfiesOwned(const Type& t, const GenericParam* declared) -> bool;
+auto TryStructuralBound(Source& source, GenericParam& p, const std::string& path, bool shadowed) -> bool;
 
 } // namespace Agni

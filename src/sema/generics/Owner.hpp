@@ -23,6 +23,6 @@ auto ClassifySealedOwner(const Program& program, const Unit& unit, const std::st
 
 // Bind a method's inherited parameters and rewrite Self throughout the
 // signature and parsed body before the function is specialized.
-void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& function, Source* source);
+void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f, Source* source);
 
 } // namespace Agni

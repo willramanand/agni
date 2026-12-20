@@ -1,7 +1,5 @@
 #include "sema/body/Destructure.hpp"
 
-#include <exception>
-#include <iostream>
 #include <memory>
 #include <string>
 
@@ -86,23 +84,16 @@ void TestLinearUse()
     FailUnconsumed(program, source, ticket.m_Type, "missing input", {1, 4});
     const bool k_Failed = CurrentThreadBail() == ThreadBailKind::Stop;
     ClearThreadBail();
-    Require(k_Failed && source.m_Diagnostics.back().m_Facts &&
-                source.m_Diagnostics.back().m_Facts->m_Rule == "linear.pattern",
-            "linear violation changed");
+    Require(k_Failed, "linear violation changed");
+    const auto& diagnostic = source.m_Diagnostics.back();
+    Require(diagnostic.m_Facts && diagnostic.m_Facts->m_Rule == "linear.pattern", "linear violation changed");
 }
 } // namespace
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestLocalTypes();
-        Agni::TestDestructure();
-        Agni::TestLinearUse();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestLocalTypes();
+    Agni::TestDestructure();
+    Agni::TestLinearUse();
+    return 0;
 }

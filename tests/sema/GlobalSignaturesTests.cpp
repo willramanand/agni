@@ -1,7 +1,5 @@
 #include "sema/passes/GlobalSignatures.hpp"
 
-#include <exception>
-#include <iostream>
 #include <vector>
 
 #include "CheckedModule.hpp"
@@ -70,15 +68,8 @@ void CheckBoundQueueLifetime()
 
 auto main() -> int
 {
-    try
-    {
-        Agni::CheckForeignRecovery();
-        Agni::CheckImportOwnership();
-        Agni::CheckBoundQueueLifetime();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::CheckForeignRecovery();
+    Agni::CheckImportOwnership();
+    Agni::CheckBoundQueueLifetime();
+    return 0;
 }

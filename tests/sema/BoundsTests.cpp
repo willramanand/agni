@@ -1,7 +1,5 @@
 #include "sema/generics/Bounds.hpp"
 
-#include <exception>
-#include <iostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -159,16 +157,9 @@ void TestAsyncProjections()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestLocalBounds();
-        Agni::TestDeclaredBounds();
-        Agni::TestClosureBounds();
-        Agni::TestAsyncProjections();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestLocalBounds();
+    Agni::TestDeclaredBounds();
+    Agni::TestClosureBounds();
+    Agni::TestAsyncProjections();
+    return 0;
 }

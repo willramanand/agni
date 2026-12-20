@@ -60,15 +60,13 @@ auto Checker::AtomicMethodType(const Type& receiver, const std::string& name, Sp
     return value;
 }
 // The type `MemoryOrder` (std::atomic), loaded whenever Atomic<T> / a fence is in use.
-auto Checker::MemoryOrderType(Span span) const -> Type
+auto Checker::MemoryOrderType(Span span) -> Type
 {
     if (const auto* order = m_Program.LangEnum(LangItem::MemoryOrder))
     {
         return order->m_Type;
     }
-    // Private helper called only from non-const atomic_order.
-    const_cast<Checker*>(this)->FailNonthrowing(m_S, "E0801",
-                                                "atomic ordering requires the shipped MemoryOrder declaration", span);
+    FailNonthrowing(m_S, "E0801", "atomic ordering requires the shipped MemoryOrder declaration", span);
     return Type{};
 }
 // E0861: an ordering argument must be a `MemoryOrder` case written at the call
@@ -421,7 +419,13 @@ auto Checker::PointerMethodType(const Type& receiver, const std::string& name, c
 }
 void Checker::PointerMethod(E& e)
 {
-    const auto k_Info = *LookupPointerMethodInfo(e->m_Text);
+    const auto k_OptInfo = LookupPointerMethodInfo(e->m_Text);
+    if (!k_OptInfo)
+    {
+        FailNonthrowing(m_S, "E0102", "'" + e->m_Text + "' is a pointer method", e->m_Span);
+        return;
+    }
+    const auto k_Info = *k_OptInfo;
     Expression(e->m_Args[0]);
     if (Aborted())
     {

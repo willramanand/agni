@@ -1,7 +1,5 @@
 #include "sema/body/Materialize.hpp"
 
-#include <exception>
-#include <iostream>
 #include <memory>
 
 #include "base/StringHash.hpp"
@@ -74,13 +72,6 @@ void TestMaterialization()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestMaterialization();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestMaterialization();
+    return 0;
 }

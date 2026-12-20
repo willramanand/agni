@@ -24,11 +24,11 @@ class CSymbolTable
 public:
     static auto LinkName(const std::vector<BuiltinAnnotation>& annotations, const std::string& name) -> std::string;
     [[nodiscard]]
-    static auto CheckLocalAbi(Unit& unit, const Function& function) -> SemaBailKind;
+    static auto CheckLocalAbi(Unit& unit, const Function& f) -> SemaBailKind;
     [[nodiscard]]
-    static auto CheckGenericExport(Unit& unit, const Function& function) -> SemaBailKind;
+    static auto CheckGenericExport(Unit& unit, const Function& f) -> SemaBailKind;
     [[nodiscard]]
-    auto RegisterFunction(Unit& unit, const Function& function) -> SemaBailKind;
+    auto RegisterFunction(Unit& unit, const Function& f) -> SemaBailKind;
     [[nodiscard]]
     auto RegisterHydratedFunction(Unit& unit, size_t index) -> SemaBailKind;
     [[nodiscard]]
@@ -45,8 +45,8 @@ private:
     };
     struct Twin
     {
-        Unit* m_Unit;
-        size_t m_Function;
+        Unit* m_Unit = nullptr;
+        size_t m_Function = 0;
         Symbol m_First;
     };
     [[nodiscard]]

@@ -1,6 +1,4 @@
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <string_view>
 
 #include "CheckedModule.hpp"
@@ -96,15 +94,8 @@ void TestStatementMethods()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestRejections();
-        Agni::TestConditionalMarker();
-        Agni::TestStatementMethods();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestRejections();
+    Agni::TestConditionalMarker();
+    Agni::TestStatementMethods();
+    return 0;
 }

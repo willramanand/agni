@@ -1,7 +1,5 @@
 #include "sema/generics/TypeParameters.hpp"
 
-#include <exception>
-#include <iostream>
 #include <optional>
 #include <vector>
 
@@ -86,14 +84,7 @@ void TestNestedSlot()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestRestoration();
-        Agni::TestNestedSlot();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestRestoration();
+    Agni::TestNestedSlot();
+    return 0;
 }

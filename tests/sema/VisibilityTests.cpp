@@ -1,10 +1,7 @@
 #include "sema/Visibility.hpp"
 
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <memory>
-#include <stdexcept>
 #include <string>
 
 #include "CheckedModule.hpp"
@@ -127,15 +124,8 @@ void TestLiteralRole()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestVisibility();
-        Agni::TestInterfaceLookup();
-        Agni::TestLiteralRole();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestVisibility();
+    Agni::TestInterfaceLookup();
+    Agni::TestLiteralRole();
+    return 0;
 }

@@ -32,7 +32,7 @@ struct TargetPredicate
     std::vector<TargetPredicate> m_Children = {};
     Kind m_Kind = Kind::Leaf;
 };
-// H3.1a: one non-target built-in directive (`@Layout::align(16)`), checked
+// H3.1a: one non-target built-in directive (`@layout::align(16)`), checked
 // against the src/syntax/annotations.h registry at parse; number / text = its
 // literal argument, if any.
 struct BuiltinAnnotation

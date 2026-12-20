@@ -286,7 +286,7 @@ class Generator {
 
   // `c struct` / `c union` for a record definition; `agni_name` is its Agni
   // name (the typedef name for an anonymous `typedef struct { .. } T;`). A
-  // bit-field binds as `@Layout::bits(N)` (H3 storage layout = the C layout,
+  // bit-field binds as `@layout::bits(N)` (H3 storage layout = the C layout,
   // D-C253). RF1.e: the first named field of a record, looking through leading
   // anonymous members; it sits at the record's offset 0, so the enclosing
   // record's offset of it is the member's.

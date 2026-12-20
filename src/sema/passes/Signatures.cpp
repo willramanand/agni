@@ -72,7 +72,11 @@ auto RecordRuleStop(Source& source, DiagnosticRules::Rule rule, Span span, const
                     const std::string& operation, const std::string& note, std::string place = {},
                     std::initializer_list<DiagnosticRules::LocalOrigin> origins = {}) -> SemaBailKind
 {
-    auto d = DiagnosticRules::error(source, rule, span, std::move(message), std::move(operation), std::move(note));
+    auto d = DiagnosticRules::error(source, rule, span, message, operation, note);
+    if (!d.m_Facts)
+    {
+        return RecordStop(source, std::move(d));
+    }
     auto& facts = *d.m_Facts;
     facts.m_Place = std::move(place);
     for (const auto& item : origins)

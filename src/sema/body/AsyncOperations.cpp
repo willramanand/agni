@@ -186,7 +186,8 @@ auto EnsureAsyncOperation(Program& program, Unit& unit, Source& source, const Fu
     }
     (*program.m_Structures)[k_Name] = &op;
     program.m_ClosureEnvironments.push_back(std::move(made));
-    auto& asyncFunction = const_cast<Function&>(f); // the checker owns every unit's functions
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) -- public API takes const Function&; checker owns it
+    auto& asyncFunction = const_cast<Function&>(f);
     asyncFunction.m_AsyncOp = &op;
     // A generic field such as T* validates its pointee before the async
     // transform. Give a non-generic operation the same provisional layout

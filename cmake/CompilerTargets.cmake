@@ -379,6 +379,58 @@ set_source_files_properties(
   src/syntax/ParserCursor.cpp src/syntax/PathSpans.cpp src/syntax/PrimaryExpressions.cpp
   src/syntax/Selection.cpp src/syntax/Statements.cpp src/syntax/TypeDeclarations.cpp
   src/syntax/Types.cpp
+  src/sema/AssociatedTypes.cpp src/sema/Context.cpp src/sema/DeclarationIndex.cpp
+  src/sema/GpuLayout.cpp src/sema/ImportedSymbols.cpp src/sema/InstanceTypes.cpp
+  src/sema/Linear.cpp src/sema/LookupDiagnostics.cpp src/sema/MemberLookup.cpp
+  src/sema/NameLookup.cpp src/sema/Visibility.cpp src/sema/async/AsyncFrame.cpp
+  src/sema/async/AsyncLifting.cpp src/sema/async/AsyncQueries.cpp src/sema/body/AsyncOperations.cpp
+  src/sema/body/BorrowedResults.cpp src/sema/body/ClosureBorrows.cpp src/sema/body/ClosureContext.cpp
+  src/sema/body/ClosureRewrite.cpp src/sema/body/ClosureScan.cpp src/sema/body/ClosureScope.cpp
+  src/sema/body/Completion.cpp src/sema/body/DeclarationOwner.cpp src/sema/body/Destructure.cpp
+  src/sema/body/EditorLinks.cpp src/sema/body/Exhaustiveness.cpp src/sema/body/IntegerFolding.cpp
+  src/sema/body/IntrinsicMethods.cpp src/sema/body/LinearUse.cpp src/sema/body/LocalTypes.cpp
+  src/sema/body/MatchIntervals.cpp src/sema/body/Materialize.cpp src/sema/body/Merge.cpp
+  src/sema/body/NumericLiterals.cpp src/sema/body/PatternValues.cpp src/sema/body/References.cpp
+  src/sema/body/Schedule.cpp src/sema/body/Symbols.cpp src/sema/body/TaskPlan.cpp
+  src/sema/body/WaveDiagnostics.cpp src/sema/body/WorkerOutcome.cpp src/sema/capability/FormulaGraph.cpp
+  src/sema/capability/InstanceTraits.cpp src/sema/capability/TemplateFormulas.cpp src/sema/check/ArrayAndAsync.cpp
+  src/sema/check/BodyScheduling.cpp src/sema/check/BuiltinsAndPrimitives.cpp src/sema/check/ClosuresAndCoercions.cpp
+  src/sema/check/ConstantsAndStatics.cpp src/sema/check/ExpressionChecking.cpp src/sema/check/GenericCalls.cpp
+  src/sema/check/InterfaceCoercion.cpp src/sema/check/Interpolation.cpp src/sema/check/MatchChecking.cpp
+  src/sema/check/MetaAndMemory.cpp src/sema/check/MethodLookup.cpp src/sema/check/NumericAndSimd.cpp
+  src/sema/check/OperatorsAndHints.cpp src/sema/check/StatementChecking.cpp src/sema/check/TargetIntrinsics.cpp
+  src/sema/check/TypeHints.cpp src/sema/conformance/AssociatedChecks.cpp src/sema/conformance/AssociatedConstants.cpp
+  src/sema/conformance/DefaultMethods.cpp src/sema/conformance/InterfaceResolution.cpp src/sema/conformance/Registration.cpp
+  src/sema/conformance/Requirements.cpp src/sema/conformance/Rules.cpp src/sema/conformance/Targets.cpp
+  src/sema/const_eval/Machine.cpp src/sema/const_eval/MetaEval.cpp src/sema/const_eval/SubsetCheck.cpp
+  src/sema/effects/Decode.cpp src/sema/effects/Record.cpp src/sema/effects/Replay.cpp
+  src/sema/generics/Bindings.cpp src/sema/generics/BoundDiagnostics.cpp src/sema/generics/Bounds.cpp
+  src/sema/generics/CallableBounds.cpp src/sema/generics/ConcreteCalls.cpp src/sema/generics/ConstArguments.cpp
+  src/sema/generics/ConstEvaluation.cpp src/sema/generics/InstanceBorrows.cpp src/sema/generics/InstanceBounds.cpp
+  src/sema/generics/Instantiate.cpp src/sema/generics/InterfaceBounds.cpp src/sema/generics/MarkerBounds.cpp
+  src/sema/generics/Owner.cpp src/sema/generics/ParameterLookup.cpp src/sema/generics/Parameters.cpp
+  src/sema/generics/PlainBounds.cpp src/sema/generics/SelfTypes.cpp src/sema/generics/SettleInstances.cpp
+  src/sema/generics/StorePlan.cpp src/sema/generics/StructuralBounds.cpp src/sema/generics/VerdictBypass.cpp
+  src/sema/incremental/BodyCompatibility.cpp src/sema/incremental/RecheckRoot.cpp src/sema/incremental/StageBodies.cpp
+  src/sema/passes/AnnotationDeclarations.cpp src/sema/passes/BodySignatures.cpp src/sema/passes/CSignatures.cpp
+  src/sema/passes/CSymbols.cpp src/sema/passes/CapabilityPromises.cpp src/sema/passes/ConformanceDeclarations.cpp
+  src/sema/passes/DeclarationRecovery.cpp src/sema/passes/Declare.cpp src/sema/passes/DeferredAssertions.cpp
+  src/sema/passes/Deprecation.cpp src/sema/passes/DistinctTypes.cpp src/sema/passes/ErrorWraps.cpp
+  src/sema/passes/FunctionSignatures.cpp src/sema/passes/GlobalSignatures.cpp src/sema/passes/InterfaceSignatures.cpp
+  src/sema/passes/LanguageItems.cpp src/sema/passes/LayoutDirectives.cpp src/sema/passes/Layouts.cpp
+  src/sema/passes/MarkerDeclarations.cpp src/sema/passes/MarkerOverrides.cpp src/sema/passes/MethodSignatures.cpp
+  src/sema/passes/NominalSignatures.cpp src/sema/passes/PackedFields.cpp src/sema/passes/Prepare.cpp
+  src/sema/passes/ResultBorrows.cpp src/sema/passes/RuntimeSignatures.cpp src/sema/passes/SignatureBounds.cpp
+  src/sema/passes/Signatures.cpp src/sema/passes/TemplateSignatures.cpp src/sema/passes/TraitValidation.cpp
+  src/sema/passes/Units.cpp src/sema/surface/Dependencies.cpp src/sema/surface/Describe.cpp
+  src/sema/surface/DescribeDecls.cpp src/sema/surface/DescribeTypes.cpp src/sema/surface/Hash.cpp
+  src/sema/types/Aliases.cpp src/sema/types/ArrayStorage.cpp src/sema/types/CRepresentation.cpp
+  src/sema/types/EnumBacking.cpp src/sema/types/Facts.cpp src/sema/types/FrameLayout.cpp
+  src/sema/types/LanguageTypes.cpp src/sema/types/LayoutQueries.cpp src/sema/types/LengthFolding.cpp
+  src/sema/types/NominalLayout.cpp src/sema/types/PromisePadding.cpp src/sema/types/Resolve.cpp
+  src/sema/types/ResolveAlias.cpp src/sema/types/ResultPositions.cpp src/sema/types/ResultShape.cpp
+  src/sema/types/Simd.cpp src/sema/types/TemplateResolution.cpp src/sema/types/TypeLimits.cpp
+  src/sema/types/VoidResult.cpp
   PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
 # The no-op build check (P1c 15, D70): shared by file and project builds, no LLVM (the worker pool lives in
 # crux_frontend since P2 b3: the loader prefetches on it).

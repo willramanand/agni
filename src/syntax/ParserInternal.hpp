@@ -500,7 +500,7 @@ class Parser
     auto DirectiveAttachable() const -> bool;
     // A struct field's `@` stack: `@target` stays top-level only (E0122). H3.4a:
     // a field of a
-    // `@Layout::gpu` record also takes `@Layout::vec` (GpuField); elsewhere it is
+    // `@layout::gpu` record also takes `@layout::vec` (GpuField); elsewhere it is
     // E0801. H9.2b: a `c struct` field also takes `@link::name` (CField).
     auto ParseFieldBuiltins(bool gpuRecord = false, bool cRecord = false, bool allowUser = true,
                             std::vector<UserAnnotation>* fieldUsers = nullptr) -> std::vector<BuiltinAnnotation>;

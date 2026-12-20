@@ -2,8 +2,6 @@
 
 #include <atomic>
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <memory>
 #include <string>
 
@@ -35,7 +33,7 @@ void TestInterfaceArguments()
     const auto k_Self = [&]
     {
         ++calls;
-        return k_Target;
+        return Type{k_Target};
     };
     const auto k_Omitted = ResolveInterface(program, unit, Type{"Pair"}, {1, 2}, k_Self);
     Require(calls == 1 && k_Omitted.m_Owner == &unit && k_Omitted.m_Home == &unit.m_Module &&
@@ -192,17 +190,10 @@ void TestRequirementParts()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestSafetyDiagnostics();
-        Agni::TestInterfaceArguments();
-        Agni::TestSafetyCutoff();
-        Agni::TestSafetyRegistration();
-        Agni::TestRequirementParts();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestSafetyDiagnostics();
+    Agni::TestInterfaceArguments();
+    Agni::TestSafetyCutoff();
+    Agni::TestSafetyRegistration();
+    Agni::TestRequirementParts();
+    return 0;
 }

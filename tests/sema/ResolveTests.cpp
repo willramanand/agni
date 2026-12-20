@@ -1,8 +1,6 @@
 #include "sema/types/Resolve.hpp"
 
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <limits>
 #include <memory>
 #include <string>
@@ -104,15 +102,8 @@ void TestWorkerStorage()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestTemplates();
-        Agni::TestSimd();
-        Agni::TestWorkerStorage();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestTemplates();
+    Agni::TestSimd();
+    Agni::TestWorkerStorage();
+    return 0;
 }

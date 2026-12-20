@@ -1,5 +1,3 @@
-#include <exception>
-#include <iostream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -97,13 +95,6 @@ void TestReplay()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestReplay();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestReplay();
+    return 0;
 }

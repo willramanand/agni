@@ -1,8 +1,5 @@
 #include "sema/passes/NominalSignatures.hpp"
 
-#include <exception>
-#include <iostream>
-
 #include "CheckedModule.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
@@ -37,12 +34,12 @@ void CheckTemplateFields()
 }
 void CheckNamedLayoutArguments()
 {
-    const auto k_Program = Testing::CheckModule("@Layout::align(A) struct Flags {@Layout::bits(B) field:u8;} const "
+    const auto k_Program = Testing::CheckModule("@layout::align(A) struct Flags {@layout::bits(B) field:u8;} const "
                                                 "A:u32=4; const B:u32=3;");
     const auto& record = k_Program.m_Units.front()->m_Module.m_Structures.front();
     Require(record.m_Annotations.at(0).m_Number == 4 && record.m_Fields.at(0).m_Annotations.at(0).m_Number == 3,
             "layout directives missed later named constants");
-    const auto k_Invalid = Testing::CheckModule("struct Flags {@Layout::bits(W) field:u8;} const W:u32=9;", true);
+    const auto k_Invalid = Testing::CheckModule("struct Flags {@layout::bits(W) field:u8;} const W:u32=9;", true);
     const auto& unit = *k_Invalid.m_Units.front();
     Require(unit.m_Source->m_Diagnostics.front().m_Code == "E0842" && unit.m_Module.m_Structures.front().m_Poisoned,
             "out of range bit width escaped field validation");
@@ -62,15 +59,8 @@ void CheckDefaultBodyOwnership()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::CheckTemplateFields();
-        Agni::CheckNamedLayoutArguments();
-        Agni::CheckDefaultBodyOwnership();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::CheckTemplateFields();
+    Agni::CheckNamedLayoutArguments();
+    Agni::CheckDefaultBodyOwnership();
+    return 0;
 }

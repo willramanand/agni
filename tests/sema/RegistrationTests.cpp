@@ -1,7 +1,5 @@
 #include "sema/conformance/Registration.hpp"
 
-#include <exception>
-#include <iostream>
 #include <map>
 #include <string>
 #include <vector>
@@ -93,14 +91,7 @@ void TestOperationReadiness()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestConstantClaims();
-        Agni::TestOperationReadiness();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestConstantClaims();
+    Agni::TestOperationReadiness();
+    return 0;
 }

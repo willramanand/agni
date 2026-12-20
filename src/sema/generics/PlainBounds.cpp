@@ -458,7 +458,13 @@ auto ZeroValidFailure(const Program& program, const Type& t, std::set<std::strin
         return k_Shown() + " is non-null (zero is not a valid value; use `" + DisplayDiagnosticType(program, t) + "?`)";
     case Type::Form::Named:
         break;
-    default:
+    case Type::Form::SharedReference:
+    case Type::Form::MutableReference:
+    case Type::Form::Owner:
+    case Type::Form::Result:
+    case Type::Form::Parameter:
+    case Type::Form::Interface:
+    case Type::Form::Tuple:
         return k_Shown() + " has no all-zero value";
     }
     if (t.Integer() || t.Floating() || t.Simd())

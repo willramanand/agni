@@ -1,5 +1,3 @@
-#include <exception>
-#include <iostream>
 #include <set>
 #include <string>
 #include <string_view>
@@ -36,8 +34,8 @@ void TestNested()
 
 void TestRecordRules()
 {
-    const auto k_Program = CheckModule("c union U{a:u8;b:u64;} @Layout::packed(1) c struct P{a:u8;b:u64;} "
-                                       "@Layout::align(16) struct A{x:u8;}");
+    const auto k_Program = CheckModule("c union U{a:u8;b:u64;} @layout::packed(1) c struct P{a:u8;b:u64;} "
+                                       "@layout::align(16) struct A{x:u8;}");
     const auto& declarations = k_Program.m_Units[0]->m_Module.m_Structures;
     const auto k_Overlap = record_layout(k_Program, declarations.at(0));
     Require(k_Overlap.whole.m_Size == 8 && k_Overlap.whole.m_Align == 8 && k_Overlap.fields.at(1).offset == 0,
@@ -101,17 +99,10 @@ void TestLimit()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestNested();
-        Agni::TestRecordRules();
-        Agni::TestInstances();
-        Agni::TestLimit();
-        Agni::TestWorkerLayouts();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestNested();
+    Agni::TestRecordRules();
+    Agni::TestInstances();
+    Agni::TestLimit();
+    Agni::TestWorkerLayouts();
+    return 0;
 }

@@ -218,7 +218,7 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
         if (!value) {
           return std::nullopt;
         }
-        // H3.1b2: a field `@Layout::align(N)` above its natural alignment puts
+        // H3.1b2: a field `@layout::align(N)` above its natural alignment puts
         // a zero-byte marker right before it, so LLVM places it at the next
         // multiple of N; IrTypes::physical maps field numbers past the markers
         // (D698).

@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_SEMA_CHECKER_INTERNAL_HPP_
-#define AGNI_SRC_SEMA_CHECKER_INTERNAL_HPP_
+#pragma once
 
 #include <expected>
 #include "model/SummaryStale.hpp"
@@ -236,18 +235,23 @@ struct ExpectedType
     constexpr ExpectedType() noexcept : m_Ptr(nullptr)
     {
     }
+    // NOLINTNEXTLINE(google-explicit-constructor) -- Intentional implicit ExpectedType adapter conversion.
     constexpr ExpectedType(std::nullopt_t) noexcept : m_Ptr(nullptr)
     {
     }
+    // NOLINTNEXTLINE(google-explicit-constructor) -- Intentional implicit ExpectedType adapter conversion.
     constexpr ExpectedType(const Type* p) noexcept : m_Ptr(p)
     {
     }
+    // NOLINTNEXTLINE(google-explicit-constructor) -- Intentional implicit ExpectedType adapter conversion.
     constexpr ExpectedType(const Type& t) noexcept : m_Ptr(&t)
     {
     }
+    // NOLINTNEXTLINE(google-explicit-constructor) -- Intentional implicit ExpectedType adapter conversion.
     ExpectedType(const std::optional<Type>& o) noexcept : m_Ptr(o ? &*o : nullptr)
     {
     }
+    // NOLINTNEXTLINE(google-explicit-constructor) -- Intentional implicit ExpectedType adapter conversion.
     ExpectedType(const OptionalType& o) noexcept : m_Ptr(o ? &*o : nullptr)
     {
     }
@@ -273,6 +277,7 @@ struct ExpectedType
     {
         return m_Ptr ? *m_Ptr : fallback;
     }
+    // NOLINTNEXTLINE(google-explicit-constructor) -- Matches OptionalType implicit conversion to std::optional<Type>.
     operator std::optional<Type>() const
     {
         return m_Ptr ? std::optional<Type>(*m_Ptr) : std::nullopt;
@@ -631,7 +636,7 @@ private:
     // What each arm of a statement-form `if` does with its value.
     struct ArmTarget
     {
-        enum Kind
+        enum class Kind : uint8_t
         {
             Assign,
             Discard
@@ -676,7 +681,7 @@ private:
             local->m_Annotation = k_Type;
             local->m_MutableBinding = true;
             local->m_Symbol = m_Symbols.Bind(k_Name, k_Type, true, k_Span);
-            const ArmTarget k_Target{ArmTarget::Assign, k_Name, local->m_Symbol, k_Type};
+            const ArmTarget k_Target{ArmTarget::Kind::Assign, k_Name, local->m_Symbol, k_Type};
             auto form = IfStatement(*slot, k_Target);
             E read = LocalName(k_Name, local->m_Symbol, k_Type, k_Span);
             if (!borrowed && (k_Type.NeedsCleanup() || !k_Type.Copyable()))
@@ -761,7 +766,13 @@ private:
                 visit(visit, st.m_Expr->m_Args[0], false);
             }
             break;
-        default:
+        case Stmt::Kind::Block:
+        case Stmt::Kind::While:
+        case Stmt::Kind::For:
+        case Stmt::Kind::Break:
+        case Stmt::Kind::Continue:
+        case Stmt::Kind::Defer:
+        case Stmt::Kind::ConstFor:
             break;
         }
         const size_t k_Count = hoisted.size();
@@ -1001,7 +1012,7 @@ private:
     // type's alignment, which a packed field place may not have.
     auto NaturalAlignment(const Type& type) -> uint64_t;
     // H3.3a (history.md#layout-control "Bitfields", L18): a constant written to a
-    // `@Layout::bits(W)` field must fit W bits (run-time values: P0004 in lowering).
+    // `@layout::bits(W)` field must fit W bits (run-time values: P0004 in lowering).
     void BitConstant(uint64_t width, const Type& field, const Expr& value);
     // H3.3a (L19): a bitfield shares its storage unit's bytes, so it has no address.
     void RefuseBitfieldBorrow(const Expr& place, const std::string& what);
@@ -1129,7 +1140,7 @@ private:
     // The result type of an Atomic<T> method (hints), or nothing.
     auto AtomicMethodType(const Type& receiver, const std::string& name, Span span) -> std::optional<Type>;
     // The type `MemoryOrder` (std::atomic), loaded whenever Atomic<T> / a fence is in use.
-    auto MemoryOrderType(Span span) const -> Type;
+    auto MemoryOrderType(Span span) -> Type;
     // E0861: an ordering argument must be a `MemoryOrder` case written at the call
     // (`.acquire`, `MemoryOrder.acquire`) and valid for the operation (`role`).
     auto AtomicOrder(E& arg, std::string_view role) -> std::string;
@@ -1289,7 +1300,7 @@ private:
     auto HoldsLinear(const Type& t, std::optional<std::unordered_set<std::string_view>>& seen) const -> bool;
     // D666 / D668: one layout walker (laid_out), the IrTypes kept for the folded answers.
     Lowering::IrTypes m_LayoutTypes;
-    std::optional<Lowering::IrType> LayoutType(const Type& t, std::set<std::string>& open);
+    auto LayoutType(const Type& t, std::set<std::string>& open) -> std::optional<Lowering::IrType>;
     // H9.2b (D-C69): E0872 unless `t` is a table type (symbol_table_shape); `call` names
     // the call in the message.
     void LinkTableCheck(const Type& t, Span span, const std::string& call);
@@ -1590,7 +1601,7 @@ public:
     // evaluation failure is E0835 naming `what` (the constant context).
     // `always`: a call constant reading another one's parts (`K.f + 1`) runs with no call.
     void RunConstCalls(E& e, const std::string& what, bool always = false);
-    ConstEval::Generics ConstGenerics();
+    auto ConstGenerics() -> ConstEval::Generics;
     auto CallsConstFn(const Expr& e) const -> bool;
     // L-7 slice 3: a const fn's checked body within the v1 subset may run at compile time
     // (const_ready); anything else is E0901 naming the construct.
@@ -1623,7 +1634,7 @@ public:
         -> bool;
     // H4.3 (spec 12 rule 8, history.md#memory-model F): T must be Share and the initializer
     // constant (E0862). Fills what lowering emits: the byte image (empty = all zero: .bss), size,
-    // alignment (`@Layout::align` raises it) and placement (an InteriorMut inside = writable).
+    // alignment (`@layout::align` raises it) and placement (an InteriorMut inside = writable).
     void StaticValue(GlobalDeclaration& g);
     // Returns the static aggregate form if `init` is an array / literal / optional / enum
     // constructor (every sub-value folded into `g.image` at `offset`), else false.
@@ -1692,7 +1703,7 @@ public:
                             FailNonthrowing(m_S, "E0801", "unknown annotation '@" + ua.m_Path + "'", ua.m_PathSpan);
                             return;
                         }
-                        Module* targetMod = selected->first;
+                        const Module* targetMod = selected->first;
                         const std::string& member = selected->second;
                         const Unit* targetUnit = FindUnitByModule(m_Program, targetMod->m_Name);
                         const Structure* targetStruct = nullptr;
@@ -1850,7 +1861,7 @@ public:
         {
             if (!structure.m_UserAnnotations.empty())
             {
-                k_CheckList(structure.m_UserAnnotations, 1U << 0, "struct");
+                k_CheckList(structure.m_UserAnnotations, 1U << 0U, "struct");
                 if (Aborted())
                 {
                     return;
@@ -1860,7 +1871,7 @@ public:
             {
                 if (!f.m_UserAnnotations.empty())
                 {
-                    k_CheckList(f.m_UserAnnotations, 1U << 2, "field");
+                    k_CheckList(f.m_UserAnnotations, 1U << 2U, "field");
                     if (Aborted())
                     {
                         return;
@@ -1872,7 +1883,7 @@ public:
         {
             if (!enumeration.m_UserAnnotations.empty())
             {
-                k_CheckList(enumeration.m_UserAnnotations, 1U << 1, "enum");
+                k_CheckList(enumeration.m_UserAnnotations, 1U << 1U, "enum");
                 if (Aborted())
                 {
                     return;
@@ -1886,7 +1897,7 @@ public:
                 }
                 if (!variant.m_UserAnnotations.empty())
                 {
-                    k_CheckList(variant.m_UserAnnotations, 1U << 3, "variant");
+                    k_CheckList(variant.m_UserAnnotations, 1U << 3U, "variant");
                     if (Aborted())
                     {
                         return;
@@ -1896,7 +1907,7 @@ public:
                 {
                     if (!f.m_UserAnnotations.empty())
                     {
-                        k_CheckList(f.m_UserAnnotations, 1U << 2, "field");
+                        k_CheckList(f.m_UserAnnotations, 1U << 2U, "field");
                         if (Aborted())
                         {
                             return;
@@ -1909,7 +1920,7 @@ public:
         {
             if (!f.m_Poisoned && f.m_DestructorTarget.empty() && !f.m_UserAnnotations.empty())
             {
-                k_CheckList(f.m_UserAnnotations, 1U << 4, "fn");
+                k_CheckList(f.m_UserAnnotations, 1U << 4U, "fn");
                 if (Aborted())
                 {
                     return;
@@ -1935,5 +1946,3 @@ public:
 };
 
 } // namespace Agni
-
-#endif // AGNI_SRC_SEMA_CHECKER_INTERNAL_HPP_

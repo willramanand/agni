@@ -1,7 +1,5 @@
 #include "sema/passes/FunctionSignatures.hpp"
 
-#include <exception>
-#include <iostream>
 #include <string>
 
 #include "CheckedModule.hpp"
@@ -72,15 +70,8 @@ void CheckEntryOrder()
 
 auto main() -> int
 {
-    try
-    {
-        Agni::CheckReceiverAndDestructor();
-        Agni::CheckDeclaredAndAsyncLoans();
-        Agni::CheckEntryOrder();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::CheckReceiverAndDestructor();
+    Agni::CheckDeclaredAndAsyncLoans();
+    Agni::CheckEntryOrder();
+    return 0;
 }

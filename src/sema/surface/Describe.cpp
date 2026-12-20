@@ -529,9 +529,9 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
         if (c.m_Statement)
         {
             parts.m_Decl += " stmt";
-            if (c.m_StatementRecord && *c.m_StatementRecord < module.m_StatementRecords.size())
+            if (const auto k_Record = c.m_StatementRecord; k_Record && *k_Record < module.m_StatementRecords.size())
             {
-                for (const auto& a : module.m_StatementRecords[*c.m_StatementRecord].m_Types)
+                for (const auto& a : module.m_StatementRecords[*k_Record].m_Types)
                 {
                     parts.m_Decl += " type ";
                     parts.m_Decl += a.m_Name;
@@ -636,10 +636,10 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
             AppendSurfaceInt(parts.m_Decl, static_cast<int>(f.m_CAbi));
             parts.m_Decl += Agni::AbiName(f.m_Abi);
             parts.m_Decl += " references=";
-            if (f.m_BorrowSource)
+            if (const auto k_BorrowSource = f.m_BorrowSource; k_BorrowSource)
             {
                 parts.m_Decl += "from:";
-                AppendSurfaceInt(parts.m_Decl, *f.m_BorrowSource);
+                AppendSurfaceInt(parts.m_Decl, *k_BorrowSource);
                 for (const size_t k_Field : f.m_BorrowField)
                 {
                     parts.m_Decl.push_back('.');

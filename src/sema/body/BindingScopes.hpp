@@ -18,8 +18,8 @@ struct Constant;
 struct Binding
 {
     Type m_Type;
-    int m_Id;
-    bool m_Mut;
+    int m_Id = 0;
+    bool m_Mut = false;
     WideConstant m_Constant;
     std::optional<double> m_FloatingConstant = {};
     std::string m_LinkName;

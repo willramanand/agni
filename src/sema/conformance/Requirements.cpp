@@ -349,11 +349,11 @@ auto RequirementMatcher::MatchesNonThrowing(const Function& r, const Function& f
         auto local = c;
         const auto k_Self = SubstituteGeneric(m_Program, f, *c.m_Self, owner);
         local.m_Self = &k_Self;
-        for (auto& [k__, type] : local.m_Types)
+        for (auto& [k_Key, type] : local.m_Types)
         {
             type = SubstituteGeneric(m_Program, f, type, owner);
         }
-        for (auto& [k__, type] : local.m_Arguments)
+        for (auto& [k_Key, type] : local.m_Arguments)
         {
             type = SubstituteGeneric(m_Program, f, type, owner);
         }

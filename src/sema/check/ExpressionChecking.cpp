@@ -722,7 +722,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             }
             const bool k_Marked =
                 projected->m_Kind == Expr::Kind::Dereference && m_RawOperands.insert(projected).second;
-            struct Unmark
+            const struct Unmark
             {
                 std::unordered_set<const Expr*>& m_Set;
                 const Expr* m_Expr;
@@ -734,7 +734,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                         m_Set.erase(m_Expr);
                     }
                 }
-            } unmark{m_RawOperands, projected, k_Marked};
+            } k_Unmark{m_RawOperands, projected, k_Marked};
             const PlaceMark k_Operand{m_PlaceOperands, e->m_Args[0].Get()};
             Expression(e->m_Args[0]);
         }
@@ -1500,7 +1500,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             // callee name only, so unknown functions keep E0100.
             if (e->m_Kind == Expr::Kind::Call && !m_Scopes.HasLocalRoot(e->m_Text))
             {
-                auto* found = FindFunction(e->m_Text, e->m_Span);
+                const auto* found = FindFunction(e->m_Text, e->m_Span);
                 if (Aborted())
                 {
                     return;
@@ -1871,7 +1871,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         else if (k_Instance)
         {
             {
-                struct MetaRecvGuard
+                const struct MetaRecvGuard
                 {
                     bool& m_Flag;
                     bool m_Prev;
@@ -1879,7 +1879,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                     {
                         m_Flag = m_Prev;
                     }
-                } guard{m_AllowMetaReceiver, m_AllowMetaReceiver};
+                } k_Guard{m_AllowMetaReceiver, m_AllowMetaReceiver};
                 m_AllowMetaReceiver = true;
                 Expression(e->m_Args[0]);
             }
@@ -2816,7 +2816,10 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             }
             else if (e->m_Text == "~")
             {
-                v = e->m_Type.SignedInt() ? ~v : (~v) & Maximum(e->m_Type);
+                using UWide = unsigned _BitInt(256);
+                const auto k_Not = static_cast<UWide>(~static_cast<UWide>(v));
+                v = e->m_Type.SignedInt() ? static_cast<Wide>(k_Not)
+                                          : static_cast<Wide>(k_Not & static_cast<UWide>(Maximum(e->m_Type)));
             }
             e->m_Constant = v;
         }

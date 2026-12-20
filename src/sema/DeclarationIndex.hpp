@@ -35,8 +35,8 @@ public:
     [[nodiscard]]
     auto UnitFor(const Module& module) const -> Unit*;
     // Synthesized methods have no slot in the source function vector.
-    auto UnitFor(const Function* function) const -> const Unit*;
-    static auto IsDeclaredFunction(const Module& module, const Function* function) noexcept -> bool;
+    auto UnitFor(const Function* f) const -> const Unit*;
+    static auto IsDeclaredFunction(const Module& m, const Function* f) noexcept -> bool;
     [[nodiscard]]
     auto ArchOwner(size_t slot) const -> const Module*
     {

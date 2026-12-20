@@ -113,12 +113,12 @@ auto Checker::InferLiteral(E& e, const std::optional<Type>& expected, std::vecto
     }
     Module* owner = nullptr;
     // A variant payload `Opt.some { v: .. }` infers the enum's instance the same way.
-    Enumeration* variantOf = nullptr;
+    const Enumeration* variantOf = nullptr;
     const std::vector<Field>* fields = nullptr;
     std::string templateName = e->m_Text;
     if (const auto k_Dot = e->m_Text.find_last_of('.'); k_Dot != std::string::npos && k_Dot != 0)
     {
-        if (auto* en = FindTemplate(m_Program, m_Unit, e->m_Text.substr(0, k_Dot), &owner).second)
+        if (const auto* en = FindTemplate(m_Program, m_Unit, e->m_Text.substr(0, k_Dot), &owner).second)
         {
             for (const auto& v : en->m_Variants)
             {
@@ -131,7 +131,7 @@ auto Checker::InferLiteral(E& e, const std::optional<Type>& expected, std::vecto
             }
         }
     }
-    Structure* generic = variantOf ? nullptr : FindTemplate(m_Program, m_Unit, e->m_Text, &owner).first;
+    const Structure* generic = variantOf ? nullptr : FindTemplate(m_Program, m_Unit, e->m_Text, &owner).first;
     // A re-export in an incomplete std::ops overlay cannot redirect range syntax.
     if (e->m_Text == k_RangeAlias || e->m_Text == k_InclusiveRangeAlias)
     {
@@ -246,7 +246,8 @@ auto Checker::InferLiteral(E& e, const std::optional<Type>& expected, std::vecto
     std::vector<Type> args;
     for (size_t i = 0; i < bound.size(); ++i)
     {
-        if (!bound[i])
+        const auto& slot = bound[i];
+        if (!slot)
         {
             std::string message = "cannot infer type parameter '" + shape.m_Generics[i].m_Name + "' of '" +
                                   templateName + "' from its fields; write ";
@@ -257,15 +258,16 @@ auto Checker::InferLiteral(E& e, const std::optional<Type>& expected, std::vecto
             FailNonthrowing(m_S, "E0102", message, e->m_Span);
             return {};
         }
+        const Type& boundType = *slot;
         if (!shape.m_Generics[i].m_Ref && !shape.m_Generics[i].m_OwnedBound && !shape.m_Generics[i].m_FnSignature &&
-            StoresBorrow(*bound[i]))
+            StoresBorrow(boundType))
         {
-            RejectBorrowedArgument(m_Program, m_S, e->m_Span, generics[i], *bound[i], templateName,
+            RejectBorrowedArgument(m_Program, m_S, e->m_Span, generics[i], boundType, templateName,
                                    BoundOwner(m_Program, generics), false);
             return {};
         }
         if (!shape.m_Generics[i].m_Ref && shape.m_Generics[i].m_FnSignature && shape.m_Generics[i].m_TransferBound &&
-            StoresBorrow(*bound[i]))
+            StoresBorrow(boundType))
         {
             auto diagnostic = DiagnosticRules::error(
                 m_S, DiagnosticRules::borrow_transfer_capture, e->m_Span,
@@ -273,18 +275,21 @@ auto Checker::InferLiteral(E& e, const std::optional<Type>& expected, std::vecto
                     "' borrows its captures, but a Transfer closure may outlive this frame "
                     "(move them in with `fn [move x, ..]`)",
                 "pass-closure", "Pass a closure whose captures own their data for the lifetime of the task.");
-            diagnostic.m_Facts->m_Place = shape.m_Generics[i].m_Name;
+            if (diagnostic.m_Facts)
+            {
+                diagnostic.m_Facts->m_Place = shape.m_Generics[i].m_Name;
+            }
             RecordStop(m_S, std::move(diagnostic));
             return {};
         }
-        args.push_back(*bound[i]);
+        args.push_back(boundType);
     }
-    const Type k_Result = InstantiateType(m_Program, generic, variantOf, std::move(args), &m_Unit, e->m_Span);
+    Type result = InstantiateType(m_Program, generic, variantOf, std::move(args), &m_Unit, e->m_Span);
     if (Aborted())
     {
         return {};
     }
-    return k_Result;
+    return result;
 }
 auto Checker::LiteralType(const Expr& e, const std::optional<Type>& expected) -> Type
 {
@@ -295,7 +300,7 @@ auto Checker::LiteralType(const Expr& e, const std::optional<Type>& expected) ->
         return ResolveType(m_Program, m_Unit, written, e.m_Span);
     }
     Module* owner = nullptr;
-    if (auto* generic = FindTemplate(m_Program, m_Unit, e.m_Text, &owner).first; generic && expected)
+    if (const auto* generic = FindTemplate(m_Program, m_Unit, e.m_Text, &owner).first; generic && expected)
     {
         if (const auto k_Found = m_Program.m_Structures->find(expected->m_Name);
             k_Found != m_Program.m_Structures->end() && k_Found->second->m_InstanceOf == generic)
@@ -383,7 +388,7 @@ void Checker::AliasOwnerCall(const E& e)
         }
     }
     Module* owner = nullptr;
-    TypeAlias* alias = FindGenericAlias(m_Program, m_Unit, e->m_Text.substr(0, k_Dot), &owner, !e->m_TypeArgs);
+    const TypeAlias* alias = FindGenericAlias(m_Program, m_Unit, e->m_Text.substr(0, k_Dot), &owner, !e->m_TypeArgs);
     if (!alias || !owner || (alias->m_Generics.empty() != !e->m_TypeArgs))
     {
         return;
@@ -660,14 +665,14 @@ void Checker::StaticPath(Expr& e)
     size_t start = 0;
     while (!rest.empty() && start <= rest.size())
     {
-        const auto end = std::min(rest.find('.', start), rest.size());
+        const auto k_End = std::min(rest.find('.', start), rest.size());
         auto field = MakeExpr();
         field->m_Kind = Expr::Kind::Member;
-        field->m_Text = rest.substr(start, end - start);
+        field->m_Text = rest.substr(start, k_End - start);
         field->m_Span = e.m_Span;
         field->m_Args.push_back(std::move(chain));
         chain = std::move(field);
-        start = end + 1;
+        start = k_End + 1;
     }
     if (e.m_Kind == Expr::Kind::Call)
     {
@@ -1221,6 +1226,7 @@ auto Checker::AssociatedConstant(Expr& e, bool index) -> bool
                             e.m_Span);
             return true;
         }
+        Type resolvedType;
         if (!declared->m_Resolved)
         {
             if (g_ActiveBodyCtx && g_ActiveBodyCtx->m_Speculative)
@@ -1233,7 +1239,7 @@ auto Checker::AssociatedConstant(Expr& e, bool index) -> bool
             }
             const auto* scope = ActiveTypeParameters(m_Program);
             SetActiveTypeParameters(m_Program, nullptr);
-            struct Restore
+            const struct Restore
             {
                 Program& m_Program;
                 const std::vector<GenericParam>* m_Scope;
@@ -1241,19 +1247,35 @@ auto Checker::AssociatedConstant(Expr& e, bool index) -> bool
                 {
                     SetActiveTypeParameters(m_Program, m_Scope);
                 }
-            } restore{m_Program, scope};
-            const Type k_ResolvedConst = ResolveType(m_Program, *declaredUnit, declared->m_Type, declared->m_Span);
+            } k_Restore{m_Program, scope};
+            resolvedType = ResolveType(m_Program, *declaredUnit, declared->m_Type, declared->m_Span);
             if (Aborted())
             {
                 return true;
             }
-            const_cast<AssociatedConst*>(declared)->m_Resolved = k_ResolvedConst;
+            for (auto& iface : declaredUnit->m_Module.m_Interfaces)
+            {
+                if (&iface == owner)
+                {
+                    for (auto& c : iface.m_Constants)
+                    {
+                        if (&c == declared)
+                        {
+                            c.m_Resolved = resolvedType;
+                        }
+                    }
+                }
+            }
+        }
+        else
+        {
+            resolvedType = *declared->m_Resolved;
         }
         if (index)
         {
             m_Links.IndexName(e);
         }
-        e.m_Type = *declared->m_Resolved;
+        e.m_Type = resolvedType;
         e.m_BoundInterface = owner;
         e.m_Symbol = -1;
         e.m_LinkName = "crux_assoc$" + owner->m_ModuleName + '$' + owner->m_Name + '$' + k_Name;
@@ -2040,7 +2062,7 @@ auto Checker::FindMethod(const Type& receiverType, const std::string& name, Span
         {
             if (IsStatementMethodTarget(m_Program, type))
             {
-                auto* imp = ImplMethod(type, name, span, true);
+                const auto* imp = ImplMethod(type, name, span, true);
                 if (Aborted())
                 {
                     return nullptr;

@@ -1,7 +1,5 @@
 #include <cstddef>
-#include <exception>
 #include <initializer_list>
-#include <iostream>
 #include <string>
 #include <string_view>
 
@@ -49,7 +47,11 @@ void Alternatives(std::string_view literal, std::initializer_list<std::string_vi
         "enum A {t{v:f16}} enum B {t{v:f64}} fn f():A fails B{return .t{v:" + std::string(literal) + "};} fn main(){}",
         true);
     const Diagnostic& error = k_Program.m_Units[0]->m_Source->m_Diagnostics.at(0);
-    Require(error.m_Code == "E0102" && error.m_Facts && error.m_Facts->m_Rule == "result.constructor" &&
+    if (!error.m_Facts)
+    {
+        Testing::Fail("silent payload probe changed diagnostics");
+    }
+    Require(error.m_Code == "E0102" && error.m_Facts->m_Rule == "result.constructor" &&
                 error.m_Facts->m_Reviews.size() == expected.size(),
             "silent payload probe changed diagnostics");
     size_t i = 0;
@@ -90,13 +92,6 @@ void TestNumbers()
 
 auto main() -> int
 {
-    try
-    {
-        Agni::TestNumbers();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestNumbers();
+    return 0;
 }

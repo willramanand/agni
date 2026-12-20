@@ -12,7 +12,7 @@
 namespace Agni::ConstEval::Internal
 {
 
-Value Machine::AnnotationLookup(const std::vector<UserAnnotation>* list, const Type& ann, bool hasOnly)
+auto Machine::AnnotationLookup(const std::vector<UserAnnotation>* list, const Type& ann, bool hasOnly) -> Value
 {
     const UserAnnotation* hit = nullptr;
     if (list)
@@ -39,7 +39,7 @@ Value Machine::AnnotationLookup(const std::vector<UserAnnotation>* list, const T
     return Value{0};
 }
 
-Value Machine::MetaCall(const Expr& e)
+auto Machine::MetaCall(const Expr& e) -> Value
 {
     if (!m_Generics || !m_Generics->program)
     {

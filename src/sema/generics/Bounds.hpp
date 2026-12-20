@@ -22,6 +22,6 @@ enum class BoundSite
 void ResolveBounds(Program& program, Unit& unit, std::vector<GenericParam>& generics, BoundSite site);
 // Resolve once in the interface's defining unit. Only serial checks may
 // populate this cache. A null result means the associated type is unbounded.
-auto AssociatedTypeBound(Program& program, Unit& owner, const AssociatedType& associated) -> const GenericParam*;
+auto AssociatedTypeBound(Program& program, Unit& owner, const AssociatedType& a) -> const GenericParam*;
 
 } // namespace Agni

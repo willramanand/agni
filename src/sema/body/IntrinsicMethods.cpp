@@ -199,7 +199,7 @@ void SimdMethod::RegisterHint(const Type& receiver) const
 {
     if (m_Result == Result::Mask || m_Result == Result::Array)
     {
-        ResultType(receiver);
+        static_cast<void>(ResultType(receiver));
     }
 }
 auto SimdMethod::ResultType(Type receiver) const -> Type

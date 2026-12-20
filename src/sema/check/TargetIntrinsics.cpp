@@ -39,8 +39,8 @@ auto Agni::SymbolTableShape(const Program& program, const Type& t, std::string& 
         why = "symbol table " + DisplayDiagnosticType(program, t) + " has no fields to resolve";
         return false;
     }
-    // Word i must sit at i * pointer size: a `@Layout::packed` cap below one word or a field's
-    // `@Layout::align` / `@Layout::bits` would move it.
+    // Word i must sit at i * pointer size: a `@layout::packed` cap below one word or a field's
+    // `@layout::align` / `@layout::bits` would move it.
     const std::uint64_t k_Word = program.m_Target ? program.m_Target->pointer_bits / 8 : sizeof(void*);
     if (const auto k_Cap = Layout::PackedCap(structure.m_Annotations); k_Cap != 0 && k_Cap < k_Word)
     {
@@ -56,7 +56,7 @@ auto Agni::SymbolTableShape(const Program& program, const Type& t, std::string& 
             if (a.m_Space == "layout" && (a.m_Name == "align" || a.m_Name == "bits"))
             {
                 why = "field '" + field.m_Name + "' of symbol table " + DisplayDiagnosticType(program, t) +
-                      " carries `@Layout::" + a.m_Name +
+                      " carries `@layout::" + a.m_Name +
                       "`: a table field is exactly one pointer word at its natural place";
                 return false;
             }
@@ -125,19 +125,22 @@ namespace Agni
 
 namespace
 {
-void RecordRuleFailure(Checker& checker, Source& source, DiagnosticRules::Rule rule, Span span,
-                       const std::string& message, const std::string& operation, const std::string& note,
-                       const std::string& place = {}, std::initializer_list<DiagnosticRules::LocalOrigin> origins = {})
+void RecordRuleFailure(Checker& checker, Source& source, DiagnosticRules::Rule rule, Span span, std::string message,
+                       std::string operation, std::string note, std::string place = {},
+                       std::initializer_list<DiagnosticRules::LocalOrigin> origins = {})
 {
     auto diagnostic =
         DiagnosticRules::error(source, rule, span, std::move(message), std::move(operation), std::move(note));
-    auto& facts = *diagnostic.m_Facts;
-    facts.m_Place = std::move(place);
-    for (const auto& item : origins)
+    if (diagnostic.m_Facts)
     {
-        if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size())
+        auto& facts = *diagnostic.m_Facts;
+        facts.m_Place = std::move(place);
+        for (const auto& item : origins)
         {
-            facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
+            if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size())
+            {
+                facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
+            }
         }
     }
     checker.RecordStop(source, std::move(diagnostic));
@@ -278,8 +281,8 @@ auto MetaFieldVisible(const Structure& structure, const Field& field, const std:
 {
     return field.m_PublicSymbol || structure.m_ModuleName == siteModule || MetaFieldsAllOptIn(structure);
 }
-std::vector<MetaMethodEntry> MetaCollectMethods(const Program& program, const Structure& structure,
-                                                const std::string& siteModule)
+auto MetaCollectMethods(const Program& program, const Structure& structure, const std::string& siteModule)
+    -> std::vector<MetaMethodEntry>
 {
     const Structure& owner = structure.m_InstanceOf ? *structure.m_InstanceOf : structure;
     std::vector<MetaMethodEntry> out;
@@ -523,7 +526,7 @@ auto Checker::DefaultSelfHits() const -> const std::vector<std::pair<const Funct
 {
     return m_DefaultSelfEquatedHits;
 }
-std::unordered_set<std::string> Checker::DefaultInterfaceSelfParams(const Unit& u, const Function& fn)
+auto Checker::DefaultInterfaceSelfParams(const Unit& u, const Function& fn) -> std::unordered_set<std::string>
 {
     std::unordered_set<std::string> names;
     for (const auto& iface : u.m_Module.m_Interfaces)
@@ -750,7 +753,7 @@ void Checker::TargetFeatureDeclaration(const Function& f)
 }
 // H7.4: E0851 unless every feature `f` needs is enabled here: an `unsafe { }` block, the
 // enclosing fn's own features (with what they imply), a has_feature guard, or the profile.
-std::vector<std::string> Checker::EnabledTargetFeatures() const
+auto Checker::EnabledTargetFeatures() const -> std::vector<std::string>
 {
     std::vector<std::string> have;
     if (m_CurrentFunction)
@@ -924,7 +927,8 @@ auto Checker::VendorType(const Module& owner, std::string_view spelled, Span spa
 // lowering bakes it into a per-value thunk.
 void Checker::VendorImmediate(const ArchIntrinsic& row, const std::string& name, size_t index, const Expr& arg)
 {
-    const bool k_Known = arg.m_Constant && *arg.m_Constant >= -(Wide(1) << 40) && *arg.m_Constant <= (Wide(1) << 40);
+    static constexpr Wide k_ImmLimit = static_cast<Wide>(1ULL << 40U);
+    const bool k_Known = arg.m_Constant && *arg.m_Constant >= -k_ImmLimit && *arg.m_Constant <= k_ImmLimit;
     if (k_Known && arch_immediate_body(row, static_cast<long long>(*arg.m_Constant)))
     {
         return;
@@ -1254,7 +1258,7 @@ auto Checker::EnumNamed(const std::string& name, Span span, const std::shared_pt
         // `Alias.variant` qualifies through the alias like any other type use; a generic
         // alias takes the path's args (`OptA<u8>.some`, D477).
         Type written{name};
-        written.m_Args = std::move(args);
+        written.m_Args = args;
         const auto k_Type = ResolveType(m_Program, m_Unit, written, span);
         if (Aborted())
         {
@@ -1396,8 +1400,8 @@ auto Checker::VariantField(const Enumeration& enumeration, size_t variant, const
     FailNonthrowing(m_S, "E0100", "unknown enum payload field '" + name + "'", span);
     return {nullptr, 0};
 }
-std::vector<MatchArm::FieldTest::Range> Checker::ValidateSubpatternValues(const Type& type,
-                                                                          std::vector<MatchValuePattern>& values)
+auto Checker::ValidateSubpatternValues(const Type& type, std::vector<MatchValuePattern>& values)
+    -> std::vector<MatchArm::FieldTest::Range>
 {
     if (!type.Integer() && !type.Character())
     {
@@ -1433,12 +1437,12 @@ std::vector<MatchArm::FieldTest::Range> Checker::ValidateSubpatternValues(const 
         {
             return {};
         }
-        auto range = SubpatternRange(m_S, pattern, k_Low, k_High);
+        const auto k_Range = SubpatternRange(m_S, pattern, k_Low, k_High);
         if (Aborted())
         {
             return {};
         }
-        ranges.push_back(std::move(range));
+        ranges.push_back(k_Range);
     }
     return ranges;
 }

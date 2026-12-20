@@ -268,7 +268,7 @@ Value Backend::expression_value(const Expr& e) {
         }
         auto [ln, col] = source->Position(e.m_Span.m_Start);
         const auto label = box_label(payload).value(types);
-        // R5.1a: the payload's own alignment (`@Layout::align(64)` gets a 64-aligned block).
+        // R5.1a: the payload's own alignment (`@layout::align(64)` gets a 64-aligned block).
         const auto held = ir(payload);
         auto allocated = fn.call(
             module.callee("crux_allocate"),

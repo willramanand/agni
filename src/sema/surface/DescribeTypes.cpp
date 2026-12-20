@@ -128,10 +128,12 @@ void CompositeConstantText(const Expr& e, std::string& out)
     if (e.m_Constant)
     {
         const Wide k_Value = *e.m_Constant;
-        for (int word = 0; word < 4; ++word)
+        using Bits = unsigned _BitInt(256);
+        const auto k_Bits = static_cast<Bits>(k_Value);
+        for (unsigned word = 0; word < 4U; ++word)
         {
             out.push_back(' ');
-            AppendSurfaceInt(out, static_cast<uint64_t>(k_Value >> (64 * word)));
+            AppendSurfaceInt(out, static_cast<uint64_t>(k_Bits >> (64U * word)));
         }
     }
     else if (e.m_FloatingConstant)
@@ -262,10 +264,12 @@ void ConstFnSpeller::SpellExpr(const Expr& e)
     if (e.m_Constant)
     {
         const Wide k_Value = *e.m_Constant;
-        for (int word = 0; word < 4; ++word)
+        using Bits = unsigned _BitInt(256);
+        const auto k_Bits = static_cast<Bits>(k_Value);
+        for (unsigned word = 0; word < 4U; ++word)
         {
             m_Out.push_back(' ');
-            AppendSurfaceInt(m_Out, static_cast<uint64_t>(k_Value >> (64 * word)));
+            AppendSurfaceInt(m_Out, static_cast<uint64_t>(k_Bits >> (64U * word)));
         }
     }
     else if (e.m_FloatingConstant)
@@ -409,9 +413,34 @@ auto ProjectionExpr(const Function& f, const Expr& e) -> bool
         return (e.m_Text == "as_ptr" || e.m_Text == "cast" || e.m_Text == "cast_const") && k_Operand(1);
     case Expr::Kind::Cast:
         return e.m_Args.size() == 1 && e.m_Args[0] && e.m_Args[0]->m_Type.StringView() && k_Operand(1);
-    default:
+    case Expr::Kind::Integer:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Call:
+    case Expr::Kind::Unary:
+    case Expr::Kind::Binary:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Null:
+    case Expr::Kind::Present:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Borrow:
+    case Expr::Kind::Move:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::Temporary:
+    case Expr::Kind::PlaceValue:
+    case Expr::Kind::New:
+    case Expr::Kind::Variant:
+    case Expr::Kind::Match:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
+    case Expr::Kind::Index:
+    case Expr::Kind::Subslice:
+    case Expr::Kind::RawAddress:
         return false;
     }
+    return false;
 }
 
 void ProjectionSpell(const Function& f, const Expr& e, std::string& out)

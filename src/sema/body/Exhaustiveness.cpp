@@ -339,9 +339,9 @@ auto Space::CharacterText(Wide value) -> std::string
     }
     static constexpr char k_Digits[] = "0123456789abcdef";
     std::string hex;
-    for (auto v = static_cast<uint32_t>(value); hex.empty() || v != 0; v >>= 4)
+    for (auto v = static_cast<uint32_t>(value); hex.empty() || v != 0; v >>= 4U)
     {
-        hex.insert(hex.begin(), k_Digits[v & 0xF]);
+        hex.insert(hex.begin(), k_Digits[v & 0xFU]);
     }
     return "'\\u{" + hex + "}'";
 }

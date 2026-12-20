@@ -26,7 +26,7 @@ namespace Agni
 namespace
 {
 // H3.1b3 (D702, D692 leftover): folds the named const arguments of `directives`
-// (`@Layout:: align(PAGE)`) into `number` with the parser's literal range
+// (`@layout:: align(PAGE)`) into `number` with the parser's literal range
 // rules; E0802 when the name is no folded non-negative integer const of the
 // argument's range. Constants are checked first.
 auto FoldDirectiveConstants(Program& program, Unit& unit, std::vector<BuiltinAnnotation>& directives) -> SemaBailKind
@@ -40,7 +40,7 @@ auto FoldDirectiveConstants(Program& program, Unit& unit, std::vector<BuiltinAnn
         }
         auto& source = *unit.m_Source;
         const std::string k_Shown = "@" + a.m_Space + "::" + a.m_Name;
-        Module* target = &unit.m_Module;
+        const Module* target = &unit.m_Module;
         std::string member = *a.m_Constant;
         if (auto selected = FindModuleMember(program, unit, member))
         {
@@ -123,7 +123,7 @@ void ResolveLayoutDirectives(Program& program, const PhaseUnits& units, Declarat
         }
     }
 }
-// H3.3a (history.md#layout-control "Bitfields", L8, L20): `@Layout::bits(W)` on
+// H3.3a (history.md#layout-control "Bitfields", L8, L20): `@layout::bits(W)` on
 // a struct / `c struct` field of an integer type with 1 <= W <= its width
 // (`bool`: W = 1), else E0842. Native and packed records share the target's C
 // rule (H3.3b, D-C58, D814); a c union member takes none (E0801).
@@ -140,7 +140,7 @@ auto CheckBitfield(Source& source, const Structure& structure, const Field& fiel
     }
     if (structure.m_CUnion)
     {
-        return FailNonThrowing(source, "E0801", "@Layout::bits attaches to fields of struct, c struct", k_At->m_Span);
+        return FailNonThrowing(source, "E0801", "@layout::bits attaches to fields of struct, c struct", k_At->m_Span);
     }
     if (std::any_of(field.m_Annotations.begin(), field.m_Annotations.end(),
                     [](const auto& a)
@@ -151,7 +151,7 @@ auto CheckBitfield(Source& source, const Structure& structure, const Field& fiel
         // clang tests the unit straddle against the type's natural alignment, then
         // rounds the offset up to the explicit one; the engine does not model that
         // yet.
-        return FailNonThrowing(source, "E0901", "'@Layout::align' on a bitfield field is not modelled yet",
+        return FailNonThrowing(source, "E0901", "'@layout::align' on a bitfield field is not modelled yet",
                                k_At->m_Span);
     }
     const auto k_Width = k_At->m_Number.value_or(0);
@@ -159,7 +159,7 @@ auto CheckBitfield(Source& source, const Structure& structure, const Field& fiel
     if (t.m_Form != Type::Form::Named || (!t.Integer() && t.m_Name != "bool"))
     {
         return FailNonThrowing(source, "E0842",
-                               "@Layout::bits needs an integer field type; field '" + field.m_Name + "' has type " +
+                               "@layout::bits needs an integer field type; field '" + field.m_Name + "' has type " +
                                    DisplayType(t),
                                k_At->m_Span);
     }
@@ -167,7 +167,7 @@ auto CheckBitfield(Source& source, const Structure& structure, const Field& fiel
     if (k_Width == 0 || k_Width > k_Limit)
     {
         return FailNonThrowing(source, "E0842",
-                               "@Layout::bits(" + std::to_string(k_Width) + ") on field '" + field.m_Name +
+                               "@layout::bits(" + std::to_string(k_Width) + ") on field '" + field.m_Name +
                                    "' of type " + DisplayType(t) + " needs a width from 1 to " +
                                    std::to_string(k_Limit),
                                k_At->m_Span);

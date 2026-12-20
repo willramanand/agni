@@ -1,6 +1,4 @@
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <memory>
 #include <vector>
 
@@ -122,15 +120,8 @@ void TestFailureContext()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestConstruction();
-        Agni::TestDeferredBounds();
-        Agni::TestFailureContext();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestConstruction();
+    Agni::TestDeferredBounds();
+    Agni::TestFailureContext();
+    return 0;
 }

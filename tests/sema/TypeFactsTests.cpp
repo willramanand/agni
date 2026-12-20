@@ -1,8 +1,6 @@
 #include "model/TypeFacts.hpp"
 
 #include <cstdint>
-#include <exception>
-#include <iostream>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -131,15 +129,8 @@ void TestLinearScope()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestFacts();
-        Agni::TestAccounting();
-        Agni::TestLinearScope();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestFacts();
+    Agni::TestAccounting();
+    Agni::TestLinearScope();
+    return 0;
 }

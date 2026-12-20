@@ -31,7 +31,7 @@ struct IntegerMethod
 
 auto IsIntegerReceiver(const Type& receiver) -> bool;
 auto FindIntegerMethod(std::string_view name) -> const IntegerMethod*;
-auto IntegerBytesType(const Type& receiver) -> Type;
+auto IntegerBytesType(const Type& t) -> Type;
 
 struct FloatMethod
 {
@@ -73,6 +73,6 @@ struct SimdMethod
 };
 
 auto FindSimdMethod(const Type& receiver, std::string_view name) -> const SimdMethod*;
-auto SimdView(const Type& receiver, bool exclusive) -> Type;
+auto SimdView(const Type& t, bool exclusive) -> Type;
 
 } // namespace Agni

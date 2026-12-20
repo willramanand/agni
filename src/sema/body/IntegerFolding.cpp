@@ -25,23 +25,25 @@ auto FoldIntegerMethod(const Program& program, Source& source, std::string_view 
     {
         return std::nullopt; // int_method only admits integer types (bits > 0)
     }
-    const Bits k_Mask = (Bits{1} << k_W) - 1;
+    const Bits k_Mask = (Bits{1} << static_cast<unsigned>(k_W)) - 1;
     const Bits k_X = static_cast<Bits>(v) & k_Mask;
     const auto k_Bit = [&](int i)
     {
-        return ((k_X >> i) & 1) != 0;
+        return ((k_X >> static_cast<unsigned>(i)) & Bits{1}) != 0;
     };
     const auto k_SignedBack = [&](Bits r) -> Wide
     {
         r &= k_Mask;
-        return t.SignedInt() && ((r >> (k_W - 1)) & 1) ? static_cast<Wide>(r) - (Wide{1} << k_W) : static_cast<Wide>(r);
+        return t.SignedInt() && ((r >> static_cast<unsigned>(k_W - 1)) & Bits{1}) != 0
+                   ? static_cast<Wide>(r) - static_cast<Wide>(Bits{1} << static_cast<unsigned>(k_W))
+                   : static_cast<Wide>(r);
     };
     const auto k_Swapped = [&]
     {
         Bits r = 0;
         for (int i = 0; i < k_W / 8; ++i)
         {
-            r |= ((k_X >> (8 * i)) & 0xff) << (k_W - 8 - 8 * i);
+            r |= ((k_X >> static_cast<unsigned>(8 * i)) & Bits{0xff}) << static_cast<unsigned>(k_W - 8 - 8 * i);
         }
         return r;
     };
@@ -67,7 +69,8 @@ auto FoldIntegerMethod(const Program& program, Source& source, std::string_view 
     {
         const int k_K = static_cast<int>(static_cast<Bits>(n) % static_cast<Bits>(k_W));
         const int k_Left = op == "rotate_left" ? k_K : (k_W - k_K) % k_W;
-        return k_SignedBack(k_Left == 0 ? k_X : (k_X << k_Left) | (k_X >> (k_W - k_Left)));
+        return k_SignedBack(
+            k_Left == 0 ? k_X : (k_X << static_cast<unsigned>(k_Left)) | (k_X >> static_cast<unsigned>(k_W - k_Left)));
     }
     if (op == "swap_bytes" || op == "to_be" || op == "from_be")
     {
@@ -82,7 +85,7 @@ auto FoldIntegerMethod(const Program& program, Source& source, std::string_view 
         Bits r = 0;
         for (int i = 0; i < k_W; ++i)
         {
-            r |= static_cast<Bits>(k_Bit(i) ? 1 : 0) << (k_W - 1 - i);
+            r |= static_cast<Bits>(k_Bit(i) ? 1 : 0) << static_cast<unsigned>(k_W - 1 - i);
         }
         return k_SignedBack(r);
     }
@@ -95,7 +98,7 @@ auto FoldIntegerMethod(const Program& program, Source& source, std::string_view 
         Bits p = 1;
         while (p < k_X)
         {
-            p <<= 1;
+            p <<= 1U;
         }
         if (p > k_Mask)
         {
@@ -126,9 +129,11 @@ auto FoldIntegerBytes(std::string_view op, const Expr& bytes, const Type& t) -> 
         {
             return std::nullopt;
         }
-        r |= (static_cast<Bits>(*b->m_Constant) & 0xff) << (8 * i);
+        r |= (static_cast<Bits>(*b->m_Constant) & Bits{0xff}) << (8U * i);
     }
-    return t.SignedInt() && ((r >> (k_W - 1)) & 1) ? static_cast<Wide>(r) - (Wide{1} << k_W) : static_cast<Wide>(r);
+    return t.SignedInt() && ((r >> static_cast<unsigned>(k_W - 1)) & Bits{1}) != 0
+               ? static_cast<Wide>(r) - static_cast<Wide>(Bits{1} << static_cast<unsigned>(k_W))
+               : static_cast<Wide>(r);
 }
 
 } // namespace Agni

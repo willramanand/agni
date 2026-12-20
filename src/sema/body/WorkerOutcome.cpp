@@ -295,18 +295,18 @@ void ApplyWorkerState(Program& program, Unit& unit, const WorkerOutcome& out)
     {
         program.m_SnapshotReclaimFailed = true;
     }
-    for (const Structure* st : out.m_TouchedNonRootStructs)
+    for (Structure* st : out.m_TouchedNonRootStructs)
     {
         if (st)
         {
-            const_cast<Structure*>(st)->m_NonRootUsed = true;
+            st->m_NonRootUsed = true;
         }
     }
-    for (const Enumeration* en : out.m_TouchedNonRootEnums)
+    for (Enumeration* en : out.m_TouchedNonRootEnums)
     {
         if (en)
         {
-            const_cast<Enumeration*>(en)->m_NonRootUsed = true;
+            en->m_NonRootUsed = true;
         }
     }
 }

@@ -1,6 +1,5 @@
 #include "sema/body/ClosureScope.hpp"
 
-#include <iostream>
 #include <memory>
 #include <type_traits>
 
@@ -88,9 +87,10 @@ void TestScopeRestoration()
     Require(context.m_Scopes.Size() == 2 && context.m_Scopes.ModuleScope().at("shared").m_Id == 7 &&
                 context.m_Scopes.Current().at("local").m_Id == 2,
             "restoration lost shared module changes or local bindings");
-    Require(context.m_CurrentFunction == &outer && context.m_Result.m_Name == "u32" &&
-                context.m_HintCache[1].at(nullptr)->m_Name == "u8" && context.m_CastSite.m_Callee == &outer &&
-                context.m_FeatureGuards.at(0).at(0) == "feature" && context.m_StatementForms.size() == 1,
+    const auto& hint = context.m_HintCache[1].at(nullptr);
+    Require(context.m_CurrentFunction == &outer && context.m_Result.m_Name == "u32" && hint && hint->m_Name == "u8" &&
+                context.m_CastSite.m_Callee == &outer && context.m_FeatureGuards.at(0).at(0) == "feature" &&
+                context.m_StatementForms.size() == 1,
             "saved expressions lost");
     Require(context.m_ScopeFloor == 2 && context.m_UnsafeDepth == 5 && context.m_DeferDepth == 3 &&
                 context.m_LoopBreaks.size() == 1 && context.m_OwningClosureContext,

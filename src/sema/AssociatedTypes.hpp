@@ -38,6 +38,6 @@ auto AssociatedBoundMiss(Program& program, const GenericParam& parameter, const 
 // Revisit instances created before their declarations' conformances were known.
 void ReprojectInstanceFields(Program& program);
 // The first marker the concrete associated type fails, or nullptr.
-auto AssociatedMarkerMiss(const Program& program, const GenericParam& bound, const Type& type) -> const char*;
+auto AssociatedMarkerMiss(const Program& program, const GenericParam& bound, const Type& t) -> const char*;
 
 } // namespace Agni

@@ -14,6 +14,7 @@
 #include "diagnostics/Recovery.hpp"
 #include "language/LangItems.hpp"
 #include "model/Ast.hpp"
+#include "model/Clone.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/GenericParam.hpp"
@@ -233,9 +234,10 @@ private:
         }
         if (e.m_Count)
         {
-            // Declare time: the parser's tree is not shared yet (instance clones come
-            // later).
-            Rewrite(const_cast<Expr&>(*e.m_Count));
+            const AstArenaPauseGuard k_Pause;
+            auto count = std::make_shared<Expr>(std::move(*CloneAstExpr(*e.m_Count)));
+            Rewrite(*count);
+            e.m_Count = std::move(count);
         }
         for (auto& a : e.m_Args)
         {

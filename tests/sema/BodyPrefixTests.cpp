@@ -1,6 +1,4 @@
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <string>
 #include <string_view>
 
@@ -53,13 +51,6 @@ void TestPrefix()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestPrefix();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestPrefix();
+    return 0;
 }

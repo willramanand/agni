@@ -1,5 +1,3 @@
-#include <exception>
-#include <iostream>
 #include <string_view>
 #include <vector>
 
@@ -65,13 +63,6 @@ void TestBodies()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestBodies();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestBodies();
+    return 0;
 }

@@ -421,9 +421,9 @@ void CheckFnPinSignature(Source& src, const Detail::FnLookup& lookup, const Func
         if (p.m_Pinning && p.m_Type.m_Form != Type::Form::MutableReference)
         {
             auto d = DiagnosticRules::error(src, DiagnosticRules::pin_non_pin_mut,
-                                             p.m_Span.m_Start < p.m_Span.m_End ? p.m_Span : fn.m_Span,
-                                             "pin parameter '" + p.m_Name + "' must have '&mut' type", "pin.signature",
-                                             "Pin parameters accept '&mut T' references only.");
+                                            p.m_Span.m_Start < p.m_Span.m_End ? p.m_Span : fn.m_Span,
+                                            "pin parameter '" + p.m_Name + "' must have '&mut' type", "pin.signature",
+                                            "Pin parameters accept '&mut T' references only.");
             src.m_Diagnostics.push_back(std::move(d));
         }
     }
@@ -442,15 +442,14 @@ void CheckFnPinSignature(Source& src, const Detail::FnLookup& lookup, const Func
                 if (fn.m_Parameters[i].m_Pinning && !req.m_Parameters[i].m_Pinning)
                 {
                     const Parameter& p = fn.m_Parameters[i];
-                    auto d = DiagnosticRules::error(src, DiagnosticRules::pin_non_pin_mut,
-                                                     p.m_Span.m_Start < p.m_Span.m_End ? p.m_Span : fn.m_Span,
-                                                     "conformance method parameter '" + p.m_Name +
-                                                         "' cannot add 'pin' when interface requirement '" +
-                                                         req.m_Name + "' does not mark it 'pin'",
-                                                     "pin.signature",
-                                                     "Interface conformance methods inherit 'pin' from their "
-                                                     "requirement and "
-                                                     "cannot add extra 'pin' constraints.");
+                    auto d = DiagnosticRules::error(
+                        src, DiagnosticRules::pin_non_pin_mut, p.m_Span.m_Start < p.m_Span.m_End ? p.m_Span : fn.m_Span,
+                        "conformance method parameter '" + p.m_Name +
+                            "' cannot add 'pin' when interface requirement '" + req.m_Name + "' does not mark it 'pin'",
+                        "pin.signature",
+                        "Interface conformance methods inherit 'pin' from their "
+                        "requirement and "
+                        "cannot add extra 'pin' constraints.");
                     src.m_Diagnostics.push_back(std::move(d));
                 }
             }
@@ -533,11 +532,11 @@ auto CheckPinning(const Program& program, const Source& rootSource, const PinPar
             if (k_BadCopy)
             {
                 auto d = DiagnosticRules::error(src, DiagnosticRules::pin_copy_trait, st.m_Span,
-                                                 "fixed type '" + st.m_Name + "' cannot implement 'Copy' or 'Plain'",
-                                                 "pin.trait",
-                                                 "Self-referential async frames and '@task::fixed' types must "
-                                                 "remain at a "
-                                                 "single address and cannot be bitwise copied.");
+                                                "fixed type '" + st.m_Name + "' cannot implement 'Copy' or 'Plain'",
+                                                "pin.trait",
+                                                "Self-referential async frames and '@task::fixed' types must "
+                                                "remain at a "
+                                                "single address and cannot be bitwise copied.");
                 if (d.m_Facts)
                 {
                     d.m_Facts->m_Place = st.m_Name;
@@ -557,9 +556,9 @@ auto CheckPinning(const Program& program, const Source& rootSource, const PinPar
             if (k_BadCopy)
             {
                 auto d = DiagnosticRules::error(src, DiagnosticRules::pin_copy_trait, en.m_Span,
-                                                 "fixed enum '" + en.m_Name + "' cannot implement 'Copy' or 'Plain'",
-                                                 "pin.trait",
-                                                 "Fixed enums holding immovable values cannot be bitwise copied.");
+                                                "fixed enum '" + en.m_Name + "' cannot implement 'Copy' or 'Plain'",
+                                                "pin.trait",
+                                                "Fixed enums holding immovable values cannot be bitwise copied.");
                 if (d.m_Facts)
                 {
                     d.m_Facts->m_Place = en.m_Name;

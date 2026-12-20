@@ -590,19 +590,19 @@ void BorrowChecker::VerifyReturn(const Value& value, Span span)
             // A union of loans at a join loses correlations between branches.
             // A candidate outside the contract need not reach this return.
             const bool k_Certain = CertainReference(value, reference);
-            auto diagnostic = DiagnosticRules::error(
-                m_Source,
-                !k_Certain          ? DiagnosticRules::possible_return_source
-                : k_ReceiverDefault ? DiagnosticRules::borrow_return_receiver
-                                    : DiagnosticRules::borrow_return_input,
-                span, "returned reference must borrow from input '" + name + "'", "return",
-                !k_Certain          ? "The compiler cannot rule out another source. Return the "
-                                      "allowed "
-                                      "input directly on each branch."
-                : k_ReceiverDefault ? "A method result borrows from self by default. Return a "
-                                      "view of self or declare the intended input with `from`."
-                                    : "Return a view of an allowed input or review the result's "
-                                      "source contract.");
+            auto diagnostic =
+                DiagnosticRules::error(m_Source,
+                                       !k_Certain          ? DiagnosticRules::possible_return_source
+                                       : k_ReceiverDefault ? DiagnosticRules::borrow_return_receiver
+                                                           : DiagnosticRules::borrow_return_input,
+                                       span, "returned reference must borrow from input '" + name + "'", "return",
+                                       !k_Certain          ? "The compiler cannot rule out another source. Return the "
+                                                             "allowed "
+                                                             "input directly on each branch."
+                                       : k_ReceiverDefault ? "A method result borrows from self by default. Return a "
+                                                             "view of self or declare the intended input with `from`."
+                                                           : "Return a view of an allowed input or review the result's "
+                                                             "source contract.");
             if (!diagnostic.m_Facts.has_value())
             {
                 FailBorrow(m_Source, std::move(diagnostic));

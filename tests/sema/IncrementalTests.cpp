@@ -1,10 +1,9 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <iostream>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -67,7 +66,9 @@ void Require(bool value, const char* message)
 {
     if (!value)
     {
-        throw std::runtime_error(message);
+        std::fputs(message, stderr);
+        std::fputc('\n', stderr);
+        std::exit(1);
     }
 }
 
@@ -247,26 +248,19 @@ void TestItemPaths()
 
 auto main() -> int
 {
-    try
-    {
-        Agni::TestBodyEdit();
-        Agni::TestBodyStats();
-        Agni::TestBatch();
-        Agni::TestRollback();
-        Agni::TestBorrowRollback();
-        Agni::TestBorrowCancellation();
-        Agni::TestFallback(Agni::k_Plain, "module util; pub fn value():u32{return 2;}");
-        Agni::TestFallback(Agni::k_Plain, "module util; pub fn value():i32{return 2;");
-        Agni::TestFallback("module util; pub const fn value():i32{return 1;}",
-                           "module util; pub const fn value():i32{return 2;}");
-        Agni::TestFallback("module util; pub fn value():i32=>1;", "module util; pub fn value():i32=>2;");
-        Agni::TestFallback("module util; pub fn value<T>(a:T):T{return a;}",
-                           "module util; pub fn value<T>(a:T):T{return move a;}");
-        Agni::TestItemPaths();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestBodyEdit();
+    Agni::TestBodyStats();
+    Agni::TestBatch();
+    Agni::TestRollback();
+    Agni::TestBorrowRollback();
+    Agni::TestBorrowCancellation();
+    Agni::TestFallback(Agni::k_Plain, "module util; pub fn value():u32{return 2;}");
+    Agni::TestFallback(Agni::k_Plain, "module util; pub fn value():i32{return 2;");
+    Agni::TestFallback("module util; pub const fn value():i32{return 1;}",
+                       "module util; pub const fn value():i32{return 2;}");
+    Agni::TestFallback("module util; pub fn value():i32=>1;", "module util; pub fn value():i32=>2;");
+    Agni::TestFallback("module util; pub fn value<T>(a:T):T{return a;}",
+                       "module util; pub fn value<T>(a:T):T{return move a;}");
+    Agni::TestItemPaths();
+    return 0;
 }

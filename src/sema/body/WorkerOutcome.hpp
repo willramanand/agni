@@ -36,9 +36,9 @@ struct ConcreteGenericCall
 };
 struct VoidCallback
 {
-    size_t m_Slot;
+    size_t m_Slot = 0;
     Span m_Use;
-    const GenericParam* m_Bound;
+    const GenericParam* m_Bound = nullptr;
 };
 struct VoidCall
 {
@@ -87,8 +87,8 @@ struct WorkerOutcome
     std::vector<ProgramGenericCallEdge> m_GenericEdges;
     std::vector<VoidCall> m_VoidCallsOut;
     std::vector<std::pair<const Function*, std::string>> m_SelfHits;
-    std::vector<const Structure*> m_TouchedNonRootStructs;
-    std::vector<const Enumeration*> m_TouchedNonRootEnums;
+    std::vector<Structure*> m_TouchedNonRootStructs;
+    std::vector<Enumeration*> m_TouchedNonRootEnums;
     std::vector<const Module*> m_ImplicitImportUses;
     size_t m_DeltaAliasResultPositions = 0;
     size_t m_DeltaRootResultPositions = 0;

@@ -1,9 +1,8 @@
 #include "sema/body/WorkerContext.hpp"
 
 #include <cstdint>
-#include <exception>
-#include <iostream>
-#include <stdexcept>
+#include <cstdio>
+#include <cstdlib>
 #include <thread>
 #include <utility>
 
@@ -21,7 +20,9 @@ void Require(bool ok, const char* message)
 {
     if (!ok)
     {
-        throw std::runtime_error(message);
+        std::fputs(message, stderr);
+        std::fputc('\n', stderr);
+        std::exit(1);
     }
 }
 
@@ -86,13 +87,6 @@ void TestWorkerLifetime()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestWorkerLifetime();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestWorkerLifetime();
+    return 0;
 }

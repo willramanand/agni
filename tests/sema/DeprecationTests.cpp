@@ -1,7 +1,5 @@
 #include "sema/passes/Deprecation.hpp"
 
-#include <exception>
-#include <iostream>
 #include <string>
 #include <utility>
 
@@ -37,7 +35,11 @@ void TestWarning()
     global.m_Name = "old";
     global.m_Annotations.push_back(annotation);
     const auto k_Info = FindDeprecation(global.m_Annotations);
-    Require(k_Info && k_Info->m_Since == "0.5" && k_Info->m_Note == "choose another", "annotation fields changed");
+    if (!k_Info)
+    {
+        Testing::Fail("annotation fields changed");
+    }
+    Require(k_Info->m_Since == "0.5" && k_Info->m_Note == "choose another", "annotation fields changed");
     const Span k_Span{8, 11};
     {
         const DeprecatedOwnerGuard k_Owner(&global);
@@ -109,15 +111,8 @@ void TestUseSite()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestWarning();
-        Agni::TestComments();
-        Agni::TestUseSite();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestWarning();
+    Agni::TestComments();
+    Agni::TestUseSite();
+    return 0;
 }

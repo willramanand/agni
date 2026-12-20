@@ -9,7 +9,7 @@ struct Structure;
 struct Source;
 
 // Measure the checked operation after the async transform installs its fields.
-void MeasureAsyncFrame(Program& program, const Structure& operation, Source& source);
+void MeasureAsyncFrame(Program& program, const Structure& op, Source& source);
 
 // Invalidate all by-value parents before remeasuring finalized instances.
 // A parent cannot retain its child's provisional frame layout.

@@ -8,6 +8,6 @@ struct Unit;
 struct Source;
 struct Stmt;
 class BindingScopes;
-void CheckDestructure(Program& program, Unit& unit, Source& source, const BindingScopes& scopes, const Stmt& statement);
+void CheckDestructure(Program& program, Unit& unit, Source& s, const BindingScopes& scopes, const Stmt& st);
 
 } // namespace Agni

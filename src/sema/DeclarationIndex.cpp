@@ -96,7 +96,7 @@ void DeclarationIndex::BuildBodyIndexes(const Program& program)
     }
     m_ConformanceTargetMethod.clear();
     m_ConformanceTargetMethod.reserve(program.m_ConformanceMethods.size());
-    for (const auto& [k_Key, k__] : program.m_ConformanceMethods)
+    for (const auto& [k_Key, k_Unused] : program.m_ConformanceMethods)
     {
         const auto& [k_Interface, k_Target, k_Arguments, k_Requirement] = k_Key;
         m_ConformanceTargetMethod.emplace(k_Target, k_Requirement);

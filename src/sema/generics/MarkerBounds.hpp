@@ -19,10 +19,10 @@ enum class MarkerKind : uint8_t
     Transfer = 1,
     ReloadSafe = 2
 };
-auto MarkerType(const Program& program, const Type& type, MarkerKind kind) -> bool;
-auto MarkerType(const Program& program, const Type& type, bool share) -> bool;
-auto MarkerFailureTail(const Program& program, const Type& type, MarkerKind kind) -> std::string;
-auto MarkerFailureTail(const Program& program, const Type& type, bool share) -> std::string;
+auto MarkerType(const Program& program, const Type& t, MarkerKind kind) -> bool;
+auto MarkerType(const Program& program, const Type& t, bool share) -> bool;
+auto MarkerFailureTail(const Program& program, const Type& t, MarkerKind kind) -> std::string;
+auto MarkerFailureTail(const Program& program, const Type& t, bool share) -> std::string;
 void RejectMarkerBound(const Program& program, Source& source, Span span, const Type& argument,
                        const GenericParam& parameter, const Unit* owner, const std::string& bound,
                        const std::string& operation, const std::string& message, const std::string& hint);

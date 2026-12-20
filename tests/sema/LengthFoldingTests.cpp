@@ -1,7 +1,5 @@
 #include "sema/types/LengthFolding.hpp"
 
-#include <exception>
-#include <iostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -121,15 +119,8 @@ void TestConstRange()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestArithmetic();
-        Agni::TestSubstitution();
-        Agni::TestConstRange();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestArithmetic();
+    Agni::TestSubstitution();
+    Agni::TestConstRange();
+    return 0;
 }

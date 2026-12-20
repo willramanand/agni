@@ -40,7 +40,7 @@ struct BodyTaskKey
 // `(unit_index, is_synthesized, decl_index)` order for all eligible functions
 // in `unit_order`.
 auto PlanBodyTasks(const Program& program, const std::vector<size_t>& unitOrder, int32_t initialBaseSymbol,
-                   int32_t symbolStride = 1 << 16, bool includeSynthesized = true)
+                   int32_t symbolStride = static_cast<int32_t>(1U << 16U), bool includeSynthesized = true)
     -> std::expected<std::vector<BodyTaskKey>, std::string>;
 
 } // namespace Agni

@@ -115,23 +115,27 @@ auto MergeBodyResults(Program& program, std::vector<BodyResult>& results,
             }
         }
 
-        if (r.m_Loans && r.m_Key.m_UnitIndex < program.m_Units.size() && program.m_Units[r.m_Key.m_UnitIndex])
+        if (r.m_Key.m_UnitIndex < program.m_Units.size() && program.m_Units[r.m_Key.m_UnitIndex])
         {
-            auto& u = *program.m_Units[r.m_Key.m_UnitIndex];
-            Function* fn = nullptr;
-            if (!r.m_Key.m_IsSynthesized && r.m_Key.m_DeclIndex < u.m_Module.m_Functions.size())
+            if (auto& loansOpt = r.m_Loans; loansOpt.has_value())
             {
-                fn = &u.m_Module.m_Functions[r.m_Key.m_DeclIndex];
-            }
-            else if (r.m_Key.m_IsSynthesized && r.m_Key.m_DeclIndex < u.m_Module.m_SynthesizedMethods.size())
-            {
-                fn = u.m_Module.m_SynthesizedMethods[r.m_Key.m_DeclIndex].get();
-            }
-            if (fn)
-            {
-                fn->m_ReplacesParameters = std::move(r.m_Loans->m_ReplacesParameters);
-                fn->m_InferredReceiverView = std::move(r.m_Loans->m_InferredReceiverView);
-                fn->m_ReplacementCalls = std::move(r.m_Loans->m_ReplacementCalls);
+                auto loans = std::exchange(*loansOpt, BodyLocalLoans{});
+                auto& u = *program.m_Units[r.m_Key.m_UnitIndex];
+                Function* fn = nullptr;
+                if (!r.m_Key.m_IsSynthesized && r.m_Key.m_DeclIndex < u.m_Module.m_Functions.size())
+                {
+                    fn = &u.m_Module.m_Functions[r.m_Key.m_DeclIndex];
+                }
+                else if (r.m_Key.m_IsSynthesized && r.m_Key.m_DeclIndex < u.m_Module.m_SynthesizedMethods.size())
+                {
+                    fn = u.m_Module.m_SynthesizedMethods[r.m_Key.m_DeclIndex].get();
+                }
+                if (fn)
+                {
+                    fn->m_ReplacesParameters = std::move(loans.m_ReplacesParameters);
+                    fn->m_InferredReceiverView = std::move(loans.m_InferredReceiverView);
+                    fn->m_ReplacementCalls = std::move(loans.m_ReplacementCalls);
+                }
             }
         }
 

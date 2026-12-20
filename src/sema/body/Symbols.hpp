@@ -49,8 +49,8 @@ public:
     }
     auto Bind(const std::string& name, const Type& type, bool mut, Span span, WideConstant constant = {},
               std::optional<double> floatingConstant = {}) -> int;
-    void BindForeign(const GlobalDeclaration& global);
-    void BindStatic(const GlobalDeclaration& global, const std::string& name, Span span);
+    void BindForeign(const GlobalDeclaration& g);
+    void BindStatic(const GlobalDeclaration& g, const std::string& name, Span span);
     void RecordConstant(const Constant& constant);
     [[nodiscard]]
     auto IsForeign(int id) const -> bool

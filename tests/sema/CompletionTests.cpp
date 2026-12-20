@@ -1,7 +1,5 @@
 #include "sema/body/Completion.hpp"
 
-#include <exception>
-#include <iostream>
 #include <string>
 
 #include "analysis/ResolutionIndex.hpp"
@@ -85,14 +83,7 @@ void TestProbeKinds()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestProbeScope();
-        Agni::TestProbeKinds();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestProbeScope();
+    Agni::TestProbeKinds();
+    return 0;
 }

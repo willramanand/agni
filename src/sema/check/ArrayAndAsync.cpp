@@ -128,8 +128,8 @@ void Checker::Subslice(E& e, const std::optional<Type>& expected, int access)
     {
         const auto k_Length = static_cast<Wide>(k_Base.m_Length);
         const auto& start = e->m_Args[1]->m_Constant;
-        const WideConstant end = e->m_Args.size() > 2 ? e->m_Args[2]->m_Constant : WideConstant{k_Length};
-        if ((start && *start > k_Length) || (end && *end > k_Length) || (start && end && *start > *end))
+        const WideConstant k_End = e->m_Args.size() > 2 ? e->m_Args[2]->m_Constant : WideConstant{k_Length};
+        if ((start && *start > k_Length) || (k_End && *k_End > k_Length) || (start && k_End && *start > *k_End))
         {
             FailNonthrowing(m_S, "E0501", "constant slice range is out of bounds for " + k_Base.m_Name, e->m_Span);
             return;
@@ -473,7 +473,7 @@ auto Checker::WrapReturn(Stmt& st) -> bool
 }
 void Checker::SiteExpression(E& e, const Type& type, const Function* callee, size_t argument)
 {
-    struct Restore
+    const struct Restore
     {
         ConversionSite& m_Site;
         ConversionSite m_Outer;
@@ -481,7 +481,7 @@ void Checker::SiteExpression(E& e, const Type& type, const Function* callee, siz
         {
             m_Site = m_Outer;
         }
-    } restore{m_CastSite, m_CastSite};
+    } k_Restore{m_CastSite, m_CastSite};
     // Follow only the declared input(s) of a returned call through nested
     // calls. Other arguments can still borrow a local for the call.
     const bool k_Returned =
@@ -779,7 +779,7 @@ void Checker::AwaitExpression(E& e)
         return;
     }
     const bool k_SavedAllowAl = m_AllowAsyncLetAwait;
-    struct AllowGuard
+    const struct AllowGuard
     {
         bool& m_Flag;
         bool m_Saved;
@@ -787,7 +787,7 @@ void Checker::AwaitExpression(E& e)
         {
             m_Flag = m_Saved;
         }
-    } allowGuard{m_AllowAsyncLetAwait, k_SavedAllowAl};
+    } k_AllowGuard{m_AllowAsyncLetAwait, k_SavedAllowAl};
     m_AllowAsyncLetAwait = e->m_Args[0] && e->m_Args[0]->m_Kind == Expr::Kind::Name;
     Expression(e->m_Args[0]);
     m_AllowAsyncLetAwait = k_SavedAllowAl;

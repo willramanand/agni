@@ -1,8 +1,6 @@
 #include "sema/body/WorkerOutcome.hpp"
 
 #include <cstdint>
-#include <exception>
-#include <iostream>
 #include <memory>
 #include <vector>
 
@@ -91,10 +89,10 @@ void TestState()
     Program program;
     Unit unit{};
     WorkerOutcome worker;
-    const Structure k_Structure{};
-    const Enumeration k_Enumeration{};
-    worker.m_TouchedNonRootStructs = {nullptr, &k_Structure};
-    worker.m_TouchedNonRootEnums = {&k_Enumeration, nullptr};
+    Structure structure{};
+    Enumeration enumeration{};
+    worker.m_TouchedNonRootStructs = {nullptr, &structure};
+    worker.m_TouchedNonRootEnums = {&enumeration, nullptr};
     worker.m_DeltaAliasResultPositions = 3;
     worker.m_DeltaRootResultPositions = 4;
     worker.m_DeltaStdResultPositions = 5;
@@ -108,7 +106,7 @@ void TestState()
                 program.m_RootResultPositions == SIZE_MAX && unit.m_PackageResultPositions == SIZE_MAX,
             "result counters did not saturate");
     Require(program.m_ReclaimFailed && program.m_SnapshotReclaimFailed && program.m_HasConstFor &&
-                k_Structure.m_NonRootUsed && k_Enumeration.m_NonRootUsed,
+                structure.m_NonRootUsed && enumeration.m_NonRootUsed,
             "lost deferred worker state");
     unit.m_ShippedStd = true;
     unit.m_PackageResultPositions = 0;
@@ -124,14 +122,7 @@ void TestState()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestDraft();
-        Agni::TestState();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestDraft();
+    Agni::TestState();
+    return 0;
 }

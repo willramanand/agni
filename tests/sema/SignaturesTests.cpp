@@ -1,8 +1,7 @@
 #include <cstddef>
-#include <exception>
-#include <iostream>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -42,7 +41,9 @@ void Require(bool value, const char* message)
 {
     if (!value)
     {
-        throw std::runtime_error(message);
+        std::fputs(message, stderr);
+        std::fputc('\n', stderr);
+        std::exit(1);
     }
 }
 
@@ -63,7 +64,8 @@ void ExpectFailure(Program& program, std::string_view code, size_t begin, size_t
         Require(rule.empty() || (error.m_Facts && error.m_Facts->m_Rule == rule), "signature diagnostic rule changed");
         return;
     }
-    throw std::runtime_error("invalid declaration accepted");
+    std::fputs("invalid declaration accepted\n", stderr);
+    std::exit(1);
 }
 
 void Reject(std::string_view text, std::string_view code, size_t begin, size_t end, std::string_view message,
@@ -236,17 +238,10 @@ void TestLookupOrder()
 
 auto main() -> int
 {
-    try
-    {
-        Agni::TestCSymbols();
-        Agni::TestBorrowSignatures();
-        Agni::TestBinders();
-        Agni::TestOwners();
-        Agni::TestLookupOrder();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestCSymbols();
+    Agni::TestBorrowSignatures();
+    Agni::TestBinders();
+    Agni::TestOwners();
+    Agni::TestLookupOrder();
+    return 0;
 }

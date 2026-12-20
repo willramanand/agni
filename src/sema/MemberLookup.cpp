@@ -36,7 +36,7 @@ auto LookupUnit(const Program& program, const Module& module) -> Unit*
     {
         return program.m_CheckIndex->Declarations().UnitFor(module);
     }
-    for (auto& u : program.m_Units)
+    for (const auto& u : program.m_Units)
     {
         if (&u->m_Module == &module)
         {
@@ -45,7 +45,17 @@ auto LookupUnit(const Program& program, const Module& module) -> Unit*
     }
     return nullptr;
 }
+auto MutableModule(const Program& program, const Unit* found) -> Module*
+{
+    if (!found)
+    {
+        return nullptr;
+    }
+    auto* unit = LookupUnit(program, found->m_Module);
+    return unit ? &unit->m_Module : nullptr;
+}
 } // namespace
+// NOLINTNEXTLINE(misc-const-correctness) -- public overload preserves Program& -> Unit* return type
 auto FindDeclaringUnit(Program& program, const Module& module) -> Unit*
 {
     return LookupUnit(program, module);
@@ -57,10 +67,7 @@ auto FindDeclaringUnit(const Program& program, const Module& module) -> const Un
 
 auto ExactModule(const Program& program, const Unit& unit, const std::string& prefix) -> Module*
 {
-    // Every unit is owned mutable by `program`; exact_unit is const only to serve
-    // the LSP.
-    const auto* found = ExactUnit(program, unit, prefix);
-    return found ? &const_cast<Unit*>(found)->m_Module : nullptr;
+    return MutableModule(program, ExactUnit(program, unit, prefix));
 }
 // `prefix::name` through a module import: the module and the member's name in
 // it. A member the module only re-exports (`pub import`, R5.3d) resolves to the
@@ -79,7 +86,7 @@ auto ExactMember(Program& program, const Unit& unit, const std::string& prefix, 
     {
         return {&program.m_Units[k_Re->second.m_Unit]->m_Module, k_Re->second.m_Name};
     }
-    return {&const_cast<Unit*>(found)->m_Module, name};
+    return {MutableModule(program, found), name};
 }
 auto FindModuleMember(Program& program, Unit& unit, const std::string& name)
     -> std::optional<std::pair<Module*, std::string>>
@@ -107,7 +114,7 @@ auto FindModuleMember(Program& program, Unit& unit, const std::string& name)
                 return std::pair{&program.m_Units[k_Re->second.m_Unit]->m_Module,
                                  k_Re->second.m_Name + (k_First == std::string::npos ? "" : rest.substr(k_First))};
             }
-            return std::pair{&const_cast<Unit*>(found)->m_Module, std::move(rest)};
+            return std::pair{MutableModule(program, found), std::move(rest)};
         }
         boundary = boundary == 0 ? std::string::npos : name.find_last_of('.', boundary - 1);
     }

@@ -63,8 +63,8 @@ struct BodyCheckContext
     std::unordered_map<uint64_t, TypeFacts> m_LocalTypeFacts;
     WorkerLayouts m_LayoutCache;
 
-    std::vector<const Structure*> m_TouchedNonRootStructs;
-    std::vector<const Enumeration*> m_TouchedNonRootEnums;
+    std::vector<Structure*> m_TouchedNonRootStructs;
+    std::vector<Enumeration*> m_TouchedNonRootEnums;
     std::vector<const Module*> m_ImplicitImportUses;
     bool m_HasConstFor = false;
     bool m_ReclaimFailed = false;
@@ -83,6 +83,7 @@ struct BodyCheckContext
     BodyEffects m_ActiveEffects;
 };
 
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- thread-local worker ctx used across sema
 inline thread_local BodyCheckContext* g_ActiveBodyCtx = nullptr;
 
 inline auto ActiveWorkerLayouts() -> WorkerLayouts*
@@ -190,7 +191,7 @@ inline void DeferInstanceTask(DeferredInstanceRequest req) noexcept
 
 inline auto ActiveUnitSource(const Unit& u) noexcept -> Source*
 {
-    if (auto* ctx = g_ActiveBodyCtx; ctx && ctx->m_Speculative)
+    if (const auto* ctx = g_ActiveBodyCtx; ctx && ctx->m_Speculative)
     {
         if (ctx->m_Unit == &u && ctx->m_TaskSource)
         {

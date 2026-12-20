@@ -83,7 +83,7 @@ class Transform
     {
         std::string m_Name;
         const Type* m_Type;
-        enum ThreadMarker m_Marker;
+        ThreadMarker m_Marker{};
     };
     std::optional<Conflict> m_Conflict;
     bool m_Transfer = false;

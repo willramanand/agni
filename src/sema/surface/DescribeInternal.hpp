@@ -19,10 +19,10 @@ template <typename Int>
 inline void AppendSurfaceInt(std::string& out, Int v)
 {
     char buf[32];
-    const auto [k_Ptr, k_Ec] = std::to_chars(buf, buf + sizeof(buf), v);
-    if (k_Ec == std::errc{})
+    const auto k_Result = std::to_chars(buf, buf + sizeof(buf), v);
+    if (k_Result.ec == std::errc{})
     {
-        out.append(buf, static_cast<size_t>(k_Ptr - buf));
+        out.append(buf, static_cast<size_t>(k_Result.ptr - buf));
     }
 }
 

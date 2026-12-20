@@ -377,8 +377,8 @@ auto Parser::ParseVisibility(std::optional<Span>* stdOnly, bool* package) -> boo
             nxt == "linear" || nxt == "extern" || nxt == "export" || nxt == "@")
         {
             auto d = DiagnosticRules::error(m_Source, DiagnosticRules::visibility_public_keyword, Peek().m_Span,
-                                             "use 'pub' to expose a declaration", "declare-visibility",
-                                             "Replace `public` with `pub`.");
+                                            "use 'pub' to expose a declaration", "declare-visibility",
+                                            "Replace `public` with `pub`.");
             d.m_Fix = "pub";
             Fail(std::move(d));
             return false;
@@ -418,8 +418,8 @@ auto Parser::ParseVisibility(std::optional<Span>* stdOnly, bool* package) -> boo
     {
         const auto k_End = m_Tokens[m_Position + 2].m_Span.m_End;
         auto d = DiagnosticRules::error(m_Source, DiagnosticRules::visibility_pub_std, {k_Start.m_Start, k_End},
-                                         "`pub(std)` has been consolidated into `pub(pkg)`", "declare-visibility",
-                                         "Replace `pub(std)` with `pub(pkg)`.");
+                                        "`pub(std)` has been consolidated into `pub(pkg)`", "declare-visibility",
+                                        "Replace `pub(std)` with `pub(pkg)`.");
         d.m_Fix = "pub(pkg)";
         Fail(std::move(d));
         return false;

@@ -30,7 +30,7 @@ auto Checker::NaturalAlignment(const Type& type) -> uint64_t
     return k_Laid ? m_LayoutTypes.alignment(*k_Laid) : 1;
 }
 // H3.3a (history.md#layout-control "Bitfields", L18): a constant written to a
-// `@Layout::bits(W)` field must fit W bits (run-time values: P0004 in lowering).
+// `@layout::bits(W)` field must fit W bits (run-time values: P0004 in lowering).
 void Checker::BitConstant(uint64_t width, const Type& field, const Expr& value)
 {
     if (width == 0 || !value.m_Constant || !field.Integer() || width >= static_cast<uint64_t>(field.Bits()))
@@ -38,8 +38,10 @@ void Checker::BitConstant(uint64_t width, const Type& field, const Expr& value)
         return;
     }
     const bool k_IsSigned = field.SignedInt();
-    const Wide k_Low = k_IsSigned ? -(Wide{1} << (width - 1)) : Wide{0};
-    const Wide k_High = k_IsSigned ? (Wide{1} << (width - 1)) - 1 : (Wide{1} << width) - 1;
+    using UWide = unsigned _BitInt(256);
+    const Wide k_Low = k_IsSigned ? -static_cast<Wide>(UWide{1} << (width - 1U)) : Wide{0};
+    const Wide k_High =
+        k_IsSigned ? static_cast<Wide>((UWide{1} << (width - 1U)) - 1U) : static_cast<Wide>((UWide{1} << width) - 1U);
     if (*value.m_Constant < k_Low || *value.m_Constant > k_High)
     {
         FailNonthrowing(m_S, "E0842",
@@ -352,7 +354,8 @@ auto Checker::FunctionPointerOf(const Function& f, Span span, const Bindings* bo
             "take-function-pointer", "Use a direct call so the checker can track where borrowed arguments are stored.");
         const auto* owner = FindDeclarationOwner(m_Program, f);
         const auto k_At = DiagnosticRules::signature(f);
-        if (owner && owner->m_Source && k_At.m_Start < k_At.m_End && k_At.m_End <= owner->m_Source->m_Text.size())
+        if (diagnostic.m_Facts && owner && owner->m_Source && k_At.m_Start < k_At.m_End &&
+            k_At.m_End <= owner->m_Source->m_Text.size())
         {
             diagnostic.m_Facts->m_Origin.push_back(
                 {"contract", owner->m_Source->Locate(k_At), "this function may store a borrowed argument"});
@@ -486,11 +489,14 @@ void Checker::CheckClosureBoundCall(E& e, const Type& sig, bool lending)
             DiagnosticRules::error(m_S, DiagnosticRules::borrow_exclusive_input, e->m_Span,
                                    "a mutable returned borrow requires an exclusive input", "call",
                                    "Return a shared view for read-only access or borrow from an exclusive input.");
-        diagnostic.m_Facts->m_Place = std::move(place);
-        if (contractSpan.m_Start < contractSpan.m_End && contractSpan.m_End <= m_S.m_Text.size())
+        if (diagnostic.m_Facts)
         {
-            diagnostic.m_Facts->m_Origin.push_back(
-                {"contract", m_S.Locate(contractSpan), "the result borrows from this input"});
+            diagnostic.m_Facts->m_Place = std::move(place);
+            if (contractSpan.m_Start < contractSpan.m_End && contractSpan.m_End <= m_S.m_Text.size())
+            {
+                diagnostic.m_Facts->m_Origin.push_back(
+                    {"contract", m_S.Locate(contractSpan), "the result borrows from this input"});
+            }
         }
         RecordStop(m_S, std::move(diagnostic));
         return;
@@ -1066,13 +1072,13 @@ auto Checker::Lookup(const std::string& name, Span span) -> Binding
             auto b = k_Found->second;
             while (dot != std::string::npos)
             {
-                const auto begin = dot + 1;
-                dot = name.find('.', begin);
+                const auto k_Begin = dot + 1;
+                dot = name.find('.', k_Begin);
                 while (b.m_Type.Reference() || b.m_Type.m_Form == Type::Form::Owner)
                 {
                     b.m_Type = *b.m_Type.m_Element;
                 }
-                auto f = ResolveField(b.m_Type, name.substr(begin, dot - begin), span).first;
+                auto f = ResolveField(b.m_Type, name.substr(k_Begin, dot - k_Begin), span).first;
                 if (Aborted() || !f)
                 {
                     return {};
@@ -1957,7 +1963,7 @@ auto Checker::IndexWidens(const Type& from, const Type& to) -> bool
 }
 void Checker::CheckIndexOperand(E& idx)
 {
-    struct Guard
+    const struct Guard
     {
         bool& m_Flag;
         bool m_Prev;
@@ -1965,7 +1971,7 @@ void Checker::CheckIndexOperand(E& idx)
         {
             m_Flag = m_Prev;
         }
-    } guard{m_AllowIndexWidening, m_AllowIndexWidening};
+    } k_Guard{m_AllowIndexWidening, m_AllowIndexWidening};
     m_AllowIndexWidening = true;
     Expression(idx, Type{"usize"});
 }
@@ -2006,7 +2012,10 @@ auto Checker::FieldMayMatch(const Expr& value, const Type& field) const -> bool
             return expected.Character();
         case Expr::Literal::Byte:
             return expected.m_Name == "u8" || Widens(Type{"u8"}, expected);
-        default:
+        case Expr::Literal::Bytes:
+        case Expr::Literal::CText:
+        case Expr::Literal::WText:
+        case Expr::Literal::DirEntries:
             return false;
         }
     }
@@ -2166,10 +2175,10 @@ void Checker::RejectMismatch(const E& value, const Type& target, const std::stri
     const bool k_Wrap = target.m_Form == Type::Form::Result;
     auto diagnostic =
         DiagnosticRules::error(m_S, constructor ? DiagnosticRules::result_constructor : DiagnosticRules::type_mismatch,
-                               k_Span, std::move(message), k_Wrap ? "construct-result" : "convert",
+                               k_Span, message, k_Wrap ? "construct-result" : "convert",
                                k_Wrap ? "Choose ok for a success value or err for a failure value."
                                       : "Check the expected type and the value supplied here.");
-    if (k_Span.m_Start >= k_Span.m_End || k_Span.m_End > m_S.m_Text.size())
+    if (!diagnostic.m_Facts || k_Span.m_Start >= k_Span.m_End || k_Span.m_End > m_S.m_Text.size())
     {
         RecordStop(m_S, std::move(diagnostic));
         return;
@@ -2180,7 +2189,7 @@ void Checker::RejectMismatch(const E& value, const Type& target, const std::stri
         const auto k_Hash =
             reviews.empty() ? (m_Program.m_CheckIndex ? m_Program.m_CheckIndex->EditHash(m_S) : sha256_hex(m_S.m_Text))
                             : reviews.front().m_OriginalSha256;
-        auto& fix = reviews.emplace_back(std::move(title), m_S.m_Path, k_Hash);
+        auto& fix = reviews.emplace_back(title, m_S.m_Path, k_Hash);
         if (!prefix.empty())
         {
             fix.m_Edits.push_back({{k_Span.m_Start, k_Span.m_Start}, prefix});

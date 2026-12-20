@@ -117,9 +117,33 @@ auto Transform::Inert(const Expr& e) -> bool
     case Expr::Kind::Member:
         return !e.m_Args.empty() && e.m_Args[0]->m_Type.m_Form != Type::Form::MutableReference &&
                !e.m_Args[0]->m_Type.Pointer() && Inert(*e.m_Args[0]);
-    default:
+    case Expr::Kind::Call:
+    case Expr::Kind::Unary:
+    case Expr::Kind::Binary:
+    case Expr::Kind::Cast:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Present:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Borrow:
+    case Expr::Kind::Dereference:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::Temporary:
+    case Expr::Kind::PlaceValue:
+    case Expr::Kind::New:
+    case Expr::Kind::Variant:
+    case Expr::Kind::Match:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
+    case Expr::Kind::Index:
+    case Expr::Kind::Length:
+    case Expr::Kind::Subslice:
+    case Expr::Kind::RawAddress:
+    case Expr::Kind::PointerMethod:
         return static_cast<bool>(e.m_Constant);
     }
+    return false;
 }
 // A copyable operand evaluated before the lifted `if` (`x`, `x + s.v`; no call runs there:
 // an await after a call is refused first) is evaluated into a fresh slot first (`let $argN
@@ -473,7 +497,9 @@ void Transform::Statement(S& st, std::vector<S>& before)
             return;
         }
         break;
-    default:
+    case Stmt::Kind::Break:
+    case Stmt::Kind::Continue:
+    case Stmt::Kind::ConstFor:
         break;
     }
 }

@@ -46,7 +46,7 @@ auto CUnionType(const Program& program, const Type& t) -> bool
     const auto k_Found = program.m_Structures->find(t.m_Name.Str());
     return k_Found != program.m_Structures->end() && k_Found->second->m_CUnion;
 }
-// H3.2a: the record `t` names when it is `@Layout::packed[(N)]`, else null.
+// H3.2a: the record `t` names when it is `@layout::packed[(N)]`, else null.
 auto PackedRecord(const Program& program, const Type& t) -> const Structure*
 {
     if (t.m_Form != Type::Form::Named || !program.m_Structures)
@@ -268,6 +268,12 @@ auto OffsetPath(const Program& program, const Unit& unit, const Type& root, cons
             {
                 std::set<std::string> memberOpen;
                 const auto k_Shape = CheckedIrShape(types, program, member.m_Type, memberOpen);
+                if (!k_Shape)
+                {
+                    std::fprintf(stderr, "internal error: missing IR shape for field layout\n");
+                    std::fflush(stderr);
+                    std::abort();
+                }
                 own.push_back(Layout::FieldLayout({types.alloc_size(*k_Shape), types.alignment(*k_Shape)}, *record,
                                                   member, *program.m_Target));
             }
@@ -276,6 +282,12 @@ auto OffsetPath(const Program& program, const Unit& unit, const Type& root, cons
         }
         std::set<std::string> stepOpen;
         const auto k_Parent = CheckedIrShape(types, program, parents[i], stepOpen);
+        if (!k_Parent)
+        {
+            std::fprintf(stderr, "internal error: missing IR shape for parent layout\n");
+            std::fflush(stderr);
+            std::abort();
+        }
         const auto k_StepOffset = Lowering::FieldOffset(types, *k_Parent, {indices[i]});
         if (!k_StepOffset)
         {

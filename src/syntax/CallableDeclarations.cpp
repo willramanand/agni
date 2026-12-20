@@ -130,7 +130,7 @@ auto Parser::ParseGlobalDeclaration(Module& m, Function& f, size_t declarationSt
             if (a.m_Space == "layout" && a.m_Name == "align")
             {
                 // H4.3: only a `static` has storage to align.
-                Fail("E0801", "'@Layout::align' attaches to a `static`, not a module let / var", a.m_Span);
+                Fail("E0801", "'@layout::align' attaches to a `static`, not a module let / var", a.m_Span);
                 return true;
             }
             if (!cStorage && a.m_Space == "link" && a.m_Name == "name")

@@ -37,7 +37,7 @@ struct VoidResultUse
         s_Current = m_Previous;
     }
 
-    static void Fail(const Program& program, Source& source, Span span, ValueRequirement::Kind kind);
+    static void Fail(const Program& p, Source& source, Span span, ValueRequirement::Kind kind);
 };
 
 } // namespace Agni

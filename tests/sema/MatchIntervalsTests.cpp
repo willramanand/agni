@@ -1,7 +1,5 @@
 #include "sema/body/MatchIntervals.hpp"
 
-#include <exception>
-#include <iostream>
 #include <string>
 #include <string_view>
 
@@ -138,15 +136,8 @@ void TestPatterns()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestOverlaps();
-        Agni::TestDomains();
-        Agni::TestPatterns();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestOverlaps();
+    Agni::TestDomains();
+    Agni::TestPatterns();
+    return 0;
 }

@@ -83,7 +83,7 @@ void FinishAlias(Program& program, Unit& owner, TypeAlias& alias, size_t outerLe
         // non-generic alias resolved on demand from a generic alias's check clears
         // them.
         SetActiveTypeParameters(program, alias.m_Generics.empty() ? nullptr : &alias.m_Generics);
-        struct Restore
+        const struct Restore
         {
             Program& m_Program;
             const std::vector<GenericParam>* m_Outer;
@@ -96,7 +96,7 @@ void FinishAlias(Program& program, Unit& owner, TypeAlias& alias, size_t outerLe
             {
                 SetActiveTypeParameters(m_Program, m_Outer);
             }
-        } restore{program, outer};
+        } k_Restore{program, outer};
         // HX1.5 (L622): `type H = Op;` only names a c opaque type, like `Op` does
         // in `Op*`: a value use of H is refused where it resolves (E0607), `H*` is
         // a pointer like `Op*`.
@@ -158,7 +158,7 @@ void ResolveAlias(Program& program, Unit& owner, TypeAlias& alias)
     {
         Program& m_Program;
         TypeAlias& m_Alias;
-        size_t m_OuterLevel;
+        size_t m_OuterLevel = 0;
         bool m_Active = true;
         ~AliasGuard()
         {

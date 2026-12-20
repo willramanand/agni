@@ -1,8 +1,6 @@
 #include "sema/body/EditorLinks.hpp"
 
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <string>
 #include <utility>
 
@@ -131,15 +129,8 @@ void TestDerefLink()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestDeclarationOwner();
-        Agni::TestSourceLinks();
-        Agni::TestDerefLink();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestDeclarationOwner();
+    Agni::TestSourceLinks();
+    Agni::TestDerefLink();
+    return 0;
 }

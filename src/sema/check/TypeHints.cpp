@@ -158,7 +158,7 @@ auto Checker::DerefStepHint(Type cur, Span span) -> std::optional<Type>
         }
         cur = *cur.m_Element;
     }
-    Function* read = LookupDerefFn(cur, LangItem::Deref, "deref", span, false);
+    const Function* read = LookupDerefFn(cur, LangItem::Deref, "deref", span, false);
     if (Aborted() || !read)
     {
         return {};
@@ -268,7 +268,7 @@ auto Checker::MemberFieldHint(Type cur, const std::string& name, Span span) -> s
         {
             return {};
         }
-        if (const auto [k_Member, k__] = ResolveField(cur, name, span, false); k_Member)
+        if (const auto [k_Member, k_Owner] = ResolveField(cur, name, span, false); k_Member)
         {
             return Aborted() ? std::nullopt : std::optional<Type>{k_Member->m_Type};
         }
@@ -533,7 +533,7 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         {
             return {};
         }
-        if (auto* named = NamedFunctionValue(e->m_Text, e->m_Span))
+        if (const auto* named = NamedFunctionValue(e->m_Text, e->m_Span))
         {
             if (Aborted())
             {
@@ -819,7 +819,7 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         {
             // c7 slice 4: `a[i]` on a user type is its ops::Index Output.
             // A generic owner's index (`ArrayList<T>.index`) binds T from the receiver.
-            if (Function* read = IndexMethod(*base, LangItem::Index, "index", e->m_Args[1]))
+            if (const Function* read = IndexMethod(*base, LangItem::Index, "index", e->m_Args[1]))
             {
                 if (Aborted())
                 {
@@ -976,16 +976,18 @@ auto Checker::Fold(const std::string& op, Wide a, Wide b, Type t, Span span) -> 
         FailNonthrowing(m_S, "E0501", "invalid constant arithmetic: '" + op + "' for " + t.m_Name, span);
         return Wide{0};
     };
+    using Bits = unsigned _BitInt(256);
+    const auto k_BitWidth = static_cast<unsigned>(t.Bits());
     if (op == "+%" || op == "-%" || op == "*%")
     {
         // D49: modulo 2^bits, then reinterpreted as signed; never E0501. Unsigned 256-bit
         // host arithmetic wraps mod 2^256, which 2^bits divides, so the low bits are exact.
-        using Bits = unsigned _BitInt(256);
         const Bits k_X = static_cast<Bits>(a);
         const Bits k_Y = static_cast<Bits>(b);
-        const Bits k_R = (op == "+%" ? k_X + k_Y : op == "-%" ? k_X - k_Y : k_X * k_Y) & ((Bits{1} << t.Bits()) - 1);
-        return t.SignedInt() && k_R > static_cast<Bits>(k_High) ? static_cast<Wide>(k_R) - (Wide{1} << t.Bits())
-                                                                : static_cast<Wide>(k_R);
+        const Bits k_R = (op == "+%" ? k_X + k_Y : op == "-%" ? k_X - k_Y : k_X * k_Y) & ((Bits{1} << k_BitWidth) - 1U);
+        return t.SignedInt() && k_R > static_cast<Bits>(k_High)
+                   ? static_cast<Wide>(k_R) - static_cast<Wide>(Bits{1} << k_BitWidth)
+                   : static_cast<Wide>(k_R);
     }
     if (op == "+")
     {
@@ -1022,31 +1024,37 @@ auto Checker::Fold(const std::string& op, Wide a, Wide b, Type t, Span span) -> 
         {
             return k_Invalid();
         }
-        const Wide k_Mask = (Wide{1} << t.Bits()) - 1;
+        const Bits k_Mask = (Bits{1} << k_BitWidth) - 1U;
+        const auto k_Shift = static_cast<unsigned>(b);
         if (op == "<<")
         {
-            v = ((a & k_Mask) << static_cast<int>(b)) & k_Mask;
+            v = static_cast<Wide>(((static_cast<Bits>(a) & k_Mask) << k_Shift) & k_Mask);
             if (t.SignedInt() && v > k_High)
             {
-                v -= Wide{1} << t.Bits();
+                v -= static_cast<Wide>(Bits{1} << k_BitWidth);
             }
+        }
+        else if (a < 0)
+        {
+            const Bits k_Fill = k_Shift == 0 ? Bits{0} : (~Bits{0}) << (256U - k_Shift);
+            v = static_cast<Wide>((static_cast<Bits>(a) >> k_Shift) | k_Fill);
         }
         else
         {
-            v = a >> static_cast<int>(b);
+            v = static_cast<Wide>(static_cast<Bits>(a) >> k_Shift);
         }
     }
     else if (op == "&")
     {
-        v = a & b;
+        v = static_cast<Wide>(static_cast<Bits>(a) & static_cast<Bits>(b));
     }
     else if (op == "|")
     {
-        v = a | b;
+        v = static_cast<Wide>(static_cast<Bits>(a) | static_cast<Bits>(b));
     }
     else if (op == "^")
     {
-        v = a ^ b;
+        v = static_cast<Wide>(static_cast<Bits>(a) ^ static_cast<Bits>(b));
     }
     else if (op == "==")
     {

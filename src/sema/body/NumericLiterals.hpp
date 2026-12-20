@@ -15,7 +15,7 @@ struct Type;
 
 // A null report checks candidate payloads without emitting a diagnostic.
 // Both paths use the destination's exact conversion and rounding rules.
-auto IntegerLiteralValue(const Expr& e, const Type& target, bool negative, Source* report) -> std::optional<Wide>;
+auto IntegerLiteralValue(const Expr& e, const Type& t, bool negative, Source* report) -> std::optional<Wide>;
 auto FloatingLiteralValue(const Program& program, const Expr& e, const Type& target, Source* report)
     -> std::optional<double>;
 

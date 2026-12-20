@@ -1,7 +1,5 @@
 #include "sema/generics/BoundDiagnostics.hpp"
 
-#include <exception>
-#include <iostream>
 #include <set>
 #include <string>
 #include <vector>
@@ -94,7 +92,11 @@ void TestOriginOrder()
     ClearThreadBail();
     Require(k_Failed && unit.m_Source->m_Diagnostics.size() == 1, "missing marker error");
     const auto& diagnostic = unit.m_Source->m_Diagnostics[0];
-    Require(diagnostic.m_Code == "E0863" && diagnostic.m_Facts && diagnostic.m_Facts->m_Operation == "instantiate-type",
+    if (!diagnostic.m_Facts)
+    {
+        Testing::Fail("marker diagnostic changed");
+    }
+    Require(diagnostic.m_Code == "E0863" && diagnostic.m_Facts->m_Operation == "instantiate-type",
             "marker diagnostic changed");
     const auto& origins = diagnostic.m_Facts->m_Origin;
     Require(origins.size() == 3 && origins[0].m_Role == "contract" && origins[0].m_Location.m_File == "contract.agni" &&
@@ -107,15 +109,8 @@ void TestOriginOrder()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestScope();
-        Agni::TestPlain();
-        Agni::TestOriginOrder();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestScope();
+    Agni::TestPlain();
+    Agni::TestOriginOrder();
+    return 0;
 }

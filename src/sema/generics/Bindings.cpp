@@ -54,9 +54,11 @@ auto SubstituteGenericParams(Program& program, const std::vector<GenericParam>& 
         }
         if (!ProjectionParts(t))
         {
-            return *bound[*index];
+            const auto& entry = bound[*index];
+            return entry ? *entry : t;
         }
-        auto projected = ProjectAssociated(program, generics[*index], *bound[*index], t);
+        const auto& entry = bound[*index];
+        auto projected = ProjectAssociated(program, generics[*index], entry ? *entry : t, t);
         if (HasThreadBail())
         {
             return t;

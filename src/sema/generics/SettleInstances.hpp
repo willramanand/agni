@@ -5,7 +5,7 @@ namespace Agni
 
 struct Program;
 struct Structure;
-auto StructureHasNoPadding(const Program& program, const Structure& structure) -> bool;
+auto StructureHasNoPadding(const Program& program, const Structure& s) -> bool;
 // The outermost substitution measures a whole group. Poison incomplete
 // declarations on failure so subsequent uses never observe partial fields.
 void SettlePendingInstances(Program& program);

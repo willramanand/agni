@@ -1,6 +1,4 @@
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <memory>
 #include <vector>
 
@@ -65,14 +63,7 @@ void TestCapture()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestBatches();
-        Agni::TestCapture();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestBatches();
+    Agni::TestCapture();
+    return 0;
 }

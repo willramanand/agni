@@ -60,7 +60,7 @@ auto ConstForCallers(const ConstForRequirements& requirements, const GenericCall
 {
     std::unordered_set<const Function*> reachable;
     // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
-    for (const auto& [k_Fn, k__] : requirements)
+    for (const auto& [k_Fn, k_Unused] : requirements)
     {
         reachable.insert(k_Fn);
     }

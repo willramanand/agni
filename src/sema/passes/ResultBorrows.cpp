@@ -30,8 +30,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
                                 const std::string& operation, const std::string& note, std::string place = {},
                                 std::initializer_list<DiagnosticRules::LocalOrigin> origins = {}) -> SemaBailKind
     {
-        auto d =
-            DiagnosticRules::error(sourceFile, rule, span, std::move(message), std::move(operation), std::move(note));
+        auto d = DiagnosticRules::error(sourceFile, rule, span, message, operation, note);
         auto& facts = *d.m_Facts;
         facts.m_Place = std::move(place);
         for (const auto& item : origins)

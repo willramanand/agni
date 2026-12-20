@@ -13,7 +13,7 @@ struct Unit;
 
 // Compare declarations and the tokens outside editable plain bodies before
 // mutating checked state. Only use the replacement indices on success.
-auto IsBodyOnlyCompatible(const Unit& oldUnit, const Source& newSource, const Module& newModule,
+auto IsBodyOnlyCompatible(const Unit& oldUnit, const Source& newSource, const Module& newMod,
                           const std::vector<Token>& newTokens, std::vector<size_t>& replaceableFnIndices) -> bool;
 
 } // namespace Agni

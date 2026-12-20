@@ -275,16 +275,16 @@ void BorrowChecker::CheckRollback(const Type& type, const Facts<Projection>& pen
         {
             auto diagnostic =
                 DiagnosticRules::error(m_Source, DiagnosticRules::linear_rollback, span,
-                                        "cancellation " + std::string(point.m_Description) +
-                                            " could drop a live linear `" + DisplayDiagnosticType(m_Program, at) +
-                                            "` without rollback. Supply a synchronous `drop fn` or consume "
-                                            "the value before suspension",
-                                        point.m_Operation,
-                                        point.m_Suspension ? "Consume the value before suspension or provide "
-                                                             "synchronous rollback."
-                                                           : "Cancellation can precede the first instruction. "
-                                                             "Provide synchronous "
-                                                             "rollback or acquire the value inside the body.");
+                                       "cancellation " + std::string(point.m_Description) +
+                                           " could drop a live linear `" + DisplayDiagnosticType(m_Program, at) +
+                                           "` without rollback. Supply a synchronous `drop fn` or consume "
+                                           "the value before suspension",
+                                       point.m_Operation,
+                                       point.m_Suspension ? "Consume the value before suspension or provide "
+                                                            "synchronous rollback."
+                                                          : "Cancellation can precede the first instruction. "
+                                                            "Provide synchronous "
+                                                            "rollback or acquire the value inside the body.");
             auto& facts = *diagnostic.m_Facts;
             BindingOrigin(facts, id, "linear obligation on '");
             if (point.m_Suspension)

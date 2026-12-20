@@ -296,7 +296,7 @@ void Checker::CheckVariantSubpattern(MatchArm& arm, MatchPattern& pat, const Typ
     if (const auto* d = DistinctStructure(m_Program, expectedType); d && d->m_CEnum)
     {
         // An open c enum element matches its raw value (a `_` arm stays required: E0310).
-        const auto [k__, k_Member] = CEnumMember(k_Written, expectedType);
+        const auto [k_Owner, k_Member] = CEnumMember(k_Written, expectedType);
         if (!k_Member || k_Positional || !pat.m_Entries.empty())
         {
             FailNonthrowing(m_S, "E0100", "c enum '" + d->m_Name + "' has no constant '" + k_Written.substr(1) + "'",
@@ -408,7 +408,7 @@ void Checker::CheckStructMatch(Expr& e, const Type& type, bool borrowed, const s
 {
     bool covered = false; // an irrefutable arm seen: later arms are unreachable (E0311)
     bool allReturn = true;
-    std::optional<Type> common = std::move(expected);
+    std::optional<Type> common = expected;
     const Type::Form k_RefForm = e.m_Args[0]->m_Type.m_Form;
     const Exhaustive::Space k_Space(m_Program);
     std::vector<Exhaustive::Row> rows; // unguarded arms, for E0310
@@ -420,14 +420,14 @@ void Checker::CheckStructMatch(Expr& e, const Type& type, bool borrowed, const s
             return;
         }
         m_Scopes.Push();
-        struct ScopePop
+        const struct ScopePop
         {
             decltype(m_Scopes)& m_S;
             ~ScopePop()
             {
                 m_S.Pop();
             }
-        } armScope{m_Scopes};
+        } k_ArmScope{m_Scopes};
         arm->m_FieldPaths.clear();
         arm->m_FieldTests.clear();
         arm->m_DropPaths.clear();
@@ -535,7 +535,7 @@ void Checker::CheckIfExpression(Expr& e, const std::optional<Type>& expected)
         then.m_Values.push_back(std::move(truth));
     }
     bool allReturn = true;
-    std::optional<Type> common = std::move(expected);
+    std::optional<Type> common = expected;
     const bool k_OuterForm = std::exchange(m_IfStatementFormNeeded, false);
     const size_t k_Forms = m_StatementForms.size();
     for (auto& arm : e.m_Arms)
@@ -620,7 +620,7 @@ void Checker::CheckIfLetName(Expr& e, const std::optional<Type>& expected)
         return;
     }
     bool allReturn = true;
-    std::optional<Type> common = std::move(expected);
+    std::optional<Type> common = expected;
     const bool k_OuterForm = std::exchange(m_IfStatementFormNeeded, false);
     auto& then = *e.m_Arms[0];
     m_Scopes.Push();
@@ -680,7 +680,7 @@ auto Checker::ArmBlock(MatchArm& arm, const ArmTarget& target) -> S
         {
             block->m_Statements.push_back(IfStatement(*value, target));
         }
-        else if (arm.m_Terminates || target.m_Kind == ArmTarget::Discard)
+        else if (arm.m_Terminates || target.m_Kind == ArmTarget::Kind::Discard)
         {
             auto st = MakeStmt();
             st->m_Kind = arm.m_Terminates ? Stmt::Kind::Expression : Stmt::Kind::Discard;
@@ -776,7 +776,30 @@ auto Checker::InertOperand(const Expr& e) -> bool
         return InertPath(e) && InertOperand(*e.m_Args[0]);
     case Expr::Kind::Borrow:
         return !e.m_Args.empty() && InertPath(*e.m_Args[0]);
-    default:
+    case Expr::Kind::Call:
+    case Expr::Kind::Unary:
+    case Expr::Kind::Binary:
+    case Expr::Kind::Cast:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Present:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Dereference:
+    case Expr::Kind::Move:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::Temporary:
+    case Expr::Kind::PlaceValue:
+    case Expr::Kind::New:
+    case Expr::Kind::Variant:
+    case Expr::Kind::Match:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
+    case Expr::Kind::Index:
+    case Expr::Kind::Length:
+    case Expr::Kind::Subslice:
+    case Expr::Kind::RawAddress:
+    case Expr::Kind::PointerMethod:
         return static_cast<bool>(e.m_Constant);
     }
 }
@@ -798,12 +821,12 @@ auto Checker::IfStatementForm(Stmt& block, size_t i, size_t mark) -> size_t
     {
         return block.m_Statements.begin() + static_cast<std::ptrdiff_t>(k);
     };
-    Expr* top = child.m_Expr.Get();
+    const Expr* top = child.m_Expr.Get();
     if (k_Registered(top))
     {
         if (child.m_Kind == Stmt::Kind::Binding && !child.m_Destructure && !child.m_DestructurePart)
         {
-            const ArmTarget k_Target{ArmTarget::Assign, child.m_Name, child.m_Symbol, child.m_Type};
+            const ArmTarget k_Target{ArmTarget::Kind::Assign, child.m_Name, child.m_Symbol, child.m_Type};
             auto form = IfStatement(*child.m_Expr, k_Target);
             child.m_Expr = nullptr;
             child.m_Annotation = child.m_Type;
@@ -823,7 +846,7 @@ auto Checker::IfStatementForm(Stmt& block, size_t i, size_t mark) -> size_t
             local->m_Annotation = k_Type;
             local->m_MutableBinding = true;
             local->m_Symbol = m_Symbols.Bind(k_Name, k_Type, true, top->m_Span);
-            const ArmTarget k_Target{ArmTarget::Assign, k_Name, local->m_Symbol, k_Type};
+            const ArmTarget k_Target{ArmTarget::Kind::Assign, k_Name, local->m_Symbol, k_Type};
             auto form = IfStatement(*child.m_Expr, k_Target);
             E read = LocalName(k_Name, local->m_Symbol, k_Type, top->m_Span);
             if (k_Type.NeedsCleanup() || !k_Type.Copyable())
@@ -843,14 +866,14 @@ auto Checker::IfStatementForm(Stmt& block, size_t i, size_t mark) -> size_t
         }
         else if (child.m_Kind == Stmt::Kind::Discard || child.m_Kind == Stmt::Kind::Expression)
         {
-            const ArmTarget k_Target{ArmTarget::Discard, "", -1, top->m_Type};
+            const ArmTarget k_Target{ArmTarget::Kind::Discard, "", -1, top->m_Type};
             block.m_Statements[i] = IfStatement(*child.m_Expr, k_Target);
         }
         else if (child.m_Kind == Stmt::Kind::Assign && child.m_Op == "=" && child.m_Place &&
                  child.m_Place->m_Kind == Expr::Kind::Name && child.m_Place->m_Symbol >= 0 &&
                  child.m_Place->m_LinkName.Empty())
         {
-            const ArmTarget k_Target{ArmTarget::Assign, child.m_Place->m_Text, child.m_Place->m_Symbol,
+            const ArmTarget k_Target{ArmTarget::Kind::Assign, child.m_Place->m_Text, child.m_Place->m_Symbol,
                                      child.m_Place->m_Type};
             block.m_Statements[i] = IfStatement(*child.m_Expr, k_Target);
         }
@@ -879,12 +902,12 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
 {
     if (e.m_Text == "if")
     {
-        CheckIfExpression(e, std::move(expected));
+        CheckIfExpression(e, expected);
         return;
     }
     if (IfLetName(e))
     {
-        CheckIfLetName(e, std::move(expected));
+        CheckIfLetName(e, expected);
         return;
     }
     e.m_StatementMatch = statementContext;
@@ -952,7 +975,7 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
     }
     if (type.Integer() || type.Character())
     {
-        CheckValueMatch(e, type, std::move(expected), statementContext);
+        CheckValueMatch(e, type, expected, statementContext);
         return;
     }
     const auto* d = DistinctStructure(m_Program, type);
@@ -993,7 +1016,7 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
             {
                 continue;
             }
-            const auto [k__, k_Member] = CEnumMember(arm->m_Variant, k_EnumType);
+            const auto [k_Owner, k_Member] = CEnumMember(arm->m_Variant, k_EnumType);
             if (!k_Member || !arm->m_Fields.empty())
             {
                 FailNonthrowing(m_S, "E0100",
@@ -1007,14 +1030,14 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
             arm->m_Values.push_back(std::move(pattern));
             arm->m_Variant.clear();
         }
-        CheckValueMatch(e, k_Repr, std::move(expected), statementContext);
+        CheckValueMatch(e, k_Repr, expected, statementContext);
         return;
     }
     if (TupleStructure(m_Program, type) ||
         (type.m_Form == Type::Form::Named && (!type.m_Traits || !type.m_Traits->m_Enumeration) && (!d || !d->m_CEnum) &&
          m_Program.m_Structures && m_Program.m_Structures->contains(type.m_Name)))
     {
-        CheckStructMatch(e, type, k_Borrowed, std::move(expected), statementContext);
+        CheckStructMatch(e, type, k_Borrowed, expected, statementContext);
         return;
     }
     if (type.m_Form == Type::Form::Optional)
@@ -1042,7 +1065,7 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
     std::vector<Exhaustive::Row> rows; // unguarded arms, for E0310
     bool wildcard = false;
     bool allReturn = true;
-    std::optional<Type> common = std::move(expected);
+    std::optional<Type> common = expected;
     std::unordered_map<uint32_t, std::map<std::string, Type>> orGroupBindings;
     for (auto& arm : e.m_Arms)
     {
@@ -1052,14 +1075,14 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
             return;
         }
         m_Scopes.Push();
-        struct ScopePop
+        const struct ScopePop
         {
             decltype(m_Scopes)& m_S;
             ~ScopePop()
             {
                 m_S.Pop();
             }
-        } armScope{m_Scopes};
+        } k_ArmScope{m_Scopes};
         // A borrowed scrutinee leaves nested results with their owner (R4a.7, D148): an
         // ignored or omitted payload discards nothing.
         if (arm->m_Wildcard)
@@ -1428,7 +1451,14 @@ void Checker::ValueMatchBlockArm(MatchArm& arm, bool ifArm)
                 loopExit = true;
                 straight = false;
                 break;
-            default:
+            case Stmt::Kind::Block:
+            case Stmt::Kind::If:
+            case Stmt::Kind::IfLet:
+            case Stmt::Kind::While:
+            case Stmt::Kind::For:
+            case Stmt::Kind::Defer:
+            case Stmt::Kind::Match:
+            case Stmt::Kind::ConstFor:
                 straight = false;
                 break;
             }
@@ -1583,7 +1613,7 @@ void Checker::CheckValueMatch(Expr& e, const Type& type, const std::optional<Typ
     MatchIntervals matches;
     bool wildcard = false;
     bool allReturn = true;
-    std::optional<Type> common = std::move(expected);
+    std::optional<Type> common = expected;
     size_t armIndex = 0;
     for (auto& arm : e.m_Arms)
     {
@@ -1637,14 +1667,14 @@ void Checker::CheckValueMatch(Expr& e, const Type& type, const std::optional<Typ
             }
         }
         m_Scopes.Push();
-        struct ScopePop
+        const struct ScopePop
         {
             decltype(m_Scopes)& m_S;
             ~ScopePop()
             {
                 m_S.Pop();
             }
-        } armScope{m_Scopes};
+        } k_ArmScope{m_Scopes};
         MatchGuard(*arm);
         if (Aborted())
         {

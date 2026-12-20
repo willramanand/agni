@@ -1,7 +1,6 @@
 #include <cstddef>
-#include <exception>
-#include <iostream>
-#include <stdexcept>
+#include <cstdio>
+#include <cstdlib>
 #include <string_view>
 #include <utility>
 
@@ -62,7 +61,8 @@ void TestRootReplacement()
     if (HasThreadBail() || !program.m_Units[0]->m_Source->m_Diagnostics.empty())
     {
         ClearThreadBail();
-        throw std::runtime_error("unchanged contract rejected on root replacement");
+        std::fputs("unchanged contract rejected on root replacement\n", stderr);
+        std::exit(1);
     }
     Require(!needsFull && program.m_Units[0]->m_Source->m_Diagnostics.empty(),
             "contract replacement required a fallback");
@@ -98,15 +98,8 @@ void TestRejections()
 
 auto main() -> int
 {
-    try
-    {
-        Agni::TestRoles();
-        Agni::TestRejections();
-        Agni::TestRootReplacement();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestRoles();
+    Agni::TestRejections();
+    Agni::TestRootReplacement();
+    return 0;
 }

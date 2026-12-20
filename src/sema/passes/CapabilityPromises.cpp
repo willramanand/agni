@@ -43,7 +43,9 @@ auto ParamAssumedCopy(const std::vector<GenericParam>& generics, const std::vect
     if (const auto* p = FindTemplateParam(generics, name, &idx))
     {
         return p->m_CopyBound || p->m_PlainBound ||
-               (idx < needs.size() && (needs[idx] & (k_MarkerNeedCopy | k_MarkerNeedPlain)) != 0);
+               (idx < needs.size() &&
+                (static_cast<unsigned>(needs[idx]) &
+                 (static_cast<unsigned>(k_MarkerNeedCopy) | static_cast<unsigned>(k_MarkerNeedPlain))) != 0U);
     }
     for (const auto& p : generics)
     {
@@ -157,7 +159,11 @@ auto VerifyCopyPromiseType(const Program& program, const Type& t, const std::vec
         return true;
     case Type::Form::Named:
         break;
-    default:
+    case Type::Form::SharedReference:
+    case Type::Form::Pointer:
+    case Type::Form::ConstPointer:
+    case Type::Form::Interface:
+    case Type::Form::FnPointer:
         return true;
     }
     const std::string k_Key = t.m_Name.Str();

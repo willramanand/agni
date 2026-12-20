@@ -225,7 +225,7 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
     }
 
     // Check whether each SCC has any cyclic intra-SCC call with non-identity arguments.
-    auto checkCyclicIdentity = [&](const std::vector<size_t>& members) -> bool
+    const auto k_CheckCyclicIdentity = [&](const std::vector<size_t>& members) -> bool
     {
         if (members.size() == 1)
         {
@@ -652,19 +652,27 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
     {
         const auto* traitsPtr = item.m_Type.m_Traits.get();
         const bool k_IsEnum = !std::is_same_v<std::decay_t<decltype(item)>, Structure>;
-        bool isClosure = false;
-        bool isAsync = false;
-        bool isCUnion = false;
-        bool isCOpaque = false;
-        bool isCEnum = false;
-        if constexpr (requires { item.m_Fields; })
+        struct KindFlags
         {
-            isClosure = item.m_Closure != nullptr;
-            isAsync = item.m_AsyncFn != nullptr;
-            isCUnion = item.m_CUnion;
-            isCOpaque = item.m_COpaque;
-            isCEnum = item.m_CEnum;
-        }
+            bool m_IsClosure = false;
+            bool m_IsAsync = false;
+            bool m_IsCUnion = false;
+            bool m_IsCOpaque = false;
+            bool m_IsCEnum = false;
+        };
+        const KindFlags k_Flags = [&]
+        {
+            KindFlags out;
+            if constexpr (requires { item.m_Fields; })
+            {
+                out.m_IsClosure = item.m_Closure != nullptr;
+                out.m_IsAsync = item.m_AsyncFn != nullptr;
+                out.m_IsCUnion = item.m_CUnion;
+                out.m_IsCOpaque = item.m_COpaque;
+                out.m_IsCEnum = item.m_CEnum;
+            }
+            return out;
+        }();
         bool aborted = false;
         const auto k_Bf = [&](const Type& t, CapProp p) -> uint32_t
         {
@@ -720,7 +728,8 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
             {
                 return CapFormulaGraph::k_True;
             }
-            if (IsViewType(item) || IsMetaDescriptor(item) || traitsPtr->m_NeverDrops || isClosure || isAsync)
+            if (IsViewType(item) || IsMetaDescriptor(item) || traitsPtr->m_NeverDrops || k_Flags.m_IsClosure ||
+                k_Flags.m_IsAsync)
             {
                 return CapFormulaGraph::k_False;
             }
@@ -760,7 +769,7 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
             }
             uint32_t acc = CapFormulaGraph::k_True;
             if (!item.m_Linear && !IsViewType(item) && !IsMetaDescriptor(item) && !traitsPtr->m_NeverDrops &&
-                !isClosure && !isAsync)
+                !k_Flags.m_IsClosure && !k_Flags.m_IsAsync)
             {
                 for (size_t i = 0; i < item.m_Generics.size(); ++i)
                 {
@@ -791,7 +800,7 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
         }
         case CapProp::Cleanup:
         {
-            if (isAsync)
+            if (k_Flags.m_IsAsync)
             {
                 return CapFormulaGraph::k_True;
             }
@@ -823,7 +832,7 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
         }
         case CapProp::Linear:
         {
-            if (isAsync)
+            if (k_Flags.m_IsAsync)
             {
                 return CapFormulaGraph::k_False;
             }
@@ -857,7 +866,7 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
         }
         case CapProp::ReleasedLinear:
         {
-            if (isAsync)
+            if (k_Flags.m_IsAsync)
             {
                 return CapFormulaGraph::k_True;
             }
@@ -1018,7 +1027,7 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
         }
         case CapProp::ReloadSafe:
         {
-            if (item.m_NotReloadSafe || traitsPtr->m_Borrows || isClosure)
+            if (item.m_NotReloadSafe || traitsPtr->m_Borrows || k_Flags.m_IsClosure)
             {
                 return CapFormulaGraph::k_False;
             }
@@ -1036,8 +1045,8 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
         }
         case CapProp::Plain:
         {
-            if (item.m_NotCopy || k_IsEnum || traitsPtr->m_NeverDrops || traitsPtr->m_Destructor || isCUnion ||
-                isCOpaque || isClosure || isAsync ||
+            if (item.m_NotCopy || k_IsEnum || traitsPtr->m_NeverDrops || traitsPtr->m_Destructor ||
+                k_Flags.m_IsCUnion || k_Flags.m_IsCOpaque || k_Flags.m_IsClosure || k_Flags.m_IsAsync ||
                 (strictPromises && item.m_PublicSymbol && !IsTupleDecl(item) && !item.m_PromisedPlain))
             {
                 return CapFormulaGraph::k_False;
@@ -1064,11 +1073,12 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
             {
                 return CapFormulaGraph::k_False;
             }
-            if (isCEnum)
+            if (k_Flags.m_IsCEnum)
             {
                 return CapFormulaGraph::k_True;
             }
-            if (traitsPtr->m_NeverDrops || traitsPtr->m_Destructor || isCOpaque || isClosure || isAsync)
+            if (traitsPtr->m_NeverDrops || traitsPtr->m_Destructor || k_Flags.m_IsCOpaque || k_Flags.m_IsClosure ||
+                k_Flags.m_IsAsync)
             {
                 return CapFormulaGraph::k_False;
             }
@@ -1086,7 +1096,7 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
 
     for (const auto& members : sccs)
     {
-        if (!checkCyclicIdentity(members))
+        if (!k_CheckCyclicIdentity(members))
         {
             continue;
         }

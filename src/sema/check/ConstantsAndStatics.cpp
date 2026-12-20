@@ -80,7 +80,32 @@ auto CompositeValue(const Expr& root) -> bool
         case Expr::Kind::ArrayLiteral:
         case Expr::Kind::ArrayRepeat:
             return true;
-        default:
+        case Expr::Kind::Integer:
+        case Expr::Kind::Float:
+        case Expr::Kind::Boolean:
+        case Expr::Kind::Name:
+        case Expr::Kind::Call:
+        case Expr::Kind::Unary:
+        case Expr::Kind::Binary:
+        case Expr::Kind::Cast:
+        case Expr::Kind::Member:
+        case Expr::Kind::Null:
+        case Expr::Kind::Present:
+        case Expr::Kind::OptionalTest:
+        case Expr::Kind::Borrow:
+        case Expr::Kind::Dereference:
+        case Expr::Kind::Move:
+        case Expr::Kind::MethodCall:
+        case Expr::Kind::Temporary:
+        case Expr::Kind::PlaceValue:
+        case Expr::Kind::Match:
+        case Expr::Kind::Try:
+        case Expr::Kind::Await:
+        case Expr::Kind::Index:
+        case Expr::Kind::Length:
+        case Expr::Kind::Subslice:
+        case Expr::Kind::RawAddress:
+        case Expr::Kind::PointerMethod:
             break;
         }
         for (const auto& arg : e.m_Args)
@@ -246,7 +271,7 @@ void Checker::RunConstCalls(E& e, const std::string& what, bool always)
         e->m_FloatingConstant = ConstEval::float_value(*k_Outcome.value); // L-7 slice 4
     }
 }
-ConstEval::Generics Checker::ConstGenerics()
+auto Checker::ConstGenerics() -> ConstEval::Generics
 {
     return ConstGenericsOf(m_Program, m_LayoutTypes, m_Module.m_Name);
 }
@@ -318,7 +343,7 @@ void Checker::Spelled(const Stmt& st, std::vector<std::string>& calls, std::vect
 // (`const S = sq(3); const fn g(x) { return x + S; }`), so bodies and call constants go in
 // dependency order: a body after the call constants it names, a constant after every
 // const fn its calls reach. What a cycle leaves keeps the old order (fns, then items).
-std::vector<std::pair<Function*, Constant*>> Checker::ConstOrder(const std::vector<Function*>& fns)
+auto Checker::ConstOrder(const std::vector<Function*>& fns) -> std::vector<std::pair<Function*, Constant*>>
 {
     struct Uses
     {
@@ -336,7 +361,7 @@ std::vector<std::pair<Function*, Constant*>> Checker::ConstOrder(const std::vect
     }
     const std::vector<Constant*> k_Constants = std::exchange(m_CallConstants, {});
     std::unordered_map<const Constant*, Uses> constantUses;
-    for (Constant* c : k_Constants)
+    for (const Constant* c : k_Constants)
     {
         Spelled(*c->m_Expr, constantUses[c].m_Calls, constantUses[c].m_Names);
     }
@@ -612,7 +637,7 @@ auto Checker::NamesPending(const Expr& e, const std::unordered_set<std::string>&
 }
 // H4.3 (spec 12 rule 8, history.md#memory-model F): T must be Share and the initializer
 // constant (E0862). Fills what lowering emits: the byte image (empty = all zero: .bss), size,
-// alignment (`@Layout::align` raises it) and placement (an InteriorMut inside = writable).
+// alignment (`@layout::align` raises it) and placement (an InteriorMut inside = writable).
 void Checker::StaticValue(GlobalDeclaration& g)
 {
     const DeprecatedSuppressGuard k_DepGuard(FindDeprecation(g.m_Annotations).has_value());
@@ -767,7 +792,9 @@ auto Checker::StaticAggregate(E& init, const Type& type, uint64_t offset, Global
                                                                          : static_cast<Wide>(k_Vi);
                 for (uint64_t b = 0; b < k_Width && b < 32; ++b)
                 {
-                    g.m_Image[offset + b] = static_cast<char>(static_cast<unsigned>(k_Val >> (8 * b)) & 0xFFU);
+                    using UWide = unsigned _BitInt(256);
+                    g.m_Image[offset + b] =
+                        static_cast<char>(static_cast<unsigned>(static_cast<UWide>(k_Val) >> (8U * b)) & 0xFFU);
                 }
                 return true;
             }
@@ -806,6 +833,10 @@ auto Checker::StaticAggregate(E& init, const Type& type, uint64_t offset, Global
         return false;
     }
     const auto k_Laid = CheckedIrShape(types, m_Program, type, open);
+    if (!k_Laid)
+    {
+        return false;
+    }
     const auto k_FieldAt = [&](std::string_view name)
     {
         for (size_t i = 0; i < record.m_Fields.size(); ++i)
@@ -980,7 +1011,32 @@ auto Checker::NonConstantElement(const Expr& e) -> const Expr*
             }
         }
         return nullptr;
-    default:
+    case Expr::Kind::Integer:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Name:
+    case Expr::Kind::Call:
+    case Expr::Kind::Unary:
+    case Expr::Kind::Binary:
+    case Expr::Kind::Cast:
+    case Expr::Kind::Member:
+    case Expr::Kind::Null:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Borrow:
+    case Expr::Kind::Dereference:
+    case Expr::Kind::Move:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::Temporary:
+    case Expr::Kind::PlaceValue:
+    case Expr::Kind::New:
+    case Expr::Kind::Match:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::Index:
+    case Expr::Kind::Length:
+    case Expr::Kind::Subslice:
+    case Expr::Kind::RawAddress:
+    case Expr::Kind::PointerMethod:
         return &e;
     }
 }
@@ -1131,7 +1187,9 @@ void Checker::StaticConstValue(const ConstEval::Value& v, const Type& type, uint
     {
         for (uint64_t b = 0; b < k_Width && b < 32; ++b)
         {
-            g.m_Image[offset + b] = static_cast<char>(static_cast<unsigned>(v.bits >> (8 * b)) & 0xFFU);
+            using UWide = unsigned _BitInt(256);
+            g.m_Image[offset + b] =
+                static_cast<char>(static_cast<unsigned>(static_cast<UWide>(v.bits) >> (8U * b)) & 0xFFU);
         }
         return;
     }
@@ -1198,7 +1256,9 @@ void Checker::StaticConstValue(const ConstEval::Value& v, const Type& type, uint
                                                                          : static_cast<Wide>(k_Vi);
                 for (uint64_t b = 0; b < k_Width && b < 32; ++b)
                 {
-                    g.m_Image[offset + b] = static_cast<char>(static_cast<unsigned>(k_Val >> (8 * b)) & 0xFFU);
+                    using UWide = unsigned _BitInt(256);
+                    g.m_Image[offset + b] =
+                        static_cast<char>(static_cast<unsigned>(static_cast<UWide>(k_Val) >> (8U * b)) & 0xFFU);
                 }
                 return;
             }
@@ -1250,7 +1310,7 @@ void Checker::StaticImage(E& init, const Type& type, uint64_t offset, GlobalDecl
     }
     if (init->m_Kind == Expr::Kind::Call)
     {
-        struct RepeatGuard
+        const struct RepeatGuard
         {
             bool& m_Flag;
             bool m_Saved;
@@ -1258,10 +1318,10 @@ void Checker::StaticImage(E& init, const Type& type, uint64_t offset, GlobalDecl
             {
                 m_Flag = m_Saved;
             }
-        } repeatGuard{m_RepeatInStaticOrConst, m_RepeatInStaticOrConst};
+        } k_RepeatGuard{m_RepeatInStaticOrConst, m_RepeatInStaticOrConst};
         m_RepeatInStaticOrConst = true;
         Expression(init, type);
-        m_RepeatInStaticOrConst = repeatGuard.m_Saved;
+        m_RepeatInStaticOrConst = k_RepeatGuard.m_Saved;
         if (Aborted())
         {
             return;
@@ -1337,7 +1397,9 @@ void Checker::StaticImage(E& init, const Type& type, uint64_t offset, GlobalDecl
         const Wide k_Value = *init->m_Constant;
         for (uint64_t i = 0; i < k_Width && i < 32; ++i)
         {
-            g.m_Image[offset + i] = static_cast<char>(static_cast<unsigned>(k_Value >> (8 * i)) & 0xFFU);
+            using UWide = unsigned _BitInt(256);
+            g.m_Image[offset + i] =
+                static_cast<char>(static_cast<unsigned>(static_cast<UWide>(k_Value) >> (8U * i)) & 0xFFU);
         }
     }
     else if (init->m_FloatingConstant)
@@ -1408,7 +1470,10 @@ void Checker::EvaluateConstant(Constant& c)
             m_S, DiagnosticRules::storage_global_ref_struct, c.m_Span,
             "a ref struct cannot be stored in a global" + BorrowedInstanceNote(m_Program, c.m_Type), "declare-global",
             "Store an owned value and borrow it locally when needed.");
-        diagnostic.m_Facts->m_Place = c.m_Name;
+        if (diagnostic.m_Facts)
+        {
+            diagnostic.m_Facts->m_Place = c.m_Name;
+        }
         RecordStop(m_S, std::move(diagnostic));
         return;
     }
@@ -1417,7 +1482,10 @@ void Checker::EvaluateConstant(Constant& c)
         auto diagnostic = DiagnosticRules::error(m_S, DiagnosticRules::storage_global_borrow, c.m_Span,
                                                  "borrowed references cannot be stored in globals", "declare-global",
                                                  "Store an owned value and borrow it locally when needed.");
-        diagnostic.m_Facts->m_Place = c.m_Name;
+        if (diagnostic.m_Facts)
+        {
+            diagnostic.m_Facts->m_Place = c.m_Name;
+        }
         RecordStop(m_S, std::move(diagnostic));
         return;
     }

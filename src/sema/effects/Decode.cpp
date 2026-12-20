@@ -111,7 +111,7 @@ auto EffectReplay::DecodeType(std::string_view& cur, size_t depth) -> std::optio
                 return std::nullopt;
             }
             using UnsignedWide = unsigned _BitInt(256);
-            constexpr UnsignedWide k_SignBit = UnsignedWide{1} << 255;
+            constexpr UnsignedWide k_SignBit = UnsignedWide{1} << 255U;
             const UnsignedWide k_Limit = k_Negative ? k_SignBit : (k_SignBit - 1);
             UnsignedWide acc = 0;
             for (const char k_Ch : k_Digits)

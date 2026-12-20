@@ -46,7 +46,7 @@ auto IsStatementMethodTarget(const Program& program, const Type& t) -> bool
 }
 // A foreign impl target written as `module::Type` itself, not a local or
 // qualified alias (spec 11: conformance through an alias is unsupported).
-auto NamesForeignType(Program& program, Unit& unit, const std::string& written, const std::string& name,
+auto NamesForeignType(const Program& program, const Unit& unit, const std::string& written, const std::string& name,
                       const std::string& moduleName) -> bool
 {
     const auto k_Dot = written.rfind('.');
@@ -59,7 +59,8 @@ auto NamesForeignType(Program& program, Unit& unit, const std::string& written, 
 }
 namespace
 {
-auto NamesForeignStructure(Program& program, Unit& unit, const std::string& written, const Structure& structure) -> bool
+auto NamesForeignStructure(const Program& program, const Unit& unit, const std::string& written,
+                           const Structure& structure) -> bool
 {
     return NamesForeignType(program, unit, written, structure.m_Name, structure.m_ModuleName);
 }
@@ -191,6 +192,10 @@ auto ResolveStatementTargetNonThrowing(Program& program, Unit& unit, const State
 auto ResolveStatementMethodTypeNonThrowing(const Program& program, Unit& unit, Function& f, const std::string& method)
     -> std::expected<std::optional<Type>, SemaBailKind>
 {
+    if (!f.m_ConformanceStatement)
+    {
+        return std::unexpected(SemaBailKind::Poisoned);
+    }
     auto& impl = unit.m_Module.m_StatementRecords[*f.m_ConformanceStatement];
     if (impl.m_Poisoned || !impl.m_ResolvedTarget)
     {
@@ -226,9 +231,13 @@ auto ResolveStatementMethodTypeNonThrowing(const Program& program, Unit& unit, F
 // quietly: check_statements names the statement (non-struct target, alias,
 // self-qualified path). A foreign target (local interface, type elsewhere)
 // registers the method on the struct, one name per type (D566).
-auto RegisterStatementMethodNonThrowing(Program& program, Unit& unit, Function& f, const std::string& owner,
+auto RegisterStatementMethodNonThrowing(const Program& program, Unit& unit, Function& f, const std::string& owner,
                                         const std::string& method) -> std::expected<Structure*, SemaBailKind>
 {
+    if (!f.m_ConformanceStatement)
+    {
+        return std::unexpected(SemaBailKind::Poisoned);
+    }
     auto& impl = unit.m_Module.m_StatementRecords[*f.m_ConformanceStatement];
     if (impl.m_Poisoned || !impl.m_ResolvedTarget)
     {

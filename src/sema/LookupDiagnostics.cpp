@@ -108,12 +108,15 @@ auto MissingName(const Source& source, DiagnosticRules::Rule rule, const std::st
     auto diagnostic = DiagnosticRules::error(source, rule, span, std::move(message), std::move(operation),
                                              "Check the spelling and scope of this name. Import a public declaration "
                                              "before using it.");
-    auto& facts = *diagnostic.m_Facts;
-    facts.m_Place = name;
-    if (const auto k_Path = ModuleDeclarationPath(source.m_Text); !k_Path.empty())
+    if (diagnostic.m_Facts)
     {
-        facts.m_Origin.push_back({"scope", source.Locate({k_Path.front().m_Start, k_Path.back().m_End}),
-                                  "this module sets the scope for imports"});
+        auto& facts = *diagnostic.m_Facts;
+        facts.m_Place = name;
+        if (const auto k_Path = ModuleDeclarationPath(source.m_Text); !k_Path.empty())
+        {
+            facts.m_Origin.push_back({"scope", source.Locate({k_Path.front().m_Start, k_Path.back().m_End}),
+                                      "this module sets the scope for imports"});
+        }
     }
     return diagnostic;
 }
@@ -150,7 +153,7 @@ auto StringImportName(std::string_view name) -> bool
 {
     return name == "String" || name == LangItemSpec(LangItem::StringView).Name();
 }
-void FailLookup(Program& program, const Unit& unit, const std::string& name, Span span, MissingLookup lookup,
+void FailLookup(const Program& program, const Unit& unit, const std::string& name, Span span, MissingLookup lookup,
                 const std::string& written)
 {
     Source* sourcePtr = ActiveUnitSource(unit);
@@ -181,7 +184,7 @@ void FailLookup(Program& program, const Unit& unit, const std::string& name, Spa
             diagnostic.m_Related.emplace_back(source.Locate(span), note);
         }
     }
-    if (!k_Facade.empty() && (written.empty() || written == name))
+    if (!k_Facade.empty() && (written.empty() || written == name) && diagnostic.m_Facts)
     {
         if (auto fix = FacadeImport(program, unit, name, k_Facade, span))
         {

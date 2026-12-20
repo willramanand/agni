@@ -56,7 +56,11 @@ namespace
 // reached a template's own const parameter (placeholder 1): arithmetic over it
 // is checked per instance, not on the template (`u8[N - 2]` is valid for N >=
 // 2).
-thread_local bool g_FoldPlaceholder = false;
+auto FoldPlaceholder() -> bool&
+{
+    thread_local bool foldPlaceholder = false;
+    return foldPlaceholder;
+}
 // L-7 slice 3: the ready const fn (checked body, v1 subset) `name` spells from
 // `unit`.
 auto ReadyConstFn(Program& program, Unit& unit, const std::string& name) -> const Function*
@@ -116,7 +120,8 @@ auto MakeLengthBinary(std::string op, E lhs, E rhs, Span span) -> E
 template <typename FailFn>
 auto EvalLengthBinary(Wide a, Wide b, std::string_view op, const FailFn& invalid) -> Wide
 {
-    const Wide k_Limit = (Wide{1} << 64) - 1;
+    using Bits = unsigned _BitInt(256);
+    const Wide k_Limit = static_cast<Wide>((Bits{1} << 64U) - 1);
     if (op == "+")
     {
         if (a + b > k_Limit)
@@ -227,18 +232,45 @@ auto SubstituteLengthNode(const Expr& e, const std::function<const Type*(std::st
         }
         return {EvalLengthBinary(a.m_Value, b.m_Value, e.m_Text, k_Invalid), nullptr};
     }
-    default:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Call:
+    case Expr::Kind::Cast:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Member:
+    case Expr::Kind::Null:
+    case Expr::Kind::Present:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Borrow:
+    case Expr::Kind::Dereference:
+    case Expr::Kind::Move:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::Temporary:
+    case Expr::Kind::PlaceValue:
+    case Expr::Kind::New:
+    case Expr::Kind::Variant:
+    case Expr::Kind::Match:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
+    case Expr::Kind::Index:
+    case Expr::Kind::Length:
+    case Expr::Kind::Subslice:
+    case Expr::Kind::RawAddress:
+    case Expr::Kind::PointerMethod:
         return {1, MakeLengthName(e.m_Text, e.m_Span)};
     }
+    return {1, MakeLengthName(e.m_Text, e.m_Span)};
 }
 
 } // namespace
-PlaceholderScope::PlaceholderScope() : m_Saved(std::exchange(g_FoldPlaceholder, false))
+PlaceholderScope::PlaceholderScope() : m_Saved(std::exchange(FoldPlaceholder(), false))
 {
 }
 PlaceholderScope::~PlaceholderScope()
 {
-    g_FoldPlaceholder = m_Saved;
+    FoldPlaceholder() = m_Saved;
 }
 // c5 slice 7 (D484): a const argument of a generic type's instance (`Buf<u8,
 // 4>`) is kept in the instance's args as a Named type spelled by its decimal
@@ -304,7 +336,7 @@ auto FindCheckedIntConstant(Program& program, Unit& unit, const std::string& nam
             return std::nullopt;
         }
     }
-    Module* target = &unit.m_Module;
+    const Module* target = &unit.m_Module;
     std::string member = name;
     if (auto selected = FindModuleMember(program, unit, name))
     {
@@ -395,7 +427,8 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
     {
         RecordThreadStop(source, "E0501", "invalid array length arithmetic: " + what, e.m_Span);
     };
-    const Wide k_Limit = (Wide{1} << 64) - 1;
+    using Bits = unsigned _BitInt(256);
+    const Wide k_Limit = static_cast<Wide>((Bits{1} << 64U) - 1);
     switch (e.m_Kind)
     {
     case Expr::Kind::Integer:
@@ -470,7 +503,7 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
             // type once.
             if (!IsConstArgument(p->m_Type))
             {
-                g_FoldPlaceholder = true;
+                FoldPlaceholder() = true;
                 return {1, MakeLengthName(p->m_Name, e.m_Span)};
             }
             const Wide k_Value = ConstArgumentValue(p->m_Type);
@@ -497,10 +530,10 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
     case Expr::Kind::Unary:
         if (e.m_Text == "-")
         {
-            const bool k_Outer = std::exchange(g_FoldPlaceholder, false);
+            const bool k_Outer = std::exchange(FoldPlaceholder(), false);
             LengthFold child = FoldLengthNode(program, unit, *e.m_Args[0], locals);
-            const bool k_Parametric = g_FoldPlaceholder;
-            g_FoldPlaceholder = k_Outer || k_Parametric;
+            const bool k_Parametric = FoldPlaceholder();
+            FoldPlaceholder() = k_Outer || k_Parametric;
             if (HasThreadBail())
             {
                 return {};
@@ -524,16 +557,16 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
         {
             break;
         }
-        const bool k_Outer = std::exchange(g_FoldPlaceholder, false);
+        const bool k_Outer = std::exchange(FoldPlaceholder(), false);
         LengthFold a = FoldLengthNode(program, unit, *e.m_Args[0], locals);
         if (HasThreadBail())
         {
-            g_FoldPlaceholder = k_Outer;
+            FoldPlaceholder() = k_Outer;
             return {};
         }
         LengthFold b = FoldLengthNode(program, unit, *e.m_Args[1], locals);
-        const bool k_Parametric = g_FoldPlaceholder;
-        g_FoldPlaceholder = k_Outer || k_Parametric;
+        const bool k_Parametric = FoldPlaceholder();
+        FoldPlaceholder() = k_Outer || k_Parametric;
         if (HasThreadBail())
         {
             return {};
@@ -693,7 +726,31 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
                          "type); this call cannot run at compile time",
                          e.m_Span);
         return {};
-    default:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Cast:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Member:
+    case Expr::Kind::Null:
+    case Expr::Kind::Present:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Borrow:
+    case Expr::Kind::Dereference:
+    case Expr::Kind::Move:
+    case Expr::Kind::Temporary:
+    case Expr::Kind::PlaceValue:
+    case Expr::Kind::New:
+    case Expr::Kind::Variant:
+    case Expr::Kind::Match:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
+    case Expr::Kind::Index:
+    case Expr::Kind::Length:
+    case Expr::Kind::Subslice:
+    case Expr::Kind::RawAddress:
+    case Expr::Kind::PointerMethod:
         break;
     }
     RecordThreadStop(source, "E0102",
@@ -797,9 +854,36 @@ auto CanonicalLengthText(const Expr& expr) -> std::string
     case Expr::Kind::Binary:
         return "(" + CanonicalLengthText(*expr.m_Args[0]) + " " + expr.m_Text + " " +
                CanonicalLengthText(*expr.m_Args[1]) + ")";
-    default:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Call:
+    case Expr::Kind::Cast:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Member:
+    case Expr::Kind::Null:
+    case Expr::Kind::Present:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Borrow:
+    case Expr::Kind::Dereference:
+    case Expr::Kind::Move:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::Temporary:
+    case Expr::Kind::PlaceValue:
+    case Expr::Kind::New:
+    case Expr::Kind::Variant:
+    case Expr::Kind::Match:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
+    case Expr::Kind::Index:
+    case Expr::Kind::Length:
+    case Expr::Kind::Subslice:
+    case Expr::Kind::RawAddress:
+    case Expr::Kind::PointerMethod:
         return expr.m_Text;
     }
+    return expr.m_Text;
 }
 auto RebuildArrayType(Type element, const Type& templateArray) -> Type
 {

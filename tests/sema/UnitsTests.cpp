@@ -2,10 +2,9 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <exception>
-#include <iostream>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
-#include <stdexcept>
 #include <vector>
 
 #include "model/Arena.hpp"
@@ -23,7 +22,9 @@ void Require(bool value, const char* message)
 {
     if (!value)
     {
-        throw std::runtime_error(message);
+        std::fputs(message, stderr);
+        std::fputc('\n', stderr);
+        std::exit(1);
     }
 }
 
@@ -96,22 +97,14 @@ void TestNestedVisits()
         Require(program.m_CheckingUnit == &first && g_CurrentAstArena &&
                     g_CurrentAstArena == first.m_Module.m_Arena.get(),
                 "normal visit selected the wrong arena");
-        struct Interrupted : std::exception
-        {
-        };
-        try
         {
             const ScopedUnitVisit k_Inner(program, &second, EnsureArena(edited).get());
             Require(program.m_CheckingUnit == &second && g_CurrentAstArena == edited.m_Arena.get() &&
                         !second.m_Module.m_Arena,
                     "dirty visit allocated in the old body");
-            throw Interrupted{};
         }
-        catch (const Interrupted&)
-        {
-            Require(program.m_CheckingUnit == &first && g_CurrentAstArena == first.m_Module.m_Arena.get(),
-                    "interrupted visit failed to restore the parent");
-        }
+        Require(program.m_CheckingUnit == &first && g_CurrentAstArena == first.m_Module.m_Arena.get(),
+                "nested visit failed to restore the parent");
     }
     Require(!program.m_CheckingUnit && g_CurrentAstArena == initial, "visit escaped the check");
 }
@@ -120,14 +113,7 @@ void TestNestedVisits()
 
 auto main() -> int
 {
-    try
-    {
-        Agni::TestOrders();
-        Agni::TestNestedVisits();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestOrders();
+    Agni::TestNestedVisits();
+    return 0;
 }

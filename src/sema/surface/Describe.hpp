@@ -18,6 +18,6 @@ struct SplitInterfaceText
 };
 
 // Spell the four separately invalidated facets in their persisted byte order.
-auto DescribeInterface(const Program& program, size_t unit) -> std::expected<SplitInterfaceText, std::string>;
+auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<SplitInterfaceText, std::string>;
 
 } // namespace Agni

@@ -30,7 +30,9 @@ inline auto LowOf(const Type& t) -> Wide
     {
         return 0;
     }
-    return -(Wide{1} << (t.Bits() - 1));
+    using Bits = unsigned _BitInt(256);
+    const auto k_Bits = static_cast<unsigned>(t.Bits());
+    return -static_cast<Wide>(Bits{1} << (k_Bits - 1U));
 }
 
 inline auto HighOf(const Type& t) -> Wide
@@ -39,15 +41,20 @@ inline auto HighOf(const Type& t) -> Wide
     {
         return 1;
     }
-    return t.SignedInt() ? (Wide{1} << (t.Bits() - 1)) - 1 : (Wide{1} << t.Bits()) - 1;
+    using Bits = unsigned _BitInt(256);
+    const auto k_Bits = static_cast<unsigned>(t.Bits());
+    return t.SignedInt() ? static_cast<Wide>((Bits{1} << (k_Bits - 1U)) - 1)
+                         : static_cast<Wide>((Bits{1} << k_Bits) - 1);
 }
 
 // Two's complement truncation to t's width (wrapping operators, `<<`, `~`).
 inline auto Wrap(Wide v, const Type& t) -> Wide
 {
     using Bits = unsigned _BitInt(256);
-    const Bits k_R = static_cast<Bits>(v) & ((Bits{1} << t.Bits()) - 1);
-    return t.SignedInt() && k_R > static_cast<Bits>(HighOf(t)) ? static_cast<Wide>(k_R) - (Wide{1} << t.Bits())
+    const auto k_Bits = static_cast<unsigned>(t.Bits());
+    const Bits k_Mask = (Bits{1} << k_Bits) - 1;
+    const Bits k_R = static_cast<Bits>(v) & k_Mask;
+    return t.SignedInt() && k_R > static_cast<Bits>(HighOf(t)) ? static_cast<Wide>(k_R - (Bits{1} << k_Bits))
                                                                : static_cast<Wide>(k_R);
 }
 
@@ -190,20 +197,20 @@ struct Machine
     auto Charge(uint64_t n, Span at) -> bool;
     auto Tick(Span at) -> bool;
     static auto Cells(const ConstEval::Value& v) -> uint64_t;
-    Value Copied(const ConstEval::Value& v, Span at);
-    Value ZeroValue(const Type& t, Span at);
+    auto Copied(const ConstEval::Value& v, Span at) -> Value;
+    auto ZeroValue(const Type& t, Span at) -> Value;
     auto Checked(Wide v, const Type& t, const std::string& op, Span at) -> Wide;
     auto Binary(const Expr& e) -> Wide;
     auto FloatBinary(const Expr& e, double a, double b) -> Wide;
     auto EvalWideValue(const Expr& e) -> Wide;
     auto Place(const Expr& e) -> Value*;
     auto Part(ConstEval::Value& base, const Expr& e) -> Value*;
-    Value Aggregate(const Expr& e);
-    Value Eval(const Expr& e);
-    Value AnnotationLookup(const std::vector<UserAnnotation>* list, const Type& ann, bool hasOnly);
-    Value MetaCall(const Expr& e);
+    auto Aggregate(const Expr& e) -> Value;
+    auto Eval(const Expr& e) -> Value;
+    auto AnnotationLookup(const std::vector<UserAnnotation>* list, const Type& ann, bool hasOnly) -> Value;
+    auto MetaCall(const Expr& e) -> Value;
     auto Select(const Expr& e) -> const MatchArm*;
-    Value Invoke(const Function& f, std::vector<Value> args, Span at, std::vector<Type> typeArgs = {});
+    auto Invoke(const Function& f, std::vector<Value> args, Span at, std::vector<Type> typeArgs = {}) -> Value;
     auto Statements(const std::vector<S>& list) -> Flow;
     auto ConstForStatement(const Stmt& st) -> Flow;
     auto Statement(const Stmt& st) -> Flow;

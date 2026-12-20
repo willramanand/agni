@@ -20,19 +20,22 @@ namespace Agni
 
 namespace
 {
-void RecordRuleFailure(Checker& checker, Source& source, DiagnosticRules::Rule rule, Span span,
-                       const std::string& message, const std::string& operation, const std::string& note,
-                       const std::string& place = {}, std::initializer_list<DiagnosticRules::LocalOrigin> origins = {})
+void RecordRuleFailure(Checker& checker, Source& source, DiagnosticRules::Rule rule, Span span, std::string message,
+                       std::string operation, std::string note, std::string place = {},
+                       std::initializer_list<DiagnosticRules::LocalOrigin> origins = {})
 {
     auto diagnostic =
         DiagnosticRules::error(source, rule, span, std::move(message), std::move(operation), std::move(note));
-    auto& facts = *diagnostic.m_Facts;
-    facts.m_Place = std::move(place);
-    for (const auto& item : origins)
+    if (diagnostic.m_Facts)
     {
-        if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size())
+        auto& facts = *diagnostic.m_Facts;
+        facts.m_Place = std::move(place);
+        for (const auto& item : origins)
         {
-            facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
+            if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size())
+            {
+                facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
+            }
         }
     }
     checker.RecordStop(source, std::move(diagnostic));
@@ -142,7 +145,7 @@ auto Checker::PrintStatement(Stmt& st) -> bool
             }
         }
     }
-    if (home.empty())
+    if (home.empty() || !k_Stream)
     {
         return false;
     }
@@ -591,7 +594,7 @@ void Checker::RejectIgnoredResult(const Stmt& st, std::optional<size_t> tryGroup
     const auto& type = st.m_Expr->m_Type;
     // Only written statements accept prefixes. Do not discard a Linear payload
     // or turn a synthetic match, yield or expression body into a statement.
-    if (m_CurrentFunction && !m_CurrentFunction->m_ExpressionBody && !st.m_IfLetPattern &&
+    if (diagnostic.m_Facts && m_CurrentFunction && !m_CurrentFunction->m_ExpressionBody && !st.m_IfLetPattern &&
         k_Span.m_Start < k_Span.m_End && k_Span.m_End <= m_S.m_Text.size() &&
         (k_Match || m_S.m_Text[k_Span.m_End - 1] == ';'))
     {
@@ -606,7 +609,7 @@ void Checker::RejectIgnoredResult(const Stmt& st, std::optional<size_t> tryGroup
                 }
                 prefix += '(';
             }
-            auto& fix = diagnostic.m_Facts->m_Reviews.emplace_back(std::move(title), m_S.m_Path, k_Hash);
+            auto& fix = diagnostic.m_Facts->m_Reviews.emplace_back(title, m_S.m_Path, k_Hash);
             fix.m_Edits.push_back({{k_Span.m_Start, k_Span.m_Start}, prefix});
             if (close)
             {
@@ -671,7 +674,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
         const DepthRestore k_Depth(m_UnsafeDepth, m_UnsafeDepth + (st.m_UnsafeBlock ? 1 : 0));
         // H7.4 slice 2: an early-exit guard (`if (!arch::has_feature("x")) { return ..; }`)
         // enables x for the rest of this block; dropped at its end, a failed check included.
-        struct GuardRestore
+        const struct GuardRestore
         {
             std::vector<std::vector<std::string>>& m_Guards;
             size_t m_Size;
@@ -682,7 +685,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
                     m_Guards.pop_back();
                 }
             }
-        } guardRestore{m_FeatureGuards, m_FeatureGuards.size()};
+        } k_GuardRestore{m_FeatureGuards, m_FeatureGuards.size()};
         bool returned = false;
         if (st.m_RangeFor && st.m_Statements.size() >= 3 && st.m_Statements[0]->m_Kind == Stmt::Kind::Binding &&
             st.m_Statements[1]->m_Kind == Stmt::Kind::Binding && !st.m_Statements[0]->m_Annotation &&
@@ -1234,7 +1237,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
         {
             return false;
         }
-        struct DeferRestore
+        const struct DeferRestore
         {
             size_t& m_Depth;
             size_t m_SavedDepth;
@@ -1245,8 +1248,8 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
                 m_Depth = m_SavedDepth;
                 m_LoopFloor = m_SavedFloor;
             }
-        } deferRestore{m_DeferDepth, m_DeferDepth, m_DeferLoopFloor, m_DeferLoopFloor};
-        m_DeferDepth = deferRestore.m_SavedDepth + 1;
+        } k_DeferRestore{m_DeferDepth, m_DeferDepth, m_DeferLoopFloor, m_DeferLoopFloor};
+        m_DeferDepth = k_DeferRestore.m_SavedDepth + 1;
         m_DeferLoopFloor = m_LoopBreaks.size();
         const size_t k_FormMark = m_StatementForms.size();
         Statement(*st.m_Body);
@@ -1525,14 +1528,14 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
     case Stmt::Kind::For:
     {
         m_Scopes.Push();
-        struct ScopePop
+        const struct ScopePop
         {
             decltype(m_Scopes)& m_S;
             ~ScopePop()
             {
                 m_S.Pop();
             }
-        } loopScope{m_Scopes};
+        } k_LoopScope{m_Scopes};
         if (st.m_Init)
         {
             Statement(*st.m_Init);
@@ -1737,7 +1740,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
             {
                 loopParams.push_back(p);
             }
-            struct ParamScope
+            const struct ParamScope
             {
                 Program& m_Program;
                 const std::vector<GenericParam>* m_Prev;
@@ -1745,7 +1748,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
                 {
                     SetActiveTypeParameters(m_Program, m_Prev);
                 }
-            } paramScope{m_Program, ActiveTypeParameters(m_Program)};
+            } k_ParamScope{m_Program, ActiveTypeParameters(m_Program)};
             SetActiveTypeParameters(m_Program, &loopParams);
             std::vector<Type> fnParams = resolvedPrefixes;
             for (size_t i = 0; i + 1 < st.m_ConstFor->m_Bounds.size(); ++i)
@@ -1755,6 +1758,10 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
             const Type k_FnRet = st.m_ConstFor->m_Bounds.back().m_Type;
             const Type k_FnType = Type::FunctionPointer(std::move(fnParams), k_FnRet);
             st.m_ConstFor->m_Kind = Stmt::ConstForInfo::Kind::MethodSig;
+            if (!foundVar)
+            {
+                return false;
+            }
             st.m_ConstFor->m_ParentVariantSymbol = foundVar->m_Id;
             st.m_ConstFor->m_TargetType = m_ConstForMethodTargets.at(foundVar->m_Id);
             st.m_ConstFor->m_PrefixTypes = std::move(resolvedPrefixes);
@@ -1776,7 +1783,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
             st.m_Name = st.m_ConstFor->m_VarName;
             st.m_Type = k_FnType;
             st.m_Symbol = m_Symbols.Bind(st.m_Name, st.m_Type, false, st.m_ConstFor->m_VarSpan);
-            struct MultiParamCleanup
+            const struct MultiParamCleanup
             {
                 std::vector<const GenericParam*>& m_CfParams;
                 size_t m_Count = 0;
@@ -1787,7 +1794,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
                         m_CfParams.pop_back();
                     }
                 }
-            } mpCleanup{m_ConstForParams, st.m_ConstFor->m_Bounds.size()};
+            } k_MpCleanup{m_ConstForParams, st.m_ConstFor->m_Bounds.size()};
             for (const auto& bp : st.m_ConstFor->m_Bounds)
             {
                 m_ConstForParams.push_back(&bp);
@@ -1994,17 +2001,17 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
             st.m_Symbol = m_Symbols.Bind(st.m_Name, st.m_Type, false, st.m_ConstFor->m_VarSpan);
             m_ConstForSymbols[st.m_Symbol] = ConstForHandle::Method;
             m_ConstForMethodTargets[st.m_Symbol] = target;
-            struct MethodCleanup
+            const struct MethodCleanup
             {
                 std::unordered_map<int, ConstForHandle>& m_Syms;
                 std::unordered_map<int, Type>& m_Targets;
-                int m_Sym;
+                int m_Sym = 0;
                 ~MethodCleanup()
                 {
                     m_Syms.erase(m_Sym);
                     m_Targets.erase(m_Sym);
                 }
-            } methCleanup{m_ConstForSymbols, m_ConstForMethodTargets, st.m_Symbol};
+            } k_MethCleanup{m_ConstForSymbols, m_ConstForMethodTargets, st.m_Symbol};
             struct LoopScopeGuard
             {
                 decltype(m_Scopes)& m_Scopes;
@@ -2059,17 +2066,17 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
             st.m_Symbol = m_Symbols.Bind(st.m_Name, st.m_Type, false, st.m_ConstFor->m_VarSpan);
             m_ConstForSymbols[st.m_Symbol] = ConstForHandle::Variant;
             m_ConstForVariantEnums[st.m_Symbol] = target;
-            struct VariantCleanup
+            const struct VariantCleanup
             {
                 std::unordered_map<int, ConstForHandle>& m_Syms;
                 std::unordered_map<int, Type>& m_Enums;
-                int m_Sym;
+                int m_Sym = 0;
                 ~VariantCleanup()
                 {
                     m_Syms.erase(m_Sym);
                     m_Enums.erase(m_Sym);
                 }
-            } varCleanup{m_ConstForSymbols, m_ConstForVariantEnums, st.m_Symbol};
+            } k_VarCleanup{m_ConstForSymbols, m_ConstForVariantEnums, st.m_Symbol};
             struct LoopScopeGuard
             {
                 decltype(m_Scopes)& m_Scopes;
@@ -2223,7 +2230,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
             loopParams = *activeParams;
         }
         loopParams.push_back(fieldParam);
-        struct ParamScope
+        const struct ParamScope
         {
             Program& m_Program;
             const std::vector<GenericParam>* m_Prev;
@@ -2231,7 +2238,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
             {
                 SetActiveTypeParameters(m_Program, m_Prev);
             }
-        } paramScope{m_Program, ActiveTypeParameters(m_Program)};
+        } k_ParamScope{m_Program, ActiveTypeParameters(m_Program)};
         SetActiveTypeParameters(m_Program, &loopParams);
         const Type k_FieldType =
             InstantiateType(m_Program, fieldTemplate, nullptr, {target, fieldParam.m_Type}, &m_Unit, st.m_Span);
@@ -2248,7 +2255,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
         struct SymCleanup
         {
             std::unordered_map<int, ConstForHandle>& m_Set;
-            int m_Sym;
+            int m_Sym = 0;
             std::vector<const GenericParam*>& m_CfParams;
             bool m_HasParam = false;
             ~SymCleanup()

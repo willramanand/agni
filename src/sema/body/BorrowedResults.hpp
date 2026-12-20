@@ -9,9 +9,9 @@ struct Type;
 struct Program;
 struct Function;
 struct Source;
-auto ReferencesBorrowing(const Type& type) -> bool;
-auto IsDeferredParamRefResult(const Function& function) -> bool;
-void ValidateInstantiatedBorrowResult(const Program& program, Source& source, Span span, const Function& function,
-                                      const Type& result);
+auto ReferencesBorrowing(const Type& t) -> bool;
+auto IsDeferredParamRefResult(const Function& f) -> bool;
+void ValidateInstantiatedBorrowResult(const Program& program, Source& s, Span span, const Function& f,
+                                      const Type& made);
 
 } // namespace Agni

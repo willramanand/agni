@@ -108,7 +108,7 @@ auto CheckConcreteStaticAsserts(
     // Both loops only build a set (a fixpoint), so their order cannot reach the output.
     std::unordered_set<const Function*> reachesAssert;
     // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
-    for (const auto& [k_Fn, k__] : assertsByFn)
+    for (const auto& [k_Fn, k_Unused] : assertsByFn)
     {
         reachesAssert.insert(k_Fn);
     }
@@ -547,7 +547,7 @@ void SpecializeDualKindDefaults(const Program& program,
         auto operator()(const SpecKey& k) const -> size_t
         {
             size_t h = std::hash<const void*>{}(k.m_Unit);
-            h ^= std::hash<const void*>{}(k.m_Tmpl) + 0x9e3779b9 + (h << 6) + (h >> 2);
+            h ^= std::hash<const void*>{}(k.m_Tmpl) + 0x9e3779b9 + (h << 6U) + (h >> 2U);
             return h ^ (k.m_KeepRecord ? 1u : 0u);
         }
     };
@@ -558,7 +558,7 @@ void SpecializeDualKindDefaults(const Program& program,
         {
             continue;
         }
-        Function* tmpl = use.m_DefaultTemplate;
+        const Function* tmpl = use.m_DefaultTemplate;
         if (tmpl && tmpl->m_Body && tmpl->m_DefaultNeedsRecord && tmpl->m_DefaultNeedsEnum)
         {
             const bool k_Rec = IsMetaRecord(program, use.m_Target);

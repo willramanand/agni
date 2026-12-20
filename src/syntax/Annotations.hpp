@@ -23,7 +23,7 @@ inline constexpr unsigned k_Struct = 1U << 1U;
 inline constexpr unsigned k_CStruct = 1U << 2U;
 inline constexpr unsigned k_CUnion = 1U << 3U;
 inline constexpr unsigned k_Field = 1U << 4U;    // field of a struct / c struct / c union
-inline constexpr unsigned k_GpuField = 1U << 5U; // field of a `@Layout::gpu` c struct
+inline constexpr unsigned k_GpuField = 1U << 5U; // field of a `@layout::gpu` c struct
 inline constexpr unsigned k_Static = 1U << 6U;   // module-level `let` / `var`
 // L4 (D-C217): an expression; only `@build::embed` / `@build::embed_text`,
 // which the parser reads in expression position (Parser::ParseEmbedding),
@@ -50,12 +50,12 @@ inline constexpr unsigned k_Distinct = 1U << 17U;
 
 enum class Argument
 {
-    None,               // `@Layout::vec`
+    None,               // `@layout::vec`
     TargetValue,        // `@target::os("windows")`: own E0120-E0122 path (D-C51)
-    PowerOfTwo,         // `@Layout::align(N)`
-    OptionalPowerOfTwo, // `@Layout::packed` / `@Layout::packed(N)`
-    BitWidth,           // `@Layout::bits(W)`, W >= 1 (upper bound = field width, H3.3a)
-    Choice,             // `@Layout::gpu("std140")`: one string of `choices`
+    PowerOfTwo,         // `@layout::align(N)`
+    OptionalPowerOfTwo, // `@layout::packed` / `@layout::packed(N)`
+    BitWidth,           // `@layout::bits(W)`, W >= 1 (upper bound = field width, H3.3a)
+    Choice,             // `@layout::gpu("std140")`: one string of `choices`
     EmbedPath,          // `@build::embed("file")`: a package-relative path literal (L4)
     Symbol,             // `@link::name("sym")`: a C symbol text (R6a.8; checked E0603 /
                         // E0611)

@@ -374,12 +374,12 @@ void BorrowChecker::Conflict(const State& state, int id, bool certain, bool writ
                                      : DiagnosticRules::live_shared;
     auto diagnostic =
         DiagnosticRules::error(m_Source, k_Rule, span,
-                                certain ? "access conflicts with " + k_Kind + " loan at " + k_At
-                                        : "access may conflict: " + k_Kind + " loan live on a path through " + k_At,
-                                write ? "exclusive-access" : "shared-access",
-                                certain ? "Finish using the borrowed value before this access."
-                                        : "End the loan on every incoming path or keep the access in a "
-                                          "separate branch.");
+                               certain ? "access conflicts with " + k_Kind + " loan at " + k_At
+                                       : "access may conflict: " + k_Kind + " loan live on a path through " + k_At,
+                               write ? "exclusive-access" : "shared-access",
+                               certain ? "Finish using the borrowed value before this access."
+                                       : "End the loan on every incoming path or keep the access in a "
+                                         "separate branch.");
     if (!diagnostic.m_Facts.has_value())
     {
         FailBorrow(m_Source, std::move(diagnostic));

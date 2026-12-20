@@ -30,14 +30,14 @@ auto PlanBodyBatches(const Program& program, const std::vector<size_t>& order) -
         {
             size_t lvl = 0;
             const auto& u = *program.m_Units[k_Idx];
-            for (const auto& [k__, k_Dep] : u.m_Imports)
+            for (const auto& [k_Unused, k_Dep] : u.m_Imports)
             {
                 if (k_Dep != k_Idx && k_Dep < inOrder.size() && inOrder[k_Dep])
                 {
                     lvl = std::max(lvl, level[k_Dep] + 1);
                 }
             }
-            for (const auto& [k__, k_Sym] : u.m_ImportedSymbols)
+            for (const auto& [k_Unused, k_Sym] : u.m_ImportedSymbols)
             {
                 if (k_Sym.m_Unit != k_Idx && k_Sym.m_Unit < inOrder.size() && inOrder[k_Sym.m_Unit])
                 {

@@ -42,7 +42,10 @@ auto ResolveStatic(Program& program, Unit& unit, GlobalDeclaration& g, size_t in
                                         "a ref struct cannot be stored in a static" +
                                             BorrowedInstanceNote(program, g.m_Type),
                                         "declare-static", "Store an owned value and borrow it locally when needed.");
-        d.m_Facts->m_Place = g.m_Name;
+        if (d.m_Facts)
+        {
+            d.m_Facts->m_Place = g.m_Name;
+        }
         return RecordStop(*unit.m_Source, std::move(d));
     }
     if (g.m_Type.ContainsBorrow())
@@ -50,7 +53,10 @@ auto ResolveStatic(Program& program, Unit& unit, GlobalDeclaration& g, size_t in
         auto d = DiagnosticRules::error(*unit.m_Source, DiagnosticRules::storage_static_borrow, g.m_Span,
                                         "borrowed references cannot be stored in a static", "declare-static",
                                         "Store an owned value and borrow it locally when needed.");
-        d.m_Facts->m_Place = g.m_Name;
+        if (d.m_Facts)
+        {
+            d.m_Facts->m_Place = g.m_Name;
+        }
         return RecordStop(*unit.m_Source, std::move(d));
     }
     return SemaBailKind::None;

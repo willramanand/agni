@@ -121,12 +121,14 @@ auto Checker::Unify(const Function& f, const Type& pattern, const Type& actual, 
             // `T.Name` binds nothing; the substituted parameter type checks the argument.
             return true;
         }
-        if (!bound[*index])
+        const size_t k_Idx = *index;
+        auto& slot = bound[k_Idx];
+        if (!slot)
         {
-            bound[*index] = actual;
+            slot = actual;
             return true;
         }
-        return *bound[*index] == actual || MatchDefaultSelfTypes(*bound[*index], actual);
+        return *slot == actual || MatchDefaultSelfTypes(*slot, actual);
     }
     if (!NeedsSubstitution(pattern))
     {
@@ -199,11 +201,13 @@ auto Checker::Unify(const Function& f, const Type& pattern, const Type& actual, 
             else if (!actual.m_LengthExpr)
             {
                 Type inferred{ConstArgumentText(Wide(actual.m_Length))};
-                if (!bound[*index])
+                const size_t k_Idx = *index;
+                auto& slot = bound[k_Idx];
+                if (!slot)
                 {
-                    bound[*index] = std::move(inferred);
+                    slot = std::move(inferred);
                 }
-                else if (*bound[*index] != inferred)
+                else if (*slot != inferred)
                 {
                     return false;
                 }
@@ -213,11 +217,13 @@ auto Checker::Unify(const Function& f, const Type& pattern, const Type& actual, 
                 const auto* p = ConstParameter(m_Program, actual.m_LengthExpr->m_Text);
                 Type inferred = p ? p->m_Type : Type{actual.m_LengthExpr->m_Text};
                 inferred.m_Form = Type::Form::Parameter;
-                if (!bound[*index])
+                const size_t k_Idx = *index;
+                auto& slot = bound[k_Idx];
+                if (!slot)
                 {
-                    bound[*index] = std::move(inferred);
+                    slot = std::move(inferred);
                 }
-                else if (*bound[*index] != inferred)
+                else if (*slot != inferred)
                 {
                     return false;
                 }
@@ -373,10 +379,14 @@ auto Checker::SubstituteCallResult(const Expr& call, const Function& f, const Bi
             continue;
         }
         const auto k_I = ParameterIndex(f, *p.m_FnSignature->m_Element);
-        if (k_I && bound[*k_I] && bound[*k_I]->m_Name == "void")
+        if (k_I)
         {
-            const auto k_Use = CallableArgumentSpan(call, f, p);
-            callbacks.push_back({*k_I, k_Use.value_or(call.m_Span), k_Use ? &p : nullptr});
+            const auto& slot = bound[*k_I];
+            if (slot && slot->m_Name == "void")
+            {
+                const auto k_Use = CallableArgumentSpan(call, f, p);
+                callbacks.push_back({*k_I, k_Use.value_or(call.m_Span), k_Use ? &p : nullptr});
+            }
         }
     }
     const auto* owner = callbacks.empty() ? nullptr : FindDeclarationOwner(m_Program, f);
@@ -624,7 +634,7 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             }
             return nullptr;
         };
-        if (Function* cl = k_ClosureLit(value))
+        if (const Function* cl = k_ClosureLit(value))
         {
             const Type* boundSig = nullptr;
             std::string ifaceKind = "Fn";
@@ -853,7 +863,7 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             if (std::string_view(code) == "E0863" || std::string_view(code) == "E0864")
             {
                 RejectMarkerBound(m_Program, m_S, e->m_Span, argument, p, FindDeclarationOwner(m_Program, f), boundName,
-                                  "call", std::move(message), hint + DeclaredBoundHelp(m_Program, f));
+                                  "call", message, hint + DeclaredBoundHelp(m_Program, f));
                 return;
             }
             message += BoundFailureTail(m_Program, boundName, argument);

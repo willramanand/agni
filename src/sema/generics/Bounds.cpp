@@ -154,7 +154,7 @@ auto AssociatedTypeBound(Program& program, Unit& owner, const AssociatedType& a)
         a.m_BoundResolved = true;
         const auto* scope = ActiveTypeParameters(program);
         SetActiveTypeParameters(program, nullptr);
-        struct Restore
+        const struct Restore
         {
             Program& m_Program;
             const std::vector<GenericParam>* m_Scope;
@@ -162,7 +162,7 @@ auto AssociatedTypeBound(Program& program, Unit& owner, const AssociatedType& a)
             {
                 SetActiveTypeParameters(m_Program, m_Scope);
             }
-        } restore{program, scope};
+        } k_Restore{program, scope};
         ResolveBounds(program, owner, a.m_Bound, BoundSite::Local);
         if (HasThreadBail())
         {
@@ -510,7 +510,7 @@ void ResolveBounds(Program& program, Unit& unit, std::vector<GenericParam>& gene
                     owner = u.get();
                 }
             }
-            for (const auto& [k__, k_Earlier] : p.m_Interfaces)
+            for (const auto& [k_Unused, k_Earlier] : p.m_Interfaces)
             {
                 if (k_Earlier == interface)
                 {

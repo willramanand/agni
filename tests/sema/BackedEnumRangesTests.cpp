@@ -1,6 +1,6 @@
 #include <cstddef>
-#include <exception>
-#include <iostream>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -54,7 +54,9 @@ void VerifyDiagnostics(std::string_view body, const std::vector<ExpectedDiagnost
             msg += std::to_string(diag.m_Span.m_Start);
             msg += ']';
         }
-        throw std::runtime_error(msg);
+        std::fputs(msg.c_str(), stderr);
+        std::fputc('\n', stderr);
+        std::exit(1);
     }
     for (std::size_t index = 0; index < expected.size(); ++index)
     {
@@ -78,13 +80,6 @@ void CheckOverflowDoesNotLeakConstantState()
 
 auto main() -> int
 {
-    try
-    {
-        Agni::CheckOverflowDoesNotLeakConstantState();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::CheckOverflowDoesNotLeakConstantState();
+    return 0;
 }

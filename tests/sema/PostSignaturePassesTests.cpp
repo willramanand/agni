@@ -4,8 +4,6 @@
 #include "sema/passes/PackedFields.hpp"
 #include "sema/passes/TraitValidation.hpp"
 
-#include <exception>
-#include <iostream>
 #include <memory>
 #include <span>
 #include <string>
@@ -416,17 +414,10 @@ void CheckDeferredStaticAssertParity()
 
 auto main() -> int
 {
-    try
-    {
-        Agni::CheckPackedFieldRejection();
-        Agni::CheckMarkerOverrideRejection();
-        Agni::CheckDistinctAndEnumValidation();
-        Agni::CheckTraitValidationOrchestration();
-        Agni::CheckDeferredStaticAssertParity();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::CheckPackedFieldRejection();
+    Agni::CheckMarkerOverrideRejection();
+    Agni::CheckDistinctAndEnumValidation();
+    Agni::CheckTraitValidationOrchestration();
+    Agni::CheckDeferredStaticAssertParity();
+    return 0;
 }

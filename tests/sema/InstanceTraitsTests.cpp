@@ -1,5 +1,3 @@
-#include <exception>
-#include <iostream>
 #include <memory>
 #include <string>
 
@@ -113,15 +111,8 @@ void TestBorrowedInstance()
 } // namespace Agni
 auto main() -> int
 {
-    try
-    {
-        Agni::TestReads();
-        Agni::TestDeclaration();
-        Agni::TestBorrowedInstance();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    Agni::TestReads();
+    Agni::TestDeclaration();
+    Agni::TestBorrowedInstance();
+    return 0;
 }
