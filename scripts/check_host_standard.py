@@ -27,7 +27,20 @@ NAMES = {
     "cpp_test": r"[A-Z][A-Za-z0-9]*Tests\.cpp",
     "c_header": r"[A-Z][A-Za-z0-9]*\.h",
     "c_source": r"[A-Z][A-Za-z0-9]*\.c",
+    "inc_fragment": r"[A-Za-z][A-Za-z0-9_]*\.inc",
+    "def_fragment": r"[A-Za-z][A-Za-z0-9_]*\.def",
 }
+FRAGMENT_ROLES = frozenset({"inc_fragment", "def_fragment"})
+C_PROBE_FLAGS = ("-x", "c", "-std=c17", "-Wall", "-Wextra", "-Werror", "-pedantic-errors", "-fsyntax-only")
+CXX_PROBE_FLAGS = ("-x", "c++", "-std=c++23", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra",
+                   "-Wconversion", "-Wshadow", "-Wswitch-enum", "-Werror", "-fsyntax-only")
+LEADING_COMMENTS = re.compile(r"^(?:[ \t\r\n]|//[^\n]*|/\*.*?\*/)*", re.S)
+COMMENT_TOKEN = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
+C_LANG_HINT = re.compile(r"//[ \t]*clang-format[ \t]+Language:[ \t]*C[ \t]*")
+FRAGMENT_GUARD = re.compile(
+    r"#[ \t]*(?:ifndef[ \t]+(?P<ifndef>\w+)|if[ \t]+![ \t]*defined[ \t]*(?:\([ \t]*(?P<defp>\w+)[ \t]*\)|(?P<defb>\w+)))"
+    r"[ \t]*\n[ \t]*#[ \t]*define[ \t]+(?P<macro>\w+)\b(?!\()"
+)
 POLICY = {
     ".clang-format": "60143400c78283613d9037587fb85c97d9298cd76d52c387cfde519d2f256e7f",
     ".clang-tidy": "030bc35a60e325e9bcd2ef60ab0b506d4ed4a4d744bf2571182287e834ef96e9",
@@ -73,10 +86,11 @@ def tools(cache):
         os.environ["INCLUDE"] = cache["AGNI_HOST_INCLUDE"]
         os.environ["LIB"] = cache["AGNI_HOST_LIB"]
     compiler = Path(cache["CMAKE_CXX_COMPILER"])
-    directory = Path(cache["AGNI_CLANG"]).parent
-    if not compiler.is_absolute() or not directory.is_absolute():
+    c_compiler = Path(cache["AGNI_CLANG"])
+    directory = c_compiler.parent
+    if not compiler.is_absolute() or not c_compiler.is_absolute() or not directory.is_absolute():
         raise RuntimeError("configured compiler and Clang paths must be absolute")
-    paths = {"compiler": compiler}
+    paths = {"compiler": compiler, "c_compiler": c_compiler}
     for tool in ("clang-format", "clang-tidy"):
         suffixes = (".exe",) if os.name == "nt" else ("-" + version.split(".")[0], "")
         path = next((directory / (tool + end) for end in suffixes if (directory / (tool + end)).is_file()), None)
@@ -113,6 +127,77 @@ def check_pragma(source):
         raise RuntimeError("duplicate header protection")
 
 
+def check_c_pragma(source):
+    prefix = LEADING_COMMENTS.match(source)[0]
+    comments = COMMENT_TOKEN.findall(prefix)
+    if not any(C_LANG_HINT.fullmatch(comment.rstrip("\r")) for comment in comments):
+        raise RuntimeError("expected leading // clang-format Language: C hint")
+    check_pragma(source)
+
+
+def check_fragment(source):
+    text = style.cpp_source.without_comments(source)
+    if re.search(r"(?m)^[ \t]*#[ \t]*pragma[ \t]+once\b", text):
+        raise RuntimeError("repeat-inclusion fragment must not use #pragma once")
+    stripped = text.lstrip()
+    match = FRAGMENT_GUARD.match(stripped)
+    if match:
+        guard = match["ifndef"] or match["defp"] or match["defb"]
+        if match["macro"] == guard:
+            depth = 0
+            lines = stripped.splitlines()
+            for index, line in enumerate(lines):
+                directive = re.match(r"[ \t]*#[ \t]*(if|ifdef|ifndef|endif)\b", line)
+                if directive:
+                    if directive[1] == "endif":
+                        depth -= 1
+                        if depth == 0:
+                            if all(not tail.strip() for tail in lines[index + 1:]):
+                                raise RuntimeError("repeat-inclusion fragment must not use an include guard")
+                            break
+                    else:
+                        depth += 1
+
+
+def _strip_lang_flag(flags):
+    result = []
+    items = iter(flags)
+    for flag in items:
+        if flag == "-x":
+            next(items, None)
+        elif not flag.startswith("-x"):
+            result.append(flag)
+    return result
+
+
+def _c_probe_extra_flags(flags):
+    excluded = {"-fexceptions", "-frtti", "-fcxx-exceptions", "-fno-exceptions", "-fno-rtti", "-nostdinc++"}
+    result = []
+    items = iter(_strip_lang_flag(flags))
+    for flag in items:
+        if flag in excluded or flag.startswith(("-std=", "-stdlib=", "-W", "-pedantic")):
+            continue
+        result.append(flag)
+    return result
+
+
+def check_c_header(programs, path, rows=None):
+    check_c_pragma(path.read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory(prefix="agni-c-header-") as temporary:
+        probe = Path(temporary) / "HeaderProbe.c"
+        probe.write_text(f'#include "{path.as_posix()}"\n' * 2, encoding="utf-8")
+        if not rows:
+            style.run([programs["c_compiler"], *C_PROBE_FLAGS, probe])
+            style.run([programs["compiler"], *CXX_PROBE_FLAGS, probe])
+            return
+        for row in rows:
+            flags = style.header_flags(path, row)
+            c_flags = _c_probe_extra_flags(flags)
+            cxx_flags = _strip_lang_flag(flags)
+            style.run([programs["c_compiler"], *c_flags, *C_PROBE_FLAGS, probe], cwd=row["directory"])
+            style.run([programs["compiler"], *cxx_flags, *CXX_PROBE_FLAGS, probe], cwd=row["directory"])
+
+
 def check_header(programs, path, rows):
     check_pragma(path.read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="agni-header-") as temporary:
@@ -125,11 +210,14 @@ def check_header(programs, path, rows):
 
 def check(build, config, report):
     files = inventory(STANDARD, FILES)
+    role_map = {STANDARD / name: role for name, role in FILES.items()}
     for folder, roles in MODULES.items():
         directory = ROOT / folder
         if (directory / ".clang-format").read_bytes() != (STANDARD / ".clang-format").read_bytes():
             raise RuntimeError(f"{folder}: unexpected formatter policy")
         files.extend(inventory(directory, roles))
+        for name, role in roles.items():
+            role_map[directory / name] = role
     for name, digest in POLICY.items():
         if hashlib.sha256((STANDARD / name).read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"{name}: changed frozen host standard")
@@ -147,6 +235,23 @@ def check(build, config, report):
                   config=config, checks=sorted(enabled), units=[])
     with check_cpp.compile_database(build, cache, config) as (database, commands):
         for path in files:
+            role = role_map[path]
+            if role in FRAGMENT_ROLES:
+                check_fragment(path.read_text(encoding="utf-8"))
+                report["units"].append({"file": path.relative_to(ROOT).as_posix(), "commands": 0})
+                continue
+            if role == "c_header":
+                source = path.read_bytes()
+                for token in style.cpp_source.LEXEME.finditer(source.decode("utf-8")):
+                    if re.match(r"/[/*]\s*clang-format\s+off\b", token[0]):
+                        raise RuntimeError(f"{path}: disabled host formatting")
+                if format_twice(programs["clang-format"], path, source) != source:
+                    raise RuntimeError(f"{path}: expected the Agni 1.1 layout")
+                unit = next((p for p in (path.with_suffix(".c"), path.with_suffix(".cpp")) if p.is_file()), None)
+                rows = commands_for(unit, commands) if unit is not None else []
+                check_c_header(programs, path, rows)
+                report["units"].append({"file": path.relative_to(ROOT).as_posix(), "commands": len(rows)})
+                continue
             unit = path.with_suffix(".cpp") if path.suffix == ".hpp" else path
             rows = commands_for(unit, commands)
             for row in rows:
