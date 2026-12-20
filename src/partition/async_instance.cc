@@ -56,7 +56,8 @@ std::unique_ptr<Function> Instantiator::MakeAsyncInstance(
   f.async_poll = &p;
   op.async_fn = &f;
   async_transform_instance(mutable_program,
-                           *program_.units[current_unit_]->source, f);
+                           *program_.units[current_unit_]->source, f,
+                           WorkCounters());
   frames_.push_back(&op);
   return made;
 }

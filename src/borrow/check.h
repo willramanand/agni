@@ -7,6 +7,8 @@
 #include <optional>
 #include <vector>
 
+#include "base/origin_work.h"
+
 namespace crux {
 
 struct Program;
@@ -30,13 +32,13 @@ void check_borrows_units(Program& program, const std::vector<size_t>& units,
 // Recheck pending linear obligations in actual frame order, after lifting
 // suspensions.
 void check_frame_cancellation(Program& program, Source& source,
-                              Function& function);
+                              Function& function, OriginCounters counters);
 
 // D115 recheck (AGNI_INTERNAL_RECHECK_INSTANCES=1,
 // partition/instance_recheck.cc): share the program's receiver lookup across
 // substituted bodies. An error absent in the generic becomes E9000.
 std::function<void(size_t, Function&)> instance_borrow_checker(
-    Program& program, uint64_t* work = nullptr);
+    Program& program, uint64_t* work, OriginCounters counters);
 
 // Test only (history.md#borrow-sparse sp6j, D424; the fuzz differential): this
 // thread's borrow checks run the dense oracle (true) or the sparse engine

@@ -20,6 +20,7 @@
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "base/hash.h"
+#include "base/origin_work.h"
 #include "borrow/check.h"
 #include "borrow/facts.h"
 #include "borrow/options.h"
@@ -51,6 +52,13 @@
 namespace crux::borrow_internal {
 namespace {
 std::atomic<uint64_t> borrow_runs{0};
+
+uint64_t* RunCounter(const Program& program, size_t unit,
+                     OriginCounters counters) {
+  if (unit >= program.units.size()) return nullptr;
+  auto* work = counters.ForUnit(program.units[unit]->shipped_std);
+  return work ? &work->borrow_runs : nullptr;
+}
 
 uint64_t* RunCounter(const Program& program, size_t unit) {
   if (!active_work || unit >= program.units.size()) return nullptr;
@@ -497,20 +505,20 @@ using borrow_internal::Replay;
 using borrow_internal::RunCounter;
 
 void check_frame_cancellation(Program& program, Source& source,
-                              Function& function) {
+                              Function& function, OriginCounters counters) {
   const ReceiverViewLookup views(program);
   const auto unit = std::ranges::find_if(
       program.units, [&](const auto& u) { return u->source == &source; });
   Replay replay;
   const size_t index = static_cast<size_t>(unit - program.units.begin());
   check_body(source, function, program, ReadBorrowOptions(),
-             RunCounter(program, index), replay, &views, index, true);
+             RunCounter(program, index, counters), replay, &views, index, true);
 }
 
 static void recheck_instance_borrows(
     Program& program, size_t unit, const borrow_internal::BorrowOptions& policy,
     Function& instance, const ReceiverViewLookup& views,
-    uint64_t* work = nullptr) {
+    uint64_t* work, OriginCounters counters) {
   auto& source = *program.units[unit]->source;
   const size_t first = source.diagnostics.size();
   Replay replay;
@@ -518,8 +526,8 @@ static void recheck_instance_borrows(
   borrow_work() = 0;
   try {
     recover(source, [&] {
-      check_body(source, instance, program, policy, RunCounter(program, unit),
-                 replay, &views, unit);
+      check_body(source, instance, program, policy,
+                 RunCounter(program, unit, counters), replay, &views, unit);
     });
   } catch (const Stop&) {  // NOLINT(bugprone-empty-catch): Stop follows a
                            // recorded diagnostic, read just below and turned
@@ -542,15 +550,16 @@ static void recheck_instance_borrows(
   }
 }
 
-std::function<void(size_t, Function&)> instance_borrow_checker(Program& program,
-                                                               uint64_t* work) {
+std::function<void(size_t, Function&)> instance_borrow_checker(
+    Program& program, uint64_t* work, OriginCounters counters) {
   // Receiver views apply even when the program has no Task effects. Index
   // callees once, as in check_borrow_functions, then use each instance's
   // defining unit for visibility.
   const auto views = std::make_shared<const ReceiverViewLookup>(program);
-  return [&program, views, work, policy = ReadBorrowOptions()](
+  return [&program, views, work, counters, policy = ReadBorrowOptions()](
              size_t unit, Function& instance) {
-    recheck_instance_borrows(program, unit, policy, instance, *views, work);
+    recheck_instance_borrows(program, unit, policy, instance, *views, work,
+                             counters);
   };
 }
 

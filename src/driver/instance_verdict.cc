@@ -154,7 +154,8 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
   auto decision = LoadInstanceVerdicts(program, inst, result);
   auto& stats = decision.stats;
   const auto& next_cache = decision.next;
-  RecheckInstances(program, result, decision.need_recheck, borrow_work);
+  RecheckInstances(program, result, decision.need_recheck, borrow_work,
+                   inst.WorkCounters());
 
   const bool has_errors = std::any_of(
       program.units.begin(), program.units.end(), [](const auto& u) {

@@ -33,8 +33,8 @@
 #include "noop.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
-#include "protocol/json_string.h"
 #include "progress.hpp"
+#include "protocol/json_string.h"
 #include "sema/body/run_stats.h"
 #include "sema/check_program.h"
 #include "source/source_file.h"
@@ -187,6 +187,7 @@ CHeader LibraryHeader(const FileRequest& file_request,
 }
 
 void CheckOwnership(Program& program, Source& source, Timings& timings) {
+  const auto report = progress::CurrentPassReport();
   timings.measure("reference_loans", [&] {
     // Test-only (R3d.5 contract test): AGNI_INTERNAL_BORROW_FACTS=<file> writes
     // the borrow facts (borrow/facts.h) as JSON lines, also when the check
@@ -211,7 +212,7 @@ void CheckOwnership(Program& program, Source& source, Timings& timings) {
   // R9 step 4: the async state-machine layout needs the checked, borrow-checked
   // bodies.
   ReportPinning(program, source);
-  async_transform(program);
+  async_transform(program, false, report.m_Work);
   ValidateDeclaredLinkLibraries(program);
 }
 

@@ -412,12 +412,13 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
           checks["types"] = "passed";
           active = "ownership";
           try {
+            const auto report = progress::CurrentPassReport();
             timings.measure("reference_loans", [&] {
               check_borrows(*candidate->program, timings.counters.borrow_work,
                             true);
             });
             ReportPinning(*candidate->program, source);
-            async_transform(*candidate->program, true);
+            async_transform(*candidate->program, true, report.m_Work);
           } catch (const Stop&) {
             if (stamps_ok) {
               ReturnWarmCandidate(candidate, true);

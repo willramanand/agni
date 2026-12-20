@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 
+#include "base/origin_work.h"
 #include "borrow/check.h"
 #include "model/ast.h"
 #include "model/display.h"
@@ -72,11 +73,12 @@ struct ResidueCheck {
 
 void RecheckInstances(Program& program, const Partition& result,
                       std::span<const uint8_t> need_recheck,
-                      uint64_t* borrow_work) {
+                      uint64_t* borrow_work, OriginCounters counters) {
   if (RecheckDisabled()) {
     return;
   }
-  const auto recheck_borrows = instance_borrow_checker(program, borrow_work);
+  const auto recheck_borrows =
+      instance_borrow_checker(program, borrow_work, counters);
   auto check = [&](Function& function, size_t unit, BodyKind kind) {
     const ResidueCheck visit{program, *program.units[unit]->source, function,
                              kind};

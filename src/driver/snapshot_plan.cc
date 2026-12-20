@@ -453,7 +453,7 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
           check_package_for_snapshot(dep_program, &report);
           check_borrows(dep_program, timings.counters.borrow_work);
           ReportPinning(dep_program, dep_source, PinningFailure::kCollect);
-          async_transform(dep_program);
+          async_transform(dep_program, false, report.m_Work);
           bool dep_units_clean =
               dep_program.phases_complete && dep_program.borrows_checked &&
               dep_source.diagnostics.empty() && dep_source.warnings.empty();

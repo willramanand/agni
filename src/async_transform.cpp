@@ -8,6 +8,7 @@
 
 #include "async_checks.hpp"
 #include "base/cancellation.h"
+#include "base/origin_work.h"
 #include "borrow/check.h"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
@@ -932,7 +933,7 @@ class Transform {
   public:
     Transform(Program& program, Source& source, Function& f)
         : program(program), source(source), f(f) {}
-    void check_suspensions() {
+    void check_suspensions(OriginCounters counters) {
         int top = -1;
         const auto highest = [&](int s) { top = std::max(top, s); };
         for (const auto& p : f.parameters) {
@@ -962,11 +963,11 @@ class Transform {
         if (std::ranges::any_of(frame, [](const auto& binding) {
                 return binding.second.second.contains_linear();
             })) {
-            check_frame_cancellation(program, source, f);
+            check_frame_cancellation(program, source, f, counters);
         }
     }
-    void run() {
-        check_suspensions();
+    void run(OriginCounters counters) {
+        check_suspensions(counters);
         auto& op = *f.async_op;
         op.async_states = awaits;
         op.fields.clear();
@@ -1108,7 +1109,7 @@ void check_editor_suspensions(Program& program) {
                     }
                 } restore{f, std::exchange(f.body, clone_editor_body(*f.body))};
                 PollCancellation();
-                Transform(program, *root.source, f).check_suspensions();
+                Transform(program, *root.source, f).check_suspensions({});
             })) {
             failed = true;
         }
@@ -1133,7 +1134,7 @@ void check_editor_suspensions(Program& program) {
     source.fail(std::move(diagnostic));
 }
 
-void transform_bodies(Program& program, bool root_only) {
+void transform_bodies(Program& program, bool root_only, OriginCounters counters) {
     std::vector<std::pair<Unit*, Function*>> done;
     const size_t limit =
         root_only ? std::min<size_t>(1, program.units.size()) : program.units.size();
@@ -1151,7 +1152,7 @@ void transform_bodies(Program& program, bool root_only) {
             }
             return;
         }
-        if (!recover(*unit.source, [&] { Transform(program, *unit.source, f).run(); })) {
+        if (!recover(*unit.source, [&] { Transform(program, *unit.source, f).run(counters); })) {
             failed = true;
             return;
         }
@@ -1188,16 +1189,17 @@ void transform_bodies(Program& program, bool root_only) {
     }
     RemeasureAsyncFrames(program, frames);
 }
-void async_transform(Program& program, bool root_only) {
+void async_transform(Program& program, bool root_only, OriginCounters counters) {
     if (root_only || program.units.empty()) {
-        transform_bodies(program, root_only);
+        transform_bodies(program, root_only, counters);
         return;
     }
     with_merged_diagnostics(*program.units.front()->source, program.units,
-                            [&] { transform_bodies(program, false); });
+                            [&] { transform_bodies(program, false, counters); });
 }
-void async_transform_instance(Program& program, Source& source, Function& f) {
-    Transform(program, source, f).run();
+void async_transform_instance(Program& program, Source& source, Function& f,
+                              OriginCounters counters) {
+    Transform(program, source, f).run(counters);
     std::set<const Structure*> open;
     open.insert(f.async_op);
     for (const auto& field : f.async_op->fields) {

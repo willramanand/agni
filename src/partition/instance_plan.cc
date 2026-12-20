@@ -463,7 +463,8 @@ void FinalizeReachableInstances(Program& program, Partition& result,
     auto& instantiator = *plan.instantiator;
     const size_t n_inst = result.instances.size();
     if (n_inst == 0) {
-      RecheckInstances(program, result, {}, borrow_work);
+      RecheckInstances(program, result, {}, borrow_work,
+                       instantiator.WorkCounters());
       return;
     }
     std::vector<size_t> owns;

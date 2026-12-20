@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/origin_work.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -52,6 +53,9 @@ class Instantiator {
   enum class Mode { kInstantiate, kReplay, kParallelReplay };
   Instantiator(Program& program, Partition& result, InstanceCounters counters,
                Mode mode = Mode::kInstantiate);
+  [[nodiscard]] OriginCounters WorkCounters() const noexcept {
+    return {counters_.user, counters_.standard};
+  }
   void SetHasGenericFrames(bool v);
   bool GetHasGenericFrames() const;
   struct ParamWarmSpec {
