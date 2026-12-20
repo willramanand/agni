@@ -2,10 +2,13 @@
 
 #include <initializer_list>
 
-namespace Agni {
+namespace Agni
+{
 [[nodiscard]]
-auto AbiName(Abi abi) noexcept -> const char* {
-    switch (abi) {
+auto AbiName(Abi abi) noexcept -> const char*
+{
+    switch (abi)
+    {
     case Abi::C:
         return "C";
     case Abi::SysV64:
@@ -20,9 +23,12 @@ auto AbiName(Abi abi) noexcept -> const char* {
     return "C";
 }
 [[nodiscard]]
-auto ParseAbi(std::string_view name) noexcept -> std::optional<Abi> {
-    for (const Abi k_Convention : {Abi::C, Abi::SysV64, Abi::Win64, Abi::EfiApi, Abi::VectorCall}) {
-        if (name == AbiName(k_Convention)) {
+auto ParseAbi(std::string_view name) noexcept -> std::optional<Abi>
+{
+    for (const Abi k_Convention : {Abi::C, Abi::SysV64, Abi::Win64, Abi::EfiApi, Abi::VectorCall})
+    {
+        if (name == AbiName(k_Convention))
+        {
             return k_Convention;
         }
     }
