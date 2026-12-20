@@ -9,6 +9,7 @@
 #include "base/depth_limits.h"
 #include "base/string_hash.h"
 #include "partition/memo.h"
+#include "partition/memo_template.h"
 #include "const_eval.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/recovery.h"
@@ -201,136 +202,12 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
         std::vector<BodyJob> parallel_jobs;
         std::vector<BodyJob> serial_jobs;
         parallel_jobs.reserve(k);
-        struct TmplMeta {
-            int next_sym = 0;
-            bool safe = false;
-            std::vector<Instantiator::ParamWarmSpec> param_types;
-        };
-        auto analyze_tmpl = [&](const Function& tmpl) -> TmplMeta {
-            TmplMeta meta;
-            meta.next_sym = MaxSymbolInFn(tmpl) + 1;
-            if (!tmpl.body) {
-                return meta;
-            }
-            std::unordered_set<std::string_view> seen_types;
-            auto record_type = [&](const auto& self, const Type& t) -> void {
-                if (((t.traits && t.traits->parametric) || t.form == Type::Result) &&
-                    !t.name.empty() && seen_types.insert(t.name.str()).second) {
-                    Instantiator::ParamWarmSpec spec{&t, nullptr, -1};
-                    if (t.traits && t.traits->parametric) {
-                        const void* owner_decl = nullptr;
-                        const std::vector<Type>* inst_args = nullptr;
-                        if (const Structure* st = instantiator.FindStructure(t.name);
-                            st && st->instance_of) {
-                            owner_decl = st->instance_of;
-                            inst_args = &st->instance_args;
-                        } else if (const Enumeration* en = instantiator.FindEnumeration(t.name);
-                                   en && en->instance_of) {
-                            owner_decl = en->instance_of;
-                            inst_args = &en->instance_args;
-                        }
-                        if (owner_decl && inst_args && inst_args->size() == 1 &&
-                            (*inst_args)[0].form == Type::Parameter) {
-                            for (size_t gi = 0; gi < tmpl.generics.size(); ++gi) {
-                                if (tmpl.generics[gi].name == (*inst_args)[0].name) {
-                                    spec.owner_decl = owner_decl;
-                                    spec.single_arg_idx = static_cast<int>(gi);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    meta.param_types.push_back(spec);
-                }
-                if (t.element) {
-                    self(self, *t.element);
-                }
-                if (t.error) {
-                    self(self, *t.error);
-                }
-                if (t.params) {
-                    for (const auto& p : *t.params) {
-                        self(self, p);
-                    }
-                }
-            };
-            record_type(record_type, tmpl.result);
-            for (const auto& p : tmpl.parameters) {
-                record_type(record_type, p.type);
-            }
-            bool safe = true;
-            std::function<void(const Expr&)> inspect_e;
-            std::function<void(const Stmt&)> inspect_s;
-            inspect_e = [&](const Expr& e) {
-                if (e.kind == Expr::Boolean && e.link_name == deferred_static_assert_mark) {
-                    safe = false;
-                }
-                record_type(record_type, e.type);
-                record_type(record_type, e.cast_type);
-                for (const auto& a : e.args) {
-                    if (a) {
-                        inspect_e(*a);
-                    }
-                }
-                for (const auto& arm : e.arms) {
-                    if (arm) {
-                        if (arm->guard) {
-                            inspect_e(*arm->guard);
-                        }
-                        if (arm->expr) {
-                            inspect_e(*arm->expr);
-                        }
-                        if (arm->body) {
-                            inspect_s(*arm->body);
-                        }
-                    }
-                }
-            };
-            inspect_s = [&](const Stmt& st) {
-                if (st.kind == Stmt::ConstFor) {
-                    safe = false;
-                }
-                record_type(record_type, st.type);
-                if (st.destructure) {
-                    record_type(record_type, st.destructure->type);
-                }
-                if (st.init) {
-                    inspect_s(*st.init);
-                }
-                if (st.condition) {
-                    inspect_e(*st.condition);
-                }
-                if (st.place) {
-                    inspect_e(*st.place);
-                }
-                if (st.expr) {
-                    inspect_e(*st.expr);
-                }
-                if (st.increment) {
-                    inspect_s(*st.increment);
-                }
-                for (const auto& ch : st.statements) {
-                    if (ch) {
-                        inspect_s(*ch);
-                    }
-                }
-                if (st.body) {
-                    inspect_s(*st.body);
-                }
-                if (st.otherwise) {
-                    inspect_s(*st.otherwise);
-                }
-            };
-            inspect_s(*tmpl.body);
-            meta.safe = safe;
-            return meta;
-        };
-        std::unordered_map<const Function*, TmplMeta> tmpl_meta;
-        auto get_tmpl_meta = [&](const Function& tmpl) -> const TmplMeta& {
+        std::unordered_map<const Function*, MemoTemplate> tmpl_meta;
+        auto get_tmpl_meta = [&](const Function& tmpl) -> const MemoTemplate& {
             if (const auto it = tmpl_meta.find(&tmpl); it != tmpl_meta.end()) {
                 return it->second;
             }
-            return tmpl_meta.emplace(&tmpl, analyze_tmpl(tmpl)).first->second;
+            return tmpl_meta.emplace(&tmpl, AnalyzeMemoTemplate(instantiator, tmpl)).first->second;
         };
         std::unordered_map<const void*, std::unordered_set<std::string_view>> warmed_single;
         std::unordered_map<std::string_view, Type> decoded_arg_cache;
@@ -385,13 +262,13 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
                     ++user_work;
                 }
                 const auto& meta = get_tmpl_meta(*tmpl);
-                if (meta.safe && !meta.param_types.empty()) {
+                if (meta.parallel && !meta.param_types.empty()) {
                     instantiator.PrewarmMemoTypes(*tmpl, args, spec.unit, meta.param_types,
                                                   spec.encoded_args, warmed_single);
                 }
                 result.instances.push_back(nullptr);
                 result.instance_units.push_back(spec.unit);
-                auto& dst = meta.safe ? parallel_jobs : serial_jobs;
+                auto& dst = meta.parallel ? parallel_jobs : serial_jobs;
                 dst.push_back({i, tmpl, std::move(args), spec.unit, spec.link_name, meta.next_sym});
             }
             const auto dt2 = trace_mat ? std::chrono::steady_clock::now()

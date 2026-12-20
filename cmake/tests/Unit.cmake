@@ -490,6 +490,12 @@ target_compile_options(agni-cross-unit-tests PRIVATE -Wall -Wextra -Wconversion 
 add_test(NAME partition-cross-unit COMMAND agni-cross-unit-tests)
 set_tests_properties(partition-cross-unit PROPERTIES LABELS fast)
 
+add_executable(agni-memo-template-tests tests/partition/memo_template_test.cc)
+target_link_libraries(agni-memo-template-tests PRIVATE crux_codegen)
+target_compile_options(agni-memo-template-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME partition-memo-template COMMAND agni-memo-template-tests)
+set_tests_properties(partition-memo-template PROPERTIES LABELS fast)
+
 add_executable(agni-instance-origin-tests tests/partition/instance_origins_test.cc)
 target_link_libraries(agni-instance-origin-tests PRIVATE crux_codegen)
 target_compile_options(agni-instance-origin-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)

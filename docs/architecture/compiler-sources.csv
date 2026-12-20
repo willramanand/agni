@@ -1001,3 +1001,5 @@ src/codegen/instances.cpp,src/codegen/instances.cpp,partition,src/partition/memo
 src/codegen/instances.cpp,src/partition/instance_plan.cc,partition,src/partition/instance_plan.cc,7,all,crux_codegen,place reachable and unpruned instances
 src/checker.cpp,src/sema/body/symbols.h,sema,src/sema/body/symbols.h,6,all,,own local and module symbol IDs, binding lookup and editor links
 src/checker.cpp,src/sema/body/symbols.cc,sema,src/sema/body/symbols.cc,6,all,crux_frontend,own local and module symbol IDs, binding lookup and editor links
+src/codegen/instances.cpp,src/partition/memo_template.cc,partition,src/partition/memo_template.cc,7,all,crux_codegen,analyze templates for placement replay
+src/codegen/instances.cpp,src/partition/memo_template.h,partition,src/partition/memo_template.h,7,all,,analyze templates for placement replay
