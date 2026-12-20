@@ -1,4 +1,4 @@
-#include "modules/source_plan.h"
+#include "modules/SourcePlan.hpp"
 #include "source/package_plan.h"
 
 #include "diagnostics/stop.h"

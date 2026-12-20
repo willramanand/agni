@@ -24,7 +24,7 @@
 #include "cli/project_report.h"
 #include "doc/check.h"
 #include "modules/load.h"
-#include "modules/source_plan.h"
+#include "modules/SourcePlan.hpp"
 #include "package/features.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"

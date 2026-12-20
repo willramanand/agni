@@ -23,7 +23,7 @@
 #include "compiler_identity.hpp"
 #include "diagnostics/diagnostic.h"
 #include "driver/identity_record.h"
-#include "modules/source_plan.h"
+#include "modules/SourcePlan.hpp"
 #include "native_tools.hpp"
 #include "noop.hpp"
 #include "package/error.h"

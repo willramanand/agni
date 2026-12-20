@@ -16,7 +16,7 @@
 
 #include "diagnostics/stop.h"
 #include "format/formatter.h"
-#include "modules/source_plan.h"
+#include "modules/SourcePlan.hpp"
 #include "platform/files.h"
 #include "package/c_imports.h"
 #include "package/discovery.h"

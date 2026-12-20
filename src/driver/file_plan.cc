@@ -9,7 +9,7 @@
 #include "backend/llvm/targets.h"
 #include "driver/file_request.h"
 #include "lowering/api/options.h"
-#include "modules/source_plan.h"
+#include "modules/SourcePlan.hpp"
 #include "noop.hpp"
 #include "platform/files.h"
 #include "platform/input_limits.h"

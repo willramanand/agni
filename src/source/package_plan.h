@@ -12,7 +12,7 @@ namespace crux {
 struct CompilerPackage {
   std::filesystem::path root, source_root, entry;
   // name/version: optional plan fields; label: the runtime panic path prefix
-  // (source_plan.cpp).
+  // (modules/SourcePlan.cpp).
   std::string name, version, label;
   std::map<std::string, std::string> dependencies;
   // H5.3a slice 2 (plan schema 2): sorted enabled / declared feature names of

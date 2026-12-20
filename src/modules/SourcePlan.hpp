@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_MODULES_SOURCE_PLAN_H_
-#define AGNI_SRC_MODULES_SOURCE_PLAN_H_
+#pragma once
 
 #include <filesystem>
 #include <memory>
@@ -22,5 +21,3 @@ std::unique_ptr<SourcePlan> read_source_plan(Source& diagnostics,
 void assign_package_labels(SourcePlan& plan);
 
 }  // namespace crux
-
-#endif  // AGNI_SRC_MODULES_SOURCE_PLAN_H_

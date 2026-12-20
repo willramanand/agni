@@ -261,7 +261,6 @@ src/resolution.cpp,src/resolution.cpp,analysis,src/analysis/resolution.cc,6,all,
 src/runtime_embed.cpp,src/runtime_embed.cpp,runtime,src/runtime/runtime_embed.cc,3,all,crux_runtime,relocate or retain
 src/runtime_embed.hpp,src/runtime_embed.hpp,runtime,src/runtime/runtime_embed.h,3,all,,relocate or retain
 src/source.cpp,src/source/source_file.cc,source,src/source/source_file.cc,3,all,crux-type-tests crux_frontend,split by responsibility
-src/source_plan.cpp,src/source_plan.cpp,modules,src/modules/source_plan.cc,5,all,crux_frontend,relocate or retain
 src/stack.hpp,src/stack.hpp,base/concurrency,src/base/concurrency/stack.h,3,all,,relocate or retain
 src/stage_timer.hpp,src/stage_timer.hpp,driver,src/driver/stage_timer.h,5,all,,relocate or retain
 src/target.cpp,src/target.cpp,target,src/target/target.cc,3,all,crux-type-tests crux_frontend,relocate or retain
@@ -351,7 +350,6 @@ src/crux.hpp,src/model/declarations.h,model,src/model/declarations.h,3,all,,extr
 src/crux.hpp,src/model/clone.h,model,src/model/clone.h,3,all,,extract model contracts
 src/crux.hpp,src/model/module.h,model,src/model/module.h,3,all,,extract model contracts
 src/crux.hpp,src/model/unit.h,model,src/model/unit.h,3,all,,extract model contracts
-src/crux.hpp,src/modules/source_plan.h,modules,src/modules/source_plan.h,3,all,,extract modules contracts
 src/crux.hpp,src/source/package_spelling.h,source,src/source/package_spelling.h,3,all,,extract source contracts
 src/crux.hpp,src/model/type_facts.h,model,src/model/type_facts.h,3,all,,extract model contracts
 src/crux.hpp,src/model/deferred_checks.h,model,src/model/deferred_checks.h,3,all,,extract model contracts
@@ -1089,3 +1087,5 @@ src/checker.cpp,src/sema/types/PromisePadding.hpp,sema,src/sema/types/PromisePad
 src/checker.cpp,src/sema/types/PromisePadding.cpp,sema,src/sema/types/PromisePadding.cpp,6,all,crux_frontend,check nested layouts and representative generic arguments for Plain padding
 src/checker.cpp,src/sema/passes/CapabilityPromises.hpp,sema,src/sema/passes/CapabilityPromises.hpp,6,all,,verify promised capabilities and report missing public promises in declaration order
 src/checker.cpp,src/sema/passes/CapabilityPromises.cpp,sema,src/sema/passes/CapabilityPromises.cpp,6,all,crux_frontend,verify promised capabilities and report missing public promises in declaration order
+src/source_plan.cpp,src/modules/SourcePlan.cpp,modules,src/modules/SourcePlan.cpp,5,all,crux_frontend,read package source plans
+src/crux.hpp,src/modules/SourcePlan.hpp,modules,src/modules/SourcePlan.hpp,3,all,,extract modules contracts

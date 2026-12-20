@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "lsp/project_navigation.h"
-#include "modules/source_plan.h"
+#include "modules/SourcePlan.hpp"
 #include "package/c_imports.h"
 #include "package/error.h"
 #include "package/features.h"
