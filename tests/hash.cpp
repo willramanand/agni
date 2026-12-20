@@ -75,7 +75,8 @@
 #include "target.hpp"
 #include "cache/summary_files.h"
 #include "cache/summary_format.h"
-#include "cache/summary_records.h"
+#include "cache/summary_limits.h"
+#include "model/body_summary.h"
 #include "cache/stdlib_format.h"
 #include "transform/async_transform.h"
 

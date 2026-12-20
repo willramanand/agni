@@ -834,7 +834,6 @@ src/checker.cpp,src/sema/body/wave_diagnostics.cc,sema,src/sema/body/wave_diagno
 src/summary.cpp,src/cache/digest_bytes.h,cache,src/cache/digest_bytes.h,7,all,,split by responsibility
 src/summary.cpp,src/cache/summary_format.cc,cache,src/cache/summary_format.cc,7,all,crux_frontend,split by responsibility
 src/summary.cpp,src/cache/summary_files.cc,cache,src/cache/summary_files.cc,7,all,crux_frontend,split by responsibility
-src/summary.hpp,src/cache/summary_records.h,cache,src/cache/summary_records.h,7,all,,split by responsibility
 src/summary.hpp,src/cache/summary_format.h,cache,src/cache/summary_format.h,7,all,,split by responsibility
 src/summary.hpp,src/cache/summary_files.h,cache,src/cache/summary_files.h,7,all,,split by responsibility
 src/summary.cpp,src/cache/summary_report.cc,cache,src/cache/summary_report.cc,7,all,crux_frontend,split by responsibility
@@ -986,3 +985,5 @@ src/codegen/instances.cpp,src/partition/instance_shards.h,partition,src/partitio
 src/codegen/instances.hpp,src/partition/instance_plan.h,partition,src/partition/instance_plan.h,7,all,,instance placement and reachability plan
 src/codegen/instances.hpp,src/partition/instance_memo.h,partition,src/partition/instance_memo.h,7,all,,capture and materialize placement records
 src/codegen/instances.cpp,src/partition/memo_capture.cc,partition,src/partition/memo_capture.cc,7,all,crux_codegen,capture placement by stable identity
+src/summary.hpp,src/model/body_summary.h,model,src/model/body_summary.h,6,all,,in-memory body summary records
+src/summary.hpp,src/cache/summary_limits.h,cache,src/cache/summary_limits.h,7,all,,bound untrusted summary input

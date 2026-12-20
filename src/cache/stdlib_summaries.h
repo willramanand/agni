@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "cache/summary.h"
-#include "cache/summary_records.h"
+#include "model/body_summary.h"
 #include "partition/reachability.h"
 
 namespace crux {

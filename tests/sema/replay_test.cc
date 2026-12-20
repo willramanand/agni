@@ -6,9 +6,9 @@
 #include <vector>
 
 #include "cache/summary.h"
-#include "cache/summary_records.h"
 #include "checked_module.h"
 #include "model/body_effects.h"
+#include "model/body_summary.h"
 #include "model/program.h"
 #include "model/summary_stale.h"
 #include "model/unit.h"

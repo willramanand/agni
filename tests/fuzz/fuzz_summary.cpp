@@ -23,7 +23,8 @@
 #include "source/source_file.h"
 #include "source/span.h"
 #include "cache/summary_format.h"
-#include "cache/summary_records.h"
+#include "cache/summary_limits.h"
+#include "model/body_summary.h"
 #include "syntax/parser.h"
 #include "syntax/token.h"
 

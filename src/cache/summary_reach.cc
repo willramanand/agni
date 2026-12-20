@@ -15,7 +15,7 @@
 #include "base/digest.h"
 #include "cache/digest_bytes.h"
 #include "cache/summary.h"
-#include "cache/summary_records.h"
+#include "cache/summary_limits.h"
 #include "hash.hpp"
 #include "model/function.h"
 #include "model/program.h"

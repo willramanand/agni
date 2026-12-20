@@ -8,7 +8,7 @@
 #include <string_view>
 
 #include "base/digest.h"
-#include "cache/summary_records.h"
+#include "model/body_summary.h"
 
 namespace crux {
 

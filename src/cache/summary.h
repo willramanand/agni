@@ -31,9 +31,9 @@
 #include <vector>
 
 #include "base/digest.h"
-#include "cache/summary_records.h"
 #include "model/ast.h"
 #include "model/body_effects.h"
+#include "model/body_summary.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/surface_hash.h"

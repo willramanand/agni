@@ -1,7 +1,6 @@
-#ifndef AGNI_SRC_CACHE_SUMMARY_RECORDS_H_
-#define AGNI_SRC_CACHE_SUMMARY_RECORDS_H_
+#ifndef AGNI_SRC_MODEL_BODY_SUMMARY_H_
+#define AGNI_SRC_MODEL_BODY_SUMMARY_H_
 
-#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -12,28 +11,6 @@
 #include "model/surface_hash.h"
 
 namespace crux {
-
-// Read bounds (untrusted input). The file never exceeds
-// summary_size_bound(source bytes): every recorded unit and function is a unit
-// / function of the program, so it is proportional to the program.
-// Representation limits, not project caps.
-constexpr size_t kSummaryUnitLimit = size_t{1} << 20;
-constexpr size_t kSummaryFunctionLimit = size_t{1} << 24;  // per unit
-constexpr size_t kSummaryParameterLimit = size_t{1} << 16;
-constexpr size_t kSummaryNameLimit = size_t{1} << 16;
-constexpr size_t SummarySizeBound(uint64_t source_bytes) {
-  const uint64_t floor = uint64_t{16} << 20;
-  const uint64_t scaled = source_bytes > (uint64_t{1} << 40)
-                              ? (uint64_t{1} << 42)
-                              : 4 * source_bytes + floor;
-  return static_cast<size_t>(scaled);
-}
-
-// A recorded body span must fit 32 bits (a larger source file just records no
-// spans).
-constexpr uint64_t kSummaryOffsetLimit = UINT32_MAX;
-// The size sidecar's own read bound (one short line).
-constexpr size_t kSummarySizeFileBound = 256;
 
 struct SummaryReceiverView {
   uint32_t fn_index = 0;
@@ -53,7 +30,7 @@ struct UnitSummary {
   Digest predict{};  // keyed digest of the check context + the unit's input
                      // before its bodies
   Digest input{};    // the unit's CGU input digest after the borrow check
-                     // (unit_input_digest)
+                     // (UnitInputDigest)
   Digest source{};   // slice 2: keyed digest of the check context + the unit's
                      // path and text
   // The plain functions it skips, by index. P2 a4b: a plain function left out
@@ -81,4 +58,4 @@ struct SummaryFile {
 
 }  // namespace crux
 
-#endif  // AGNI_SRC_CACHE_SUMMARY_RECORDS_H_
+#endif  // AGNI_SRC_MODEL_BODY_SUMMARY_H_

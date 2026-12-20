@@ -42,7 +42,7 @@
 #include "base/digest.h"
 #include "cache/products.h"
 #include "cache/snapshot/snapshot_store.h"
-#include "cache/summary_records.h"
+#include "model/body_summary.h"
 #include "partition/reachability.h"
 
 namespace crux {
