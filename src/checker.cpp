@@ -85,6 +85,7 @@
 #include "sema/generics/instance_bounds.h"
 #include "sema/generics/settle_instances.h"
 #include "sema/generics/parameters.h"
+#include "sema/generics/interface_bounds.h"
 #include "sema/generics/bound_diagnostics.h"
 #include "sema/generics/marker_bounds.h"
 #include "sema/generics/plain_bounds.h"
@@ -3204,309 +3205,6 @@ TypeAlias* find_generic_alias(Program& program, Unit& unit, const std::string& n
     *owner = target;
     return found;
 }
-// The nominal a conformance is recorded for: an instance's template (one impl covers every
-// instance, D479), else the type itself.
-std::string conformance_key(const Program& program, const Type& type) {
-    if (type.form == Type::Optional) {
-        return "Option";
-    }
-    if (type.form == Type::Result) {
-        return "Result";
-    }
-    if (auto s = program.structures->find(type.name);
-        s != program.structures->end() && s->second->instance_of) {
-        return s->second->instance_of->type.name.str();
-    }
-    if (auto e = program.enumerations->find(type.name);
-        e != program.enumerations->end() && e->second->instance_of) {
-        return e->second->instance_of->type.name.str();
-    }
-    return type.name.str();
-}
-// c7f (D740, user 2026-11-22): a bound on a std::ops operator interface with an associated
-// `Output` (Add Sub Mul Div Rem Neg, bit ops, shifts; not Index / IndexMut) implies
-// `Output = T` in the generic body, so `a + b + c` chains on T; an instance whose conformance
-// has another Output is E0420 at the instantiation site.
-bool output_is_self(const Program& program, const Interface* interface) {
-    const auto role = program.operator_role(interface);
-    if (role == LangItem::Count || role == LangItem::Index || role == LangItem::IndexMut) {
-        return false;
-    }
-    return std::ranges::any_of(interface->types, [](const auto& a) { return a.name == "Output"; });
-}
-// R4c c7 slice 3 (spec 11 Operators, D735): the std::ops interfaces a builtin scalar meets
-// through its built-in operators. Integers: Eq, Order, arithmetic, bit ops (Neg signed only);
-// floats: Eq + `+ - * /` + Neg, never Order (NaN, spec 11) or Rem (no float `%`); bool: Eq.
-bool builtin_operator_conformance(const Program& program, const Type& type,
-                                  const Interface* interface) {
-    const auto role = program.operator_role(interface);
-    if (type.form != Type::Named || role == LangItem::Count) {
-        return false;
-    }
-    if (role == LangItem::Eq) {
-        return type.numeric() || type.name == "bool" || type.character() ||
-               BackedEnumeration(program, type) != nullptr;
-    }
-    if (type.character()) {
-        return role == LangItem::Order;
-    }
-    if (type.floating()) {
-        return role == LangItem::Add || role == LangItem::Sub || role == LangItem::Mul ||
-               role == LangItem::Div || role == LangItem::Neg;
-    }
-    if (!type.integer()) {
-        return false;
-    }
-    if (role == LangItem::Neg) {
-        return type.signed_int();
-    }
-    return role == LangItem::Order || role == LangItem::Add || role == LangItem::Sub ||
-           role == LangItem::Mul || role == LangItem::Div || role == LangItem::Rem ||
-           role == LangItem::BitAnd || role == LangItem::BitOr || role == LangItem::BitXor ||
-           role == LangItem::Shl || role == LangItem::Shr || role == LangItem::BitNot;
-}
-// Whether `type` names `Self` anywhere (element, error, generic arguments).
-bool mentions_self_type(const Type& type) {
-    return type.name == "Self" || (type.element && mentions_self_type(*type.element)) ||
-           (type.error && mentions_self_type(*type.error)) ||
-           (type.params &&
-            std::ranges::any_of(*type.params, [](const Type& p) { return mentions_self_type(p); }));
-}
-// SO.2 slice 2 (D938, D-B8): an interface whose every requirement only reads through a
-// `self: &Self` receiver and names `Self` nowhere else (no associated types / consts, no
-// generics, no static or by-value fns, no `other: &Self`).
-bool reads_through_shared_self(const Interface* interface) {
-    return interface && !interface->requirements.empty() && interface->types.empty() &&
-           interface->constants.empty() && interface->generics.empty() &&
-           std::ranges::all_of(interface->requirements, [](const Function& f) {
-               return !f.parameters.empty() && f.parameters[0].name == "self" &&
-                      f.parameters[0].type.form == Type::SharedReference && f.generics.empty() &&
-                      !mentions_self_type(f.result) &&
-                      std::all_of(f.parameters.begin() + 1, f.parameters.end(),
-                                  [](const Parameter& p) { return !mentions_self_type(p.type); });
-           });
-}
-bool satisfies_bound(Program& program, const Type& type, const Interface* interface,
-                     const std::vector<Type>& written);
-// Whether `type` satisfies interface bound `interface`: a checked impl, or (for a type parameter
-// in scope) a bound of its own naming the same interface. The one place a bound is matched
-// (supertraits extend it here).
-bool satisfies_interface(Program& program, const Type& type, const Interface* interface,
-                         const std::string* specialization = nullptr) {
-    if (!interface) {
-        return false;
-    }
-    if (builtin_operator_conformance(program, type, interface)) {
-        return true;
-    }
-    // D-B8: `&T` / `&mut T` meets such a bound when `T` does (the instance's calls read through
-    // the reference), so `fs::exists(&path)` / `env::var_os(&name)` need no `.view()`.
-    if (type.reference() && type.element && type.element->form == Type::Named &&
-        reads_through_shared_self(interface)) {
-        return satisfies_interface(program, *type.element, interface);
-    }
-    if (type.form == Type::Parameter) {
-        bool met = false;
-        EachNamedParameter(ActiveTypeParameters(program), type.name.str(),
-                             [&](const GenericParam& p) {
-                                 for (const auto& [_, bound] : p.interfaces) {
-                                     met = met || bound == interface;
-                                 }
-                             });
-        return met;
-    }
-    if (program.conformances.contains({interface, type.name})) {
-        return true;
-    }
-    const auto key = conformance_key(program, type);
-    if (!program.conformances.contains({interface, key})) {
-        return false;
-    }
-    // R5c.1 slice 3 (D-C294): a conditional conformance holds for the instances whose args
-    // meet its head's bounds.
-    const auto heads = program.conformance_conditions.find({interface, key});
-    if (heads == program.conformance_conditions.end()) {
-        return true;
-    }
-    // A query without an operand asks whether any specialization applies. Bound
-    // matching and operator dispatch select a single specialization explicitly.
-    if (!specialization && !interface->generics.empty()) {
-        for (auto it = program.conformance_homes.lower_bound({interface, key, ""});
-             it != program.conformance_homes.end() && std::get<0>(it->first) == interface &&
-             std::get<1>(it->first) == key;
-             ++it) {
-            if (satisfies_interface(program, type, interface, &std::get<2>(it->first))) {
-                return true;
-            }
-        }
-        return false;
-    }
-    const auto conditions = heads->second.find(specialization ? *specialization : "");
-    if (conditions == heads->second.end()) {
-        return true;
-    }
-    const std::vector<Type>* args = nullptr;
-    std::vector<Type> opt_args;
-    if (type.form == Type::Optional && type.element) {
-        opt_args.push_back(*type.element);
-        args = &opt_args;
-    } else if (type.form == Type::Result && type.element && type.error) {
-        opt_args.push_back(*type.element);
-        opt_args.push_back(*type.error);
-        args = &opt_args;
-    } else if (auto s = program.structures->find(type.name); s != program.structures->end()) {
-        args = &s->second->instance_args;
-    } else if (auto e = program.enumerations->find(type.name); e != program.enumerations->end()) {
-        args = &e->second->instance_args;
-    }
-    if (!args) {
-        return false;
-    }
-    for (size_t i = 0; i < conditions->second.size(); ++i) {
-        for (const auto& [bound, written] : conditions->second[i]) {
-            if (i >= args->size() || !satisfies_bound(program, (*args)[i], bound, written)) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-// c7 slice 5 (D737): a bound with interface args (`T: ops::Mul<f32>`; omitted ones take their
-// defaults, `Self` = the type) is met by the conformance with exactly those args (a
-// Program::conformance_homes key), so `Mul<i32>` alone no longer meets `T: ops::Mul<f32>` nor
-// `T: ops::Mul` (= `Mul<T>`). A builtin scalar meets it through its operator when every arg is
-// the scalar itself; a type parameter through its own bound with the same args.
-bool satisfies_bound(Program& program, const Type& type, const Interface* interface,
-                     const std::vector<Type>& written) {
-    if (!interface || interface->generics.empty()) {
-        return satisfies_interface(program, type, interface);
-    }
-    if (type.form == Type::Parameter) {
-        bool met = false;
-        EachNamedParameter(
-            ActiveTypeParameters(program), type.name.str(), [&](const GenericParam& p) {
-                for (size_t j = 0; j < p.interfaces.size(); ++j) {
-                    met = met || (p.interfaces[j].second == interface &&
-                                  (j < p.interface_args.size() ? p.interface_args[j]
-                                                               : std::vector<Type>{}) == written);
-                }
-            });
-        return met;
-    }
-    if (builtin_operator_conformance(program, type, interface) &&
-        std::ranges::all_of(written, [&](const Type& a) { return a == type; })) {
-        return true; // otherwise a statement conformance (`f32 impl ops::Mul<V>;`) may claim it
-    }
-    const auto exact = [&] {
-        const auto operand = bound_arguments_text(*interface, written, type);
-        return program.conformance_homes.contains(
-                   {interface, conformance_key(program, type), operand}) &&
-               satisfies_interface(program, type, interface, &operand);
-    };
-    // A generic instance's conformance is keyed by its template (args may name its params).
-    // Both Eq<Self> and Eq<Other<T>> need the concrete right operand of this instance.
-    const auto template_bound = [&](const auto& instance) {
-        if (!program.is_lang_item(LangItem::Eq, interface)) {
-            return satisfies_interface(program, type, interface);
-        }
-        if (exact()) {
-            return true;
-        }
-        const Type& required = written.empty() ? type : written.front();
-        const auto key = conformance_key(program, type);
-        for (auto it = program.conformance_methods.lower_bound({interface, key, "", ""});
-             it != program.conformance_methods.end() && std::get<0>(it->first) == interface &&
-             std::get<1>(it->first) == key;
-             ++it) {
-            const auto* method = it->second.first;
-            if (!method || method->parameters.size() != 2 ||
-                !satisfies_interface(program, type, interface, &std::get<2>(it->first))) {
-                continue;
-            }
-            const Type& rhs = method->parameters[1].type;
-            if (method->parameters[0].type == rhs) {
-                if (required == type) {
-                    return true;
-                }
-                continue;
-            }
-            // As in project_associated, the checker or partitioner can intern a nested
-            // parameterized shape while specializing its owner's arguments.
-            if (rhs.element && substitute_type_params(
-                                   program, instance.instance_of->generics,
-                                   instance.instance_args, *rhs.element) == required) {
-                return true;
-            }
-        }
-        return false;
-    };
-    if (auto s = program.structures->find(type.name);
-        s != program.structures->end() && s->second->instance_of) {
-        return template_bound(*s->second);
-    }
-    if (auto e = program.enumerations->find(type.name);
-        e != program.enumerations->end() && e->second->instance_of) {
-        return template_bound(*e->second);
-    }
-    return exact();
-}
-} // namespace
-std::string bound_arguments_text(const Interface& interface, const std::vector<Type>& written,
-                                 const Type& self) {
-    std::string text;
-    for (size_t i = 0; i < interface.generics.size(); ++i) {
-        if (i < written.size()) {
-            text += display_type(written[i]);
-        } else if (const auto& d = interface.generics[i].default_type;
-                   d && d->form == Type::Named && d->name == "Self" && !d->args) {
-            text += display_type(self);
-        } else if (d) {
-            text += display_type(*d);
-        }
-        text += ',';
-    }
-    return text;
-}
-namespace {
-// A bound's display name with its written args (`Mul<f32>`).
-std::string bound_display(const Program& program, const Interface* interface,
-                          const std::vector<Type>& written) {
-    std::string out = interface->name;
-    for (size_t i = 0; i < written.size(); ++i) {
-        out += (i ? ", " : "<") + display_diagnostic_type(program, written[i]);
-    }
-    return written.empty() ? out : out + '>';
-}
-// D740: E0420 when a concrete `argument` meets bound j of `p` (an operator interface with
-// `Output`) through a conformance whose Output is not the argument itself.
-void check_output_is_self(Program& program, const GenericParam& p, size_t j,
-                          const Type& argument, const std::string& where, Source& source,
-                          Span span) {
-    const auto* interface = p.interfaces[j].second;
-    if (!output_is_self(program, interface) || argument.form == Type::Parameter) {
-        return;
-    }
-    GenericParam one = p;
-    one.interfaces = {p.interfaces[j]};
-    one.interface_args.clear();
-    if (j < p.interface_args.size()) {
-        one.interface_args.push_back(p.interface_args[j]);
-    }
-    const auto written = one.interface_args.empty() ? std::vector<Type>{} : one.interface_args[0];
-    const auto output =
-        project_associated(program, one, argument, projection_type(p.type, "Output"));
-    if (output.form == Type::Parameter || output == argument) {
-        return;
-    }
-    source.fail("E0420",
-                "type " + display_diagnostic_type(program, argument) + " cannot stand for '" +
-                    p.name + "' in " + where + ": its " +
-                    bound_display(program, interface, written) + ".Output is " +
-                    display_diagnostic_type(program, output) + ", but the bound `" + p.name +
-                    ": ops::" + bound_display(program, interface, written) + "` means Output = " +
-                    p.name + " in the generic body; use a type whose Output is itself",
-                span);
-}
 struct FnConformance {
     Type signature; // as a native `fn(A): R` pointer type
     bool mutable_body = false;
@@ -3696,11 +3394,11 @@ void check_instance_bound_param(Program& program, const std::vector<GenericParam
         const auto* interface = p.interfaces[j].second;
         const auto& written =
             j < p.interface_args.size() ? p.interface_args[j] : std::vector<Type>{};
-        if (!satisfies_bound(program, argument, interface, written)) {
-            unmet(bound_display(program, interface, written), "E0414",
+        if (!SatisfiesBound(program, argument, interface, written)) {
+            unmet(BoundDisplay(program, interface, written), "E0414",
                   MissingBoundHint(program, argument, interface));
         }
-        check_output_is_self(program, p, j, argument, display_diagnostic_type(program, Type{name}),
+        CheckOutputIsSelf(program, p, j, argument, display_diagnostic_type(program, Type{name}),
                              ActiveUnitSource(use), span);
     }
 }
@@ -4165,7 +3863,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                 ActiveUnitSource(unit).fail("E0100", message, span);
             }
             if (name == "Output" && std::ranges::any_of(parameter.interfaces, [&](const auto& i) {
-                    return output_is_self(program, i.second);
+                    return OutputIsSelf(program, i.second);
                 })) {
                 return parameter.type; // D740: `T.Output` of an operator bound is T
             }
@@ -4783,7 +4481,7 @@ Type project_associated(Program& program, const GenericParam& parameter, const T
         const auto written =
             j < parameter.interface_args.size() ? parameter.interface_args[j] : std::vector<Type>{};
         if (parts->second == "Output" &&
-            builtin_operator_conformance(program, argument, interface) &&
+            BuiltinOperatorConformance(program, argument, interface) &&
             std::ranges::all_of(written, [&](const Type& a) { return a == argument; })) {
             return argument;
         }
@@ -4996,12 +4694,12 @@ std::string associated_bound_miss(Program& program, const GenericParam& paramete
                 static const std::vector<Type> none;
                 const auto& written =
                     j < bound.interface_args.size() ? bound.interface_args[j] : none;
-                if (interface && !satisfies_bound(program, projected, interface, written)) {
+                if (interface && !SatisfiesBound(program, projected, interface, written)) {
                     return "associated type '" + name + "' of " + owner->name + " for " +
                            display_diagnostic_type(program, argument) + " is `" +
                            display_diagnostic_type(program, projected) +
                            "`, which does not implement " +
-                           bound_display(program, interface, written) +
+                           BoundDisplay(program, interface, written) +
                            " (its bound in the interface)";
                 }
             }
@@ -5515,11 +5213,11 @@ std::string const_for_bound_miss(Program& program, const GenericParam& param,
         const auto* interface = param.interfaces[j].second;
         const auto& written =
             j < param.interface_args.size() ? param.interface_args[j] : std::vector<Type>{};
-        if (!satisfies_bound(program, field_type, interface, written)) {
+        if (!SatisfiesBound(program, field_type, interface, written)) {
             return "type " + shown + " does not implement " +
-                   bound_display(program, interface, written);
+                   BoundDisplay(program, interface, written);
         }
-        if (output_is_self(program, interface)) {
+        if (OutputIsSelf(program, interface)) {
             GenericParam one = param;
             one.interfaces = {param.interfaces[j]};
             one.interface_args.clear();
@@ -5530,7 +5228,7 @@ std::string const_for_bound_miss(Program& program, const GenericParam& param,
                 project_associated(program, one, field_type, projection_type(param.type, "Output"));
             if (output.form != Type::Parameter && output != field_type) {
                 std::string why = "type " + shown;
-                why.append(" has ").append(bound_display(program, interface, written));
+                why.append(" has ").append(BoundDisplay(program, interface, written));
                 why.append(".Output = ").append(display_diagnostic_type(program, output));
                 why.append(" (expected ").append(shown).append(")");
                 return why;
@@ -9608,7 +9306,7 @@ class Checker {
             // D475: `Self.Name` on a parameter `T` is the projection `T.Name` (the interface
             // check already proved Name is one of its associated types).
             const auto name = want.name.str().substr(5);
-            if (name == "Output" && output_is_self(program, bound)) {
+            if (name == "Output" && OutputIsSelf(program, bound)) {
                 return self; // D740: an operator bound's Output is T
             }
             if (name.ends_with(".Op") && bound) {
@@ -10432,7 +10130,7 @@ class Checker {
             instance_args = &enumeration->second->instance_args;
         }
         std::vector<std::shared_ptr<const InstanceCall>> slot_calls;
-        const std::string key = conformance_key(program, concrete);
+        const std::string key = ConformanceKey(program, concrete);
         std::vector<std::string> slots;
         for (const auto& r : interface->requirements) {
             if (!dyn_refusal(r).empty()) {
@@ -10770,7 +10468,7 @@ class Checker {
         return made;
     }
     bool satisfies(const Type& type, const Interface* interface) {
-        return satisfies_interface(program, type, interface);
+        return SatisfiesInterface(program, type, interface);
     }
     Type generic_call(E& e, const Function& f, const std::optional<Type>& expected, bool instance) {
         const bool operands = std::exchange(generic_operator, false); // nested calls: plain
@@ -11209,11 +10907,11 @@ class Checker {
                 const auto* interface = p.interfaces[j].second;
                 const auto& written =
                     j < p.interface_args.size() ? p.interface_args[j] : std::vector<Type>{};
-                if (!satisfies_bound(program, argument, interface, written)) {
-                    unmet(bound_display(program, interface, written), "E0414",
+                if (!SatisfiesBound(program, argument, interface, written)) {
+                    unmet(BoundDisplay(program, interface, written), "E0414",
                           MissingBoundHint(program, argument, interface));
                 }
-                check_output_is_self(program, p, j, argument, "'" + e->text + "'", s, e->span);
+                CheckOutputIsSelf(program, p, j, argument, "'" + e->text + "'", s, e->span);
             }
             // DF.3a (D122): a borrowed argument needs a `<ref P>` parameter (a plain one may
             // store it anywhere). A closure bound implies `ref` (D122, d3). After the bound
@@ -14156,7 +13854,7 @@ class Checker {
                std::ranges::any_of(f->generics, [&](const GenericParam& p) {
                    return p.name == f->result.name &&
                           std::ranges::any_of(p.interfaces, [&](const auto& i) {
-                              return output_is_self(program, i.second);
+                              return OutputIsSelf(program, i.second);
                           });
                });
     }
@@ -17472,7 +17170,7 @@ class Checker {
                 return;
             }
             if (const auto* operation = program.lang_interface(LangItem::Operation);
-                operation && satisfies_interface(program, op, operation)) {
+                operation && SatisfiesInterface(program, op, operation)) {
                 if (auto leaf = program.structures->find(op.name);
                     leaf != program.structures->end()) {
                     const auto& structure = *leaf->second;
@@ -17489,7 +17187,7 @@ class Checker {
                     const Function* poll = nullptr;
                     const bool concrete = !TypeMentionsParameter(op);
                     if (structure.instance_of) {
-                        const std::string key = conformance_key(program, op);
+                        const std::string key = ConformanceKey(program, op);
                         if (auto met =
                                 program.conformance_methods.find({operation, key, "", "poll"});
                             met != program.conformance_methods.end()) {
@@ -17533,7 +17231,7 @@ class Checker {
         }
         if (op.form == Type::Parameter) {
             if (const auto* operation = program.lang_interface(LangItem::Operation);
-                operation && satisfies_interface(program, op, operation)) {
+                operation && SatisfiesInterface(program, op, operation)) {
                 GenericParam bound;
                 bound.name = "O";
                 bound.interfaces.push_back({&unit, operation});
@@ -17886,10 +17584,10 @@ class Checker {
         const auto [role, method] = *entry;
         const auto interface_name = lang_item_spec(role).name();
         const Interface* interface = program.lang_interface(role);
-        const auto key = conformance_key(program, *left);
+        const auto key = ConformanceKey(program, *left);
         std::vector<Function*> candidates;
         if (parameter) {
-            if (interface && satisfies_interface(program, *left, interface)) {
+            if (interface && SatisfiesInterface(program, *left, interface)) {
                 candidates.push_back(bound_method(*left, std::string(method), e->span));
             }
         } else if (scalar_left) {
@@ -17903,7 +17601,7 @@ class Checker {
                  ++it) {
                 if (std::get<3>(it->first) == method) {
                     if (conditional &&
-                        !satisfies_interface(program, *left, interface, &std::get<2>(it->first))) {
+                        !SatisfiesInterface(program, *left, interface, &std::get<2>(it->first))) {
                         excluded = true;
                         continue;
                     }
@@ -17933,7 +17631,7 @@ class Checker {
         // Spec 11: concrete comparisons also require equality with Self (D732).
         const bool ordering = role == LangItem::Order;
         if (const Interface* eq = program.lang_interface(LangItem::Eq);
-            ordering && eq && !satisfies_bound(program, *left, eq, {})) {
+            ordering && eq && !SatisfiesBound(program, *left, eq, {})) {
             s.fail("E0102",
                    display_type(*left) + " implements ops::Order but not ops::Eq; Order requires Eq"
                                          " (spec 11 Operators)",
@@ -18029,11 +17727,11 @@ class Checker {
         }
         std::vector<Function*> candidates;
         if (base.form == Type::Parameter) {
-            if (satisfies_interface(program, base, interface)) {
+            if (SatisfiesInterface(program, base, interface)) {
                 candidates.push_back(bound_method(base, std::string(method), index->span));
             }
         } else {
-            const auto key = conformance_key(program, base);
+            const auto key = ConformanceKey(program, base);
             for (auto it = program.conformance_methods.lower_bound({interface, key, "", ""});
                  it != program.conformance_methods.end() && std::get<0>(it->first) == interface &&
                  std::get<1>(it->first) == key;
@@ -18273,11 +17971,11 @@ class Checker {
         }
         std::vector<Function*> candidates;
         if (base.form == Type::Parameter) {
-            if (satisfies_interface(program, base, interface)) {
+            if (SatisfiesInterface(program, base, interface)) {
                 candidates.push_back(bound_method(base, std::string(method), span, nullptr, false));
             }
         } else {
-            const auto key = conformance_key(program, base);
+            const auto key = ConformanceKey(program, base);
             for (auto it = program.conformance_methods.lower_bound({interface, key, "", ""});
                  it != program.conformance_methods.end() && std::get<0>(it->first) == interface &&
                  std::get<1>(it->first) == key;
@@ -19007,7 +18705,7 @@ class Checker {
         if (!interface || !user_operand(*left)) {
             return {};
         }
-        const auto key = conformance_key(program, *left);
+        const auto key = ConformanceKey(program, *left);
         std::vector<Function*> candidates;
         for (auto it = program.conformance_methods.lower_bound({interface, key, "", ""});
              it != program.conformance_methods.end() && std::get<0>(it->first) == interface &&
@@ -22289,7 +21987,7 @@ class Checker {
                                     idx_type_usize = false;
                                     if (const Interface* iface =
                                             program.lang_interface(LangItem::Index)) {
-                                        const auto key = conformance_key(program, base);
+                                        const auto key = ConformanceKey(program, base);
                                         for (auto it = program.conformance_methods.lower_bound(
                                                  {iface, key, "", ""});
                                              it != program.conformance_methods.end() &&
@@ -29882,7 +29580,7 @@ class Phases {
         }
         auto& structure = *found->second;
         if (structure.module_name == unit.module.name) {
-            if (unit.module.name + '.' + owner != conformance_key(program, structure.type)) {
+            if (unit.module.name + '.' + owner != ConformanceKey(program, structure.type)) {
                 throw Poisoned{};
             }
             return &structure;
@@ -30315,16 +30013,16 @@ class Phases {
                         if (generic && (!interface || !interface->generics.empty() ||
                                         program.conformances.contains({interface, b.type.name}) ||
                                         program.conformances.contains(
-                                            {interface, conformance_key(program, b.type)}))) {
+                                            {interface, ConformanceKey(program, b.type)}))) {
                             continue;
                         }
-                        if (generic || !satisfies_bound(program, b.type, interface, written)) {
+                        if (generic || !SatisfiesBound(program, b.type, interface, written)) {
                             b.unit->source->fail("E0414",
                                                  "associated type '" + b.name + "' of " +
                                                      b.interface->name + " is `" +
                                                      display_diagnostic_type(program, b.type) +
                                                      "`, which does not implement " +
-                                                     bound_display(program, interface, written) +
+                                                     BoundDisplay(program, interface, written) +
                                                      " (its bound in the interface)",
                                                  b.span);
                         }
@@ -30538,7 +30236,7 @@ class Phases {
                                 "by its module path",
                                 impl.target_span);
                 }
-                const auto key = conformance_key(program, target); // D479: template's name
+                const auto key = ConformanceKey(program, target); // D479: template's name
                 if (!foreign && module.name + '.' + impl.target.name != key) {
                     source.fail("E0111",
                                 std::string(impl.target.name.find('.') != std::string::npos
@@ -31141,7 +30839,7 @@ class Phases {
                                     display_type(target),
                                 decl.span);
                 }
-                const auto key = conformance_key(program, target); // D479: template's name
+                const auto key = ConformanceKey(program, target); // D479: template's name
                 claim_conformance(source, resolved.interface, key, resolved.instance_arguments,
                                   module, decl.span, path, target);
                 lists.push_back(resolved.instance_arguments);
