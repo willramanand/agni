@@ -130,7 +130,7 @@ def tidy_files(command, sources, build, env, root=ROOT, jobs=1):
 SOURCE_EXTENSIONS = {".cpp", ".cc", ".cxx"}
 HEADER_EXTENSIONS = {".h", ".hpp", ".hh", ".hxx"}
 TEXT_EXTENSIONS = {".in", ".inc", ".def"}
-TIDY_GLOBAL_INPUTS = {".clang-tidy", "CMakeLists.txt", "scripts/check_cpp.py",
+TIDY_GLOBAL_INPUTS = {".clang-tidy", "cmake/HostToolchains.json", "CMakeLists.txt", "scripts/check_cpp.py",
                       "scripts/check-cpp.ps1", ".githooks/pre-push"}
 
 # Keep untracked build inputs in sync with the hook's enter_tree check. A new

@@ -17,7 +17,9 @@ foreach ($line in $environmentLines) {
     if ($line -match '^([^=]+)=(.*)$') { Set-Item -LiteralPath "Env:$($Matches[1])" -Value $Matches[2] }
 }
 $clangPath = Join-Path $env:ProgramFiles 'LLVM\bin\clang++.exe'
-if (!(Test-Path -LiteralPath $clangPath)) { throw 'Install LLVM 23.1.1 or configure CMake manually with its clang++ path.' }
+$manifest = Get-Content -Raw -LiteralPath (Join-Path $repoPath 'cmake/HostToolchains.json') | ConvertFrom-Json
+$llvmVersion = if ($env:AGNI_LLVM_VERSION) { $env:AGNI_LLVM_VERSION } else { $manifest.local.Windows }
+if (!(Test-Path -LiteralPath $clangPath)) { throw "Install LLVM $llvmVersion or configure CMake manually with its clang++ path." }
 $pythonOptions = @()
 if ($PythonExecutable) { $pythonOptions += "-DPython3_EXECUTABLE=$PythonExecutable" }
 else {
@@ -26,7 +28,7 @@ else {
 }
 $buildPath = Join-Path $repoPath ('build' + $(if ($Configuration -eq 'Release') {'-release'} else {''}))
 if ($BuildDirectory) { $buildPath = $BuildDirectory }
-& cmake -S $repoPath -B $buildPath -G Ninja "-DCMAKE_CXX_COMPILER=$clangPath" "-DCMAKE_BUILD_TYPE=$Configuration" @pythonOptions
+& cmake -S $repoPath -B $buildPath -G Ninja "-DCMAKE_CXX_COMPILER=$clangPath" "-DAGNI_LLVM_VERSION=$llvmVersion" "-DCMAKE_BUILD_TYPE=$Configuration" @pythonOptions
 if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed.' }
 & cmake --build $buildPath
 if ($LASTEXITCODE -ne 0) { throw 'Compiler build failed.' }

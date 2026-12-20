@@ -1,0 +1,37 @@
+{
+  "local": {
+    "Windows": "23.1.1",
+    "Linux": "23.1.8"
+  },
+  "release": "23.1.6",
+  "linux_shards": [
+    "23.1.6",
+    "23.1.7"
+  ],
+  "versions": {
+    "23.1.1": {
+      "hosts": [
+        "Windows"
+      ]
+    },
+    "23.1.6": {
+      "hosts": [
+        "Windows",
+        "Linux"
+      ],
+      "linux_sha256": "59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a",
+      "windows_sha256": "81f7eb520ca698eb2d5cd8bc4b8f24f7add9ed66ed40a6f722a6e6f060737c00"
+    },
+    "23.1.7": {
+      "hosts": [
+        "Linux"
+      ],
+      "linux_sha256": "bfee2ae6c504a25959214f4af7bfaa7e29b4aaef54f98f59daa3385449c5baf0"
+    },
+    "23.1.8": {
+      "hosts": [
+        "Linux"
+      ]
+    }
+  }
+}

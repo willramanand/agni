@@ -25,7 +25,7 @@ PILOTS = ("src/base", "tests/base", "src/platform", "tests/platform", "src/drive
           "src/lsp",
           "src/format")
 PROFILE = ROOT / "scripts/cpp-style.yaml"
-VERSIONS = {"23.1.1", "23.1.6", "23.1.7", "23.1.8"}
+VERSIONS = set(json.loads((ROOT / "cmake/HostToolchains.json").read_text(encoding="utf-8"))["versions"])
 CHECKS = {
     "readability-identifier-naming", "google-explicit-constructor", "google-build-using-namespace",
     "google-readability-casting", "misc-include-cleaner",

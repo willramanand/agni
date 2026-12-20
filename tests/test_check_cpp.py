@@ -359,6 +359,10 @@ class ChangedScope(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "no C[+][+] sources"):
             check_cpp.changed_scope([], self.base, root=WORK)
 
+    def test_host_manifest_is_global(self):
+        self.fixture({"src/a.cpp": "", "src/b.cc": "", "cmake/HostToolchains.json": "{}"})
+        self.assertEqual(self.scope_after("cmake/HostToolchains.json"), self.sources)
+
     def test_cmake_module_is_global(self):
         self.assertEqual(self.scope_after("scripts/flags.cmake"), self.sources)
 

@@ -25,7 +25,8 @@ import subprocess
 import sys
 import tomllib
 
-VERSIONS = ("23.1.6", "23.1.7")
+PINS = Path(__file__).resolve().parents[1] / "cmake/HostToolchains.json"
+VERSIONS = tuple(json.loads(PINS.read_text(encoding="utf-8"))["linux_shards"])
 CHECK = "scripts/check_pins_and_locks.py"
 FIXTURES = "scripts/test_check_pins_and_locks.py"
 SQL = "sql-sqlite/agni.toml"

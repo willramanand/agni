@@ -34,7 +34,11 @@ if [[ -n "$variant" && "$configuration" == "Release" ]]; then
 fi
 cxx="${AGNI_CXX:-/usr/bin/clang++-23}"
 clang="${AGNI_CLANG:-/usr/bin/clang-23}"
-llvm_version="${AGNI_LLVM_VERSION:-23.1.6}"
+llvm_version="${AGNI_LLVM_VERSION:-}"
+if [[ -z "$llvm_version" ]]; then
+  llvm_version=$(python3 -I -c 'import json,sys;print(json.load(sys.stdin)["local"]["Linux"])' \
+    < "$repo_dir/cmake/HostToolchains.json")
+fi
 nproc_val="$(nproc 2>/dev/null || echo 4)"
 default_jobs=$(( nproc_val > 16 ? 16 : nproc_val ))
 jobs="${AGNI_BUILD_JOBS:-$default_jobs}"
