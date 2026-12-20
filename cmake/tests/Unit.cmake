@@ -567,6 +567,12 @@ target_compile_options(agni-summary-tests PRIVATE -Wall -Wextra -Wconversion -Ws
 add_test(NAME summary-body-skips COMMAND agni-summary-tests)
 set_tests_properties(summary-body-skips PROPERTIES LABELS fast)
 
+add_executable(agni-frame-layout-tests tests/sema/FrameLayoutTests.cpp)
+target_link_libraries(agni-frame-layout-tests PRIVATE crux_frontend)
+target_compile_options(agni-frame-layout-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME frame-layout COMMAND agni-frame-layout-tests)
+set_tests_properties(frame-layout PROPERTIES LABELS fast)
+
 add_executable(agni-array-passing-tests tests/ir/ArrayPassingTests.cpp)
 target_link_libraries(agni-array-passing-tests PRIVATE crux_frontend)
 target_compile_options(agni-array-passing-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
