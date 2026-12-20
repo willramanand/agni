@@ -472,6 +472,12 @@ target_compile_options(agni-cross-unit-tests PRIVATE -Wall -Wextra -Wconversion 
 add_test(NAME partition-cross-unit COMMAND agni-cross-unit-tests)
 set_tests_properties(partition-cross-unit PROPERTIES LABELS fast)
 
+add_executable(agni-instance-origin-tests tests/partition/instance_origins_test.cc)
+target_link_libraries(agni-instance-origin-tests PRIVATE crux_codegen)
+target_compile_options(agni-instance-origin-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME partition-instance-origins COMMAND agni-instance-origin-tests)
+set_tests_properties(partition-instance-origins PROPERTIES LABELS fast)
+
 add_executable(agni-panic-graph-tests tests/partition/panic_graph_test.cc)
 target_link_libraries(agni-panic-graph-tests PRIVATE crux_codegen)
 target_compile_options(agni-panic-graph-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
