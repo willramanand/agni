@@ -261,17 +261,17 @@ add_test(NAME declaration-recovery COMMAND agni-declaration-recovery-tests)
 set_tests_properties(declaration-recovery PROPERTIES LABELS fast)
 
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures.cc)
-target_link_libraries(agni_x64_fixtures PRIVATE crux_codegen)
+target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_executable(agni-fast-x64-tests tests/backend/x64/backend_test.cc)
-target_link_libraries(agni-fast-x64-tests PRIVATE agni_x64_fixtures crux_codegen)
+target_link_libraries(agni-fast-x64-tests PRIVATE agni_x64_fixtures agni_fast_x64)
 target_compile_options(agni-fast-x64-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME fast-x64-contract COMMAND agni-fast-x64-tests)
 set_tests_properties(fast-x64-contract PROPERTIES LABELS fast)
 
 # BLAKE3 vectors, streaming, cache secret, deep interface hash (fast-builds P1c 14a).
 add_executable(crux-hash-tests tests/hash.cpp)
-target_link_libraries(crux-hash-tests PRIVATE agni_x64_fixtures crux_frontend crux_codegen crux_noop)
+target_link_libraries(crux-hash-tests PRIVATE agni_x64_fixtures agni_fast_x64 crux_frontend crux_codegen crux_noop)
 target_compile_options(crux-hash-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME hash COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_hash.py"
   "$<TARGET_FILE:crux-hash-tests>" "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/test-hash-work")
