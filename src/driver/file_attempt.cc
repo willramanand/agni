@@ -56,8 +56,10 @@ bool FileSession::Prepare(int argc, char** argv) {
   // anyway, at every stage start.
   if (const auto mode =
           progress::resolve(file_request.progress_flag, file_request.json)) {
+    const auto console_env =
+        TryEnvironmentValue("AGNI_INTERNAL_PROGRESS_CONSOLE");
     const auto console_value =
-        EnvironmentValue("AGNI_INTERNAL_PROGRESS_CONSOLE");
+        console_env ? *console_env : std::optional<std::string>{};
     const bool plain = *mode == progress::Mode::plain;
     const bool console = plain && console_value.value_or("") == "1";
     const bool on_stderr = plain && console_value.value_or("") == "stderr";
@@ -115,8 +117,14 @@ int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
     if (!result) {
       if (summary_stale) {
         *summary_stale = true;
+        return 0;
       }
-      return 0;
+      session.source.diagnostics.push_back(
+          {"E9000", "stale module summary", {0, 0}, std::nullopt});
+      if (!session.active.empty()) {
+        session.checks[session.active] = "failed";
+      }
+      return session.ReportFailure();
     }
     return *result;
   } catch (const Stop&) {

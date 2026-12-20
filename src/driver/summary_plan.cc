@@ -66,8 +66,14 @@ std::expected<void, std::string> SummaryPlan::Read(
       !file_plan.fuzzer && file_request.panic_gate.entries.empty() &&
       file_request.panic_gate.allowlist_path.empty() &&
       file_request.test_modules_path.empty() &&
-      !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS") &&
-      EnvironmentValue("AGNI_INTERNAL_SUMMARIES") != "off") {
+      [&] {
+        const auto env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
+        return !env || !*env;
+      }() &&
+      [&] {
+        const auto env = TryEnvironmentValue("AGNI_INTERNAL_SUMMARIES");
+        return !env || *env != "off";
+      }()) {
     summaries.emplace();
     summaries->read =
         !options.retry && !file_request.no_incremental;  // still recorded

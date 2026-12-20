@@ -74,8 +74,9 @@ std::expected<void, std::string> NativeCommandPlan::AddCommonOptions(
   // Test-only (link-size ctest, D-C39): AGNI_INTERNAL_LINK_MAP=<file> asks the
   // linker for its map (which input sections survived GC); the output bytes do
   // not change.
-  if (const auto map_file = EnvironmentValue("AGNI_INTERNAL_LINK_MAP");
-      map_file && !map_file->empty()) {
+  if (const auto map_env = TryEnvironmentValue("AGNI_INTERNAL_LINK_MAP");
+      map_env && *map_env && !(*map_env)->empty()) {
+    const auto& map_file = *map_env;
     link_extra.push_back(std::string_view(file_plan.selected->os) == "windows"
                              ? "/MAP:" + *map_file
                              : "-Map=" + *map_file);
@@ -290,7 +291,9 @@ std::expected<NativeCommand, std::string> NativeCommandPlan::Prepare(
   auto link_args = std::move(*link_cmd);
   // Test-only (vendor-cruxc-link ctest): AGNI_INTERNAL_LINK_LINE=<file> records
   // the link arguments, one per line.
-  if (const auto line_file = EnvironmentValue("AGNI_INTERNAL_LINK_LINE")) {
+  if (const auto line_env = TryEnvironmentValue("AGNI_INTERNAL_LINK_LINE");
+      line_env && *line_env) {
+    const auto& line_file = *line_env;
     std::string line;
     for (const auto& argument : link_args) {
       line += argument + "\n";
@@ -320,7 +323,11 @@ void NativeCommand::Execute(Source& source, Timings& timings) const {
     }
     status = timings.measure("link", [&] {
       if (daemon_is_server_process() || cpu_budget != 0) {
-        auto res = CaptureLinker(arguments, cpu_budget);
+        auto cap = TryCaptureLinker(arguments, cpu_budget);
+        if (!cap) {
+          source.fail("E9000", cap.error(), {0, 0});
+        }
+        auto& res = *cap;
         if (!res.out.empty()) {
           std::cout << res.out;
         }

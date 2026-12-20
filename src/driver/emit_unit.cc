@@ -36,7 +36,8 @@ namespace {
 // Anything else (empty, non-digits, too large) is ignored.
 std::uint64_t SlowLlvmIrMs() {
   constexpr std::uint64_t kCeiling = 600000;
-  const auto raw = EnvironmentValue("AGNI_INTERNAL_SLOW_LLVM_IR_MS");
+  const auto raw_env = TryEnvironmentValue("AGNI_INTERNAL_SLOW_LLVM_IR_MS");
+  const auto raw = raw_env ? *raw_env : std::optional<std::string>{};
   if (!raw || raw->empty() || raw->size() > 6) {
     return 0;
   }

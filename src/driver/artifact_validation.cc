@@ -171,8 +171,9 @@ struct ValidationPass final : ArtifactValidation {
     // AGNI_INTERNAL_CACHE_FAULT=stale-object reuses a missing CGU's object from
     // the previous build's entry at the same CGU index, as if its key had
     // missed the edit.
-    const bool stale_fault = EnvironmentValue("AGNI_INTERNAL_CACHE_FAULT") ==
-                             std::optional<std::string>("stale-object");
+    const auto cache_fault = TryEnvironmentValue("AGNI_INTERNAL_CACHE_FAULT");
+    const bool stale_fault =
+        cache_fault && *cache_fault == std::optional<std::string>("stale-object");
     for (size_t i = 0; i < cgu_count; ++i) {
       const auto found = recorded.find(artifacts.keys[i]);
       if (present[i] != 0) {

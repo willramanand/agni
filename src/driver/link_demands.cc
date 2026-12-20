@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -183,17 +184,30 @@ void ValidateDeclaredLinkLibraries(const Program& program) {
   }
 }
 
-ProgramLinkDemands CollectProgramLinkDemands(
+namespace {
+std::expected<ProgramLinkDemands, std::string> CollectProgramLinkDemandsImpl(
     const Program& program, const Partition& cgus,
-    fs::path (*resolve_vendor_root)()) {
+    std::expected<fs::path, std::string> (*resolve_vendor_root)(),
+    fs::path (*resolve_vendor_root_legacy)()) {
   ProgramLinkDemands out;
   std::optional<fs::path> resolved_vendor_dir;
-  auto vendor_dir = [&]() -> const fs::path& {
-    if (!resolved_vendor_dir) {
-      resolved_vendor_dir =
-          resolve_vendor_root ? resolve_vendor_root() : fs::path{};
+  std::optional<std::string> vendor_error;
+  auto vendor_dir = [&]() -> const fs::path* {
+    if (!resolved_vendor_dir && !vendor_error) {
+      if (resolve_vendor_root) {
+        auto resolved = resolve_vendor_root();
+        if (!resolved) {
+          vendor_error = std::move(resolved.error());
+          return nullptr;
+        }
+        resolved_vendor_dir = std::move(*resolved);
+      } else if (resolve_vendor_root_legacy) {
+        resolved_vendor_dir = resolve_vendor_root_legacy();
+      } else {
+        resolved_vendor_dir.emplace();
+      }
     }
-    return *resolved_vendor_dir;
+    return vendor_error ? nullptr : &*resolved_vendor_dir;
   };
   auto record_from_annotations =
       [&](size_t unit_idx, const std::vector<BuiltinAnnotation>& anns) {
@@ -221,9 +235,12 @@ ProgramLinkDemands CollectProgramLinkDemands(
             bool is_vendor = marked_vendor;
             if (!is_vendor) {
               std::error_code ec;
-              const auto& vdir = vendor_dir();
-              is_vendor = !vdir.empty() &&
-                          fs::is_regular_file(vdir / name / "DEPS", ec);
+              const auto* vdir = vendor_dir();
+              if (!vdir) {
+                return;
+              }
+              is_vendor = !vdir->empty() &&
+                          fs::is_regular_file(*vdir / name / "DEPS", ec);
             }
             if (is_vendor) {
               AppendUnique(out.vendor_needed, name);
@@ -236,20 +253,43 @@ ProgramLinkDemands CollectProgramLinkDemands(
   for (const auto& [unit_idx, fn] : cgus.reached_extern_functions) {
     if (fn) {
       record_from_annotations(unit_idx, fn->annotations);
+      if (vendor_error) {
+        return std::unexpected(std::move(*vendor_error));
+      }
     }
   }
   for (const auto& [unit_idx, gl] : cgus.reached_extern_globals) {
     if (gl) {
       record_from_annotations(unit_idx, gl->annotations);
+      if (vendor_error) {
+        return std::unexpected(std::move(*vendor_error));
+      }
     }
   }
-  if (const auto fixture = EnvironmentValue("AGNI_INTERNAL_VENDOR_LINKS");
-      fixture && !fixture->empty()) {
+  if (const auto fixture_env = TryEnvironmentValue("AGNI_INTERNAL_VENDOR_LINKS");
+      fixture_env && *fixture_env && !(*fixture_env)->empty()) {
     for (const auto& unit : program.units) {
-      AppendFixtureVendorLinks(*fixture, unit->module.name, out.vendor_needed);
+      AppendFixtureVendorLinks(**fixture_env, unit->module.name,
+                               out.vendor_needed);
     }
   }
   return out;
+}
+}  // namespace
+
+std::expected<ProgramLinkDemands, std::string> TryCollectProgramLinkDemands(
+    const Program& program, const Partition& cgus,
+    std::expected<fs::path, std::string> (*resolve_vendor_root)()) {
+  return CollectProgramLinkDemandsImpl(program, cgus, resolve_vendor_root,
+                                       nullptr);
+}
+
+ProgramLinkDemands CollectProgramLinkDemands(
+    const Program& program, const Partition& cgus,
+    fs::path (*resolve_vendor_root)()) {
+  auto result = CollectProgramLinkDemandsImpl(program, cgus, nullptr,
+                                              resolve_vendor_root);
+  return result ? std::move(*result) : ProgramLinkDemands{};
 }
 
 std::vector<std::string_view> VendorArchiveSystemLinks(

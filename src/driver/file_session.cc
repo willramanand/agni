@@ -297,8 +297,12 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   // Reached extern C declarations' vendored and system link libraries (L5.1b,
   // D-C35): vendored archives linked on a miss; on a hit their notices file
   // must still be beside the output (D-C36).
-  const auto link_demands =
-      CollectProgramLinkDemands(program, cgus, &VendorRoot);
+  const auto link_demands_res =
+      TryCollectProgramLinkDemands(program, cgus, &TryVendorRoot);
+  if (!link_demands_res) {
+    source.fail("E9000", link_demands_res.error(), {0, 0});
+  }
+  const auto& link_demands = *link_demands_res;
   const auto& vendor_needed = link_demands.vendor_needed;
   if (!link_demands.system_links.empty() &&
       !build_identity.link_identity.empty()) {

@@ -136,9 +136,9 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
        file_request.library_kind == "reloadable") &&
           std::string_view(file_plan.selected->os) == "windows",
       library_header.abi_symbol};
+  const auto sink_check_env = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
   const bool check_sinks_enabled =
-      EnvironmentValue("AGNI_INTERNAL_SINK_CHECK") ==
-      std::optional<std::string>("1");
+      sink_check_env && *sink_check_env == std::optional<std::string>("1");
   // A module LLVM rejects is a compiler bug (E9000): reported with a bounded
   // excerpt, its text (TextSink: the built module discards local names) kept,
   // bounded, as the slot's one failed-module.ll.
@@ -180,8 +180,9 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
       std::find_if(cgus.cgus.begin(), cgus.cgus.end(),
                    [](const Cgu& unit) { return unit.entry; }) -
       cgus.cgus.begin());
-  if (const auto chosen = EnvironmentValue("AGNI_INTERNAL_IR_FAULT_CGU")) {
-    if (const auto index = Agni::ParseCount(*chosen)) {
+  if (const auto chosen_env = TryEnvironmentValue("AGNI_INTERNAL_IR_FAULT_CGU");
+      chosen_env && *chosen_env) {
+    if (const auto index = Agni::ParseCount(**chosen_env)) {
       crash_cgu = fatal_cgu = *index;
     }
   }

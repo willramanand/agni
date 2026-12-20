@@ -119,8 +119,8 @@ void BuildIdentity::ResolveLinkInputs(const FileRequest& file_request,
                   file_plan.option + "\n" + runtime_context +
                   "\ndebug=" + file_plan.debug_name +
                   "\nbackend=" + file_plan.backend_key;
-  if (EnvironmentValue("AGNI_INTERNAL_STD_BUNDLE") ==
-      std::optional<std::string>("off")) {
+  if (const auto std_bundle = TryEnvironmentValue("AGNI_INTERNAL_STD_BUNDLE");
+      std_bundle && *std_bundle == std::optional<std::string>("off")) {
     link_identity += "\nstd_bundle=off";
   }
   if (file_plan.library) {
@@ -131,8 +131,9 @@ void BuildIdentity::ResolveLinkInputs(const FileRequest& file_request,
   // linked.
   for (const char* name :
        {"AGNI_INTERNAL_VENDOR_LINKS", "AGNI_INTERNAL_VENDOR_ROOT"}) {
-    if (const auto value = EnvironmentValue(name); value && !value->empty()) {
-      link_identity += std::string("\n") + name + "=" + *value;
+    if (const auto value_env = TryEnvironmentValue(name);
+        value_env && *value_env && !(*value_env)->empty()) {
+      link_identity += std::string("\n") + name + "=" + **value_env;
     }
   }
   if (!file_request.sanitize.empty()) {

@@ -27,8 +27,10 @@ NoopProbe::NoopProbe(const FileRequest& file_request,
                      IrFault fault) {
   // P2 b1: `agni build` ran this same check in its own process to a miss just
   // before starting the compiler. Clear the flag so children do not inherit it.
-  const bool noop_checked = EnvironmentValue("AGNI_INTERNAL_NOOP_CHECKED") ==
-                            std::optional<std::string>("miss");
+  const auto noop_checked_env =
+      TryEnvironmentValue("AGNI_INTERNAL_NOOP_CHECKED");
+  const bool noop_checked =
+      noop_checked_env && *noop_checked_env == std::optional<std::string>("miss");
   if (noop_checked) {
     (void)ProcessVariable("AGNI_INTERNAL_NOOP_CHECKED").Apply();
   }
@@ -78,8 +80,9 @@ int ReuseOutput(FileSession& session, const NoopRequest& request,
       !dep) {
     session.source.fail("E9000", dep.error(), {0, 0});
   }
-  if (const auto record = EnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
-      record && !record->empty()) {
+  if (const auto record_env = TryEnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
+      record_env && *record_env && !(*record_env)->empty()) {
+    const auto& record = *record_env;
     std::error_code ec;
     const auto abs = fs::absolute(hit.output, ec);
     if (auto wr = TryWriteWholeFile(

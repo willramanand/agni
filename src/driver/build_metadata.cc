@@ -195,7 +195,10 @@ std::expected<std::vector<std::string>, std::string> BuildMetadata::Write(
   const size_t cgu_count = cgus.cgus.size();
   // P2 b8: the build record --verify-incremental compares
   // (verify_incremental.hpp).
-  const auto build_record_file = EnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
+  const auto build_record_env =
+      TryEnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
+  const std::optional<std::string> build_record_file =
+      build_record_env ? *build_record_env : std::optional<std::string>{};
   std::optional<std::string> build_record;
   if (build_record_file && !build_record_file->empty()) {
     std::error_code rec_ec;

@@ -61,8 +61,8 @@ namespace crux {
 namespace fs = std::filesystem;
 namespace {
 bool PackageSnapshotEnabled() {
-  if (const auto val = AgniEnv("PKG_SNAPSHOT")) {
-    std::string low = *val;
+  if (const auto val_env = TryAgniEnv("PKG_SNAPSHOT"); val_env && *val_env) {
+    std::string low = **val_env;
     for (char& c : low) {
       c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
@@ -162,7 +162,9 @@ std::string CommonPackageContext(const FilePlan& file_plan,
         "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", "AGNI_INTERNAL_STACK_SIZE",
         "AGNI_INTERNAL_STACK_THREAD", "AGNI_INTERNAL_VENDOR_LINKS",
         "AGNI_INTERNAL_VENDOR_ROOT", "AGNI_INTERNAL_BORROW_SMALL"}) {
-    const auto val = EnvironmentValue(name).value_or("\x01unset");
+    const auto val_env = TryEnvironmentValue(name);
+    const std::string val =
+        (val_env && *val_env) ? **val_env : std::string("\x01unset");
     common_pkg_ctx += '\n' + std::to_string(val.size()) + ':' + val;
   }
 
@@ -237,7 +239,9 @@ std::string StdSummaryContext(const FileRequest& file_request,
         "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", "AGNI_INTERNAL_STACK_SIZE",
         "AGNI_INTERNAL_STACK_THREAD", "AGNI_INTERNAL_VENDOR_LINKS",
         "AGNI_INTERNAL_VENDOR_ROOT", "AGNI_INTERNAL_BORROW_SMALL"}) {
-    const auto val = EnvironmentValue(name).value_or("\x01unset");
+    const auto val_env = TryEnvironmentValue(name);
+    const std::string val =
+        (val_env && *val_env) ? **val_env : std::string("\x01unset");
     ctx += '\n' + std::to_string(val.size()) + ':' + val;
   }
   return ctx;
@@ -264,7 +268,10 @@ std::expected<void, std::string> SnapshotPlan::Load(
       options.fault == IrFault::None && file_request.layout_path.empty() &&
       !file_request.lint_check && !file_request.doc_check &&
       !file_request.check_conventions && !file_request.doc_command &&
-      !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
+      [&] {
+        const auto env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
+        return !env || !*env;
+      }();
   if (std_snapshot_want && !std_root_canon.empty()) {
     Digest sec;
     if (input_probe.secret_value) {
@@ -312,7 +319,10 @@ std::expected<void, std::string> SnapshotPlan::Load(
       !file_request.doc_command && file_request.panic_gate.entries.empty() &&
       file_request.panic_gate.allowlist_path.empty() &&
       file_request.test_modules_path.empty() &&
-      !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
+      [&] {
+        const auto env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
+        return !env || !*env;
+      }();
   if (pkg_snapshot_want) {
     StageScope load_scope("load_modules");
     std::optional<std::string> secret_error;

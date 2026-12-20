@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_DRIVER_LINK_DEMANDS_H_
 #define AGNI_SRC_DRIVER_LINK_DEMANDS_H_
 
+#include <expected>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -31,6 +32,11 @@ struct ProgramLinkDemands {
 // declarations in `cgus` (plus test-only `AGNI_INTERNAL_VENDOR_LINKS` fixture
 // overrides on loaded units). Resolve the optional vendor root lazily, only for
 // unmarked library names.
+[[nodiscard]] std::expected<ProgramLinkDemands, std::string>
+TryCollectProgramLinkDemands(
+    const Program& program, const Partition& cgus,
+    std::expected<std::filesystem::path, std::string> (*resolve_vendor_root)() =
+        nullptr);
 ProgramLinkDemands CollectProgramLinkDemands(
     const Program& program, const Partition& cgus,
     std::filesystem::path (*resolve_vendor_root)() = nullptr);

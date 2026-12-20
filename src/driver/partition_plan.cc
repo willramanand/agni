@@ -80,8 +80,9 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
       !whole_program && pruning && PartitionMemoEnabled() &&
       (!program.body_summaries || program.body_summaries->read) &&
       !InstanceRecheckForced() && !program.units.empty();
-  const bool trace_memo =
-      EnvironmentValue("AGNI_INTERNAL_TRACE_PARTITION_MEMO") == "1";
+  const auto trace_memo_env =
+      TryEnvironmentValue("AGNI_INTERNAL_TRACE_PARTITION_MEMO");
+  const bool trace_memo = trace_memo_env && *trace_memo_env == "1";
   std::optional<fs::path> memo_dir;
   std::optional<Digest> memo_secret;
   if (use_memo) {

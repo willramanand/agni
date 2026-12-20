@@ -94,8 +94,9 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
   // Same backend choice as the linking build, which sends every CGU through
   // LLVM under the sink check: the emitted objects stay byte-identical to the
   // stored ones.
-  const bool check_sinks_obj = EnvironmentValue("AGNI_INTERNAL_SINK_CHECK") ==
-                               std::optional<std::string>("1");
+  const auto sink_check_env = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
+  const bool check_sinks_obj =
+      sink_check_env && *sink_check_env == std::optional<std::string>("1");
   std::optional<LlvmFatalScope> emit_obj_fatal;
   bool llvm_ready = false;
   auto ensure_llvm_ready = [&]() {

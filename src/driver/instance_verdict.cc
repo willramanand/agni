@@ -73,7 +73,9 @@ std::expected<InstanceVerdicts, std::string> LoadInstanceVerdicts(
     if (!prev_cache || !DigestEqual(prev_cache->slot_key, slot_key)) {
       if (existed) {
         tamper_fallback = true;
-        if (EnvironmentValue("AGNI_INTERNAL_TRACE_INSTANCE_VERDICTS") == "1") {
+        if (const auto trace_env =
+                TryEnvironmentValue("AGNI_INTERNAL_TRACE_INSTANCE_VERDICTS");
+            trace_env && *trace_env == "1") {
           std::cerr << "[instance-verdict] invalid_or_tampered "
                     << file.string() << "\n";
         }
@@ -198,7 +200,9 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
       }
     }
   }
-  if (EnvironmentValue("AGNI_INTERNAL_TRACE_INSTANCE_VERDICTS") == "1") {
+  if (const auto trace_env =
+          TryEnvironmentValue("AGNI_INTERNAL_TRACE_INSTANCE_VERDICTS");
+      trace_env && *trace_env == "1") {
     std::cerr << "[instance-verdict] total=" << stats.total_instances
               << " new=" << stats.new_count << " reused=" << stats.reused_count
               << " invalidated=" << stats.invalidated_count
@@ -211,10 +215,10 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
               << " tamper=" << (stats.tamper_fallback ? 1 : 0)
               << " written=" << (stats.written ? 1 : 0) << "\n";
   }
-  if (const auto report =
-          EnvironmentValue("AGNI_INTERNAL_INSTANCE_VERDICT_REPORT");
-      report && !report->empty()) {
-    WriteVerdictJsonReport(fs::path(*report), stats,
+  if (const auto report_env =
+          TryEnvironmentValue("AGNI_INTERNAL_INSTANCE_VERDICT_REPORT");
+      report_env && *report_env && !(*report_env)->empty()) {
+    WriteVerdictJsonReport(fs::path(**report_env), stats,
                            next_cache ? &*next_cache : nullptr,
                            decision.labels);
   }

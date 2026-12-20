@@ -14,7 +14,10 @@
 
 namespace crux {
 IrFaultPlan::IrFaultPlan()
-    : fault_(ir_fault(EnvironmentValue("AGNI_INTERNAL_IR_FAULT"))) {}
+    : fault_([] {
+        const auto env = TryEnvironmentValue("AGNI_INTERNAL_IR_FAULT");
+        return ir_fault(env ? *env : std::optional<std::string>{});
+      }()) {}
 
 std::expected<void, IrFaultError> IrFaultPlan::ParseText(
     std::size_t cgu, const Program& program, const Partition& cgus,

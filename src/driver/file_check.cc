@@ -73,8 +73,10 @@ void WriteBorrowFacts(const std::string& path, const BorrowFacts& facts,
 void RestoreInstanceVerdicts(const FileRequest& file_request,
                              const FilePlan& file_plan, Program& program,
                              const BodySummaries* summaries) {
+  const auto recheck_env =
+      TryEnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES");
   const auto recheck_val =
-      EnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
+      (recheck_env && *recheck_env) ? **recheck_env : std::string{};
   if (summaries && summaries->read && InstanceVerdictCacheEnabled() &&
       recheck_val != "fault" && !program.units.empty()) {
     if (const auto dir = InstanceVerdictCacheDirectory()) {
@@ -207,7 +209,9 @@ CHeader LibraryHeader(const FileRequest& file_request,
     // Test-only (R3d.5 contract test): AGNI_INTERNAL_BORROW_FACTS=<file> writes
     // the borrow facts (borrow/facts.h) as JSON lines, also when the check
     // fails.
-    const auto facts_file = EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
+    const auto facts_env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
+    const auto facts_file =
+        facts_env ? *facts_env : std::optional<std::string>{};
     if (!facts_file) {
       check_borrows(program, timings.counters.borrow_work, false, nullptr,
                     &report);

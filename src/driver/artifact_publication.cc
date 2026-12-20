@@ -118,8 +118,9 @@ std::expected<void, std::string> PublishObjectManifest(
   // executable already published; an interrupted build leaves the old manifest,
   // whose records then fail verification and only cause rebuilds. Test hook
   // (P1c 14c): die here like a killed build, no cleanup (staging stays).
-  if (!daemon_is_server_process() &&
-      EnvironmentValue("AGNI_INTERNAL_CACHE_FAULT") == "before-manifest") {
+  const auto cache_fault = TryEnvironmentValue("AGNI_INTERNAL_CACHE_FAULT");
+  if (!daemon_is_server_process() && cache_fault &&
+      *cache_fault == "before-manifest") {
     std::fflush(nullptr);
     std::_Exit(75);
   }

@@ -75,7 +75,10 @@ bool Eligible(const FileRequest& file_request, const FilePlan& file_plan,
          !file_plan.fuzzer && file_request.panic_gate.entries.empty() &&
          file_request.panic_gate.allowlist_path.empty() &&
          file_request.test_modules_path.empty() &&
-         !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS") &&
+         [&] {
+           const auto env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
+           return !env || !*env;
+         }() &&
          module.embeds.empty() && !root_has_async && !root_has_conds;
 }
 
@@ -124,9 +127,12 @@ std::string BuildWarmKey(const FileRequest& file_request,
       (cache_ec ? file_request.cache_root : abs_cache)
           .lexically_normal()
           .string());
-  add_field(AgniEnv("STD_CACHE").value_or(""));
-  add_field(EnvironmentValue("AGNI_INTERNAL_SUMMARIES").value_or(""));
-  add_field(EnvironmentValue("AGNI_INTERNAL_BORROW_SMALL").value_or(""));
+  const auto std_cache_env = TryAgniEnv("STD_CACHE");
+  add_field((std_cache_env && *std_cache_env) ? **std_cache_env : "");
+  const auto sum_env = TryEnvironmentValue("AGNI_INTERNAL_SUMMARIES");
+  add_field((sum_env && *sum_env) ? **sum_env : "");
+  const auto small_env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_SMALL");
+  add_field((small_env && *small_env) ? **small_env : "");
   add_field(file_plan.dev_shared_deps_active ? "dev_shared_deps=1"
                                              : "dev_shared_deps=0");
   return kh.GetHexDigest();
