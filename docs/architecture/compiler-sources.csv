@@ -584,3 +584,5 @@ src/main.cpp,src/driver/module_load.cc,driver,src/driver/module_load.cc,5,all,,l
 src/main.cpp,src/driver/module_load.h,driver,src/driver/module_load.h,5,all,,load and replay modules with stable program ownership
 src/checker.cpp,src/ir/type_storage.h,ir,src/ir/type_storage.h,6,all,,share bounded type storage arithmetic
 src/checker.cpp,src/ir/data_layout.cc,ir,src/ir/data_layout.cc,6,all,crux_frontend,query checked storage and record offsets
+src/checker.cpp,src/sema/types/nominal_layout.cc,sema,src/sema/types/nominal_layout.cc,6,all,crux_frontend,measure nominal storage with explicit worker-local caches
+src/checker.cpp,src/sema/types/nominal_layout.h,sema,src/sema/types/nominal_layout.h,6,all,,measure nominal storage with explicit worker-local caches

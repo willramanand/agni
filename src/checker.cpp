@@ -85,6 +85,7 @@
 #include "sema/receiver_view.h"
 #include "sema/reflection.h"
 #include "sema/substitution.h"
+#include "sema/types/nominal_layout.h"
 #include "sema/surface/dependencies.h"
 #include "source/package_spelling.h"
 #include "source/shipped_std.h"
@@ -164,8 +165,7 @@ struct BodyCheckContext {
 
     std::unordered_map<uint64_t, std::pair<TypeName, size_t>> local_result_position_memo;
     std::unordered_map<uint64_t, TypeFacts> local_type_facts;
-    StringUnorderedMap<StorageLayout> local_nominal_layouts;
-    StringUnorderedMap<size_t> local_nominal_depths;
+    WorkerLayouts layout_cache;
     StringUnorderedMap<bool> local_nominal_contains_array;
 
     std::vector<const Structure*> touched_non_root_structs;
@@ -189,6 +189,10 @@ struct BodyCheckContext {
 };
 
 inline thread_local BodyCheckContext* active_body_ctx = nullptr;
+
+WorkerLayouts* ActiveWorkerLayouts() {
+    return active_body_ctx ? &active_body_ctx->layout_cache : nullptr;
+}
 
 inline const Unit* active_checking_unit(const Program& program) noexcept {
     return active_body_ctx ? active_body_ctx->checking_unit : program.checking_unit;
@@ -8499,142 +8503,6 @@ std::string associated_bound_miss(const Program& program, const GenericParam& pa
     }
     return {};
 }
-namespace {
-using Measured = std::pair<StorageLayout, size_t>;
-std::string aggregate_message(size_t limit) {
-    return "aggregate nesting exceeds the compiler's stack-derived limit of " +
-           std::to_string(limit) + " levels";
-}
-// One nominal type's storage and aggregate depth, memoized in nominal_layouts / nominal_depths:
-// the layouts pass and body-made instances (settle_pending_instances) share it, so both report
-// a by-value cycle the same way. Owning indirection breaks recursion (`active` holds the types
-// being measured).
-Measured measure_layout(Program& program, std::set<std::string>& active, const Type& type,
-                        Source& source, Span span) {
-    const size_t aggregate_limit = GetDepthLimits().aggregate;
-    const auto check = [&](const Measured& measured) {
-        if (measured.first.size > storage_limit) {
-            source.fail("E0002", "aggregate layout exceeds 1 MiB", span);
-        }
-        if (measured.second > aggregate_limit) {
-            source.fail("E0002", aggregate_message(aggregate_limit), span);
-        }
-        return measured;
-    };
-    if (type.form == Type::Optional && !type.null_niche()) { // H4.2c: a niche `T*?` is a word
-        auto [inner, depth] = measure_layout(program, active, *type.element, source, span);
-        StorageLayout out{1, 1};
-        layout::AppendField(out, inner);
-        return check({layout::FinishRecord(out), depth + 1});
-    }
-    if (type.bits() || type.form == Type::Owner || type.reference() || type.pointer() ||
-        type.fn_pointer() || type.null_niche() || type.form == Type::Parameter || type.simd()) {
-        return {layout::LayoutWith(type, [](const Type&) { return StorageLayout{}; }), 0};
-    }
-    if (type.form == Type::Array) {
-        auto [inner, depth] = measure_layout(program, active, *type.element, source, span);
-        auto size = inner.size != 0 && type.length > layout::kSaturatedSize / inner.size
-                        ? layout::kSaturatedSize
-                        : inner.size * type.length;
-        return check({{size, inner.align}, depth + 1});
-    }
-    if (type.form == Type::Named && (type.name == "void" || type.name.empty())) {
-        // R9 step 4 / L7.3: void generic payloads and uninferred closure placeholders hold nothing.
-        return {StorageLayout{0, 1}, 0};
-    }
-    // A by-value use of a type that failed poisons the containing layout (D201).
-    if (IsPoisonedNominal(program, type)) {
-        throw Poisoned{};
-    }
-    if (active.contains(type.name)) {
-        source.fail("E0102", "recursive by-value struct layout involving " + type.name, span);
-    }
-    if (auto found = program.nominal_layouts->find(type.name);
-        found != program.nominal_layouts->end()) {
-        return {found->second, program.nominal_depths->at(type.name)};
-    }
-    if (auto* ctx = active_body_ctx) {
-        if (auto found = ctx->local_nominal_layouts.find(type.name);
-            found != ctx->local_nominal_layouts.end()) {
-            return {found->second, ctx->local_nominal_depths.at(type.name)};
-        }
-    }
-    if (active.size() >= aggregate_limit) {
-        source.fail("E0002", aggregate_message(aggregate_limit), span);
-    }
-    active.insert(type.name);
-    size_t depth = 1;
-    const auto record = [&](const std::vector<Field>& fields, const Structure* owner) {
-        StorageLayout out;
-        std::vector<StorageLayout> own;
-        own.reserve(fields.size());
-        for (const auto& field : fields) {
-            auto [inner, field_depth] =
-                check(measure_layout(program, active, field.type, source, span));
-            // H3.1b2: a field `@layout::align(N)` raises the field's alignment, not its size;
-            // H3.2a / H3.2b: a packed record caps it (clang pack rule per target, L13).
-            own.push_back(
-                owner ? layout::FieldLayout(inner, *owner, field, *program.target)
-                      : layout::FieldAligned(inner, layout::RecordAlignment(field.annotations)));
-            layout::AppendField(out, own.back());
-            depth = std::max(depth, field_depth + 1);
-            check({out, depth});
-        }
-        // H3.3a: bitfields share units by the target's C rule (src/ir/record_layout.cc).
-        if (owner && layout::HasBitfields(*owner)) {
-            return layout::CStructPlaces(*owner, own, *program.target).whole;
-        }
-        return layout::FinishRecord(out);
-    };
-    StorageLayout result;
-    if (type.traits && type.traits->enumeration) {
-        const auto& en = *program.enumerations->at(type.name);
-        if (en.repr_type) {
-            auto [inner, repr_depth] =
-                check(measure_layout(program, active, *en.repr_type, source, span));
-            result = inner;
-            depth = std::max(depth, repr_depth);
-        } else {
-            result = {4, 4};
-            for (const auto& variant : en.variants) {
-                layout::AppendField(result, record(variant.fields, nullptr));
-                check({result, depth});
-            }
-            result = layout::FinishRecord(result);
-        }
-    } else {
-        const auto& structure = *program.structures->at(type.name);
-        StorageLayout natural;
-        if (structure.c_union) {
-            // H3.1b3: every member at offset 0 (src/ir/record_layout.cc UnionOf).
-            std::vector<StorageLayout> members;
-            members.reserve(structure.fields.size());
-            for (const auto& field : structure.fields) {
-                auto [inner, field_depth] =
-                    check(measure_layout(program, active, field.type, source, span));
-                members.push_back(
-                    layout::FieldAligned(inner, layout::RecordAlignment(field.annotations)));
-                depth = std::max(depth, field_depth + 1);
-            }
-            natural = layout::UnionOf(members);
-        } else {
-            natural = record(structure.fields, &structure);
-        }
-        // H3.1b: `@layout::align(N)` raises the record (one engine rule, src/ir/record_layout.cc).
-        result = layout::Aligned(natural, layout::RecordAlignment(structure.annotations));
-    }
-    check({result, depth});
-    active.erase(type.name);
-    if (auto* ctx = active_body_ctx) {
-        ctx->local_nominal_layouts[type.name] = result;
-        ctx->local_nominal_depths[type.name] = depth;
-    } else {
-        (*program.nominal_layouts)[type.name] = result;
-        (*program.nominal_depths)[type.name] = depth;
-    }
-    return {result, depth};
-}
-} // namespace
 bool thread_marker(const Program& program, const Type& type, ThreadMarker marker) {
     return marker_type(program, type, marker == ThreadMarker::Share);
 }
@@ -8642,7 +8510,7 @@ void measure_async_frame(Program& program, const Structure& op, Source& source) 
     program.nominal_layouts->erase(op.type.name.str());
     program.nominal_depths->erase(op.type.name.str());
     std::set<std::string> active;
-    measure_layout(program, active, op.type, source, op.span);
+    MeasureLayout(program, ActiveWorkerLayouts(), active, op.type, source, op.span);
 }
 // Changing a frame invalidates every aggregate containing it by value.
 // Invalidate the whole dependency closure before measuring any member so a
@@ -8725,7 +8593,7 @@ void remeasure_async_frames(Program& program, const std::vector<const Structure*
     for (const auto& [type, source, span] : affected) {
         if (!program.nominal_layouts->contains(type->name.str())) {
             std::set<std::string> active;
-            measure_layout(program, active, *type, *source, span);
+            MeasureLayout(program, ActiveWorkerLayouts(), active, *type, *source, span);
         }
     }
 }
@@ -8867,8 +8735,8 @@ StorageLayout memoized_layout(const Program& program, const Type& type) {
             type, [&](const Type& child) { return memoized_layout(program, child); },
             [&](const Type& named) {
                 if (auto* ctx = active_body_ctx) {
-                    if (auto hit = ctx->local_nominal_layouts.find(named.name);
-                        hit != ctx->local_nominal_layouts.end()) {
+                    if (auto hit = ctx->layout_cache.layouts.find(named.name);
+                        hit != ctx->layout_cache.layouts.end()) {
                         return hit->second;
                     }
                 }
@@ -9230,8 +9098,8 @@ bool structure_has_no_padding(const Program& program, const Structure& s) {
     }
     const auto lookup_nominal_layout = [&](const std::string& name) -> const StorageLayout* {
         if (auto* ctx = active_body_ctx) {
-            if (auto it = ctx->local_nominal_layouts.find(name);
-                it != ctx->local_nominal_layouts.end()) {
+            if (auto it = ctx->layout_cache.layouts.find(name);
+                it != ctx->layout_cache.layouts.end()) {
                 return &it->second;
             }
         }
@@ -9312,7 +9180,7 @@ void settle_pending_instances(Program& program) {
                 }
             }
             active.clear();
-            measure_layout(program, active, *type, *owner->source, span);
+            MeasureLayout(program, ActiveWorkerLayouts(), active, *type, *owner->source, span);
         }
         if (revisit) {
             for (Structure* s : pending_structs) {
@@ -17639,7 +17507,7 @@ class Checker {
             env_type = make_instance(program, &env, nullptr, std::move(identity), &unit, e->span);
         } else {
             std::set<std::string> active;
-            measure_layout(program, active, env_type, s, e->span);
+            MeasureLayout(program, ActiveWorkerLayouts(), active, env_type, s, e->span);
         }
         const Type param_type =
             once_env ? env_type
@@ -32394,8 +32262,8 @@ class Phases {
           checkers(program.units.size()) {
         program.executable_build = executable;
     }
-    Measured layout(const Type& type, Source& source, Span span) {
-        return measure_layout(program, active, type, source, span);
+    MeasuredLayout layout(const Type& type, Source& source, Span span) {
+        return MeasureLayout(program, ActiveWorkerLayouts(), active, type, source, span);
     }
     void prepare() { PrepareCheck(program, phase_units); }
     void declare() {
