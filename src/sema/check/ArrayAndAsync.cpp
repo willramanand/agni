@@ -577,13 +577,13 @@ void Checker::await_expression(E& e) {
                e->span);
     }
     const bool saved_allow_al = allow_async_let_await;
+    struct AllowGuard {
+        bool& flag;
+        bool saved;
+        ~AllowGuard() { flag = saved; }
+    } allow_guard{allow_async_let_await, saved_allow_al};
     allow_async_let_await = e->args[0] && e->args[0]->kind == Expr::Name;
-    try {
-        expression(e->args[0]);
-    } catch (...) {
-        allow_async_let_await = saved_allow_al;
-        throw;
-    }
+    expression(e->args[0]);
     allow_async_let_await = saved_allow_al;
     const Type op = e->args[0]->type;
     resolve_operation(op, e->span, e->args[0]->span, "await", e->type, e->link_name,

@@ -3,12 +3,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <optional>
 #include <ranges>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -23,7 +24,10 @@ uint64_t require_field_offset(lowering::IrTypes& types, lowering::IrType shape,
                               const std::vector<size_t>& indices) {
     const auto offset = lowering::FieldOffset(types, shape, indices);
     if (!offset) {
-        throw std::logic_error(std::string(types.error()));
+        std::fprintf(stderr, "internal error: %.*s\n",
+                     static_cast<int>(types.error().size()), types.error().data());
+        std::fflush(stderr);
+        std::abort();
     }
     return *offset;
 }
@@ -948,15 +952,14 @@ void Checker::static_image(E& init, const Type& type, uint64_t offset, GlobalDec
         return;
     }
     if (init->kind == Expr::Call) {
-        const bool saved_repeat = repeat_in_static_or_const;
+        struct RepeatGuard {
+            bool& flag;
+            bool saved;
+            ~RepeatGuard() { flag = saved; }
+        } repeat_guard{repeat_in_static_or_const, repeat_in_static_or_const};
         repeat_in_static_or_const = true;
-        try {
-            expression(init, type);
-        } catch (...) {
-            repeat_in_static_or_const = saved_repeat;
-            throw;
-        }
-        repeat_in_static_or_const = saved_repeat;
+        expression(init, type);
+        repeat_in_static_or_const = repeat_guard.saved;
         if (calls_const_fn(*init)) {
             auto hooks = const_generics();
             hooks.allow_uninit_raw = true;

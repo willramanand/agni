@@ -5,12 +5,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -270,9 +271,13 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         break;
     }
     case Expr::Length:
-        throw std::logic_error("internal error: length expression checked twice");
+        std::fputs("internal error: length expression checked twice\n", stderr);
+        std::fflush(stderr);
+        std::abort();
     case Expr::Subslice:
-        throw std::logic_error("internal error: slice expression checked twice");
+        std::fputs("internal error: slice expression checked twice\n", stderr);
+        std::fflush(stderr);
+        std::abort();
     case Expr::Variant: {
         if (expected && e->args.empty() && flag_literal(e, *expected)) {
             break;
@@ -378,7 +383,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
     case Expr::PlaceValue:
         break;
     case Expr::Temporary:
-        throw std::logic_error("internal error: a receiver temporary was checked twice");
+        std::fputs("internal error: a receiver temporary was checked twice\n", stderr);
+        std::fflush(stderr);
+        std::abort();
     case Expr::Borrow:
         if (e->params_pack) {
             params_pack(e, expected);
@@ -583,7 +590,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (e->text == "caller_location") {
             break;
         }
-        throw std::logic_error("internal error: expression checked twice");
+        std::fputs("internal error: expression checked twice\n", stderr);
+        std::fflush(stderr);
+        std::abort();
     case Expr::Integer:
         if (e->embed_pending) {
             // Only load_program reads embed files; a bare parse + check never does.

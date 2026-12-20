@@ -13,7 +13,6 @@
 #include <set>
 #include <span>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -130,8 +129,10 @@ bool Checker::run_single_body_serial(Function& f, bool focused) {
                                         non_replayable == 0 && report_delta == 0 && checked &&
                                         !summaries->capture_failed;
         if (untracked_registry && options_.verify_summary_effects) {
-            throw std::logic_error("internal error: untracked body effect in plain function '" +
-                                   f.link_name + "'");
+            std::fprintf(stderr, "internal error: untracked body effect in plain function '%s'\n",
+                         f.link_name.c_str());
+            std::fflush(stderr);
+            std::abort();
         }
         const bool committed = !untracked_registry && non_replayable == 0 &&
                                report_delta == 0 && checked && !summaries->capture_failed &&
@@ -1094,8 +1095,13 @@ void Checker::schedule_bodies(Program& program, const PhaseUnits& phase_units,
                     EnsureAsyncOperation(owner_, owner, *owner.source, *op->target);
                     return true;
                 }
-                return std::get<bool>(action);
-            } catch (...) {
+                if (const auto* ok = std::get_if<bool>(&action)) {
+                    return *ok;
+                }
+                return false;
+            } catch (const Stop&) {
+                return false;
+            } catch (const Poisoned&) {
                 return false;
             }
         }

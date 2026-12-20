@@ -4,9 +4,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -588,7 +589,9 @@ bool Checker::mutable_index(Expr& place) {
     // HX1.4 (L324): conformance (E0413) gives index_mut exactly the owner's generics, so a
     // count unlike index's is a checker bug: raise it instead of linking the generic body.
     if (call.instance_call && write->generics.size() != call.instance_call->args.size()) {
-        throw std::logic_error("internal error: index_mut type parameters differ from index");
+        std::fputs("internal error: index_mut type parameters differ from index\n", stderr);
+        std::fflush(stderr);
+        std::abort();
     }
     if (call.instance_call) {
         // A generic owner (`ArrayList<T>`): index_mut binds the same owner args as index.

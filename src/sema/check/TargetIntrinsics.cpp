@@ -3,11 +3,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <set>
 #include <ranges>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -262,7 +263,10 @@ uint64_t meta_field_offset(const Program& program, const Type& type, size_t fiel
     }
     const auto offset = lowering::FieldOffset(types, *laid, {field_index});
     if (!offset) {
-        throw std::logic_error(std::string(types.error()));
+        std::fprintf(stderr, "internal error: %.*s\n",
+                     static_cast<int>(types.error().size()), types.error().data());
+        std::fflush(stderr);
+        std::abort();
     }
     return *offset;
 }

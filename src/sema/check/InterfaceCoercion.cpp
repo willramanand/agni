@@ -2,10 +2,11 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -362,7 +363,9 @@ Unit& Checker::interface_unit(const Interface& interface) {
             return *u;
         }
     }
-    throw std::logic_error("internal error: interface without a module");
+    std::fputs("internal error: interface without a module\n", stderr);
+    std::fflush(stderr);
+    std::abort();
 }
 // R4d d1: the synthetic callee of `r.m(..)` with `r: &I` / `&mut I` (a dynamic call through
 // the vtable slot of requirement `m`); its receiver parameter is the receiver's own type.
@@ -374,7 +377,9 @@ Function* Checker::dyn_method(const Type& receiver, const std::string& name, Spa
     }
     const Interface* interface = InterfaceOf(program, *receiver.element);
     if (!interface) {
-        throw std::logic_error("internal error: interface reference without an interface");
+        std::fputs("internal error: interface reference without an interface\n", stderr);
+        std::fflush(stderr);
+        std::abort();
     }
     const Function* requirement = nullptr;
     int slot = -1;
@@ -803,7 +808,9 @@ void Checker::interface_coercion(E& e, const Type& target) {
     const Type concrete = *e->type.element;
     const std::string shown = display(*target.element);
     if (!interface) {
-        throw std::logic_error("internal error: interface reference without an interface");
+        std::fputs("internal error: interface reference without an interface\n", stderr);
+        std::fflush(stderr);
+        std::abort();
     }
     if (target.form == Type::MutableReference && e->type.form != Type::MutableReference) {
         s.fail("E0102",

@@ -1058,17 +1058,19 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         if (guarded) {
             feature_guards.push_back(std::move(guard));
         }
-        bool a = false;
-        try {
-            a = statement(*st.body);
-        } catch (...) {
-            if (guarded) {
-                feature_guards.pop_back();
+        struct FeatureGuard {
+            std::vector<std::vector<std::string>>& guards;
+            bool active;
+            ~FeatureGuard() {
+                if (active) {
+                    guards.pop_back();
+                }
             }
-            throw;
-        }
+        } fg{feature_guards, guarded};
+        bool a = statement(*st.body);
         if (guarded) {
             feature_guards.pop_back();
+            fg.active = false;
         }
         bool b = st.otherwise ? statement(*st.otherwise) : false;
         // H7.4 slice 2: the then-block never falls through, so the rest of the enclosing
@@ -1283,16 +1285,22 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             for (const auto& bp : st.const_for->bounds) {
                 const_for_params.push_back(&bp);
             }
+            struct LoopScopeGuard {
+                decltype(scopes)& scopes_;
+                decltype(loop_breaks)& breaks_;
+                bool active = true;
+                ~LoopScopeGuard() {
+                    if (active) {
+                        breaks_.pop_back();
+                        scopes_.Pop();
+                    }
+                }
+            } loop_scope_guard{scopes, loop_breaks};
             loop_breaks.push_back({false, false, st.label});
-            try {
-                statement(*st.body);
-            } catch (...) {
-                loop_breaks.pop_back();
-                scopes.Pop();
-                throw;
-            }
+            statement(*st.body);
             const bool used = loop_breaks.back().label_used;
             loop_breaks.pop_back();
+            loop_scope_guard.active = false;
             if (!st.label.empty() && !used) {
                 s.fail("E0912",
                        "label '" + st.label +
@@ -1430,16 +1438,22 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                     targets.erase(sym);
                 }
             } meth_cleanup{const_for_symbols, const_for_method_targets, st.symbol};
+            struct LoopScopeGuard {
+                decltype(scopes)& scopes_;
+                decltype(loop_breaks)& breaks_;
+                bool active = true;
+                ~LoopScopeGuard() {
+                    if (active) {
+                        breaks_.pop_back();
+                        scopes_.Pop();
+                    }
+                }
+            } loop_scope_guard{scopes, loop_breaks};
             loop_breaks.push_back({false, false, st.label});
-            try {
-                statement(*st.body);
-            } catch (...) {
-                loop_breaks.pop_back();
-                scopes.Pop();
-                throw;
-            }
+            statement(*st.body);
             const bool used = loop_breaks.back().label_used;
             loop_breaks.pop_back();
+            loop_scope_guard.active = false;
             if (!st.label.empty() && !used) {
                 s.fail("E0912",
                        "label '" + st.label +
@@ -1470,16 +1484,22 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                     enums.erase(sym);
                 }
             } var_cleanup{const_for_symbols, const_for_variant_enums, st.symbol};
+            struct LoopScopeGuard {
+                decltype(scopes)& scopes_;
+                decltype(loop_breaks)& breaks_;
+                bool active = true;
+                ~LoopScopeGuard() {
+                    if (active) {
+                        breaks_.pop_back();
+                        scopes_.Pop();
+                    }
+                }
+            } loop_scope_guard{scopes, loop_breaks};
             loop_breaks.push_back({false, false, st.label});
-            try {
-                statement(*st.body);
-            } catch (...) {
-                loop_breaks.pop_back();
-                scopes.Pop();
-                throw;
-            }
+            statement(*st.body);
             const bool used = loop_breaks.back().label_used;
             loop_breaks.pop_back();
+            loop_scope_guard.active = false;
             if (!st.label.empty() && !used) {
                 s.fail("E0912",
                        "label '" + st.label +
@@ -1603,16 +1623,22 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             const_for_params.push_back(&st.const_for->bounds[0]);
             sym_cleanup.has_param = true;
         }
+        struct LoopScopeGuard {
+            decltype(scopes)& scopes_;
+            decltype(loop_breaks)& breaks_;
+            bool active = true;
+            ~LoopScopeGuard() {
+                if (active) {
+                    breaks_.pop_back();
+                    scopes_.Pop();
+                }
+            }
+        } loop_scope_guard{scopes, loop_breaks};
         loop_breaks.push_back({false, false, st.label});
-        try {
-            statement(*st.body);
-        } catch (...) {
-            loop_breaks.pop_back();
-            scopes.Pop();
-            throw;
-        }
+        statement(*st.body);
         const bool used = loop_breaks.back().label_used;
         loop_breaks.pop_back();
+        loop_scope_guard.active = false;
         if (!st.label.empty() && !used) {
             s.fail("E0912",
                    "label '" + st.label +
