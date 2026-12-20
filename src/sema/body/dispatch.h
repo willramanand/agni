@@ -9,6 +9,7 @@
 
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
+#include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "sema/body/instance_request.h"
 #include "sema/body/merge.h"
@@ -54,9 +55,17 @@ BodyMergeStats RunParallelBodyChecks(
   const size_t workers = policy.Workers(keys.size());
   const std::vector<std::exception_ptr> exceptions =
       RunFrontendPool(workers, keys.size(), [&](size_t idx) -> bool {
+        struct BailGuard {
+          ThreadBailKind saved = CurrentThreadBail();
+          BailGuard() noexcept { ClearThreadBail(); }
+          ~BailGuard() { SetThreadBail(saved); }
+        } guard;
         try {
           run_one(local_results[idx]);
         } catch (const Stop&) {
+          local_results[idx].stopped = true;
+        }
+        if (CurrentThreadBail() == ThreadBailKind::kStop) {
           local_results[idx].stopped = true;
         }
         return true;
