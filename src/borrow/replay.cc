@@ -51,6 +51,7 @@ uint64_t elapsed_micros(std::chrono::steady_clock::time_point start) {
           .count());
 }
 void check_body(Source& source, Function& function, Program& program,
+                uint64_t* run_counter,
                 Replay& replay, const ReceiverViewLookup* receiver_views,
                 size_t current_unit, bool cancellation,
                 borrow_results::Edges* result_calls) {
@@ -82,7 +83,7 @@ void check_body(Source& source, Function& function, Program& program,
     try {
       BorrowChecker(source, function, program, Engine::dense, 0, receiver_views,
                     current_unit, result_calls)
-          .run(cancellation);
+          .run(cancellation, run_counter);
       replay.small = true;
       return;
     } catch (const Stop&) {
@@ -104,7 +105,7 @@ void check_body(Source& source, Function& function, Program& program,
   try {
     BorrowChecker(source, function, program, engine, 0, receiver_views,
                   current_unit, result_calls)
-        .run(cancellation);
+        .run(cancellation, run_counter);
     return;
   } catch (const AddressedMiss&) {
     // D188: the dense rerun's result is the body's whole result (verdict,
@@ -132,7 +133,7 @@ void check_body(Source& source, Function& function, Program& program,
     BorrowChecker rerun(source, function, program, Engine::dense, 0,
                         receiver_views, current_unit, result_calls);
     rerun.after_addressed_miss();
-    rerun.run(cancellation);
+    rerun.run(cancellation, run_counter);
     return;
   } catch (const Stop&) {
     if (engine != Engine::sparse || source.diagnostics.size() <= first ||
@@ -167,7 +168,7 @@ void check_body(Source& source, Function& function, Program& program,
     }
     BorrowChecker(source, function, program, Engine::dense, replay.sparse_units,
                   receiver_views, current_unit, result_calls)
-        .run(cancellation);
+        .run(cancellation, run_counter);
   } catch (const Stop&) {
     if (source.diagnostics.size() <= first ||
         last_failure().source != &source ||

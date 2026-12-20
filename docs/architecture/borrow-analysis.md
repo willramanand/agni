@@ -9,8 +9,8 @@ in both directions until a coordinator owns that scheduling.
 
 ## Following a check
 
-Start at [check_borrows.cc](../../src/borrow/check_borrows.cc). It selects units,
-applies summary bits when permitted, infers receiver views and runs the engine.
+Start at [the borrow pass](../../src/analysis/borrow_pass.cc). It selects units,
+applies summary bits when permitted, infers receiver views and runs [the body engine](../../src/borrow/run.cc). The coordinator supplies the current worker’s counter to each replay. The engine has no dependency on driver accounting.
 The parallel pass collects results in unit order. On worker failure it restores
 diagnostics, warnings and taint marks before the serial retry. Retain that
 order even when a work queue visits the most expensive units first.

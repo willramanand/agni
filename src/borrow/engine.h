@@ -1223,7 +1223,7 @@ class BorrowChecker {
   // value is cleaned up normally (spec 9 Linear); a success exit must have
   // consumed it (E0208).
   void check_results(const State& state, Span span, bool error_exit);
-  void run(bool check_cancellation = false);
+  void run(bool check_cancellation, uint64_t* run_counter);
 
  private:
   // Test hook (history.md#r4-foundations a3): AGNI_INTERNAL_LIVENESS_WORK=1

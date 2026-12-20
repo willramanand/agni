@@ -769,6 +769,13 @@ class BorrowSourceTests(unittest.TestCase):
             old.unlink()
             header.write_text("// " + budget.replace("\n", " ") + "\n" + budget, encoding="utf-8")
             self.assertEqual(borrow_sources(src), [new, header])
+            coordinator = src / "analysis/borrow_pass.cc"
+            coordinator.parent.mkdir()
+            coordinator.write_text("", encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                borrow_sources(src)
+            new.rename(src / "borrow/run.cc")
+            self.assertCountEqual(borrow_sources(src), [coordinator, src / "borrow/run.cc", header])
             self.assertEqual(borrow_calibrate.compiler_constant("borrow_work_floor", root), 5200000)
             with self.assertRaises(SystemExit):
                 borrow_calibrate.compiler_constant("missing", root)

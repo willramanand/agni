@@ -1,0 +1,88 @@
+#include "borrow/engine.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <utility>
+
+#include "borrow/loan_set.h"
+#include "borrow/options.h"
+#include "borrow/work.h"
+#include "model/function.h"
+#include "source/source_file.h"
+
+namespace crux::borrow_internal {
+void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {
+  // Include dense reruns, cancellation checks and default-on instance checks.
+  if (run_counter) ++*run_counter;
+  cancellation = check_cancellation;
+  borrow_work() = spent;
+  site_units() = {};
+  site_units()[static_cast<size_t>(Site::other)] =
+      spent;  // split sums to `units`
+  revive_count() = 0;
+  const uint64_t bytes = function.span.end - function.span.start;
+  const uint64_t budget = work_budget(bytes, borrow_work_scale());
+  struct Budget {
+    explicit Budget(uint64_t units) { borrow_budget() = units; }
+    Budget(const Budget&) = delete;
+    Budget& operator=(const Budget&) = delete;
+    ~Budget() { borrow_budget() = UINT64_MAX; }
+  } scope_budget(budget);
+  struct Pools {
+    borrow_place::IdPool* ids;
+    LoanPool* loans;
+    Pools(borrow_place::IdPool& ids, LoanPool& loans)
+        : ids(std::exchange(id_pool(), &ids)),
+          loans(std::exchange(loan_pool(), &loans)) {}
+    Pools(const Pools&) = delete;
+    Pools& operator=(const Pools&) = delete;
+    ~Pools() {
+      id_pool() = ids;
+      loan_pool() = loans;
+    }
+  } scope_pools(id_table, loan_table);
+  struct Symbolic {  // sp6e2: RefSets are region handles while this run is
+                     // sparse
+    RefRegions* saved;
+    explicit Symbolic(RefRegions* table)
+        : saved(std::exchange(ref_regions(), table)) {}
+    Symbolic(const Symbolic&) = delete;
+    Symbolic& operator=(const Symbolic&) = delete;
+    ~Symbolic() { ref_regions() = saved; }
+  } scope_symbolic(engine == Engine::sparse ? &region_table : nullptr);
+  struct Mask {  // D186: stale references masked while this run is sparse
+    bool saved;
+    explicit Mask(bool on) : saved(std::exchange(stale_masked(), on)) {}
+    Mask(const Mask&) = delete;
+    Mask& operator=(const Mask&) = delete;
+    ~Mask() { stale_masked() = saved; }
+  } scope_mask(engine == Engine::sparse);
+  try {
+    analyse();
+    generic_results.publish(source);
+  } catch (const WorkBudgetExceeded&) {
+    source.fail(
+        "E0002",
+        "borrow analysis of '" + function.name + "' exceeds its work budget (" +
+            std::to_string(borrow_work()) + " > " + std::to_string(budget) +
+            " for " + std::to_string(bytes) +
+            " source bytes); split the function or pass --borrow-work-scale 0",
+        function.span);
+  }
+  // Only reached when analyse() returned (every error throws Stop out of
+  // run()), so the fault hits exactly the bodies analyse() raised nothing on; a
+  // rejected body keeps its own error. Raising it before analyse() would leave
+  // replaces_parameters unsized, and the E0210 destructor pass indexes [0]
+  // (history.md#hardening-debt, sp6b).
+  if (engine == Engine::sparse && sparse_fault() != Fault::off &&
+      sparse_fault() != Fault::addressed && sparse_fault() != Fault::close &&
+      sparse_fault() != Fault::oracle && sparse_fault() != Fault::lost) {
+    source.fail("E9000",
+                "internal error: forced sparse borrow-engine fault in '" +
+                    function.name + "' (AGNI_INTERNAL_BORROW_SPARSE_FAULT=" +
+                    fault_name(sparse_fault()) + ")",
+                function.span);
+  }
+}
+}  // namespace crux::borrow_internal
