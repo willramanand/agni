@@ -23,6 +23,15 @@ endforeach()
 
 # The migration profile is isolated from the root policy. These checks require
 # matching LLVM extras, which ordinary build/test-only machines need not have.
+add_custom_target(host-standard
+  COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_host_standard.py"
+    --build-dir "${CMAKE_CURRENT_BINARY_DIR}"
+  COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_host_standard.py"
+    --build-dir "${CMAKE_CURRENT_BINARY_DIR}" --config "$<CONFIG>"
+    --report "${CMAKE_CURRENT_BINARY_DIR}/host-standard-$<CONFIG>.json"
+  COMMAND "$<TARGET_FILE:agni-host-profile-tests>"
+  DEPENDS agni-host-profile-tests
+  VERBATIM)
 add_custom_target(cpp-style
   COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cpp_style.py"
     --build-dir "${CMAKE_CURRENT_BINARY_DIR}"
@@ -30,3 +39,5 @@ add_custom_target(cpp-style
     --build-dir "${CMAKE_CURRENT_BINARY_DIR}" --config "$<CONFIG>"
     --coverage-report "${CMAKE_CURRENT_BINARY_DIR}/style-coverage-$<CONFIG>.json"
   VERBATIM)
+add_dependencies(cpp-style host-standard)
+add_dependencies(quality host-standard)
