@@ -15,7 +15,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -103,13 +103,10 @@ inline Wide encode(double v, const Type& t) {
     return Wide(std::bit_cast<uint64_t>(v));
 }
 
-struct Failure : std::exception {
+struct Failure {
     std::string why;
     Span at;
     Failure(std::string reason, Span where) : why(std::move(reason)), at(where) {}
-    const char* what() const noexcept override {
-        return why.c_str();
-    }
 };
 
 enum class Flow { Normal, Break, Continue, Return };
@@ -140,14 +137,18 @@ struct Machine {
         std::string method_short_name;
     };
     std::vector<MetaScope> meta_scopes{};
+    std::optional<Failure> failure{};
 
     const MetaScope* find_meta_scope(int sym) const;
     Type substitute_meta(const Type& t) const;
     Type concrete(const Type& t) const;
 
-    [[noreturn]] void fail(std::string why, Span at);
-    void charge(uint64_t n, Span at);
-    void tick(Span at);
+    bool failed() const noexcept {
+        return failure.has_value();
+    }
+    void fail(std::string why, Span at);
+    bool charge(uint64_t n, Span at);
+    bool tick(Span at);
     static uint64_t cells(const Value& v);
     Value copied(const Value& v, Span at);
     Value zero_value(const Type& t, Span at);
@@ -156,7 +157,7 @@ struct Machine {
     Wide float_binary(const Expr& e, double a, double b);
     Wide value(const Expr& e);
     Value* place(const Expr& e);
-    Value& part(Value& base, const Expr& e);
+    Value* part(Value& base, const Expr& e);
     Value aggregate(const Expr& e);
     Value eval(const Expr& e);
     Value annotation_lookup(const std::vector<UserAnnotation>* list, const Type& ann,

@@ -54,22 +54,29 @@ Type Machine::concrete(const Type& t) const {
 }
 
 void Machine::fail(std::string why, Span at) {
-    throw Failure{std::move(why), at};
+    if (!failure) {
+        failure.emplace(std::move(why), at);
+    }
 }
 
 // Charges `n` steps at once: an aggregate built or copied costs one step per scalar cell,
 // so the step budget bounds memory and per-step work too.
-void Machine::charge(uint64_t n, Span at) {
+bool Machine::charge(uint64_t n, Span at) {
+    if (failed()) {
+        return false;
+    }
     if (n > step_budget - steps) {
         fail("const fn evaluation ran over its budget of " + std::to_string(step_budget) +
                  " steps (an endless loop?)",
              at);
+        return false;
     }
     steps += n;
+    return true;
 }
 
-void Machine::tick(Span at) {
-    charge(1, at);
+bool Machine::tick(Span at) {
+    return charge(1, at);
 }
 
 uint64_t Machine::cells(const Value& v) {
@@ -89,23 +96,31 @@ uint64_t Machine::cells(const Value& v) {
 // A copy of a local / place: an aggregate is charged by its scalar cells (a scalar's copy
 // is in the read's own step).
 Value Machine::copied(const Value& v, Span at) {
-    if (!v.parts.empty()) {
-        charge(cells(v), at);
+    if (!v.parts.empty() && !charge(cells(v), at)) {
+        return {};
     }
     return v;
 }
 
 Value Machine::zero_value(const Type& t, Span at) {
-    tick(at);
+    if (!tick(at)) {
+        return {};
+    }
     if (t.form == Type::Array && t.element && t.length != Type::unsized) {
         Value out;
         if (t.length > 0) {
             Value elem = zero_value(*t.element, at);
+            if (failed()) {
+                return {};
+            }
             const uint64_t each = cells(elem);
             if (each > step_budget / t.length) {
                 charge(step_budget + 1, at);
+                return {};
             }
-            charge(each * t.length, at);
+            if (!charge(each * t.length, at)) {
+                return {};
+            }
             out.parts.assign(static_cast<size_t>(t.length), elem);
         }
         return out;
@@ -134,6 +149,9 @@ Value Machine::zero_value(const Type& t, Span at) {
                     out.parts.reserve(it->second->fields.size());
                     for (const auto& fld : it->second->fields) {
                         out.parts.push_back(zero_value(fld.type, at));
+                        if (failed()) {
+                            return {};
+                        }
                     }
                     return out;
                 }
@@ -150,6 +168,9 @@ Value Machine::zero_value(const Type& t, Span at) {
                         out.parts.reserve(variants[vi].fields.size());
                         for (const auto& fld : variants[vi].fields) {
                             out.parts.push_back(zero_value(fld.type, at));
+                            if (failed()) {
+                                return {};
+                            }
                         }
                         return out;
                     }
@@ -158,11 +179,13 @@ Value Machine::zero_value(const Type& t, Span at) {
         }
     }
     fail("uninit_value<" + display_type(t) + ">() cannot run in const fn evaluation", at);
+    return {};
 }
 
 Wide Machine::checked(Wide v, const Type& t, const std::string& op, Span at) {
     if (v < low_of(t) || v > high_of(t)) {
         fail("'" + op + "' overflows " + t.name.str() + " in const fn evaluation", at);
+        return 0;
     }
     return v;
 }
@@ -171,12 +194,22 @@ Wide Machine::binary(const Expr& e) {
     const std::string& op = e.text;
     if (op == "&&" || op == "||") {
         const Wide a = value(*e.args[0]);
+        if (failed()) {
+            return 0;
+        }
         if ((op == "&&") == (a == 0)) {
             return a != 0;
         }
         return value(*e.args[1]) != 0;
     }
-    const Wide a = value(*e.args[0]), b = value(*e.args[1]);
+    const Wide a = value(*e.args[0]);
+    if (failed()) {
+        return 0;
+    }
+    const Wide b = value(*e.args[1]);
+    if (failed()) {
+        return 0;
+    }
     const Type& t = e.args[0]->type;
     if (floating(t)) {
         return float_binary(e, float_value(a), float_value(b));
@@ -215,6 +248,7 @@ Wide Machine::binary(const Expr& e) {
     if (op == "/" || op == "%") {
         if (b == 0) {
             fail("division by zero in const fn evaluation", e.span);
+            return 0;
         }
         return checked(op == "/" ? a / b : a % b, t, op, e.span);
     }
@@ -223,6 +257,7 @@ Wide Machine::binary(const Expr& e) {
             fail("shift by " + std::to_string(static_cast<long long>(b)) +
                      " out of range for " + t.name.str(),
                  e.span);
+            return 0;
         }
         return op == "<<" ? wrap(a << static_cast<int>(b), t) : a >> static_cast<int>(b);
     }
@@ -236,6 +271,7 @@ Wide Machine::binary(const Expr& e) {
         return a ^ b;
     }
     fail("operator '" + op + "' is not supported in const fn evaluation", e.span);
+    return 0;
 }
 
 Wide Machine::float_binary(const Expr& e, double a, double b) {
@@ -257,6 +293,7 @@ Wide Machine::float_binary(const Expr& e, double a, double b) {
         return encode(r, e.type);
     }
     fail("operator '" + op + "' is not supported on floats in const fn evaluation", e.span);
+    return 0;
 }
 
 Wide Machine::value(const Expr& e) {
@@ -276,40 +313,51 @@ Value* Machine::place(const Expr& e) {
     }
     if ((e.kind == Expr::Member || e.kind == Expr::Index) && !e.args.empty() && e.args[0]) {
         Value* base = place(*e.args[0]);
-        return base ? &part(*base, e) : nullptr;
+        return base ? part(*base, e) : nullptr;
     }
     return nullptr;
 }
 
 // The field / element of aggregate `base` that Member / Index `e` selects.
-Value& Machine::part(Value& base, const Expr& e) {
+Value* Machine::part(Value& base, const Expr& e) {
     const Wide at = e.kind == Expr::Member
                         ? Wide(e.field_indices.empty() ? -1 : Wide(e.field_indices[0]))
                         : value(*e.args[1]);
+    if (failed()) {
+        return nullptr;
+    }
     if (at < 0 || at >= Wide(base.parts.size())) {
         if (e.kind == Expr::Index) {
             fail("index " + std::to_string(static_cast<long long>(at)) +
                      " out of bounds for length " + std::to_string(base.parts.size()) +
                      " in const fn evaluation",
                  e.span);
+            return nullptr;
         }
         fail("this field has no value in const fn evaluation", e.span);
+        return nullptr;
     }
-    return base.parts[static_cast<size_t>(at)];
+    return &base.parts[static_cast<size_t>(at)];
 }
 
 Value Machine::aggregate(const Expr& e) {
     Value out;
     if (e.kind == Expr::ArrayRepeat) {
         const Value element = eval(*e.args[0]);
+        if (failed()) {
+            return {};
+        }
         // Every scalar cell of the result counts against the budget before anything is
         // allocated: nested repeats multiply, so `[[[0u8; 1000]; 1000]; 1000]` fails here
         // instead of allocating 1e9 cells.
         const uint64_t each = cells(element);
         if (e.type.length != 0 && each > step_budget / e.type.length) {
             charge(step_budget + 1, e.span); // the product alone is over the budget
+            return {};
         }
-        charge(each * e.type.length, e.span);
+        if (!charge(each * e.type.length, e.span)) {
+            return {};
+        }
         out.parts.assign(static_cast<size_t>(e.type.length), element);
         return out;
     }
@@ -318,14 +366,20 @@ Value Machine::aggregate(const Expr& e) {
         const size_t at = e.kind == Expr::Initializer ? e.field_indices[i] : i;
         if (at >= out.parts.size()) {
             fail("a `c union` value cannot run in const fn evaluation", e.span);
+            return {};
         }
         out.parts[at] = eval(*e.args[i]);
+        if (failed()) {
+            return {};
+        }
     }
     return out;
 }
 
 Value Machine::eval(const Expr& e) {
-    tick(e.span);
+    if (!tick(e.span)) {
+        return {};
+    }
     if (e.constant) {
         return *e.constant;
     }
@@ -335,7 +389,9 @@ Value Machine::eval(const Expr& e) {
     switch (e.kind) {
     case Expr::Integer:
         if (e.literal == Expr::Literal::Text && e.type.string_view()) {
-            charge(std::max<uint64_t>(1, e.text.size()), e.span);
+            if (!charge(std::max<uint64_t>(1, e.text.size()), e.span)) {
+                return {};
+            }
             Value v;
             v.text = e.text;
             return v;
@@ -348,6 +404,9 @@ Value Machine::eval(const Expr& e) {
     case Expr::OptionalTest:
         if (e.args.size() == 1 && e.args[0]) {
             const bool present = eval(*e.args[0]).bits != 0;
+            if (failed()) {
+                return {};
+            }
             return Value{Wide{(e.text == "!=" ? present : !present) ? 1 : 0}};
         }
         break;
@@ -355,6 +414,9 @@ Value Machine::eval(const Expr& e) {
         if (e.args.size() == 1 && e.args[0]) {
             Value v(1);
             v.parts.push_back(eval(*e.args[0]));
+            if (failed()) {
+                return {};
+            }
             return v;
         }
         break;
@@ -387,8 +449,15 @@ Value Machine::eval(const Expr& e) {
         if (const Value* at = place(e)) {
             return copied(*at, e.span);
         } else {
+            if (failed()) {
+                return {};
+            }
             Value base = eval(*e.args[0]);
-            return std::move(part(base, e));
+            if (failed()) {
+                return {};
+            }
+            Value* elem = part(base, e);
+            return elem ? std::move(*elem) : Value{};
         }
     case Expr::Initializer:
     case Expr::ArrayLiteral:
@@ -396,6 +465,9 @@ Value Machine::eval(const Expr& e) {
         return aggregate(e);
     case Expr::Unary: {
         const Wide a = value(*e.args[0]);
+        if (failed()) {
+            return {};
+        }
         if (e.text == "!") {
             return a == 0;
         }
@@ -413,6 +485,9 @@ Value Machine::eval(const Expr& e) {
     case Expr::Cast:
         if (scalar(e.type) && scalar(e.args[0]->type)) {
             const Wide a = value(*e.args[0]);
+            if (failed()) {
+                return {};
+            }
             const bool from_float = floating(e.args[0]->type);
             if (floating(e.type)) {
                 // Integer operands fit 64 bits (no wider integer type).
@@ -429,6 +504,7 @@ Value Machine::eval(const Expr& e) {
                     fail("'as' of " + std::to_string(float_value(a)) + " overflows " +
                              e.type.name.str() + " in const fn evaluation",
                          e.span);
+                    return {};
                 }
                 const Wide whole =
                     f < 0 ? Wide(static_cast<int64_t>(f)) : Wide(static_cast<uint64_t>(f));
@@ -447,11 +523,15 @@ Value Machine::eval(const Expr& e) {
             args.reserve(e.args.size());
             for (const auto& arg : e.args) {
                 args.push_back(eval(*arg));
+                if (failed()) {
+                    return {};
+                }
             }
             std::vector<Type> type_args;
             if (!f->generics.empty()) {
                 if (!generics || !e.instance_call) {
                     fail("a generic const fn call cannot run here at compile time", e.span);
+                    return {};
                 }
                 for (const Type& t : e.instance_call->args) {
                     type_args.push_back(concrete(t));
@@ -476,6 +556,7 @@ Value Machine::eval(const Expr& e) {
             if (target.form == Type::Parameter) {
                 fail("type_id over an unresolved type parameter cannot run at compile time",
                      e.span);
+                return {};
             }
             const auto [hi, lo] = ReflectTypeId(target);
             Value out;
@@ -486,6 +567,7 @@ Value Machine::eval(const Expr& e) {
         if (e.text == "meta_has_hidden") {
             if (!generics || !generics->program) {
                 fail("meta::has_hidden cannot run here at compile time", e.span);
+                return {};
             }
             return meta_has_hidden(*generics->program, concrete(e.cast_type),
                                    generics->site_module)
@@ -495,6 +577,7 @@ Value Machine::eval(const Expr& e) {
         if (e.text == "meta_fn_annotation" || e.text == "meta_fn_has_annotation") {
             if (!generics || !generics->program) {
                 fail("meta::annotation cannot run here at compile time", e.span);
+                return {};
             }
             const Type ann = concrete(e.cast_type);
             const std::vector<UserAnnotation>* list = nullptr;
@@ -513,6 +596,9 @@ Value Machine::eval(const Expr& e) {
         }
         if (e.text == "distinct_repr" && e.args.size() == 1 && e.args[0]) {
             Value v = eval(*e.args[0]);
+            if (failed()) {
+                return {};
+            }
             const Type from = generics ? concrete(e.args[0]->type) : e.args[0]->type;
             if (generics && generics->program && generics->program->enumerations &&
                 from.form == Type::Named) {
@@ -529,13 +615,18 @@ Value Machine::eval(const Expr& e) {
         }
         if (e.text == "enum_from_raw" && e.args.size() == 1 && e.args[0]) {
             const Wide raw = value(*e.args[0]);
+            if (failed()) {
+                return {};
+            }
             if (!generics || !generics->program || !generics->program->enumerations) {
                 fail("enum from_raw cannot run here at compile time", e.span);
+                return {};
             }
             const Type target = generics ? concrete(e.cast_type) : e.cast_type.get();
             const auto en = generics->program->enumerations->find(target.name);
             if (en == generics->program->enumerations->end()) {
                 fail("enum from_raw target was not resolved at compile time", e.span);
+                return {};
             }
             for (size_t i = 0; i < en->second->variants.size(); ++i) {
                 const auto& var = en->second->variants[i];
@@ -557,7 +648,14 @@ Value Machine::eval(const Expr& e) {
         Value v(Wide{e.symbol});
         v.parts.resize(e.args.size());
         for (size_t i = 0; i < e.args.size() && i < e.field_indices.size(); ++i) {
-            v.parts.at(e.field_indices[i]) = eval(*e.args[i]);
+            if (e.field_indices[i] >= v.parts.size()) {
+                fail("invalid enum variant field index in const fn evaluation", e.span);
+                return {};
+            }
+            v.parts[e.field_indices[i]] = eval(*e.args[i]);
+            if (failed()) {
+                return {};
+            }
         }
         return v;
     }
@@ -565,18 +663,27 @@ Value Machine::eval(const Expr& e) {
         if (const MatchArm* arm = select(e); arm && arm->expr) {
             if (arm->body) { // D1107: an `if` arm's straight-line statements first
                 for (const auto& st : arm->body->statements) {
-                    if (statement(*st) != Flow::Normal) {
+                    const Flow flow = statement(*st);
+                    if (failed()) {
+                        return {};
+                    }
+                    if (flow != Flow::Normal) {
                         fail("this `if` arm leaves in const fn evaluation", st->span);
+                        return {};
                     }
                 }
             }
             return eval(*arm->expr);
         }
-        fail("this match arm has no value in const fn evaluation", e.span);
+        if (!failed()) {
+            fail("this match arm has no value in const fn evaluation", e.span);
+        }
+        return {};
     default:
         break;
     }
     fail("this expression is not a compile-time value", e.span);
+    return {};
 }
 
 // RF2.d.6 (D1098): the arm a match over an enum / integer value takes, its bindings set
@@ -584,8 +691,12 @@ Value Machine::eval(const Expr& e) {
 const MatchArm* Machine::select(const Expr& e) {
     if (e.args.empty() || !e.args[0]) {
         fail("this match cannot run in const fn evaluation", e.span);
+        return nullptr;
     }
     const Value scrutinee = eval(*e.args[0]);
+    if (failed()) {
+        return nullptr;
+    }
     for (const auto& owned : e.arms) {
         const MatchArm& arm = *owned;
         bool hit = arm.wildcard;
@@ -602,25 +713,36 @@ const MatchArm* Machine::select(const Expr& e) {
                     arm.field_indices[i] >= scrutinee.parts.size()) {
                     continue;
                 }
-                (*locals)[arm.symbols[i]] =
-                    copied(scrutinee.parts[arm.field_indices[i]], arm.span);
+                Value field_val = copied(scrutinee.parts[arm.field_indices[i]], arm.span);
+                if (failed()) {
+                    return nullptr;
+                }
+                (*locals)[arm.symbols[i]] = std::move(field_val);
             }
         }
         if (hit && (!arm.guard || value(*arm.guard) != 0)) {
+            if (failed()) {
+                return nullptr;
+            }
             return &arm;
+        }
+        if (failed()) {
+            return nullptr;
         }
     }
     fail("no match arm takes this value in const fn evaluation", e.span);
+    return nullptr;
 }
 
 Value Machine::invoke(const Function& f, std::vector<Value> args, Span at,
                       std::vector<Type> type_args) {
     if (++depth > depth_budget) {
+        --depth;
         fail("const fn evaluation nested deeper than " + std::to_string(depth_budget) +
                  " calls (endless recursion?)",
              at);
+        return {};
     }
-    // A failure throws out of the whole evaluation, so only a normal return restores these.
     const Function* saved_instance =
         std::exchange(instance_of, f.generics.empty() ? nullptr : &f);
     std::vector<Type> saved_args = std::exchange(instance_args, std::move(type_args));
@@ -634,15 +756,20 @@ Value Machine::invoke(const Function& f, std::vector<Value> args, Span at,
     instance_of = saved_instance;
     instance_args = std::move(saved_args);
     --depth;
+    if (failed()) {
+        return {};
+    }
     if (flow != Flow::Return) {
         fail("const fn '" + f.name + "' ended without returning a value", f.span);
+        return {};
     }
     return std::move(returned);
 }
 
 Flow Machine::statements(const std::vector<S>& list) {
     for (const auto& st : list) {
-        if (const Flow flow = statement(*st); flow != Flow::Normal) {
+        const Flow flow = statement(*st);
+        if (failed() || flow != Flow::Normal) {
             return flow;
         }
     }
@@ -650,13 +777,20 @@ Flow Machine::statements(const std::vector<S>& list) {
 }
 
 Flow Machine::statement(const Stmt& st) {
-    tick(st.span);
+    if (!tick(st.span)) {
+        return Flow::Normal;
+    }
     switch (st.kind) {
     case Stmt::Block:
         return statements(st.statements);
-    case Stmt::Binding:
-        (*locals)[st.symbol] = st.expr ? eval(*st.expr) : Value{};
+    case Stmt::Binding: {
+        Value bound = st.expr ? eval(*st.expr) : Value{};
+        if (failed()) {
+            return Flow::Normal;
+        }
+        (*locals)[st.symbol] = std::move(bound);
         return Flow::Normal;
+    }
     case Stmt::Expression:
         if (st.expr) {
             value(*st.expr);
@@ -666,25 +800,44 @@ Flow Machine::statement(const Stmt& st) {
         // A local or a field / element chain of one (slice 4b). The target is found
         // first; the value cannot move it (calls run in their own frames).
         Value* target = place(*st.place);
+        if (failed()) {
+            return Flow::Normal;
+        }
         if (!target) {
             fail("assignment target is not a local in const fn evaluation", st.place->span);
+            return Flow::Normal;
         }
         // `x op= v` checked into `x = PlaceValue op v` (the empty PlaceValue = x's value).
         const Value* saved = std::exchange(place_value, target);
         Value v = eval(*st.expr);
         place_value = saved;
+        if (failed()) {
+            return Flow::Normal;
+        }
         *target = std::move(v);
         return Flow::Normal;
     }
-    case Stmt::If:
-        if (value(*st.condition) != 0) {
+    case Stmt::If: {
+        const Wide cond = value(*st.condition);
+        if (failed()) {
+            return Flow::Normal;
+        }
+        if (cond != 0) {
             return st.body ? statement(*st.body) : Flow::Normal;
         }
         return st.otherwise ? statement(*st.otherwise) : Flow::Normal;
+    }
     case Stmt::IfLet: {
         Value opt = eval(*st.condition);
+        if (failed()) {
+            return Flow::Normal;
+        }
         if (opt.bits != 0 && !opt.parts.empty()) {
-            (*locals)[st.symbol] = copied(opt.parts[0], st.span);
+            Value inner = copied(opt.parts[0], st.span);
+            if (failed()) {
+                return Flow::Normal;
+            }
+            (*locals)[st.symbol] = std::move(inner);
             return st.body ? statement(*st.body) : Flow::Normal;
         }
         return st.otherwise ? statement(*st.otherwise) : Flow::Normal;
@@ -692,8 +845,15 @@ Flow Machine::statement(const Stmt& st) {
     case Stmt::ConstFor:
         return const_for_statement(st);
     case Stmt::While:
-        while (value(*st.condition) != 0) {
+        while (true) {
+            const Wide cond = value(*st.condition);
+            if (failed() || cond == 0) {
+                break;
+            }
             const Flow flow = st.body ? statement(*st.body) : Flow::Normal;
+            if (failed()) {
+                break;
+            }
             if (flow == Flow::Break) {
                 break;
             }
@@ -706,12 +866,20 @@ Flow Machine::statement(const Stmt& st) {
         return Flow::Break;
     case Stmt::Continue:
         return Flow::Continue;
-    case Stmt::Return:
-        returned = st.expr ? eval(*st.expr) : Value{};
+    case Stmt::Return: {
+        Value val = st.expr ? eval(*st.expr) : Value{};
+        if (failed()) {
+            return Flow::Normal;
+        }
+        returned = std::move(val);
         return Flow::Return;
+    }
     case Stmt::Match:
         if (st.expr && st.expr->kind == Expr::Match) {
             const MatchArm* arm = select(*st.expr);
+            if (failed() || !arm) {
+                return Flow::Normal;
+            }
             if (arm->body) {
                 return statement(*arm->body);
             }
@@ -725,6 +893,7 @@ Flow Machine::statement(const Stmt& st) {
         break;
     }
     fail("this statement cannot run in const fn evaluation", st.span);
+    return Flow::Normal;
 }
 
 } // namespace crux::const_eval::internal

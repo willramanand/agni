@@ -17,12 +17,11 @@ double float_value(Wide bits) {
 Outcome expression(const Expr& e, const Resolve& resolve, const Generics* generics) {
     internal::Machine machine{resolve};
     machine.generics = generics;
-    try {
-        Value v = machine.eval(e);
-        return {v.bits, std::move(v), {}, {}};
-    } catch (const internal::Failure& failure) {
-        return {std::nullopt, std::nullopt, failure.why, failure.at};
+    Value v = machine.eval(e);
+    if (machine.failure) {
+        return {std::nullopt, std::nullopt, std::move(machine.failure->why), machine.failure->at};
     }
+    return {v.bits, std::move(v), {}, {}};
 }
 
 Outcome expression_in(const Expr& e, const Resolve& resolve, const Generics& generics,
@@ -31,12 +30,11 @@ Outcome expression_in(const Expr& e, const Resolve& resolve, const Generics& gen
     machine.generics = &generics;
     machine.instance_of = &instance_of;
     machine.instance_args = std::move(type_args);
-    try {
-        Value v = machine.eval(e);
-        return {v.bits, std::move(v), {}, {}};
-    } catch (const internal::Failure& failure) {
-        return {std::nullopt, std::nullopt, failure.why, failure.at};
+    Value v = machine.eval(e);
+    if (machine.failure) {
+        return {std::nullopt, std::nullopt, std::move(machine.failure->why), machine.failure->at};
     }
+    return {v.bits, std::move(v), {}, {}};
 }
 
 Outcome call(const Function& f, const std::vector<Wide>& args, const Resolve& resolve,
@@ -47,12 +45,11 @@ Outcome call(const Function& f, const std::vector<Wide>& args, const Resolve& re
         return {std::nullopt, std::nullopt,
                 "a generic const fn call cannot run here at compile time", f.span};
     }
-    try {
-        Value v = machine.invoke(f, {args.begin(), args.end()}, f.span, std::move(type_args));
-        return {v.bits, std::move(v), {}, {}};
-    } catch (const internal::Failure& failure) {
-        return {std::nullopt, std::nullopt, failure.why, failure.at};
+    Value v = machine.invoke(f, {args.begin(), args.end()}, f.span, std::move(type_args));
+    if (machine.failure) {
+        return {std::nullopt, std::nullopt, std::move(machine.failure->why), machine.failure->at};
     }
+    return {v.bits, std::move(v), {}, {}};
 }
 
 } // namespace crux::const_eval

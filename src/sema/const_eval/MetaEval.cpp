@@ -36,6 +36,7 @@ Value Machine::annotation_lookup(const std::vector<UserAnnotation>* list, const 
 Value Machine::meta_call(const Expr& e) {
     if (!generics || !generics->program) {
         fail("std::meta queries cannot run here at compile time", e.span);
+        return {};
     }
     const Program& prog = *generics->program;
     const std::string& method = e.instance_call->generic->name;
@@ -44,13 +45,16 @@ Value Machine::meta_call(const Expr& e) {
         if (!scope || (scope->kind != MetaScope::Kind::StructField &&
                        scope->kind != MetaScope::Kind::VariantField)) {
             fail("`meta::Field` method has no enclosing `const for` iteration", e.span);
+            return {};
         }
         const Field& fld =
             scope->kind == MetaScope::Kind::VariantField
                 ? scope->enumeration->variants[scope->variant_index].fields[scope->index]
                 : scope->structure->fields[scope->index];
         if (method == "Field.name") {
-            charge(std::max<uint64_t>(1, fld.name.size()), e.span);
+            if (!charge(std::max<uint64_t>(1, fld.name.size()), e.span)) {
+                return {};
+            }
             Value v;
             v.text = fld.name;
             return v;
@@ -61,6 +65,7 @@ Value Machine::meta_call(const Expr& e) {
         if (method == "Field.offset") {
             if (scope->kind != MetaScope::Kind::StructField) {
                 fail("`meta::Field.offset` only applies to struct fields", e.span);
+                return {};
             }
             return Value{Wide(meta_field_offset(prog, scope->target_type, scope->index))};
         }
@@ -87,6 +92,7 @@ Value Machine::meta_call(const Expr& e) {
                 fail("`meta::Field.default` called on field '" + fld.name +
                          "' which has no default value",
                      e.span);
+                return {};
             }
             const std::string cname = default_constant_name(own->name, fld.name);
             for (const auto& u : prog.units) {
@@ -102,17 +108,22 @@ Value Machine::meta_call(const Expr& e) {
             fail("`meta::Field.default` could not resolve default value for field '" +
                      fld.name + "'",
                  e.span);
+            return {};
         }
         fail("borrow method `" + method + "` cannot run inside a `const fn`", e.span);
+        return {};
     }
     if (method.starts_with("Variant.")) {
         const MetaScope* scope = e.args.empty() ? nullptr : find_meta_scope(e.args[0]->symbol);
         if (!scope || scope->kind != MetaScope::Kind::Variant) {
             fail("`meta::Variant` method has no enclosing `const for` iteration", e.span);
+            return {};
         }
         const Variant& var = scope->enumeration->variants[scope->variant_index];
         if (method == "Variant.name") {
-            charge(std::max<uint64_t>(1, var.name.size()), e.span);
+            if (!charge(std::max<uint64_t>(1, var.name.size()), e.span)) {
+                return {};
+            }
             Value v;
             v.text = var.name;
             return v;
@@ -125,14 +136,18 @@ Value Machine::meta_call(const Expr& e) {
             return annotation_lookup(&var.user_annotations, ann, method == "Variant.has");
         }
         fail("borrow method `" + method + "` cannot run inside a `const fn`", e.span);
+        return {};
     }
     if (method.starts_with("Method.")) {
         const MetaScope* scope = e.args.empty() ? nullptr : find_meta_scope(e.args[0]->symbol);
         if (!scope || scope->kind != MetaScope::Kind::Method || !scope->method) {
             fail("`meta::Method` method has no enclosing `const for` iteration", e.span);
+            return {};
         }
         if (method == "Method.name") {
-            charge(std::max<uint64_t>(1, scope->method_short_name.size()), e.span);
+            if (!charge(std::max<uint64_t>(1, scope->method_short_name.size()), e.span)) {
+                return {};
+            }
             Value v;
             v.text = scope->method_short_name;
             return v;
@@ -152,6 +167,7 @@ Value Machine::meta_call(const Expr& e) {
                                      method == "Method.has");
         }
         fail("method `" + method + "` cannot run inside a `const fn`", e.span);
+        return {};
     }
     if (method.starts_with("Type.")) {
         Type target = concrete(e.args[0]->type);
@@ -163,7 +179,9 @@ Value Machine::meta_call(const Expr& e) {
         }
         if (method == "Type.name") {
             const std::string s = short_type_name(prog, target);
-            charge(std::max<uint64_t>(1, s.size()), e.span);
+            if (!charge(std::max<uint64_t>(1, s.size()), e.span)) {
+                return {};
+            }
             Value v;
             v.text = s;
             return v;
@@ -182,15 +200,20 @@ Value Machine::meta_call(const Expr& e) {
         return annotation_lookup(list, ann, method == "Type.has");
     }
     fail("unsupported std::meta call '" + method + "' in const fn", e.span);
+    return {};
 }
 
 Flow Machine::const_for_statement(const Stmt& st) {
     if (!st.const_for || !generics || !generics->program) {
         fail("`const for` requires a resolved compile-time program context", st.span);
+        return Flow::Normal;
     }
     const Program& prog = *generics->program;
     const auto run_body = [&](Flow& out_flow) -> bool {
         const Flow f = st.body ? statement(*st.body) : Flow::Normal;
+        if (failed()) {
+            return false;
+        }
         if (f == Flow::Return) {
             out_flow = Flow::Return;
             return false;
@@ -202,10 +225,14 @@ Flow Machine::const_for_statement(const Stmt& st) {
     };
     if (st.const_for->kind == Stmt::ConstForInfo::Kind::Variants) {
         const Type target = concrete(st.const_for->target_type);
-        const auto en = prog.enumerations ? prog.enumerations->find(target.name)
-                                          : prog.enumerations->end();
-        if (!prog.enumerations || en == prog.enumerations->end()) {
+        if (!prog.enumerations) {
             fail("`const for` enum target was not resolved", st.span);
+            return Flow::Normal;
+        }
+        const auto en = prog.enumerations->find(target.name);
+        if (en == prog.enumerations->end()) {
+            fail("`const for` enum target was not resolved", st.span);
+            return Flow::Normal;
         }
         const Enumeration* en_ptr = en->second;
         Flow exit_flow = Flow::Normal;
@@ -223,6 +250,9 @@ Flow Machine::const_for_statement(const Stmt& st) {
             meta_scopes.push_back(std::move(scope));
             const bool keep_going = run_body(exit_flow);
             meta_scopes.pop_back();
+            if (failed()) {
+                return Flow::Normal;
+            }
             if (exit_flow == Flow::Return) {
                 return Flow::Return;
             }
@@ -237,6 +267,7 @@ Flow Machine::const_for_statement(const Stmt& st) {
         if (!parent || parent->kind != MetaScope::Kind::Variant || !parent->enumeration) {
             fail("`v.fields()` requires an enclosing `meta::variants` `const for` loop",
                  st.span);
+            return Flow::Normal;
         }
         // Copy parent values before pushing onto `meta_scopes` (push_back may reallocate).
         const Enumeration* parent_enum = parent->enumeration;
@@ -257,6 +288,9 @@ Flow Machine::const_for_statement(const Stmt& st) {
             meta_scopes.push_back(std::move(scope));
             const bool keep_going = run_body(exit_flow);
             meta_scopes.pop_back();
+            if (failed()) {
+                return Flow::Normal;
+            }
             if (exit_flow == Flow::Return) {
                 return Flow::Return;
             }
@@ -268,12 +302,17 @@ Flow Machine::const_for_statement(const Stmt& st) {
     }
     if (st.const_for->kind == Stmt::ConstForInfo::Kind::MethodSig) {
         fail("`m.match_fn*()` cannot run inside a `const fn`", st.span);
+        return Flow::Normal;
     }
     const Type target = concrete(st.const_for->target_type);
-    const auto found_st =
-        prog.structures ? prog.structures->find(target.name) : prog.structures->end();
-    if (!prog.structures || found_st == prog.structures->end()) {
+    if (!prog.structures) {
         fail("`const for` record target was not resolved", st.span);
+        return Flow::Normal;
+    }
+    const auto found_st = prog.structures->find(target.name);
+    if (found_st == prog.structures->end()) {
+        fail("`const for` record target was not resolved", st.span);
+        return Flow::Normal;
     }
     const Structure* st_ptr = found_st->second;
     if (st.const_for->kind == Stmt::ConstForInfo::Kind::Methods) {
@@ -291,6 +330,9 @@ Flow Machine::const_for_statement(const Stmt& st) {
             meta_scopes.push_back(std::move(scope));
             const bool keep_going = run_body(exit_flow);
             meta_scopes.pop_back();
+            if (failed()) {
+                return Flow::Normal;
+            }
             if (exit_flow == Flow::Return) {
                 return Flow::Return;
             }
@@ -316,6 +358,9 @@ Flow Machine::const_for_statement(const Stmt& st) {
         meta_scopes.push_back(std::move(scope));
         const bool keep_going = run_body(exit_flow);
         meta_scopes.pop_back();
+        if (failed()) {
+            return Flow::Normal;
+        }
         if (exit_flow == Flow::Return) {
             return Flow::Return;
         }
