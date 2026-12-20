@@ -19,13 +19,13 @@ using Journal = std::vector<std::function<void()>>;
 
 // One journal per thread; `depth` counts the open scopes (records are kept only while > 0). The
 // records live in the thread-local, never on a scope's stack, so no global points at a frame.
-struct State {
+struct UndoState {
     std::size_t depth = 0;
     Journal records;
 };
 
-inline State& state() {
-    thread_local State active;
+inline UndoState& state() {
+    thread_local UndoState active;
     return active;
 }
 
@@ -43,7 +43,7 @@ inline State& state() {
 // Records how to undo the next write of `map[key]` (map or set): erase a new key, put an old
 // value back.
 template <class Map, class Key> void note_fill(Map& map, const Key& key) {
-    State& undo = state();
+    UndoState& undo = state();
     if (undo.depth == 0) {
         return;
     }
@@ -68,7 +68,7 @@ template <class Map, class Key> void note_fill(Map& map, const Key& key) {
 // (the old prefix was not copied, so it cannot be put back): same precondition as above, no
 // erase of a noted key while a scope is open.
 template <class Map, class Key> void note_append(Map& map, const Key& key) {
-    State& undo = state();
+    UndoState& undo = state();
     if (undo.depth == 0) {
         return;
     }
@@ -88,7 +88,7 @@ template <class Map, class Key> void note_append(Map& map, const Key& key) {
 // Records the current value of `value` to put back.
 template <class T> void note_value(T& value) {
     static_assert(std::is_nothrow_move_assignable_v<T>);
-    State& undo = state();
+    UndoState& undo = state();
     if (undo.depth != 0) {
         undo.records.push_back([&value, old = value]() mutable { value = std::move(old); });
     }
@@ -104,7 +104,7 @@ class MemoUndoScope {
     MemoUndoScope(const MemoUndoScope&) = delete;
     MemoUndoScope& operator=(const MemoUndoScope&) = delete;
     ~MemoUndoScope() noexcept {
-        State& undo = state();
+        UndoState& undo = state();
         if (--undo.depth != 0) {
             return;
         }

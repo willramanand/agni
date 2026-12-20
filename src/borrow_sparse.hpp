@@ -75,7 +75,7 @@ template <class Refs, class Ops> class Regions {
         // D411: n-ary join of a non-head phi: the block join (run) that last set its operands
         // and the operands gathered so far in that run (committed by end_join).
         uint64_t run = 0;
-        std::vector<const Region*> pending;
+        std::vector<const Region*> pending_regions;
         // sp6g (C side): every region that ever had this one among its subs, fixed or not (a
         // replaced phi's old edges stay: the reverse walk over-approximates, its caller filters
         // exactly). One entry per (super, sub) edge made, so <= the charged edges.
@@ -153,25 +153,25 @@ template <class Refs, class Ops> class Regions {
     }
     void end_join() {
         for (Region* own : touched_) {
-            if (own->subs != own->pending) {
-                spend(0, own->pending.size());
+            if (own->subs != own->pending_regions) {
+                spend(0, own->pending_regions.size());
                 edges_ -= own->subs.size();
-                for (Handle sub : own->pending) {
+                for (Handle sub : own->pending_regions) {
                     if (std::find(own->subs.begin(), own->subs.end(), sub) == own->subs.end()) {
                         link(own, sub);
                     }
                 }
-                own->subs = own->pending;
+                own->subs = own->pending_regions;
                 changed(own);
             }
-            own->pending.clear();
+            own->pending_regions.clear();
         }
         touched_.clear();
     }
     // A join cut short by a throw (budget, stop): its gathered operands are dropped.
     void abandon_join() noexcept {
         for (Region* own : touched_) {
-            own->pending.clear();
+            own->pending_regions.clear();
         }
         touched_.clear();
     }
@@ -207,9 +207,9 @@ template <class Refs, class Ops> class Regions {
             if (!keep && run_ != 0 && own->run == run_) {
                 // D411: a later predecessor pair of this block run: gather, end_join takes them
                 for (Handle sub : operands) {
-                    if (std::find(own->pending.begin(), own->pending.end(), sub) ==
-                        own->pending.end()) {
-                        own->pending.push_back(sub);
+                    if (std::find(own->pending_regions.begin(), own->pending_regions.end(), sub) ==
+                        own->pending_regions.end()) {
+                        own->pending_regions.push_back(sub);
                     }
                 }
                 return own;
@@ -232,7 +232,7 @@ template <class Refs, class Ops> class Regions {
             if (operands.size() > 1) {
                 if (run_ != 0) { // D411: this run's first pair; end_join compares and takes them
                     own->run = run_;
-                    own->pending = std::move(operands);
+                    own->pending_regions = std::move(operands);
                     touched_.push_back(own);
                     return own;
                 }
@@ -259,7 +259,7 @@ template <class Refs, class Ops> class Regions {
             }
             if (!keep && run_ != 0) {
                 own->run = run_;
-                own->pending = std::move(operands);
+                own->pending_regions = std::move(operands);
                 touched_.push_back(own);
             }
             phis_.emplace(key, own);

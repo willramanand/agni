@@ -725,6 +725,10 @@ def check_state_access(case, root):
         source = compact(path.read_text(encoding="utf-8"))
         aliases += source.count("using State=borrow_view::Dense<StateTraits>;")
         case.assertIsNone(re.search(r"\b(?:struct|class) State\b", source), str(path))
+        # Only the dense view itself owns these fields. A nested file
+        # with the same basename is still a consumer.
+        if path == root / "borrow/view.h":
+            continue
         if hit := member.search(source):
             case.fail(f"{path}: State member use outside borrow_view.hpp: {hit[0]}")
     case.assertEqual(aliases, 1, "expected the borrow view's State alias")
@@ -785,7 +789,14 @@ class BorrowSourceTests(unittest.TestCase):
             loan = ("record_loan(source, loan.span, loan.mut);\n"
                     "record_loan_use(source, loan.span, loan.mut, e.span);\nfail_local_moved();\n")
             visitor.write_text(loan + move * 2, encoding="utf-8")
+            owner = src / "borrow/view.h"
+            owner.write_text("return access.held_;", encoding="utf-8")
             check_state_access(self, src)
+            nested_view = nested / "view.h"
+            nested_view.write_text(owner.read_text(encoding="utf-8"), encoding="utf-8")
+            with self.assertRaisesRegex(AssertionError, "view.h"):
+                check_state_access(self, src)
+            nested_view.unlink()
             check_fact_hooks(self, src)
             state.write_text(alias + "\nreturn access . held_ ;", encoding="utf-8")
             with self.assertRaises(AssertionError):
@@ -801,9 +812,9 @@ class SeamTests(unittest.TestCase):
     def test_borrow_seam(self):
         check_state_access(self, ROOT / "src")
         view = (ROOT / "src" / "borrow_view.hpp").read_text(encoding="utf-8")
-        private = view[view.index("  private:"):]
+        private = compact(view).split("private:", 1)[1].split("public:", 1)[0]
         for member in ("Locals storage;", "Ids borrowers_;", "std::vector<Held> held_;", "bool reachable_"):
-            self.assertIn(member, private)
+            self.assertIn(compact(member), private)
 
 
 class FactsTests(unittest.TestCase):
