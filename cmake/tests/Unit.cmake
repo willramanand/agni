@@ -404,6 +404,12 @@ target_compile_options(agni-bound-conformance-tests PRIVATE -Wall -Wextra -Wconv
 add_test(NAME bound-conformance COMMAND agni-bound-conformance-tests)
 set_tests_properties(bound-conformance PROPERTIES LABELS fast)
 
+add_executable(agni-closure-context-tests tests/sema/closure_context_test.cc)
+target_link_libraries(agni-closure-context-tests PRIVATE crux_frontend)
+target_compile_options(agni-closure-context-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME closure-context COMMAND agni-closure-context-tests)
+set_tests_properties(closure-context PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
