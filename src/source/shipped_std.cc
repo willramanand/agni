@@ -1,12 +1,14 @@
 #include "source/shipped_std.h"
 
 #include <filesystem>
+#include <string>
 #include <string_view>
 #include <system_error>
 
 #include "config.hpp"
 #include "native_tools.hpp"
 #include "platform/environment.h"
+#include "platform/files.h"
 
 namespace crux {
 
@@ -62,6 +64,16 @@ const std::filesystem::path& shipped_std_root() {
     return canonical;
   }();
   return root;
+}
+
+std::string shipped_std_text(std::string_view relative) {
+  const auto& root = shipped_std_root();
+  if (root.empty()) {
+    return {};
+  }
+  const auto read =
+      ReadBounded(root / std::filesystem::path(relative), 1U << 20U);
+  return read.status == BoundedRead::kOk ? read.text : std::string{};
 }
 
 }  // namespace crux
