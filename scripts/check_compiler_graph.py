@@ -344,7 +344,9 @@ def check_leaf_archive(graph, owners, target, units, probe, test_source, consume
 
 def check_ir_builder(graph, owners):
     check_leaf_archive(graph, owners, "agni_ir",
-                       {"src/ir/builder.cc", "src/ir/text_sink.cc", "src/ir/operand_text.cc",
+                       {"src/ir/builder.cc", "src/ir/BuilderTypes.cpp",
+                        "src/ir/BuilderModule.cpp", "src/ir/BuilderMemory.cpp",
+                        "src/ir/text_sink.cc", "src/ir/operand_text.cc",
                         "src/ir/record_layout.cc"}, "crux-ir-builder-tests", "tests/ir/builder_test.cc")
 
 

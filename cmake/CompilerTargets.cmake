@@ -115,7 +115,8 @@ target_compile_options(agni_snapshot_format PRIVATE -Wall -Wextra -Wconversion -
 
 # The shared spelling and builder layer has no driver or backend dependency.
 add_library(agni_ir STATIC src/ir/operand_text.cc src/ir/record_layout.cc
-  src/ir/builder.cc src/ir/text_sink.cc)
+  src/ir/builder.cc src/ir/BuilderTypes.cpp src/ir/BuilderModule.cpp
+  src/ir/BuilderMemory.cpp src/ir/text_sink.cc)
 target_include_directories(agni_ir PUBLIC src)
 target_compile_options(agni_ir PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 

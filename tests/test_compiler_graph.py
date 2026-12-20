@@ -336,7 +336,9 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
     def test_ir_builder_boundary(self):
         archive = "agni_ir"
         probe = "crux-ir-builder-tests"
-        units = ["src/ir/builder.cc", "src/ir/text_sink.cc", "src/ir/operand_text.cc",
+        units = ["src/ir/builder.cc", "src/ir/BuilderTypes.cpp",
+                 "src/ir/BuilderModule.cpp", "src/ir/BuilderMemory.cpp",
+                 "src/ir/text_sink.cc", "src/ir/operand_text.cc",
                  "src/ir/record_layout.cc"]
         self.verify_leaf(gate.check_ir_builder, archive, probe, units, "tests/ir/builder_test.cc")
 
