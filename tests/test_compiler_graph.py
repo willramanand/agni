@@ -45,7 +45,7 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(len(definitions), 1, "expected one noexcept C formatter refusal callback")
 
     def test_documentation_and_protocol_ownership(self):
-        protocol = "src/protocol/json.cc"
+        protocol = "src/protocol/Json.cpp"
         rendering = "src/doc/markdown/Markdown.cpp"
         html = "src/doc/html.cc"
         owners = {protocol: ["agni_protocol"], rendering: ["agni_markdown"], html: ["agni_doc"]}
@@ -61,6 +61,7 @@ class GraphTest(unittest.TestCase):
                 "agni_doc": dict(type="STATIC_LIBRARY", sources=[html], dependencies=["crux_frontend", "agni_markdown"]),
                 "crux_frontend": dict(dependencies=["agni_protocol"]),
                 "agni-json-tests": dict(
+                    sources=["tests/host/JsonProtocolTests.cpp"],
                     dependencies=["agni_protocol"],
                     libraries=[r"Release\agni_protocol.lib", r"Release\agni_json_escape.lib"]),
                 "agni-markdown-recovery-tests": dict(
@@ -374,9 +375,9 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         gate.check_json_escape(fixture(), owners)
         for target, field, value, pattern in (
             (archive, "dependencies", "agni_protocol", f"{archive} dependencies"),
-            (archive, "sources", "src/protocol/json.cc", f"{archive} sources"),
+            (archive, "sources", "src/protocol/Json.cpp", f"{archive} sources"),
             (probe, "dependencies", "agni_protocol", f"{archive} test dependencies"),
-            (probe, "sources", "tests/protocol/json_test.cc", f"{archive} test sources"),
+            (probe, "sources", "tests/host/JsonProtocolTests.cpp", f"{archive} test sources"),
             (probe, "libraries", "agni_protocol.lib", f"{archive} linked libraries"),
             (probe, "libraries", "/usr/lib/libLLVMCore.a", f"{archive} linked libraries"),
         ):

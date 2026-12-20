@@ -8,7 +8,7 @@
 #include "lsp/positions.h"
 #include "lsp/protocol.h"
 #include "lsp/server.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 
 namespace crux::lsp {
 Json Server::Formatting(const Document& document) {

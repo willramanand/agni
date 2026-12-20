@@ -23,7 +23,7 @@
 #include "lsp/protocol.h"
 #include "lsp/server.h"
 #include "lsp/workspace.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 
 namespace crux::lsp {
 namespace {

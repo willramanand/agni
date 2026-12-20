@@ -26,7 +26,7 @@
 #include "registry_source.hpp"
 
 #include "diagnostic_render.hpp"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 
 #include <algorithm>
 #include <array>

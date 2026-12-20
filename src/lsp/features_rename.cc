@@ -27,7 +27,7 @@
 #include "lsp/workspace.h"
 #include "model/module.h"
 #include "model/unit.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "source/span.h"
 #include "syntax/identifier.h"
 

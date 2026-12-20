@@ -25,7 +25,7 @@
 #include "lsp/systems.h"
 #include "model/annotation.h"
 #include "model/declarations.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "source/span.h"
 #include "support/tool_name.h"
 #include "syntax/path_spans.h"

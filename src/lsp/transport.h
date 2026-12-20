@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "lsp/bounds.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 
 namespace crux::lsp {
 struct Frame {

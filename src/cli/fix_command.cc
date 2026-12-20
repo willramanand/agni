@@ -29,7 +29,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "source/source_limits.h"
 #include "target.hpp"
 

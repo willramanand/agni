@@ -40,7 +40,7 @@
 #include "lsp/text_scan.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "source/package_spelling.h"
 #include "source/span.h"
 

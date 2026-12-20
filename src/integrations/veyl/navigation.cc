@@ -14,7 +14,7 @@
 #include "lsp/positions.h"
 #include "lsp/project_navigation.h"
 #include "platform/files.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "source/span.h"
 
 namespace crux::lsp {

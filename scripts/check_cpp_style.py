@@ -21,7 +21,7 @@ PILOTS = ("src/base", "tests/base", "src/platform", "tests/platform", "src/drive
           "src/backend/llvm", "tests/backend/llvm", "src/backend/x64", "tests/backend/x64",
           "src/link", "tests/link", "src/partition", "tests/partition",
           "src/daemon", "tests/daemon", "src/cache", "tests/cache",
-          "src/doc", "src/protocol", "tests/protocol",
+          "src/doc",
           "src/lsp",
           "src/format")
 PROFILE = ROOT / "scripts/cpp-style.yaml"

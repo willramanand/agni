@@ -4,7 +4,7 @@
 
 #include "package/discovery.h"
 #include "platform/subprocess.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 
 #include <cstddef>
 #include <cstdint>

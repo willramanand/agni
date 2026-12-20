@@ -20,7 +20,7 @@
 #include "lsp/positions.h"
 #include "lsp/protocol.h"
 #include "lsp/server.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "syntax/lexer.h"
 #include "syntax/path_spans.h"
 #include "syntax/token.h"

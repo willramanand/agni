@@ -1,7 +1,7 @@
 // UTF-8 offsets, generated aliases, UIX scoping and consumer-only refresh.
 #include "diagnostic_render.hpp"
 #include "integrations/veyl/symbol_index.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "platform/files.h"
 #include "package/package_graph.h"
 

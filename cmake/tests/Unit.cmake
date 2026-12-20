@@ -152,7 +152,7 @@ target_compile_options(agni-interner-tests PRIVATE -Wall -Wextra -Wconversion -W
 add_test(NAME interner COMMAND agni-interner-tests)
 set_tests_properties(interner PROPERTIES LABELS fast)
 
-add_executable(agni-json-tests tests/protocol/json_test.cc)
+add_executable(agni-json-tests tests/host/JsonProtocolTests.cpp)
 target_link_libraries(agni-json-tests PRIVATE agni_protocol)
 target_compile_options(agni-json-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME protocol-json COMMAND agni-json-tests)

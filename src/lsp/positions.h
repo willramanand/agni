@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "source/span.h"
 
 namespace crux::lsp {

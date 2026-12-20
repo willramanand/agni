@@ -24,7 +24,7 @@
 #include "lsp/server.h"
 #include "lsp/worker.h"
 #include "lsp/workspace.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "syntax/token.h"
 
 namespace crux::lsp {

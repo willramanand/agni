@@ -15,7 +15,7 @@
 #include "lsp/project_navigation.h"
 #include "lsp/server.h"
 #include "lsp/worker.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "source/package_spelling.h"
 
 namespace crux::lsp {

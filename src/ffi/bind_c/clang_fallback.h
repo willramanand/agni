@@ -26,7 +26,7 @@
 #include "native_tools.hpp"
 #include "platform/files.h"
 #include "platform/subprocess.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "support/tool_name.h"
 #include "syntax/identifier.h"
 #include "target.hpp"

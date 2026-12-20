@@ -16,7 +16,7 @@
 #include "package/error.h"
 #include "package/package_graph.h"
 #include "platform/files.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 
 namespace crux::project {
 namespace fs = std::filesystem;

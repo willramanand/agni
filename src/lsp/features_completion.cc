@@ -19,7 +19,7 @@
 #include "lsp/documents.h"
 #include "lsp/positions.h"
 #include "lsp/server.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "sema/name_lookup.h"
 #include "source/package_spelling.h"
 #include "source/span.h"

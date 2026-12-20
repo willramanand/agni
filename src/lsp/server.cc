@@ -32,7 +32,7 @@
 #include "lsp/language_server.h"
 #include "lsp/protocol.h"
 #include "lsp/transport.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "source/package_spelling.h"
 #include "source/source_limits.h"
 #include "support/tool_name.h"

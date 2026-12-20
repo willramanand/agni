@@ -18,7 +18,7 @@
 #include "diagnostics/stop.h"
 #include "package/package_graph.h"
 #include "platform/files.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "source/source_file.h"
 #include "source/span.h"
 #include "syntax/lexer.h"

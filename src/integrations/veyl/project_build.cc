@@ -26,7 +26,7 @@
 #include "platform/file_lock.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "target.hpp"
 #include "toml_include.hpp"
 

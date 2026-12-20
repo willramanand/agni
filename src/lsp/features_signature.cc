@@ -24,7 +24,7 @@
 #include "lsp/text_scan.h"
 #include "model/display.h"
 #include "model/program.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "source/span.h"
 
 namespace crux::lsp {

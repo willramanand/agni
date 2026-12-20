@@ -22,7 +22,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 
 #include <algorithm>
 #include <cctype>

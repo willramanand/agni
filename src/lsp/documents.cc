@@ -19,7 +19,7 @@
 #include "lsp/server.h"
 #include "lsp/worker.h"
 #include "model/display.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "source/package_spelling.h"
 #include "source/span.h"
 #include "target.hpp"

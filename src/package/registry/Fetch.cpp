@@ -4,7 +4,7 @@
 
 #include "diagnostic_render.hpp"
 #include "package/error.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 
 #include <algorithm>
 #include <cstddef>

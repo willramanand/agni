@@ -6,7 +6,7 @@
 #include <utility>
 
 #include "lsp/transport.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 
 namespace crux::lsp {
 Json ErrorResponse(const Json& id, int code, const std::string& message) {

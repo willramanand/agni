@@ -23,7 +23,7 @@
 #include "lsp/server.h"
 #include "lsp/transport.h"
 #include "lsp/workspace.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "source/package_spelling.h"
 #include "source/span.h"
 #include "support/tool_name.h"

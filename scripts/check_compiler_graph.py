@@ -316,6 +316,7 @@ def check_documentation(graph, owners):
             require(owners[path] == [target], f"{path} must belong only to {target}")
     compare(closure(graph, protocol), {protocol, "agni_json_escape"}, "JSON protocol dependencies")
     probe = "agni-json-tests"
+    compare(set(graph[probe]["sources"]), {"tests/host/JsonProtocolTests.cpp"}, "JSON test sources")
     compare(closure(graph, probe), {probe, protocol, "agni_json_escape"}, "JSON test dependencies")
     compare(compiler_archives(graph, probe), {protocol, "agni_json_escape"}, "JSON test linked libraries")
 

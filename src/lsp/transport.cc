@@ -19,7 +19,7 @@
 
 #include "lsp/bounds.h"
 #include "lsp/positions.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "support/tool_name.h"
 
 namespace crux::lsp {

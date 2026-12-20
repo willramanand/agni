@@ -8,7 +8,7 @@
 #include <string_view>
 
 #include "base/hash.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 
 namespace crux::project {
 struct Graph;

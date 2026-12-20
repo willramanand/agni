@@ -19,7 +19,7 @@
 #include "doc/editor.h"
 #include "doc/markdown/Markdown.hpp"
 #include "doc/source_texts.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 
 namespace crux::doc {

@@ -13,7 +13,7 @@
 #include "model/display.h"
 #include "model/module.h"
 #include "model/type.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "source/span.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"

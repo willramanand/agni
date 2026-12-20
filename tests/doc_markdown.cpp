@@ -3,7 +3,7 @@
 // file). Usage: crux-doc-markdown-tests <tests/doc/markdown_cases.json>
 #include "doc/html.h"
 #include "doc/markdown/Markdown.hpp"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 
 #include <algorithm>
 #include <cctype>

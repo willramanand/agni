@@ -166,7 +166,7 @@ set_target_properties(agni_partition_policy PROPERTIES CXX_STANDARD 23 CXX_STAND
 target_compile_options(agni_partition_policy PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # Shared JSON values and escaping are independent of editor and model code.
-add_library(agni_protocol STATIC src/protocol/json.cc)
+add_library(agni_protocol STATIC src/protocol/Json.cpp)
 target_include_directories(agni_protocol PUBLIC src)
 target_link_libraries(agni_protocol PUBLIC agni_json_escape)
 target_compile_features(agni_protocol PRIVATE cxx_std_23)

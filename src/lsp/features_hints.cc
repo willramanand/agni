@@ -28,7 +28,7 @@
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
 #include "model/ast.h"
-#include "protocol/json.h"
+#include "protocol/Json.hpp"
 #include "sema/reflection.h"
 
 namespace crux::lsp {
