@@ -577,6 +577,12 @@ target_compile_options(agni-nominal-signatures-tests PRIVATE -Wall -Wextra -Wcon
 add_test(NAME nominal-signatures COMMAND agni-nominal-signatures-tests)
 set_tests_properties(nominal-signatures PROPERTIES LABELS fast)
 
+add_executable(agni-function-signatures-tests tests/sema/FunctionSignaturesTests.cpp)
+target_link_libraries(agni-function-signatures-tests PRIVATE crux_frontend)
+target_compile_options(agni-function-signatures-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME function-signatures COMMAND agni-function-signatures-tests)
+set_tests_properties(function-signatures PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
