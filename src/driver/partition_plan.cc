@@ -21,9 +21,11 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "partition/codegen_units.h"
+#include "partition/instance_counters.h"
 #include "partition/memo.h"
 #include "partition/reachability.h"
 #include "platform/environment.h"
+#include "work_counts.hpp"
 
 namespace crux {
 
@@ -36,6 +38,9 @@ Partition PlanPartition(Program& program, int opt_level,
                         const SummaryReachMap* summary_reach,
                         uint64_t* borrow_work) {
   namespace fs = std::filesystem;
+  const auto counters =
+      active_work ? InstanceCounters{&active_work->user, &active_work->standard}
+                  : InstanceCounters{};
   const bool optimize = opt_level > 0;
   const bool whole_program = optimize && o2_cgus() == O2Cgus::whole;
   const bool cross_unit = opt_level >= 2 && o2_cgus() == O2Cgus::module;
@@ -81,7 +86,8 @@ Partition PlanPartition(Program& program, int opt_level,
               &*candidate);
           const auto t2 = std::chrono::steady_clock::now();
           if (DigestEqual(candidate->program_digest, key_info.program_digest) &&
-              materialize_partition_memo(program, *candidate, result)) {
+              materialize_partition_memo(program, *candidate, result,
+                                         counters)) {
             const auto t3 = std::chrono::steady_clock::now();
             PopulateMemoryNames(program, result);
             const auto t4 = std::chrono::steady_clock::now();
@@ -138,7 +144,8 @@ Partition PlanPartition(Program& program, int opt_level,
   std::optional<ReachablePlan> plan;
   const Reachability* reach = nullptr;
   if (pruning) {
-    plan.emplace(plan_reachable_instances(program, result, reach_opts, replay));
+    plan.emplace(plan_reachable_instances(program, result, reach_opts, replay,
+                                          counters));
     reach = &plan->reach;
   }
   BuildCodegenUnits(program, result, strategy, reach);
@@ -146,7 +153,7 @@ Partition PlanPartition(Program& program, int opt_level,
     finalize_reachable_instances(program, result, *plan, replay,
                                  CheckInstanceVerdicts, borrow_work);
   } else {
-    place_instances(program, result, CheckInstanceVerdicts);
+    place_instances(program, result, counters, CheckInstanceVerdicts);
   }
   if (cross_unit) {
     IndexPlacedInstances(result);

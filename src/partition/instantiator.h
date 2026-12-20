@@ -25,18 +25,10 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/type_name.h"
+#include "partition/instance_counters.h"
 #include "source/span.h"
 
 namespace crux {
-struct OriginWork;
-
-// Borrowed from the driver for the duration of one request. Parallel memo
-// replay never mutates these counters. Its contributions merge after join.
-struct InstanceCounters {
-  OriginWork* user = nullptr;
-  OriginWork* standard = nullptr;
-};
-
 // One pending instance: the call (args concrete), where its span lives, its
 // chain depth.
 struct InstantiationRequest {

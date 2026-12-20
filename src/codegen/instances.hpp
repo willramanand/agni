@@ -8,6 +8,7 @@
 #include <memory>
 
 namespace crux {
+struct InstanceCounters;
 struct PartitionMemo;
 class Instantiator;
 
@@ -19,7 +20,8 @@ using InstanceCheck = void(Program&, const Instantiator&, Partition&, uint64_t*)
 // uses it (after the CGU's own functions), records the CGU's providing units and marks the
 // non-generic functions of units declaring generics as exported (D116). Diagnostics: E0002 when
 // instantiation nests past the type nesting limit (polymorphic recursion, D117).
-void place_instances(Program& program, Partition& result, InstanceCheck& check);
+void place_instances(Program& program, Partition& result, InstanceCounters counters,
+                          InstanceCheck& check);
 
 struct ReachableInstances;
 struct ReachablePlan {
@@ -35,7 +37,8 @@ struct ReachablePlan {
 // `const for` expansion.
 ReachablePlan plan_reachable_instances(Program& program, Partition& result,
                                        const ReachabilityOptions& opts,
-                                       const ReachabilityReplay& replay);
+                                       const ReachabilityReplay& replay,
+                                       InstanceCounters counters);
 
 // Phase 2: after CGUs are partitioned from `plan.reach`, computes per-CGU instance roots,
 // providers, layout_types, and instance shards (or whole-program / copy placement).
@@ -48,5 +51,5 @@ bool instance_recheck_forced();
 bool capture_partition_memo(const Program& program, const Partition& result,
                             const ReachablePlan* plan, PartitionMemo& memo);
 bool materialize_partition_memo(Program& program, const PartitionMemo& memo,
-                                Partition& result);
+                                Partition& result, InstanceCounters counters);
 } // namespace crux

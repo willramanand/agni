@@ -49,7 +49,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 #include "support/fingerprint.h"
-#include "work_counts.hpp"
+#include "partition/instance_counters.h"
 
 #include <algorithm>
 #include <array>
@@ -74,11 +74,6 @@
 
 namespace crux {
 namespace {
-InstanceCounters CurrentInstanceCounters() {
-    return active_work ? InstanceCounters{&active_work->user, &active_work->standard}
-                       : InstanceCounters{};
-}
-
 // PF1.a (P-008): the nominal types `t` names, so a CGU's key folds their transitive layout (a
 // private struct in `ArrayList<S>` changes the clone's code).
 void named_types(const Type& t, std::set<std::string>& out) {
@@ -684,7 +679,8 @@ void own_instances(const Program& program, const Instantiator& instantiator, Par
         emit_instance_shard(instantiator, result, members, bucket, buckets, false);
     }
 }
-void place_instances_in(Program& program, Partition& result, InstanceCheck& check);
+void place_instances_in(Program& program, Partition& result, InstanceCounters counters,
+                          InstanceCheck& check);
 
 void mark_generic_unit_exports(const Program& program, Partition& result) {
     for (size_t u = 0; u < program.units.size(); ++u) {
@@ -719,17 +715,19 @@ void mark_generic_unit_exports(const Program& program, Partition& result) {
 // (a std unit, another module); only the entry source is reported, so the diagnostics move
 // there as the borrow check does (D202), or the build exits 1 with no diagnostic. Merged on
 // success too, like check_borrows, so a diagnostic recorded without a Stop is not dropped.
-void place_instances(Program& program, Partition& result, InstanceCheck& check) {
+void place_instances(Program& program, Partition& result, InstanceCounters counters,
+                          InstanceCheck& check) {
     if (program.units.empty()) {
-        place_instances_in(program, result, check);
+        place_instances_in(program, result, counters, check);
         return;
     }
     with_merged_diagnostics(*program.units[0]->source, program.units,
-                            [&] { place_instances_in(program, result, check); });
+                            [&] { place_instances_in(program, result, counters, check); });
 }
 
 namespace {
-void place_instances_in(Program& program, Partition& result, InstanceCheck& check) {
+void place_instances_in(Program& program, Partition& result, InstanceCounters counters,
+                          InstanceCheck& check) {
     AstArenaScope arena_scope(ensure_arena(result).get());
     bool any = false;
     for (size_t u = 0; u < program.units.size(); ++u) {
@@ -753,7 +751,7 @@ void place_instances_in(Program& program, Partition& result, InstanceCheck& chec
     if (!any) {
         return; // no generic fn or const for: nothing to walk (gen_project stays as before)
     }
-    Instantiator instantiator(program, result, CurrentInstanceCounters());
+    Instantiator instantiator(program, result, counters);
     // UA.2: expand any non-generic functions holding `const for` before rooting instances.
     std::unordered_map<const Function*, const Function*> expanded_non_generic;
     for (auto& cgu : result.cgus) {
@@ -940,14 +938,15 @@ ReachablePlan& ReachablePlan::operator=(ReachablePlan&&) noexcept = default;
 
 ReachablePlan plan_reachable_instances(Program& program, Partition& result,
                                        const ReachabilityOptions& opts,
-                                       const ReachabilityReplay& replay) {
+                                       const ReachabilityReplay& replay,
+                                       InstanceCounters counters) {
     AstArenaScope arena_scope(ensure_arena(result).get());
     ReachablePlan plan;
     mark_generic_unit_exports(program, result);
     auto run = [&] {
         plan.state = std::make_unique<ReachableInstances>();
         plan.state->instantiator =
-            std::make_unique<Instantiator>(program, result, CurrentInstanceCounters());
+            std::make_unique<Instantiator>(program, result, counters);
         ReachabilityExpander expander{
             [&](const Function& f, size_t unit) -> const Function* {
                 return plan.state->instantiator->ExpandConcrete(f, unit);
@@ -1334,7 +1333,7 @@ bool capture_partition_memo(const Program& program, const Partition& result,
 }
 
 bool materialize_partition_memo(Program& program, const PartitionMemo& memo,
-                                Partition& result) {
+                                Partition& result, InstanceCounters counters) {
     const size_t n_units = program.units.size();
     if (memo.unit_placements.size() != n_units || memo.instances_owned != result.instances_owned ||
         memo.cross_unit_inline != result.cross_unit_inline) {
@@ -1417,7 +1416,7 @@ bool materialize_partition_memo(Program& program, const PartitionMemo& memo,
     bool materialized = false;
     auto run_materialize = [&] {
         AstArenaScope arena_scope(ensure_arena(result).get());
-        Instantiator instantiator(program, result, CurrentInstanceCounters(),
+        Instantiator instantiator(program, result, counters,
                                   Instantiator::Mode::kReplay);
         for (const auto& inst : memo.instances) {
             if (inst.is_async_poll) {
@@ -1663,18 +1662,7 @@ bool materialize_partition_memo(Program& program, const PartitionMemo& memo,
                 create_ms += std::chrono::duration<double, std::milli>(dt2 - dt1).count();
             }
         }
-        if (active_work) {
-            if (user_work > 0) {
-                auto& uc = active_work->for_unit(false);
-                uc.instances_requested += user_work;
-                uc.instances_created += user_work;
-            }
-            if (std_work > 0) {
-                auto& sc = active_work->for_unit(true);
-                sc.instances_requested += std_work;
-                sc.instances_created += std_work;
-            }
-        }
+        counters.RecordReplay(user_work, std_work);
         if (result.instances.size() != k) {
             return;
         }
@@ -1705,7 +1693,7 @@ bool materialize_partition_memo(Program& program, const PartitionMemo& memo,
                     auto arena = std::make_shared<AstArena>();
                     AstArenaScope scope(arena.get());
                     auto w_inst = std::make_unique<Instantiator>(
-                        program, result, CurrentInstanceCounters(),
+                        program, result, InstanceCounters{},
                         Instantiator::Mode::kParallelReplay);
                     w_inst->SetHasGenericFrames(instantiator.GetHasGenericFrames());
                     for (size_t j = lo; j < hi; ++j) {
