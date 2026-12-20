@@ -206,6 +206,34 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         with self.assertRaisesRegex(ValueError, "missing fast x64 static library"):
             gate.check_fast_x64(graph, owners, rows)
 
+    def test_cache_owners(self):
+        graph = {
+            "agni_cache_hash": dict(type="STATIC_LIBRARY", sources=["src/base/hash.cc"],
+                                    dependencies=["crux_blake3"]),
+            "agni_cache_key": dict(type="STATIC_LIBRARY", sources=["src/cache/key_file.cc"],
+                                   dependencies=["agni_platform"]),
+            "crux_blake3": dict(dependencies=[]),
+            "agni_platform": dict(dependencies=["agni_base"]),
+            "agni_base": dict(dependencies=[]),
+        }
+        owners = {"src/base/hash.cc": ["agni_cache_hash"], "src/cache/key_file.cc": ["agni_cache_key"]}
+        gate.check_cache_owners(graph, owners)
+        for owner, extra in (("agni_cache_hash", "agni_platform"), ("crux_blake3", "agni_cache_key"),
+                             ("agni_cache_key", "agni_cache_hash")):
+            graph[owner]["dependencies"].append(extra)
+            with self.subTest(owner=owner), self.assertRaisesRegex(ValueError, "dependencies"):
+                gate.check_cache_owners(graph, owners)
+            graph[owner]["dependencies"].pop()
+        for path, targets in owners.items():
+            targets.append("crux_frontend")
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "belong only"):
+                gate.check_cache_owners(graph, owners)
+            targets.pop()
+            graph[targets[0]]["sources"].append("src/checker.cpp")
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "sources"):
+                gate.check_cache_owners(graph, owners)
+            graph[targets[0]]["sources"].pop()
+
     def test_snapshot_libraries(self):
         tables = "agni_snapshot_format"
         codec = "agni_syntax_codec"
@@ -221,8 +249,9 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         owners = {path: [name] for name, units in sources.items() for path in units}
         graph[codec]["dependencies"] = ["agni_ast_arena", "agni_cache_hash"]
         graph["agni_ast_arena"] = dict(dependencies=["agni_base", "agni_stack"])
-        graph["agni_cache_hash"] = dict(dependencies=["agni_platform", "crux_blake3"])
-        for name in ("crux_blake3", "agni_platform", "agni_base", "agni_stack"):
+        graph["agni_cache_hash"] = dict(dependencies=["crux_blake3"])
+        graph["agni_stack"] = dict(dependencies=["agni_platform"])
+        for name in ("crux_blake3", "agni_platform", "agni_base"):
             graph[name] = dict(dependencies=[])
         graph["crux_frontend"] = dict(dependencies=[codec, tables])
         for test, library in ((table_test, tables), (wire_test, codec)):

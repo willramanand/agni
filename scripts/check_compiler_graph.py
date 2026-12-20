@@ -167,6 +167,19 @@ def check_boundaries(graph, build, config, windows):
                     f"{dependency} links the bootstrapped formatter")
 
 
+def check_cache_owners(graph, owners):
+    # Fingerprints and MACs must not acquire any key-management dependencies.
+    hashing = "agni_cache_hash"
+    storage = "agni_cache_key"
+    for target, path in ((hashing, "src/base/hash.cc"), (storage, "src/cache/key_file.cc")):
+        require(target in graph and graph[target]["type"] == "STATIC_LIBRARY",
+                f"missing static library {target}")
+        compare(set(graph[target]["sources"]), {path}, f"{target} sources")
+        require(owners.get(path) == [target], f"{path} must belong only to {target}")
+    compare(closure(graph, hashing), {hashing, "crux_blake3"}, f"{hashing} dependencies")
+    compare(set(graph[storage]["dependencies"]), {"agni_platform"}, f"{storage} dependencies")
+
+
 def check_snapshot_libraries(graph, owners):
     # A round-trip through the frontend would mask new checker or cache
     # dependencies. The format fixtures must link their owners directly.
@@ -537,6 +550,7 @@ def audit(build, config, src, tests, rows, windows):
     entries = compile_entries(read_json(build / "compile_commands.json"), paths, config, multi)
     owners, graph, generated = inspect_targets(targets, entries)
     check_boundaries(graph, paths["build"], config, windows)
+    check_cache_owners(graph, owners)
     check_snapshot_libraries(graph, owners)
     check_platform(graph, owners)
     check_concurrency(graph, owners)
