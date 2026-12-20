@@ -15,6 +15,7 @@
 #include "base/concurrency/worker_limits.h"
 #include "base/digest.h"
 #include "cache/cgu_keys.h"
+#include "cache/key_file.h"
 #include "cache/stdlib_cache.h"
 #include "cache/summary_limits.h"
 #include "cache/summary_reach.h"
@@ -67,8 +68,9 @@ void VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& file_request,
                       Timings& timings) {
   auto& unit_inputs = inputs.unit_inputs;
   auto& summaries = summary_plan.bodies;
-  const Digest build_secret =
-      input_probe.secret_value ? *input_probe.secret_value : cache_secret();
+  const Digest build_secret = input_probe.secret_value
+                                  ? *input_probe.secret_value
+                                  : LoadOrCreateCacheSecret();
   if (warm.reused && warm.cached && warm.cached->secret == build_secret &&
       warm.cached->unit_inputs.size() == program.units.size()) {
     // Phase 4A + 7A: clean units and interface-unchanged dirty non-root units

@@ -493,7 +493,10 @@ add_test(NAME native-link-contract COMMAND agni-link-tests "${CMAKE_CURRENT_BINA
 set_tests_properties(native-link-contract PROPERTIES LABELS fast)
 
 add_executable(crux-hash-tests tests/hash.cpp)
-target_link_libraries(crux-hash-tests PRIVATE agni_link agni_x64_fixtures agni_fast_x64 crux_frontend crux_codegen crux_noop)
+target_link_libraries(crux-hash-tests PRIVATE agni_cache_key agni_link agni_x64_fixtures agni_fast_x64 crux_frontend crux_codegen crux_noop)
+if(WIN32)
+  target_link_libraries(crux-hash-tests PRIVATE advapi32)
+endif()
 target_compile_options(crux-hash-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME hash COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_hash.py"
   "$<TARGET_FILE:crux-hash-tests>" "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/test-hash-work")

@@ -30,9 +30,6 @@ else()
   target_compile_definitions(crux_blake3 PRIVATE BLAKE3_USE_NEON=0 BLAKE3_NO_SSE2 BLAKE3_NO_SSE41
     BLAKE3_NO_AVX2 BLAKE3_NO_AVX512)
 endif()
-if(WIN32)
-  target_link_libraries(crux_blake3 PUBLIC bcrypt advapi32)
-endif()
 find_package(Threads REQUIRED)
 
 # Small shared value types can be linked and tested without the compiler.
@@ -77,9 +74,17 @@ target_include_directories(agni_ast_arena PUBLIC src)
 target_link_libraries(agni_ast_arena PUBLIC agni_base PRIVATE agni_stack)
 target_compile_options(agni_ast_arena PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
+add_library(agni_cache_key STATIC src/cache/key_file.cc)
+target_include_directories(agni_cache_key PUBLIC src)
+target_link_libraries(agni_cache_key PRIVATE agni_platform)
+target_compile_options(agni_cache_key PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+if(WIN32)
+  target_link_libraries(agni_cache_key PUBLIC bcrypt advapi32)
+endif()
+
 add_library(agni_cache_hash STATIC src/hash.cpp)
 target_include_directories(agni_cache_hash PUBLIC src)
-target_link_libraries(agni_cache_hash PUBLIC crux_blake3 PRIVATE agni_platform)
+target_link_libraries(agni_cache_hash PUBLIC crux_blake3)
 target_compile_options(agni_cache_hash PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 add_library(agni_syntax_codec STATIC src/cache/snapshot/syntax_codec.cc
@@ -125,6 +130,9 @@ target_sources(crux_frontend PRIVATE src/cache/products.cc src/cache/stat_index.
 target_sources(crux_frontend PRIVATE src/cache/cgu_keys.cc src/cache/instance_verdict.cc src/cache/partition_effects.cc src/cache/partition_memo.cc src/cache/surface_dependencies.cc)
 target_sources(crux_frontend PRIVATE src/cache/summary_format.cc src/cache/summary_files.cc)
 target_sources(crux_frontend PRIVATE src/cache/stdlib_format.cc)
+if(WIN32)
+  target_link_libraries(crux_frontend PUBLIC advapi32)
+endif()
 target_link_libraries(crux_frontend PUBLIC agni_protocol agni_partition_policy agni_diagnostic_options agni_concurrency agni_base agni_platform Threads::Threads crux_blake3)
 if(WIN32)
   target_sources(crux_frontend PRIVATE src/windows_sdk.cpp)
@@ -212,7 +220,7 @@ target_compile_options(crux_frontend PRIVATE -Wall -Wextra -Wconversion -Wshadow
 # The no-op build check (P1c 15, D70): shared by file and project builds, no LLVM (the worker pool lives in
 # crux_frontend since P2 b3: the loader prefetches on it).
 add_library(crux_noop STATIC src/noop.cpp src/compiler_identity.cpp)
-target_link_libraries(crux_noop PUBLIC crux_frontend)
+target_link_libraries(crux_noop PUBLIC crux_frontend PRIVATE agni_cache_key)
 target_compile_options(crux_noop PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # The x64 encoder consumes typed lowering directly. It does not inherit the
 # LLVM include directory, linker, or dynamically loaded backend.
@@ -342,7 +350,7 @@ add_library(crux_codegen STATIC
   src/driver/partition_plan.cc
   src/driver/partition_strategy.cc)
 target_include_directories(crux_codegen PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(crux_codegen PUBLIC agni_partition crux_frontend crux_noop ${CMAKE_DL_LIBS})
+target_link_libraries(crux_codegen PUBLIC agni_partition crux_frontend crux_noop ${CMAKE_DL_LIBS} PRIVATE agni_cache_key)
 target_compile_options(crux_codegen PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # The frontend exposes checked declarations. Documentation consumes those
 # declarations and the shared JSON codec without using any editor services.
@@ -364,7 +372,7 @@ target_compile_options(agni_doc PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_library(agni_compiler OBJECT src/driver/file_session.cc src/driver/file_invocation.cc src/driver/daemon_request.cc src/driver/request_scope.cc src/driver/file_export.cc src/driver/file_request.cc src/driver/file_plan.cc src/driver/build_identity.cc src/driver/information.cc src/driver/link_demands.cc src/driver/link_staging.cc src/driver/output_guard.cc src/driver/identity_record.cc src/driver/link_publication.cc src/driver/native_command.cc src/driver/link_inputs.cc src/driver/shared_dependencies.cc src/driver/link_runtime.cc src/driver/input_publication.cc src/driver/build_metadata.cc src/driver/artifact_publication.cc src/driver/artifact_validation.cc src/driver/cache_state.cc src/driver/emit_batch.cc src/driver/emit_unit.cc src/driver/ir_fault_plan.cc src/driver/partition_inputs.cc src/driver/checked_actions.cc src/driver/file_check.cc src/driver/module_load.cc src/driver/summary_plan.cc src/driver/coff_cache.cc src/driver/snapshot_plan.cc src/driver/warm_store.cc src/driver/warm_recheck.cc src/driver/pinning_report.cc src/driver/llvm_session.cc src/driver/object_build.cc src/driver/output_plan.cc src/driver/dependencies.cc src/driver/noop_probe.cc src/driver/file_attempt.cc src/cli_help.cpp src/verify_incremental.cpp)
 target_sources(agni_compiler PRIVATE src/driver/panic_gate.cc)
 target_include_directories(agni_compiler SYSTEM PRIVATE third_party/llvm/include)
-target_link_libraries(agni_compiler PUBLIC agni_doc crux_frontend crux_codegen agni_llvm agni_fast_x64 agni_link crux_runtime)
+target_link_libraries(agni_compiler PUBLIC agni_doc crux_frontend crux_codegen agni_llvm agni_fast_x64 agni_link crux_runtime PRIVATE agni_cache_key)
 target_compile_options(agni_compiler PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # Both entry points support SDK-free model export. The frontend and
 # generic compiler objects have no dependency on the concrete provider.

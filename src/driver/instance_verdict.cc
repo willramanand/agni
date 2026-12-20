@@ -16,6 +16,7 @@
 
 #include "base/digest.h"
 #include "cache/instance_verdict.h"
+#include "cache/key_file.h"
 #include "hash.hpp"
 #include "model/body_summaries.h"
 #include "model/program.h"
@@ -42,8 +43,8 @@ InstanceVerdicts LoadInstanceVerdicts(const Program& program,
     return bypass;
   }
 
-  const Digest secret =
-      program.body_summaries ? program.body_summaries->secret : cache_secret();
+  const Digest secret = program.body_summaries ? program.body_summaries->secret
+                                               : LoadOrCreateCacheSecret();
   const bool whole_program =
       result.cgus.size() == 1 && result.cgus[0].whole_program;
   const Digest slot_key = ComputeInstanceVerdictSlotKey(
@@ -163,7 +164,7 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
     if (const auto dir = InstanceVerdictCacheDirectory()) {
       if (const Digest secret = program.body_summaries
                                     ? program.body_summaries->secret
-                                    : cache_secret();
+                                    : LoadOrCreateCacheSecret();
           WriteInstanceVerdictCache(secret, *dir, *next_cache)) {
         stats.written = true;
       }

@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "backend/ir_failure.h"
+#include "cache/key_file.h"
 #include "cache/stdlib_cache.h"
 #include "cache/stdlib_summaries.h"
 #include "cache/summary.h"
@@ -20,7 +21,6 @@
 #include "driver/noop_probe.h"
 #include "driver/partition_strategy.h"
 #include "driver/snapshot_plan.h"
-#include "hash.hpp"
 #include "model/body_summaries.h"
 #include "noop.hpp"
 #include "platform/environment.h"
@@ -88,8 +88,8 @@ void SummaryPlan::Read(const FileRequest& file_request,
     for (const auto& field : noop_context_fields(build_identity.request)) {
       summaries->context += '\n' + std::to_string(field.size()) + ':' + field;
     }
-    summaries->secret =
-        input_probe.secret_value ? *input_probe.secret_value : cache_secret();
+    summaries->secret = input_probe.secret_value ? *input_probe.secret_value
+                                                 : LoadOrCreateCacheSecret();
     summaries->std_context =
         StdSummaryContext(file_request, file_plan, build_identity);
     snapshots.EnsureStdCache(file_request, summaries->secret);

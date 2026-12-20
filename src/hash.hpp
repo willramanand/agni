@@ -1,7 +1,6 @@
 #pragma once
 
-// BLAKE3 hashing (fast-builds P1c 14a, D39): content fingerprints, keyed MACs for the build cache,
-// and the per-user cache secret. The vendored C implementation lives in third_party/blake3.
+// Streaming and one-shot BLAKE3 fingerprints and keyed MACs.
 
 #include "base/digest.h"
 #include "blake3.h"
@@ -40,13 +39,5 @@ Digest keyed_hash(const Digest& key, std::string_view bytes);
 // Lower-case hex, 2 digits per byte (64 for a Digest).
 std::string to_hex(const Digest& digest);
 std::string hash_hex(std::string_view bytes);
-
-// The 32-byte per-user secret that keys build-cache MACs (D39). Reads CacheSecretPath() when it
-// holds exactly 32 bytes; otherwise (missing, or any other size) draws a fresh secret from the OS
-// CSPRNG, writes it to a unique owner-only temp file next to it and publishes it by rename. A
-// concurrent creator that loses the race re-reads the winner's file. Refuses (std::runtime_error)
-// a directory chain below the trusted base that holds a symbolic link or junction, or a key path
-// that is not a regular file.
-Digest cache_secret();
 
 } // namespace crux

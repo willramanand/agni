@@ -14,8 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "cache/key_file.h"
 #include "cache/stat_index.h"
-#include "hash.hpp"
 #include "package/coff_runtime.h"
 #include "package/diagnostic.h"
 #include "package/discovery.h"
@@ -180,7 +180,8 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
   bool crt_dirty = false;
   const auto crt_file = cache_root / "link-libraries-crt.v2";
   if (!cache_root.empty()) {
-    index.emplace(cache_secret(), cache_root / "link-libraries.stat-index.v1");
+    index.emplace(LoadOrCreateCacheSecret(),
+                  cache_root / "link-libraries.stat-index.v1");
     if (windows) {
       crt_rows = internal::ReadLinkCrt(crt_file);
     }

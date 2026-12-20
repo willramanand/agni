@@ -20,6 +20,7 @@
 #include "hash.hpp"
 #include "platform/file_stat.h"
 #include "support/fingerprint.h"
+#include "cache/key_file.h"
 
 #include <algorithm>
 #include <atomic>
@@ -840,7 +841,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
             *explain += '\n';
         }
     };
-    secret_value = cache_secret();
+    secret_value = LoadOrCreateCacheSecret();
     const auto& secret = *secret_value;
     const auto request_slot =
         cache_slot(request.source_path, request.requested_output, request.option, request.trace,

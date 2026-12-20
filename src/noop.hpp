@@ -173,7 +173,7 @@ bool resolve_dev_shared_deps(std::optional<bool> cli_flag, int opt_level,
                              bool no_incremental, bool verify_incremental,
                              const TargetDescription& target);
 
-// Authenticated `<slot>/dev-deps-sidecar` metadata (MAC-protected with `cache_secret()`).
+// Authenticated `<slot>/dev-deps-sidecar` metadata (MAC-protected with `LoadOrCreateCacheSecret()`).
 struct DevDepsSidecar {
     bool has_runtime = false;
     std::string filename;

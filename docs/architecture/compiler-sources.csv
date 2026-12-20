@@ -1015,3 +1015,5 @@ src/checker.cpp,src/sema/body/editor_links.h,sema,src/sema/body/editor_links.h,6
 src/checker.cpp,src/sema/body/editor_links.cc,sema,src/sema/body/editor_links.cc,6,all,crux_frontend,link use sites and implicit dereferences to checked declarations
 src/checker.cpp,src/sema/passes/deprecation.h,sema,src/sema/passes/deprecation.h,6,all,,identify deprecated declarations and suppress or report W0937 at use sites
 src/checker.cpp,src/sema/passes/deprecation.cc,sema,src/sema/passes/deprecation.cc,6,all,crux_frontend,identify deprecated declarations and suppress or report W0937 at use sites
+src/hash.cpp,src/cache/key_file.cc,cache,src/cache/key_file.cc,7,all,agni_cache_key,persist local user cache key
+src/hash.hpp,src/cache/key_file.h,cache,src/cache/key_file.h,7,all,,cache key storage contract

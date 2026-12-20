@@ -48,9 +48,9 @@ target_link_libraries(agni_veyl_navigation PUBLIC agni_veyl_cache crux_frontend)
 target_compile_options(agni_veyl_navigation PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 target_include_directories(agni_package SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(agni_package PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-target_link_libraries(agni_package PUBLIC crux_frontend PRIVATE crux_noop agni_veyl_cache)
+target_link_libraries(agni_package PUBLIC crux_frontend PRIVATE crux_noop agni_veyl_cache agni_cache_key)
 if(WIN32)
-  target_link_libraries(agni_package PUBLIC ws2_32 shell32)
+  target_link_libraries(agni_package PUBLIC ws2_32 shell32 bcrypt advapi32)
 endif()
 
 target_link_libraries(crux_tool PUBLIC agni_doc agni_package agni_veyl_navigation)
@@ -92,7 +92,7 @@ add_executable(agni src/cli/main.cc src/cli/daemon_command.cc src/cli/symbolize_
   src/cli/project_plan.cc
   src/cli/project_command.cc
   src/terminal_menu.cpp src/cli/symbolize_support.cc src/bind_c/bind_c.cpp src/bind_c/libclang.cpp src/bind_c/manifest.cpp src/bind_c/overlay.cpp)
-target_link_libraries(agni PRIVATE crux_tool agni_compiler agni_veyl_export agni_veyl_project agni_cli_route)
+target_link_libraries(agni PRIVATE agni_cache_key crux_tool agni_compiler agni_veyl_export agni_veyl_project agni_cli_route)
 target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(agni PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 

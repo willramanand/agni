@@ -6,7 +6,7 @@
 //   stream <scratch dir>          streaming == one-shot at 1023 / 1024 / 1025 bytes for every split
 //                                 point; file_fingerprint == fingerprint
 //   secret <scratch dir>          create / reuse / regenerate / refusals / concurrent creation
-//   refused <key file>            cache_secret must refuse the (linked) location
+//   refused <key file>            LoadOrCreateCacheSecret must refuse the (linked) location
 //   deep <entry.agni>               one line per unit: `<module> <deep hash> <import>,...`; then
 //                                 index independence + cycle refusal (`ok ...` lines)
 //   manifest <scratch dir>        D40 manifest format / bounds / MAC, retention (D60), object
@@ -81,6 +81,7 @@
 #include "transform/async_transform.h"
 #include "model/body_summaries.h"
 #include "platform/cache_location.h"
+#include "cache/key_file.h"
 
 #include <algorithm>
 #include <atomic>
@@ -307,7 +308,7 @@ void write_bytes(const fs::path& path, const std::string& bytes) {
 
 bool refuses(const std::string& needle) {
     try {
-        (void)cache_secret();
+        (void)LoadOrCreateCacheSecret();
     } catch (const std::runtime_error& error) {
         if (std::string(error.what()).find(needle) != std::string::npos) {
             return true;
@@ -369,7 +370,7 @@ int secret_reuse_checks(const fs::path& scratch) {
     const auto dir = scratch / "reuse";
     const auto key_file = dir / "cache-key";
     set_secret_file(key_file);
-    const auto key = cache_secret();
+    const auto key = LoadOrCreateCacheSecret();
     size_t checks = 0;
 #ifndef _WIN32
     for (const mode_t mode : std::initializer_list<mode_t>{0644, 0640, 0604, 0620, 0602}) {
@@ -379,7 +380,7 @@ int secret_reuse_checks(const fs::path& scratch) {
         require(file_bytes(key_file) == as_bytes(key), "a refused key is left in place");
         ++checks;
     }
-    require(::chmod(key_file.c_str(), 0600) == 0 && cache_secret() == key, "0600 key reused");
+    require(::chmod(key_file.c_str(), 0600) == 0 && LoadOrCreateCacheSecret() == key, "0600 key reused");
     for (const mode_t mode : std::initializer_list<mode_t>{0770, 0707, 0730}) {
         require(::chmod(dir.c_str(), mode) == 0, "chmod dir");
         require(refuses("writable by other users"),
@@ -387,7 +388,7 @@ int secret_reuse_checks(const fs::path& scratch) {
         ++checks;
     }
     // Read-only for others is fine: they cannot swap the key (it stays 0600).
-    require(::chmod(dir.c_str(), 0755) == 0 && cache_secret() == key, "0755 directory reused");
+    require(::chmod(dir.c_str(), 0755) == 0 && LoadOrCreateCacheSecret() == key, "0755 directory reused");
     require(::chmod(dir.c_str(), 0700) == 0, "chmod dir back");
     // A pre-existing group-writable directory is refused before a key is created in it.
     const auto shared = scratch / "shared";
@@ -405,7 +406,7 @@ int secret_reuse_checks(const fs::path& scratch) {
         // sudo keeping HOME: root must not be told to remove the user's key (D62).
         std::string message;
         try {
-            (void)cache_secret();
+            (void)LoadOrCreateCacheSecret();
         } catch (const std::runtime_error& error) {
             message = error.what();
         }
@@ -459,7 +460,7 @@ int secret(const fs::path& scratch) {
     const auto key_file = dir / "cache-key";
     set_secret_file(key_file);
     require(CacheSecretPath() == key_file, "cache_secret_path must honour the override");
-    const auto created = cache_secret();
+    const auto created = LoadOrCreateCacheSecret();
     require(file_bytes(key_file) == as_bytes(created), "create: file must hold the returned key");
     require(created != Digest{}, "create: key must not be all zero");
 #ifndef _WIN32
@@ -473,13 +474,13 @@ int secret(const fs::path& scratch) {
 #endif
     // Reuse: same key, file untouched.
     const auto mtime = fs::last_write_time(key_file);
-    require(cache_secret() == created, "reuse: key must be read back");
+    require(LoadOrCreateCacheSecret() == created, "reuse: key must be read back");
     require(fs::last_write_time(key_file) == mtime, "reuse: key file must not be rewritten");
     // Regenerate: any size other than 32 bytes is replaced by a fresh key.
     for (size_t size : {size_t{0}, size_t{31}, size_t{33}, size_t{4096}}) {
         const std::string wrong(size, 'x');
         write_bytes(key_file, wrong);
-        const auto fresh = cache_secret();
+        const auto fresh = LoadOrCreateCacheSecret();
         require(file_bytes(key_file) == as_bytes(fresh),
                 "regenerate: file must hold the new key (size " + std::to_string(size) + ")");
         require(fresh != created, "regenerate: wrong-size file must yield a new key");
@@ -513,7 +514,7 @@ int secret(const fs::path& scratch) {
             for (size_t i = 0; i < results.size(); ++i) {
                 threads.emplace_back([&, i] {
                     try {
-                        results[i] = cache_secret();
+                        results[i] = LoadOrCreateCacheSecret();
                     } catch (const std::exception& error) {
                         errors[i] = error.what();
                     }
@@ -540,7 +541,7 @@ int secret(const fs::path& scratch) {
     // make a Windows replace fail for a moment: a lost race, never "access denied" (D62).
     const auto wrong_race = scratch / "race-wrong" / "cache-key";
     set_secret_file(wrong_race);
-    (void)cache_secret(); // creates the owner-only directory and a key
+    (void)LoadOrCreateCacheSecret(); // creates the owner-only directory and a key
     write_bytes(wrong_race, "short");
     const auto results = run_race(wrong_race, "race from a wrong-size key");
     const auto on_disk = file_bytes(wrong_race);
@@ -553,7 +554,7 @@ int secret(const fs::path& scratch) {
         returned = returned || as_bytes(result) == on_disk;
     }
     require(returned, "race from a wrong-size key: the key on disk is one a racer returned");
-    require(as_bytes(cache_secret()) == on_disk && as_bytes(cache_secret()) == on_disk,
+    require(as_bytes(LoadOrCreateCacheSecret()) == on_disk && as_bytes(LoadOrCreateCacheSecret()) == on_disk,
             "race from a wrong-size key: later calls return the key on disk");
     std::cout << "ok secret create/reuse/regenerate/refuse/race\n";
     return secret_reuse_checks(scratch);

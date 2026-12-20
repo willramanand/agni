@@ -4,11 +4,11 @@
 
 #include "backend/ir_failure.h"
 #include "base/digest.h"
+#include "cache/key_file.h"
 #include "cache/stat_index.h"
 #include "driver/file_request.h"
 #include "driver/noop_probe.h"
 #include "driver/snapshot_plan.h"
-#include "hash.hpp"
 
 namespace crux {
 namespace fs = std::filesystem;
@@ -16,7 +16,7 @@ namespace {
 Digest ResolveSecret(const FileRequest& request, const NoopProbe& probe,
                      SnapshotPlan& snapshots, bool use_store) {
   const Digest secret =
-      probe.secret_value ? *probe.secret_value : cache_secret();
+      probe.secret_value ? *probe.secret_value : LoadOrCreateCacheSecret();
   if (use_store) snapshots.EnsureStdCache(request, secret);
   return secret;
 }

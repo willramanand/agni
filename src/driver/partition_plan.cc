@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "base/digest.h"
+#include "cache/key_file.h"
 #include "cache/partition_memo.h"
 #include "driver/instance_verdict.h"
 #include "driver/partition_strategy.h"
@@ -69,7 +70,7 @@ Partition PlanPartition(Program& program, int opt_level,
       try {
         const auto t0 = std::chrono::steady_clock::now();
         memo_secret = program.body_summaries ? program.body_summaries->secret
-                                             : cache_secret();
+                                             : LoadOrCreateCacheSecret();
         const Digest slot_key = ComputePartitionSlotKey(*memo_secret, program,
                                                         opt_level, reach_opts);
         const fs::path memo_file = *memo_dir / (to_hex(slot_key) + ".pmem");
