@@ -26,12 +26,35 @@
 #include "sema/generics/parameters.h"
 #include "sema/member_lookup.h"
 #include "sema/passes/c_symbols.h"
+#include "sema/passes/conformance_declarations.h"
 #include "sema/passes/declaration_recovery.h"
+#include "sema/passes/language_items.h"
+#include "sema/passes/marker_declarations.h"
+#include "sema/passes/units.h"
 #include "source/source_file.h"
 #include "source/span.h"
 #include "typed_walk.hpp"
 
 namespace crux {
+
+namespace {
+// One module namespace survives through conformance statement preparation.
+// The caller keeps the unit's arena active until both stages complete.
+class UnitDeclarations {
+ public:
+  UnitDeclarations(Program& program, Unit& unit, DeclarationRecovery& recovery)
+      : program_(program), unit_(unit), recovery_(recovery) {}
+  void DeclareItems();
+  void DeclareFunctions(LexicalBinders& lexical_binders, CSymbolTable& symbols);
+
+ private:
+  void DeclareName(const std::string& name, Span span, bool placeholder);
+  Program& program_;
+  Unit& unit_;
+  DeclarationRecovery& recovery_;
+  // A parser placeholder yields to the first real declaration (D227).
+  std::map<std::string, bool> names_;
+};
 
 void RegisterHydratedSymbols(Unit& unit, CSymbolTable& symbols) {
   auto& source = *unit.source;
@@ -371,4 +394,35 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexical_binders,
   }
 }
 
+}  // namespace
+void DeclareProgram(Program& program, const PhaseUnits& phase_units,
+                    DeclarationRecovery& recovery,
+                    LexicalBinders& lexical_binders, CSymbolTable& c_symbols) {
+  BindLanguageItems(program, recovery);
+  for (size_t index = 0; index < program.units.size(); ++index) {
+    if (phase_units.RootOnly() && index != 0) {
+      continue;
+    }
+    auto& unit = program.units[index];
+    // Phase 8A: register hydrated `shipped_std` units' C symbols in exact
+    // `0..N-1` index order so `units[0]` registers first and `E0611` first/twin
+    // ordering matches full check.
+    if (phase_units.HasHydrated() && unit->snapshot_hydrated) {
+      RegisterHydratedSymbols(*unit, c_symbols);
+      continue;
+    }
+    const ScopedUnitVisit visiting(program, unit.get());
+    UnitDeclarations declarations(program, *unit, recovery);
+    declarations.DeclareItems();
+    // IS1 A8 (D727): written owner args (`fn Holder<T>.m`) -> E0419 before
+    // members bind.
+    RejectExplicitOwnerArgs(program, *unit);
+    // IS1 A3: statements `T impl I;` (with their `fn T.m` / `type T.Name`) join
+    // the impl machinery before the methods declare; lists and other `type
+    // T.Name` are check_conformances' (A2).
+    RegisterMarkerOverrides(*unit, recovery);
+    BindConformanceStatements(program, *unit, recovery);
+    declarations.DeclareFunctions(lexical_binders, c_symbols);
+  }
+}
 }  // namespace crux
