@@ -405,15 +405,15 @@ const Function* Backend::projection_callee(const std::string& link_name) {
             const auto& fns = program.units[unit]->module.functions;
             return !fns.empty() && target >= fns.data() && target < fns.data() + fns.size();
         };
-        const auto imports = deep_import_order(program, current_unit);
-        if (!imports) {
+        const auto import_order = deep_import_order(program, current_unit);
+        if (!import_order) {
             std::fputs("internal error: invalid import graph in ABI lookup\n", stderr);
             std::fflush(stderr);
             std::abort();
         }
         if (within(current_unit) ||
             (target->public_symbol &&
-             std::ranges::any_of(*imports, within))) {
+             std::ranges::any_of(*import_order, within))) {
             found = target;
         }
     }
