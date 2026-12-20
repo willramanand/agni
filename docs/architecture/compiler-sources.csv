@@ -102,6 +102,8 @@ src/checker.cpp,src/sema/passes/SignatureBounds.hpp,sema,src/sema/passes/Signatu
 src/checker.cpp,src/sema/passes/SignatureBounds.cpp,sema,src/sema/passes/SignatureBounds.cpp,6,all,crux_frontend,defer instance and alias obligations through conformance registration and recheck original use sites
 src/checker.cpp,src/sema/passes/PackedFields.hpp,sema,src/sema/passes/PackedFields.hpp,6,all,,reject destructors and cleanup-requiring fields on packed structs
 src/checker.cpp,src/sema/passes/PackedFields.cpp,sema,src/sema/passes/PackedFields.cpp,6,all,crux_frontend,reject destructors and cleanup-requiring fields on packed structs
+src/checker.cpp,src/sema/passes/MarkerOverrides.hpp,sema,src/sema/passes/MarkerOverrides.hpp,6,all,,reject redundant unsafe marker overrides in shipped std units
+src/checker.cpp,src/sema/passes/MarkerOverrides.cpp,sema,src/sema/passes/MarkerOverrides.cpp,6,all,crux_frontend,reject redundant unsafe marker overrides in shipped std units
 src/crash.hpp,src/platform/crash.h,platform,src/platform/crash.h,3,all,,worker crash handlers
 src/cruxc.manifest,src/cruxc.manifest,driver,src/driver/agni.manifest,5,windows,,Windows linker input
 src/daemon.cpp,src/daemon.cpp,daemon,src/daemon/daemon.cc,5,all,crux_frontend,split by responsibility
