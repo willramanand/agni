@@ -117,12 +117,18 @@ target_compile_options(agni-interner-tests PRIVATE -Wall -Wextra -Wconversion -W
 add_test(NAME interner COMMAND agni-interner-tests)
 set_tests_properties(interner PROPERTIES LABELS fast)
 
-add_executable(crux-type-tests tests/syntax/type_parser_test.cc src/source/source_file.cc src/protocol/json_string.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/diagnostic_render.cpp src/diagnostic_index.cpp src/progress.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/types.cc src/syntax/expressions.cc src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/target.cpp src/syntax/selection.cc)
+add_executable(agni-json-tests tests/protocol/json_test.cc)
+target_link_libraries(agni-json-tests PRIVATE agni_protocol)
+target_compile_options(agni-json-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME protocol-json COMMAND agni-json-tests)
+set_tests_properties(protocol-json PROPERTIES LABELS fast)
+
+add_executable(crux-type-tests tests/syntax/type_parser_test.cc src/source/source_file.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/diagnostic_render.cpp src/diagnostic_index.cpp src/progress.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/types.cc src/syntax/expressions.cc src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/target.cpp src/syntax/selection.cc)
 target_sources(crux-type-tests PRIVATE tests/syntax/parser_test.cc
   src/syntax/path_spans.cc tests/syntax/path_spans_test.cc
   tests/syntax/annotations_test.cc tests/base/depth_limits_test.cc)
 target_include_directories(crux-type-tests PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(crux-type-tests PRIVATE agni_diagnostic_options agni_base agni_platform Threads::Threads
+target_link_libraries(crux-type-tests PRIVATE agni_protocol agni_diagnostic_options agni_base agni_platform Threads::Threads
   agni_ast_arena agni_stack agni_cache_hash)
 target_compile_options(crux-type-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 if(WIN32)
