@@ -1,0 +1,147 @@
+#include "sema/body/editor_links.h"
+
+#include <cstddef>
+#include <exception>
+#include <iostream>
+#include <string>
+#include <utility>
+
+#include "analysis/resolution_index.h"
+#include "checked_module.h"
+#include "language/lang_items.h"
+#include "model/arena.h"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "sema/body/binding_scopes.h"
+#include "sema/body/declaration_owner.h"
+#include "sema/body/symbols.h"
+#include "sema/context.h"
+#include "source/source_file.h"
+
+namespace crux {
+namespace {
+using testing::Require;
+void TestDeclarationOwner() {
+  Program program;
+  program.units.push_back(testing::ParseModule("fn f(){}", "first", false));
+  program.units.push_back(testing::ParseModule("fn f(){}", "second", false));
+  auto& first = *program.units.front();
+  auto& second = *program.units.back();
+  auto& function = second.module.functions.front();
+  auto& constant = first.module.constants.emplace_back();
+  Function outside;
+  outside.name = function.name;
+  Require(FindDeclarationOwner(program, function) == &second &&
+              FindDeclarationOwner(program, constant) == &first &&
+              !FindDeclarationOwner(program, outside),
+          "unindexed lookup confused separate declarations");
+  const CheckIndex index(program);
+  Require(FindDeclarationOwner(program, function) == &second &&
+              FindDeclarationOwner(program, constant) == &first &&
+              !FindDeclarationOwner(program, outside),
+          "indexed lookup changed declaration identity");
+}
+void TestSourceLinks() {
+  ResolutionIndex index;
+  auto program = testing::CheckModule("");
+  auto& unit = *program.units.front();
+  Source source;
+  source.text = "root root.leaf Pair<Item<u8>>.make()";
+  source.path = "edit.agni";
+  BindingScopes scopes;
+  BodySymbols symbols(program, unit, source, scopes);
+  EditorLinks links(program, unit, source, scopes, symbols);
+  Expr root;
+  root.text = "root";
+  root.span = {5, 14};
+  links.IndexName(root);
+  Require(index.references.empty(), "ordinary checking generated a use site");
+  program.resolutions = &index;
+  scopes.Push();
+  symbols.Bind("root", Type{"u32"}, false, {0, 4});
+  Require(
+      scopes.HasLocalRoot("root.leaf") && !scopes.HasLocalRoot("roots.leaf"),
+      "wrong root lookup");
+  links.IndexName(root);
+  Require(index.references.size() == 2 &&
+              index.references.back().file == source.path &&
+              index.references.back().span.start == 5 &&
+              index.references.back().span.end == 9 &&
+              index.references.back().declaration.start == 0,
+          "expanded path linked the wrong local token");
+  const auto at = links.OnTypeMember({15, source.text.size()}, "make");
+  Require(at.start == source.text.find("make") && at.end == at.start + 4 &&
+              links.OnTypeMember({15, source.text.size()}, "mak").end == 0,
+          "nested generic method path matched the wrong token");
+  scopes.Pop();
+  Require(!scopes.HasLocalRoot("root.leaf"),
+          "popped local leaked into path lookup");
+}
+void TestDerefLink() {
+  ResolutionIndex index;
+  auto program = testing::CheckModule("fn method(){}");
+  auto& unit = *program.units.front();
+  Source source;
+  source.text = "x.method()";
+  source.path = "edit.agni";
+  BindingScopes scopes;
+  BodySymbols symbols(program, unit, source, scopes);
+  EditorLinks links(program, unit, source, scopes, symbols);
+  program.resolutions = &index;
+  Interface read;
+  read.name = "Read";
+  Interface write;
+  write.name = "Write";
+  program.lang_interfaces[static_cast<size_t>(LangItem::Deref)] = &read;
+  program.lang_interfaces[static_cast<size_t>(LangItem::DerefMut)] = &write;
+  Expr use;
+  use.text = "method";
+  use.span = {0, source.text.size()};
+  auto receiver = make_expr();
+  receiver->span = {0, 1};
+  receiver->type = Type{"u32"};
+  auto call = make_expr();
+  call->text = "deref";
+  auto* hop = call.get();
+  receiver->args.push_back(std::move(call));
+  links.RecordSyntheticCall(hop);
+  links.RecordDeref(*receiver, hop, Type{"i32"});
+  use.args.push_back(std::move(receiver));
+  Function bound;
+  const auto& method = unit.module.functions.front();
+  links.RecordRequirement(&bound, &unit, &method);
+  links.IndexCall(*hop, method, false);
+  Require(index.references.empty(), "synthetic dereference recorded a call");
+  links.IndexCall(use, bound, true);
+  Require(index.references.size() == 1 &&
+              index.references[0].target == unit.source->path &&
+              index.references[0].span.start == 2 &&
+              index.references[0].deref_note.find("Read::deref") !=
+                  std::string::npos,
+          "bound method lost its target or implicit deref chain");
+  hop->text = "deref_mut";
+  links.RefreshDerefNotes(hop);
+  Require(index.references[0].deref_note.find("Write::deref_mut") !=
+              std::string::npos,
+          "mutability upgrade left stale hover text");
+  index.references.clear();
+  links.RefreshDerefNotes(hop);
+  Require(index.references.empty(),
+          "discarded reference restored during refresh");
+}
+}  // namespace
+}  // namespace crux
+int main() {
+  try {
+    crux::TestDeclarationOwner();
+    crux::TestSourceLinks();
+    crux::TestDerefLink();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}
