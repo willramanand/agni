@@ -6,6 +6,7 @@
 #include "platform/environment.h"
 #include "platform/file_lock.h"
 #include "platform/files.h"
+#include "platform/o1_pipeline.h"
 #include "protocol/json_string.h"
 #include "source/filesystem_probe.h"
 #include "source/source_file.h"
@@ -298,22 +299,13 @@ std::string NoopToolchain::identity() const {
            "\ncompiler=" + compiler + "\nenvironment=" + environment + "\nlinker=" + linker;
 }
 
-std::string o1_pipeline_override() {
-    return EnvironmentValue("AGNI_INTERNAL_O1_PIPELINE").value_or("");
-}
-
-bool o1_pipeline_valid(std::string_view recipe) {
-    return recipe.size() <= 1024 &&
-           std::all_of(recipe.begin(), recipe.end(), [](char c) { return c > ' ' && c < 0x7f; });
-}
-
 std::string opt_option(int level) {
     std::string option = "-O" + std::to_string(level);
     if (level == 1) {
-        if (auto recipe = o1_pipeline_override(); !recipe.empty()) {
+        if (auto recipe = O1PipelineOverride(); !recipe.empty()) {
             // A refused recipe never builds (emit_object: malformed), so its fixed spelling
             // keys nothing a valid recipe could reuse, and no newline reaches a fingerprint.
-            option += o1_pipeline_valid(recipe) ? "[" + recipe + "]" : std::string("[!malformed]");
+            option += O1PipelineValid(recipe) ? "[" + recipe + "]" : std::string("[!malformed]");
         }
     }
     return option;

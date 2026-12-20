@@ -6,7 +6,7 @@
 #include "crash.hpp"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
-#include "noop.hpp"
+#include "platform/o1_pipeline.h"
 #include "native_tools.hpp"
 #include "platform/environment.h"
 #include "support/tool_name.h"
@@ -370,8 +370,8 @@ OptRecipe opt_recipe(const EmitOptions& options) {
                 true,
                 true};
     }
-    const std::string text = o1_pipeline_override();
-    if (!o1_pipeline_valid(text)) {
+    const std::string text = O1PipelineOverride();
+    if (!O1PipelineValid(text)) {
         return {};
     }
     if (text.empty()) {

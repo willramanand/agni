@@ -147,11 +147,6 @@ NoopToolchain noop_toolchain(const std::filesystem::path& compiler, std::string_
 // AGNI_INTERNAL_O1_PIPELINE (codegen/emit.cpp) is appended, so a measured recipe never reuses
 // another recipe's objects or executable.
 std::string opt_option(int level);
-// The AGNI_INTERNAL_O1_PIPELINE text (empty = the shipped O1 recipe).
-std::string o1_pipeline_override();
-// P2 a7: a recipe is printable ASCII without spaces, <= 1 KiB (it reaches newline-joined
-// fingerprints: cache_slot, the link identity); anything else is malformed.
-bool o1_pipeline_valid(std::string_view recipe);
 
 // The per-output cache slot (crux-cache-5) under the cache root; `option` = opt_option(level).
 std::filesystem::path cache_slot(const std::string& source_path,

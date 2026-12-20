@@ -687,3 +687,5 @@ src/stack.cpp,src/stack.cpp,base/concurrency,src/base/concurrency/stack.cc,3,all
 src/source.cpp,src/source/source_limits.cc,source,src/source/source_limits.cc,3,all,agni_stack,extract source contracts
 src/summary.hpp,src/model/body_effects.h,model,src/model/body_effects.h,6,all,,share effect records with checker and cache
 src/summary.cpp,src/model/body_effects.cc,model,src/model/body_effects.cc,6,all,crux_frontend,validate bounded effect records
+src/noop.hpp,src/platform/o1_pipeline.h,platform,src/platform/o1_pipeline.h,7,all,,O1 override contract shared with cache identity
+src/noop.cpp,src/platform/o1_pipeline.cc,platform,src/platform/o1_pipeline.cc,7,all,agni_platform,O1 override validation shared with cache identity
