@@ -872,3 +872,5 @@ src/stdlib_cache.cpp,src/cache/stdlib_format.cc,cache,src/cache/stdlib_format.cc
 src/stdlib_cache.hpp,src/cache/stdlib_format.h,cache,src/cache/stdlib_format.h,7,all,,split by responsibility
 src/checker.cpp,src/sema/generics/structural_bounds.h,sema,src/sema/generics/structural_bounds.h,6,all,,classify deferred nominal reads and validate structural bounds
 src/checker.cpp,src/sema/generics/structural_bounds.cc,sema,src/sema/generics/structural_bounds.cc,6,all,crux_frontend,classify deferred nominal reads and validate structural bounds
+src/checker.cpp,src/sema/generics/instance_borrows.h,sema,src/sema/generics/instance_borrows.h,6,all,,infer borrow traits and provenance for concrete instances
+src/checker.cpp,src/sema/generics/instance_borrows.cc,sema,src/sema/generics/instance_borrows.cc,6,all,crux_frontend,infer borrow traits and provenance for concrete instances
