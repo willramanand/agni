@@ -765,7 +765,7 @@ Value BorrowChecker::evaluate(const Expr& e, State& state, bool inspect) {
             std::string what =
                 "field selection would drop a linear value in another "
                 "field or the value itself";
-            what += linear_consume_hint(program, e.args[0]->type);
+            what += LinearConsumeHint(program, e.args[0]->type);
             diagnostic_rules::fail(
                 source, diagnostic_rules::linear_projection, e.span,
                 std::move(what), "select-field",

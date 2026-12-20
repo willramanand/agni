@@ -993,3 +993,4 @@ src/checker.cpp,src/sema/body/local_types.h,sema,src/sema/body/local_types.h,6,a
 src/checker.cpp,src/sema/body/local_types.cc,sema,src/sema/body/local_types.cc,6,all,crux_frontend,resolve type annotations against active lexical scopes
 src/checker.cpp,src/sema/body/references.h,sema,src/sema/body/references.h,6,all,,record resolved declarations and use spans without a second lookup
 src/checker.cpp,src/sema/body/references.cc,sema,src/sema/body/references.cc,6,all,crux_frontend,record resolved declarations and use spans without a second lookup
+src/checker.cpp,src/sema/linear.cc,sema,src/sema/linear.cc,6,all,crux_frontend,explain valid consumers of a nested linear value

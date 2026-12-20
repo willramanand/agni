@@ -301,7 +301,7 @@ void BorrowChecker::check_rollback(const Type& type,
 void BorrowChecker::fail_linear(const Local& local, std::string_view what,
                                 Span span, int id, std::string operation) {
   std::string message(what);
-  message += linear_consume_hint(program, local.type);
+  message += LinearConsumeHint(program, local.type);
   // Joins union pending paths, so the presence of a path alone is not proof.
   // A ready whole linear root carries its own obligation on every incoming
   // path. A field overwrite concerns the field, not its enclosing root.

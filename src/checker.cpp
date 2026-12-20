@@ -2411,64 +2411,6 @@ std::pair<Structure*, Enumeration*> find_template(Program& program, Unit& unit,
     }
     return {};
 }
-namespace {
-// DF.4a: the first linear-root struct inside `type` (depth-capped: `own` makes types recursive).
-const Structure* linear_root_structure(const Program& program, const Type& type, int depth) {
-    if (depth > 32 || !type.contains_linear()) {
-        return nullptr;
-    }
-    if (type.form == Type::Named) {
-        if (auto s = program.structures->find(type.name); s != program.structures->end()) {
-            if (type.traits->linear_root) {
-                return s->second;
-            }
-            for (const auto& field : s->second->fields) {
-                if (const auto* found = linear_root_structure(program, field.type, depth + 1)) {
-                    return found;
-                }
-            }
-        } else if (auto e = program.enumerations->find(type.name);
-                   e != program.enumerations->end()) {
-            for (const auto& variant : e->second->variants) {
-                for (const auto& field : variant.fields) {
-                    if (const auto* found = linear_root_structure(program, field.type, depth + 1)) {
-                        return found;
-                    }
-                }
-            }
-        }
-        return nullptr;
-    }
-    for (const Type* inner : {type.element.get(), type.error.get()}) {
-        if (inner) {
-            if (const auto* found = linear_root_structure(program, *inner, depth + 1)) {
-                return found;
-            }
-        }
-    }
-    return nullptr;
-}
-} // namespace
-std::string linear_hint_text(const Program& program, const Type& type) {
-    std::string hint = "; consume it by moving it (a by-value parameter or field, or a return)";
-    const Structure* root = linear_root_structure(program, type, 0);
-    if (!root) {
-        return hint;
-    }
-    const Structure* declared = root->instance_of ? root->instance_of : root;
-    hint += " or with ";
-    if (declared->linear_consumers.empty()) {
-        hint += "a by-value `self` method of ";
-        hint += declared->name;
-        hint += " in its module";
-        return hint;
-    }
-    for (size_t i = 0; i < declared->linear_consumers.size(); ++i) {
-        hint += i == 0 ? "" : " / ";
-        hint += declared->linear_consumers[i];
-    }
-    return hint;
-}
 const GenericParam* associated_type_bound_in(Program& program, Unit& owner,
                                              const AssociatedType& a);
 Type expand_generic_alias(Program& program, Unit& owner, const TypeAlias& alias,
@@ -9123,7 +9065,7 @@ class Checker : private FunctionContext {
         }
         if (concrete.contains_linear()) {
             std::string message = "a linear value cannot be placed in owned interface storage";
-            message += linear_consume_hint(program, concrete);
+            message += LinearConsumeHint(program, concrete);
             diagnostic_rules::fail(
                 s, diagnostic_rules::linear_storage, e->span, std::move(message), "allocate",
                 "Keep this value outside owned interface storage and consume it explicitly.");
@@ -14130,13 +14072,13 @@ class Checker : private FunctionContext {
     // DF.4a (spec 9 Linear): E0208 for a linear value that would end without a move.
     void fail_foreign_destructure(const Type& type, std::string_view what, Span span) {
         diagnostic_rules::fail(s, diagnostic_rules::linear_foreign, span,
-                               std::string(what) + linear_hint_text(program, type), "destructure",
+                               std::string(what) + LinearConsumeHint(program, type), "destructure",
                                "Use a consuming operation provided by the defining module.");
     }
     void fail_unconsumed(const Type& type, std::string_view what, Span span,
                          const Expr* value = nullptr, const char* operation = "match-pattern") {
         std::string message(what);
-        message += linear_hint_text(program, type);
+        message += LinearConsumeHint(program, type);
         if (value) {
             diagnostic_rules::fail(
                 s, diagnostic_rules::linear_unused, span, std::move(message), operation,
@@ -18493,7 +18435,7 @@ class Checker : private FunctionContext {
             // DF.4a (D-C319): an owner drops its payload, so a linear one could only leak.
             if (e->args[0]->type.contains_linear()) {
                 std::string message = "a linear value cannot be placed in owned storage (`new`)";
-                message += linear_consume_hint(program, e->args[0]->type);
+                message += LinearConsumeHint(program, e->args[0]->type);
                 diagnostic_rules::fail(
                     s, diagnostic_rules::linear_storage, e->span, std::move(message), "allocate",
                     "Keep this value outside owned storage and consume it explicitly.", {},
@@ -32883,8 +32825,5 @@ std::optional<SymbolReference> resolve_type_reference(Program& program, size_t u
         return {};
     }
     return {};
-}
-std::string linear_consume_hint(const Program& program, const Type& type) {
-    return linear_hint_text(program, type);
 }
 } // namespace crux
