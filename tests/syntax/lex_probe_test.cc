@@ -15,7 +15,6 @@
 #include <string_view>
 #include <vector>
 
-#include "diagnostics/stop.h"
 #include "model/ast.h"
 #include "model/module.h"
 #include "source/source_file.h"
@@ -23,6 +22,7 @@
 #include "syntax/layout.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
+#include "syntax/token.h"
 #include "syntax/trivia.h"
 
 namespace {
@@ -148,34 +148,12 @@ std::vector<size_t> ModuleEnds(const crux::Module& module) {
 // token starting where no lexer token does: the rest of a split `>>` / `>=`). A
 // lex or parse error: `error <code> <start> <end>`.
 int DumpRoles(crux::Source& source) {
-  try {
-    source.validate();
-    const auto tokens = crux::Lex(source);
-    crux::SyntaxLayout layout;
-    const auto module = crux::Parse(source, tokens, {.layout = &layout});
-    if (!source.diagnostics.empty()) {
-      throw crux::Stop{};
-    }
-    // `e <byte>` (S1 slice 5): statement ends, sorted, duplicates dropped (impl
-    // methods repeat their impl's annotation ends).
-    for (const size_t end : ModuleEnds(module)) {
-      std::printf("e %zu\n", end);
-    }
-    for (const auto& [byte, role] : layout.roles) {
-      std::printf("r %zu %d\n", byte, static_cast<int>(role));
-    }
-    size_t lexed = 0;
-    for (const auto& token : layout.tokens) {
-      while (lexed < tokens.size() &&
-             tokens[lexed].span.start < token.span.start) {
-        ++lexed;
-      }
-      if (lexed == tokens.size() ||
-          tokens[lexed].span.start != token.span.start) {
-        std::printf("s %zu\n", token.span.start);
-      }
-    }
-  } catch (const crux::Stop&) {
+  std::vector<crux::Token> tokens;
+  crux::SyntaxLayout layout;
+  crux::Module module;
+  if (!source.try_validate() || !crux::TryLex(source, tokens) ||
+      !crux::TryParse(source, tokens, module, {.layout = &layout}) ||
+      !source.diagnostics.empty()) {
     if (source.diagnostics.empty()) {
       std::fprintf(stderr, "parse stopped without a diagnostic\n");
       return 2;
@@ -186,6 +164,25 @@ int DumpRoles(crux::Source& source) {
         static_cast<int>(std::strtol(error.code.c_str() + 1, nullptr, 10)),
         error.span.start, error.span.end);
     return 1;
+  }
+  // `e <byte>` (S1 slice 5): statement ends, sorted, duplicates dropped (impl
+  // methods repeat their impl's annotation ends).
+  for (const size_t end : ModuleEnds(module)) {
+    std::printf("e %zu\n", end);
+  }
+  for (const auto& [byte, role] : layout.roles) {
+    std::printf("r %zu %d\n", byte, static_cast<int>(role));
+  }
+  size_t lexed = 0;
+  for (const auto& token : layout.tokens) {
+    while (lexed < tokens.size() &&
+           tokens[lexed].span.start < token.span.start) {
+      ++lexed;
+    }
+    if (lexed == tokens.size() ||
+        tokens[lexed].span.start != token.span.start) {
+      std::printf("s %zu\n", token.span.start);
+    }
   }
   return 0;
 }
@@ -210,23 +207,10 @@ int main(int argc, char** argv) try {
   if (roles) {
     return crux::run_on_frontend_stack([&] { return DumpRoles(source); });
   }
-  try {
-    source.validate();
-    // Tokens and trivia merged in source order; trivia kind = 8 + Trivia::Kind.
-    std::vector<crux::Trivia> trivia;
-    const auto tokens = crux::Lex(source, &trivia);
-    size_t next_trivia = 0;
-    for (const auto& token : tokens) {
-      while (next_trivia < trivia.size() &&
-             trivia[next_trivia].span.start < token.span.start + 1) {
-        const auto& piece = trivia[next_trivia++];
-        std::printf("%d %zu %zu\n", 8 + static_cast<int>(piece.kind),
-                    piece.span.start, piece.span.end);
-      }
-      std::printf("%d %zu %zu\n", static_cast<int>(token.kind),
-                  token.span.start, token.span.end);
-    }
-  } catch (const crux::Stop&) {
+  // Tokens and trivia merged in source order; trivia kind = 8 + Trivia::Kind.
+  std::vector<crux::Trivia> trivia;
+  std::vector<crux::Token> tokens;
+  if (!source.try_validate() || !crux::TryLex(source, tokens, &trivia)) {
     // `error <code number> <start> <end>`: the first diagnostic (E0007 -> 7)
     // and its span.
     if (source.diagnostics.empty()) {
@@ -240,6 +224,17 @@ int main(int argc, char** argv) try {
         error.span.start, error.span.end);
     std::fprintf(stderr, "lex error %s\n", error.code.c_str());
     return 1;
+  }
+  size_t next_trivia = 0;
+  for (const auto& token : tokens) {
+    while (next_trivia < trivia.size() &&
+           trivia[next_trivia].span.start < token.span.start + 1) {
+      const auto& piece = trivia[next_trivia++];
+      std::printf("%d %zu %zu\n", 8 + static_cast<int>(piece.kind),
+                  piece.span.start, piece.span.end);
+    }
+    std::printf("%d %zu %zu\n", static_cast<int>(token.kind), token.span.start,
+                token.span.end);
   }
   return 0;
 } catch (const std::exception& error) {

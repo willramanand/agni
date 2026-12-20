@@ -142,7 +142,10 @@ test "corpus_smoke" {
 
   crux::Source source{"corpus.agni", src_text, {}};
   try {
-    source.validate();
+    if (!source.try_validate()) {
+      std::cerr << "FAIL: corpus validate failed\n";
+      return false;
+    }
     auto tokens = crux::Lex(source);
     crux::Module parsed = crux::Parse(source, tokens);
     if (!source.diagnostics.empty()) {
@@ -192,7 +195,10 @@ pub async fn main(): i32 {
 }
 )CX";
     crux::Source l10_source{"l10_10_codec.agni", l10_10_src, {}};
-    l10_source.validate();
+    if (!l10_source.try_validate()) {
+      std::cerr << "FAIL: l10_10 validate failed\n";
+      return false;
+    }
     auto l10_tokens = crux::Lex(l10_source);
     crux::SyntaxLayout l10_layout;
     crux::Module l10_parsed =
@@ -252,7 +258,10 @@ bool TestRejectMalformedAndBounds() {
   crux::Source source{"tiny.agni",
                       "module tiny;\npub fn f(x: i32): i32 { return x + 1; }\n",
                       {}};
-  source.validate();
+  if (!source.try_validate()) {
+    std::cerr << "FAIL: tiny validate failed\n";
+    return false;
+  }
   auto tokens = crux::Lex(source);
   crux::Module parsed = crux::Parse(source, tokens);
   auto enc = crux::EncodeModuleAst(parsed);
@@ -455,7 +464,11 @@ bool TestDaemonAstCacheLifecycle() {
   crux::DaemonResetAstReuseCount();
 
   crux::Source s1{mod_path.string(), v1, {}};
-  s1.validate();
+  if (!s1.try_validate()) {
+    std::cerr << "FAIL: s1 validate failed\n";
+    fs::remove_all(work, ec);
+    return false;
+  }
   auto tok1 = crux::Lex(s1);
   crux::Module m1 = crux::Parse(s1, tok1);
   const auto st1 = crux::QueryFileStat(mod_path);

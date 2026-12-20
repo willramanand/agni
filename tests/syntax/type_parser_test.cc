@@ -46,7 +46,11 @@ void Require(bool value, const char* message) {
 Type ParseParameter(const std::string& spelling) {
   crux::Source source{
       "type-test.agni", "module types; fn f(value:" + spelling + "){}", {}};
-  auto module = crux::Parse(source, crux::Lex(source));
+  std::vector<crux::Token> tokens;
+  crux::Module module;
+  Require(crux::TryLex(source, tokens) &&
+              crux::TryParse(source, tokens, module),
+          "unexpected type parse error");
   Require(source.diagnostics.empty(), "unexpected type parse error");
   return module.functions.at(0).parameters.at(0).type;
 }
@@ -81,7 +85,7 @@ void SourcePositions() {
   crux::Source source{"positions.agni", first, {}};
   RequireScanned(source,
                  "unvalidated position must match a scan from the file start");
-  source.validate();
+  Require(source.try_validate(), "validate positions fixture");
   Require(source.line_starts.size() == 7,
           "validate must index every line start");
   RequireScanned(source,
@@ -98,9 +102,9 @@ void SourcePositions() {
   swapped.text = "a\nbcd\nef";
   RequireScanned(swapped,
                  "a same-size replacement must be scanned as it stands");
-  swapped.validate();
+  Require(swapped.try_validate(), "validate swapped fixture");
   swapped.text = "abcd\ne\nf";
-  swapped.validate();
+  Require(swapped.try_validate(), "re-validate swapped fixture");
   RequireScanned(swapped,
                  "re-validation must re-index a same-size replacement");
   // A size change after validation is detected and falls back to the scan.
@@ -119,7 +123,11 @@ void DeclarationCaptureScopes() {
                            fn another(stale: i32) {}
                            bench "fresh" (b: &mut test::Bencher) { discard fn(): i32 => 2; })",
                       {}};
-  auto module = crux::Parse(source, crux::Lex(source));
+  std::vector<crux::Token> tokens;
+  crux::Module module;
+  Require(crux::TryLex(source, tokens) &&
+              crux::TryParse(source, tokens, module),
+          "unexpected closure parse error");
   Require(source.diagnostics.empty(), "unexpected closure parse error");
   const auto& test = module.functions.at(4);
   const auto& bench = module.functions.at(5);
@@ -144,7 +152,11 @@ void SealedMethodClosureScopes() {
                            }
                            fn unrelated() { discard fn(v: T): T => v; })",
                       {}};
-  auto module = crux::Parse(source, crux::Lex(source));
+  std::vector<crux::Token> tokens;
+  crux::Module module;
+  Require(crux::TryLex(source, tokens) &&
+              crux::TryParse(source, tokens, module),
+          "unexpected sealed method parse error");
   Require(source.diagnostics.empty(), "unexpected sealed method parse error");
   const auto& bounded = module.functions.at(4).generics;
   Require(
@@ -242,7 +254,9 @@ void CheckTypeParser() {
       "y;}\n",
       {}};
   std::vector<crux::Trivia> trivia;
-  auto original_tokens = crux::Lex(preserved, &trivia);
+  std::vector<crux::Token> original_tokens;
+  Require(crux::TryLex(preserved, original_tokens, &trivia),
+          "lex layout fixture");
   std::vector<crux::Span> pieces;
   for (const auto& token : original_tokens) {
     if (token.kind != crux::Token::kEnd) {
@@ -264,7 +278,10 @@ void CheckTypeParser() {
   Require(position == preserved.text.size(),
           "lossless token stream must include trailing trivia");
   crux::SyntaxLayout layout;
-  crux::Parse(preserved, original_tokens, {.layout = &layout});
+  crux::Module parsed_layout;
+  Require(crux::TryParse(preserved, original_tokens, parsed_layout,
+                         {.layout = &layout}),
+          "layout collection must preserve parser acceptance");
   Require(preserved.diagnostics.empty(),
           "layout collection must preserve parser acceptance");
   size_t previous = 0;
@@ -404,7 +421,11 @@ void CheckTypeParser() {
         "type-test.agni",
         "module types; fn f(value:" + std::string(spelling) + "){}",
         {}};
-    auto module = crux::Parse(source, crux::Lex(source));
+    std::vector<crux::Token> tokens;
+    crux::Module module;
+    Require(crux::TryLex(source, tokens) &&
+                crux::TryParse(source, tokens, module),
+            "repeated optional suffixes must parse with diagnostics");
     Require(
         !source.diagnostics.empty() && source.diagnostics[0].code == "E0003",
         "repeated optional suffixes must be diagnosed");

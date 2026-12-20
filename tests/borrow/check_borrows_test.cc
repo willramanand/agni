@@ -11,7 +11,6 @@
 #include "borrow/check.h"
 #include "borrow/facts.h"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
 #include "model/function.h"
 #include "model/module.h"
 #include "model/program.h"
@@ -56,12 +55,7 @@ void Run(const Case& test, bool dense) {
   Require(source.diagnostics.empty(), "before borrowing");
   BorrowFacts facts;
   uint64_t work = 0;
-  bool stopped = false;
-  try {
-    check_borrows(program, work, false, &facts);
-  } catch (const Stop&) {
-    stopped = true;
-  }
+  const bool stopped = !TryCheckBorrows(program, work, false, &facts);
   Require(stopped == !test.error.empty() && program.borrows_checked &&
               program.borrow_run == 0 && borrow_facts_sink() == nullptr,
           "borrow pass cleanup");

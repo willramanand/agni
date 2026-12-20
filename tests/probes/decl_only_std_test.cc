@@ -69,12 +69,12 @@ fn plain_skippable(x: i32): i32 {
 }
 )";
     Source s_full{"ranges_full.agni", src, {}};
-    s_full.validate();
+    check_or_die(s_full.try_validate(), "ranges full validate clean");
     Module m_full = Parse(s_full, Lex(s_full));
     check_or_die(s_full.diagnostics.empty(), "ranges full parse clean");
 
     Source s_decl{"ranges_decl.agni", src, {}};
-    s_decl.validate();
+    check_or_die(s_decl.try_validate(), "ranges decl validate clean");
     Module m_decl = ParseDeclOnly(s_decl, Lex(s_decl));
     check_or_die(s_decl.diagnostics.empty(), "ranges decl parse clean");
 
@@ -132,7 +132,7 @@ fn Foo.inc(self: Foo): i32 { return self.x + 1; }
 drop fn Foo(self: &mut Foo) {}
 )";
     Source s{"closures.agni", src, {}};
-    s.validate();
+    check_or_die(s.try_validate(), "closures validate clean");
     Module m = ParseDeclOnly(s, Lex(s));
     check_or_die(s.diagnostics.empty(), "closures parse clean");
     check_or_die(has_closure_fn(m),
@@ -185,13 +185,13 @@ drop fn Foo(self: &mut Foo) {}
     const fs::path app_root = fs::temp_directory_path();
 
     Source e_decl{"app.agni", entry_text, {}};
-    e_decl.validate();
+    check_or_die(e_decl.try_validate(), "decl entry validate clean");
     Module m_decl_entry = Parse(e_decl, Lex(e_decl));
     Program p_decl = LoadProgramDeclOnlyStd(e_decl, std::move(m_decl_entry),
                                             app_root, nullptr, cfg);
 
     Source e_full{"app.agni", entry_text, {}};
-    e_full.validate();
+    check_or_die(e_full.try_validate(), "full entry validate clean");
     Module m_full_entry = Parse(e_full, Lex(e_full));
     Program p_full =
         LoadProgram(e_full, std::move(m_full_entry), app_root, nullptr, cfg);
@@ -241,7 +241,7 @@ drop fn Foo(self: &mut Foo) {}
 
     // Reload decl-only (since we reparsed above) and verify snapshot refusal.
     Source e_decl2{"app2.agni", entry_text, {}};
-    e_decl2.validate();
+    check_or_die(e_decl2.try_validate(), "decl2 entry validate clean");
     Module m_decl2 = Parse(e_decl2, Lex(e_decl2));
     Program p_decl2 = LoadProgramDeclOnlyStd(e_decl2, std::move(m_decl2),
                                              app_root, nullptr, cfg);

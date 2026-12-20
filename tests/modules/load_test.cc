@@ -21,7 +21,6 @@
 #include "daemon.hpp"
 #include "daemon/module_cache.h"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
 #include "driver/module_session.h"
 #include "driver/module_snapshots.h"
 #include "model/module.h"
@@ -39,6 +38,7 @@
 #include "support/stage_timer.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
+#include "syntax/token.h"
 #include "target.hpp"
 
 namespace crux {
@@ -79,8 +79,12 @@ struct Files final : SourceProvider {
 };
 
 Module Read(Source& entry) {
-  entry.validate();
-  return Parse(entry, Lex(entry));
+  Require(entry.try_validate(), "validate entry");
+  std::vector<Token> tokens;
+  Require(TryLex(entry, tokens), "lex entry");
+  Module module;
+  Require(TryParse(entry, tokens, module), "parse entry");
+  return module;
 }
 
 struct Reports final : LoadObserver {
@@ -98,36 +102,36 @@ struct Reports final : LoadObserver {
   bool ended = false;
 };
 
+const ModuleReuse kUnusedReuse{
+    [](const fs::path&, size_t, ModuleAstLookup&) -> bool {
+      throw std::runtime_error("unexpected lookup");
+    },
+    [](const BodySkips*, const fs::path&, const ModuleAstLookup&,
+       const Source&,
+       Module&) -> bool { throw std::runtime_error("unexpected reuse"); },
+    [](const fs::path&, const FileStatMeta&, const Source&,
+       const std::vector<Span>&, const Module&) {
+      throw std::runtime_error("unexpected publication");
+    }};
+
 void Observers() {
   Files files;
   files.open["helper.agni"] = "module helper;";
   // Overlay resolution never consults the daemon. Use a fresh observer per
   // walk, and ensure teardown occurs even when the final diagnostic stops the
   // load.
-  const ModuleReuse unused{
-      [](const fs::path&, size_t, ModuleAstLookup&) -> bool {
-        throw std::runtime_error("unexpected lookup");
-      },
-      [](const BodySkips*, const fs::path&, const ModuleAstLookup&,
-         const Source&,
-         Module&) -> bool { throw std::runtime_error("unexpected reuse"); },
-      [](const fs::path&, const FileStatMeta&, const Source&,
-         const std::vector<Span>&, const Module&) {
-        throw std::runtime_error("unexpected publication");
-      }};
   for (const bool fail : {false, true}) {
     Reports reports;
     SessionSnapshots snapshots(nullptr, nullptr, nullptr);
     auto entry = files.Entry(fail ? "module app; import helper; import missing;"
                                   : "module app; import helper;");
-    bool stopped = false;
-    try {
-      (void)DiscoverModules(entry, Read(entry), files.root, nullptr,
-                            BuildConfig{&host_target()}, unused, reports,
-                            snapshots, {.sources = &files});
-    } catch (const Stop&) {
-      stopped = true;
-    }
+    Program program;
+    const LoadOutcome outcome =
+        TryDiscoverModules(entry, Read(entry), files.root, nullptr,
+                           BuildConfig{&host_target()}, kUnusedReuse, reports,
+                           snapshots, {.sources = &files}, program);
+    Require(outcome != LoadOutcome::kCancelled, "unexpected cancellation");
+    const bool stopped = outcome == LoadOutcome::kStopped;
     Require(stopped == fail && reports.ended,
             "end progress after success and Stop");
     Require(
@@ -189,14 +193,16 @@ void Reject(const std::string& declaration, std::string_view code) {
   // pub(std) would instead trigger a parser diagnostic before admission.
   Require(entry.diagnostics.empty(), "clean admission input");
   parsed.std_only.emplace_back("hidden", Span{0, 6});
-  try {
-    (void)LoadProgram(entry, std::move(parsed), files.root);
-  } catch (const Stop&) {
-    Require(entry.diagnostics.size() == 1 && entry.diagnostics[0].code == code,
-            "admission order and identity");
-    return;
-  }
-  throw std::runtime_error("admitted reserved declaration");
+  Reports reports;
+  SessionSnapshots snapshots(nullptr, nullptr, nullptr);
+  Program program;
+  const LoadOutcome outcome =
+      TryDiscoverModules(entry, std::move(parsed), files.root, nullptr,
+                         BuildConfig{&host_target()}, kUnusedReuse, reports,
+                         snapshots, {}, program);
+  Require(outcome == LoadOutcome::kStopped, "admitted reserved declaration");
+  Require(entry.diagnostics.size() == 1 && entry.diagnostics[0].code == code,
+          "admission order and identity");
 }
 
 struct Lazy final : BodySkips {

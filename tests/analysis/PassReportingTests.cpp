@@ -91,7 +91,7 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
             const auto k_Report = crux::progress::CurrentPassReport();
             crux::check(program, false, nullptr, &k_Report);
             std::uint64_t work = 0;
-            crux::check_borrows(program, work, false, nullptr, &k_Report);
+            stopped = !crux::TryCheckBorrows(program, work, false, nullptr, &k_Report);
         }
         catch (const crux::Stop&)
         {
@@ -135,14 +135,7 @@ auto CheckRetry(std::size_t workers, std::uint64_t& work) -> bool
         const auto k_Report = crux::progress::CurrentPassReport();
         const auto k_Limit = crux::error_limit();
         crux::set_error_limit(1);
-        try
-        {
-            crux::check_borrows(program, work, false, nullptr, &k_Report);
-        }
-        catch (const crux::Stop&)
-        {
-            stopped = true;
-        }
+        stopped = !crux::TryCheckBorrows(program, work, false, nullptr, &k_Report);
         crux::set_error_limit(k_Limit);
     }
     const auto& errors = program.units.front()->source->diagnostics;
@@ -180,7 +173,10 @@ auto CheckReentry() -> bool
         }
     }
     std::uint64_t work = 0;
-    crux::check_borrows(program, work);
+    if (!crux::TryCheckBorrows(program, work))
+    {
+        return false;
+    }
     crux::OriginWork inner;
     const crux::PassReport k_Inner{{&inner, nullptr}};
     const crux::DirtyUnitInput k_Edit{1, "module util; pub fn value():i32{return 2;}", {}};
@@ -189,8 +185,11 @@ auto CheckReentry() -> bool
     {
         return false;
     }
-    const auto k_CheckInstance = crux::instance_borrow_checker(program, &work, k_Inner.m_Work);
-    k_CheckInstance(1, program.units[1]->module.functions.front());
+    const auto k_CheckInstance = crux::TryInstanceBorrowChecker(program, &work, k_Inner.m_Work);
+    if (!k_CheckInstance(1, program.units[1]->module.functions.front()))
+    {
+        return false;
+    }
     return inner.borrow_runs == 2 && outer.user.bodies_checked == 2 && outer.user.borrow_runs == 0 &&
            lines.str().starts_with("progress: check 2/2 ");
 }

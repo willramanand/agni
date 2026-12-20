@@ -36,7 +36,9 @@ bool CheckLocations() {
   if (!correct()) {
     return false;
   }
-  source.validate();
+  if (!source.try_validate()) {
+    return false;
+  }
   if (!correct() ||
       source.line_starts != std::vector<std::uint32_t>{0, 9, 11}) {
     return false;
@@ -47,25 +49,22 @@ bool CheckLocations() {
   if (source.position(2) != Position{2, 2}) {
     return false;
   }
-  source.validate();
+  if (!source.try_validate()) {
+    return false;
+  }
   return source.position(2) == Position{2, 2} &&
          source.line_starts == std::vector<std::uint32_t>{0, 1};
 }
 
 bool CheckInvalidUtf8() {
   crux::Source source{"bad.agni", "x\n\xff", {}};
-  try {
-    source.validate();
-  } catch (const std::exception&) {
-    if (source.diagnostics.size() != 1) {
-      return false;
-    }
-    const auto& error = source.diagnostics.front();
-    return error.code == "E0001" && error.span.start == 2 &&
-           error.span.end == 3 && error.sequence != 0 && error.location &&
-           error.location->start == Position{2, 1};
+  if (source.try_validate() || source.diagnostics.size() != 1) {
+    return false;
   }
-  return false;
+  const auto& error = source.diagnostics.front();
+  return error.code == "E0001" && error.span.start == 2 &&
+         error.span.end == 3 && error.sequence != 0 && error.location &&
+         error.location->start == Position{2, 1};
 }
 
 void RecordFailure(crux::Source& source, const char* code,

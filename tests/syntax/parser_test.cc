@@ -8,7 +8,6 @@
 
 #include "base/depth_limits.h"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -37,11 +36,17 @@ bool At(crux::Span span, std::size_t start, std::size_t end) {
 
 void CheckScanReport() {
   crux::Source source{"scan.agni", "module demo; fn main() {}", {}};
-  const auto tokens = crux::Lex(source);
+  std::vector<crux::Token> tokens;
+  Require(crux::TryLex(source, tokens), "lex scan fixture");
   std::ostringstream report;
-  crux::Parse(source, tokens, {.scan_report = &report});
-  crux::Parse(source, tokens, {.scan_report = nullptr});
-  crux::ParseDeclOnly(source, tokens, {.scan_report = &report});
+  crux::Module parsed;
+  Require(crux::TryParse(source, tokens, parsed, {.scan_report = &report}),
+          "parse scan fixture with report");
+  Require(crux::TryParse(source, tokens, parsed, {.scan_report = nullptr}),
+          "parse scan fixture without report");
+  Require(
+      crux::TryParseDeclOnly(source, tokens, parsed, {.scan_report = &report}),
+      "parse decl-only scan fixture");
   Require(report.str() ==
               "type-scan 0\nstatement-scan 0\n"
               "type-scan 0\nstatement-scan 0\n",
@@ -99,13 +104,17 @@ void CheckLazyBodies() {
       "unit.agni",
       "module demo; pub fn calc(x: i32): i32 { return x + 2 * 3; }",
       {}};
-  const auto tokens = crux::Lex(source);
-  const auto full = crux::Parse(source, tokens);
+  std::vector<crux::Token> tokens;
+  Require(crux::TryLex(source, tokens), "lex lazy fixture");
+  crux::Module full;
+  Require(crux::TryParse(source, tokens, full), "parse lazy fixture");
   Require(full.name == "demo" && full.functions.size() == 1 &&
               full.functions.front().body_portable,
           "portable free function");
   CheckFunction(full.functions.front());
-  auto declaration = crux::ParseDeclOnly(source, tokens);
+  crux::Module declaration;
+  Require(crux::TryParseDeclOnly(source, tokens, declaration),
+          "parse decl-only lazy fixture");
   auto& fn = declaration.functions.at(0);
   Require(At(fn.lazy_body, 38, 59) && fn.body && fn.body->statements.empty(),
           "skipped declaration body");
@@ -114,7 +123,8 @@ void CheckLazyBodies() {
               (*skipped)[skipped->size() - 2].text == crux::kLazyBodyText &&
               !crux::LexSkipping(source, {{38, 60}}),
           "lazy lexer range and invalid end");
-  auto replay = crux::Parse(source, *skipped);
+  crux::Module replay;
+  Require(crux::TryParse(source, *skipped, replay), "parse lazy replay");
   auto& pending = replay.functions.at(0);
   const auto* original = pending.body.get();
   source.text[47] = ')';
@@ -134,8 +144,10 @@ void CheckLazyBodies() {
 
 void CheckEntry() {
   crux::Source source{"entry.agni", "module demo; async fn main() {}", {}};
-  const auto tokens = crux::Lex(source);
-  const auto module = crux::Parse(source, tokens);
+  std::vector<crux::Token> tokens;
+  Require(crux::TryLex(source, tokens), "lex entry fixture");
+  crux::Module module;
+  Require(crux::TryParse(source, tokens, module), "parse entry fixture");
   Require(module.functions.size() == 2 &&
               module.functions[0].name == "$main_op" &&
               module.functions[1].name == "main" && module.functions[1].body &&
@@ -143,7 +155,9 @@ void CheckEntry() {
               module.imports.size() == 1 && module.imports[0].alias == "$task",
           "async entry synthesis");
   crux::SyntaxLayout layout;
-  const auto written = crux::Parse(source, tokens, {.layout = &layout});
+  crux::Module written;
+  Require(crux::TryParse(source, tokens, written, {.layout = &layout}),
+          "parse entry layout fixture");
   Require(source.diagnostics.empty() && written.functions.size() == 1 &&
               written.functions.front().name == "main" &&
               written.imports.empty() && layout.tokens.size() == 10,
@@ -155,7 +169,11 @@ void CheckRecovery() {
                       "module demo; fn broken() { let x = ; } fn also() { let "
                       "y = ; } fn next() {}",
                       {}};
-  const auto module = crux::Parse(source, crux::Lex(source));
+  std::vector<crux::Token> tokens;
+  crux::Module module;
+  Require(crux::TryLex(source, tokens) &&
+              crux::TryParse(source, tokens, module),
+          "parse recovery fixture");
   Require(module.functions.size() == 3 &&
               module.functions.back().name == "next" &&
               At(module.functions.back().span, 63, 75) &&
@@ -169,15 +187,13 @@ void CheckRecovery() {
   }
   crux::Source unterminated{
       "text.agni", "module demo; fn bad() { let x = \"unfinished; }", {}};
-  try {
-    crux::Lex(unterminated);
-    throw std::runtime_error("accepted unterminated string");
-  } catch (const crux::Stop&) {
-    const auto& error = unterminated.diagnostics.at(0);
-    Require(error.code == "E0007" && At(error.span, 32, 46) &&
-                error.message == "unterminated text literal",
-            "lexer error code, message and span");
-  }
+  std::vector<crux::Token> bad_tokens;
+  Require(!crux::TryLex(unterminated, bad_tokens),
+          "accepted unterminated string");
+  const auto& error = unterminated.diagnostics.at(0);
+  Require(error.code == "E0007" && At(error.span, 32, 46) &&
+              error.message == "unterminated text literal",
+          "lexer error code, message and span");
 }
 
 void CheckRecoverySites() {
@@ -185,7 +201,11 @@ void CheckRecoverySites() {
                        "module demo; interface I { fn bad(:i32); fn "
                        "other(:i32); fn good(); } fn next() {}",
                        {}};
-  const auto module = crux::Parse(members, crux::Lex(members));
+  std::vector<crux::Token> member_tokens;
+  crux::Module module;
+  Require(crux::TryLex(members, member_tokens) &&
+              crux::TryParse(members, member_tokens, module),
+          "parse member recovery fixture");
   const auto& interface = module.interfaces.at(0);
   Require(interface.poisoned && interface.placeholder &&
               interface.requirements.size() == 1 &&
@@ -202,7 +222,11 @@ void CheckRecoverySites() {
 
   crux::Source declarations{
       "declarations.agni", "module demo; fn broken(:i32) {} fn next() {}", {}};
-  const auto partial = crux::Parse(declarations, crux::Lex(declarations));
+  std::vector<crux::Token> decl_tokens;
+  crux::Module partial;
+  Require(crux::TryLex(declarations, decl_tokens) &&
+              crux::TryParse(declarations, decl_tokens, partial),
+          "parse declaration recovery fixture");
   Require(partial.functions.size() == 2 && partial.functions[0].poisoned &&
               partial.functions[0].name == "broken" &&
               partial.functions[1].name == "next" &&
@@ -214,7 +238,11 @@ void CheckRecoverySites() {
                           "module demo; fn first() { let x = 1 < 2 < 3; 1 = 2; "
                           "return; } fn next() {}",
                           {}};
-  const auto body = crux::Parse(statements, crux::Lex(statements));
+  std::vector<crux::Token> stmt_tokens;
+  crux::Module body;
+  Require(crux::TryLex(statements, stmt_tokens) &&
+              crux::TryParse(statements, stmt_tokens, body),
+          "parse statement recovery fixture");
   Require(body.functions.at(0).partial_body && body.functions[0].body &&
               body.functions[0].body->statements.size() == 1 &&
               body.functions[0].body->statements.front()->kind ==
@@ -230,7 +258,11 @@ void CheckRecoverySites() {
                       "module demo; fn first() { return if a { let x = ; 1 } "
                       "else { 2 }; } fn next() {}",
                       {}};
-  const auto arms = crux::Parse(nested, crux::Lex(nested));
+  std::vector<crux::Token> nested_tokens;
+  crux::Module arms;
+  Require(crux::TryLex(nested, nested_tokens) &&
+              crux::TryParse(nested, nested_tokens, arms),
+          "parse nested recovery fixture");
   const auto& statement = arms.functions.at(0).body->statements.at(0);
   Require(statement->expr && At(statement->expr->span, 33, 64) &&
               arms.functions.at(1).name == "next" &&
@@ -246,12 +278,11 @@ void CheckRecoveryLimit() {
   } restore;
   crux::set_error_limit(1);
   auto stopped = [](crux::Source& source) {
-    try {
-      crux::Parse(source, crux::Lex(source));
-    } catch (const crux::Stop&) {
-      return;
-    }
-    throw std::runtime_error("fatal parse resumed");
+    std::vector<crux::Token> tokens;
+    crux::Module module;
+    Require(crux::TryLex(source, tokens) &&
+                !crux::TryParse(source, tokens, module),
+            "fatal parse resumed");
   };
   crux::Source statement{
       "limit.agni", "module demo; fn broken() { let x = ; } fn next() {}", {}};
@@ -291,17 +322,17 @@ void CheckNesting() {
       "module demo; fn f() { let x = " + std::string(limit + 5, '(') + "1" +
           std::string(limit + 5, ')') + "; }",
       {}};
-  try {
-    crux::Parse(source, crux::Lex(source));
-    throw std::runtime_error("accepted excessive nesting");
-  } catch (const crux::Stop&) {
-    const auto& error = source.diagnostics.at(0);
-    Require(error.code == "E0002" && At(error.span, limit + 28, limit + 29) &&
-                error.message ==
-                    "nesting exceeds the compiler's stack-derived limit of " +
-                        std::to_string(limit) + " levels",
-            "stack-derived rejection boundary");
-  }
+  std::vector<crux::Token> tokens;
+  crux::Module module;
+  Require(crux::TryLex(source, tokens) &&
+              !crux::TryParse(source, tokens, module),
+          "accepted excessive nesting");
+  const auto& error = source.diagnostics.at(0);
+  Require(error.code == "E0002" && At(error.span, limit + 28, limit + 29) &&
+              error.message ==
+                  "nesting exceeds the compiler's stack-derived limit of " +
+                      std::to_string(limit) + " levels",
+          "stack-derived rejection boundary");
 }
 }  // namespace
 

@@ -1891,7 +1891,12 @@ int deep(const fs::path& entry_path) {
     require(text.has_value(), "deep: cannot read " + entry_path.string());
     source.text = std::move(*text);
     try {
-        source.validate();
+        if (!source.try_validate()) {
+            for (const auto& diagnostic : source.diagnostics) {
+                std::cout << diagnostic.code << ": " << diagnostic.message << '\n';
+            }
+            return 1;
+        }
         auto tokens = Lex(source);
         auto module = Parse(source, tokens);
         auto program = LoadProgram(source, std::move(module), entry_path.parent_path());

@@ -70,7 +70,9 @@ using BorrowOutcome = std::vector<std::pair<std::string, size_t>>;
     size_t first = 0;
     bool borrowing = false;
     try {
-        source.validate();
+        if (!source.try_validate()) {
+            return std::nullopt;
+        }
         auto tokens = Lex(source);
         auto module = Parse(source, tokens);
         const bool syntax_failed = !source.diagnostics.empty();
@@ -133,7 +135,9 @@ void run_stage(crux::Source& source) {
         }
         return;
     }
-    source.validate();
+    if (!source.try_validate()) {
+        throw Stop{};
+    }
     if constexpr (CRUX_FUZZ_STAGE == 4) {
         try {
 #ifdef CRUX_FUZZ_INJECT_F0001

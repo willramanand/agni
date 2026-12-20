@@ -73,7 +73,10 @@ auto ReadInputs(const Fs::path& root) -> bool
                let dir = @build::embed_dir("assets");
            })",
                        {}};
-    entry.validate();
+    if (!entry.try_validate())
+    {
+        return false;
+    }
     const auto k_Program = crux::LoadProgram(entry, ParseFixture(entry), root);
     if (!entry.diagnostics.empty() || k_Program.units.size() != 1)
     {
@@ -119,7 +122,10 @@ auto RecoverInOrder(const Fs::path& root) -> bool
             let valid = @build::embed_text("valid.txt");
         })",
                        {}};
-    entry.validate();
+    if (!entry.try_validate())
+    {
+        return false;
+    }
     const DiskSources k_Files;
     const auto k_Program =
         crux::LoadProgramPartial(entry, ParseFixture(entry), root, nullptr, crux::host_target(), k_Files);

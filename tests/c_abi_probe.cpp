@@ -58,7 +58,11 @@ static int probe(int argc, char** argv) {
             crux::Source source{path.string(), *contents, {}};
             crux::Program program;
             try {
-                source.validate();
+                if (!source.try_validate()) {
+                    source.report(false, {}, "check", target.name);
+                    std::fputs("probe failed: diagnostic\n", stderr);
+                    return 1;
+                }
                 auto tokens = crux::Lex(source);
                 auto module = crux::Parse(source, tokens);
                 program = crux::LoadProgram(source, std::move(module), path.parent_path(), nullptr,

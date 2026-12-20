@@ -29,7 +29,7 @@ constexpr const char* entry_text = "module main;\n"
                                    "fn helper(): i32 { return 1; }\n"
                                    "fn main(): i32 { return helper(); }\n";
 Module parsed(Source& source) {
-    source.validate();
+    require(source.try_validate(), "the fixture validates");
     auto tokens = Lex(source);
     auto module = Parse(source, tokens);
     require(source.diagnostics.empty(), "the fixture parses");
