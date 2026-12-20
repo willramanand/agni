@@ -108,10 +108,16 @@ std::optional<std::string> ReflectDescriptor(const Program& program,
           " has no layout here";
     return std::nullopt;
   }
+  const uint64_t total_size = types.alloc_size(*laid);
+  const uint64_t total_align = types.alignment(*laid);
+  if (types.has_error()) {
+    why = std::string(types.error());
+    return std::nullopt;
+  }
   std::string text = structure.name;
   text += '\0';
-  text += std::to_string(types.alloc_size(*laid)) + '\0';
-  text += std::to_string(types.alignment(*laid)) + '\0';
+  text += std::to_string(total_size) + '\0';
+  text += std::to_string(total_align) + '\0';
   for (size_t i = 0; i < structure.fields.size(); ++i) {
     const Field& field = structure.fields[i];
     if (!field.public_symbol) {
@@ -125,8 +131,13 @@ std::optional<std::string> ReflectDescriptor(const Program& program,
       why = std::string(types.error());
       return std::nullopt;
     }
+    const uint64_t field_size = shape ? types.alloc_size(*shape) : 0;
+    if (types.has_error()) {
+      why = std::string(types.error());
+      return std::nullopt;
+    }
     text += std::to_string(*field_offset) + '\0';
-    text += std::to_string(shape ? types.alloc_size(*shape) : 0) + '\0';
+    text += std::to_string(field_size) + '\0';
     text += std::to_string(ReflectKind(program, field.type)) + '\0';
     // L-7 slice 2: `1` when the field is an optional `X?`, then its
     // `@link::name` text (empty without one), for std::dylib's symbol tables.

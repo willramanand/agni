@@ -247,6 +247,13 @@ Addr FunctionBuilder::at(const Addr& base, const std::vector<size_t>& path) {
           inner_align(types, base.align, 0, target)};
 }
 void FunctionBuilder::store_leaves(const Value& flat, const Addr& dest) {
+  if (has_error()) {
+    return;
+  }
+  if (!dest.pointee) {
+    types.fail_null_type();
+    return;
+  }
   if (!expect("store_leaves", types.flat(dest.pointee), flat.type)) {
     return;
   }
@@ -264,6 +271,10 @@ void FunctionBuilder::store_leaves(const Value& flat, const Addr& dest) {
 }
 std::vector<Value> FunctionBuilder::load_leaves(const Addr& from) {
   if (has_error()) {
+    return {};
+  }
+  if (!from.pointee) {
+    types.fail_null_type();
     return {};
   }
   const auto& all = types.leaves(from.pointee);
@@ -327,6 +338,10 @@ Addr FunctionBuilder::offset(const Addr& base, const Value& index) {
   if (!expect("offset index", types.i64(), index.type)) {
     return {};
   }
+  if (!base.pointee) {
+    types.fail_null_type();
+    return {};
+  }
   const std::vector<std::pair<IrType, Ref>> indices{{types.i64(), index.ref}};
   return {gep(base.pointee, base.ptr, indices, true), base.pointee, base.root};
 }
@@ -335,6 +350,10 @@ Value FunctionBuilder::pointer_offset(const Value& base, IrType element,
                                       const Value& index, bool inbounds) {
   if (!expect("pointer offset base", types.ptr(), base.type) ||
       !expect("pointer offset index", types.i64(), index.type)) {
+    return {};
+  }
+  if (!element) {
+    types.fail_null_type();
     return {};
   }
   const std::vector<std::pair<IrType, Ref>> indices{{types.i64(), index.ref}};
@@ -358,6 +377,10 @@ Value FunctionBuilder::raw_load(IrType type, const Value& pointer,
 void FunctionBuilder::raw_store(const Value& value, const Value& pointer,
                                 unsigned align, bool is_volatile) {
   if (!expect("raw store pointer", types.ptr(), pointer.type)) {
+    return;
+  }
+  if (!value.type) {
+    types.fail_null_type();
     return;
   }
   emit().store_access(value.type, value.ref, pointer.ref, align, is_volatile);
@@ -453,6 +476,10 @@ void FunctionBuilder::raw_memory(const char* intrinsic, const Value& dest,
                                  const Value& source, const Value& bytes) {
   if (!expect("raw memory dest", types.ptr(), dest.type) ||
       !expect("raw memory size", types.i64(), bytes.type)) {
+    return;
+  }
+  if (!source.type) {
+    types.fail_null_type();
     return;
   }
   const auto& callee =

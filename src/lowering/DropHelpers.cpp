@@ -134,7 +134,7 @@ void Backend::EmitDrop(const Type& type)
     else if (type.form == Type::Owner)
     {
         auto payload = fn.load(k_Object);
-        drop_at(*type.element, Addr::assume(payload, ir(*type.element)));
+        drop_at(*type.element, Addr::assume(types, payload, ir(*type.element)));
         auto labelText = box_label(*type.element).value(types);
         // R5.1a: the block's size + align pick the matching free (_aligned_free above 16).
         const auto k_Held = ir(*type.element);

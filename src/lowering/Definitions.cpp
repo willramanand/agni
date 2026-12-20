@@ -1,6 +1,7 @@
 #include "lowering/backend.hpp"
 #include <cstddef>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -186,6 +187,10 @@ void Backend::EmitDefinition(DefinitionState& state, size_t i)
     {
         // Fault injection: an i64 stored through a pointer to i32 must never print.
         fn.store(fn.integer(types.i64(), "0"), fn.stack_slot("%crux.fault", types.i32()));
+        if (fn.has_error())
+        {
+            throw std::logic_error(std::string(fn.error()));
+        }
     }
     if (f.async_op)
     {

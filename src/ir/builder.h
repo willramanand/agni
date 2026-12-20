@@ -294,7 +294,7 @@ struct Addr {
   // Escape hatch (counted by scripts/check_lowering_escapes.py): a pointer
   // whose pointee the IR erases by design, such as slice data, allocation
   // results and references. Its root is itself.
-  static Addr assume(const Value& pointer, IrType pointee);
+  static Addr assume(IrTypes& types, const Value& pointer, IrType pointee);
   Value value(const IrTypes& types) const { return {types.ptr(), ptr}; }
   // False for a default Addr (no place).
   explicit operator bool() const { return static_cast<bool>(ptr); }

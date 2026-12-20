@@ -3,8 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <functional>
 #include <optional>
 #include <string>
@@ -43,15 +41,19 @@ bool same_shape(IrType a, IrType b) {
 }
 }  // namespace
 
-Addr Addr::assume(const Value& pointer, IrType pointee) {
-  if (!pointer.type || pointer.type->kind != IrTypeNode::Ptr) {
-    const std::string got =
-        pointer.type ? pointer.type.text() : std::string("null");
-    std::fprintf(
-        stderr,
-        "internal error: IR type mismatch: assume: expected ptr, got %s\n",
-        got.c_str());
-    std::abort();
+Addr Addr::assume(IrTypes& types, const Value& pointer, IrType pointee) {
+  if (types.has_error()) {
+    return {};
+  }
+  if (!pointer.type) {
+    types.fail_null_type();
+    return {};
+  }
+  if (pointer.type->kind != IrTypeNode::Ptr) {
+    types.fail(
+        "internal error: IR type mismatch: assume: expected ptr, got " +
+        pointer.type.text());
+    return {};
   }
   return {pointer.ref, pointee, pointer.ref};
 }
@@ -714,10 +716,18 @@ Value FunctionBuilder::intrinsic_call(const std::string& intrinsic,
   if (has_error()) {
     return {};
   }
+  if (!returns) {
+    types.fail_null_type();
+    return {};
+  }
   std::vector<IrType> parameters;
   std::vector<Arg> args;
   parameters.reserve(arguments.size());
   for (const auto& argument : arguments) {
+    if (!argument.type) {
+      types.fail_null_type();
+      return {};
+    }
     parameters.push_back(argument.type);
     args.emplace_back(argument);
   }
@@ -732,6 +742,10 @@ Value FunctionBuilder::intrinsic_call(const std::string& intrinsic,
 Value FunctionBuilder::phi(
     IrType type, const std::vector<std::pair<Value, std::string>>& incoming) {
   if (has_error()) {
+    return {};
+  }
+  if (!type) {
+    types.fail_null_type();
     return {};
   }
   std::vector<std::pair<Ref, std::string>> edges;

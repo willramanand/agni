@@ -513,7 +513,7 @@ Value Backend::call_value(const Expr& call, const Addr& dest) {
     return value;
 }
 Value Backend::vtable_slot(const Value& table, std::size_t count, std::size_t index) {
-    const auto slots = Addr::assume(table, types.array(count, types.ptr()));
+    const auto slots = Addr::assume(types, table, types.array(count, types.ptr()));
     return fn.load(fn.element(slots, fn.integer(types.i64(), std::to_string(index)), true));
 }
 Value Backend::dynamic_call(const Expr& call, const std::vector<Arg>& operands, const Addr& dest) {

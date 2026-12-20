@@ -34,12 +34,12 @@
 namespace crux::lowering {
 // A runtime allocation (crux_allocate / crux_try_allocate) is untyped memory that now holds
 // the payload: the one escape both `new` paths share.
-Addr allocation(const Value& pointer, IrType payload) {
-    return Addr::assume(pointer, payload);
+Addr allocation(IrTypes& types, const Value& pointer, IrType payload) {
+    return Addr::assume(types, pointer, payload);
 }
 Addr Backend::referent(const Expr& reference, const Type& type) {
     // A reference erases its referent's type in the IR.
-    return Addr::assume(expression(reference), ir(type));
+    return Addr::assume(types, expression(reference), ir(type));
 }
 Addr Backend::address(const Expr& e) {
     switch (e.kind) {
@@ -261,7 +261,7 @@ Value Backend::expression_value(const Expr& e) {
             {fn.size_of(held), fn.integer(types.i64(), std::to_string(types.alignment(held))),
              label, source_global.value(types), fn.integer(types.i32(), std::to_string(ln)),
              fn.integer(types.i32(), std::to_string(col))});
-        auto pointer = allocation(*allocated, ir(payload));
+        auto pointer = allocation(types, *allocated, ir(payload));
         if (in_memory) {
             copy(pointer, built);
         } else {

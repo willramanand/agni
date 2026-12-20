@@ -178,7 +178,7 @@ void Backend::lower_async_poll(const Function& p) {
     frame.done = false;
     const auto self = fn.load(locals.at(p.parameters[0].symbol).slot);
     frame.cx = fn.load(locals.at(p.parameters[1].symbol).slot);
-    const auto base = Addr::assume(self, ir(op.type));
+    const auto base = Addr::assume(types, self, ir(op.type));
     // Every frame address is computed here, in the entry block, so it dominates each resume.
     std::vector<const Stmt*> defers;
     if (f.body) {
@@ -594,7 +594,7 @@ void Backend::await_binding(const Stmt& st, bool shielded) {
     flush_temporaries();
 }
 Addr Backend::frame_cx_addr(const Structure& cx_struct) {
-    return Addr::assume(async_frame->cx, ir(cx_struct.type));
+    return Addr::assume(types, async_frame->cx, ir(cx_struct.type));
 }
 void Backend::emit_async_defers() {
     auto& frame = *async_frame;

@@ -613,12 +613,20 @@ uint64_t IrTypes::alignment(IrType type) const {
       break;
     case IrTypeNode::Array:
       result = alignment(type->element);
+      if (has_error()) {
+        return 0;
+      }
       break;
-    case IrTypeNode::Vector:
+    case IrTypeNode::Vector: {
       // H7.3 (D-H7.2, D903): `<3 x float>` = 16 / 16, as clang `vector_size`
       // and LLVM x86-64 / riscv64 datalayouts (aarch64 cap 16 waits for H7.0b).
-      result = std::bit_ceil(type->length * alloc_size(type->element));
+      const uint64_t elem_size = alloc_size(type->element);
+      if (has_error()) {
+        return 0;
+      }
+      result = std::bit_ceil(type->length * elem_size);
       break;
+    }
     case IrTypeNode::Struct: {
       const auto* body = fields(type);
       if (!body) {
@@ -626,13 +634,20 @@ uint64_t IrTypes::alignment(IrType type) const {
       }
       uint64_t align = 1;
       for (auto field : *body) {
-        align = std::max(align, alignment(field));
+        const uint64_t field_align = alignment(field);
+        if (has_error() || field_align == 0) {
+          return 0;
+        }
+        align = std::max(align, field_align);
       }
       result = align;
       break;
     }
     case IrTypeNode::Void:
       break;
+  }
+  if (has_error()) {
+    return 0;
   }
   if (result == 0) {
     fail("internal error: IR type mismatch: no layout for " + type.text());

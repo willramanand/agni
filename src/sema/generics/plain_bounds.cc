@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -254,7 +255,7 @@ bool PlainRule(const Program& program, const Type& t,
   for (size_t i = 0; i < structure.fields.size(); ++i) {
     const auto field_offset = lowering::FieldOffset(types, *whole, {i});
     if (!field_offset) {
-      return fail([&] { return std::string(types.error()); });
+      throw std::logic_error(std::string(types.error()));
     }
     placed.emplace_back(*field_offset, i);
   }

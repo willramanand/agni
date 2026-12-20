@@ -104,9 +104,14 @@ std::optional<IrType> UnionBody(IrTypes& types, const Structure& structure,
     if (!value) {
       return std::nullopt;
     }
+    const uint64_t member_size = types.alloc_size(*value);
+    const uint64_t member_align = types.alignment(*value);
+    if (types.has_error()) {
+      return std::nullopt;
+    }
     members.push_back(*value);
     sizes.push_back(layout::FieldAligned(
-        {types.alloc_size(*value), types.alignment(*value)},
+        {member_size, member_align},
         layout::RecordAlignment(member.annotations)));
   }
   const auto whole = layout::Aligned(
@@ -180,8 +185,13 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
           if (!value) {
             return std::nullopt;
           }
+          const uint64_t member_size = types.alloc_size(*value);
+          const uint64_t member_align = types.alignment(*value);
+          if (types.has_error()) {
+            return std::nullopt;
+          }
           own.push_back(layout::FieldLayout(
-              {types.alloc_size(*value), types.alignment(*value)},
+              {member_size, member_align},
               *found->second, member, *program.target));
         }
         const auto whole = layout::Aligned(
@@ -213,6 +223,9 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
         // multiple of N; IrTypes::physical maps field numbers past the markers
         // (D698).
         const auto natural = types.alignment(*value);
+        if (types.has_error()) {
+          return std::nullopt;
+        }
         // H3.2b: the engine's per-target rule (src/ir/record_layout.h
         // FieldAlignment, L13).
         const auto want = layout::FieldAlignment(natural, *found->second,
@@ -225,7 +238,11 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
           if (want > 1) {
             fields.push_back(types.align_marker(want));
           }
-          fields.push_back(types.array(types.alloc_size(*value), types.i8()));
+          const uint64_t member_size = types.alloc_size(*value);
+          if (types.has_error()) {
+            return std::nullopt;
+          }
+          fields.push_back(types.array(member_size, types.i8()));
           continue;
         }
         if (want > natural) {
@@ -237,7 +254,11 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
       // zero-byte marker (src/ir/record_layout.h); at or below it (L2) the body
       // is today's, no IR change.
       const auto raise = layout::RecordAlignment(found->second->annotations);
-      if (raise > types.alignment(types.literal(fields, false))) {
+      const auto current_align = types.alignment(types.literal(fields, false));
+      if (types.has_error()) {
+        return std::nullopt;
+      }
+      if (raise > current_align) {
         fields.push_back(types.align_marker(raise));
       }
       return types.literal(fields, false);

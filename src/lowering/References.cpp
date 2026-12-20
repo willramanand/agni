@@ -21,7 +21,7 @@ std::pair<Addr, Value> Backend::array_storage(const Expr& base) {
         }
         const auto view = expression(*base.args[0]);
         // Slice data erases its element type in the IR.
-        auto data = Addr::assume(fn.extract(view, 0), ir(*base.type.element));
+        auto data = Addr::assume(types, fn.extract(view, 0), ir(*base.type.element));
         return {data, fn.extract(view, 1)};
     }
     auto pointer = address(base);
@@ -282,7 +282,7 @@ Value Backend::attempt_new(const Expr& e, const Addr& dest) {
     finish_return();
     begin(success);
     pending_temporaries = std::move(temporaries);
-    auto pointer = allocation(allocated, held);
+    auto pointer = allocation(types, allocated, held);
     copy(pointer, built);
     auto owner = pointer.value(types);
     if (dest) {

@@ -176,6 +176,10 @@ Addr ModuleBuilder::external_global(const std::string& name, IrType type,
   if (has_error()) {
     return {};
   }
+  if (!type) {
+    types.fail_null_type();
+    return {};
+  }
   const auto ref = sink.external_global(name, type, dllimport);
   return {ref, type, ref};
 }
@@ -184,6 +188,10 @@ Addr ModuleBuilder::static_storage(const std::string& name, IrType value,
                                    bool define, bool writable, uint64_t align,
                                    ThreadLocal tls) {
   if (has_error()) {
+    return {};
+  }
+  if (!value) {
+    types.fail_null_type();
     return {};
   }
   const auto storage = types.array(size, types.i8());
