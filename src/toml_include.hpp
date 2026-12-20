@@ -27,6 +27,7 @@
     ((expr) ? static_cast<void>(0) : crux_toml_assert_failed(#expr, __FILE__, __LINE__))
 #endif
 
+#define TOML_EXCEPTIONS 0
 #include <toml.hpp> // IWYU pragma: export
 
 namespace crux {
@@ -35,8 +36,6 @@ struct TomlParseError {
   std::size_t line = 0;
 };
 // Parse TOML without propagating toml::parse_error across exception-free TUs.
-// Defined out of line in crux_frontend with the repository's TOML_EXCEPTIONS
-// ABI so mixed translation units never collide on toml++ internal types.
 std::expected<toml::table, TomlParseError> TryParseToml(
     std::string_view text, std::string_view source_path = {});
 }  // namespace crux

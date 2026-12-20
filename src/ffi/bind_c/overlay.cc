@@ -12,16 +12,7 @@
 #include <utility>
 
 #include "platform/files.h"
-#ifndef TOML_EXCEPTIONS
-#define TOML_EXCEPTIONS 0
-#endif
-// Keep bind-c's TOML_EXCEPTIONS=0 instantiation in its own namespace so
-// toml++'s utf8_reader_interface vtable (outside impl_ex/impl_noex) cannot
-// COMDAT-collide with TOML_EXCEPTIONS=1 translation units.
-#define toml crux_bind_c_toml
 #include "toml_include.hpp"
-#undef toml
-namespace toml = crux_bind_c_toml;
 
 namespace crux::bind_c {
 namespace {
