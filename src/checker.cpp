@@ -68,6 +68,7 @@
 #include "sema/associated_types.h"
 #include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
+#include "sema/body/closure_context.h"
 #include "sema/body/borrowed_results.h"
 #include "sema/body/instance_request.h"
 #include "sema/body/integer_folding.h"
@@ -12329,99 +12330,6 @@ class Checker {
             exchange();
         }
     };
-    static bool closure_needs_inference(const Function& f) {
-        if (!f.closure) {
-            return false;
-        }
-        if (f.infer_closure_result || (f.result.form == Type::Named && f.result.name.empty())) {
-            return true;
-        }
-        return std::ranges::any_of(f.parameters, [](const Parameter& p) {
-            return p.type.form == Type::Named && p.type.name.empty();
-        });
-    }
-    struct ClosureContext {
-        std::optional<std::vector<Type>> params;
-        std::optional<Type> result;
-    };
-    static ClosureContext closure_context_of(const std::optional<Type>& expected,
-                                             ExpectedType callback_result) {
-        ClosureContext ctx;
-        if (expected) {
-            const Type* sig = nullptr;
-            if (expected->fn_pointer() || expected->fn_interface()) {
-                sig = &*expected;
-            } else if ((expected->reference() || expected->form == Type::Owner) &&
-                       expected->element && expected->element->fn_interface()) {
-                sig = expected->element.get();
-            }
-            if (sig && sig->params) {
-                ctx.params = *sig->params;
-                if (sig->element &&
-                    !(sig->element->form == Type::Named && sig->element->name.empty())) {
-                    ctx.result = *sig->element;
-                }
-            }
-        }
-        if (callback_result) {
-            if (callback_result->signature_leaf() && callback_result->params) {
-                if (!ctx.params) {
-                    ctx.params = *callback_result->params;
-                }
-                if (!ctx.result && callback_result->element &&
-                    !(callback_result->element->form == Type::Named &&
-                      callback_result->element->name.empty())) {
-                    ctx.result = *callback_result->element;
-                }
-            } else if (!ctx.result &&
-                       !(callback_result->form == Type::Named && callback_result->name.empty())) {
-                ctx.result = *callback_result;
-            }
-        }
-        return ctx;
-    }
-    bool fill_closure_context(Function& f, const ClosureContext& ctx, Span literal_span) {
-        const size_t user_count = f.parameters.size();
-        bool filled = false;
-        const bool any_omitted = std::ranges::any_of(f.parameters, [](const Parameter& p) {
-            return p.type.form == Type::Named && p.type.name.empty();
-        });
-        if (ctx.params && any_omitted) {
-            if (ctx.params->size() != user_count) {
-                s.fail("E0102",
-                       "closure takes " + std::to_string(user_count) + " parameter" +
-                           (user_count == 1 ? "" : "s") + ", expected " +
-                           std::to_string(ctx.params->size()),
-                       literal_span);
-            }
-            for (size_t i = 0; i < user_count; ++i) {
-                auto& p = f.parameters[i];
-                if (p.type.form == Type::Named && p.type.name.empty()) {
-                    const Type& fill = (*ctx.params)[i];
-                    if (fill.form == Type::Named && fill.name.empty()) {
-                        continue;
-                    }
-                    if (fill.name == "void") {
-                        s.fail("E0102", "parameters cannot have type void", p.span);
-                    }
-                    p.type = fill;
-                    filled = true;
-                    if (current_function && f.generics.empty() && NeedsSubstitution(p.type)) {
-                        f.generics = current_function->generics;
-                    }
-                }
-            }
-        }
-        for (const auto& p : f.parameters) {
-            if (p.type.form == Type::Named && p.type.name.empty()) {
-                s.fail("E0102",
-                       "closure parameter '" + p.name +
-                           "' requires a type annotation (no immediate expected callable type)",
-                       p.span);
-            }
-        }
-        return filled;
-    }
     void validate_closure_borrow_result(Function& f, const Type& out) {
         if (ReferencesBorrowing(out)) {
             diagnostic_rules::fail(
@@ -12545,7 +12453,7 @@ class Checker {
         if (f.closure && active_body_ctx && active_body_ctx->speculative) {
             DeferNonInstanceTask();
         }
-        if ((!closure_needs_inference(f) && !force_body) ||
+        if ((!ClosureNeedsInference(f) && !force_body) ||
             !checked_closures.insert(f.name).second) {
             return;
         }
@@ -12588,8 +12496,8 @@ class Checker {
     // gets the hidden first param `$env: &Env` (Fn) / `&mut Env` (FnMut).
     void closure_value(E& e, Function& closure, const std::optional<Type>& expected,
                        ExpectedType output) {
-        const ClosureContext ctx = closure_context_of(expected, output);
-        const bool filled_params = fill_closure_context(closure, ctx, e->span);
+        const ClosureContext ctx = ClosureContextOf(expected ? &*expected : nullptr, output.ptr);
+        const bool filled_params = FillClosureContext(s, current_function, closure, ctx, e->span);
         const ExpectedType inferred_out =
             ctx.result ? ExpectedType(&*ctx.result)
                        : (output && !output->signature_leaf() ? output : ExpectedType{});
@@ -18139,7 +18047,7 @@ class Checker {
             }
             if (auto* named = named_function_value(e->text, e->span)) {
                 refuse_builtin_reference(*named, e->span);
-                if (closure_needs_inference(*named) || !named->generics.empty()) {
+                if (ClosureNeedsInference(*named) || !named->generics.empty()) {
                     return std::nullopt; // D-C369: typed where it is checked
                 }
                 return function_pointer_of(*named, e->span);
@@ -19686,8 +19594,8 @@ class Checker {
                 refuse_builtin_reference(*named, e->span);
                 inherit_target_features(*named);
                 if (named->closure) {
-                    const ClosureContext ctx = closure_context_of(expected, callback_result);
-                    const bool filled_params = fill_closure_context(*named, ctx, e->span);
+                    const ClosureContext ctx = ClosureContextOf(expected.ptr, callback_result.ptr);
+                    const bool filled_params = FillClosureContext(s, current_function, *named, ctx, e->span);
                     infer_closure(*named, ctx.result ? ExpectedType(&*ctx.result) : ExpectedType{},
                                   filled_params);
                     if (named->async_function && !(expected && expected->fn_pointer()) &&
@@ -24511,7 +24419,7 @@ class Checker {
         }
     }
     bool run_single_body_serial(Function& f, bool focused) {
-        if (closure_needs_inference(f) || checked_closures.contains(f.name)) {
+        if (ClosureNeedsInference(f) || checked_closures.contains(f.name)) {
             return true; // Checked at the literal, after rewriting any captures.
         }
         if (f.builtin && !unit.shipped_std) {
