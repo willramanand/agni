@@ -35,13 +35,10 @@ bool TryDecodeRawMasked(Source& source, const Token& token,
                         const std::vector<RawHoleMark>& marks,
                         std::string& out);
 
-// Temporary bridges for Parser (removed in next commit).
+// Wave R6e bridges for out-of-scope callers (e.g. src/lsp/NavigationSites.cpp).
 uint32_t ScanCharLiteral(Source& source, size_t& at);
 std::string DecodeText(Source& source, const Token& token);
-std::string DecodeCText(Source& source, const Token& token);
 std::string DecodeByteText(Source& source, const Token& token);
-std::string DecodeRawMasked(Source& source, const Token& token,
-                            const std::vector<RawHoleMark>& marks);
 
 }  // namespace crux
 

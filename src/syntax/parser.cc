@@ -27,14 +27,17 @@ using syntax_internal::Parser;
 using syntax_internal::TryLexRange;
 
 namespace {
-Module ParseImpl(Source& source, const std::vector<Token>& tokens,
-                 ParseOptions options, bool decl_only_bodies) {
+bool TryParseImpl(Source& source, const std::vector<Token>& tokens,
+                  ParseOptions options, bool decl_only_bodies, Module& out) {
   auto arena = std::make_shared<AstArena>();
   Module result;
   {
     AstArenaScope scope(arena.get());
     Parser parser(source, tokens, options.layout, decl_only_bodies);
     result = parser.ParseModule();
+    if (parser.Stopped()) {
+      return false;
+    }
     result.embeds = parser.TakeEmbeds();
     result.condition_blocks = parser.TakeConditionBlocks();
     syntax_internal::FinishModule(result, tokens, parser.ParsedTextLiterals(),
@@ -47,27 +50,46 @@ Module ParseImpl(Source& source, const std::vector<Token>& tokens,
     }
   }
   result.arena = std::move(arena);
-  return result;
+  out = std::move(result);
+  return true;
 }
 }  // namespace
+bool TryParse(Source& source, const std::vector<Token>& tokens, Module& out,
+              ParseOptions options) {
+  return TryParseImpl(source, tokens, options, false, out);
+}
 Module Parse(Source& source, const std::vector<Token>& tokens,
              ParseOptions options) {
-  return ParseImpl(source, tokens, options, false);
+  Module out;
+  if (!TryParse(source, tokens, out, options)) {
+    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+  }
+  return out;
 }
 bool TryValidateLexParse(Source& source, std::vector<Trivia>* trivia,
                          ParseOptions options, Module& out) noexcept {
   try {
-    source.validate();
-    auto tokens = Lex(source, trivia);
-    out = Parse(source, tokens, options);
-    return true;
+    source.validate();  // Wave R6e: Source::validate still throws Stop
   } catch (const Stop&) {
     return false;
   }
+  std::vector<Token> tokens;
+  if (!TryLex(source, tokens, trivia)) {
+    return false;
+  }
+  return TryParse(source, tokens, out, options);
+}
+bool TryParseDeclOnly(Source& source, const std::vector<Token>& tokens,
+                      Module& out, ParseOptions options) {
+  return TryParseImpl(source, tokens, options, true, out);
 }
 Module ParseDeclOnly(Source& source, const std::vector<Token>& tokens,
                      ParseOptions options) {
-  return ParseImpl(source, tokens, options, true);
+  Module out;
+  if (!TryParseDeclOnly(source, tokens, out, options)) {
+    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+  }
+  return out;
 }
 bool ParseLazyBody(Source& source, Function& f) {
   const Span span = f.lazy_body;
@@ -77,15 +99,14 @@ bool ParseLazyBody(Source& source, Function& f) {
   const size_t diagnostics = source.diagnostics.size(),
                warnings = source.warnings.size();
   S body;
-  try {
-    std::vector<Token> tokens;
-    if (TryLexRange(source, span.start, span.end, nullptr, tokens) &&
-        tokens.back().span.start == span.end) {
-      Parser parser(source, tokens, nullptr);
-      body = parser.ParseLazyBody(f);
+  std::vector<Token> tokens;
+  if (TryLexRange(source, span.start, span.end, nullptr, tokens) &&
+      tokens.back().span.start == span.end) {
+    Parser parser(source, tokens, nullptr);
+    body = parser.ParseLazyBody(f);
+    if (parser.Stopped()) {
+      body = nullptr;
     }
-  } catch (const Stop&) {
-    body = nullptr;
   }
   if (!body || source.diagnostics.size() != diagnostics ||
       source.warnings.size() != warnings || body->span.start != span.start ||

@@ -11,6 +11,8 @@
 #include <vector>
 
 #include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
+#include "diagnostics/stop.h"
 #include "model/annotation.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -102,14 +104,28 @@ std::string TargetAnnotationText(const TargetPredicate& condition) {
   return (condition.predicate.starts_with("build::") ? "@" : "@target::") +
          TargetConditionText(condition);
 }
+bool TrySelectTarget(Source& source, Module& module,
+                     const TargetDescription& target,
+                     std::vector<Span>& inactive_spans) {
+  return TrySelectTarget(source, module, BuildConfig{&target}, inactive_spans);
+}
 void SelectTarget(Source& source, Module& module,
                   const TargetDescription& target,
                   std::vector<Span>& inactive_spans) {
-  SelectTarget(source, module, BuildConfig{&target}, inactive_spans);
+  if (!TrySelectTarget(source, module, target, inactive_spans)) {
+    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+  }
 }
 void SelectTarget(Source& source, Module& module, const BuildConfig& build,
                   std::vector<Span>& inactive_spans) {
+  if (!TrySelectTarget(source, module, build, inactive_spans)) {
+    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+  }
+}
+bool TrySelectTarget(Source& source, Module& module, const BuildConfig& build,
+                     std::vector<Span>& inactive_spans) {
   const auto& target = *build.target;
+  bool failed = false;
   // H5.3b E0804 (spec 16 rule 4): an undeclared feature name; a `pub` item a
   // feature can switch off (feature under an odd number of `not`s: features are
   // additive). Checked on every item, active or not, so the verdict is the same
@@ -118,10 +134,16 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build,
   std::set<std::string> inputs;
   auto features = [&](const auto& self, const TargetPredicate& condition,
                       bool negated, bool visible) -> void {
+    if (failed) {
+      return;
+    }
     if (condition.kind != TargetPredicate::Leaf) {
       for (const auto& child : condition.children) {
         self(self, child, negated != (condition.kind == TargetPredicate::Not),
              visible);
+        if (failed) {
+          return;
+        }
       }
       return;
     }
@@ -143,16 +165,23 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build,
         std::find(build.declared_features.begin(),
                   build.declared_features.end(),
                   condition.value) == build.declared_features.end()) {
-      source.fail(
-          "E0804",
-          "feature '" + condition.value + "' is not declared by this package",
-          condition.span);
+      RecordFailure(
+          source, Diagnostic{"E0804",
+                             "feature '" + condition.value +
+                                 "' is not declared by this package",
+                             condition.span, source.locate(condition.span)});
+      failed = true;
+      return;
     }
     if (negated && visible) {
-      source.fail("E0804",
-                  "a `pub` item may not be removed by enabling feature '" +
-                      condition.value + "' (features are additive)",
-                  condition.span);
+      RecordFailure(
+          source, Diagnostic{"E0804",
+                             "a `pub` item may not be removed by enabling "
+                             "feature '" +
+                                 condition.value + "' (features are additive)",
+                             condition.span, source.locate(condition.span)});
+      failed = true;
+      return;
     }
   };
   auto matches = [&](const auto& declaration) {
@@ -162,12 +191,18 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build,
     }
     for (const auto& condition : declaration.target_conditions) {
       features(features, condition, false, visible);
+      if (failed) {
+        return false;
+      }
     }
     return EvaluateTarget(declaration.target_conditions, build);
   };
   if (!module.target_conditions.empty()) {
     for (const auto& condition : module.target_conditions) {
       features(features, condition, false, false);
+      if (failed) {
+        return false;
+      }
     }
     if (!EvaluateTarget(module.target_conditions, build)) {
       // RF1.b (D1030): the whole module is inactive: loaded but empty (no
@@ -181,7 +216,7 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build,
       gated.condition_inputs.assign(inputs.begin(), inputs.end());
       module = std::move(gated);
       inactive_spans.push_back({0, source.text.size()});
-      return;
+      return true;
     }
   }
   std::vector<Span> removed;
@@ -193,6 +228,9 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build,
         site.arm ? site.arm->target_conditions : site.conditions;
     for (const auto& condition : conditions) {
       features(features, condition, false, false);
+      if (failed) {
+        return false;
+      }
     }
     if (EvaluateTarget(conditions, build)) {
       continue;
@@ -209,8 +247,17 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build,
   }
   module.condition_blocks.clear();
   auto filter = [&](auto& declarations) {
+    if (failed) {
+      return;
+    }
     std::erase_if(declarations, [&](const auto& declaration) {
+      if (failed) {
+        return false;
+      }
       if (matches(declaration)) {
+        return false;
+      }
+      if (failed) {
         return false;
       }
       inactive_spans.push_back(declaration.span);
@@ -220,6 +267,9 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build,
   };
   auto filter_indexed = [&](auto& declarations) {
     std::vector<std::optional<size_t>> remap(declarations.size());
+    if (failed) {
+      return remap;
+    }
     size_t write = 0;
     for (size_t read = 0; read < declarations.size(); ++read) {
       if (matches(declarations[read])) {
@@ -228,6 +278,8 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build,
           declarations[write] = std::move(declarations[read]);
         }
         ++write;
+      } else if (failed) {
+        return remap;
       } else {
         inactive_spans.push_back(declarations[read].span);
         removed.push_back(declarations[read].span);
@@ -246,8 +298,17 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build,
   filter(module.aliases);
   filter(module.interfaces);
   filter(module.associated_definitions);
+  if (failed) {
+    return false;
+  }
   std::erase_if(module.conformances, [&](ConformanceDecl& decl) {
+    if (failed) {
+      return false;
+    }
     if (!matches(decl)) {
+      if (failed) {
+        return false;
+      }
       if (!decl.owner) {
         inactive_spans.push_back(decl.span);
         removed.push_back(decl.span);
@@ -265,6 +326,9 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build,
     return false;
   });
   filter(module.static_asserts);
+  if (failed) {
+    return false;
+  }
   // A closure literal is lifted to a module fn (`$closure<N>`) with no
   // conditions of its own; it goes with the inactive fn or block that holds it
   // (its captures are that body's locals).
@@ -284,6 +348,9 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build,
     for (auto& variant : enumeration.variants) {
       for (const auto& condition : variant.target_conditions) {
         features(features, condition, false, enumeration.public_symbol);
+        if (failed) {
+          return false;
+        }
       }
       if (!variant.target_conditions.empty() &&
           !EvaluateTarget(variant.target_conditions, build)) {
@@ -309,6 +376,9 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build,
   };
   std::map<std::string, Definition> names;
   auto declare = [&](const std::string& name, Span span, bool conditional) {
+    if (failed) {
+      return;
+    }
     auto [previous, inserted] =
         names.emplace(name, Definition{span, conditional});
     if (!inserted && (conditional || previous->second.conditional)) {
@@ -319,7 +389,8 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build,
                             span, source.locate(span)};
       diagnostic.related.push_back(
           {source.locate(previous->second.span), "other active definition"});
-      source.fail(std::move(diagnostic));
+      RecordFailure(source, std::move(diagnostic));
+      failed = true;
     }
   };
   for (const auto& import : module.imports) {
@@ -336,20 +407,25 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build,
   declarations(module.constants);
   declarations(module.globals);
   declarations(module.aliases);
+  if (failed) {
+    return false;
+  }
   // R6a.7 slice 4 + H4.3: `extern C let / var` (foreign storage) and `static`
   // are the global storage forms; a plain module `let` / `var` stays refused
   // (spec 4: no `static mut`).
   for (const auto& global : module.globals) {
     if (!global.c_extern && !global.is_static) {
-      source.fail(
-          "E0901",
-          "active global variable storage is not implemented; use const or "
-          "explicit local state",
-          global.span);
+      RecordFailure(
+          source, Diagnostic{"E0901",
+                             "active global variable storage is not implemented; "
+                             "use const or explicit local state",
+                             global.span, source.locate(global.span)});
+      return false;
     }
   }
   std::sort(inactive_spans.begin(), inactive_spans.end(),
             [](auto left, auto right) { return left.start < right.start; });
+  return true;
 }
 
 }  // namespace crux

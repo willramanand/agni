@@ -27,6 +27,8 @@ struct ParseOptions {
   SyntaxLayout* layout = nullptr;
   std::ostream* scan_report = DefaultScanReport();
 };
+[[nodiscard]] bool TryParse(Source& source, const std::vector<Token>& tokens,
+                            Module& out, ParseOptions options = {});
 Module Parse(Source& source, const std::vector<Token>& tokens,
              ParseOptions options = {});
 // Validate UTF-8/size, lex (optionally collecting trivia), and parse. Returns
@@ -34,6 +36,9 @@ Module Parse(Source& source, const std::vector<Token>& tokens,
 bool TryValidateLexParse(Source& source, std::vector<Trivia>* trivia,
                          ParseOptions options, Module& out) noexcept;
 // Parse declarations and retain body spans for eligible free functions.
+[[nodiscard]] bool TryParseDeclOnly(Source& source,
+                                    const std::vector<Token>& tokens,
+                                    Module& out, ParseOptions options = {});
 Module ParseDeclOnly(Source& source, const std::vector<Token>& tokens,
                      ParseOptions options = {});
 // HX1.4 (L627): makes a counting `a..=b` loop stop at `b` without stepping past

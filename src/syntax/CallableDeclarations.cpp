@@ -5,7 +5,6 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/stop.h"
 #include "model/annotation.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -29,21 +28,26 @@ void Parser::ParseCAbiPrefix(Function& f, bool& c_storage) {
   const auto keyword = Take();
   const auto abi_token = Take();
   f.abi = AbiWord(keyword.text, abi_token);
+  if (stopped_) {
+    return;
+  }
   c_storage = keyword.text == "extern" && (At("let") || At("var"));
   if (c_storage && f.abi != Agni::Abi::C) {
-    source_.fail("E0610",
-                 "C storage takes no calling convention: write `extern C " +
-                     Peek().text + "`",
-                 abi_token.span);
+    Fail("E0610",
+         "C storage takes no calling convention: write `extern C " +
+             Peek().text + "`",
+         abi_token.span);
+    return;
   }
   if (!c_storage && !At("fn") &&
       !(At("unsafe") && position_ + 1 < tokens_.size() &&
         tokens_[position_ + 1].text == "fn")) {
-    source_.fail("E0610",
-                 "`" + keyword.text + ' ' + abi_token.text + ' ' + Peek().text +
-                     "` is not implemented; only C functions and `extern C let "
-                     "/ var` are",
-                 Peek().span);
+    Fail("E0610",
+         "`" + keyword.text + ' ' + abi_token.text + ' ' + Peek().text +
+             "` is not implemented; only C functions and `extern C let / var` "
+             "are",
+         Peek().span);
+    return;
   }
   f.c_abi = keyword.text == "extern" ? Function::CAbi::Extern
                                      : Function::CAbi::Export;
@@ -51,6 +55,9 @@ void Parser::ParseCAbiPrefix(Function& f, bool& c_storage) {
   f.unsafe_function = f.c_abi == Function::CAbi::Extern;
   if (!c_storage) {
     AttachBuiltins(f.annotations, annotations::kCFunction);  // R6a.8
+    if (stopped_) {
+      return;
+    }
     AttachUserAnnotations(f.user_annotations);
   }
 }
@@ -76,11 +83,14 @@ bool Parser::ParseGlobalDeclaration(Module& m, Function& f,
     global.public_symbol = f.public_symbol;
     global.target_conditions = std::move(f.target_conditions);
     AttachBuiltins(global.annotations, annotations::kStatic);
+    if (stopped_) {
+      return true;
+    }
     for (const auto& a : global.annotations) {
       if (a.space == "link") {
-        source_.fail("E0901",
-                     "@link:: directives on a static are not implemented",
-                     a.span);
+        Fail("E0901", "@link:: directives on a static are not implemented",
+             a.span);
+        return true;
       }
     }
     global.name = ParseIdentifier().text;
@@ -89,6 +99,9 @@ bool Parser::ParseGlobalDeclaration(Module& m, Function& f,
     Need("=");
     global.initializer = ParseExpression();
     global.span.end = Need(";").span.end;
+    if (stopped_) {
+      return true;
+    }
     m.globals.push_back(std::move(global));
     return true;
   }
@@ -99,50 +112,66 @@ bool Parser::ParseGlobalDeclaration(Module& m, Function& f,
     global.public_symbol = f.public_symbol;
     global.target_conditions = std::move(f.target_conditions);
     AttachBuiltins(global.annotations, annotations::kStatic);
+    if (stopped_) {
+      return true;
+    }
     for (const auto& a : global.annotations) {
       if (a.space == "layout" && a.name == "align") {
         // H4.3: only a `static` has storage to align.
-        source_.fail("E0801",
-                     "'@layout::align' attaches to a `static`, not a module "
-                     "let / var",
-                     a.span);
+        Fail("E0801",
+             "'@layout::align' attaches to a `static`, not a module let / var",
+             a.span);
+        return true;
       }
       if (!c_storage && a.space == "link" && a.name == "name") {
         // Spec 15: `@link::name` only on `export` / `extern` items.
-        source_.fail("E0801",
-                     "@link::name attaches to extern / export C fn, extern C "
-                     "let / var",
-                     a.span);
+        Fail("E0801",
+             "@link::name attaches to extern / export C fn, extern C let / var",
+             a.span);
+        return true;
       }
     }
     global.name = ParseIdentifier().text;
+    if (stopped_) {
+      return true;
+    }
     if (Eat(":")) {
       global.annotation = ParseType();
+      if (stopped_) {
+        return true;
+      }
     }
     global.c_extern = c_storage;
     if (c_storage) {
       // Spec 14: an imported declaration names its C type and has no
       // initializer (the storage is defined by the C side).
       if (!global.annotation) {
-        source_.fail("E0603",
-                     "an `extern C " +
-                         std::string(global.mutable_binding ? "var" : "let") +
-                         "` needs its C type: `name: T;`",
-                     Peek().span);
+        Fail("E0603",
+             "an `extern C " +
+                 std::string(global.mutable_binding ? "var" : "let") +
+                 "` needs its C type: `name: T;`",
+             Peek().span);
+        return true;
       }
       if (At("=")) {
-        source_.fail("E0603",
-                     "an imported C global has no initializer; the C side "
-                     "defines it",
-                     Peek().span);
+        Fail("E0603",
+             "an imported C global has no initializer; the C side defines it",
+             Peek().span);
+        return true;
       }
       global.span.end = Need(";").span.end;
+      if (stopped_) {
+        return true;
+      }
       m.globals.push_back(std::move(global));
       return true;
     }
     Need("=");
     global.initializer = ParseExpression();
     global.span.end = Need(";").span.end;
+    if (stopped_) {
+      return true;
+    }
     m.globals.push_back(std::move(global));
     return true;
   }
@@ -164,19 +193,30 @@ void Parser::ParseConformanceStatement(Module& m, const Function& f) {
   } else {
     target = ParseType();
   }
+  if (stopped_) {
+    return;
+  }
   const Span target_span{start.start, tokens_[position_ - 1].span.end};
   if (!Eat("impl")) {
-    source_.fail("E0003", "expected function or constant declaration", start);
+    Fail("E0003", "expected function or constant declaration", start);
+    return;
   }
   if (f.public_symbol) {
-    source_.fail("E0003", "a conformance statement has no 'pub'", f.span);
+    Fail("E0003", "a conformance statement has no 'pub'", f.span);
+    return;
   }
   const size_t first = m.conformances.size();
   ParseConformanceList(m, target, target_span, true, f.target_conditions);
+  if (stopped_) {
+    return;
+  }
   for (size_t k = first; k < m.conformances.size(); ++k) {
     m.conformances[k].statement_generics = bounded;
   }
   const auto semi = Need(";");
+  if (stopped_) {
+    return;
+  }
   if (m.conformances.size() == first + 1) {
     m.conformances[first].statement_span = {start.start, semi.span.end};
   }
@@ -187,8 +227,14 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f,
   if (f.c_abi == Function::CAbi::None) {
     // SA.6 slice 3 (D-C296): `@runtime::builtin` on a plain fn.
     AttachBuiltins(f.annotations, annotations::kFunction);
+    if (stopped_) {
+      return;
+    }
     if (!f.destructor_target.empty()) {
       RefuseUnattached();
+      if (stopped_) {
+        return;
+      }
     } else {
       AttachUserAnnotations(f.user_annotations);
     }
@@ -199,21 +245,22 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f,
     for (const auto& a : f.annotations) {
       if (a.space == "task") {
         if (!f.async_function) {
-          source_.fail("E0801", DirectiveName(a) + " attaches to an async fn",
-                       a.span);
+          Fail("E0801", DirectiveName(a) + " attaches to an async fn", a.span);
+          return;
         }
         if (task_policy) {
-          source_.fail("E0803", "choose either @task::local or @task::no_share",
-                       a.span);
+          Fail("E0803", "choose either @task::local or @task::no_share",
+               a.span);
+          return;
         }
         task_policy = true;
       }
       if (a.space == "codegen" &&
           (a.name == "inline" || a.name == "noinline")) {
         if (!f.inline_hint.empty() && f.inline_hint != a.name) {
-          source_.fail("E0803",
-                       "choose either @codegen::inline or @codegen::noinline",
-                       a.span);
+          Fail("E0803", "choose either @codegen::inline or @codegen::noinline",
+               a.span);
+          return;
         }
         f.inline_hint = a.name;
       }
@@ -227,6 +274,9 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f,
   Need("fn");
   size_t definition_qualifiers = 0;
   f.name = ParsePath(&definition_qualifiers);
+  if (stopped_) {
+    return;
+  }
   const size_t owner_start = position_;
   auto owner_args = SkipOwnerArgs();
   std::vector<std::string> respell;
@@ -238,6 +288,9 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f,
     position_ = owner_start;
     f.owner_bounds_span = Peek().span;
     f.owner_bounds = ParseGenericParams();
+    if (stopped_) {
+      return;
+    }
     position_ = after;
   } else if (owner_args && BoundedOwnerArgs(owner_start)) {
     // R5c.1 (D-R5c.11): `fn Slice<T: ops::Eq>.contains` re-spells the
@@ -246,6 +299,9 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f,
     position_ = owner_start;
     f.owner_bounds_span = Peek().span;
     f.owner_bounds = ParseGenericParams();
+    if (stopped_) {
+      return;
+    }
     owner_args.reset();
   } else if (owner_args && layout_) {
     // R5c.1 slice 3: the formatter keeps a plain `fn Owner<T>.m` (E0419 in
@@ -253,12 +309,18 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f,
     // args (fmt-cx `type_arguments`).
     position_ = owner_start;
     ParseTypeArguments();
+    if (stopped_) {
+      return;
+    }
   }
   if (At(".")) {
     // IS1 A1: `fn q::Sq.m` (module-qualified receiver) and
     // `fn Vec3.Mul<f32>.mul` (interface qualifier) keep their paths.
     const size_t tail_start = position_;
     auto tail = ParseReceiverTail();
+    if (stopped_) {
+      return;
+    }
     RecordOwnerArgs(m, owner_args, "fn", f.name, tail_start);
     if (owner_args && !respell.empty()) {
       m.explicit_owner_args.back().respell = std::move(respell);
@@ -269,15 +331,15 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f,
     }
     f.name += '.' + tail.name.text;
   } else if (definition_qualifiers) {
-    source_.fail(
-        "E0003",
-        "define functions inside their module; members use 'Type.member'",
-        {f.span.start, tokens_[position_ - 1].span.end});
+    Fail("E0003",
+         "define functions inside their module; members use 'Type.member'",
+         {f.span.start, tokens_[position_ - 1].span.end});
+    return;
   }
   if (At(".") || At("::")) {
-    source_.fail("E0003",
-                 "define a member with 'fn Type.member', inside its module",
-                 Peek().span);
+    Fail("E0003", "define a member with 'fn Type.member', inside its module",
+         Peek().span);
+    return;
   }
   if (!f.destructor_target.empty()) {
     f.destructor_target = f.name;
@@ -286,6 +348,9 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f,
     Expect(Pending::Kind::kFunction, f.name);  // destructors are never named
   }
   ParseSignature(f);
+  if (stopped_) {
+    return;
+  }
   for (const auto& p : f.parameters) {
     local_names_.push_back(p.name);
   }
@@ -302,11 +367,14 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f,
     // `@runtime::builtin`). An empty block keeps passes that walk bodies
     // uniform; checker + lowering skip it.
     if (At("{") || At("=>")) {
-      source_.fail("E0603",
-                   "a `@runtime::builtin` fn has no body; end it with ';'",
-                   Peek().span);
+      Fail("E0603", "a `@runtime::builtin` fn has no body; end it with ';'",
+           Peek().span);
+      return;
     }
     auto end = Need(";");
+    if (stopped_) {
+      return;
+    }
     auto empty = make_stmt();
     empty->kind = Stmt::Block;
     empty->span = end.span;
@@ -317,32 +385,33 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f,
     return;
   }
   const size_t resyncs_before = resyncs_;
-  try {
-    if (AtLazyBody() && PortableSignature(f)) {
-      // P2 b4 slice 2: a body the lexer skipped (LexSkipping).
-      const auto skipped = Take();
-      auto empty = make_stmt();
-      empty->kind = Stmt::Block;
-      empty->span = skipped.span;
-      f.body = std::move(empty);
-      f.lazy_body = skipped.span;
-      f.body_portable = true;
-    } else if (DeclOnlySkippable(f) && TrySkipDeclOnlyBody(f)) {
-      // L5.3 Part 1: declaration-only std parse skips balanced `{..}`
-      // bodies.
-    } else if (At("=>")) {
-      f.body = ParseExpressionBody(f);
-    } else {
-      const auto mark = SaveBodyMark();
-      f.body = ParseBlock();
+  if (AtLazyBody() && PortableSignature(f)) {
+    // P2 b4 slice 2: a body the lexer skipped (LexSkipping).
+    const auto skipped = Take();
+    auto empty = make_stmt();
+    empty->kind = Stmt::Block;
+    empty->span = skipped.span;
+    f.body = std::move(empty);
+    f.lazy_body = skipped.span;
+    f.body_portable = true;
+  } else if (DeclOnlySkippable(f) && TrySkipDeclOnlyBody(f)) {
+    // L5.3 Part 1: declaration-only std parse skips balanced `{..}`
+    // bodies.
+  } else if (At("=>")) {
+    f.body = ParseExpressionBody(f);
+  } else {
+    const auto mark = SaveBodyMark();
+    f.body = ParseBlock();
+    if (!stopped_) {
       f.body_portable = PortableSignature(f) && BodyUnchanged(mark);
     }
-  } catch (const Stop&) {
+  }
+  if (stopped_) {
     type_parameter_names_.clear();
     if (f.destructor_target.empty()) {
       partial_ = std::move(f);
     }
-    throw;
+    return;
   }
   type_parameter_names_.clear();
   f.partial_body = resyncs_ != resyncs_before;
@@ -357,6 +426,9 @@ Function Parser::ParseTestDeclaration(const Module& m, size_t start,
   f.span = {start, start};
   f.target_conditions = std::move(conditions);
   AttachBuiltins(f.annotations, annotations::kTest);
+  if (stopped_) {
+    return f;
+  }
   for (const auto& a : f.annotations) {
     if (a.space == "test" && a.name == "serial") {
       f.test_serial = true;
@@ -368,13 +440,17 @@ Function Parser::ParseTestDeclaration(const Module& m, size_t start,
   }
   Take();  // `test`
   const auto literal = Take();
-  f.test_name = DecodeText(source_, literal);
+  if (!TryDecodeText(source_, literal, f.test_name)) {
+    stopped_ = true;
+    return f;
+  }
   if (f.test_name.empty() || std::ranges::any_of(f.test_name, [](char c) {
         return static_cast<unsigned char>(c) < 0x20 || c == 0x7f;
       })) {
-    source_.fail("E0880",
-                 "a test name is a non-empty string without control characters",
-                 literal.span);
+    Fail("E0880",
+         "a test name is a non-empty string without control characters",
+         literal.span);
+    return f;
   }
   if (Eat("panics")) {
     const auto code = Take();
@@ -383,9 +459,9 @@ Function Parser::ParseTestDeclaration(const Module& m, size_t start,
                        std::all_of(code.text.begin() + 1, code.text.end(),
                                    [](char c) { return c >= '0' && c <= '9'; });
     if (!valid) {
-      source_.fail("E0880",
-                   "expected a panic code such as P0001 after 'panics'",
-                   code.span);
+      Fail("E0880", "expected a panic code such as P0001 after 'panics'",
+           code.span);
+      return f;
     }
     f.test_panics = code.text;
   }
@@ -393,14 +469,17 @@ Function Parser::ParseTestDeclaration(const Module& m, size_t start,
   for (const auto& other : m.functions) {
     tests += other.test ? 1 : 0;
     if (other.test && other.test_name == f.test_name) {
-      source_.fail("E0880",
-                   "duplicate test name '" + f.test_name + "' in this module",
-                   literal.span);
+      Fail("E0880", "duplicate test name '" + f.test_name + "' in this module",
+           literal.span);
+      return f;
     }
   }
   f.name = "$test" + std::to_string(tests);
   const size_t resyncs_before = resyncs_;
   f.body = ParseBlock();
+  if (stopped_) {
+    return f;
+  }
   f.partial_body = resyncs_ != resyncs_before;
   f.span.end = f.body->span.end;
   return f;
@@ -414,33 +493,39 @@ Function Parser::BenchDeclaration(const Module& m, size_t start,
   f.target_conditions = std::move(conditions);
   Take();  // `bench`
   const auto literal = Take();
-  f.test_name = DecodeText(source_, literal);
+  if (!TryDecodeText(source_, literal, f.test_name)) {
+    stopped_ = true;
+    return f;
+  }
   if (f.test_name.empty() || std::ranges::any_of(f.test_name, [](char c) {
         return static_cast<unsigned char>(c) < 0x20 || c == 0x7f;
       })) {
-    source_.fail(
-        "E0880",
-        "a bench name is a non-empty string without control characters",
-        literal.span);
+    Fail("E0880",
+         "a bench name is a non-empty string without control characters",
+         literal.span);
+    return f;
   }
   size_t benches = 0;
   for (const auto& other : m.functions) {
     benches += other.bench ? 1 : 0;
     if (other.bench && other.test_name == f.test_name) {
-      source_.fail("E0880",
-                   "duplicate bench name '" + f.test_name + "' in this module",
-                   literal.span);
+      Fail("E0880", "duplicate bench name '" + f.test_name + "' in this module",
+           literal.span);
+      return f;
     }
   }
   f.name = "$bench" + std::to_string(benches);
   ParseSignature(f);
+  if (stopped_) {
+    return f;
+  }
   if (!f.generics.empty() || f.parameters.size() != 1 ||
       f.result.form != Type::Named || f.result.name != "void") {
-    source_.fail(
-        "E0880",
-        "a bench takes one parameter `(b: &mut test::Bencher)` and returns "
-        "void",
-        literal.span);
+    Fail("E0880",
+         "a bench takes one parameter `(b: &mut test::Bencher)` and returns "
+         "void",
+         literal.span);
+    return f;
   }
   const size_t resyncs_before = resyncs_;
   {
@@ -456,6 +541,9 @@ Function Parser::BenchDeclaration(const Module& m, size_t start,
     } scope{*this, local_names_};
     local_names_.push_back(f.parameters[0].name);
     f.body = ParseBlock();
+  }
+  if (stopped_) {
+    return f;
   }
   f.partial_body = resyncs_ != resyncs_before;
   f.span.end = f.body->span.end;

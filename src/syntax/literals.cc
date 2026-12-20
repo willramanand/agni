@@ -461,40 +461,24 @@ bool TryScanCharLiteral(Source& source, size_t& at, uint32_t& out) {
   return true;
 }
 
-// Temporary bridges for Parser (removed in next commit).
-std::string DecodeRawMasked(Source& source, const Token& token,
-                            const std::vector<RawHoleMark>& marks) {
-  std::string out;
-  if (!TryDecodeRawMasked(source, token, marks, out)) {
-    throw Stop{};
+uint32_t ScanCharLiteral(Source& source, size_t& at) {
+  uint32_t out = 0;
+  if (!TryScanCharLiteral(source, at, out)) {
+    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
   }
   return out;
 }
 std::string DecodeText(Source& source, const Token& token) {
   std::string out;
   if (!TryDecodeText(source, token, out)) {
-    throw Stop{};
-  }
-  return out;
-}
-std::string DecodeCText(Source& source, const Token& token) {
-  std::string out;
-  if (!TryDecodeCText(source, token, out)) {
-    throw Stop{};
+    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
   }
   return out;
 }
 std::string DecodeByteText(Source& source, const Token& token) {
   std::string out;
   if (!TryDecodeByteText(source, token, out)) {
-    throw Stop{};
-  }
-  return out;
-}
-uint32_t ScanCharLiteral(Source& source, size_t& at) {
-  uint32_t out = 0;
-  if (!TryScanCharLiteral(source, at, out)) {
-    throw Stop{};
+    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
   }
   return out;
 }

@@ -22,6 +22,12 @@ std::string TargetConditionText(const TargetPredicate& condition);
 // `@target::os("linux")` / `@build::feature("x")`: one stacked annotation.
 std::string TargetAnnotationText(const TargetPredicate& condition);
 
+[[nodiscard]] bool TrySelectTarget(Source& source, Module& module,
+                                   const BuildConfig& build,
+                                   std::vector<Span>& inactive_spans);
+[[nodiscard]] bool TrySelectTarget(Source& source, Module& module,
+                                   const TargetDescription& target,
+                                   std::vector<Span>& inactive_spans);
 void SelectTarget(Source& source, Module& module, const BuildConfig& build,
                   std::vector<Span>& inactive_spans);
 // The default configuration of `target`: profile `dev`, no features, names

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -14,7 +15,9 @@
 #include <vector>
 
 #include "base/depth_limits.h"
+#include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "model/annotation.h"
 #include "model/arena.h"
 #include "model/ast.h"
@@ -188,18 +191,56 @@ class Parser {
   // Later passes recurse once per syntax level too, so these also bound the
   // checker, borrow analysis and lowering.
   const DepthLimits limits_ = GetDepthLimits();
-  struct Guard {
-    Parser& p;
-    explicit Guard(Parser& p) : p(p) {
-      if (++p.depth_ > p.limits_.nesting) {
-        p.source_.fail(
-            "E0002",
-            "nesting exceeds the compiler's stack-derived limit of " +
-                std::to_string(p.limits_.nesting) + " levels",
-            p.Peek().span);
+  bool stopped_ = false;
+  void Fail(std::string code, std::string message, Span span) {
+    RecordFailure(source_, Diagnostic{std::move(code), std::move(message), span,
+                                      source_.locate(span)});
+    stopped_ = true;
+  }
+  void Fail(Diagnostic diagnostic) {
+    RecordFailure(source_, std::move(diagnostic));
+    stopped_ = true;
+  }
+  void FailRule(
+      diagnostic_rules::Rule rule, Span span, std::string message,
+      std::string operation, std::string note, std::string place = {},
+      std::initializer_list<diagnostic_rules::LocalOrigin> origins = {}) {
+    auto diagnostic = diagnostic_rules::error(
+        source_, rule, span, std::move(message), std::move(operation),
+        std::move(note));
+    auto& facts = *diagnostic.facts;
+    facts.place = std::move(place);
+    for (const auto& item : origins) {
+      if (item.span.start < item.span.end &&
+          item.span.end <= source_.text.size()) {
+        facts.origin.push_back(
+            {item.role, source_.locate(item.span), item.message});
       }
     }
-    ~Guard() { --p.depth_; }
+    Fail(std::move(diagnostic));
+  }
+  struct Guard {
+    Parser& p;
+    bool active = true;
+    explicit Guard(Parser& p) : p(p) {
+      if (p.stopped_) {
+        active = false;
+        return;
+      }
+      if (++p.depth_ > p.limits_.nesting) {
+        p.Fail("E0002",
+               "nesting exceeds the compiler's stack-derived limit of " +
+                   std::to_string(p.limits_.nesting) + " levels",
+               p.Peek().span);
+        active = false;
+      }
+    }
+    ~Guard() {
+      if (active) {
+        --p.depth_;
+      }
+    }
+    explicit operator bool() const { return active; }
   };
   const Token& Peek() const {
     return type_remainder_ ? *type_remainder_ : tokens_[position_];
@@ -270,12 +311,12 @@ class Parser {
       Add(m.interfaces, sizes[6]);
     }
   };
-  // Only the catch sites translate a failed recovery back to the original
-  // Stop. Resource limits still report through Source::fail. Cancellation and
-  // unexpected exceptions bypass syntax recovery.
+  // Failed recovery returns kPropagate with `stopped_` left true. Resource
+  // limits report through Fail. Cancellation and unexpected exceptions bypass
+  // syntax recovery.
   enum class Recovery { kResume, kPropagate };
   enum class RecoverySite { kDeclaration, kStatement };
-  bool CanRecover() const;
+  bool CanRecover();
   // c2 slice 4: a failed member of the interface / impl block opened at token
   // `open` resyncs to the next member (`fn`, `pub`, `type` between members) or
   // the block's `}`, so later members still parse in the block (Self in scope)
@@ -328,33 +369,47 @@ class Parser {
   [[nodiscard]] Recovery Recover(size_t origin, RecoverySite site);
   // AX (D-C250): a diagnostic plus a note naming the Agni form of another
   // language's spelling.
-  [[noreturn]] void FailNote(const char* code, std::string message, Span span,
-                             const char* note) {
+  void FailNote(const char* code, std::string message, Span span,
+                const char* note) {
     Diagnostic diagnostic{code, std::move(message), span, source_.locate(span)};
     diagnostic.related.push_back({source_.locate(span), note});
-    source_.fail(std::move(diagnostic));
+    Fail(std::move(diagnostic));
   }
   // AX (D-C250): the note for a token other languages put where Agni expected
   // `x`, or null.
   const char* ForeignTokenNote(const std::string& x) const;
   Token Need(const std::string& x) {
+    if (stopped_) {
+      return Peek();
+    }
     if (!At(x)) {
       std::string message = "expected '" + x + "', found '" + Peek().text + "'";
       if (const char* note = ForeignTokenNote(x)) {
         FailNote("E0003", std::move(message), Peek().span, note);
+        return Peek();
       }
-      source_.fail("E0003", std::move(message), Peek().span);
+      Fail("E0003", std::move(message), Peek().span);
+      return Peek();
     }
     return Take();
   }
   void ValidateIdentifier(const Token& token);
   Token ParseIdentifier() {
+    if (stopped_) {
+      return Peek();
+    }
     ValidateIdentifier(Peek());
+    if (stopped_) {
+      return Peek();
+    }
     return Take();
   }
   // D678: a member after `.` may be the keyword `new` (`Uninit<T>.new()`, `fn
   // Uninit.new`): `new X` is prefix-only, so `.new` is never a heap allocation.
   Token MemberName() {
+    if (stopped_) {
+      return Peek();
+    }
     if (Peek().kind == Token::kWord && Peek().text == "new") {
       return Take();
     }
@@ -438,11 +493,17 @@ class Parser {
   enum class FailsOwner { kCallable, kEnclosing };
   Type ParseTypeHead(FailsOwner owner);
   void CloseAngle() {
+    if (stopped_) {
+      return;
+    }
     // In a type, consume one closing angle even when the lexer formed >= or >>.
     if (Peek().text.size() > 1 && Peek().text.starts_with('>')) {
       SplitFirst(SyntaxLayout::kAngleClose);
     } else {
-      Mark(Need(">"), SyntaxLayout::kAngleClose);
+      auto tok = Need(">");
+      if (!stopped_) {
+        Mark(tok, SyntaxLayout::kAngleClose);
+      }
     }
   }
   // Consume the first character of a multi-character token (`>>`, `>=`, `*=`)
@@ -498,6 +559,9 @@ class Parser {
   static constexpr int kPrefixOperand = 13;
   static int Precedence(const std::string& op);
   void TreeLimit(Expr& e) {
+    if (stopped_) {
+      return;
+    }
     // A call through a dotted name keeps its segments' depth (see the name fold
     // in postfix parsing).
     e.tree_depth =
@@ -516,12 +580,11 @@ class Parser {
       }
     }
     if (e.tree_depth > limits_.expression) {
-      source_.fail(
-          "E0002",
-          "expression tree depth exceeds the compiler's stack-derived limit "
-          "of " +
-              std::to_string(limits_.expression),
-          e.span);
+      Fail("E0002",
+           "expression tree depth exceeds the compiler's stack-derived limit "
+           "of " +
+               std::to_string(limits_.expression),
+           e.span);
     }
   }
   void ParseInitializer(Expr& e);
@@ -674,6 +737,7 @@ class Parser {
         tokens_(tokens),
         layout_(layout),
         decl_only_bodies_(decl_only_bodies) {}
+  bool Stopped() const { return stopped_; }
   std::vector<Module::EmbedSite> TakeEmbeds() { return std::move(embeds_); }
   std::vector<Module::ConditionBlock> TakeConditionBlocks() {
     return std::move(condition_blocks_);
@@ -687,6 +751,8 @@ class Parser {
   // Null unless the body parsed to the end and portably.
   S ParseLazyBody(const Function& f);
   Module ParseModule();
+  void ParseTopLevelItem(Module& m, bool& declarations_started);
+  void ParseInterfaceMember(Interface& interface);
   // Cohesive top-level declaration parsers (TypeDeclarations.cpp,
   // CallableDeclarations.cpp).
   void ParseConstDeclaration(Module& m, Function& f);
@@ -723,7 +789,7 @@ class Parser {
   // R`). Names of enclosing params / locals are recorded for the checker's
   // capture error (captures are d3).
   bool AsyncClosureFollows() const;
-  [[noreturn]] void FailAsyncGenerator(Span span, const char* message);
+  void FailAsyncGenerator(Span span, const char* message);
   E ParseAsyncClosure(const Token& async_tok);
   E ParseClosureLiteral(const Token& t, bool async_closure = false,
                         size_t span_start = SIZE_MAX);

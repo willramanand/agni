@@ -27,10 +27,17 @@ namespace crux::syntax_internal {
 
 Type Parser::ParseTypeHead(FailsOwner owner) {
   Guard guard(*this);
+  if (!guard) {
+    return Type{""};
+  }
   if (Eat("&")) {
     MarkPrevious(SyntaxLayout::kPrefix);
     auto form = Eat("mut") ? Type::MutableReference : Type::SharedReference;
-    return Type::compose(form, ParseTypeHead(owner));
+    auto inner = ParseTypeHead(owner);
+    if (stopped_) {
+      return Type{""};
+    }
+    return Type::compose(form, std::move(inner));
   }
   if (Eat("&&")) {
     // CX-279: `&&T` / `&&mut T` in type position is two `&` (the lexer's
@@ -38,11 +45,19 @@ Type Parser::ParseTypeHead(FailsOwner owner) {
     // it.
     MarkPrevious(SyntaxLayout::kPrefix);
     auto form = Eat("mut") ? Type::MutableReference : Type::SharedReference;
+    auto inner = ParseTypeHead(owner);
+    if (stopped_) {
+      return Type{""};
+    }
     return Type::compose(Type::SharedReference,
-                         Type::compose(form, ParseTypeHead(owner)));
+                         Type::compose(form, std::move(inner)));
   }
   if (Eat("own")) {
-    return Type::compose(Type::Owner, ParseTypeHead(owner));
+    auto inner = ParseTypeHead(owner);
+    if (stopped_) {
+      return Type{""};
+    }
+    return Type::compose(Type::Owner, std::move(inner));
   }
   // H2.1a: `const T*` qualifies the innermost pointee: the first `*` suffix is
   // const.
@@ -55,13 +70,18 @@ Type Parser::ParseTypeHead(FailsOwner owner) {
   bool outer_const =
       false;  // the outermost suffix is the spelled `const` pointer
   auto result = ParseTypeAtom(owner);
+  if (stopped_) {
+    return Type{""};
+  }
   // Postfix array / pointer suffixes apply left to right: `T[2][3]` is three
   // `T[2]` arrays, `T[4]*` a pointer to an array, `T*[4]` an array of pointers.
   // Each suffix is one nesting level for the shared limit: later passes recurse
   // per level.
   std::deque<Guard> suffix_levels;
   while (At("[") || ((At("*") || At("*=")) && !in_cast_type_)) {
-    suffix_levels.emplace_back(*this);
+    if (!suffix_levels.emplace_back(*this)) {
+      return Type{""};
+    }
     if (At("*=")) {
       // `let q:i32*=p;`: the lexer formed `*=`; take the `*` and leave `=`.
       SplitFirst(SyntaxLayout::kSuffix);
@@ -83,9 +103,9 @@ Type Parser::ParseTypeHead(FailsOwner owner) {
     auto opening = Take();
     Mark(opening, SyntaxLayout::kTight);
     if (At("]")) {
-      source_.fail("E0102",
-                   "unsized arrays exist only behind views; write Slice<T>",
-                   opening.span);
+      Fail("E0102", "unsized arrays exist only behind views; write Slice<T>",
+           opening.span);
+      return Type{""};
     }
     // The length is a constant expression folded during type resolution; keep
     // its spelling for display before resolution.
@@ -94,6 +114,9 @@ Type Parser::ParseTypeHead(FailsOwner owner) {
     {
       AstArenaPauseGuard pause;
       length = to_shared_expr(ParseExpression());
+    }
+    if (stopped_) {
+      return Type{""};
     }
     std::string text;
     for (size_t i = first; i < position_; ++i) {
@@ -105,13 +128,16 @@ Type Parser::ParseTypeHead(FailsOwner owner) {
       text += piece;
     }
     Need("]");
+    if (stopped_) {
+      return Type{""};
+    }
     result = Type::array(std::move(result), 0, text);
     result.length_expr = std::move(length);
   }
   if (pending_const) {
-    source_.fail("E0003",
-                 "'const' in a type qualifies a raw pointee; write 'const T*'",
-                 constant_token->span);
+    Fail("E0003", "'const' in a type qualifies a raw pointee; write 'const T*'",
+         constant_token->span);
+    return Type{""};
   }
   spelled_const_pointer_ = outer_const;
   return result;
@@ -119,10 +145,18 @@ Type Parser::ParseTypeHead(FailsOwner owner) {
 
 std::shared_ptr<const TypeArguments> Parser::ParseTypeArguments() {
   Guard guard(*this);
-  Mark(Need("<"), SyntaxLayout::kAngleOpen);
+  if (!guard) {
+    return nullptr;
+  }
+  auto langle = Need("<");
+  if (stopped_) {
+    return nullptr;
+  }
+  Mark(langle, SyntaxLayout::kAngleOpen);
   if (At(">")) {
-    source_.fail("E0003", "a type argument list needs at least one argument",
-                 Peek().span);
+    Fail("E0003", "a type argument list needs at least one argument",
+         Peek().span);
+    return nullptr;
   }
   TypeArguments arguments;
   do {
@@ -140,10 +174,16 @@ std::shared_ptr<const TypeArguments> Parser::ParseTypeArguments() {
     } else {
       argument.type = ParseType();
     }
+    if (stopped_) {
+      return nullptr;
+    }
     argument.span.end = tokens_[position_ - 1].span.end;
     arguments.push_back(std::move(argument));
   } while (Eat(",") && !At(">"));
   CloseAngle();
+  if (stopped_) {
+    return nullptr;
+  }
   return std::make_shared<const TypeArguments>(std::move(arguments));
 }
 
@@ -153,11 +193,14 @@ std::vector<GenericParam> Parser::ParseGenericParams() {
     return params;
   }
   Guard guard(*this);
+  if (!guard) {
+    return params;
+  }
   Mark(Take(), SyntaxLayout::kAngleOpen);
   if (At(">")) {
-    source_.fail("E0003",
-                 "a generic parameter list needs at least one parameter",
-                 Peek().span);
+    Fail("E0003", "a generic parameter list needs at least one parameter",
+         Peek().span);
+    return params;
   }
   // R4d d5: a later parameter's bound may name an earlier one's associated type
   // (`<I: Iterator, F: Fn(I.Item): bool>`); the caller sets the final list
@@ -182,22 +225,32 @@ std::vector<GenericParam> Parser::ParseGenericParams() {
       param.ref = true;
     }
     if ((param.linear || param.ref) && At("const")) {
-      source_.fail("E0003",
-                   param.ref ? "`ref` does not apply to const parameters"
-                             : "`linear` does not apply to const parameters",
-                   Peek().span);
+      Fail("E0003",
+           param.ref ? "`ref` does not apply to const parameters"
+                     : "`linear` does not apply to const parameters",
+           Peek().span);
+      return {};
     }
     const bool constant = !param.linear && !param.ref && Eat("const");
     auto name = ParseIdentifier();
+    if (stopped_) {
+      return {};
+    }
     param.name = name.text;
     param.span = name.span;
     type_parameter_names_.push_back(param.name);
     if (constant) {
       Need(":");
       param.const_type = ParseType();
+      if (stopped_) {
+        return {};
+      }
     } else if (Eat(":")) {
       do {
         param.bounds.push_back(ParsePath());
+        if (stopped_) {
+          return {};
+        }
         const auto& bound = param.bounds.back();
         if (FnInterfaceName(bound) && At("(")) {
           // R4d d3 slice 2 (spec grammar fn_interface): `Fn(A, B): R`.
@@ -206,20 +259,29 @@ std::vector<GenericParam> Parser::ParseGenericParams() {
           if (!At(")")) {
             do {
               inputs.push_back(ParseType());
+              if (stopped_) {
+                return {};
+              }
             } while (Eat(",") && !At(")"));
           }
           Need(")");
           auto result = ParseCallableResult(FailsOwner::kCallable);
+          if (stopped_) {
+            return {};
+          }
           bool lending = false;
           if (Eat("from")) {
             const auto src = ParseIdentifier();
+            if (stopped_) {
+              return {};
+            }
             if (src.text != "self") {
-              diagnostic_rules::fail(
-                  source_, diagnostic_rules::borrow_invalid_input, src.span,
-                  "a callable bound 'from' clause only names `self`",
-                  "declare-source",
-                  "Write `from self` to tie the returned borrow to the "
-                  "callable.");
+              FailRule(diagnostic_rules::borrow_invalid_input, src.span,
+                       "a callable bound 'from' clause only names `self`",
+                       "declare-source",
+                       "Write `from self` to tie the returned borrow to the "
+                       "callable.");
+              return {};
             }
             lending = true;
           }
@@ -231,17 +293,26 @@ std::vector<GenericParam> Parser::ParseGenericParams() {
         }
         // c7 slice 5 (D737): `T: ops::Mul<f32>` writes interface args.
         param.bound_args.push_back(At("<") ? ParseTypeArguments() : nullptr);
+        if (stopped_) {
+          return {};
+        }
       } while (Eat("+"));
     }
     // R4c c7: `Rhs = Self` default (spec grammar generic_param); interfaces
     // only.
     if (!constant && Eat("=")) {
       param.default_type = ParseType();
+      if (stopped_) {
+        return {};
+      }
     }
     params.push_back(std::move(param));
   } while (Eat(",") && !At(">"));
   type_parameter_names_ = outer_names;
   CloseAngle();
+  if (stopped_) {
+    return {};
+  }
   return params;
 }
 
@@ -411,38 +482,51 @@ Agni::Abi Parser::AbiWord(const std::string& keyword, const Token& word) {
           keyword + " C`";
       FailNote("E0608", "unsupported calling convention '" + word.text + "'",
                word.span, note.c_str());
+      return Agni::Abi::C;
     }
     if (word.text == "interrupt") {
-      source_.fail("E0608",
-                   "calling convention 'interrupt' is not implemented yet",
-                   word.span);
+      Fail("E0608", "calling convention 'interrupt' is not implemented yet",
+           word.span);
+      return Agni::Abi::C;
     }
   }
-  source_.fail("E0608",
-               "unsupported calling convention '" + word.text +
-                   "'; known: C, sysv64, win64, efiapi, vectorcall",
-               word.span);
+  Fail("E0608",
+       "unsupported calling convention '" + word.text +
+           "'; known: C, sysv64, win64, efiapi, vectorcall",
+       word.span);
+  return Agni::Abi::C;
 }
 
 Type Parser::ParseCallableResult(FailsOwner owner) {
-  if (!Eat(":")) {
+  if (stopped_ || !Eat(":")) {
     return Type{"void"};
   }
   auto result = ParseType(FailsOwner::kEnclosing);
+  if (stopped_) {
+    return Type{""};
+  }
   if (owner == FailsOwner::kCallable && Eat("fails")) {
-    result = Type::result(std::move(result), ParseType());
+    auto error = ParseType();
+    if (stopped_) {
+      return Type{""};
+    }
+    result = Type::result(std::move(result), std::move(error));
   }
   return result;
 }
 
 Type Parser::ParseTypeAtom(FailsOwner owner) {
+  if (stopped_) {
+    return Type{""};
+  }
   if (Eat("(")) {
     // D591: `x as (u8*)` parses the pointer suffix; the checker refuses the
     // cast.
     CastTypeScope scope(*this, false);
     if (At(")")) {
-      source_.fail("E0003", "empty tuple type '()' does not exist; use 'void'",
-                   Peek().span);
+      Fail("E0003", "empty tuple type '()' does not exist; use 'void'",
+           Peek().span);
+      return Type{""};
     }
     const auto reject_named_element = [&] {
       if (Peek().kind == Token::kWord && !ReservedWord(Peek().text) &&
@@ -453,26 +537,44 @@ Type Parser::ParseTypeAtom(FailsOwner owner) {
       }
     };
     reject_named_element();
+    if (stopped_) {
+      return Type{""};
+    }
     auto first = ParseType();
+    if (stopped_) {
+      return Type{""};
+    }
     if (Eat(",")) {
       if (At(")")) {
-        source_.fail("E0003",
-                     "tuples require at least 2 elements (no 1-tuples)",
-                     Peek().span);
+        Fail("E0003", "tuples require at least 2 elements (no 1-tuples)",
+             Peek().span);
+        return Type{""};
       }
       std::vector<Type> elements;
       elements.push_back(std::move(first));
       while (!At(")")) {
         reject_named_element();
+        if (stopped_) {
+          return Type{""};
+        }
         elements.push_back(ParseType());
+        if (stopped_) {
+          return Type{""};
+        }
         if (!Eat(",")) {
           break;
         }
       }
       Need(")");
+      if (stopped_) {
+        return Type{""};
+      }
       return Type::tuple(std::move(elements));
     }
     Need(")");
+    if (stopped_) {
+      return Type{""};
+    }
     return first;
   }
   bool c_abi = false;
@@ -482,11 +584,15 @@ Type Parser::ParseTypeAtom(FailsOwner owner) {
     // name.
     Take();
     abi = AbiWord("extern", Take());
+    if (stopped_) {
+      return Type{""};
+    }
     if (!At("fn")) {
-      source_.fail("E0003",
-                   std::string("expected 'fn' after 'extern ") + Agni::AbiName(abi) +
-                       "' in a type",
-                   Peek().span);
+      Fail("E0003",
+           std::string("expected 'fn' after 'extern ") + Agni::AbiName(abi) +
+               "' in a type",
+           Peek().span);
+      return Type{""};
     }
     c_abi = true;
   }
@@ -495,7 +601,11 @@ Type Parser::ParseTypeAtom(FailsOwner owner) {
     // rest of the type (`fn(): i32?` returns `i32?`): parenthesize to suffix
     // the pointer.
     Take();
-    Mark(Need("("), SyntaxLayout::kList);
+    auto lparen = Need("(");
+    if (stopped_) {
+      return Type{""};
+    }
+    Mark(lparen, SyntaxLayout::kList);
     std::vector<Type> params;
     bool variadic = false;
     if (!At(")")) {
@@ -505,33 +615,43 @@ Type Parser::ParseTypeAtom(FailsOwner owner) {
           // variadics).
           const auto dots = Take();
           if (!c_abi || abi != Agni::Abi::C) {
-            source_.fail(
-                "E0871",
-                "`...` is only allowed in an `extern C fn(..)` pointer type",
-                dots.span);
+            Fail("E0871",
+                 "`...` is only allowed in an `extern C fn(..)` pointer type",
+                 dots.span);
+            return Type{""};
           }
           if (!At(")")) {
-            source_.fail("E0871", "`...` must be the last parameter",
-                         Peek().span);
+            Fail("E0871", "`...` must be the last parameter", Peek().span);
+            return Type{""};
           }
           variadic = true;
           break;
         }
         params.push_back(ParseType());
+        if (stopped_) {
+          return Type{""};
+        }
       } while (Eat(",") && !At(")"));
     }
     Need(")");
+    if (stopped_) {
+      return Type{""};
+    }
     if (At("[") || At("?") || At("*")) {
       // D743: a suffix after `fn(..)` never applies to the pointer itself, with
       // or without a result (`fn(): i32[2]` returns `i32[2]`).
-      source_.fail(
-          "E0003",
-          "parenthesize a function pointer type before a suffix: write "
-          "'(fn(..))[N]'",
-          Peek().span);
+      Fail("E0003",
+           "parenthesize a function pointer type before a suffix: write "
+           "'(fn(..))[N]'",
+           Peek().span);
+      return Type{""};
     }
-    return Type::function_pointer(std::move(params), ParseCallableResult(owner),
-                                  c_abi, variadic, abi);
+    auto res = ParseCallableResult(owner);
+    if (stopped_) {
+      return Type{""};
+    }
+    return Type::function_pointer(std::move(params), std::move(res), c_abi,
+                                  variadic, abi);
   }
   const auto path_start = Peek().span.start;
   if (FnInterfaceName(Peek().text) && position_ + 1 < tokens_.size() &&
@@ -539,22 +659,36 @@ Type Parser::ParseTypeAtom(FailsOwner owner) {
     // R4d d3 slice 3 (D748): `Fn(A): R` as a type (the referent of `&Fn(A):
     // R`).
     const std::string kind = Take().text;
-    Mark(Need("("), SyntaxLayout::kList);
+    auto lparen = Need("(");
+    if (stopped_) {
+      return Type{""};
+    }
+    Mark(lparen, SyntaxLayout::kList);
     std::vector<Type> params;
     if (!At(")")) {
       do {
         params.push_back(ParseType());
+        if (stopped_) {
+          return Type{""};
+        }
       } while (Eat(",") && !At(")"));
     }
     Need(")");
     Type res = ParseCallableResult(owner);
+    if (stopped_) {
+      return Type{""};
+    }
     bool transfer = false;
     if (Eat("+")) {
       const Span plus_span = tokens_[position_ - 1].span;
       const std::string marker = ParsePath();
+      if (stopped_) {
+        return Type{""};
+      }
       if (marker != "Transfer") {
-        source_.fail("E0102", "expected 'Transfer' after '+' in callable type",
-                     plus_span);
+        Fail("E0102", "expected 'Transfer' after '+' in callable type",
+             plus_span);
+        return Type{""};
       }
       transfer = true;
     }
@@ -563,6 +697,9 @@ Type Parser::ParseTypeAtom(FailsOwner owner) {
   }
   size_t qualifiers = 0;
   auto name = ParsePath(&qualifiers);
+  if (stopped_) {
+    return Type{""};
+  }
   if (layout_) {
     layout_->type_paths.push_back(
         {path_start, tokens_[position_ - 1].span.end});
@@ -578,31 +715,51 @@ Type Parser::ParseTypeAtom(FailsOwner owner) {
                              type_parameter_names_.end())) {
     Take();
     name += '.' + ParseIdentifier().text;
+    if (stopped_) {
+      return Type{""};
+    }
     if (At(".") && position_ + 1 < tokens_.size() &&
         tokens_[position_ + 1].text == "Op") {
       Take();
       name += '.' + ParseIdentifier().text;
+      if (stopped_) {
+        return Type{""};
+      }
     }
   }
   if (At(".") && !(At(".") && position_ + 1 < tokens_.size() &&
                    tokens_[position_ + 1].text == "{")) {
-    source_.fail("E0003", "module-qualified types use '::', not '.'",
-                 Peek().span);
+    Fail("E0003", "module-qualified types use '::', not '.'", Peek().span);
+    return Type{""};
   }
   if (name == "Result") {
-    Mark(Need("<"), SyntaxLayout::kAngleOpen);
+    auto langle = Need("<");
+    if (stopped_) {
+      return Type{""};
+    }
+    Mark(langle, SyntaxLayout::kAngleOpen);
     auto value = ParseType();
     Need(",");
     auto error = ParseType();
     CloseAngle();
+    if (stopped_) {
+      return Type{""};
+    }
     return Type::result(std::move(value), std::move(error));
   }
   if (name == "Slice" || name == "SliceMut") {
     // Compiler-known views: internally a shared or mutable reference to an
     // unsized array.
-    Mark(Need("<"), SyntaxLayout::kAngleOpen);
+    auto langle = Need("<");
+    if (stopped_) {
+      return Type{""};
+    }
+    Mark(langle, SyntaxLayout::kAngleOpen);
     auto element = ParseType();
     CloseAngle();
+    if (stopped_) {
+      return Type{""};
+    }
     return Type::compose(
         name == "Slice" ? Type::SharedReference : Type::MutableReference,
         Type::array(std::move(element), Type::unsized));
@@ -610,39 +767,53 @@ Type Parser::ParseTypeAtom(FailsOwner owner) {
   Type result{name};
   if (At("<")) {
     result.args = ParseTypeArguments();
+    if (stopped_) {
+      return Type{""};
+    }
   }
   return result;
 }
 
 Type Parser::ParseType(FailsOwner owner) {
   Guard guard(*this);
+  if (!guard) {
+    return Type{""};
+  }
   auto result = ParseTypeHead(owner);
+  if (stopped_) {
+    return Type{""};
+  }
   if (spelled_const_pointer_ && At("?")) {
-    source_.fail("E0003",
-                 "parenthesize a const pointer before '?': write '(const T*)?'",
-                 Peek().span);
+    Fail("E0003",
+         "parenthesize a const pointer before '?': write '(const T*)?'",
+         Peek().span);
+    return Type{""};
   }
   if (Eat("?")) {
     MarkPrevious(SyntaxLayout::kSuffix);
     result = Type::compose(Type::Optional, std::move(result));
   }
   if (At("?") || At("??")) {
-    source_.fail("E0003", "repeated optional suffixes are forbidden",
-                 Peek().span);
+    Fail("E0003", "repeated optional suffixes are forbidden", Peek().span);
+    return Type{""};
   }
   if ((At("*") && !in_cast_type_) || At("[")) {
-    source_.fail(
-        "E0003",
-        "parenthesize an optional before applying a pointer or array suffix",
-        Peek().span);
+    Fail("E0003",
+         "parenthesize an optional before applying a pointer or array suffix",
+         Peek().span);
+    return Type{""};
   }
   if (At("<")) {
-    source_.fail("E0901", "generic types are not implemented", Peek().span);
+    Fail("E0901", "generic types are not implemented", Peek().span);
+    return Type{""};
   }
   return result;
 }
 
 void Parser::ParseSignature(Function& f) {
+  if (stopped_) {
+    return;
+  }
   std::string sealed_owner_name;
   const std::vector<std::string>* implicit_owner_names = nullptr;
   if (!f.closure) {
@@ -676,6 +847,9 @@ void Parser::ParseSignature(Function& f) {
     }
   }
   f.generics = ParseGenericParams();
+  if (stopped_) {
+    return;
+  }
   enclosing_generics_.clear();
   if (!sealed_owner_name.empty()) {
     if (!f.owner_bounds.empty()) {
@@ -713,7 +887,11 @@ void Parser::ParseSignature(Function& f) {
       type_parameter_names_.push_back("E");
     }
   }
-  Mark(Need("("), SyntaxLayout::kList);
+  auto lparen = Need("(");
+  if (stopped_) {
+    return;
+  }
+  Mark(lparen, SyntaxLayout::kList);
   if (!At(")")) {
     do {
       if (At("...")) {
@@ -722,17 +900,17 @@ void Parser::ParseSignature(Function& f) {
         // E0871).
         const auto dots = Take();
         if (f.c_abi != Function::CAbi::Extern) {
-          source_.fail(
-              "E0871",
-              "`...` is only allowed on an `extern C fn` import (Agni defines "
-              "no C variadic functions; take a `params name: Slice<T>` or a "
-              "`Slice` parameter instead)",
-              dots.span);
+          Fail("E0871",
+               "`...` is only allowed on an `extern C fn` import (Agni defines "
+               "no C variadic functions; take a `params name: Slice<T>` or a "
+               "`Slice` parameter instead)",
+               dots.span);
+          return;
         }
         f.c_variadic = true;
         if (!At(")")) {
-          source_.fail("E0871", "`...` must be the last parameter",
-                       Peek().span);
+          Fail("E0871", "`...` must be the last parameter", Peek().span);
+          return;
         }
         break;
       }
@@ -743,8 +921,9 @@ void Parser::ParseSignature(Function& f) {
                             tokens_[position_ + 1].kind == Token::kWord &&
                             !ReservedWord(tokens_[position_ + 1].text);
       if (!f.parameters.empty() && f.parameters.back().params) {
-        source_.fail("E0124", "a `params` parameter must be the last parameter",
-                     f.parameters.back().span);
+        Fail("E0124", "a `params` parameter must be the last parameter",
+             f.parameters.back().span);
+        return;
       }
       if (variadic) {
         Take();
@@ -774,7 +953,8 @@ void Parser::ParseSignature(Function& f) {
         pin_span = Take().span;
         if (is_pin_mod_start(true)) {
           const Token dup = Take();
-          source_.fail("E0003", "duplicate `pin` parameter modifier", dup.span);
+          Fail("E0003", "duplicate `pin` parameter modifier", dup.span);
+          return;
         }
       }
       bool mut = Eat("var");
@@ -783,22 +963,27 @@ void Parser::ParseSignature(Function& f) {
           !ReservedWord(tokens_[position_ + 1].text)) {
         const Token tok = Take();
         if (pinning) {
-          source_.fail("E0003", "duplicate `pin` parameter modifier", tok.span);
+          Fail("E0003", "duplicate `pin` parameter modifier", tok.span);
+          return;
         }
         pinning = true;
         pin_span = tok.span;
         if (is_pin_mod_start(false)) {
           const Token dup = Take();
-          source_.fail("E0003", "duplicate `pin` parameter modifier", dup.span);
+          Fail("E0003", "duplicate `pin` parameter modifier", dup.span);
+          return;
         }
       }
       if (pinning && At("params") && position_ + 1 < tokens_.size() &&
           tokens_[position_ + 1].kind == Token::kWord &&
           !ReservedWord(tokens_[position_ + 1].text)) {
-        source_.fail("E0003", "`pin` cannot be combined with `params`",
-                     Peek().span);
+        Fail("E0003", "`pin` cannot be combined with `params`", Peek().span);
+        return;
       }
       auto name = ParseIdentifier();
+      if (stopped_) {
+        return;
+      }
       Type ty{""};
       if (f.closure && !At(":")) {
         // L7.3: closure parameter type may be omitted and filled from immediate
@@ -806,6 +991,9 @@ void Parser::ParseSignature(Function& f) {
       } else {
         Need(":");
         ty = ParseType();
+        if (stopped_) {
+          return;
+        }
       }
       if (!f.closure && f.c_abi == Function::CAbi::None && ty.fn_interface()) {
         // L7.3 (D4.1): bare `f: FnMut(A): R` / `Fn` / `FnOnce` desugars to an
@@ -822,13 +1010,16 @@ void Parser::ParseSignature(Function& f) {
         gp.fn_bound = Type::function_pointer(*ty.params, *ty.element, false);
         if (Eat("from")) {
           const auto src = ParseIdentifier();
+          if (stopped_) {
+            return;
+          }
           if (src.text != "self") {
-            diagnostic_rules::fail(
-                source_, diagnostic_rules::borrow_invalid_input, src.span,
-                "a callable bound 'from' clause only names `self`",
-                "declare-source",
-                "Write `from self` to tie the returned borrow to the "
-                "callable.");
+            FailRule(diagnostic_rules::borrow_invalid_input, src.span,
+                     "a callable bound 'from' clause only names `self`",
+                     "declare-source",
+                     "Write `from self` to tie the returned borrow to the "
+                     "callable.");
+            return;
           }
           gp.fn_bound_lending = true;
         }
@@ -840,24 +1031,28 @@ void Parser::ParseSignature(Function& f) {
       if (!ty.name.empty() && At(".") && position_ + 1 < tokens_.size() &&
           tokens_[position_ + 1].text == "{") {
         if (!f.parameters.empty() || name.text != "self") {
-          source_.fail(
-              "E0102",
-              "a field-scoped receiver view `.{..}` is only allowed on the "
-              "`self` parameter",
-              Peek().span);
+          Fail("E0102",
+               "a field-scoped receiver view `.{..}` is only allowed on the "
+               "`self` parameter",
+               Peek().span);
+          return;
         }
         if (!ty.reference()) {
-          source_.fail(
-              "E0201",
-              "a field-scoped receiver view `.{..}` requires `self: &T` or "
-              "`self: &mut T`",
-              Peek().span);
+          Fail("E0201",
+               "a field-scoped receiver view `.{..}` requires `self: &T` or "
+               "`self: &mut T`",
+               Peek().span);
+          return;
         }
         if (f.receiver_view_written) {
-          source_.fail("E0003", "duplicate receiver view", Peek().span);
+          Fail("E0003", "duplicate receiver view", Peek().span);
+          return;
         }
         const size_t rv_start = Take().span.start;  // '.'
         const Token open = Need("{");
+        if (stopped_) {
+          return;
+        }
         Mark(open, SyntaxLayout::kList);
         f.receiver_view_written = true;
         f.receiver_view_span = {rv_start, open.span.end};
@@ -872,52 +1067,62 @@ void Parser::ParseSignature(Function& f) {
               explicit_mut = true;
             }
             if (ty.form == Type::SharedReference && explicit_mut) {
-              source_.fail("E0201",
-                           "cannot request exclusive field access in a shared "
-                           "'&T.{...}' receiver view",
-                           tokens_[position_ - 1].span);
+              Fail("E0201",
+                   "cannot request exclusive field access in a shared "
+                   "'&T.{...}' receiver view",
+                   tokens_[position_ - 1].span);
+              return;
             }
             std::string entry =
                 (ty.form == Type::MutableReference && !explicit_shared) ? "mut:"
                                                                         : "&:";
             entry += ParseIdentifier().text;
+            if (stopped_) {
+              return;
+            }
             while (Eat(".")) {
               entry += '.';
               entry += ParseIdentifier().text;
+              if (stopped_) {
+                return;
+              }
             }
             f.receiver_view_entries.push_back(std::move(entry));
           } while (Eat(",") && !At("}"));
         }
         const Token close = Need("}");
+        if (stopped_) {
+          return;
+        }
         f.receiver_view_span.end = close.span.end;
       }
       if (variadic && !(ty.slice() && ty.form == Type::SharedReference)) {
-        source_.fail("E0124",
-                     ty.slice()
-                         ? "a `params` parameter cannot be `SliceMut<T>` (the "
-                           "caller's temp array is invisible; take an explicit "
-                           "`SliceMut<T>` parameter)"
-                         : "a `params` parameter must have type `Slice<T>`",
-                     name.span);
+        Fail("E0124",
+             ty.slice() ? "a `params` parameter cannot be `SliceMut<T>` (the "
+                          "caller's temp array is invisible; take an explicit "
+                          "`SliceMut<T>` parameter)"
+                        : "a `params` parameter must have type `Slice<T>`",
+             name.span);
+        return;
       }
       if (pinning) {
         if (variadic) {
-          source_.fail("E0003", "`pin` cannot be combined with `params`",
-                       *pin_span);
+          Fail("E0003", "`pin` cannot be combined with `params`", *pin_span);
+          return;
         }
         if (f.c_abi != Function::CAbi::None) {
-          source_.fail(
-              "E0003",
-              "`pin` parameters are not supported on foreign ABI functions",
-              *pin_span);
+          Fail("E0003",
+               "`pin` parameters are not supported on foreign ABI functions",
+               *pin_span);
+          return;
         }
         if (!ty.name.empty() && ty.form != Type::MutableReference) {
-          source_.fail(
-              "E0211",
-              "`pin` is only allowed on `&mut` parameters (for example `pin "
-              "self: "
-              "&mut Self`)",
-              *pin_span);
+          Fail("E0211",
+               "`pin` is only allowed on `&mut` parameters (for example `pin "
+               "self: "
+               "&mut Self`)",
+               *pin_span);
+          return;
         }
       }
       Parameter parsed_param;
@@ -931,19 +1136,29 @@ void Parser::ParseSignature(Function& f) {
     } while (Eat(",") && !At(")"));
   }
   Need(")");
+  if (stopped_) {
+    return;
+  }
   if (!f.destructor_target.empty() && (At(":") || At("fails"))) {
-    source_.fail("E0210",
-                 "a destructor has an implicit void result and cannot fail",
-                 Peek().span);
+    Fail("E0210", "a destructor has an implicit void result and cannot fail",
+         Peek().span);
+    return;
   }
   f.infer_closure_result = f.closure && At("=>");
   const bool had_explicit_result = Eat(":");
   if (had_explicit_result) {
     f.result = ParseType(FailsOwner::kEnclosing);
+    if (stopped_) {
+      return;
+    }
   }
   if (At("fails")) {
     Take();
-    f.result = Type::result(std::move(f.result), ParseType());
+    auto err = ParseType();
+    if (stopped_) {
+      return;
+    }
+    f.result = Type::result(std::move(f.result), std::move(err));
   } else if (f.closure && !had_explicit_result && !f.infer_closure_result) {
     // L7.3: `{ ... }` closure without `: R` may fill return type from immediate
     // context, defaulting to `void` when no concrete return type is supplied.
@@ -951,24 +1166,34 @@ void Parser::ParseSignature(Function& f) {
   }
   if (Eat("from")) {
     if (!f.destructor_target.empty()) {
-      source_.fail("E0210",
-                   "a destructor cannot declare a returned-borrow source",
-                   f.span);
+      Fail("E0210", "a destructor cannot declare a returned-borrow source",
+           f.span);
+      return;
     }
     f.borrow_from = ParseIdentifier().text;
+    if (stopped_) {
+      return;
+    }
     // R4b b7: `from self.text` names a field path of a ref struct input.
     while (Eat(".")) {
       f.borrow_from_fields.push_back(ParseIdentifier().text);
+      if (stopped_) {
+        return;
+      }
     }
     // R4-14 (D949): `from a, b` = the union of the listed inputs' loans.
     while (Eat(",")) {
       f.borrow_from_more.push_back(ParseIdentifier().text);
+      if (stopped_) {
+        return;
+      }
       if (!f.borrow_from_fields.empty() || At(".")) {
-        diagnostic_rules::fail(
-            source_, diagnostic_rules::borrow_mixed_source_path, f.span,
-            "a 'from' field path requires a single source", "declare-source",
-            "Name one field path or list whole borrowed inputs.",
-            f.borrow_from);
+        FailRule(diagnostic_rules::borrow_mixed_source_path, f.span,
+                 "a 'from' field path requires a single source",
+                 "declare-source",
+                 "Name one field path or list whole borrowed inputs.",
+                 f.borrow_from);
+        return;
       }
     }
   }
@@ -977,6 +1202,9 @@ void Parser::ParseSignature(Function& f) {
 AssociatedType Parser::ParseAssociatedType(bool defined) {
   AssociatedType a;
   auto name = ParseIdentifier();
+  if (stopped_) {
+    return a;
+  }
   a.name = name.text;
   a.span = name.span;
   if (!defined && Eat(":")) {
@@ -987,13 +1215,22 @@ AssociatedType Parser::ParseAssociatedType(bool defined) {
     bound.span = name.span;
     do {
       bound.bounds.push_back(ParsePath());
+      if (stopped_) {
+        return a;
+      }
       bound.bound_args.push_back(At("<") ? ParseTypeArguments() : nullptr);
+      if (stopped_) {
+        return a;
+      }
     } while (Eat("+"));
     a.bound.push_back(std::move(bound));
   }
   if (defined) {
     Need("=");
     a.type = ParseType();
+    if (stopped_) {
+      return a;
+    }
   }
   a.span.end = Need(";").span.end;
   return a;
@@ -1015,21 +1252,24 @@ void Parser::ParseConformanceList(
     const bool saw_unsafe = Eat("unsafe");
     const bool saw_not = Eat("not");
     if (saw_unsafe && saw_not) {
-      source_.fail(
-          "E0003",
-          "'impl unsafe not' is invalid; remove 'unsafe' (opting out is "
-          "always safe)",
-          {c.span.start, tokens_[position_ - 1].span.end});
+      Fail("E0003",
+           "'impl unsafe not' is invalid; remove 'unsafe' (opting out is "
+           "always safe)",
+           {c.span.start, tokens_[position_ - 1].span.end});
+      return;
     }
     if (saw_not && Eat("unsafe")) {
-      source_.fail("E0003",
-                   "'impl not unsafe' is invalid; write `impl not <Marker>`",
-                   {c.span.start, tokens_[position_ - 1].span.end});
+      Fail("E0003", "'impl not unsafe' is invalid; write `impl not <Marker>`",
+           {c.span.start, tokens_[position_ - 1].span.end});
+      return;
     }
     c.unsafe_marker = saw_unsafe;
     c.negated = saw_not;
     c.interface_span = Peek().span;
     c.interface_type = ParseType();
+    if (stopped_) {
+      return;
+    }
     c.interface_span.end = tokens_[position_ - 1].span.end;
     c.span.end = c.interface_span.end;
     m.conformances.push_back(std::move(c));
@@ -1158,13 +1398,22 @@ void Parser::RecordOwnerArgs(Module& m, std::optional<Span> args,
 }
 
 Parser::ReceiverTail Parser::ParseReceiverTail() {
-  Need(".");
   ReceiverTail tail;
+  Need(".");
+  if (stopped_) {
+    return tail;
+  }
   auto first = MemberName();
+  if (stopped_) {
+    return tail;
+  }
   std::string path = first.text;
   bool module_qualified = false;
   while (Eat("::")) {
     path += '.' + ParseIdentifier().text;
+    if (stopped_) {
+      return tail;
+    }
     module_qualified = true;
   }
   if (!module_qualified && !At(".") && !(At("<") && QualifierFollows())) {
@@ -1174,6 +1423,9 @@ Parser::ReceiverTail Parser::ParseReceiverTail() {
   Type qualifier{path};
   if (At("<")) {
     qualifier.args = ParseTypeArguments();
+    if (stopped_) {
+      return tail;
+    }
   }
   tail.qualifier = std::move(qualifier);
   Need(".");

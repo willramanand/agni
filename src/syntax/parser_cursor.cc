@@ -80,28 +80,38 @@ E Parser::ParseEmbedding(const Token& at_sign) {
   ParseIdentifier();  // `build` (expr() checked it)
   Need("::");
   auto name = ParseIdentifier();
+  if (stopped_) {
+    return {};
+  }
   if (name.text != "embed" && name.text != "embed_text" &&
       name.text != "embed_dir") {
-    source_.fail(
-        "E0801",
-        "unknown built-in '@build::" + name.text +
-            "' in an expression (only @build::embed / @build::embed_text / "
-            "@build::embed_dir)",
-        {at_sign.span.start, name.span.end});
+    Fail("E0801",
+         "unknown built-in '@build::" + name.text +
+             "' in an expression (only @build::embed / @build::embed_text / "
+             "@build::embed_dir)",
+         {at_sign.span.start, name.span.end});
+    return {};
   }
   const std::string spelled = "@build::" + name.text;
-  Mark(Need("("), SyntaxLayout::kTight);
+  auto lparen = Need("(");
+  if (stopped_) {
+    return {};
+  }
+  Mark(lparen, SyntaxLayout::kTight);
   if (Peek().kind != Token::kText || Peek().text.front() == '$') {
-    source_.fail("E0802", spelled + " takes one string literal path",
-                 Peek().span);
+    Fail("E0802", spelled + " takes one string literal path", Peek().span);
+    return {};
   }
   auto path = Take();
   if (At(",")) {
-    source_.fail("E0901",
-                 spelled + " does not support options such as `align = N`",
-                 Peek().span);
+    Fail("E0901", spelled + " does not support options such as `align = N`",
+         Peek().span);
+    return {};
   }
   Need(")");
+  if (stopped_) {
+    return {};
+  }
   auto e = make_expr();
   e->kind = Expr::Integer;
   if (name.text == "embed_dir") {
@@ -113,7 +123,10 @@ E Parser::ParseEmbedding(const Token& at_sign) {
     e->literal = Expr::Literal::Text;
     text_literals_ = true;
   }
-  e->text = DecodeText(source_, path);
+  if (!TryDecodeText(source_, path, e->text)) {
+    stopped_ = true;
+    return {};
+  }
   e->embed_pending = true;
   embeds_.push_back({e.get(), at_sign.span.start});
   return e;
@@ -297,6 +310,9 @@ bool Parser::RawAddressFollows() const {
 }
 
 bool Parser::ParseVisibility(std::optional<Span>* std_only, bool* package) {
+  if (stopped_) {
+    return false;
+  }
   if (At("public") && position_ + 1 < tokens_.size()) {
     const auto& nxt = tokens_[position_ + 1].text;
     const bool field_decl =
@@ -313,7 +329,8 @@ bool Parser::ParseVisibility(std::optional<Span>* std_only, bool* package) {
           "use 'pub' to expose a declaration", "declare-visibility",
           "Replace `public` with `pub`.");
       d.fix = "pub";
-      source_.fail(std::move(d));
+      Fail(std::move(d));
+      return false;
     }
   }
   const auto start = Peek().span;
@@ -326,9 +343,9 @@ bool Parser::ParseVisibility(std::optional<Span>* std_only, bool* package) {
       tokens_[position_ + 1].text == "pkg" &&
       tokens_[position_ + 2].text == ")") {
     if (!package) {
-      source_.fail("E0003",
-                   "pub(pkg) applies to declarations and struct fields only",
-                   start);
+      Fail("E0003", "pub(pkg) applies to declarations and struct fields only",
+           start);
+      return false;
     }
     Mark(Take(), SyntaxLayout::kTight);
     Take();
@@ -351,12 +368,13 @@ bool Parser::ParseVisibility(std::optional<Span>* std_only, bool* package) {
         "`pub(std)` has been consolidated into `pub(pkg)`",
         "declare-visibility", "Replace `pub(std)` with `pub(pkg)`.");
     d.fix = "pub(pkg)";
-    source_.fail(std::move(d));
+    Fail(std::move(d));
+    return false;
   }
   return true;
 }
 
-bool Parser::CanRecover() const {
+bool Parser::CanRecover() {
   if (source_.diagnostics.empty()) {
     return false;
   }
@@ -366,7 +384,8 @@ bool Parser::CanRecover() const {
   }
   if (const size_t limit = error_limit();
       limit != 0 && source_.diagnostics.size() >= limit) {
-    source_.fail("E0002", error_limit_note(limit), Peek().span);
+    Fail("E0002", error_limit_note(limit), Peek().span);
+    return false;
   }
   return true;
 }
@@ -619,14 +638,16 @@ void Parser::ValidateIdentifier(const Token& token) {
           "E0003", "expected identifier", token.span,
           "a binding that changes is `var x = ..`; `let` never reassigns (no "
           "`let mut`)");
+      return;
     }
     if (token.text == "new" && position_ > 0 && &token == &tokens_[position_] &&
         tokens_[position_ - 1].text == "::") {
       FailNote(
           "E0003", "expected identifier", token.span,
           "type members use `.`: `Type.new()`; `::` only qualifies modules");
+      return;
     }
-    source_.fail("E0003", "expected identifier", token.span);
+    Fail("E0003", "expected identifier", token.span);
   }
 }
 
@@ -643,6 +664,9 @@ S Parser::ParseLazyBody(const Function& f) {
       c_text_literals_ = layout_query_used_ = true;
   const auto mark = SaveBodyMark();
   auto body = ParseBlock();
+  if (stopped_) {
+    return nullptr;
+  }
   const bool ok =
       f.body_portable ? BodyUnchanged(mark) : BodyModuleSideEffectsClear(mark);
   if (Peek().kind != Token::kEnd || !ok) {

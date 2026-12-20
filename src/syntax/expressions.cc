@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/stop.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -75,10 +74,18 @@ void Parser::ParseInitializer(Expr& e) {
       }
       e.field_names.push_back(ParseIdentifier().text);
       Need(":");
-      e.args.push_back(ParseExpression());
+      auto val = ParseExpression();
+      if (stopped_) {
+        return;
+      }
+      e.args.push_back(std::move(val));
     } while (Eat(",") && !At("}"));
   }
-  e.span.end = Need("}").span.end;
+  auto rbrace = Need("}");
+  if (stopped_) {
+    return;
+  }
+  e.span.end = rbrace.span.end;
   TreeLimit(e);
 }
 
@@ -103,6 +110,9 @@ S Parser::HiddenBinding(std::string_view name, bool mutable_binding, E value,
 
 E Parser::ParseIfExpression(const Token& t) {
   Guard guard(*this);
+  if (!guard) {
+    return {};
+  }
   auto match = make_expr();
   match->kind = Expr::Match;
   match->text = "if";
@@ -120,15 +130,27 @@ E Parser::ParseIfExpression(const Token& t) {
       ParseMatchPattern(*then);
     }
     Need("=");
-    match->args.push_back(ParseExpression(1, false));
+    auto scrut = ParseExpression(1, false);
+    if (stopped_) {
+      local_names_.resize(outer_locals);
+      return {};
+    }
+    match->args.push_back(std::move(scrut));
     local_names_.insert(local_names_.end(), then->bindings.begin(),
                         then->bindings.end());
   } else {
-    match->args.push_back(ParseExpression(1, false));
+    auto cond = ParseExpression(1, false);
+    if (stopped_) {
+      return {};
+    }
+    match->args.push_back(std::move(cond));
     then->span.start = Peek().span.start;
   }
   ParseIfArm(*then);
   local_names_.resize(outer_locals);
+  if (stopped_) {
+    return {};
+  }
   auto otherwise = make_match_arm();
   otherwise->wildcard = true;
   if (!At("else")) {
@@ -138,15 +160,25 @@ E Parser::ParseIfExpression(const Token& t) {
              "{ b }`; a statement `if (c) { .. }` (at the start of a "
              "statement) needs "
              "no `else`");
+    return {};
   }
   otherwise->span.start = Take().span.start;
   if (At("if")) {
     const auto word = Take();
     otherwise->expr = ParseIfExpression(word);
+    if (stopped_) {
+      return {};
+    }
     TreeLimit(*otherwise->expr);
+    if (stopped_) {
+      return {};
+    }
     otherwise->span.end = otherwise->expr->span.end;
   } else {
     ParseIfArm(*otherwise);
+    if (stopped_) {
+      return {};
+    }
   }
   match->arms.push_back(std::move(then));
   match->arms.push_back(std::move(otherwise));
@@ -184,7 +216,8 @@ E Parser::ParseInterpolated(const Token& t) {
   size_t scan_end = 0;
   if (!TryScanInterpolated(source_, t.span.start, &holes, 0, scans_.get(),
                            scan_end)) {
-    throw Stop{};
+    stopped_ = true;
+    return {};
   }
   std::vector<std::string> segments;
   if (t.text.starts_with("$\"\"\"")) {
@@ -205,13 +238,17 @@ E Parser::ParseInterpolated(const Token& t) {
     masked.append(source_.text, at, t.span.end - at);
     if (static_cast<size_t>(std::count(masked.begin(), masked.end(), '\x01')) !=
         holes.size()) {
-      source_.fail("E0007",
-                   "an interpolated raw text literal cannot hold U+0001",
-                   t.span);
+      Fail("E0007", "an interpolated raw text literal cannot hold U+0001",
+           t.span);
+      return {};
     }
-    const auto value = DecodeRawMasked(
-        source_, Token{masked, {t.span.start + 1, t.span.end}, Token::kText},
-        marks);
+    std::string value;
+    if (!TryDecodeRawMasked(
+            source_, Token{masked, {t.span.start + 1, t.span.end}, Token::kText},
+            marks, value)) {
+      stopped_ = true;
+      return {};
+    }
     size_t from = 0;
     for (size_t i = 0; i <= holes.size(); ++i) {
       const size_t to =
@@ -228,8 +265,14 @@ E Parser::ParseInterpolated(const Token& t) {
           std::string_view(source_.text).substr(at, to - at), true);
       // The segment's own span (quotes stand on `$"` / the braces): escape
       // errors point inside it, at the escape when no `{{` / `}}` collapsed.
-      segments.push_back(DecodeText(
-          source_, Token{'"' + text + '"', {at - 1, to + 1}, Token::kText}));
+      std::string decoded;
+      if (!TryDecodeText(
+              source_, Token{'"' + text + '"', {at - 1, to + 1}, Token::kText},
+              decoded)) {
+        stopped_ = true;
+        return {};
+      }
+      segments.push_back(std::move(decoded));
       at = i < holes.size() ? holes[i].close + 1 : at;
     }
   }
@@ -259,23 +302,32 @@ E Parser::ParseInterpolated(const Token& t) {
     std::vector<Token> tokens;
     if (!TryLexRange(source_, hole.open + 1, hole.split, nullptr, tokens,
                      scans_.get())) {
-      throw Stop{};
+      stopped_ = true;
+      return {};
     }
     if (tokens.size() == 1) {
-      source_.fail("E0007", "an interpolation hole needs an expression",
-                   {hole.open, hole.close + 1});
+      Fail("E0007", "an interpolation hole needs an expression",
+           {hole.open, hole.close + 1});
+      return {};
     }
     Parser inner(source_, tokens, nullptr);
     inner.depth_ = depth_;
     inner.scans_ = scans_;
     auto value = inner.ParseExpression();
+    if (inner.stopped_) {
+      stopped_ = true;
+      return {};
+    }
     if (inner.Peek().kind != Token::kEnd) {
-      source_.fail(
-          "E0003",
-          "unexpected '" + inner.Peek().text + "' in an interpolation hole",
-          inner.Peek().span);
+      Fail("E0003",
+           "unexpected '" + inner.Peek().text + "' in an interpolation hole",
+           inner.Peek().span);
+      return {};
     }
     result = join(std::move(result), std::move(value));
+    if (stopped_) {
+      return {};
+    }
     if (hole.split != hole.close) {
       // R5.9a: the raw `,alignment:format` text and its source range; a handler
       // target reads it (D614), any other use refuses it (D600).
@@ -285,6 +337,9 @@ E Parser::ParseInterpolated(const Token& t) {
     }
     if (!segments[i + 1].empty()) {
       result = join(std::move(result), text(std::move(segments[i + 1])));
+      if (stopped_) {
+        return {};
+      }
     }
   }
   return result;
@@ -302,13 +357,11 @@ bool Parser::AsyncClosureFollows() const {
          tokens_[position_ + 2].text == "fn";
 }
 
-[[noreturn]] void Parser::FailAsyncGenerator(Span span, const char* message) {
-  diagnostic_rules::fail(
-      source_, diagnostic_rules::async_generator, span, message,
-      "async-generator",
-      "Use `async fn` or implement `std::iter::Iterator` with `type Item = "
-      "...;`.",
-      "async gen", {{"syntax", span, "async generator syntax"}});
+void Parser::FailAsyncGenerator(Span span, const char* message) {
+  FailRule(diagnostic_rules::async_generator, span, message, "async-generator",
+           "Use `async fn` or implement `std::iter::Iterator` with `type Item = "
+           "...;`.",
+           "async gen", {{"syntax", span, "async generator syntax"}});
 }
 
 E Parser::ParseAsyncClosure(const Token& async_tok) {
@@ -316,6 +369,7 @@ E Parser::ParseAsyncClosure(const Token& async_tok) {
     Span err_span = async_tok.span;
     err_span.end = tokens_[position_ - 1].span.end;
     FailAsyncGenerator(err_span, "`async gen fn` closures have been removed");
+    return {};
   }
   const auto fn_kw = Take();
   return ParseClosureLiteral(fn_kw, /*async_closure=*/true,
@@ -331,22 +385,26 @@ E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
   if (Eat("[")) {
     while (!At("]")) {
       if (!Eat("move")) {
-        source_.fail(
-            "E0003",
-            "a closure capture list holds only 'move name' entries (other "
-            "captures borrow implicitly)",
-            Peek().span);
+        Fail("E0003",
+             "a closure capture list holds only 'move name' entries (other "
+             "captures borrow implicitly)",
+             Peek().span);
+        return {};
       }
       const auto name = ParseIdentifier();
+      if (stopped_) {
+        return {};
+      }
       if (std::ranges::find(local_names_, name.text) == local_names_.end()) {
-        source_.fail("E0100",
-                     "closure capture '" + name.text +
-                         "' names no enclosing parameter or local",
-                     name.span);
+        Fail("E0100",
+             "closure capture '" + name.text +
+                 "' names no enclosing parameter or local",
+             name.span);
+        return {};
       }
       if (std::ranges::find(moves, name.text) != moves.end()) {
-        source_.fail("E0003", "closure captures '" + name.text + "' twice",
-                     name.span);
+        Fail("E0003", "closure captures '" + name.text + "' twice", name.span);
+        return {};
       }
       moves.push_back(name.text);
       if (!Eat(",")) {
@@ -354,10 +412,13 @@ E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
       }
     }
     Need("]");
+    if (stopped_) {
+      return {};
+    }
   }
   if (!At("(") && !At("<")) {
-    source_.fail("E0003", "expected '(' after 'fn' in a closure literal",
-                 Peek().span);
+    Fail("E0003", "expected '(' after 'fn' in a closure literal", Peek().span);
+    return {};
   }
   Function f;
   f.closure_moves = std::move(moves);
@@ -387,15 +448,27 @@ E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
   }
   const size_t first_token = position_;
   ParseSignature(f);
+  if (stopped_) {
+    type_parameter_names_ = std::move(saved_types);
+    local_names_ = saved_locals;
+    enclosing_generics_ = std::move(outer_generics);
+    return {};
+  }
   if (!f.generics.empty()) {
-    source_.fail("E0003",
-                 "a closure cannot declare type parameters; use a named fn",
-                 t.span);
+    type_parameter_names_ = std::move(saved_types);
+    local_names_ = saved_locals;
+    enclosing_generics_ = std::move(outer_generics);
+    Fail("E0003", "a closure cannot declare type parameters; use a named fn",
+         t.span);
+    return {};
   }
   if (!f.parameters.empty() && f.parameters.back().params) {
-    source_.fail("E0124",
-                 "a closure cannot take a `params` parameter; use a named fn",
-                 f.parameters.back().span);
+    type_parameter_names_ = std::move(saved_types);
+    local_names_ = saved_locals;
+    enclosing_generics_ = std::move(outer_generics);
+    Fail("E0124", "a closure cannot take a `params` parameter; use a named fn",
+         f.parameters.back().span);
+    return {};
   }
   type_parameter_names_ = std::move(saved_types);
   enclosing_generics_ = outer_generics;
@@ -403,10 +476,11 @@ E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
     // A capture the parameter shadows would be silently dropped by the checker
     // scan.
     if (std::ranges::find(f.closure_moves, p.name) != f.closure_moves.end()) {
-      source_.fail(
-          "E0100",
-          "closure capture '" + p.name + "' is shadowed by a parameter",
-          p.span);
+      local_names_ = saved_locals;
+      Fail("E0100",
+           "closure capture '" + p.name + "' is shadowed by a parameter",
+           p.span);
+      return {};
     }
     local_names_.push_back(p.name);
   }
@@ -415,11 +489,15 @@ E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
   } else if (At("{")) {
     f.body = ParseBlock();
   } else {
-    source_.fail("E0003",
-                 "expected a closure body: '{ .. }' or '=> expression'",
-                 Peek().span);
+    local_names_ = saved_locals;
+    Fail("E0003", "expected a closure body: '{ .. }' or '=> expression'",
+         Peek().span);
+    return {};
   }
   local_names_ = saved_locals;
+  if (stopped_) {
+    return {};
+  }
   // d3 slice 7 (D755): a literal naming an enclosing type parameter (`fn(y: T):
   // T`) is generic over all of them; the checker makes a capturing one generic
   // too.
@@ -442,11 +520,14 @@ E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
 
 S Parser::ParseExpressionBody(Function& f, bool closure) {
   auto arrow = Need("=>");
+  if (stopped_) {
+    return {};
+  }
   if (At("{")) {
-    source_.fail(
-        "E0003",
-        "an expression body cannot be a block; use a block body without '=>'",
-        Peek().span);
+    Fail("E0003",
+         "an expression body cannot be a block; use a block body without '=>'",
+         Peek().span);
+    return {};
   }
   auto statement = make_stmt();
   statement->span.start = Peek().span.start;
@@ -454,9 +535,15 @@ S Parser::ParseExpressionBody(Function& f, bool closure) {
                           (f.result.name == "void" || f.result.name == "never");
   statement->kind = plain_void ? Stmt::Expression : Stmt::Return;
   statement->expr = ParseExpression();
+  if (stopped_) {
+    return {};
+  }
   // A closure's `=> e` ends with the expression (the enclosing statement owns
   // the `;`).
   const auto end = closure ? statement->expr->span.end : Need(";").span.end;
+  if (stopped_) {
+    return {};
+  }
   statement->span.end = end;
   auto b = make_stmt();
   b->kind = Stmt::Block;
