@@ -1,3 +1,5 @@
+#include "cache/stdlib_eligibility.h"
+
 #include <cstddef>
 #include <iostream>
 #include <memory>
@@ -5,7 +7,6 @@
 #include "codegen/cgu.hpp"
 #include "model/program.h"
 #include "model/unit.h"
-#include "stdlib_cache.hpp"
 
 namespace {
 bool EligibleUnits() {

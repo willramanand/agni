@@ -16,6 +16,7 @@
 #include "base/concurrency/worker_pool.h"
 #include "base/digest.h"
 #include "cache/manifest.h"
+#include "cache/stdlib_eligibility.h"
 #include "codegen/cgu.hpp"
 #include "daemon.hpp"
 #include "driver/cache_state.h"

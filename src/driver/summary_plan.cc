@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "backend/ir_failure.h"
+#include "cache/stdlib_summaries.h"
 #include "cache/summary.h"
 #include "cache/summary_files.h"
 #include "cache/summary_format.h"

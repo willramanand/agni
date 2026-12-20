@@ -41,10 +41,6 @@
 
 namespace crux {
 struct Program;
-struct Partition;
-
-constexpr size_t std_cache_max_summary_bytes = size_t{32} << 20; // 32 MiB per summary/reach bundle
-constexpr size_t std_cache_max_summary_units = 4096;
 constexpr uint64_t std_cache_default_max_bytes = uint64_t{512} << 20; // 512 MiB total cache cap
 
 // Resolves the global stdlib cache directory, or nullopt when disabled or unavailable.
@@ -54,12 +50,6 @@ std::optional<std::filesystem::path> resolve_stdlib_cache_dir(bool no_incrementa
 // Resolves the total global stdlib cache size budget in bytes (`AGNI_STD_CACHE_MAX_MIB`,
 // fallback `CRUX_STD_CACHE_MAX_MIB`; `0` = unlimited, default 512 MiB).
 uint64_t resolve_stdlib_cache_max_bytes();
-
-// Returns true iff CGU `index` belongs strictly to `shipped_std` (a `shipped_std` unit CGU or a
-// canonical pure-`shipped_std` `<std-instances>` shard; never entry, whole_program, user units, or
-// user-dependent `<instances>` shards, and every provider / template / function unit is
-// `shipped_std`).
-bool is_std_cache_eligible(const Program& program, const Partition& cgus, size_t index);
 
 class StdlibCache {
   public:
@@ -127,16 +117,4 @@ class StdlibCache {
     mutable std::atomic<uint64_t> written_bytes_{0};
 };
 
-// Collects project-independent summaries strictly for non-tainted `shipped_std` units.
-// Under O2 `cross_unit_inline`, leaves out small copyable helpers (`copied_from`) so any caller
-// project can cross-unit-inline them without triggering `SummaryStale`.
-SummaryFile collect_std_summaries(const Program& program, const Partition& cgus,
-                                  const std::vector<std::string>& inputs,
-                                  const SummaryCopies* copies = nullptr);
-
-// Collects reachability edges strictly for non-tainted `shipped_std` units, keyed by their
-// project-independent `std_predict` digest.
-SummaryReachMap collect_std_summary_reach(const Program& program, const BodySummaries& summaries,
-                                          const SummaryReachMap* previous_local,
-                                          const SummaryReachMap* previous_std);
 } // namespace crux

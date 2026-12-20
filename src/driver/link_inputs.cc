@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "cache/stdlib_eligibility.h"
 #include "codegen/cgu.hpp"
 #include "driver/cache_state.h"
 #include "driver/cgu_artifacts.h"

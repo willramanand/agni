@@ -294,8 +294,6 @@ src/source.cpp,src/source/source_file.cc,source,src/source/source_file.cc,3,all,
 src/source_plan.cpp,src/source_plan.cpp,modules,src/modules/source_plan.cc,5,all,crux_frontend,relocate or retain
 src/stack.hpp,src/stack.hpp,base/concurrency,src/base/concurrency/stack.h,3,all,,relocate or retain
 src/stage_timer.hpp,src/stage_timer.hpp,driver,src/driver/stage_timer.h,5,all,,relocate or retain
-src/stdlib_cache.cpp,src/stdlib_cache.cpp,cache,src/cache/stdlib_cache.cc,7,all,crux_codegen,relocate or retain
-src/stdlib_cache.hpp,src/stdlib_cache.hpp,cache,src/cache/stdlib_cache.h,7,all,,relocate or retain
 src/target.cpp,src/target.cpp,target,src/target/target.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/target.hpp,src/target.hpp,target,src/target/target.h,3,all,,relocate or retain
 src/terminal_menu.cpp,src/terminal_menu.cpp,cli,src/cli/terminal_menu.cc,5,all,agni,relocate or retain
@@ -878,3 +876,9 @@ src/checker.cpp,src/sema/effects/capture.h,sema,src/sema/effects/capture.h,6,all
 src/checker.cpp,src/sema/types/result_shape.cc,sema,src/sema/types/result_shape.cc,6,all,crux_frontend,resolve and reclaim concrete result shapes
 src/summary.cpp,src/model/statement_queries.cc,model,src/model/statement_queries.cc,7,all,crux_frontend,query checked statement trees
 src/summary.hpp,src/model/statement_queries.h,model,src/model/statement_queries.h,7,all,,query checked statement trees
+src/stdlib_cache.cpp,src/cache/stdlib_eligibility.cc,cache,src/cache/stdlib_eligibility.cc,7,all,crux_codegen,split by responsibility
+src/stdlib_cache.cpp,src/cache/stdlib_summaries.cc,cache,src/cache/stdlib_summaries.cc,7,all,crux_codegen,split by responsibility
+src/stdlib_cache.cpp,src/stdlib_cache.cpp,cache,src/cache/stdlib_cache.cc,7,all,crux_codegen,relocate or retain
+src/stdlib_cache.hpp,src/cache/stdlib_eligibility.h,cache,src/cache/stdlib_eligibility.h,7,all,,split by responsibility
+src/stdlib_cache.hpp,src/cache/stdlib_summaries.h,cache,src/cache/stdlib_summaries.h,7,all,,split by responsibility
+src/stdlib_cache.hpp,src/stdlib_cache.hpp,cache,src/cache/stdlib_cache.h,7,all,,relocate or retain
