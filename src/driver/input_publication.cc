@@ -124,7 +124,11 @@ std::expected<RecordedInputs, std::string> InputPublication::Write(
     size_t cgu_count) const {
   RecordedInputs result;
   if (request_slot != slot) {
-    check_cache_links(file_request.cache_root, request_slot);
+    if (const auto links_ok =
+            try_check_cache_links(file_request.cache_root, request_slot);
+        !links_ok) {
+      return std::unexpected(links_ok.error());
+    }
   }
   std::optional<std::string> text;
   const auto cgu_manifest =

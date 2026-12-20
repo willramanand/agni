@@ -344,7 +344,6 @@ fs::path cache_slot(const std::string& source_path, const fs::path& destination,
 // created, read or removed there. A relative root is checked from its first component; an
 // absolute (user-chosen) root from its own last component. The slot's ir/ directory
 // (--emit-llvm, D35) and the object store `objects/` (D40) are written through the same way.
-namespace {
 std::expected<void, std::string> try_check_cache_links(const fs::path& cache_root,
                                                        const fs::path& slot) {
     for (const auto& leaf :
@@ -368,29 +367,6 @@ std::expected<void, std::string> try_check_cache_links(const fs::path& cache_roo
         }
     }
     return {};
-}
-} // namespace
-void check_cache_links(const fs::path& cache_root, const fs::path& slot) {
-    for (const auto& leaf :
-         {slot / "staging", slot / "ir", slot / "thinlto-cache", slot / "dev-deps-sidecar",
-          fs::path("objects"), fs::path("bundles"), fs::path("dev-deps"),
-          fs::path("embedded-runtime"), fs::path("stat-index.v1")}) {
-        auto root = cache_root.lexically_normal();
-        if (!root.has_filename() && root.has_relative_path()) {
-            root = root.parent_path(); // "dir/" -> "dir"
-        }
-        std::expected<void, std::string> res;
-        if (root.is_relative()) {
-            res = TryRequireNoLinks({}, root / leaf, "cache directory");
-        } else if (root.has_relative_path()) {
-            res = TryRequireNoLinks(root.parent_path(), root.filename() / leaf, "cache directory");
-        } else {
-            res = TryRequireNoLinks(root, leaf, "cache directory");
-        }
-        if (!res) {
-            throw std::runtime_error(res.error());
-        }
-    }
 }
 
 // Everything outside the sources that shapes the build: toolchain (compiler, LLVM, environment,

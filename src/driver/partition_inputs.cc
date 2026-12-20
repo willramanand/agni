@@ -143,16 +143,22 @@ std::expected<void, ReachabilityError> VerifyUnitInputs(
   }
   return {};
 }
-void LoadReachability(PartitionInputs& inputs, const FileRequest& file_request,
-                      const Program& program, SnapshotPlan& snapshots,
-                      SummaryPlan& summary_plan) {
+std::expected<void, ReachabilityError> LoadReachability(
+    PartitionInputs& inputs, const FileRequest& file_request,
+    const Program& program, SnapshotPlan& snapshots,
+    SummaryPlan& summary_plan) {
   auto& summaries = summary_plan.bodies;
   const auto& request_slot = summary_plan.request_slot;
   const auto& summary_reach_file = inputs.summary_reach_file;
   auto& summary_reach = inputs.summary_reach;
   auto& std_reach = inputs.std_reach;
   if (summaries && summaries->skipped_units > 0) {
-    check_cache_links(file_request.cache_root, request_slot);
+    if (const auto links_ok =
+            try_check_cache_links(file_request.cache_root, request_slot);
+        !links_ok) {
+      return std::unexpected(ReachabilityError{
+          ReachabilityError::Kind::kInternalError, links_ok.error()});
+    }
     std::uint64_t total_source_bytes = 0;
     for (const auto& u : program.units) {
       total_source_bytes += u->source->text.size();
@@ -224,6 +230,7 @@ void LoadReachability(PartitionInputs& inputs, const FileRequest& file_request,
       }
     }
   }
+  return {};
 }
 }  // namespace
 
@@ -243,7 +250,11 @@ std::expected<Partition, ReachabilityError> PartitionInputs::Prepare(
       !verified) {
     return std::unexpected(verified.error());
   }
-  LoadReachability(*this, file_request, program, snapshots, summary_plan);
+  if (auto loaded =
+          LoadReachability(*this, file_request, program, snapshots, summary_plan);
+      !loaded) {
+    return std::unexpected(loaded.error());
+  }
   // D33: one object per CGU, and under --emit-llvm one `ir/<i>.ll` each (D35).
   auto planned_cgus = timings.measure("partition", [&] {
     return TryPlanPartition(program, file_request.opt_level,

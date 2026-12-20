@@ -234,7 +234,11 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   // store `objects/`. Slots of crux-cache-4 (one whole-program key, cgu-<i>.o
   // per slot) are orphaned by the new name.
   const auto slot = slot_for(file_request.output);
-  check_cache_links(file_request.cache_root, slot);
+  if (const auto links_ok =
+          try_check_cache_links(file_request.cache_root, slot);
+      !links_ok) {
+    source.fail("E9000", links_ok.error(), {0, 0});
+  }
   auto abs_path = [](const fs::path& p) {
     std::error_code ec;
     const auto abs = fs::absolute(p, ec);

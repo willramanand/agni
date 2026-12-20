@@ -17,6 +17,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -156,7 +157,8 @@ std::filesystem::path cache_slot(const std::string& source_path,
                                  const std::string& sanitize = {}, const std::string& lto = {});
 // Refuses a cache root / slot reached through a link (see main.cpp history: staging is emptied
 // with remove_all and artifacts are renamed into the slot).
-void check_cache_links(const std::filesystem::path& cache_root, const std::filesystem::path& slot);
+std::expected<void, std::string> try_check_cache_links(const std::filesystem::path& cache_root,
+                                                       const std::filesystem::path& slot);
 
 // Compiler options shared by standalone and project builds.
 // Phase 5A: codegen backend from AGNI_BACKEND, else `auto`.

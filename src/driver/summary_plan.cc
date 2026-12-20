@@ -118,8 +118,13 @@ std::expected<void, std::string> SummaryPlan::Read(
         summaries->secret, summaries->std_context);
     // Slice 2: read before the load, so recorded body spans can skip lexing.
     if (summaries->read) {
+      std::expected<void, std::string> links_result;
       timings.measure("summary_read", [&] {
-        check_cache_links(file_request.cache_root, request_slot);
+        links_result =
+            try_check_cache_links(file_request.cache_root, request_slot);
+        if (!links_result) {
+          return;
+        }
         if (auto cached_sum =
                 DaemonLookupSummaryFile(summary_file, summaries->secret)) {
           summaries->loaded = std::move(*cached_sum);
@@ -145,6 +150,9 @@ std::expected<void, std::string> SummaryPlan::Read(
           }
         }
       });
+      if (!links_result) {
+        return links_result;
+      }
     }
     summaries->Index();
   }
@@ -159,7 +167,12 @@ std::expected<void, std::string> SummaryPlan::Publish(
   auto& summaries = bodies;
   std::expected<void, std::string> result;
   timings.measure("summary_write", [&] {
-    check_cache_links(file_request.cache_root, request_slot);
+    if (const auto links_ok =
+            try_check_cache_links(file_request.cache_root, request_slot);
+        !links_ok) {
+      result = links_ok;
+      return;
+    }
     // a4b: what this build's O2 CGUs copied (built or recorded) stays checked.
     const auto copied =
         CollectSummaryCopies(products.program, products.cgus, products.callees);
