@@ -122,6 +122,7 @@
 #include "sema/instance_types.h"
 #include "sema/linear.h"
 #include "sema/member_lookup.h"
+#include "sema/visibility.h"
 #include "sema/name_lookup.h"
 #include "sema/passes/c_signatures.h"
 #include "sema/passes/c_symbols.h"
@@ -294,49 +295,6 @@ EffectCaptureScope::~EffectCaptureScope() {
 }
 
 namespace {
-// SO.2 D939: a `pub(std)` member of `target` named from a unit outside the shipped std.
-// D1106: a `pub(pkg)` member of `target` named from a unit of another package.
-static void refuse_package_internal(const Program& program, const Unit& from, const Module& target,
-                                    std::string_view member, const std::string& shown, Span span) {
-    if (&target == &from.module || !target.is_pkg_only(member)) {
-        return;
-    }
-    if (const auto* home = FindDeclaringUnit(program, target); home && !same_package(*home, from)) {
-        ActiveUnitSource(from).fail(
-            "E0111", "'" + shown + "' is package-internal (pub(pkg)) in module " + target.name,
-            span);
-    }
-}
-// D1106: a `pub(pkg)` field of a struct declared in another package's module.
-static bool package_hidden(const Program& program, const Unit& from, const Field& field,
-                           const std::string& module_name) {
-    if (!field.package_only || module_name == from.module.name) {
-        return false;
-    }
-    if (program.check_index) {
-        const auto found = program.check_index->Declarations().UnitsNamed(module_name);
-        if (!found.empty()) {
-            return !same_package(*found.front(), from);
-        }
-        return false;
-    }
-    for (const auto& unit : program.units) {
-        if (unit->module.name == module_name) {
-            return !same_package(*unit, from);
-        }
-    }
-    return false;
-}
-static void refuse_std_internal(const Program& program, const Unit& from, const Module& target,
-                                std::string_view member, const std::string& shown, Span span) {
-    if (!from.shipped_std && &target != &from.module && target.is_std_only(member)) {
-        ActiveUnitSource(from).fail("E0111",
-                                      "'" + shown + "' is std-internal (pub(std)) in module " +
-                                          target.name + "; use the public std API",
-                                      span);
-    }
-    refuse_package_internal(program, from, target, member, shown, span);
-}
 // An incomplete editor overlay may omit a required declaration. Report the
 // missing role at its use before constructing a concrete type or an instance.
 static const Structure* require_lang_struct(const Program& program, LangItem id, Source& source,
@@ -570,7 +528,7 @@ uint64_t offset_path(const Program& program, const Unit& unit, const Type& root,
         }
         if (structure.module_name != unit.module.name &&
             (!structure.public_symbol || !field->public_symbol ||
-             package_hidden(program, unit, *field, structure.module_name))) {
+             PackageHidden(program, unit, *field, structure.module_name))) {
             source.fail("E0111",
                         "field '" + name + "' is private to module " + structure.module_name, span);
         }
@@ -925,7 +883,7 @@ std::optional<Wide> find_checked_int_constant(Program& program, Unit& unit, cons
                 source, "E0111", "constant '" + name + "' is private to module " + target->name,
                 span, PrivateDeclaration{target->name, constant.name, constant.span}));
         }
-        refuse_std_internal(program, unit, *target, member, name, span);
+        RequireVisibleMember(program, unit, *target, member, name, span);
         if (constant.poisoned) {
             throw Poisoned{};
         }
@@ -1839,7 +1797,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                                structure ? structure->span : enumeration->span}));
     }
     if (const auto selected = FindModuleMember(program, unit, type.name.str())) {
-        refuse_std_internal(program, unit, *target, selected->second, type.name.str(), span);
+        RequireVisibleMember(program, unit, *target, selected->second, type.name.str(), span);
     }
     const bool poisoned = structure     ? structure->poisoned
                           : enumeration ? enumeration->poisoned
@@ -2432,7 +2390,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                 src, "E0111", "type alias '" + type.name + "' is private to module " + target->name,
                 span, PrivateDeclaration{target->name, alias.name, alias.span}));
         }
-        refuse_std_internal(program, unit, *target, member, type.name.str(), span);
+        RequireVisibleMember(program, unit, *target, member, type.name.str(), span);
         if (!alias.resolved) {
             // Navigation reads checker state only: resolving here would report into the
             // alias's unit and poison or level it outside checking. Checking that stopped
@@ -2469,7 +2427,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         resolved.spelling = type.name;
         return resolved;
     }
-    refuse_std_internal(program, unit, *target, member, type.name.str(), span);
+    RequireVisibleMember(program, unit, *target, member, type.name.str(), span);
     auto found = program.structures->find(target->name + "." + member);
     auto enumeration = program.enumerations->find(target->name + "." + member);
     if (enumeration != program.enumerations->end()) {
@@ -4385,7 +4343,7 @@ class Checker : private FunctionContext {
                 s, "E0111", "enum '" + name + "' is private to module " + target->name, span,
                 PrivateDeclaration{target->name, found->second->name, found->second->span}));
         }
-        refuse_std_internal(program, unit, *target, member, name, span);
+        RequireVisibleMember(program, unit, *target, member, name, span);
         if (found->second->poisoned) {
             throw Poisoned{};
         }
@@ -4636,7 +4594,7 @@ class Checker : private FunctionContext {
                 }
                 const size_t idx = static_cast<size_t>(it - structure.fields.begin());
                 if (foreign && (!it->public_symbol ||
-                                package_hidden(program, unit, *it, structure.module_name))) {
+                                PackageHidden(program, unit, *it, structure.module_name))) {
                     s.fail("E0111",
                            "field '" + entry.key + "' is private to module " +
                                structure.module_name,
@@ -6567,7 +6525,7 @@ class Checker : private FunctionContext {
         for (size_t i = 0; i < structure.fields.size(); ++i) {
             const auto& f = structure.fields[i];
             if (f.name == name) {
-                if ((!f.public_symbol || package_hidden(program, unit, f, structure.module_name)) &&
+                if ((!f.public_symbol || PackageHidden(program, unit, f, structure.module_name)) &&
                     structure.module_name != module.name) {
                     s.fail("E0111",
                            "field '" + name + "' is private to module " + structure.module_name,
@@ -6895,7 +6853,7 @@ class Checker : private FunctionContext {
                             "function '" + name + "' is private to module " + target->name,
                             span, PrivateDeclaration{target->name, fp->name, fp->span}));
                     }
-                    refuse_std_internal(program, unit, *target, fp->name, name, span);
+                    RequireVisibleMember(program, unit, *target, fp->name, name, span);
                     return usable(fp);
                 }
             }
@@ -6908,7 +6866,7 @@ class Checker : private FunctionContext {
                         s, "E0111", "function '" + name + "' is private to module " + target->name,
                         span, PrivateDeclaration{target->name, f.name, f.span}));
                 }
-                refuse_std_internal(program, unit, *target, f.name, name, span);
+                RequireVisibleMember(program, unit, *target, f.name, name, span);
                 return usable(&f);
             }
         }
@@ -10076,7 +10034,7 @@ class Checker : private FunctionContext {
                         s, "E0111", "constant '" + name + "' is private to module " + target->name,
                         span, PrivateDeclaration{target->name, c.name, c.span}));
                 }
-                refuse_std_internal(program, unit, *target, member, name, span);
+                RequireVisibleMember(program, unit, *target, member, name, span);
                 if (c.poisoned) {
                     throw Poisoned{};
                 }
@@ -10096,7 +10054,7 @@ class Checker : private FunctionContext {
                     s.fail("E0111", "static '" + name + "' is private to module " + target->name,
                            span);
                 }
-                refuse_std_internal(program, unit, *target, member, name, span);
+                RequireVisibleMember(program, unit, *target, member, name, span);
                 if (g.poisoned) {
                     throw Poisoned{};
                 }
@@ -20828,7 +20786,7 @@ class Checker : private FunctionContext {
             }
             if (check_privacy &&
                 (!record.fields[at].public_symbol ||
-                 package_hidden(program, unit, record.fields[at], own.module_name)) &&
+                 PackageHidden(program, unit, record.fields[at], own.module_name)) &&
                 own.module_name != unit.module.name) {
                 s.fail("E0111", "field '" + name + "' of '" + own.name + "' is private",
                        init->args[i]->span);
