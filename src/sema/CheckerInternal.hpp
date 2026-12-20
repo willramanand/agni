@@ -300,6 +300,75 @@ class Checker : private FunctionContext {
     int if_form_locals = 0; // D1121: `$ifN` locals of `return if ..;` statement forms
 
   public:
+    enum class BailKind : uint8_t { kNone, kStop, kPoisoned, kDeferred, kCancelled };
+
+  protected:
+    BailKind bail_ = BailKind::kNone;
+
+  public:
+    bool aborted() const noexcept { return bail_ != BailKind::kNone; }
+    BailKind bail_kind() const noexcept { return bail_; }
+    void clear_bail() noexcept { bail_ = BailKind::kNone; }
+    void record_stop(Source& source, Diagnostic diagnostic) {
+        RecordFailure(source, std::move(diagnostic));
+        bail_ = BailKind::kStop;
+    }
+    void fail_nonthrowing(Source& source, std::string code, std::string msg, Span span) {
+        Diagnostic diagnostic{std::move(code), std::move(msg), span, source.locate(span)};
+        record_stop(source, std::move(diagnostic));
+    }
+    void record_poisoned() noexcept { bail_ = BailKind::kPoisoned; }
+    void record_deferred() noexcept { bail_ = BailKind::kDeferred; }
+    void record_cancelled() noexcept { bail_ = BailKind::kCancelled; }
+
+    // Mirrors recover(source, body)'s error_limit(), E0002, last_failure(), and Poisoned
+    // absorption semantics without throwing. A propagating stop (bare, foreign source, E0002),
+    // deferred task, or cancellation leaves bail_ set for callers to check aborted().
+    template <typename Body>
+    bool recover_nonthrowing(Source& source, Body&& body) {
+        PollCancellation();
+        const auto before = last_failure().count;
+        const BailKind saved = bail_;
+        bail_ = BailKind::kNone;
+#if defined(__cpp_exceptions)
+        // Wave R6e: remove catch once inner sema stops throwing
+        try {
+            body();
+        } catch (const Poisoned&) {
+            bail_ = BailKind::kPoisoned;
+        } catch (const Stop&) {
+            bail_ = BailKind::kStop;
+        }
+#else
+        body();
+#endif
+        if (bail_ == BailKind::kNone) {
+            bail_ = saved;
+            return true;
+        }
+        if (bail_ == BailKind::kPoisoned) {
+            bail_ = BailKind::kNone;
+            return false;
+        }
+        if (bail_ == BailKind::kStop) {
+            const auto mark = last_failure();
+            if (mark.count == before || mark.source != &source ||
+                source.diagnostics.empty() ||
+                source.diagnostics.back().code == "E0002") {
+                return false;
+            }
+            if (const size_t limit = error_limit();
+                limit != 0 && source.diagnostics.size() >= limit) {
+                fail_nonthrowing(source, "E0002", error_limit_note(limit),
+                                 source.diagnostics.back().span);
+                return false;
+            }
+            bail_ = BailKind::kNone;
+            return false;
+        }
+        return false;
+    }
+
     BodySymbols& Symbols();
 
   private:
@@ -1540,14 +1609,25 @@ class Checker : private FunctionContext {
     static void annotation_display_text(const const_eval::Value& v, const Type& type,
                                         const Program& program, std::ostringstream& out);
     template <typename MaskText> void check_user_annotations(const MaskText& mask_text) {
+        const auto bridge_bail = [&]() {
+#if defined(__cpp_exceptions)
+            // Wave R6e: remove once BodyScheduling.cpp checks aborted()
+            if (bail_ == BailKind::kStop) {
+                clear_bail();
+                throw Stop{};
+            }
+#endif
+        };
         const auto check_list = [&](std::vector<UserAnnotation>& list, uint8_t target_bit,
                                     std::string_view site_kind) {
             std::unordered_set<std::string> seen;
             for (auto& ua : list) {
-                recover(s, [&] {
+                recover_nonthrowing(s, [&] {
                     auto selected = FindModuleMember(program, unit, ua.path);
                     if (!selected) {
-                        s.fail("E0801", "unknown annotation '@" + ua.path + "'", ua.path_span);
+                        fail_nonthrowing(s, "E0801", "unknown annotation '@" + ua.path + "'",
+                                         ua.path_span);
+                        return;
                     }
                     Module* target_mod = selected->first;
                     const std::string& member = selected->second;
@@ -1570,39 +1650,46 @@ class Checker : private FunctionContext {
                         for (const auto& c : target_mod->constants) {
                             exists = exists || c.name == member;
                         }
-                        s.fail("E0801",
-                               exists ? "'@" + ua.path + "' is not a `@meta::annotation` struct"
-                                      : "unknown annotation '@" + ua.path + "'",
-                               ua.path_span);
+                        fail_nonthrowing(s, "E0801",
+                                         exists ? "'@" + ua.path +
+                                                      "' is not a `@meta::annotation` struct"
+                                                : "unknown annotation '@" + ua.path + "'",
+                                         ua.path_span);
+                        return;
                     }
                     if (target_mod != &module && !target_struct->public_symbol) {
-                        s.fail("E0111",
-                               "annotation struct '" + target_struct->name +
-                                   "' is private to module " + target_mod->name,
-                               ua.path_span);
+                        fail_nonthrowing(s, "E0111",
+                                         "annotation struct '" + target_struct->name +
+                                             "' is private to module " + target_mod->name,
+                                         ua.path_span);
+                        return;
                     }
                     if (target_struct->poisoned) {
-                        throw Poisoned{};
+                        record_poisoned();
+                        return;
                     }
                     if (target_struct->meta_annotation_targets == 0) {
-                        s.fail("E0801",
-                               "'" + target_struct->name +
-                                   "' is not declared with `@meta::annotation`",
-                               ua.path_span);
+                        fail_nonthrowing(s, "E0801",
+                                         "'" + target_struct->name +
+                                             "' is not declared with `@meta::annotation`",
+                                         ua.path_span);
+                        return;
                     }
                     if ((target_struct->meta_annotation_targets & target_bit) == 0) {
-                        s.fail("E0801",
-                               "'@" + ua.path + "' attaches to " +
-                                   mask_text(target_struct->meta_annotation_targets) +
-                                   ", not this " + std::string(site_kind),
-                               ua.span);
+                        fail_nonthrowing(s, "E0801",
+                                         "'@" + ua.path + "' attaches to " +
+                                             mask_text(target_struct->meta_annotation_targets) +
+                                             ", not this " + std::string(site_kind),
+                                         ua.span);
+                        return;
                     }
                     const std::string canonical = target_mod->name + "." + target_struct->name;
                     if (!seen.insert(canonical).second) {
-                        s.fail("E0803",
-                               "repeated annotation '@" + ua.path + "' on this " +
-                                   std::string(site_kind),
-                               ua.span);
+                        fail_nonthrowing(s, "E0803",
+                                         "repeated annotation '@" + ua.path + "' on this " +
+                                             std::string(site_kind),
+                                         ua.span);
+                        return;
                     }
                     // Record LSP references for `@m::X` so definition/hover work even if init
                     // fails.
@@ -1612,7 +1699,8 @@ class Checker : private FunctionContext {
                                           ua.segment_spans[ua.segment_spans.size() - 2].end};
                             IndexLink(program, s, mod_span, describe_module(*target_unit));
                         }
-                        IndexLink(program, s, ua.segment_spans.back(), describe(*target_unit, *target_struct));
+                        IndexLink(program, s, ua.segment_spans.back(),
+                                  describe(*target_unit, *target_struct));
                     }
                     if (!ua.init) {
                         return;
@@ -1622,15 +1710,15 @@ class Checker : private FunctionContext {
                     invalidate_hint_tree(*checked_expr);
                     const size_t before = s.diagnostics.size();
                     const Unwind restore(*this);
-                    const bool ok =
-                        recover(s, [&] { expression(checked_expr, target_struct->type); });
+                    const bool ok = recover_nonthrowing(
+                        s, [&] { expression(checked_expr, target_struct->type); });
                     for (size_t di = before; di < s.diagnostics.size(); ++di) {
                         if (s.diagnostics[di].code != "E0111") {
                             s.diagnostics[di].code = "E0802";
                         }
                     }
                     ua.init = to_shared_expr(std::move(checked_expr));
-                    if (!ok) {
+                    if (aborted() || !ok) {
                         return;
                     }
                     const auto hooks = const_generics();
@@ -1638,18 +1726,21 @@ class Checker : private FunctionContext {
                         *ua.init, [&](const Expr& call) { return const_callee(call, false); },
                         &hooks);
                     if (!outcome.error.empty() || !outcome.full) {
-                        s.fail("E0802",
-                               "annotation '@" + ua.path + "': " +
-                                   (outcome.error.empty() ? "value is not a compile-time constant"
-                                                          : outcome.error),
-                               outcome.at.end > outcome.at.start ? outcome.at : ua.span);
+                        fail_nonthrowing(
+                            s, "E0802",
+                            "annotation '@" + ua.path + "': " +
+                                (outcome.error.empty() ? "value is not a compile-time constant"
+                                                       : outcome.error),
+                            outcome.at.end > outcome.at.start ? outcome.at : ua.span);
+                        return;
                     }
                     E tree = constant_tree(*outcome.full, target_struct->type, ua.span);
                     if (const Expr* bad = non_constant_element(*tree)) {
-                        s.fail("E0802",
-                               "annotation '@" + ua.path +
-                                   "' did not evaluate to a compile-time constant",
-                               bad->span);
+                        fail_nonthrowing(s, "E0802",
+                                         "annotation '@" + ua.path +
+                                             "' did not evaluate to a compile-time constant",
+                                         bad->span);
+                        return;
                     }
                     std::ostringstream canon_out, disp_out;
                     annotation_value_text(*outcome.full, target_struct->type, program, canon_out);
@@ -1659,21 +1750,36 @@ class Checker : private FunctionContext {
                     ua.display_value = disp_out.str();
                     ua.evaluated = to_shared_expr(std::move(tree));
                 });
+                if (aborted()) {
+                    return;
+                }
             }
         };
         for (auto& structure : module.structures) {
             if (!structure.user_annotations.empty()) {
                 check_list(structure.user_annotations, 1U << 0, "struct");
+                if (aborted()) {
+                    bridge_bail();
+                    return;
+                }
             }
             for (auto& f : structure.fields) {
                 if (!f.user_annotations.empty()) {
                     check_list(f.user_annotations, 1U << 2, "field");
+                    if (aborted()) {
+                        bridge_bail();
+                        return;
+                    }
                 }
             }
         }
         for (auto& enumeration : module.enumerations) {
             if (!enumeration.user_annotations.empty()) {
                 check_list(enumeration.user_annotations, 1U << 1, "enum");
+                if (aborted()) {
+                    bridge_bail();
+                    return;
+                }
             }
             for (auto& variant : enumeration.variants) {
                 if (variant.inactive) {
@@ -1681,10 +1787,18 @@ class Checker : private FunctionContext {
                 }
                 if (!variant.user_annotations.empty()) {
                     check_list(variant.user_annotations, 1U << 3, "variant");
+                    if (aborted()) {
+                        bridge_bail();
+                        return;
+                    }
                 }
                 for (auto& f : variant.fields) {
                     if (!f.user_annotations.empty()) {
                         check_list(f.user_annotations, 1U << 2, "field");
+                        if (aborted()) {
+                            bridge_bail();
+                            return;
+                        }
                     }
                 }
             }
@@ -1692,6 +1806,10 @@ class Checker : private FunctionContext {
         for (auto& f : module.functions) {
             if (!f.poisoned && f.destructor_target.empty() && !f.user_annotations.empty()) {
                 check_list(f.user_annotations, 1U << 4, "fn");
+                if (aborted()) {
+                    bridge_bail();
+                    return;
+                }
             }
         }
     }
