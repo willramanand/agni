@@ -18,7 +18,8 @@ import cpp_source  # noqa: E402
 PILOTS = ("src/base", "tests/base", "src/platform", "tests/platform", "src/driver",
           "src/integrations/veyl", "src/package", "tests/driver", "src/cli", "tests/cli",
           "src/syntax", "tests/syntax",
-          "src/backend/llvm", "tests/backend/llvm", "src/backend/x64", "tests/backend/x64")
+          "src/backend/llvm", "tests/backend/llvm", "src/backend/x64", "tests/backend/x64",
+          "src/link", "tests/link")
 PROFILE = ROOT / "scripts/cpp-style.yaml"
 VERSIONS = {"23.1.1", "23.1.6", "23.1.7", "23.1.8"}
 CHECKS = {
