@@ -997,7 +997,6 @@ src/checker.cpp,src/sema/body/linear_use.h,sema,src/sema/body/linear_use.h,6,all
 src/checker.cpp,src/sema/body/linear_use.cc,sema,src/sema/body/linear_use.cc,6,all,crux_frontend,enforce linear drop and foreign destructuring constraints
 src/checker.cpp,src/sema/body/destructure.h,sema,src/sema/body/destructure.h,6,all,,validate destructuring patterns before their generated bindings
 src/checker.cpp,src/sema/body/destructure.cc,sema,src/sema/body/destructure.cc,6,all,crux_frontend,validate destructuring patterns before their generated bindings
-src/codegen/instances.cpp,src/codegen/instances.cpp,partition,src/partition/memo_replay.cc,7,all,crux_codegen,materialize placement replay
 src/codegen/instances.cpp,src/partition/instance_plan.cc,partition,src/partition/instance_plan.cc,7,all,crux_codegen,place reachable and unpruned instances
 src/checker.cpp,src/sema/body/symbols.h,sema,src/sema/body/symbols.h,6,all,,own local and module symbol IDs, binding lookup and editor links
 src/checker.cpp,src/sema/body/symbols.cc,sema,src/sema/body/symbols.cc,6,all,crux_frontend,own local and module symbol IDs, binding lookup and editor links
@@ -1005,3 +1004,4 @@ src/codegen/instances.cpp,src/partition/memo_template.cc,partition,src/partition
 src/codegen/instances.cpp,src/partition/memo_template.h,partition,src/partition/memo_template.h,7,all,,analyze templates for placement replay
 src/codegen/instances.cpp,src/partition/memo_workers.cc,partition,src/partition/memo_workers.cc,7,all,crux_codegen,join replay workers and retry deferred jobs in order
 src/codegen/instances.cpp,src/partition/memo_workers.h,partition,src/partition/memo_workers.h,7,all,,join replay workers and retry deferred jobs in order
+src/codegen/instances.cpp,src/partition/memo_replay.cc,partition,src/partition/memo_replay.cc,7,all,crux_codegen,materialize placement replay
