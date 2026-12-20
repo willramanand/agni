@@ -1106,3 +1106,5 @@ src/modules.cpp,src/modules/ImportCandidates.cpp,modules,src/modules/ImportCandi
 src/modules.cpp,src/modules/ImportCandidates.hpp,modules,src/modules/ImportCandidates.hpp,5,all,,speculative import paths
 src/checker.cpp,src/sema/conformance/Targets.hpp,sema,src/sema/conformance/Targets.hpp,6,all,,resolve statement targets and register methods on the selected nominal declaration
 src/checker.cpp,src/sema/conformance/Targets.cpp,sema,src/sema/conformance/Targets.cpp,6,all,crux_frontend,resolve statement targets and register methods on the selected nominal declaration
+src/checker.cpp,src/sema/conformance/Requirements.hpp,sema,src/sema/conformance/Requirements.hpp,6,all,,match interface requirements against substitutions while preserving declaration source and borrow information
+src/checker.cpp,src/sema/conformance/Requirements.cpp,sema,src/sema/conformance/Requirements.cpp,6,all,crux_frontend,match interface requirements against substitutions while preserving declaration source and borrow information

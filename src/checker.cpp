@@ -94,6 +94,7 @@
 #include "sema/body/worker_context.h"
 #include "sema/body/worker_outcome.h"
 #include "sema/check_program.h"
+#include "sema/conformance/Requirements.hpp"
 #include "sema/conformance/Targets.hpp"
 #include "sema/context.h"
 #include "sema/declaration_index.h"
@@ -4328,11 +4329,11 @@ class Checker : private FunctionContext {
             return projection_type(self, name, borrows, copies, plain_proj, share_proj,
                                    transfer_proj, reload_safe_proj);
         }
-        if (want.form == Type::Named && want.args && mentions_self(want)) {
+        if (want.form == Type::Named && want.args && MentionsRequirementSelf(want)) {
             return ResolveSelfArgs(program, owner, bound, want, self,
                                      span); // `Poll<Self.Output>`
         }
-        if (want.form == Type::Named || !(want.element && mentions_self(want))) {
+        if (want.form == Type::Named || !(want.element && MentionsRequirementSelf(want))) {
             return ResolveType(program, owner, want, span);
         }
         auto element = bound_signature_type(*want.element, self, owner, span, bound);
@@ -4351,7 +4352,7 @@ class Checker : private FunctionContext {
         }
         return Type::compose(want.form, std::move(element));
     }
-    static bool mentions_self(const Type& t) {
+    static bool MentionsRequirementSelf(const Type& t) {
         return SpellsSelf(t);
     }
 
@@ -4615,11 +4616,11 @@ class Checker : private FunctionContext {
             return "is generic";
         }
         for (size_t i = 1; i < r.parameters.size(); ++i) {
-            if (mentions_self(r.parameters[i].type)) {
+            if (MentionsRequirementSelf(r.parameters[i].type)) {
                 return "mentions `Self` in a parameter";
             }
         }
-        if (mentions_self(r.result)) {
+        if (MentionsRequirementSelf(r.result)) {
             return "returns `Self`";
         }
         return {};
@@ -20352,13 +20353,13 @@ class Phases {
                     for (const auto& r : interface.requirements) {
                         if (r.generics.empty()) {
                             for (const auto& parameter : r.parameters) {
-                                requirement_type(*unit, interface, parameter.type, parameter.span);
+                                requirements_.Resolve(*unit, interface, parameter.type, parameter.span);
                             }
                             ValidateCallerParameters(program, *unit->source, r.parameters, false);
-                            requirement_type(*unit, interface, r.result, r.span);
+                            requirements_.Resolve(*unit, interface, r.result, r.span);
                             if (!r.body) {
                                 CheckRequirementSources(*unit->source, interface, r,
-                                                        requirement_parts);
+                                                        requirements_.Parts());
                             }
                         }
                         if (!r.body || r.generics.empty()) {
@@ -21341,206 +21342,7 @@ class Phases {
             });
         }
     }
-    // R4c c2 (spec 11 Interface conformance), after the unit's signatures resolved. Slice 1:
-    // the impl lives in the target struct's module (an impl of a local interface for a foreign
-    // type is E0901 until slice 2; one in a third module is E0705).
-    // Whether `t` names Self, `Self.Name` or one of the interface's type parameters (D571).
-    static bool interface_parameter(const Interface& interface, const Type& t) {
-        for (const auto& g : interface.generics) {
-            if (t.form == Type::Named && t.name == g.name) {
-                return true;
-            }
-        }
-        return false;
-    }
-    static bool mentions_self(const Interface& interface, const Type& t) {
-        if (t.form == Type::Tuple && t.params) {
-            return std::ranges::any_of(*t.params,
-                                       [&](const Type& p) { return mentions_self(interface, p); });
-        }
-        if (t.form == Type::Named) {
-            return t.name == "Self" || t.name.starts_with("Self.") ||
-                   interface_parameter(interface, t) ||
-                   (t.args && std::ranges::any_of(
-                                  *t.args, [](const auto& a) { return SpellsSelf(a.type); }));
-        }
-        return (t.element && mentions_self(interface, *t.element)) ||
-               (t.error && mentions_self(interface, *t.error));
-    }
-    // NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC (bad_alloc only)
-    struct Conformance {
-        Unit* owner;
-        const Type* self;
-        std::map<std::string, Type> types;
-        const Interface* interface;
-        // The impl's resolved type argument per interface parameter.
-        std::map<std::string, Type> arguments = {};
-    };
-    RequirementParts requirement_parts;
-    // RF2.d.7 (F-047): a Self-mentioning requirement array's folded length, keyed like the parts.
-    std::map<std::pair<const Interface*, const Type*>, uint64_t> requirement_lengths;
-    // A bare `Self` anywhere in `t` (not a `Self.Name` projection).
-    static bool spells_bare_self(const Type& t) {
-        if (t.form == Type::Named && t.name == "Self") {
-            return true;
-        }
-        if (t.params && std::ranges::any_of(*t.params, spells_bare_self)) {
-            return true;
-        }
-        if (t.args &&
-            std::ranges::any_of(*t.args, [](const auto& a) { return spells_bare_self(a.type); })) {
-            return true;
-        }
-        return (t.element && spells_bare_self(*t.element)) ||
-               (t.error && spells_bare_self(*t.error));
-    }
-    // A requirement's written type: every non-Self part resolves, `Self.Name` names one of the
-    // interface's associated types.
-    void requirement_type(Unit& unit, const Interface& interface, const Type& t, Span span) {
-        if (!mentions_self(interface, t)) {
-            requirement_parts.insert_or_assign({&interface, &t},
-                                               ResolveType(program, unit, t, span));
-            return;
-        }
-        if (t.form == Type::Named) {
-            if (t.name == "Self" || interface_parameter(interface, t)) {
-                return;
-            }
-            if (t.args) { // R9 step 1: `Poll<Self.Output>` (args name associated types)
-                static_cast<void>(ResolveSelfArgs(program, unit, &interface, t,
-                                                    ScopedParameter(unit, interface.span, "Self"),
-                                                    span));
-                return;
-            }
-            const auto name = std::string(t.name).substr(5);
-            for (const auto& a : interface.types) {
-                if (a.name == name) {
-                    return;
-                }
-            }
-            if (name.ends_with(".Op")) {
-                const auto method = std::string_view(name).substr(0, name.size() - 3);
-                for (const auto& req : interface.requirements) {
-                    if (req.name == method && req.async_function) {
-                        return;
-                    }
-                }
-            }
-            unit.source->fail("E0102", "interface has no associated type '" + name + "'", span);
-        }
-        if (t.form == Type::Tuple && t.params) {
-            for (const auto& elem : *t.params) {
-                requirement_type(unit, interface, elem, span);
-            }
-            return;
-        }
-        if (t.form == Type::Array) {
-            // RF2.d.7 (F-047): arrays / slices of associated types or interface parameters
-            // (`Slice<Self.Item>`) check like their element; a bare `Self` element stays E0901.
-            if (spells_bare_self(*t.element)) {
-                unit.source->fail("E0901", "arrays of Self in interfaces are not implemented",
-                                  span);
-            }
-            if (t.length != Type::unsized && t.length_expr) {
-                requirement_lengths.insert_or_assign(
-                    {&interface, &t}, FoldLength(program, unit, *t.length_expr, nullptr));
-            }
-        }
-        if (t.error) {
-            requirement_type(unit, interface, *t.error, span);
-        }
-        if (t.element) {
-            requirement_type(unit, interface, *t.element, span);
-        }
-    }
-    // Whether requirement type `want` (unresolved, in the interface's unit) is `got` (resolved
-    // impl type) once Self / Self.Name are the impl's.
-    bool requirement_matches(const Type& want, const Type& got, Conformance& c, Span span) {
-        if (!mentions_self(*c.interface, want)) {
-            // Unvisited only in an editor root recheck (the interface's unit is not root).
-            auto found = requirement_parts.find({c.interface, &want});
-            return (found != requirement_parts.end()
-                        ? found->second
-                        : ResolveType(program, *c.owner, want, span)) == got;
-        }
-        if (want.form == Type::Named && want.args) {
-            // R9 step 1: `Poll<Self.Output>`: resolve over an opaque Self, then map Self and
-            // its projections to the impl's type and associated types.
-            const Type parametric =
-                ResolveSelfArgs(program, *c.owner, c.interface, want,
-                                  ScopedParameter(*c.owner, c.interface->span, "Self"), span);
-            std::function<Type(const Type&)> map = [&](const Type& t) -> Type {
-                if (t.form == Type::Parameter) {
-                    if (const auto parts = projection_parts(t); parts && parts->first == "Self") {
-                        const auto found = c.types.find(parts->second);
-                        return found != c.types.end() ? found->second : t;
-                    }
-                    return t.name == "Self" ? *c.self : t;
-                }
-                if (t.form == Type::Named && NeedsSubstitution(t)) {
-                    return substitute_instance_type(program, t, map);
-                }
-                if (t.element && t.form != Type::Named && !t.signature_leaf()) {
-                    auto element = map(*t.element);
-                    if (t.form == Type::Result) {
-                        return Type::result(std::move(element), map(*t.error));
-                    }
-                    if (t.form == Type::Array) {
-                        return rebuild_array_type(std::move(element), t);
-                    }
-                    return Type::compose(t.form, std::move(element));
-                }
-                return t;
-            };
-            return map(parametric) == got;
-        }
-        if (want.form == Type::Named) {
-            if (want.name == "Self") {
-                return got == *c.self;
-            }
-            if (auto argument = c.arguments.find(want.name.str()); argument != c.arguments.end()) {
-                return got == argument->second;
-            }
-            auto found = c.types.find(std::string(want.name).substr(5));
-            if (found == c.types.end()) {
-                c.owner->source->fail("E0102",
-                                      "interface has no associated type '" +
-                                          std::string(want.name).substr(5) + "'",
-                                      span);
-            }
-            return got == found->second;
-        }
-        if (want.form == Type::Tuple && want.params) {
-            if (!got.is_tuple_type() || !got.params || want.params->size() != got.params->size()) {
-                return false;
-            }
-            for (size_t i = 0; i < want.params->size(); ++i) {
-                if (!requirement_matches((*want.params)[i], (*got.params)[i], c, span)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        if (want.form == Type::Array) { // RF2.d.7 (F-047): same length, matching element
-            uint64_t length = want.length;
-            if (want.length != Type::unsized && want.length_expr) {
-                const auto found = requirement_lengths.find({c.interface, &want});
-                length = found != requirement_lengths.end()
-                             ? found->second
-                             : FoldLength(program, *c.owner, *want.length_expr, nullptr);
-            }
-            return got.form == Type::Array && !got.length_expr && got.element &&
-                   got.length == length &&
-                   requirement_matches(*want.element, *got.element, c, span);
-        }
-        if (want.form != got.form || !got.element) {
-            return false;
-        }
-        if (want.form == Type::Result && !requirement_matches(*want.error, *got.error, c, span)) {
-            return false;
-        }
-        return requirement_matches(*want.element, *got.element, c, span);
-    }
+    RequirementMatcher requirements_{program};
     // An interface reference (`I`, `m::I`, `I<A>`) of an impl or a conformance item: the
     // interface, its module and unit, and its resolved type arguments (D571).
     // NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC (Conformance)
@@ -21741,93 +21543,6 @@ class Phases {
             }
         }
     }
-    bool signature_matches(const Function& r, const Function& f, Conformance& c) {
-        // The impl target and associated types were resolved in the owner's scope. Match
-        // them in the method's scope, just as we would instantiate a generic call. The
-        // declaration and method parameters already agree in spelling and order.
-        if (f.owner_generics && (!f.owner_bounds.empty() || f.conformance_statement)) {
-            Bindings owner(f.generics.size());
-            for (size_t i = 0; i < f.owner_generics; ++i) {
-                owner[i] = f.generics[i].type;
-            }
-            auto local = c;
-            const auto self = SubstituteGeneric(program, f, *c.self, owner);
-            local.self = &self;
-            for (auto& [_, type] : local.types) {
-                type = SubstituteGeneric(program, f, type, owner);
-            }
-            for (auto& [_, type] : local.arguments) {
-                type = SubstituteGeneric(program, f, type, owner);
-            }
-            return signature_matches_in_scope(r, f, local);
-        }
-        return signature_matches_in_scope(r, f, c);
-    }
-    bool signature_matches_in_scope(const Function& r, const Function& f, Conformance& c) {
-        // A method's own type parameters (past the owner's, D476) must match the
-        // requirement's: a generic `fn S.get<T>` cannot meet a non-generic requirement
-        // (is1-a4 review; a bound call would have no instance to link).
-        bool same = r.parameters.size() == f.parameters.size() &&
-                    f.generics.size() - std::min(f.owner_generics, f.generics.size()) ==
-                        r.generics.size() &&
-                    r.unsafe_function == f.unsafe_function &&
-                    r.async_function == f.async_function &&
-                    requirement_matches(r.result, f.result, c, r.span);
-        for (size_t i = 0; same && i < f.parameters.size(); ++i) {
-            same = requirement_matches(r.parameters[i].type, f.parameters[i].type, c,
-                                       r.parameters[i].span);
-        }
-        // The returned borrow's source, explicit `from` or implicit (receiver, else
-        // the one borrowed input), on the written types (Self never borrows). A requirement's
-        // named parts borrow as resolved: a written `StringView` is a ref struct only once
-        // resolved (SA.7: `fmt::Describe.description` returns one).
-        const auto borrows = [&](const Function& g, const Type& t) {
-            if (&g != &r || t.contains_borrow() || mentions_self(*c.interface, t)) {
-                return t.contains_borrow();
-            }
-            const auto found = requirement_parts.find({c.interface, &t});
-            return (found != requirement_parts.end() ? found->second
-                                                     : ResolveType(program, *c.owner, t, r.span))
-                .contains_borrow();
-        };
-        auto from = [&](const Function& g) -> std::optional<size_t> {
-            std::optional<size_t> found;
-            for (size_t i = 0; i < g.parameters.size(); ++i) {
-                const auto& p = g.parameters[i];
-                if (!g.borrow_from.empty() ? p.name == g.borrow_from
-                                           : borrows(g, p.type) && !found) {
-                    found = i;
-                }
-                if (g.borrow_from.empty() && i == 0 && found && p.name == "self") {
-                    break;
-                }
-            }
-            return borrows(g, g.result) ? found : std::nullopt;
-        };
-        // R4-14 (D949): `from a, b` sets match in any order.
-        auto more = [](const Function& g) {
-            std::vector<size_t> listed;
-            for (size_t i = 0; i < g.parameters.size(); ++i) {
-                const auto& name = g.parameters[i].name;
-                if (name == g.borrow_from ||
-                    std::find(g.borrow_from_more.begin(), g.borrow_from_more.end(), name) !=
-                        g.borrow_from_more.end()) {
-                    listed.push_back(i);
-                }
-            }
-            return listed;
-        };
-        if (MentionsRefAssociated(*c.interface, r.result)) {
-            return same; // CheckLendingImplementation checked the impl's contract (D124)
-        }
-        if (!r.borrow_from_more.empty() || !f.borrow_from_more.empty()) {
-            same = same && more(r) == more(f);
-        } else {
-            same = same && from(r) == from(f);
-        }
-        same = same && r.borrow_from_fields == f.borrow_from_fields;
-        return same;
-    }
     // E0418 across modules: at most one (I, args, T) conformance in the whole program.
     void claim_conformance(Source& source, const Interface* interface, const std::string& key,
                            const std::vector<Type>& arguments, const Module& module, Span span,
@@ -21860,7 +21575,7 @@ class Phases {
                     program.type_parameters = scope;
                 }
             } restore{program, scope};
-            if (mentions_self(interface, r.type)) {
+            if (MentionsRequirementSelf(interface, r.type)) {
                 owner.source->fail("E0901",
                                    "an interface constant typed by `Self` is not supported; "
                                    "give `" +
@@ -22182,7 +21897,7 @@ class Phases {
                 if (!impl.statement_generics.empty()) {
                     stmt_scope.emplace(program, impl.statement_generics);
                 }
-                Conformance c{owner, &target, {}, interface, std::move(arguments)};
+                RequirementBindings c{owner, &target, {}, interface, std::move(arguments)};
                 for (auto& a : impl.types) {
                     bool required = false;
                     for (const auto& r : interface->types) {
@@ -22195,7 +21910,7 @@ class Phases {
                     }
                     auto assoc_type = ResolveType(program, unit, *a.type, a.span);
                     a.resolved = assoc_type;
-                    if (!c.types.emplace(a.name, assoc_type).second) {
+                    if (!c.m_Types.emplace(a.name, assoc_type).second) {
                         source.fail("E0101", "duplicate associated type '" + a.name + "'", a.span);
                     }
                     associated_capability_fails(source, *interface, a.name, assoc_type, a.span);
@@ -22203,7 +21918,7 @@ class Phases {
                         {&unit, owner, interface, a.name, assoc_type, a.span});
                 }
                 for (const auto& r : interface->types) {
-                    if (!c.types.contains(r.name)) {
+                    if (!c.m_Types.contains(r.name)) {
                         source.fail(missing_requirement(
                             source, *interface, impl.target.name.str(),
                             MissingRequirement::Kind::AssocType, r.name,
@@ -22217,7 +21932,7 @@ class Phases {
                     !program.associated_types.contains({interface, target_key})) {
                     program.root_associated_types.emplace(interface, target_key);
                 }
-                program.associated_types[{interface, target_key}] = c.types;
+                program.associated_types[{interface, target_key}] = c.m_Types;
                 if (!interface->generics.empty()) { // D737: also keyed with the args
                     const std::string with_args =
                         std::string(target_key).append(1, '|').append(arguments_text);
@@ -22225,7 +21940,7 @@ class Phases {
                         !program.associated_types.contains({interface, with_args})) {
                         program.root_associated_types.emplace(interface, with_args);
                     }
-                    program.associated_types[{interface, with_args}] = c.types;
+                    program.associated_types[{interface, with_args}] = c.m_Types;
                 }
                 const bool exposed = interface->public_symbol && type_public;
                 std::set<std::string> implemented;
@@ -22253,8 +21968,8 @@ class Phases {
                     }
                     operator_method_fails(source, *interface, f);
                     bounded_requirement_fails(source, path, f, impl.statement_generics);
-                    CheckLendingImplementation(source, *c.interface, *r, f);
-                    bool same = signature_matches(*r, f, c);
+                    CheckLendingImplementation(source, *c.m_Interface, *r, f);
+                    bool same = requirements_.Matches(*r, f, c);
                     if (!same) {
                         std::string message = "'" + method;
                         message += "' does not match the signature ";
@@ -22276,7 +21991,7 @@ class Phases {
                     program.conformance_methods[{interface, key, arguments_text, method}] = {
                         &f, &module};
                     if (r->async_function) {
-                        record_async_op_associated_type(unit, f, r->name, c.types);
+                        record_async_op_associated_type(unit, f, r->name, c.m_Types);
                     }
                 }
                 for (const auto& r : interface->requirements) {
@@ -22290,11 +22005,11 @@ class Phases {
                                 impl.span, exposed,
                                 impl.statement_generics.empty() ? nullptr
                                                                 : &impl.statement_generics,
-                                lists.back(), c.types, index);
+                                lists.back(), c.m_Types, index);
                             program.conformance_methods[{interface, key, arguments_text, r.name}] =
                                 {fn, &module};
                             if (r.async_function) {
-                                record_async_op_associated_type(unit, *fn, r.name, c.types);
+                                record_async_op_associated_type(unit, *fn, r.name, c.m_Types);
                             }
                             if (auto st_it = program.structures->find(key);
                                 st_it != program.structures->end()) {
@@ -22312,11 +22027,11 @@ class Phases {
                             what + " is missing method '" + r.name + "'", impl.span));
                     }
                 }
-                program.associated_types[{interface, target_key}] = c.types;
+                program.associated_types[{interface, target_key}] = c.m_Types;
                 if (!interface->generics.empty()) {
                     const std::string with_args =
                         std::string(target_key).append(1, '|').append(arguments_text);
-                    program.associated_types[{interface, with_args}] = c.types;
+                    program.associated_types[{interface, with_args}] = c.m_Types;
                 }
             });
         }
@@ -22644,7 +22359,7 @@ class Phases {
     struct ListConformance {
         ConformanceDecl* decl;
         ResolvedInterface interface;
-        Conformance c;
+        RequirementBindings c;
         std::string key, arguments;
     };
     void check_conformances(Unit& unit) {
@@ -22756,7 +22471,7 @@ class Phases {
                 }
                 register_conditions_for(unit, decl.statement_generics, resolved.interface, key,
                                         arguments);
-                Conformance c{resolved.owner, &target, {}, resolved.interface, resolved.arguments};
+                RequirementBindings c{resolved.owner, &target, {}, resolved.interface, resolved.arguments};
                 list.push_back({&decl, std::move(resolved), std::move(c), key, arguments});
             });
             note_failure();
@@ -22856,8 +22571,8 @@ class Phases {
                 d.resolved = ResolveType(program, unit, d.type, d.span);
                 // A bound's `T.Name` maps the template's parameters (bare `T` or compound
                 // `Pair<T>`) to the instance's arguments (project_associated, is1-a7).
-                if (!entry.c.types.emplace(d.name, *d.resolved).second ||
-                    (partner && !partner->c.types.emplace(d.name, *d.resolved).second)) {
+                if (!entry.c.m_Types.emplace(d.name, *d.resolved).second ||
+                    (partner && !partner->c.m_Types.emplace(d.name, *d.resolved).second)) {
                     source.fail("E0101", "duplicate associated type '" + d.name + "'", d.span);
                 }
                 // After the emplace: a refused type still answers `Self.Name` (no cascade).
@@ -22896,7 +22611,7 @@ class Phases {
                     }
                 }
                 for (const auto& r : interface.types) {
-                    if (!entry.c.types.contains(r.name) &&
+                    if (!entry.c.m_Types.contains(r.name) &&
                         !failed_definitions.contains({decl.target.name.str(), r.name})) {
                         requirement_site(
                             missing_requirement(source, interface, decl.target.name.str(),
@@ -22917,7 +22632,7 @@ class Phases {
                     !program.associated_types.contains({&interface, entry.key})) {
                     program.root_associated_types.emplace(&interface, entry.key);
                 }
-                program.associated_types[{&interface, entry.key}] = entry.c.types;
+                program.associated_types[{&interface, entry.key}] = entry.c.m_Types;
                 // c7 slice 5 (D737): also keyed with the args, so a bound with args
                 // (`T: ops::Mul<f32>`) projects its own conformance's `T.Output`.
                 if (!interface.generics.empty()) {
@@ -22926,7 +22641,7 @@ class Phases {
                         !program.associated_types.contains({&interface, with_args})) {
                         program.root_associated_types.emplace(&interface, with_args);
                     }
-                    program.associated_types[{&interface, with_args}] = entry.c.types;
+                    program.associated_types[{&interface, with_args}] = entry.c.m_Types;
                 }
                 bool type_public = true;
                 if (auto s = program.structures->find(target.name);
@@ -22988,7 +22703,7 @@ class Phases {
                         f = synthesize_default_method(
                             unit, interface, r, target, decl.target.name.str(), link, decl.span,
                             exposed, owner_generics, entry.interface.instance_arguments,
-                            entry.c.types);
+                            entry.c.m_Types);
                         if (auto st_it = program.structures->find(entry.key);
                             st_it != program.structures->end()) {
                             if (!st_it->second->interface_methods) {
@@ -23010,7 +22725,7 @@ class Phases {
                         program.conformance_methods[{&interface, entry.key, entry.arguments,
                                                      r.name}] = {f, &module};
                         if (r.async_function) {
-                            record_async_op_associated_type(unit, *f, r.name, entry.c.types);
+                            record_async_op_associated_type(unit, *f, r.name, entry.c.m_Types);
                         }
                         continue;
                     }
@@ -23030,8 +22745,8 @@ class Phases {
                     }
                     operator_method_fails(source, interface, *f);
                     bounded_requirement_fails(source, path, *f, decl.statement_generics);
-                    CheckLendingImplementation(source, *entry.c.interface, r, *f);
-                    if (!signature_matches(r, *f, entry.c)) {
+                    CheckLendingImplementation(source, *entry.c.m_Interface, r, *f);
+                    if (!requirements_.Matches(r, *f, entry.c)) {
                         // Another conformance of T requiring the same name: one method can
                         // not meet both (spec 11, E0416).
                         for (const auto& other : list) {
@@ -23071,13 +22786,13 @@ class Phases {
                     program.conformance_methods[{&interface, entry.key, entry.arguments, r.name}] =
                         {f, &module};
                     if (r.async_function) {
-                        record_async_op_associated_type(unit, *f, r.name, entry.c.types);
+                        record_async_op_associated_type(unit, *f, r.name, entry.c.m_Types);
                     }
                 }
-                program.associated_types[{&interface, entry.key}] = entry.c.types;
+                program.associated_types[{&interface, entry.key}] = entry.c.m_Types;
                 if (!interface.generics.empty()) {
                     const std::string with_args = entry.key + '|' + entry.arguments;
-                    program.associated_types[{&interface, with_args}] = entry.c.types;
+                    program.associated_types[{&interface, with_args}] = entry.c.m_Types;
                 }
             });
         }
