@@ -36,13 +36,13 @@ using cache_internal::HashField;
 
 namespace cache_internal {
 
-std::string partition_compiler_fingerprint(const Program& program) {
+std::string PartitionCompilerFingerprint(const Program& program) {
   if (program.body_summaries && !program.body_summaries->context.empty()) {
     const std::string_view ctx = program.body_summaries->context;
     const size_t nl = ctx.find('\n');
     return std::string(nl == std::string_view::npos ? ctx : ctx.substr(0, nl));
   }
-  static const std::string cached = [] {
+  static const std::string kCached = [] {
     const auto exe = ExecutablePath();
     if (exe.empty()) {
       return std::string();
@@ -53,12 +53,12 @@ std::string partition_compiler_fingerprint(const Program& program) {
     }
     return exe.string();
   }();
-  return cached;
+  return kCached;
 }
 
 namespace {
 
-std::string encode_recorded_effect_token(const RecordedEffect& fx) {
+std::string EncodeRecordedEffectToken(const RecordedEffect& fx) {
   std::string out = "fx:";
   out += std::to_string(static_cast<int>(fx.kind));
   out.push_back(':');
@@ -72,7 +72,7 @@ std::string encode_recorded_effect_token(const RecordedEffect& fx) {
 }
 
 template <class OnName>
-bool collect_memo_concrete_nominals(const Type& t, OnName&& on_name) {
+bool CollectMemoConcreteNominals(const Type& t, OnName&& on_name) {
   if (t.form == Type::Named && !t.element && !t.error && !t.params) {
     const std::string_view sv = t.name.str();
     if (sv.empty() ||
@@ -88,15 +88,15 @@ bool collect_memo_concrete_nominals(const Type& t, OnName&& on_name) {
   bool parametric = t.form == Type::Parameter ||
                     (t.traits && t.traits->parametric) ||
                     (t.form == Type::Array && t.length_expr != nullptr);
-  if (t.element && collect_memo_concrete_nominals(*t.element, on_name)) {
+  if (t.element && CollectMemoConcreteNominals(*t.element, on_name)) {
     parametric = true;
   }
-  if (t.error && collect_memo_concrete_nominals(*t.error, on_name)) {
+  if (t.error && CollectMemoConcreteNominals(*t.error, on_name)) {
     parametric = true;
   }
   if (t.params) {
     for (const auto& p : *t.params) {
-      if (collect_memo_concrete_nominals(p, on_name)) {
+      if (CollectMemoConcreteNominals(p, on_name)) {
         parametric = true;
       }
     }
@@ -108,12 +108,12 @@ bool collect_memo_concrete_nominals(const Type& t, OnName&& on_name) {
   return parametric;
 }
 
-Digest unit_effect_multiset_digest(const Program& program, size_t index,
-                                   const SummaryReachMap* summary_reach) {
+Digest UnitEffectMultisetDigest(const Program& program, size_t index,
+                                const SummaryReachMap* summary_reach) {
   const auto& unit = *program.units.at(index);
   std::vector<std::string> items;
   auto add_type_nominals = [&](std::string_view tag, const Type& t) {
-    collect_memo_concrete_nominals(t, [&](std::string_view nom) {
+    CollectMemoConcreteNominals(t, [&](std::string_view nom) {
       std::string entry(tag);
       entry.append(nom);
       items.push_back(std::move(entry));
@@ -144,7 +144,7 @@ Digest unit_effect_multiset_digest(const Program& program, size_t index,
     const auto& fxs = skipped ? program.body_summaries->used[index]->effects
                               : program.body_summaries->recorded[index];
     for (const auto& fx : fxs) {
-      items.push_back(encode_recorded_effect_token(fx));
+      items.push_back(EncodeRecordedEffectToken(fx));
     }
   }
   if (skipped && summary_reach &&
@@ -185,7 +185,7 @@ Digest unit_effect_multiset_digest(const Program& program, size_t index,
       std::vector<std::string> callees;
       std::vector<std::string> nominals;
       auto record_type = [&](const Type& root_type) {
-        collect_memo_concrete_nominals(root_type, [&](std::string_view nom) {
+        CollectMemoConcreteNominals(root_type, [&](std::string_view nom) {
           nominals.emplace_back(nom);
         });
       };
@@ -311,9 +311,8 @@ Digest unit_effect_multiset_digest(const Program& program, size_t index,
 
 }  // namespace
 
-Digest unit_placement_digest(const Digest& secret, const Program& program,
-                             size_t index,
-                             const SummaryReachMap* summary_reach) {
+Digest UnitPlacementDigest(const Digest& secret, const Program& program,
+                           size_t index, const SummaryReachMap* summary_reach) {
   const auto& unit = *program.units.at(index);
   const auto& text = unit.source->text;
   Hasher hasher(secret);
@@ -333,7 +332,7 @@ Digest unit_placement_digest(const Digest& secret, const Program& program,
       HashField(hasher, fp->link_name);
     }
   }
-  HashField(hasher, unit_effect_multiset_digest(program, index, summary_reach));
+  HashField(hasher, UnitEffectMultisetDigest(program, index, summary_reach));
 
   // Generic template body slices (unit_provider_context_digest masks generic
   // bodies).
@@ -373,10 +372,10 @@ Digest unit_placement_digest(const Digest& secret, const Program& program,
   }
 
   // D36 LPT bucket assignment weights when unit exceeds 64 KiB.
-  constexpr size_t bucket_bytes = 65536;
+  constexpr size_t kBucketBytes = 65536;
   const size_t bytes = text.size();
   const size_t buckets =
-      std::max<size_t>(1, bytes == 0 ? 0 : (bytes - 1) / bucket_bytes + 1);
+      std::max<size_t>(1, bytes == 0 ? 0 : (bytes - 1) / kBucketBytes + 1);
   HashField(hasher, "buckets=" + std::to_string(buckets));
   if (buckets > 1) {
     auto hash_fn_weight = [&](const Function& f) {
@@ -402,7 +401,7 @@ Digest unit_placement_digest(const Digest& secret, const Program& program,
   return hasher.digest();
 }
 
-Digest digest_from_raw(std::string_view raw) {
+Digest DigestFromRaw(std::string_view raw) {
   Digest out{};
   if (raw.size() == out.size()) {
     std::memcpy(out.data(), raw.data(), out.size());

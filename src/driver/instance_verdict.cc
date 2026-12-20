@@ -34,7 +34,7 @@ InstanceVerdicts LoadInstanceVerdicts(const Program& program,
                                       const Instantiator& inst,
                                       const Partition& result) {
   const size_t n = result.instances.size();
-  if (n == 0 || program.units.empty() || !instance_verdict_cache_enabled() ||
+  if (n == 0 || program.units.empty() || !InstanceVerdictCacheEnabled() ||
       RecheckMode() == "fault" ||
       (program.body_summaries && !program.body_summaries->read)) {
     InstanceVerdicts bypass(n);
@@ -46,19 +46,19 @@ InstanceVerdicts LoadInstanceVerdicts(const Program& program,
       program.body_summaries ? program.body_summaries->secret : cache_secret();
   const bool whole_program =
       result.cgus.size() == 1 && result.cgus[0].whole_program;
-  const Digest slot_key = compute_instance_verdict_slot_key(
+  const Digest slot_key = ComputeInstanceVerdictSlotKey(
       secret, program, whole_program, result.cross_unit_inline,
       !RecheckMode().empty());
   bool tamper_fallback = false;
 
-  const auto dir = instance_verdict_cache_directory();
+  const auto dir = InstanceVerdictCacheDirectory();
   std::optional<InstanceVerdictCache> prev_cache;
   if (dir) {
     const fs::path file = *dir / (to_hex(slot_key) + ".iver");
     std::error_code ec;
     const bool existed = fs::exists(file, ec) && !ec;
-    prev_cache = read_instance_verdict_cache(
-        secret, file, instance_verdict_size_bound(n + 1024));
+    prev_cache = ReadInstanceVerdictCache(secret, file,
+                                          InstanceVerdictSizeBound(n + 1024));
     if (!prev_cache || !DigestEqual(prev_cache->slot_key, slot_key)) {
       if (existed) {
         tamper_fallback = true;
@@ -160,11 +160,11 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
         return u && u->source && !u->source->diagnostics.empty();
       });
   if (!has_errors && next_cache) {
-    if (const auto dir = instance_verdict_cache_directory()) {
+    if (const auto dir = InstanceVerdictCacheDirectory()) {
       if (const Digest secret = program.body_summaries
                                     ? program.body_summaries->secret
                                     : cache_secret();
-          write_instance_verdict_cache(secret, *dir, *next_cache)) {
+          WriteInstanceVerdictCache(secret, *dir, *next_cache)) {
         stats.written = true;
       }
     }

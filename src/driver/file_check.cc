@@ -66,18 +66,18 @@ void RestoreInstanceVerdicts(const FileRequest& file_request,
                              const BodySummaries* summaries) {
   const auto recheck_val =
       EnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
-  if (summaries && summaries->read && instance_verdict_cache_enabled() &&
+  if (summaries && summaries->read && InstanceVerdictCacheEnabled() &&
       recheck_val != "fault" && !program.units.empty()) {
-    if (const auto dir = instance_verdict_cache_directory()) {
+    if (const auto dir = InstanceVerdictCacheDirectory()) {
       const bool wp = file_plan.optimize && o2_cgus() == O2Cgus::whole;
       const bool cui =
           file_request.opt_level >= 2 && o2_cgus() == O2Cgus::module;
       const bool recheck = !recheck_val.empty();
-      const Digest slot_key = compute_instance_verdict_slot_key(
+      const Digest slot_key = ComputeInstanceVerdictSlotKey(
           summaries->secret, program, wp, cui, recheck);
       const fs::path iver_file = *dir / (to_hex(slot_key) + ".iver");
-      if (auto prev = read_instance_verdict_cache(summaries->secret, iver_file,
-                                                  instance_verdict_max_bytes);
+      if (auto prev = ReadInstanceVerdictCache(summaries->secret, iver_file,
+                                               kInstanceVerdictMaxBytes);
           prev && DigestEqual(prev->slot_key, slot_key)) {
         std::unordered_set<std::string> passed_verdict_keys;
         passed_verdict_keys.reserve(prev->entries.size());

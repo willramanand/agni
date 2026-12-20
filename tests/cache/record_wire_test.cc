@@ -96,18 +96,18 @@ void CheckFormats() {
   memo.unit_inputs.push_back(input);
   memo.unit_placements.push_back(executable);
   CheckRecord(
-      "partition", crux::format_partition_memo(key, memo).value(),
+      "partition", crux::FormatPartitionMemo(key, memo).value(),
       "1a2321d330c170b4ebea9b69a5299e2f32efc682508e07f6378d5e494c958fe1",
       [&](std::string_view data) {
-        return crux::parse_partition_memo(key, data);
+        return crux::ParsePartitionMemo(key, data);
       });
   crux::InstanceVerdictCache verdict;
   verdict.slot_key = input;
   CheckRecord(
-      "verdict", crux::format_instance_verdict_cache(key, verdict).value(),
+      "verdict", crux::FormatInstanceVerdictCache(key, verdict).value(),
       "e0aa311983723d3ae73c1b7ee93f0f9f13e2aab52149092e1174ec62474c5c12",
       [&](std::string_view data) {
-        return crux::parse_instance_verdict_cache(key, data);
+        return crux::ParseInstanceVerdictCache(key, data);
       });
   crux::SurfaceDepManifest surfaces;
   surfaces.slot_key = input;

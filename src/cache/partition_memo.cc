@@ -38,26 +38,26 @@ namespace crux {
 namespace fs = std::filesystem;
 
 using cache_internal::AtomicWriteFile;
-using cache_internal::digest_from_raw;
+using cache_internal::DigestFromRaw;
 using cache_internal::HashField;
 using cache_internal::ParseHex;
-using cache_internal::partition_compiler_fingerprint;
-using cache_internal::unit_placement_digest;
+using cache_internal::PartitionCompilerFingerprint;
+using cache_internal::UnitPlacementDigest;
 
 // --- L4.2b Partition & Instance Placement Memoization ---
 
 namespace {
-constexpr std::string_view partition_memo_header = "crux-partition-memo 1\n";
-constexpr std::string_view partition_memo_mac_domain =
+constexpr std::string_view kPartitionMemoHeader = "crux-partition-memo 1\n";
+constexpr std::string_view kPartitionMemoMacDomain =
     "crux-partition-memo-mac-1\n";
 
-Digest partition_memo_mac(const Digest& secret, std::string_view body) {
+Digest PartitionMemoMac(const Digest& secret, std::string_view body) {
   Hasher hasher(secret);
-  hasher.update(partition_memo_mac_domain).update(body);
+  hasher.update(kPartitionMemoMacDomain).update(body);
   return hasher.digest();
 }
 
-bool parse_u64_decimal(std::string_view sv, uint64_t& out) {
+bool ParseU64Decimal(std::string_view sv, uint64_t& out) {
   if (sv.empty()) {
     return false;
   }
@@ -66,14 +66,14 @@ bool parse_u64_decimal(std::string_view sv, uint64_t& out) {
 }
 }  // namespace
 
-size_t partition_memo_size_bound(size_t units) {
+size_t PartitionMemoSizeBound(size_t units) {
   const uint64_t floor = uint64_t{16} << 20;
   const uint64_t scaled = floor + static_cast<uint64_t>(units) * 8192;
   return static_cast<size_t>(
-      std::min<uint64_t>(scaled, partition_memo_max_bytes));
+      std::min<uint64_t>(scaled, kPartitionMemoMaxBytes));
 }
 
-bool partition_memo_enabled() {
+bool PartitionMemoEnabled() {
   if (const auto val = EnvironmentValue("AGNI_INTERNAL_PARTITION_MEMO")) {
     if (*val == "off" || *val == "0" || *val == "false") {
       return false;
@@ -82,7 +82,7 @@ bool partition_memo_enabled() {
   return true;
 }
 
-std::optional<fs::path> partition_memo_directory() {
+std::optional<fs::path> PartitionMemoDirectory() {
   if (const auto val = AgniEnv("PARTITION_CACHE"); val && !val->empty()) {
     return fs::path(*val).lexically_normal();
   }
@@ -93,12 +93,12 @@ std::optional<fs::path> partition_memo_directory() {
   return (secret_path.parent_path() / "partition-memo").lexically_normal();
 }
 
-Digest compute_partition_slot_key(const Digest& secret, const Program& program,
-                                  int opt_level,
-                                  const ReachabilityOptions& reach_opts) {
+Digest ComputePartitionSlotKey(const Digest& secret, const Program& program,
+                               int opt_level,
+                               const ReachabilityOptions& reach_opts) {
   Hasher hasher(secret);
   hasher.update("crux-partition-slot-1\n");
-  HashField(hasher, partition_compiler_fingerprint(program));
+  HashField(hasher, PartitionCompilerFingerprint(program));
   HashField(hasher, std::to_string(opt_level));
   const auto o2_env = EnvironmentValue("AGNI_INTERNAL_O2_CGUS");
   HashField(hasher, o2_env && *o2_env == "whole" ? "whole" : "module");
@@ -120,13 +120,13 @@ Digest compute_partition_slot_key(const Digest& secret, const Program& program,
   return hasher.digest();
 }
 
-PartitionMemoKeyInfo compute_partition_memo_key(
+PartitionMemoKeyInfo ComputePartitionMemoKey(
     const Digest& secret, const Program& program, int opt_level,
     const ReachabilityOptions& reach_opts, const SummaryReachMap* summary_reach,
     const PartitionMemo* candidate) {
   PartitionMemoKeyInfo info;
   info.slot_key =
-      compute_partition_slot_key(secret, program, opt_level, reach_opts);
+      ComputePartitionSlotKey(secret, program, opt_level, reach_opts);
   const size_t n = program.units.size();
   info.unit_placements.resize(n);
 
@@ -154,7 +154,7 @@ PartitionMemoKeyInfo compute_partition_memo_key(
                 [&](size_t idx) {
                   const size_t u = missing_units[idx];
                   info.unit_placements[u] =
-                      unit_placement_digest(secret, program, u, summary_reach);
+                      UnitPlacementDigest(secret, program, u, summary_reach);
                   return true;
                 });
     for (const auto& error : escaped) {
@@ -169,7 +169,7 @@ PartitionMemoKeyInfo compute_partition_memo_key(
     if (n > 0) {
       const auto raw_inputs = UnitInputDigests(program, DefaultWorkers(n));
       for (size_t u = 0; u < n; ++u) {
-        info.unit_inputs[u] = digest_from_raw(raw_inputs[u]);
+        info.unit_inputs[u] = DigestFromRaw(raw_inputs[u]);
       }
     }
   }
@@ -191,12 +191,12 @@ PartitionMemoKeyInfo compute_partition_memo_key(
   return info;
 }
 
-std::optional<std::string> format_partition_memo(const Digest& secret,
-                                                 const PartitionMemo& memo) {
-  if (memo.unit_inputs.size() > partition_memo_unit_limit ||
+std::optional<std::string> FormatPartitionMemo(const Digest& secret,
+                                               const PartitionMemo& memo) {
+  if (memo.unit_inputs.size() > kPartitionMemoUnitLimit ||
       memo.unit_placements.size() != memo.unit_inputs.size() ||
-      memo.instances.size() > partition_memo_instance_limit ||
-      memo.cgus.size() > partition_memo_cgu_limit) {
+      memo.instances.size() > kPartitionMemoInstanceLimit ||
+      memo.cgus.size() > kPartitionMemoCguLimit) {
     return std::nullopt;
   }
   std::string body;
@@ -293,21 +293,20 @@ std::optional<std::string> format_partition_memo(const Digest& secret,
     }
   }
 
-  if (partition_memo_header.size() + 69 + body.size() >
-      partition_memo_max_bytes) {
+  if (kPartitionMemoHeader.size() + 69 + body.size() > kPartitionMemoMaxBytes) {
     return std::nullopt;
   }
-  return std::string(partition_memo_header) + "mac " +
-         to_hex(partition_memo_mac(secret, body)) + '\n' + body;
+  return std::string(kPartitionMemoHeader) + "mac " +
+         to_hex(PartitionMemoMac(secret, body)) + '\n' + body;
 }
 
-std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
-                                                  std::string_view bytes,
-                                                  size_t max_bytes) {
-  if (bytes.size() > max_bytes || !bytes.starts_with(partition_memo_header)) {
+std::optional<PartitionMemo> ParsePartitionMemo(const Digest& secret,
+                                                std::string_view bytes,
+                                                size_t max_bytes) {
+  if (bytes.size() > max_bytes || !bytes.starts_with(kPartitionMemoHeader)) {
     return std::nullopt;
   }
-  bytes.remove_prefix(partition_memo_header.size());
+  bytes.remove_prefix(kPartitionMemoHeader.size());
   if (!bytes.starts_with("mac ")) {
     return std::nullopt;
   }
@@ -321,7 +320,7 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
     return std::nullopt;
   }
   bytes.remove_prefix(mac_nl + 1);
-  if (!DigestEqual(*recorded_mac, partition_memo_mac(secret, bytes))) {
+  if (!DigestEqual(*recorded_mac, PartitionMemoMac(secret, bytes))) {
     return std::nullopt;
   }
 
@@ -360,7 +359,7 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
   };
   auto parse_u32_tok = [](std::string_view tok, uint32_t& out) -> bool {
     uint64_t val = 0;
-    if (!parse_u64_decimal(tok, val) || val > UINT32_MAX) {
+    if (!ParseU64Decimal(tok, val) || val > UINT32_MAX) {
       return false;
     }
     out = static_cast<uint32_t>(val);
@@ -404,15 +403,15 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
       !parse_bool_tok(*t0, memo.instances_owned) ||
       !parse_bool_tok(*t1, memo.cross_unit_inline) ||
       !parse_bool_tok(*t2, memo.reachability_pruned) ||
-      !parse_u64_decimal(*t3, memo.instances_placed)) {
+      !ParseU64Decimal(*t3, memo.instances_placed)) {
     return std::nullopt;
   }
 
   auto l_units = next_line();
   uint64_t unit_count = 0;
   if (!l_units || !l_units->starts_with("units ") ||
-      !parse_u64_decimal(l_units->substr(6), unit_count) ||
-      unit_count > partition_memo_unit_limit) {
+      !ParseU64Decimal(l_units->substr(6), unit_count) ||
+      unit_count > kPartitionMemoUnitLimit) {
     return std::nullopt;
   }
   memo.unit_inputs.reserve(static_cast<size_t>(unit_count));
@@ -438,8 +437,8 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
   auto l_exp = next_line();
   uint64_t exp_count = 0;
   if (!l_exp || !l_exp->starts_with("exports ") ||
-      !parse_u64_decimal(l_exp->substr(8), exp_count) ||
-      exp_count > partition_memo_fn_limit) {
+      !ParseU64Decimal(l_exp->substr(8), exp_count) ||
+      exp_count > kPartitionMemoFnLimit) {
     return std::nullopt;
   }
   memo.exported_fns.reserve(static_cast<size_t>(exp_count));
@@ -462,8 +461,8 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
     uint64_t cnt = 0;
     if (!lh || !lh->starts_with(sec) || lh->size() <= sec.size() ||
         (*lh)[sec.size()] != ' ' ||
-        !parse_u64_decimal(lh->substr(sec.size() + 1), cnt) ||
-        cnt > partition_memo_fn_limit) {
+        !ParseU64Decimal(lh->substr(sec.size() + 1), cnt) ||
+        cnt > kPartitionMemoFnLimit) {
       return false;
     }
     out.reserve(static_cast<size_t>(cnt));
@@ -494,8 +493,8 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
   auto l_insts = next_line();
   uint64_t inst_count = 0;
   if (!l_insts || !l_insts->starts_with("instances ") ||
-      !parse_u64_decimal(l_insts->substr(10), inst_count) ||
-      inst_count > partition_memo_instance_limit) {
+      !ParseU64Decimal(l_insts->substr(10), inst_count) ||
+      inst_count > kPartitionMemoInstanceLimit) {
     return std::nullopt;
   }
   memo.instances.reserve(static_cast<size_t>(inst_count));
@@ -516,7 +515,7 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
     }
     auto ac_tok = next_token(sv);
     uint64_t argc = 0;
-    if (!ac_tok || !parse_u64_decimal(*ac_tok, argc) ||
+    if (!ac_tok || !ParseU64Decimal(*ac_tok, argc) ||
         argc > kSummaryEffectArgLimit) {
       return std::nullopt;
     }
@@ -528,8 +527,8 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
     }
     auto lc_tok = next_token(sv);
     uint64_t layoutc = 0;
-    if (!lc_tok || !parse_u64_decimal(*lc_tok, layoutc) ||
-        layoutc > partition_memo_fn_limit) {
+    if (!lc_tok || !ParseU64Decimal(*lc_tok, layoutc) ||
+        layoutc > kPartitionMemoFnLimit) {
       return std::nullopt;
     }
     spec.layout_types.resize(static_cast<size_t>(layoutc));
@@ -547,8 +546,8 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
   auto l_cgus = next_line();
   uint64_t cgu_count = 0;
   if (!l_cgus || !l_cgus->starts_with("cgus ") ||
-      !parse_u64_decimal(l_cgus->substr(5), cgu_count) ||
-      cgu_count > partition_memo_cgu_limit) {
+      !ParseU64Decimal(l_cgus->substr(5), cgu_count) ||
+      cgu_count > kPartitionMemoCguLimit) {
     return std::nullopt;
   }
   memo.cgus.reserve(static_cast<size_t>(cgu_count));
@@ -579,12 +578,11 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
         !parse_bool_tok(*tok_st, cgu.statics) ||
         !parse_bool_tok(*tok_in, cgu.instances) ||
         !parse_bool_tok(*tok_si, cgu.std_instances) ||
-        !parse_u64_decimal(*tok_ng, ngc) || !parse_u64_decimal(*tok_pi, pic) ||
-        !parse_u64_decimal(*tok_pv, pvc) || !parse_u64_decimal(*tok_gp, gpc) ||
-        !parse_u64_decimal(*tok_lt, ltc) || ngc > partition_memo_fn_limit ||
-        pic > partition_memo_instance_limit ||
-        pvc > partition_memo_unit_limit || gpc > partition_memo_fn_limit ||
-        ltc > partition_memo_fn_limit) {
+        !ParseU64Decimal(*tok_ng, ngc) || !ParseU64Decimal(*tok_pi, pic) ||
+        !ParseU64Decimal(*tok_pv, pvc) || !ParseU64Decimal(*tok_gp, gpc) ||
+        !ParseU64Decimal(*tok_lt, ltc) || ngc > kPartitionMemoFnLimit ||
+        pic > kPartitionMemoInstanceLimit || pvc > kPartitionMemoUnitLimit ||
+        gpc > kPartitionMemoFnLimit || ltc > kPartitionMemoFnLimit) {
       return std::nullopt;
     }
     cgu.non_generic_fns.reserve(static_cast<size_t>(ngc));
@@ -661,10 +659,10 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
   return memo;
 }
 
-std::optional<PartitionMemo> read_partition_memo(const Digest& secret,
-                                                 const fs::path& file,
-                                                 size_t max_bytes) {
-  max_bytes = std::min(max_bytes, partition_memo_max_bytes);
+std::optional<PartitionMemo> ReadPartitionMemo(const Digest& secret,
+                                               const fs::path& file,
+                                               size_t max_bytes) {
+  max_bytes = std::min(max_bytes, kPartitionMemoMaxBytes);
   try {
     if (file.empty() || !file.parent_path().empty()) {
       const fs::path parent = file.parent_path();
@@ -676,16 +674,16 @@ std::optional<PartitionMemo> read_partition_memo(const Digest& secret,
     if (read.status != BoundedRead::kOk) {
       return std::nullopt;
     }
-    return parse_partition_memo(secret, read.text, max_bytes);
+    return ParsePartitionMemo(secret, read.text, max_bytes);
   } catch (const std::exception&) {
     return std::nullopt;
   }
 }
 
-bool write_partition_memo(const Digest& secret, const fs::path& dir,
-                          const PartitionMemo& memo) {
+bool WritePartitionMemo(const Digest& secret, const fs::path& dir,
+                        const PartitionMemo& memo) {
   try {
-    const auto formatted = format_partition_memo(secret, memo);
+    const auto formatted = FormatPartitionMemo(secret, memo);
     if (!formatted) {
       return false;
     }

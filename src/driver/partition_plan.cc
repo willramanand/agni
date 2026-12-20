@@ -52,7 +52,7 @@ Partition PlanPartition(Program& program, int opt_level,
 
   const bool pruning = ReachabilityEnabled(reach_opts);
   const bool use_memo =
-      !whole_program && pruning && partition_memo_enabled() &&
+      !whole_program && pruning && PartitionMemoEnabled() &&
       (!program.body_summaries || program.body_summaries->read) &&
       !instance_recheck_forced() && !program.units.empty();
   const bool trace_memo =
@@ -60,18 +60,18 @@ Partition PlanPartition(Program& program, int opt_level,
   std::optional<fs::path> memo_dir;
   std::optional<Digest> memo_secret;
   if (use_memo) {
-    memo_dir = partition_memo_directory();
+    memo_dir = PartitionMemoDirectory();
     if (memo_dir) {
       try {
         const auto t0 = std::chrono::steady_clock::now();
         memo_secret = program.body_summaries ? program.body_summaries->secret
                                              : cache_secret();
-        const Digest slot_key = compute_partition_slot_key(
-            *memo_secret, program, opt_level, reach_opts);
+        const Digest slot_key = ComputePartitionSlotKey(*memo_secret, program,
+                                                        opt_level, reach_opts);
         const fs::path memo_file = *memo_dir / (to_hex(slot_key) + ".pmem");
-        const auto candidate = read_partition_memo(
-            *memo_secret, memo_file,
-            partition_memo_size_bound(program.units.size()));
+        const auto candidate =
+            ReadPartitionMemo(*memo_secret, memo_file,
+                              PartitionMemoSizeBound(program.units.size()));
         const auto t1 = std::chrono::steady_clock::now();
         if (!candidate) {
           if (trace_memo) {
@@ -81,9 +81,9 @@ Partition PlanPartition(Program& program, int opt_level,
                                   : "[partition-memo] miss\n");
           }
         } else {
-          const auto key_info = compute_partition_memo_key(
-              *memo_secret, program, opt_level, reach_opts, summary_reach,
-              &*candidate);
+          const auto key_info =
+              ComputePartitionMemoKey(*memo_secret, program, opt_level,
+                                      reach_opts, summary_reach, &*candidate);
           const auto t2 = std::chrono::steady_clock::now();
           if (DigestEqual(candidate->program_digest, key_info.program_digest) &&
               materialize_partition_memo(program, *candidate, result,
@@ -161,7 +161,7 @@ Partition PlanPartition(Program& program, int opt_level,
   PopulateMemoryNames(program, result);
   if (use_memo && memo_dir && memo_secret && plan) {
     try {
-      auto key_info = compute_partition_memo_key(
+      auto key_info = ComputePartitionMemoKey(
           *memo_secret, program, opt_level, reach_opts, summary_reach, nullptr);
       PartitionMemo out_memo;
       out_memo.slot_key = key_info.slot_key;
@@ -169,8 +169,7 @@ Partition PlanPartition(Program& program, int opt_level,
       out_memo.unit_inputs = std::move(key_info.unit_inputs);
       out_memo.unit_placements = std::move(key_info.unit_placements);
       if (capture_partition_memo(program, result, &*plan, out_memo) &&
-          write_partition_memo(*memo_secret, *memo_dir, out_memo) &&
-          trace_memo) {
+          WritePartitionMemo(*memo_secret, *memo_dir, out_memo) && trace_memo) {
         std::cerr
             << "[partition-memo] written "
             << (*memo_dir / (to_hex(out_memo.slot_key) + ".pmem")).string()

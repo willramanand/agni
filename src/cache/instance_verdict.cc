@@ -33,23 +33,22 @@ namespace fs = std::filesystem;
 using cache_internal::AtomicWriteFile;
 using cache_internal::HashField;
 using cache_internal::ParseHex;
-using cache_internal::partition_compiler_fingerprint;
+using cache_internal::PartitionCompilerFingerprint;
 
 namespace {
-constexpr std::string_view instance_verdict_header =
-    "crux-instance-verdict 1\n";
-constexpr std::string_view instance_verdict_mac_domain =
+constexpr std::string_view kInstanceVerdictHeader = "crux-instance-verdict 1\n";
+constexpr std::string_view kInstanceVerdictMacDomain =
     "crux-instance-verdict-mac-1\n";
 }  // namespace
 
-size_t instance_verdict_size_bound(size_t entries) {
+size_t InstanceVerdictSizeBound(size_t entries) {
   const uint64_t floor = uint64_t{8} << 20;
   const uint64_t scaled = floor + static_cast<uint64_t>(entries) * 1024;
   return static_cast<size_t>(
-      std::min<uint64_t>(scaled, instance_verdict_max_bytes));
+      std::min<uint64_t>(scaled, kInstanceVerdictMaxBytes));
 }
 
-bool instance_verdict_cache_enabled() {
+bool InstanceVerdictCacheEnabled() {
   if (const auto val =
           EnvironmentValue("AGNI_INTERNAL_INSTANCE_VERDICT_CACHE")) {
     if (*val == "off" || *val == "0" || *val == "false") {
@@ -59,7 +58,7 @@ bool instance_verdict_cache_enabled() {
   return true;
 }
 
-std::optional<fs::path> instance_verdict_cache_directory() {
+std::optional<fs::path> InstanceVerdictCacheDirectory() {
   if (const auto custom = AgniEnv("INSTANCE_VERDICT_CACHE");
       custom && !custom->empty()) {
     return fs::path(*custom);
@@ -71,14 +70,13 @@ std::optional<fs::path> instance_verdict_cache_directory() {
   return secret_path.parent_path() / "instance-verdicts";
 }
 
-Digest compute_instance_verdict_slot_key(const Digest& secret,
-                                         const Program& program,
-                                         bool whole_program,
-                                         bool cross_unit_inline,
-                                         bool recheck_borrows) {
+Digest ComputeInstanceVerdictSlotKey(const Digest& secret,
+                                     const Program& program, bool whole_program,
+                                     bool cross_unit_inline,
+                                     bool recheck_borrows) {
   Hasher hasher(secret);
   hasher.update("crux-instance-verdict-slot-1\n");
-  HashField(hasher, partition_compiler_fingerprint(program));
+  HashField(hasher, PartitionCompilerFingerprint(program));
   HashField(hasher, whole_program ? "1" : "0");
   HashField(hasher, cross_unit_inline ? "1" : "0");
   HashField(hasher, recheck_borrows ? "1" : "0");
@@ -94,9 +92,9 @@ Digest compute_instance_verdict_slot_key(const Digest& secret,
   return hasher.digest();
 }
 
-std::optional<std::string> format_instance_verdict_cache(
+std::optional<std::string> FormatInstanceVerdictCache(
     const Digest& secret, const InstanceVerdictCache& cache) {
-  if (cache.entries.size() > instance_verdict_entry_limit) {
+  if (cache.entries.size() > kInstanceVerdictEntryLimit) {
     return std::nullopt;
   }
   std::string body;
@@ -104,7 +102,7 @@ std::optional<std::string> format_instance_verdict_cache(
   body += "slot " + to_hex(cache.slot_key) + '\n';
   body += "entries " + std::to_string(cache.entries.size()) + '\n';
   for (const auto& entry : cache.entries) {
-    if (entry.dep_keys.size() > instance_verdict_dep_limit ||
+    if (entry.dep_keys.size() > kInstanceVerdictDepLimit ||
         entry.instance_id.size() > kSummaryEffectStrLimit) {
       return std::nullopt;
     }
@@ -126,35 +124,35 @@ std::optional<std::string> format_instance_verdict_cache(
       body += "d " + to_hex(dep) + '\n';
     }
   }
-  if (instance_verdict_header.size() + 69 + body.size() >
-      instance_verdict_max_bytes) {
+  if (kInstanceVerdictHeader.size() + 69 + body.size() >
+      kInstanceVerdictMaxBytes) {
     return std::nullopt;
   }
   Hasher mac_hasher(secret);
-  mac_hasher.update(instance_verdict_mac_domain).update(body);
-  return std::string(instance_verdict_header) + "mac " +
+  mac_hasher.update(kInstanceVerdictMacDomain).update(body);
+  return std::string(kInstanceVerdictHeader) + "mac " +
          to_hex(mac_hasher.digest()) + '\n' + body;
 }
 
-std::optional<InstanceVerdictCache> parse_instance_verdict_cache(
+std::optional<InstanceVerdictCache> ParseInstanceVerdictCache(
     const Digest& secret, std::string_view bytes, size_t max_bytes) {
-  if (bytes.size() > max_bytes || bytes.size() > instance_verdict_max_bytes ||
-      !bytes.starts_with(instance_verdict_header)) {
+  if (bytes.size() > max_bytes || bytes.size() > kInstanceVerdictMaxBytes ||
+      !bytes.starts_with(kInstanceVerdictHeader)) {
     return std::nullopt;
   }
-  bytes.remove_prefix(instance_verdict_header.size());
-  constexpr std::string_view mac_tag = "mac ";
-  if (bytes.size() < mac_tag.size() + 64 + 1 || !bytes.starts_with(mac_tag) ||
-      bytes[mac_tag.size() + 64] != '\n') {
+  bytes.remove_prefix(kInstanceVerdictHeader.size());
+  constexpr std::string_view kMacTag = "mac ";
+  if (bytes.size() < kMacTag.size() + 64 + 1 || !bytes.starts_with(kMacTag) ||
+      bytes[kMacTag.size() + 64] != '\n') {
     return std::nullopt;
   }
-  const auto recorded = ParseHex(bytes.substr(mac_tag.size(), 64));
+  const auto recorded = ParseHex(bytes.substr(kMacTag.size(), 64));
   if (!recorded) {
     return std::nullopt;
   }
-  bytes.remove_prefix(mac_tag.size() + 64 + 1);
+  bytes.remove_prefix(kMacTag.size() + 64 + 1);
   Hasher mac_hasher(secret);
-  mac_hasher.update(instance_verdict_mac_domain).update(bytes);
+  mac_hasher.update(kInstanceVerdictMacDomain).update(bytes);
   const Digest computed = mac_hasher.digest();
   if (!DigestEqual(*recorded, computed)) {
     return std::nullopt;
@@ -219,7 +217,7 @@ std::optional<InstanceVerdictCache> parse_instance_verdict_cache(
     return std::nullopt;
   }
   line.remove_prefix(8);
-  const auto count = parse_u64(line, instance_verdict_entry_limit);
+  const auto count = parse_u64(line, kInstanceVerdictEntryLimit);
   if (!count) {
     return std::nullopt;
   }
@@ -254,7 +252,7 @@ std::optional<InstanceVerdictCache> parse_instance_verdict_cache(
         !line.empty()) {
       return std::nullopt;
     }
-    const auto dep_count = parse_u64(*dep_tok, instance_verdict_dep_limit);
+    const auto dep_count = parse_u64(*dep_tok, kInstanceVerdictDepLimit);
     if (!dep_count) {
       return std::nullopt;
     }
@@ -290,9 +288,9 @@ std::optional<InstanceVerdictCache> parse_instance_verdict_cache(
   return cache;
 }
 
-std::optional<InstanceVerdictCache> read_instance_verdict_cache(
+std::optional<InstanceVerdictCache> ReadInstanceVerdictCache(
     const Digest& secret, const fs::path& file, size_t max_bytes) {
-  max_bytes = std::min(max_bytes, instance_verdict_max_bytes);
+  max_bytes = std::min(max_bytes, kInstanceVerdictMaxBytes);
   try {
     if (file.empty()) {
       return std::nullopt;
@@ -305,16 +303,16 @@ std::optional<InstanceVerdictCache> read_instance_verdict_cache(
     if (read.status != BoundedRead::kOk) {
       return std::nullopt;
     }
-    return parse_instance_verdict_cache(secret, read.text, max_bytes);
+    return ParseInstanceVerdictCache(secret, read.text, max_bytes);
   } catch (const std::exception&) {
     return std::nullopt;
   }
 }
 
-bool write_instance_verdict_cache(const Digest& secret, const fs::path& dir,
-                                  const InstanceVerdictCache& cache) {
+bool WriteInstanceVerdictCache(const Digest& secret, const fs::path& dir,
+                               const InstanceVerdictCache& cache) {
   try {
-    const auto formatted = format_instance_verdict_cache(secret, cache);
+    const auto formatted = FormatInstanceVerdictCache(secret, cache);
     if (!formatted) {
       return false;
     }
