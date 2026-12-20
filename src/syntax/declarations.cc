@@ -8,7 +8,6 @@
 #include <utility>
 #include <vector>
 
-#include "syntax/annotations.h"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/stop.h"
 #include "language/lang_items.h"
@@ -20,6 +19,7 @@
 #include "model/module.h"
 #include "model/type.h"
 #include "source/span.h"
+#include "syntax/annotations.h"
 #include "syntax/identifier.h"
 #include "syntax/layout.h"
 #include "syntax/lexer_internal.h"

@@ -9,12 +9,12 @@
 #include <utility>
 #include <vector>
 
-#include "syntax/annotations.h"
 #include "model/annotation.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "source/span.h"
+#include "syntax/annotations.h"
 #include "syntax/layout.h"
 #include "syntax/lexer_internal.h"
 #include "syntax/literals.h"

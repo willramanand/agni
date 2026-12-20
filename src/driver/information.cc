@@ -6,7 +6,6 @@
 #include <string_view>
 #include <vector>
 
-#include "syntax/annotations.h"
 #include "cli_help.hpp"
 #include "config.hpp"
 #include "driver/file_request.h"
@@ -14,6 +13,7 @@
 #include "noop.hpp"
 #include "protocol/json_string.h"
 #include "source/source_file.h"
+#include "syntax/annotations.h"
 #include "target.hpp"
 
 namespace crux {
