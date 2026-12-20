@@ -350,6 +350,12 @@ target_compile_options(agni-body-materialize-tests PRIVATE -Wall -Wextra -Wconve
 add_test(NAME body-materialize COMMAND agni-body-materialize-tests)
 set_tests_properties(body-materialize PROPERTIES LABELS fast)
 
+add_executable(agni-worker-outcome-tests tests/sema/worker_outcome_test.cc)
+target_link_libraries(agni-worker-outcome-tests PRIVATE crux_frontend)
+target_compile_options(agni-worker-outcome-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME worker-outcome COMMAND agni-worker-outcome-tests)
+set_tests_properties(worker-outcome PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)

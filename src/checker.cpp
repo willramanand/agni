@@ -72,6 +72,7 @@
 #include "sema/body/numeric_literals.h"
 #include "sema/body/schedule.h"
 #include "sema/body/worker_context.h"
+#include "sema/body/worker_outcome.h"
 #include "sema/check_program.h"
 #include "sema/context.h"
 #include "sema/declaration_index.h"
@@ -9055,12 +9056,6 @@ class Checker {
     // `meta::has_hidden` about a type parameter; it holds per instance, so it is checked where the
     // body meets concrete types (a conformance using the default body, a concrete call).
     using StaticAssertReq = ProgramStaticAssertReq;
-    struct ConcreteGenericCall {
-        const Function* fn = nullptr;
-        std::vector<Type> args;
-        Unit* unit = nullptr;
-        Span call_span;
-    };
     using GenericCallEdge = ProgramGenericCallEdge;
 
   private:
@@ -9081,30 +9076,6 @@ class Checker {
     }
 
   private:
-    struct VoidCallback {
-        size_t slot;
-        Span use;
-        const GenericParam* bound;
-    };
-    struct VoidCall {
-        std::shared_ptr<const InstanceCall> call;
-        Span use;
-        std::vector<VoidCallback> callbacks;
-        const Source* declaration;
-
-        const VoidCallback* callback_for(size_t slot) const {
-            const VoidCallback* match = nullptr;
-            for (const auto& callback : callbacks) {
-                if (callback.slot == slot) {
-                    if (match) {
-                        return nullptr; // Several callbacks share this result slot.
-                    }
-                    match = &callback;
-                }
-            }
-            return match;
-        }
-    };
     std::vector<VoidCall> void_calls;
     ValueRequirements value_requirements;
     std::unordered_set<std::string> default_self_eq_params;
@@ -28024,7 +27995,7 @@ class Checker {
                 for (size_t i = 0; i < call.args.size(); ++i) {
                     const auto& req = call.generic->generics[i].requires_value;
                     if (req && call.args[i].name == "void") {
-                        const auto* callback = site.callback_for(i);
+                        const auto* callback = site.CallbackFor(i);
                         const VoidResultUse context(program, s, callback ? callback->use : site.use,
                                                     callback ? callback->bound : nullptr,
                                                     site.declaration);
@@ -28520,143 +28491,6 @@ class Checker {
         run_post_bodies(focused);
     }
 
-    struct WorkerOutcome {
-        bool skipped = false;
-        bool deferred = false;
-        bool defer_non_instance = false;
-        bool checked = false;
-        bool stopped = false;
-        bool plain = false;
-        bool capture_failed = false;
-        uint64_t non_replayable_effects = 0;
-        BodyEffects active_effects;
-        std::optional<DeferredInstanceRequest> miss_request;
-        std::unique_ptr<Function> draft;
-        std::vector<ConstForReq> const_for_reqs;
-        std::vector<StaticAssertReq> static_assert_reqs;
-        std::vector<ConcreteGenericCall> concrete_calls;
-        std::vector<GenericCallEdge> generic_edges;
-        std::vector<VoidCall> void_calls_out;
-        std::vector<std::pair<const Function*, std::string>> self_hits;
-        std::vector<const Structure*> touched_non_root_structs;
-        std::vector<const Enumeration*> touched_non_root_enums;
-        std::vector<const Module*> implicit_import_uses;
-        size_t delta_alias_result_positions = 0;
-        size_t delta_root_result_positions = 0;
-        size_t delta_std_result_positions = 0;
-        bool has_const_for = false;
-        bool reclaim_failed = false;
-        bool snapshot_reclaim_failed = false;
-        size_t diag_count = 0;
-        size_t warn_count = 0;
-    };
-
-    static std::unique_ptr<Function> clone_function_for_body(const Function& f) {
-        auto out = std::make_unique<Function>();
-        out->name = f.name;
-        out->link_name = f.link_name;
-        out->annotations = f.annotations;
-        out->user_annotations = f.user_annotations;
-        out->inline_hint = f.inline_hint;
-        out->destructor_target = f.destructor_target;
-        out->borrow_from = f.borrow_from;
-        out->borrow_from_fields = f.borrow_from_fields;
-        out->borrow_field = f.borrow_field;
-        out->borrow_carried = f.borrow_carried;
-        out->c_variadic = f.c_variadic;
-        out->abi = f.abi;
-        out->dyn_slot = f.dyn_slot;
-        out->borrow_source = f.borrow_source;
-        out->borrow_from_more = f.borrow_from_more;
-        out->borrow_sources_more = f.borrow_sources_more;
-        out->receiver_view_span = f.receiver_view_span;
-        out->receiver_view_entries = f.receiver_view_entries;
-        out->exported_receiver_view = f.exported_receiver_view;
-        out->inferred_receiver_view = f.inferred_receiver_view;
-        out->span = f.span;
-        out->public_symbol = f.public_symbol;
-        out->receiver = f.receiver;
-        out->linear_consumer = f.linear_consumer;
-        out->fresh_loan = f.fresh_loan;
-        out->carried_view = f.carried_view;
-        out->foreign_symbol = f.foreign_symbol;
-        out->foreign_table = f.foreign_table;
-        out->reflect_slot = f.reflect_slot;
-        out->contract_slot = f.contract_slot;
-        out->store_into = f.store_into;
-        out->store_result = f.store_result;
-        out->scoped_spawn = f.scoped_spawn;
-        out->scope_entry = f.scope_entry;
-        out->scope_body = f.scope_body;
-        out->unsafe_function = f.unsafe_function;
-        out->const_fn = f.const_fn;
-        out->const_ready = f.const_ready;
-        out->package_only = f.package_only;
-        out->target_features = f.target_features;
-        out->inherited_target_features = f.inherited_target_features;
-        out->c_abi = f.c_abi;
-        out->never_result = f.never_result;
-        out->instance = f.instance;
-        out->async_function = f.async_function;
-        out->generics = f.generics;
-        out->owner_bounds = f.owner_bounds;
-        out->owner_bounds_span = f.owner_bounds_span;
-        out->owner_generics = f.owner_generics;
-        out->method_type = f.method_type;
-        out->conformance_statement = f.conformance_statement;
-        out->also_implements = f.also_implements;
-        out->receiver_path = f.receiver_path;
-        out->conformance_qualifier = f.conformance_qualifier;
-        out->bound_interface = f.bound_interface;
-        out->dyn_interface = f.dyn_interface;
-        out->async_op = f.async_op;
-        out->async_poll = f.async_poll;
-        out->async_body = f.async_body;
-        out->bound_arguments = f.bound_arguments;
-        out->result = f.result;
-        out->parameters = f.parameters;
-        out->replaces_parameters = f.replaces_parameters;
-        out->replacement_spans = f.replacement_spans;
-        out->replacement_calls = f.replacement_calls;
-        out->lazy_body = f.lazy_body;
-        out->body_portable = f.body_portable;
-        out->summary_skipped = f.summary_skipped;
-        out->target_conditions = f.target_conditions;
-        out->poisoned = f.poisoned;
-        out->sealed_builtin = f.sealed_builtin;
-        out->builtin = f.builtin;
-        out->builtin_slot = f.builtin_slot;
-        out->default_body_template = f.default_body_template;
-        out->default_needs_record = f.default_needs_record;
-        out->default_needs_enum = f.default_needs_enum;
-        out->has_default_body = f.has_default_body;
-        out->default_template = f.default_template;
-        out->placeholder = f.placeholder;
-        out->partial_body = f.partial_body;
-        out->expression_body = f.expression_body;
-        out->infer_closure_result = f.infer_closure_result;
-        out->closure = f.closure;
-        out->closure_outer = f.closure_outer;
-        out->closure_moves = f.closure_moves;
-        out->closure_captures = f.closure_captures;
-        out->closure_scanned = f.closure_scanned;
-        out->closure_rewritten = f.closure_rewritten;
-        out->receiver_view_written = f.receiver_view_written;
-        out->partial_moves = f.partial_moves;
-        out->doc = f.doc;
-        out->test = f.test;
-        out->test_serial = f.test_serial;
-        out->bench = f.bench;
-        out->panic_hook = f.panic_hook;
-        out->test_name = f.test_name;
-        out->test_panics = f.test_panics;
-        out->test_tags = f.test_tags;
-        if (f.body) {
-            out->body = clone_editor_body(*f.body);
-        }
-        return out;
-    }
-
     static WorkerOutcome run_speculative_worker(Checker& parent, Function& orig,
                                                 bool is_synthesized, BodyResult& br) {
         WorkerOutcome out;
@@ -28680,7 +28514,7 @@ class Checker {
         Checker worker(parent.program, parent.unit, worker_source);
         worker.init_worker_from(parent);
 
-        auto draft = clone_function_for_body(orig);
+        auto draft = CloneFunctionForBody(orig);
         auto* const summaries = parent.program.body_summaries;
         const bool plain = summaries && summary_plain_function(orig);
         out.plain = plain;
@@ -28802,145 +28636,15 @@ class Checker {
         return out;
     }
 
-    static void remap_worker_symbols(Function& fn, int32_t old_base, int32_t allocated,
-                                     int32_t new_base) {
-        if (allocated <= 0 || old_base == new_base) {
-            return;
-        }
-        const int64_t old_end = static_cast<int64_t>(old_base) + static_cast<int64_t>(allocated);
-        const auto shift = [&](int& id) {
-            if (id >= old_base && static_cast<int64_t>(id) < old_end) {
-                id = new_base + (id - old_base);
-            }
-        };
-        for (auto& p : fn.parameters) {
-            shift(p.symbol);
-        }
-        for (auto& pm : fn.partial_moves) {
-            shift(pm.first);
-        }
-        if (!fn.body) {
-            return;
-        }
-        std::function<void(Stmt&)> walk_stmt;
-        std::function<void(Expr&)> walk_expr = [&](Expr& e) {
-            if (e.kind == Expr::Name || e.kind == Expr::Temporary || e.kind == Expr::PlaceValue) {
-                shift(e.symbol);
-            }
-            for (auto& a : e.args) {
-                if (a) {
-                    walk_expr(*a);
-                }
-            }
-            for (auto& arm : e.arms) {
-                if (!arm) {
-                    continue;
-                }
-                for (int& s : arm->symbols) {
-                    shift(s);
-                }
-                if (arm->guard) {
-                    walk_expr(*arm->guard);
-                }
-                if (arm->expr) {
-                    walk_expr(*arm->expr);
-                }
-                if (arm->body) {
-                    walk_stmt(*arm->body);
-                }
-            }
-        };
-        walk_stmt = [&](Stmt& st) {
-            shift(st.symbol);
-            if (st.const_for && st.const_for->parent_variant_symbol >= old_base &&
-                static_cast<int64_t>(st.const_for->parent_variant_symbol) < old_end) {
-                auto cf = std::make_shared<Stmt::ConstForInfo>(*st.const_for);
-                shift(cf->parent_variant_symbol);
-                st.const_for = std::move(cf);
-            }
-            if (st.expr) {
-                walk_expr(*st.expr);
-            }
-            if (st.condition) {
-                walk_expr(*st.condition);
-            }
-            if (st.place) {
-                walk_expr(*st.place);
-            }
-            for (auto& sub : st.statements) {
-                if (sub) {
-                    walk_stmt(*sub);
-                }
-            }
-            if (st.body) {
-                walk_stmt(*st.body);
-            }
-            if (st.otherwise) {
-                walk_stmt(*st.otherwise);
-            }
-            if (st.init) {
-                walk_stmt(*st.init);
-            }
-            if (st.increment) {
-                walk_stmt(*st.increment);
-            }
-        };
-        walk_stmt(*fn.body);
-    }
-
     void commit_worker_outcome(Function& orig, WorkerOutcome& out, BodyResult& br,
                                bool commit_summary) {
         if (out.draft) {
-            orig.body = std::move(out.draft->body);
-            orig.parameters = std::move(out.draft->parameters);
-            orig.result = std::move(out.draft->result);
-            orig.partial_moves = std::move(out.draft->partial_moves);
-            orig.default_needs_record = out.draft->default_needs_record;
-            orig.default_needs_enum = out.draft->default_needs_enum;
-            for (size_t gi = 0; gi < orig.generics.size() && gi < out.draft->generics.size();
-                 ++gi) {
-                orig.generics[gi].requires_value = out.draft->generics[gi].requires_value;
-            }
-            const int32_t old_base = br.key.base_symbol;
-            const int32_t allocated = (old_base >= 0 && br.next_local_symbol > old_base)
-                                          ? (br.next_local_symbol - old_base)
-                                          : 0;
-            if (allocated > 0 && next_id <= INT32_MAX - allocated) {
-                remap_worker_symbols(orig, old_base, allocated, next_id);
-                next_id += allocated;
-            }
+            CommitFunctionDraft(orig, *out.draft, br.key.base_symbol, br.next_local_symbol, next_id);
         }
         if (active_work) {
             active_work->for_unit(unit.shipped_std).bodies_checked += br.telemetry.bodies_checked;
         }
-        const auto add_sat = [](size_t& dst, size_t delta) {
-            dst = delta > SIZE_MAX - dst ? SIZE_MAX : dst + delta;
-        };
-        add_sat(program.alias_result_positions, out.delta_alias_result_positions);
-        add_sat(program.root_result_positions, out.delta_root_result_positions);
-        add_sat(program.std_result_positions, out.delta_std_result_positions);
-        if (!unit.shipped_std) {
-            add_sat(unit.package_result_positions, out.delta_alias_result_positions);
-        }
-        if (out.has_const_for) {
-            program.has_const_for = true;
-        }
-        if (out.reclaim_failed) {
-            program.reclaim_failed = true;
-        }
-        if (out.snapshot_reclaim_failed) {
-            program.snapshot_reclaim_failed = true;
-        }
-        for (const Structure* st : out.touched_non_root_structs) {
-            if (st) {
-                const_cast<Structure*>(st)->non_root_used = true;
-            }
-        }
-        for (const Enumeration* en : out.touched_non_root_enums) {
-            if (en) {
-                const_cast<Enumeration*>(en)->non_root_used = true;
-            }
-        }
+        ApplyWorkerState(program, unit, out);
         for (const Module* home : out.implicit_import_uses) {
             note_import_use(home);
         }
@@ -35281,7 +34985,7 @@ class Phases {
                 }
                 std::vector<BodyTaskKey> keys =
                     plan_body_tasks(program, active_units, initial_base_symbol, 1 << 16, true);
-                std::vector<Checker::WorkerOutcome> outcomes(keys.size());
+                std::vector<WorkerOutcome> outcomes(keys.size());
                 std::vector<BodyResult> committed_results(keys.size());
 
                 auto slot_of = [&](const BodyTaskKey& key) -> size_t {

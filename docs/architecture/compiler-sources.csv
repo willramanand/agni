@@ -799,3 +799,5 @@ src/build_cache.cpp,src/cache/type_decoding.cc,cache,src/cache/type_decoding.cc,
 src/build_cache.cpp,src/cache/instance_verdict.cc,cache,src/cache/instance_verdict.cc,7,all,crux_frontend,split by responsibility
 src/build_cache.cpp,src/cache/surface_dependencies.cc,cache,src/cache/surface_dependencies.cc,7,all,crux_frontend,split by responsibility
 src/build_cache.cpp,src/cache/cgu_keys.cc,cache,src/cache/cgu_keys.cc,7,all,crux_frontend,split by responsibility
+src/checker.cpp,src/sema/body/worker_outcome.h,sema,src/sema/body/worker_outcome.h,6,all,,own speculative drafts and commit local symbols and state
+src/checker.cpp,src/sema/body/worker_outcome.cc,sema,src/sema/body/worker_outcome.cc,6,all,crux_frontend,own speculative drafts and commit local symbols and state
