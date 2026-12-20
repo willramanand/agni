@@ -140,6 +140,7 @@
 #include "sema/reflection.h"
 #include "sema/substitution.h"
 #include "sema/types/aliases.h"
+#include "sema/types/resolve_alias.h"
 #include "sema/types/type_limits.h"
 #include "sema/types/enum_backing.h"
 #include "sema/types/array_storage.h"
@@ -1645,107 +1646,6 @@ std::string display_with_alias(const Program& program, const Type& type) {
     auto shown = display_diagnostic_type(program, type);
     return type.spelling.empty() ? shown : type.spelling + " (= " + shown + ")";
 }
-size_t type_depth(const Type& type) {
-    size_t depth = 0;
-    if (type.element) {
-        depth = type_depth(*type.element);
-    }
-    if (type.error) {
-        depth = std::max(depth, type_depth(*type.error));
-    }
-    if (type.params) {
-        for (const auto& p : *type.params) {
-            depth = std::max(depth, type_depth(p));
-        }
-    }
-    return depth + 1;
-}
-void finish_alias(Program& program, Unit& owner, TypeAlias& alias, size_t outer_level);
-// Resolves an alias target once, in its declaring unit (imports and constants are the
-// declaring module's). Diagnostics point at the declaration.
-void resolve_alias(Program& program, Unit& owner, TypeAlias& alias) {
-    if (alias.resolved) {
-        return;
-    }
-    if (active_body_ctx && active_body_ctx->speculative) {
-        DeferNonInstanceTask();
-    }
-    if (alias.active) {
-        owner.source->fail("E0102", "cyclic type alias '" + alias.name + "'", alias.span);
-    }
-    if (alias.poisoned) {
-        throw Poisoned{};
-    }
-    alias.active = true;
-    const auto outer_level = std::exchange(ActiveAliasLevel(program), 0);
-    try {
-        finish_alias(program, owner, alias, outer_level);
-    } catch (...) {
-        // Poisoned (D201): uses abort silently, and the stale `active` mark cannot later
-        // report a cycle that is not there.
-        alias.active = false;
-        alias.poisoned = true;
-        ActiveAliasLevel(program) = outer_level;
-        throw;
-    }
-}
-void finish_alias(Program& program, Unit& owner, TypeAlias& alias, size_t outer_level) {
-    // Scoped like resolve_type's Nesting: a diagnostic thrown from the target must not leave
-    // later uses uncharged (recovery continues with other declarations).
-    struct Resolving {
-        size_t& count;
-        explicit Resolving(size_t& value) : count(++value) {}
-        Resolving(const Resolving&) = delete;
-        Resolving& operator=(const Resolving&) = delete;
-        ~Resolving() {
-            --count;
-        }
-    };
-    auto resolved = [&] {
-        annotations::DeprecationInfo dep_info;
-        const bool self_deprecated =
-            owner.source && annotations::ParseLeadingDeprecation(
-                                owner.source->text, alias.span.start, alias.span.end, dep_info);
-        const DeprecatedSuppressGuard dep_guard(self_deprecated);
-        Resolving resolving{ActiveAliasTargetsResolving(program)};
-        // A generic alias's template target checks once with its parameters opaque
-        // (D474); uses expand it per argument set (expand_generic_alias).
-        const auto* outer = ActiveTypeParameters(program);
-        // A module-level alias never sees outer fn / alias parameters, so a non-generic alias
-        // resolved on demand from a generic alias's check clears them.
-        SetActiveTypeParameters(program, alias.generics.empty() ? nullptr : &alias.generics);
-        struct Restore {
-            Program& program;
-            const std::vector<GenericParam>* outer;
-            Restore(Program& p, const std::vector<GenericParam>* o) : program(p), outer(o) {}
-            Restore(const Restore&) = delete;
-            Restore& operator=(const Restore&) = delete;
-            ~Restore() {
-                SetActiveTypeParameters(program, outer);
-            }
-        } restore{program, outer};
-        // HX1.5 (L622): `type H = Op;` only names a c opaque type, like `Op` does in `Op*`: a
-        // value use of H is refused where it resolves (E0607), `H*` is a pointer like `Op*`.
-        ActiveOpaquePointee(program) = alias.target.form == Type::Named && !alias.target.args;
-        return ResolveType(program, owner, alias.target, alias.span);
-    }();
-    alias.level = ActiveAliasLevel(program) + 1;
-    ActiveAliasLevel(program) = outer_level;
-    if (const auto limit = GetDepthLimits().alias; alias.level > limit) {
-        owner.source->fail("E0002",
-                           "type alias chain exceeds the compiler's stack-derived limit of " +
-                               std::to_string(limit),
-                           alias.span);
-    }
-    alias.depth = type_depth(resolved);
-    if (alias.depth > GetDepthLimits().type) {
-        owner.source->fail("E0002", TypeNestingMessage(), alias.span);
-    }
-    resolved.spelling.clear();
-    alias.result_positions = ResultPositions(program, resolved);
-    alias.resolved = std::move(resolved);
-    alias.active = false;
-}
 // SA.12: whether `text` holds the identifier `name` as a whole token (`Fn(): T`, `T.Item`).
 bool names_token(std::string_view text, std::string_view name) {
     const auto word = [](char c) {
@@ -1931,10 +1831,6 @@ std::pair<Structure*, Enumeration*> find_template(Program& program, Unit& unit,
     }
     return {};
 }
-Type expand_generic_alias(Program& program, Unit& owner, const TypeAlias& alias,
-                          std::vector<Type> args, const Type& use);
-TypeAlias* find_generic_alias(Program& program, Unit& unit, const std::string& name, Module** owner,
-                              bool any = false);
 Type const_arg_range_check(Source& source, const GenericParam& param, const std::string& owner,
                            Wide value, Span span) {
     const Type& want = *param.const_type;
@@ -2118,7 +2014,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
     auto [structure, enumeration] = find_template(program, unit, type.name.str(), &target);
     TypeAlias* alias = structure || enumeration
                            ? nullptr
-                           : find_generic_alias(program, unit, type.name.str(), &target);
+                           : FindGenericAlias(program, unit, type.name.str(), &target);
     if (!structure && !enumeration && !alias) {
         // Resolve the bare name first so unknown names, private types and
         // unsupported interface values keep their ordinary diagnostics.
@@ -2183,7 +2079,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
         if (program.navigating) {
             throw Poisoned{};
         }
-        resolve_alias(program, OwnerUnit(program, *target), *alias);
+        ResolveAlias(program, OwnerUnit(program, *target), *alias);
     }
     const auto& generics = structure     ? structure->generics
                            : enumeration ? enumeration->generics
@@ -2269,58 +2165,10 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                 program.alias_bound_checks.emplace_back(alias, args, &unit, span);
             }
         }
-        return expand_generic_alias(program, OwnerUnit(program, *target), *alias, std::move(args),
+        return ExpandGenericAlias(program, OwnerUnit(program, *target), *alias, std::move(args),
                                     type);
     }
     return InstantiateType(program, structure, enumeration, std::move(args), &unit, span);
-}
-// R4c c5 slice 2 (D474): `V<u8>` with `type V<T> = Pair<T, T>;` re-resolves the alias's
-// written target in its own unit with each parameter bound to its argument, so every use is
-// the type it spells (`Pair<u8, u8>`, an ordinary instance) and spends nesting / name / result
-// budgets like that spelling. The template check (resolve_alias) already ran.
-Type expand_generic_alias(Program& program, Unit& owner, const TypeAlias& alias,
-                          std::vector<Type> args, const Type& use) {
-    std::vector<GenericParam> bound = alias.generics;
-    for (size_t i = 0; i < bound.size(); ++i) {
-        bound[i].type = std::move(args[i]);
-    }
-    struct Scope {
-        Program& program;
-        const std::vector<GenericParam>* outer;
-        Scope(Program& p, const std::vector<GenericParam>* inner)
-            : program(p), outer(ActiveTypeParameters(p)) {
-            SetActiveTypeParameters(program, inner);
-        }
-        Scope(const Scope&) = delete;
-        Scope& operator=(const Scope&) = delete;
-        ~Scope() {
-            SetActiveTypeParameters(program, outer);
-        }
-    } scope(program, &bound);
-    const DeprecatedSuppressGuard dep_guard(true);
-    ActiveAliasLevel(program) = std::max(ActiveAliasLevel(program), alias.level);
-    auto expanded = ResolveType(program, owner, alias.target, alias.span);
-    expanded.spelling = use.name;
-    return expanded;
-}
-// The generic alias a type path names (no reports; null when it names something else).
-// `any`: a non-generic alias too (RF2.d.2, F-031).
-TypeAlias* find_generic_alias(Program& program, Unit& unit, const std::string& name, Module** owner,
-                              bool any) {
-    Module* target = &unit.module;
-    std::string member = name;
-    if (auto selected = FindModuleMember(program, unit, member)) {
-        target = selected->first;
-        member = selected->second;
-    } else if (member.find('.') != std::string::npos) {
-        return nullptr;
-    }
-    auto* found = FindAlias(*target, member);
-    if (!found || (found->generics.empty() && !any)) {
-        return nullptr;
-    }
-    *owner = target;
-    return found;
 }
 // H7.3 (spec SIMD rule 1): `TxN` names `Simd<T, N>` when N * bits(T) is 64, 128, 256 or 512
 // and T is an integer, float or half lane type; nullopt for every other name.
@@ -2792,7 +2640,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             if (program.navigating) {
                 throw Poisoned{};
             }
-            resolve_alias(program, OwnerUnit(program, *target), alias);
+            ResolveAlias(program, OwnerUnit(program, *target), alias);
         }
         if (const auto& owner = OwnerUnit(program, *target); owner.source) {
             annotations::DeprecationInfo info;
@@ -6384,12 +6232,12 @@ class Checker : private FunctionContext {
         if (!e.type_args_on_type) {
             return e.kind == Expr::Initializer &&
                    (find_template(program, unit, e.text, &owner).first ||
-                    find_generic_alias(program, unit, e.text, &owner));
+                    FindGenericAlias(program, unit, e.text, &owner));
         }
         const auto dot = e.text.find_last_of('.');
         return dot != std::string::npos && dot != 0 &&
                (find_template(program, unit, e.text.substr(0, dot), &owner).second ||
-                find_generic_alias(program, unit, e.text.substr(0, dot), &owner));
+                FindGenericAlias(program, unit, e.text.substr(0, dot), &owner));
     }
     // c5 slice 6 (D483): `Twin<u8>.make()` through a generic alias calls the target template's
     // method on the expanded instance (`Pair<u8, u8>.make()`). An alias whose target template
@@ -6440,7 +6288,7 @@ class Checker : private FunctionContext {
         }
         Module* owner = nullptr;
         TypeAlias* alias =
-            find_generic_alias(program, unit, e->text.substr(0, dot), &owner, !e->type_args);
+            FindGenericAlias(program, unit, e->text.substr(0, dot), &owner, !e->type_args);
         if (!alias || !owner || (alias->generics.empty() != !e->type_args)) {
             return;
         }
@@ -16021,7 +15869,7 @@ class Checker : private FunctionContext {
             // call's argument); a bare template literal has no hint of its own.
             Module* owner = nullptr;
             if (!e->type_args && (find_template(program, unit, e->text, &owner).first ||
-                                  find_generic_alias(program, unit, e->text, &owner))) {
+                                  FindGenericAlias(program, unit, e->text, &owner))) {
                 return {};
             }
             return literal_type(*e, std::nullopt);
@@ -20656,13 +20504,13 @@ class Checker : private FunctionContext {
         }
     }
     // Unused aliases still report cycles and bounds; importers find them resolved. A failure
-    // poisons the alias (resolve_alias). RF2.d.7 (F-048): run once every struct / enum / alias
+    // poisons the alias (ResolveAlias). RF2.d.7 (F-048): run once every struct / enum / alias
     // template's bounds resolve (Phases::signatures), so a target instantiating `Pass<B>` whose
     // field is `B.Item` sees B's bounds.
     void resolve_module_aliases() {
         for (auto& alias : module.aliases) {
             if (!alias.poisoned) {
-                recover(s, [&] { resolve_alias(program, unit, alias); });
+                recover(s, [&] { ResolveAlias(program, unit, alias); });
             }
         }
     }
