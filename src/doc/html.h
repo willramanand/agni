@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_DOC_HTML_H_
+#define AGNI_SRC_DOC_HTML_H_
+
 // Static API doc site from the doc JSON (docs/history.md#crux-doc "HTML site", step 6):
 // `index.html` (package doc + module list), `m/<module>.html` (module doc, summary tables, free
 // items with anchors), `t/<module>.<Type>.html` (type doc, member tables + details),
@@ -39,3 +41,5 @@ std::string dedupe_heading_ids(std::string html, const std::set<std::string, std
 std::string module_stem(std::string_view module_id);
 
 } // namespace crux::doc
+
+#endif  // AGNI_SRC_DOC_HTML_H_

@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_DOC_EDITOR_H_
+#define AGNI_SRC_DOC_EDITOR_H_
+
 // Doc comments as editor Markdown (history.md#crux-doc step 4, D310): the LSP hover / completion /
 // signatureHelp text of a `///` block, built from the same parse as `agni doc` (doc_comment.hpp)
 // so an editor shows what the JSON / HTML docs show.
@@ -28,3 +30,5 @@ std::string tag_line(std::string_view text);
 std::string editor_markdown(const DocComment& comment);
 
 } // namespace crux::doc
+
+#endif  // AGNI_SRC_DOC_EDITOR_H_

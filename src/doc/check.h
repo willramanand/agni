@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_DOC_CHECK_H_
+#define AGNI_SRC_DOC_CHECK_H_
+
 // Doc checks (docs/history.md#crux-doc "Checks", "Tags"): tag names vs signatures and missing
 // docs on `pub` items, run by `agni check --doc-check` after the program checks (D309).
 
@@ -27,3 +29,5 @@ std::vector<Diagnostic> check_conventions(const Program& program,
                                           const std::filesystem::path& std_root = {});
 
 } // namespace crux::doc
+
+#endif  // AGNI_SRC_DOC_CHECK_H_

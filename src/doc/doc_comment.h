@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_DOC_DOC_COMMENT_H_
+#define AGNI_SRC_DOC_DOC_COMMENT_H_
+
 // `///` doc comments (docs/history.md#crux-doc "Source", "Tags"): block detection from lexer
 // trivia, attachment to the items they sit directly above, and the body + block-tag split.
 
@@ -70,3 +72,5 @@ bool agni_info(std::string_view info);
 std::string summary_of(std::string_view body);
 
 } // namespace crux::doc
+
+#endif  // AGNI_SRC_DOC_DOC_COMMENT_H_

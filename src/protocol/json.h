@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_PROTOCOL_JSON_H_
+#define AGNI_SRC_PROTOCOL_JSON_H_
+
 // Small bounded JSON value, parser and serializer for the language server.
 // Every limit is enforced while parsing untrusted client input.
 #include <cstdint>
@@ -85,3 +87,5 @@ class Json {
 };
 Json parse_json(std::string_view input, const JsonLimits& limits = {});
 } // namespace crux::lsp
+
+#endif  // AGNI_SRC_PROTOCOL_JSON_H_

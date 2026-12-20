@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_DOC_SOURCE_TEXTS_H_
+#define AGNI_SRC_DOC_SOURCE_TEXTS_H_
+
 
 #include <map>
 #include <string>
@@ -8,3 +10,5 @@ namespace crux::doc {
 // for shipped sources outside a standalone file's root.
 using SourceTexts = std::map<std::string, std::string, std::less<>>;
 } // namespace crux::doc
+
+#endif  // AGNI_SRC_DOC_SOURCE_TEXTS_H_

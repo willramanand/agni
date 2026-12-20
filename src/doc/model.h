@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_DOC_MODEL_H_
+#define AGNI_SRC_DOC_MODEL_H_
+
 // Doc links + JSON model (docs/history.md#crux-doc "Tags", "Model + JSON"): `{@link}` /
 // `@see` resolution in module scope and `agni doc --format json` (schema 1.1).
 
@@ -68,3 +70,5 @@ std::string doc_json(const Program& program, const SourcePlan* plan = nullptr,
                      SourceTexts* sources = nullptr);
 
 } // namespace crux::doc
+
+#endif  // AGNI_SRC_DOC_MODEL_H_

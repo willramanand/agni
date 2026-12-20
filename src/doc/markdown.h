@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_DOC_MARKDOWN_H_
+#define AGNI_SRC_DOC_MARKDOWN_H_
+
 // Markdown subset -> HTML (docs/history.md#crux-doc "HTML site", D307): the same subset and
 // output as scripts/build_manual.py's Converter, so the manual and API docs render alike. ATX
 // headings (`#`..`###`), paragraphs, `-` / `*` / `1.` lists nested by indent, fenced code (manual
@@ -30,3 +32,5 @@ struct Markdown {
 Markdown render_markdown(std::string_view text, const MarkdownOptions& options = {});
 
 } // namespace crux::doc
+
+#endif  // AGNI_SRC_DOC_MARKDOWN_H_
