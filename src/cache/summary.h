@@ -90,7 +90,7 @@ struct SummaryReport {
 // (Program::body_summaries). Slice 2: as the loader's BodySkips, a unit whose
 // source key has a summary lexes its recorded plain bodies as lazy
 // placeholders. A lazy unit that then takes no summary parses them at
-// enter_unit (no pass before a unit's bodies reads a plain free fn's body); one
+// EnterUnit (no pass before a unit's bodies reads a plain free fn's body); one
 // that fails to parse alone throws SummaryStale.
 struct BodySummaries final : BodySkips {
   Digest secret{};
@@ -178,7 +178,8 @@ struct BodySummaries final : BodySkips {
   const Digest& std_source_key(const Source& source) const;
   // Before unit `index`'s bodies: computes its prediction and takes a matching
   // summary, or parses the unit's lazy bodies.
-  void enter_unit(Program& program, std::size_t index);
+  void EnterUnit(Program& program, std::size_t index,
+                 bool (&parse_lazy_body)(Source&, Function&));
   bool skips(std::size_t unit) const {
     return unit < used.size() && used[unit] != nullptr;
   }

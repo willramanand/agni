@@ -33724,7 +33724,7 @@ class Phases {
     void PrepareUnitBodies(Unit& unit, size_t index) {
         CheckBodySignatures(program, unit, recovery_);
         if (program.body_summaries) {
-            program.body_summaries->enter_unit(program, index); // P2 b4
+            program.body_summaries->EnterUnit(program, index, ParseLazyBody); // P2 b4
         }
     }
     void bodies(CheckIndex& check_scope) {

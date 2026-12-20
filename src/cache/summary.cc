@@ -32,7 +32,6 @@
 #include "model/unit.h"
 #include "source/source_file.h"
 #include "source/span.h"
-#include "syntax/parser.h"
 
 namespace crux {
 using cache_internal::digest_bytes;
@@ -358,7 +357,8 @@ bool BodySummaries::commit_pending_effects(std::size_t index) {
   return true;
 }
 
-void BodySummaries::enter_unit(Program& program, std::size_t index) {
+void BodySummaries::EnterUnit(Program& program, std::size_t index,
+                              bool (&parse_lazy_body)(Source&, Function&)) {
   current = index;
   if (index < used.size()) {
     take_summary(program, index);
@@ -376,7 +376,7 @@ void BodySummaries::enter_unit(Program& program, std::size_t index) {
     if (f.lazy_body.end == 0 || f.summary_skipped) {
       continue;
     }
-    if (!ParseLazyBody(*unit.source, f)) {
+    if (!parse_lazy_body(*unit.source, f)) {
       throw SummaryStale();
     }
     ++lazy_parsed;

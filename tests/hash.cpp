@@ -1398,7 +1398,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
                 "format_summaries drops whole unit on invalid/oversized effect");
     }
 
-    // BodySummaries::enter_unit / take_summary throws SummaryStale when effects are non-empty and
+    // BodySummaries::EnterUnit / take_summary throws SummaryStale when effects are non-empty and
     // replay_effect is null (or returns false), and replays all effects when wired.
     {
         Program prog;
@@ -1428,12 +1428,12 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         bs.index();
 
         bs.begin(prog);
-        expect_stale("null replay_effect on non-empty effects", [&] { bs.enter_unit(prog, 0); });
+        expect_stale("null replay_effect on non-empty effects", [&] { bs.EnterUnit(prog, 0, ParseLazyBody); });
         require(!bs.skips(0), "null replay_effect must not mark unit skipped");
 
         bs.replay_effect = [](const RecordedEffect&) { return false; };
         bs.begin(prog);
-        expect_stale("failing replay_effect", [&] { bs.enter_unit(prog, 0); });
+        expect_stale("failing replay_effect", [&] { bs.EnterUnit(prog, 0, ParseLazyBody); });
         require(!bs.skips(0), "failing replay_effect must not mark unit skipped");
 
         std::vector<RecordedEffect> replayed;
@@ -1442,7 +1442,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
             return true;
         };
         bs.begin(prog);
-        bs.enter_unit(prog, 0);
+        bs.EnterUnit(prog, 0, ParseLazyBody);
         require(bs.skips(0) && replayed == recorded.effects, "valid replay_effect skips & replays");
     }
 
@@ -1712,7 +1712,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
                 std::string(reinterpret_cast<const char*>(upstream_key.data()),
                             upstream_key.size()),
                 std::make_pair(cur_surf, cur_rep));
-            bs.enter_unit(prog, 0);
+            bs.EnterUnit(prog, 0, ParseLazyBody);
 
             // A one-unit recheck clears stale edges. A summary hit retains its cached masks.
             prog.consumed_surfaces.resize(1);
@@ -1773,7 +1773,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         const Digest shared = unit_surface_key(prog, 3);
         const std::string key(reinterpret_cast<const char*>(shared.data()), shared.size());
         bs.begin(prog);
-        bs.enter_unit(prog, 0);
+        bs.EnterUnit(prog, 0, ParseLazyBody);
         require(bs.used[0] == &bs.loaded.units[1] && bs.split_surface_cutoffs == 1,
                 "source fallback refreshes its own dependency");
         require(!bs.current_surface_states.contains(key),
@@ -1781,7 +1781,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
 
         bs.loaded.units[1].surface_deps[0].replace_bit = true;
         bs.begin(prog);
-        bs.enter_unit(prog, 0);
+        bs.EnterUnit(prog, 0, ParseLazyBody);
         require(bs.used[0] == &bs.std_loaded.units[0] && bs.current_surface_states.contains(key),
                 "std fallback refreshes its own dependency");
 
@@ -1790,7 +1790,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         bs.begin(prog);
         require(bs.current_surface_states.empty() && bs.unit_by_skey.empty(),
                 "begin retained the previous graph's surface state");
-        bs.enter_unit(prog, 0);
+        bs.EnterUnit(prog, 0, ParseLazyBody);
         require(!bs.skips(0), "removed dependency satisfied a stale std summary");
     }
 

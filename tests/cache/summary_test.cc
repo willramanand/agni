@@ -64,14 +64,14 @@ bool CheckLazyBodies() {
   crux::BodySummaries summaries;
   const auto* outer = crux::current_ast_arena;
   fn.summary_skipped = true;
-  summaries.enter_unit(program, 0);
+  summaries.EnterUnit(program, 0, crux::ParseLazyBody);
   if (!fn.lazy_body.end || summaries.lazy_parsed != 0 ||
       crux::current_ast_arena != outer)
     return false;
   fn.summary_skipped = false;
   source.text[47] = ')';
   try {
-    summaries.enter_unit(program, 0);
+    summaries.EnterUnit(program, 0, crux::ParseLazyBody);
     return false;
   } catch (const crux::SummaryStale&) {
     if (!fn.lazy_body.end || summaries.lazy_parsed ||
@@ -80,8 +80,8 @@ bool CheckLazyBodies() {
       return false;
   }
   source.text[47] = 'x';
-  summaries.enter_unit(program, 0);
-  summaries.enter_unit(program, 0);
+  summaries.EnterUnit(program, 0, crux::ParseLazyBody);
+  summaries.EnterUnit(program, 0, crux::ParseLazyBody);
   return !fn.lazy_body.end && summaries.lazy_parsed == 1 &&
          crux::current_ast_arena == outer;
 }
