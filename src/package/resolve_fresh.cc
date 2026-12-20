@@ -37,39 +37,44 @@ struct GitRepoCache {
   std::map<std::pair<std::string, std::string>, std::string> branches;
   std::map<std::string, std::vector<GitTagRef>> tag_lists;
   std::map<std::pair<std::string, std::string>, std::string> short_revs;
-  const std::string& ResolveTag(const std::string& url,
-                                const std::string& tag) {
+  std::expected<std::string, Error> ResolveTag(const std::string& url,
+                                               const std::string& tag) {
     const auto key = std::pair{url, tag};
     if (auto it = tags.find(key); it != tags.end()) {
       return it->second;
     }
-    return tags.emplace(key, git_resolve_tag(url, tag, git_fetch))
-        .first->second;
+    auto resolved = try_git_resolve_tag(url, tag, git_fetch);
+    if (!resolved) return std::unexpected(resolved.error());
+    return tags.emplace(key, std::move(*resolved)).first->second;
   }
-  const std::string& ResolveBranch(const std::string& url,
-                                   const std::string& branch) {
+  std::expected<std::string, Error> ResolveBranch(const std::string& url,
+                                                  const std::string& branch) {
     const auto key = std::pair{url, branch};
     if (auto it = branches.find(key); it != branches.end()) {
       return it->second;
     }
-    return branches.emplace(key, git_resolve_branch(url, branch, git_fetch))
-        .first->second;
+    auto resolved = try_git_resolve_branch(url, branch, git_fetch);
+    if (!resolved) return std::unexpected(resolved.error());
+    return branches.emplace(key, std::move(*resolved)).first->second;
   }
-  const std::vector<GitTagRef>& ListTags(const std::string& url) {
+  std::expected<const std::vector<GitTagRef>*, Error> ListTags(
+      const std::string& url) {
     if (auto it = tag_lists.find(url); it != tag_lists.end()) {
-      return it->second;
+      return &it->second;
     }
-    return tag_lists.emplace(url, git_list_tags(url, git_fetch)).first->second;
+    auto listed = try_git_list_tags(url, git_fetch);
+    if (!listed) return std::unexpected(listed.error());
+    return &tag_lists.emplace(url, std::move(*listed)).first->second;
   }
-  const std::string& ResolveShortRev(const std::string& url,
-                                     const std::string& rev_spec) {
+  std::expected<std::string, Error> ResolveShortRev(
+      const std::string& url, const std::string& rev_spec) {
     const auto key = std::pair{url, rev_spec};
     if (auto it = short_revs.find(key); it != short_revs.end()) {
       return it->second;
     }
-    return short_revs
-        .emplace(key, git_resolve_short_rev(url, rev_spec, git_fetch))
-        .first->second;
+    auto resolved = try_git_resolve_short_rev(url, rev_spec, git_fetch);
+    if (!resolved) return std::unexpected(resolved.error());
+    return short_revs.emplace(key, std::move(*resolved)).first->second;
   }
 };
 
@@ -149,15 +154,15 @@ std::expected<Graph, Error> ResolveFreshGraph(
   std::map<std::pair<std::string, std::string>, RegGroupState> reg_groups;
   const auto list_reg_versions = [&](const RegistryConfig& cfg,
                                      const std::string& pkg_name)
-      -> const std::vector<RegistryIndexVersion>& {
+      -> std::expected<const std::vector<RegistryIndexVersion>*, Error> {
     const auto key = std::pair{cfg.canonical_url, pkg_name};
     if (auto it = reg_index_cache.find(key); it != reg_index_cache.end()) {
-      return it->second;
+      return &it->second;
     }
-    return reg_index_cache
-        .emplace(key, fetch_sparse_index(cfg, pkg_name,
-                                         git_fetch != GitFetch::allowed))
-        .first->second;
+    auto fetched = try_fetch_sparse_index(cfg, pkg_name,
+                                          git_fetch != GitFetch::allowed);
+    if (!fetched) return std::unexpected(fetched.error());
+    return &reg_index_cache.emplace(key, std::move(*fetched)).first->second;
   };
   const auto try_kept_reg_pin = [](RegGroupState& rg) -> bool {
     if (!rg.kept_pin) {
@@ -182,7 +187,9 @@ std::expected<Graph, Error> ResolveFreshGraph(
   const auto resolve_reg_group =
       [&](const std::string& pkg_name,
           RegGroupState& rg) -> std::expected<void, Error> {
-    const auto& versions = list_reg_versions(rg.cfg, pkg_name);
+    const auto versions_res = list_reg_versions(rg.cfg, pkg_name);
+    if (!versions_res) return std::unexpected(versions_res.error());
+    const auto& versions = **versions_res;
     const RegistryIndexVersion* best = nullptr;
     std::optional<SemVer> best_sv;
     for (const auto& v : versions) {
@@ -284,12 +291,18 @@ std::expected<Graph, Error> ResolveFreshGraph(
       std::string rev;
       std::string tag;
       if (!c.spec.rev.empty()) {
-        rev = repo_cache.ResolveShortRev(url, c.spec.rev);
+        auto r = repo_cache.ResolveShortRev(url, c.spec.rev);
+        if (!r) return std::unexpected(r.error());
+        rev = std::move(*r);
       } else if (!c.spec.tag.empty()) {
-        rev = repo_cache.ResolveTag(url, c.spec.tag);
+        auto r = repo_cache.ResolveTag(url, c.spec.tag);
+        if (!r) return std::unexpected(r.error());
+        rev = std::move(*r);
         tag = c.spec.tag;
       } else {
-        rev = repo_cache.ResolveBranch(url, c.spec.branch);
+        auto r = repo_cache.ResolveBranch(url, c.spec.branch);
+        if (!r) return std::unexpected(r.error());
+        rev = std::move(*r);
       }
       if (!pinned_by) {
         pinned_by = &c;
@@ -333,7 +346,9 @@ std::expected<Graph, Error> ResolveFreshGraph(
       }
       std::string version_tag;
       if (!version_reqs.empty()) {
-        const auto& tags = repo_cache.ListTags(url);
+        const auto tags_res = repo_cache.ListTags(url);
+        if (!tags_res) return std::unexpected(tags_res.error());
+        const auto& tags = **tags_res;
         std::string effective_pkg = pkg_name;
         bool use_pkg_only =
             !pkg_name.empty() && has_package_semver_tags(tags, pkg_name);
@@ -423,7 +438,9 @@ std::expected<Graph, Error> ResolveFreshGraph(
         subdir_hint = c.spec.subdir;
       }
     }
-    const auto& tags = repo_cache.ListTags(url);
+    const auto tags_res = repo_cache.ListTags(url);
+    if (!tags_res) return std::unexpected(tags_res.error());
+    const auto& tags = **tags_res;
     const auto picked = select_semver_tag(tags, reqs, pkg_name, subdir_hint);
     if (!picked) {
       if (group.constraints.size() == 1) {
@@ -828,9 +845,11 @@ std::expected<Graph, Error> ResolveFreshGraph(
       const auto key = std::pair{spec.registry, spec.package};
       auto& rg = reg_groups[key];
       if (rg.cfg.canonical_url.empty()) {
-        rg.cfg = resolve_registry_config(root, spec.registry,
-                                         git_fetch == GitFetch::offline,
-                                         git_fetch == GitFetch::allowed);
+        auto cfg = try_resolve_registry_config(root, spec.registry,
+                                               git_fetch == GitFetch::offline,
+                                               git_fetch == GitFetch::allowed);
+        if (!cfg) return std::unexpected(cfg.error());
+        rg.cfg = std::move(*cfg);
       }
       const RegConstraint rc{current_requirer_root, requirer_name, alias, spec};
       if (rg.chosen_archive_sha256.empty()) {

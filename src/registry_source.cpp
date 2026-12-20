@@ -4,10 +4,12 @@
 #include "package/registry/TarArchive.hpp"
 #include "platform/environment.h"
 #include "registry_source.hpp"
+#include "toml_include.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -20,16 +22,10 @@
 #include <utility>
 #include <vector>
 
-#include <toml.hpp>
-
 namespace crux::project {
 namespace fs = std::filesystem;
 
 namespace registry_internal {
-
-[[noreturn]] void fail(const std::string& code, const std::string& message) {
-    throw Error(code, message);
-}
 
 std::string shown(std::string_view text) {
     std::string out(text.substr(0, 256));
@@ -122,9 +118,9 @@ using registry_internal::abs_env_path;
 using registry_internal::allow_insecure_registry;
 using registry_internal::atomic_write_text;
 using registry_internal::check_credentials_permissions;
-using registry_internal::fail;
 using registry_internal::hydrate_config_json;
 using registry_internal::is_loopback_http;
+using registry_internal::reg_error;
 using registry_internal::shown;
 using registry_internal::valid_bearer_token_syntax;
 
@@ -135,28 +131,28 @@ struct ConfiguredRegistryEntry {
     bool has_dl = false;
 };
 
-void read_config_table(const fs::path& cfg_path, std::string& default_reg,
-                       std::map<std::string, ConfiguredRegistryEntry>& named) {
+std::expected<void, Error> read_config_table(
+    const fs::path& cfg_path, std::string& default_reg,
+    std::map<std::string, ConfiguredRegistryEntry>& named) {
     std::error_code ec;
     if (!fs::is_regular_file(cfg_path, ec)) {
-        return;
+        return {};
     }
     std::ifstream in(cfg_path, std::ios::binary);
     if (!in) {
-        return;
+        return {};
     }
     std::ostringstream ss;
     ss << in.rdbuf();
-    toml::table tbl;
-    try {
-        tbl = toml::parse(ss.str(), cfg_path.string());
-    } catch (const toml::parse_error& err) {
-        fail("PKG0001",
-             "invalid TOML in " + cfg_path.string() + ": " + std::string(err.description()));
+    auto tbl_res = crux::TryParseToml(ss.str(), cfg_path.string());
+    if (!tbl_res) {
+        return reg_error("PKG0001", "invalid TOML in " + cfg_path.string() + ": " +
+                                        tbl_res.error().description);
     }
+    const toml::table& tbl = *tbl_res;
     const auto* regs = tbl["registries"].as_table();
     if (!regs) {
-        return;
+        return {};
     }
     for (const auto& [key, node] : *regs) {
         const std::string k(key.str());
@@ -164,7 +160,8 @@ void read_config_table(const fs::path& cfg_path, std::string& default_reg,
             if (const auto* s = node.as_string()) {
                 default_reg = s->get();
             } else {
-                fail("PKG0001", "[registries].default must be a string in " + cfg_path.string());
+                return reg_error("PKG0001",
+                                 "[registries].default must be a string in " + cfg_path.string());
             }
             continue;
         }
@@ -172,27 +169,35 @@ void read_config_table(const fs::path& cfg_path, std::string& default_reg,
         entry.cfg.name = k;
         if (const auto* s = node.as_string()) {
             if (!valid_registry_url(s->get())) {
-                fail("PKG0001", "invalid URL for [registries." + k + "]");
+                return reg_error("PKG0001", "invalid URL for [registries." + k + "]");
             }
             entry.cfg.canonical_url = canonical_registry_url(s->get());
             entry.cfg.api_url = entry.cfg.canonical_url + "/api/v1";
             entry.cfg.index_url = entry.cfg.canonical_url + "/index";
             entry.cfg.dl_url = entry.cfg.canonical_url + "/archives";
         } else if (const auto* sub = node.as_table()) {
-            const auto str_or = [&](const char* fld) -> std::string {
+            const auto str_or = [&](const char* fld) -> std::expected<std::string, Error> {
                 if (const auto* sv = (*sub)[fld].as_string()) {
                     if (!valid_registry_url(sv->get())) {
-                        fail("PKG0001",
-                             "invalid " + std::string(fld) + " URL for [registries." + k + "]");
+                        return reg_error("PKG0001", "invalid " + std::string(fld) +
+                                                        " URL for [registries." + k + "]");
                     }
                     return canonical_registry_url(sv->get());
                 }
-                return {};
+                return std::string{};
             };
-            entry.cfg.api_url = str_or("api");
-            entry.cfg.index_url = str_or("index");
-            entry.cfg.dl_url = str_or("dl");
-            entry.cfg.canonical_url = str_or("url");
+            auto api = str_or("api");
+            if (!api) return std::unexpected(api.error());
+            auto idx = str_or("index");
+            if (!idx) return std::unexpected(idx.error());
+            auto dl = str_or("dl");
+            if (!dl) return std::unexpected(dl.error());
+            auto url = str_or("url");
+            if (!url) return std::unexpected(url.error());
+            entry.cfg.api_url = std::move(*api);
+            entry.cfg.index_url = std::move(*idx);
+            entry.cfg.dl_url = std::move(*dl);
+            entry.cfg.canonical_url = std::move(*url);
             entry.has_api = !entry.cfg.api_url.empty();
             entry.has_index = !entry.cfg.index_url.empty();
             entry.has_dl = !entry.cfg.dl_url.empty();
@@ -208,7 +213,8 @@ void read_config_table(const fs::path& cfg_path, std::string& default_reg,
                             ? entry.cfg.index_url.substr(0, entry.cfg.index_url.size() - 6)
                             : entry.cfg.index_url;
                 } else {
-                    fail("PKG0001", "[registries." + k + "] requires `url` or `api`/`index`");
+                    return reg_error("PKG0001",
+                                     "[registries." + k + "] requires `url` or `api`/`index`");
                 }
             }
             if (entry.cfg.api_url.empty()) {
@@ -221,10 +227,11 @@ void read_config_table(const fs::path& cfg_path, std::string& default_reg,
                 entry.cfg.dl_url = entry.cfg.canonical_url + "/archives";
             }
         } else {
-            fail("PKG0001", "[registries." + k + "] must be a string or table");
+            return reg_error("PKG0001", "[registries." + k + "] must be a string or table");
         }
         named[k] = std::move(entry);
     }
+    return {};
 }
 
 } // namespace
@@ -233,7 +240,7 @@ std::string_view default_registry_url() {
     return default_reg_url;
 }
 
-fs::path registry_config_dir() {
+std::expected<fs::path, Error> try_registry_config_dir() {
     if (const auto cfg = abs_agni_env_path("CONFIG_DIR")) {
         return *cfg;
     }
@@ -255,11 +262,34 @@ fs::path registry_config_dir() {
         return *home / ".config" / "agni";
     }
 #endif
-    fail("PKG0002", "cannot locate registry config directory; set AGNI_CONFIG_DIR or AGNI_HOME");
+    return reg_error("PKG0002",
+                     "cannot locate registry config directory; set AGNI_CONFIG_DIR or AGNI_HOME");
 }
 
+// Wave R6: remove once cli/lsp switch to Try*
+fs::path registry_config_dir() {
+    auto res = try_registry_config_dir();
+    if (!res) {
+        throw res.error();
+    }
+    return std::move(*res);
+}
+
+std::expected<fs::path, Error> try_registry_cache_root() {
+    auto root = try_git_cache_root();
+    if (!root) {
+        return std::unexpected(root.error());
+    }
+    return root->parent_path() / "registry";
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
 fs::path registry_cache_root() {
-    return git_cache_root().parent_path() / "registry";
+    auto res = try_registry_cache_root();
+    if (!res) {
+        throw res.error();
+    }
+    return std::move(*res);
 }
 
 std::string canonical_registry_url(std::string_view url) {
@@ -326,9 +356,9 @@ std::string canonical_package_name(std::string_view name) {
     return out;
 }
 
-std::string sparse_index_relpath(std::string_view pkg_name) {
+std::expected<std::string, Error> try_sparse_index_relpath(std::string_view pkg_name) {
     if (!valid_registry_package_name(pkg_name)) {
-        fail("PKG0001", "invalid registry package name: " + shown(pkg_name));
+        return reg_error("PKG0001", "invalid registry package name: " + shown(pkg_name));
     }
     const std::string name(pkg_name);
     if (name.size() == 1) {
@@ -343,17 +373,36 @@ std::string sparse_index_relpath(std::string_view pkg_name) {
     return "index/" + name.substr(0, 2) + "/" + name.substr(2, 2) + "/" + name;
 }
 
-RegistryConfig resolve_registry_config(const fs::path& project_root, const std::string& name_or_url,
-                                       bool offline, bool allow_remote_config) {
+// Wave R6: remove once cli/lsp switch to Try*
+std::string sparse_index_relpath(std::string_view pkg_name) {
+    auto res = try_sparse_index_relpath(pkg_name);
+    if (!res) {
+        throw res.error();
+    }
+    return std::move(*res);
+}
+
+std::expected<RegistryConfig, Error> try_resolve_registry_config(const fs::path& project_root,
+                                                                 const std::string& name_or_url,
+                                                                 bool offline,
+                                                                 bool allow_remote_config) {
     std::string chosen_default(default_reg_url);
     std::map<std::string, ConfiguredRegistryEntry> named;
 
-    read_config_table(registry_config_dir() / "config.toml", chosen_default, named);
+    const auto cfg_dir = try_registry_config_dir();
+    if (!cfg_dir) {
+        return std::unexpected(cfg_dir.error());
+    }
+    if (auto ok = read_config_table(*cfg_dir / "config.toml", chosen_default, named); !ok) {
+        return std::unexpected(ok.error());
+    }
     if (!project_root.empty()) {
         std::error_code ec;
         const fs::path agni_cfg = project_root / ".agni" / "config.toml";
         if (fs::is_regular_file(agni_cfg, ec)) {
-            read_config_table(agni_cfg, chosen_default, named);
+            if (auto ok = read_config_table(agni_cfg, chosen_default, named); !ok) {
+                return std::unexpected(ok.error());
+            }
         }
     }
 
@@ -368,21 +417,27 @@ RegistryConfig resolve_registry_config(const fs::path& project_root, const std::
 
     if (const auto it = named.find(key); it != named.end()) {
         RegistryConfig cfg = it->second.cfg;
-        hydrate_config_json(cfg, offline, allow_remote_config, !it->second.has_api,
-                            !it->second.has_index, !it->second.has_dl);
+        if (auto ok = hydrate_config_json(cfg, offline, allow_remote_config, !it->second.has_api,
+                                          !it->second.has_index, !it->second.has_dl);
+            !ok) {
+            return std::unexpected(ok.error());
+        }
         return cfg;
     }
 
     if (!valid_registry_url(key)) {
-        fail("PKG0001", "invalid or unconfigured registry: " + shown(key));
+        return reg_error("PKG0001", "invalid or unconfigured registry: " + shown(key));
     }
     const std::string canon_key = canonical_registry_url(key);
     for (const auto& [alias, entry] : named) {
         (void)alias;
         if (entry.cfg.canonical_url == canon_key) {
             RegistryConfig cfg = entry.cfg;
-            hydrate_config_json(cfg, offline, allow_remote_config, !entry.has_api, !entry.has_index,
-                                !entry.has_dl);
+            if (auto ok = hydrate_config_json(cfg, offline, allow_remote_config, !entry.has_api,
+                                              !entry.has_index, !entry.has_dl);
+                !ok) {
+                return std::unexpected(ok.error());
+            }
             return cfg;
         }
     }
@@ -392,69 +447,103 @@ RegistryConfig resolve_registry_config(const fs::path& project_root, const std::
     cfg.api_url = cfg.canonical_url + "/api/v1";
     cfg.index_url = cfg.canonical_url + "/index";
     cfg.dl_url = cfg.canonical_url + "/archives";
-    hydrate_config_json(cfg, offline, allow_remote_config);
+    if (auto ok = hydrate_config_json(cfg, offline, allow_remote_config); !ok) {
+        return std::unexpected(ok.error());
+    }
     return cfg;
 }
 
-std::optional<std::string> load_registry_token(const RegistryConfig& cfg) {
+// Wave R6: remove once cli/lsp switch to Try*
+RegistryConfig resolve_registry_config(const fs::path& project_root, const std::string& name_or_url,
+                                       bool offline, bool allow_remote_config) {
+    auto res = try_resolve_registry_config(project_root, name_or_url, offline, allow_remote_config);
+    if (!res) {
+        throw res.error();
+    }
+    return std::move(*res);
+}
+
+std::expected<std::optional<std::string>, Error> try_load_registry_token(
+    const RegistryConfig& cfg) {
     if (const auto env_tok = AgniEnv("REGISTRY_TOKEN"); env_tok && !env_tok->empty()) {
         if (!valid_bearer_token_syntax(*env_tok)) {
-            fail("PKG0003", "AGNI_REGISTRY_TOKEN contains invalid token characters");
+            return reg_error("PKG0003", "AGNI_REGISTRY_TOKEN contains invalid token characters");
         }
-        return *env_tok;
+        return std::optional<std::string>(*env_tok);
     }
-    const fs::path cred_path = registry_config_dir() / "credentials.toml";
+    const auto cfg_dir = try_registry_config_dir();
+    if (!cfg_dir) {
+        return std::unexpected(cfg_dir.error());
+    }
+    const fs::path cred_path = *cfg_dir / "credentials.toml";
     std::error_code ec;
     if (!fs::is_regular_file(cred_path, ec)) {
-        return std::nullopt;
+        return std::optional<std::string>{std::nullopt};
     }
-    check_credentials_permissions(cred_path);
+    if (auto ok = check_credentials_permissions(cred_path); !ok) {
+        return std::unexpected(ok.error());
+    }
     std::ifstream in(cred_path, std::ios::binary);
     if (!in) {
-        fail("PKG0003", "cannot read credentials file " + cred_path.string());
+        return reg_error("PKG0003", "cannot read credentials file " + cred_path.string());
     }
     std::ostringstream ss;
     ss << in.rdbuf();
-    toml::table tbl;
-    try {
-        tbl = toml::parse(ss.str(), cred_path.string());
-    } catch (const toml::parse_error& err) {
-        fail("PKG0003",
-             "invalid TOML in " + cred_path.string() + ": " + std::string(err.description()));
+    auto tbl_res = crux::TryParseToml(ss.str(), cred_path.string());
+    if (!tbl_res) {
+        return reg_error("PKG0003", "invalid TOML in " + cred_path.string() + ": " +
+                                        tbl_res.error().description);
     }
+    const toml::table& tbl = *tbl_res;
     const auto* regs = tbl["registries"].as_table();
     if (!regs) {
-        return std::nullopt;
+        return std::optional<std::string>{std::nullopt};
     }
     const auto* entry = (*regs)[cfg.canonical_url].as_table();
     if (!entry) {
-        return std::nullopt;
+        return std::optional<std::string>{std::nullopt};
     }
     if (const auto* tok = (*entry)["token"].as_string()) {
         if (!valid_bearer_token_syntax(tok->get())) {
-            fail("PKG0003", "stored token in credentials.toml is malformed");
+            return reg_error("PKG0003", "stored token in credentials.toml is malformed");
         }
-        return tok->get();
+        return std::optional<std::string>(tok->get());
     }
-    return std::nullopt;
+    return std::optional<std::string>{std::nullopt};
 }
 
-void save_registry_token(const RegistryConfig& cfg, const std::string& token) {
-    if (!valid_bearer_token_syntax(token)) {
-        fail("PKG0001", "registry token must be printable ASCII without whitespace");
+// Wave R6: remove once cli/lsp switch to Try*
+std::optional<std::string> load_registry_token(const RegistryConfig& cfg) {
+    auto res = try_load_registry_token(cfg);
+    if (!res) {
+        throw res.error();
     }
-    const fs::path cred_path = registry_config_dir() / "credentials.toml";
+    return std::move(*res);
+}
+
+std::expected<void, Error> try_save_registry_token(const RegistryConfig& cfg,
+                                                   const std::string& token) {
+    if (!valid_bearer_token_syntax(token)) {
+        return reg_error("PKG0001", "registry token must be printable ASCII without whitespace");
+    }
+    const auto cfg_dir = try_registry_config_dir();
+    if (!cfg_dir) {
+        return std::unexpected(cfg_dir.error());
+    }
+    const fs::path cred_path = *cfg_dir / "credentials.toml";
     std::error_code ec;
     toml::table root_tbl;
     if (fs::is_regular_file(cred_path, ec)) {
-        check_credentials_permissions(cred_path);
+        if (auto ok = check_credentials_permissions(cred_path); !ok) {
+            return std::unexpected(ok.error());
+        }
         std::ifstream in(cred_path, std::ios::binary);
         if (in) {
             std::ostringstream ss;
             ss << in.rdbuf();
-            try {
-                root_tbl = toml::parse(ss.str(), cred_path.string());
-            } catch (...) {
+            if (auto parsed = crux::TryParseToml(ss.str(), cred_path.string())) {
+                root_tbl = std::move(*parsed);
+            } else {
                 root_tbl = toml::table{};
             }
         }
@@ -466,30 +555,43 @@ void save_registry_token(const RegistryConfig& cfg, const std::string& token) {
     regs->insert_or_assign(cfg.canonical_url, toml::table{{"token", token}});
     std::ostringstream out;
     out << root_tbl << '\n';
-    atomic_write_text(cred_path, out.str(), true);
+    return atomic_write_text(cred_path, out.str(), true);
 }
 
-bool remove_registry_token(const RegistryConfig& cfg) {
-    const fs::path cred_path = registry_config_dir() / "credentials.toml";
+// Wave R6: remove once cli/lsp switch to Try*
+void save_registry_token(const RegistryConfig& cfg, const std::string& token) {
+    auto res = try_save_registry_token(cfg, token);
+    if (!res) {
+        throw res.error();
+    }
+}
+
+std::expected<bool, Error> try_remove_registry_token(const RegistryConfig& cfg) {
+    const auto cfg_dir = try_registry_config_dir();
+    if (!cfg_dir) {
+        return std::unexpected(cfg_dir.error());
+    }
+    const fs::path cred_path = *cfg_dir / "credentials.toml";
     std::error_code ec;
     if (!fs::is_regular_file(cred_path, ec)) {
         return false;
     }
-    check_credentials_permissions(cred_path);
+    if (auto ok = check_credentials_permissions(cred_path); !ok) {
+        return std::unexpected(ok.error());
+    }
     std::ifstream in(cred_path, std::ios::binary);
     if (!in) {
-        fail("PKG0003", "cannot read credentials file " + cred_path.string());
+        return reg_error("PKG0003", "cannot read credentials file " + cred_path.string());
     }
     std::ostringstream ss;
     ss << in.rdbuf();
     in.close();
-    toml::table root_tbl;
-    try {
-        root_tbl = toml::parse(ss.str(), cred_path.string());
-    } catch (const toml::parse_error& err) {
-        fail("PKG0003",
-             "invalid TOML in " + cred_path.string() + ": " + std::string(err.description()));
+    auto root_tbl_res = crux::TryParseToml(ss.str(), cred_path.string());
+    if (!root_tbl_res) {
+        return reg_error("PKG0003", "invalid TOML in " + cred_path.string() + ": " +
+                                        root_tbl_res.error().description);
     }
+    toml::table root_tbl = std::move(*root_tbl_res);
     auto* regs = root_tbl["registries"].as_table();
     if (!regs || !regs->contains(cfg.canonical_url)) {
         return false;
@@ -497,16 +599,45 @@ bool remove_registry_token(const RegistryConfig& cfg) {
     regs->erase(cfg.canonical_url);
     std::ostringstream out;
     out << root_tbl << '\n';
-    atomic_write_text(cred_path, out.str(), true);
+    if (auto ok = atomic_write_text(cred_path, out.str(), true); !ok) {
+        return std::unexpected(ok.error());
+    }
     return true;
 }
 
-void unpack_verified_tar_gz(const std::vector<uint8_t>& bytes, const fs::path& staging_dir) {
-    registry_internal::unpack_tar_gz_verified(bytes, staging_dir);
+// Wave R6: remove once cli/lsp switch to Try*
+bool remove_registry_token(const RegistryConfig& cfg) {
+    auto res = try_remove_registry_token(cfg);
+    if (!res) {
+        throw res.error();
+    }
+    return *res;
 }
 
-PackedArchive pack_package_tar_gz(const fs::path& package_root) {
+std::expected<void, Error> try_unpack_verified_tar_gz(const std::vector<uint8_t>& bytes,
+                                                      const fs::path& staging_dir) {
+    return registry_internal::unpack_tar_gz_verified(bytes, staging_dir);
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
+void unpack_verified_tar_gz(const std::vector<uint8_t>& bytes, const fs::path& staging_dir) {
+    auto res = try_unpack_verified_tar_gz(bytes, staging_dir);
+    if (!res) {
+        throw res.error();
+    }
+}
+
+std::expected<PackedArchive, Error> try_pack_package_tar_gz(const fs::path& package_root) {
     return registry_internal::pack_tar_gz_deterministic(package_root);
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
+PackedArchive pack_package_tar_gz(const fs::path& package_root) {
+    auto res = try_pack_package_tar_gz(package_root);
+    if (!res) {
+        throw res.error();
+    }
+    return std::move(*res);
 }
 
 } // namespace crux::project

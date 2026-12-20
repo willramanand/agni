@@ -430,17 +430,18 @@ std::expected<std::optional<Graph>, Error> ReadLockedGraph(
     if (!row.git.empty()) {
       // RF2.c PK.1: the checkout's content must be what the lock pins, checked
       // before any file of it (its manifest included) is read.
-      const auto checkout = git_checkout(row.git, row.rev, git_fetch);
-      if (git_origin(checkout)->checksum != row.checksum) {
+      const auto checkout = try_git_checkout(row.git, row.rev, git_fetch);
+      if (!checkout) return std::unexpected(checkout.error());
+      if (git_origin(*checkout)->checksum != row.checksum) {
         return PackageError(
             "PKG0007",
             "git dependency content does not match its lockfile checksum: " +
                 row.git + " " + row.rev);
       }
       if (row.subdir.empty()) {
-        row.selected = checkout;
+        row.selected = *checkout;
       } else {
-        auto contained = ContainedPath(checkout, row.subdir);
+        auto contained = ContainedPath(*checkout, row.subdir);
         if (!contained) return std::unexpected(contained.error());
         row.selected = std::move(*contained);
       }
@@ -452,22 +453,26 @@ std::expected<std::optional<Graph>, Error> ReadLockedGraph(
                                 ShownKey(row.id));
       }
     } else if (!row.registry.empty()) {
-      const auto cfg = resolve_registry_config(root, row.registry,
-                                               git_fetch == GitFetch::offline,
-                                               git_fetch == GitFetch::allowed);
+      const auto cfg = try_resolve_registry_config(
+          root, row.registry, git_fetch == GitFetch::offline,
+          git_fetch == GitFetch::allowed);
+      if (!cfg) return std::unexpected(cfg.error());
       const auto checkout =
-          registry_checkout(cfg, row.name, row.version, row.archive_sha256,
-                            row.checksum, git_fetch);
-      if (registry_origin(checkout)->checksum != row.checksum) {
+          try_registry_checkout(*cfg, row.name, row.version, row.archive_sha256,
+                                row.checksum, git_fetch);
+      if (!checkout) return std::unexpected(checkout.error());
+      if (registry_origin(*checkout)->checksum != row.checksum) {
         return PackageError(
             "PKG0007",
             "registry dependency content does not match its lockfile "
             "checksum: " +
                 row.name + " " + row.version);
       }
-      row.selected = checkout;
-      row.logical_selected = checkout;
-      for (const auto& iv : read_cached_sparse_index(cfg, row.name)) {
+      row.selected = *checkout;
+      row.logical_selected = *checkout;
+      const auto cached_idx = try_read_cached_sparse_index(*cfg, row.name);
+      if (!cached_idx) return std::unexpected(cached_idx.error());
+      for (const auto& iv : *cached_idx) {
         if (iv.vers == row.version && iv.yanked) {
           graph.warnings.push_back("locked registry package '" + row.name +
                                    "' " + row.version + " is yanked");
@@ -568,11 +573,12 @@ std::expected<std::optional<Graph>, Error> ReadLockedGraph(
         stale = true;
         return std::optional<RegistryResolvedChoice>{std::nullopt};
       }
-      const auto cfg = resolve_registry_config(root, target.registry,
-                                               git_fetch == GitFetch::offline,
-                                               git_fetch == GitFetch::allowed);
+      const auto cfg = try_resolve_registry_config(
+          root, target.registry, git_fetch == GitFetch::offline,
+          git_fetch == GitFetch::allowed);
+      if (!cfg) return std::unexpected(cfg.error());
       return std::optional<RegistryResolvedChoice>{RegistryResolvedChoice{
-          target.version, target.archive_sha256, target.checksum, cfg}};
+          target.version, target.archive_sha256, target.checksum, *cfg}};
     };
     std::shared_ptr<const ProjectInputs> extension;
     auto package_res = ReadPackage(git_fetch, row.selected, root,
@@ -720,21 +726,19 @@ std::expected<std::optional<Graph>, Error> ReadLockedGraph(
         const auto key = std::pair{req.git, tag_name};
         auto it = checked_tags.find(key);
         if (it == checked_tags.end()) {
-          std::string remote_rev;
-          try {
-            // Commit 2: replace with try_git_resolve_tag.
-            remote_rev = git_resolve_tag(req.git, tag_name, GitFetch::allowed);
-          } catch (const Error& err) {
-            if (err.code == "PKG0002") {
+          auto remote_rev =
+              try_git_resolve_tag(req.git, tag_name, GitFetch::allowed);
+          if (!remote_rev) {
+            if (remote_rev.error().code == "PKG0002") {
               return PackageError("PKG0007",
                                   "git tag '" + tag_name + "' for " + req.git +
                                       " no longer resolves to locked rev " +
                                       target.rev + "; run " +
                                       std::string(tool_name) + " update");
             }
-            return std::unexpected(err);
+            return std::unexpected(remote_rev.error());
           }
-          it = checked_tags.emplace(key, std::move(remote_rev)).first;
+          it = checked_tags.emplace(key, std::move(*remote_rev)).first;
         }
         if (it->second != target.rev) {
           return PackageError("PKG0007",

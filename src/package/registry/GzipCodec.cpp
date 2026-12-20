@@ -1,19 +1,17 @@
 #include "package/registry/GzipCodec.hpp"
 
+#include "package/registry/Common.hpp"
 #include "package/error.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <string>
 
 namespace crux::project::registry_internal {
 namespace {
-
-[[noreturn]] void fail(const std::string& code, const std::string& message) {
-    throw Error(code, message);
-}
 
 uint32_t crc32_ieee(const uint8_t* data, size_t len) {
     uint32_t crc = 0xFFFFFFFFu;
@@ -56,13 +54,13 @@ void BitStream::ensure(int need) {
     }
 }
 
-uint32_t BitStream::read_bits(int n) {
+std::expected<uint32_t, Error> BitStream::read_bits(int n) {
     if (n == 0) {
         return 0;
     }
     ensure(n);
     if (bit_cnt < n) {
-        fail("PKG0007", "truncated compressed archive stream");
+        return reg_error("PKG0007", "truncated compressed archive stream");
     }
     const uint32_t v =
         static_cast<uint32_t>(bit_buf & ((uint64_t{1} << static_cast<unsigned>(n)) - 1U));
@@ -77,7 +75,7 @@ void BitStream::align_byte() {
     bit_cnt -= drop;
 }
 
-void BitStream::read_bytes(uint8_t* dst, size_t n) {
+std::expected<void, Error> BitStream::read_bytes(uint8_t* dst, size_t n) {
     align_byte();
     while (bit_cnt >= 8 && n > 0) {
         *dst++ = static_cast<uint8_t>(bit_buf & 0xFFU);
@@ -86,19 +84,20 @@ void BitStream::read_bytes(uint8_t* dst, size_t n) {
         --n;
     }
     if (byte_pos + n > size) {
-        fail("PKG0007", "truncated compressed archive stream");
+        return reg_error("PKG0007", "truncated compressed archive stream");
     }
     if (n > 0) {
         std::memcpy(dst, data + byte_pos, n);
         byte_pos += n;
     }
+    return {};
 }
 
-void HuffTable::build(const uint8_t* lengths, size_t num_syms) {
+std::expected<void, Error> HuffTable::build(const uint8_t* lengths, size_t num_syms) {
     counts.fill(0);
     for (size_t i = 0; i < num_syms; ++i) {
         if (lengths[i] > max_bits) {
-            fail("PKG0007", "invalid Huffman code length in archive");
+            return reg_error("PKG0007", "invalid Huffman code length in archive");
         }
         if (lengths[i] > 0) {
             ++counts[lengths[i]];
@@ -111,7 +110,7 @@ void HuffTable::build(const uint8_t* lengths, size_t num_syms) {
         left <<= 1;
         left -= static_cast<int>(counts[static_cast<size_t>(b)]);
         if (left < 0) {
-            fail("PKG0007", "oversubscribed Huffman code table in archive");
+            return reg_error("PKG0007", "oversubscribed Huffman code table in archive");
         }
         offsets[static_cast<size_t>(b)] = total;
         total = static_cast<uint16_t>(total + counts[static_cast<size_t>(b)]);
@@ -123,14 +122,17 @@ void HuffTable::build(const uint8_t* lengths, size_t num_syms) {
             symbols[offsets[len]++] = static_cast<uint16_t>(s);
         }
     }
+    return {};
 }
 
-uint16_t HuffTable::decode(BitStream& bs) const {
+std::expected<uint16_t, Error> HuffTable::decode(BitStream& bs) const {
     int code = 0;
     int first = 0;
     int index = 0;
     for (int len = 1; len <= max_bits; ++len) {
-        code |= static_cast<int>(bs.read_bits(1));
+        const auto bit = bs.read_bits(1);
+        if (!bit) return std::unexpected(bit.error());
+        code |= static_cast<int>(*bit);
         const int count = counts[static_cast<size_t>(len)];
         if (code - count < first) {
             return symbols[static_cast<size_t>(index) +
@@ -141,21 +143,22 @@ uint16_t HuffTable::decode(BitStream& bs) const {
         first <<= 1;
         code <<= 1;
     }
-    fail("PKG0007", "invalid Huffman symbol in archive");
+    return reg_error("PKG0007", "invalid Huffman symbol in archive");
 }
 
-std::vector<uint8_t> gunzip_bounded(const std::vector<uint8_t>& gz, size_t max_out) {
+std::expected<std::vector<uint8_t>, Error> gunzip_bounded(const std::vector<uint8_t>& gz,
+                                                          size_t max_out) {
     if (gz.size() < 18 || gz[0] != 0x1FU || gz[1] != 0x8BU || gz[2] != 0x08U) {
-        fail("PKG0007", "archive is not a valid gzip stream");
+        return reg_error("PKG0007", "archive is not a valid gzip stream");
     }
     const uint8_t flg = gz[3];
     if ((flg & 0xE0U) != 0) {
-        fail("PKG0007", "gzip header uses unsupported reserved flags");
+        return reg_error("PKG0007", "gzip header uses unsupported reserved flags");
     }
     size_t pos = 10;
     if ((flg & 0x04U) != 0) { // FEXTRA
         if (pos + 2 > gz.size()) {
-            fail("PKG0007", "truncated gzip header");
+            return reg_error("PKG0007", "truncated gzip header");
         }
         const uint16_t xlen = read_le16(gz.data() + pos);
         pos += 2U + xlen;
@@ -176,7 +179,7 @@ std::vector<uint8_t> gunzip_bounded(const std::vector<uint8_t>& gz, size_t max_o
         pos += 2;
     }
     if (pos + 8 > gz.size()) {
-        fail("PKG0007", "truncated gzip header");
+        return reg_error("PKG0007", "truncated gzip header");
     }
 
     BitStream bs{gz.data(), gz.size(), pos, 0, 0};
@@ -198,26 +201,32 @@ std::vector<uint8_t> gunzip_bounded(const std::vector<uint8_t>& gz, size_t max_o
 
     uint32_t bfinal = 0;
     do {
-        bfinal = bs.read_bits(1);
-        const uint32_t btype = bs.read_bits(2);
+        const auto bf = bs.read_bits(1);
+        if (!bf) return std::unexpected(bf.error());
+        bfinal = *bf;
+        const auto bt = bs.read_bits(2);
+        if (!bt) return std::unexpected(bt.error());
+        const uint32_t btype = *bt;
         if (btype == 3U) {
-            fail("PKG0007", "invalid deflate block type in archive");
+            return reg_error("PKG0007", "invalid deflate block type in archive");
         }
         if (btype == 0U) {
             std::array<uint8_t, 4> hdr{};
-            bs.read_bytes(hdr.data(), 4);
+            if (auto ok = bs.read_bytes(hdr.data(), 4); !ok) return std::unexpected(ok.error());
             const uint16_t len = read_le16(hdr.data());
             const uint16_t nlen = read_le16(hdr.data() + 2);
             if (static_cast<uint16_t>(len ^ 0xFFFFU) != nlen) {
-                fail("PKG0007", "corrupt uncompressed block length in archive");
+                return reg_error("PKG0007", "corrupt uncompressed block length in archive");
             }
             if (out.size() + len > max_out) {
-                fail("PKG0007", "archive uncompressed size exceeds 64 MiB limit");
+                return reg_error("PKG0007", "archive uncompressed size exceeds 64 MiB limit");
             }
             const size_t old = out.size();
             out.resize(old + len);
             if (len > 0) {
-                bs.read_bytes(out.data() + old, len);
+                if (auto ok = bs.read_bytes(out.data() + old, len); !ok) {
+                    return std::unexpected(ok.error());
+                }
             }
             continue;
         }
@@ -236,26 +245,42 @@ std::vector<uint8_t> gunzip_bounded(const std::vector<uint8_t>& gz, size_t max_o
             for (int i = 280; i <= 287; ++i) {
                 ll[static_cast<size_t>(i)] = 8;
             }
-            litlen_tab.build(ll.data(), ll.size());
+            if (auto ok = litlen_tab.build(ll.data(), ll.size()); !ok) {
+                return std::unexpected(ok.error());
+            }
             std::array<uint8_t, 32> dl{};
             dl.fill(5);
-            dist_tab.build(dl.data(), dl.size());
+            if (auto ok = dist_tab.build(dl.data(), dl.size()); !ok) {
+                return std::unexpected(ok.error());
+            }
         } else {
-            const size_t hlit = bs.read_bits(5) + 257U;
-            const size_t hdist = bs.read_bits(5) + 1U;
-            const size_t hclen = bs.read_bits(4) + 4U;
+            const auto r_hlit = bs.read_bits(5);
+            if (!r_hlit) return std::unexpected(r_hlit.error());
+            const auto r_hdist = bs.read_bits(5);
+            if (!r_hdist) return std::unexpected(r_hdist.error());
+            const auto r_hclen = bs.read_bits(4);
+            if (!r_hclen) return std::unexpected(r_hclen.error());
+            const size_t hlit = *r_hlit + 257U;
+            const size_t hdist = *r_hdist + 1U;
+            const size_t hclen = *r_hclen + 4U;
             if (hlit > 286 || hdist > 30) {
-                fail("PKG0007", "invalid dynamic Huffman header in archive");
+                return reg_error("PKG0007", "invalid dynamic Huffman header in archive");
             }
             std::array<uint8_t, 19> cl_lengths{};
             for (size_t i = 0; i < hclen; ++i) {
-                cl_lengths[clen_order[i]] = static_cast<uint8_t>(bs.read_bits(3));
+                const auto b3 = bs.read_bits(3);
+                if (!b3) return std::unexpected(b3.error());
+                cl_lengths[clen_order[i]] = static_cast<uint8_t>(*b3);
             }
             HuffTable cl_tab;
-            cl_tab.build(cl_lengths.data(), cl_lengths.size());
+            if (auto ok = cl_tab.build(cl_lengths.data(), cl_lengths.size()); !ok) {
+                return std::unexpected(ok.error());
+            }
             std::vector<uint8_t> lengths(hlit + hdist, 0);
             for (size_t i = 0; i < hlit + hdist;) {
-                const uint16_t sym = cl_tab.decode(bs);
+                const auto sym_res = cl_tab.decode(bs);
+                if (!sym_res) return std::unexpected(sym_res.error());
+                const uint16_t sym = *sym_res;
                 if (sym < 16U) {
                     lengths[i++] = static_cast<uint8_t>(sym);
                 } else {
@@ -263,31 +288,43 @@ std::vector<uint8_t> gunzip_bounded(const std::vector<uint8_t>& gz, size_t max_o
                     uint8_t val = 0;
                     if (sym == 16U) {
                         if (i == 0) {
-                            fail("PKG0007", "invalid Huffman repeat in archive");
+                            return reg_error("PKG0007", "invalid Huffman repeat in archive");
                         }
                         val = lengths[i - 1];
-                        rep = 3U + bs.read_bits(2);
+                        const auto ex = bs.read_bits(2);
+                        if (!ex) return std::unexpected(ex.error());
+                        rep = 3U + *ex;
                     } else if (sym == 17U) {
-                        rep = 3U + bs.read_bits(3);
+                        const auto ex = bs.read_bits(3);
+                        if (!ex) return std::unexpected(ex.error());
+                        rep = 3U + *ex;
                     } else {
-                        rep = 11U + bs.read_bits(7);
+                        const auto ex = bs.read_bits(7);
+                        if (!ex) return std::unexpected(ex.error());
+                        rep = 11U + *ex;
                     }
                     if (i + rep > lengths.size()) {
-                        fail("PKG0007", "Huffman code length overflow in archive");
+                        return reg_error("PKG0007", "Huffman code length overflow in archive");
                     }
                     for (size_t r = 0; r < rep; ++r) {
                         lengths[i++] = val;
                     }
                 }
             }
-            litlen_tab.build(lengths.data(), hlit);
-            dist_tab.build(lengths.data() + hlit, hdist);
+            if (auto ok = litlen_tab.build(lengths.data(), hlit); !ok) {
+                return std::unexpected(ok.error());
+            }
+            if (auto ok = dist_tab.build(lengths.data() + hlit, hdist); !ok) {
+                return std::unexpected(ok.error());
+            }
         }
         for (;;) {
-            const uint16_t sym = litlen_tab.decode(bs);
+            const auto sym_res = litlen_tab.decode(bs);
+            if (!sym_res) return std::unexpected(sym_res.error());
+            const uint16_t sym = *sym_res;
             if (sym < 256U) {
                 if (out.size() + 1 > max_out) {
-                    fail("PKG0007", "archive uncompressed size exceeds 64 MiB limit");
+                    return reg_error("PKG0007", "archive uncompressed size exceeds 64 MiB limit");
                 }
                 out.push_back(static_cast<uint8_t>(sym));
             } else if (sym == 256U) {
@@ -295,19 +332,25 @@ std::vector<uint8_t> gunzip_bounded(const std::vector<uint8_t>& gz, size_t max_o
             } else {
                 const size_t lidx = static_cast<size_t>(sym) - 257U;
                 if (lidx >= len_base.size()) {
-                    fail("PKG0007", "invalid length symbol in archive");
+                    return reg_error("PKG0007", "invalid length symbol in archive");
                 }
-                const size_t length = len_base[lidx] + bs.read_bits(len_extra[lidx]);
-                const uint16_t dsym = dist_tab.decode(bs);
+                const auto lex = bs.read_bits(len_extra[lidx]);
+                if (!lex) return std::unexpected(lex.error());
+                const size_t length = len_base[lidx] + *lex;
+                const auto dsym_res = dist_tab.decode(bs);
+                if (!dsym_res) return std::unexpected(dsym_res.error());
+                const uint16_t dsym = *dsym_res;
                 if (dsym >= dist_base.size()) {
-                    fail("PKG0007", "invalid distance symbol in archive");
+                    return reg_error("PKG0007", "invalid distance symbol in archive");
                 }
-                const size_t dist = dist_base[dsym] + bs.read_bits(dist_extra[dsym]);
+                const auto dex = bs.read_bits(dist_extra[dsym]);
+                if (!dex) return std::unexpected(dex.error());
+                const size_t dist = dist_base[dsym] + *dex;
                 if (dist == 0 || dist > out.size()) {
-                    fail("PKG0007", "invalid back-reference distance in archive");
+                    return reg_error("PKG0007", "invalid back-reference distance in archive");
                 }
                 if (out.size() + length > max_out) {
-                    fail("PKG0007", "archive uncompressed size exceeds 64 MiB limit");
+                    return reg_error("PKG0007", "archive uncompressed size exceeds 64 MiB limit");
                 }
                 for (size_t k = 0; k < length; ++k) {
                     out.push_back(out[out.size() - dist]);
@@ -317,16 +360,16 @@ std::vector<uint8_t> gunzip_bounded(const std::vector<uint8_t>& gz, size_t max_o
     } while (bfinal == 0U);
 
     std::array<uint8_t, 8> trailer{};
-    bs.read_bytes(trailer.data(), 8);
+    if (auto ok = bs.read_bytes(trailer.data(), 8); !ok) return std::unexpected(ok.error());
     const uint32_t want_crc = read_le32(trailer.data());
     const uint32_t want_size = read_le32(trailer.data() + 4);
     const uint32_t got_crc = crc32_ieee(out.data(), out.size());
     const uint32_t got_size = static_cast<uint32_t>(out.size() & 0xFFFFFFFFULL);
     if (want_crc != got_crc || want_size != got_size) {
-        fail("PKG0007", "gzip CRC32/ISIZE mismatch in archive");
+        return reg_error("PKG0007", "gzip CRC32/ISIZE mismatch in archive");
     }
     if (bs.byte_pos != gz.size() || bs.bit_cnt != 0) {
-        fail("PKG0007", "trailing bytes after gzip trailer in archive");
+        return reg_error("PKG0007", "trailing bytes after gzip trailer in archive");
     }
     return out;
 }

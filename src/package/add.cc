@@ -487,14 +487,16 @@ std::expected<void, Error> TryAddDependency(const fs::path& root,
                                     "add registry package name is invalid: " +
                                         internal::ShownKey(pkg_name));
     }
-    const RegistryConfig reg_cfg = resolve_registry_config(
+    const auto reg_cfg = try_resolve_registry_config(
         scope->root, source.registry, offline, !offline);
+    if (!reg_cfg) return std::unexpected(reg_cfg.error());
     std::string req_ver = source.version;
     if (req_ver.empty()) {
-      const auto versions = fetch_sparse_index(reg_cfg, pkg_name, offline);
+      const auto versions = try_fetch_sparse_index(*reg_cfg, pkg_name, offline);
+      if (!versions) return std::unexpected(versions.error());
       std::optional<SemVer> best_sv;
       std::string best_str;
-      for (const auto& v : versions) {
+      for (const auto& v : *versions) {
         if (v.yanked) {
           continue;
         }
@@ -508,7 +510,7 @@ std::expected<void, Error> TryAddDependency(const fs::path& root,
         return internal::PackageError(
             "PKG0002",
             "no non-yanked versions available for registry package '" +
-                pkg_name + "' in " + reg_cfg.canonical_url);
+                pkg_name + "' in " + reg_cfg->canonical_url);
       }
       req_ver = "^" + best_str;
     } else if (!valid_semver_req(req_ver)) {
@@ -845,7 +847,9 @@ std::expected<Graph, Error> TryUpdate(const fs::path& root,
         const std::string& discard_rev =
             valid_git_rev(manifest_rev) ? manifest_rev : locked_rev;
         if (!discard_rev.empty()) {
-          discard_git_checkout(*url, discard_rev);
+          if (auto ok = try_discard_git_checkout(*url, discard_rev); !ok) {
+            return std::unexpected(ok.error());
+          }
         }
       }
     }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -8,6 +9,8 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "package/error.h"
 
 // RF2.c PK.1 (docs/history.md#packages `## PK.1 Git dependencies`): git + rev
 // dependencies. A checkout lives in a content-addressed cache keyed by (url, rev), without its
@@ -63,11 +66,19 @@ struct GitTagRef {
 };
 // Resolves a tag or branch via `git ls-remote` (clean config, `--` separator, bounded output).
 // Prefers peeled `^{}` commit OIDs for annotated tags.
+[[nodiscard]] std::expected<std::string, Error> try_git_resolve_tag(
+    const std::string& url, const std::string& tag, GitFetch fetch);
 std::string git_resolve_tag(const std::string& url, const std::string& tag, GitFetch fetch);
+[[nodiscard]] std::expected<std::string, Error> try_git_resolve_branch(
+    const std::string& url, const std::string& branch, GitFetch fetch);
 std::string git_resolve_branch(const std::string& url, const std::string& branch, GitFetch fetch);
+[[nodiscard]] std::expected<std::vector<GitTagRef>, Error> try_git_list_tags(
+    const std::string& url, GitFetch fetch);
 std::vector<GitTagRef> git_list_tags(const std::string& url, GitFetch fetch);
 // Resolves a manifest `rev` spec (full 40/64-hex or short 7..63-hex prefix) to a full commit hash,
 // fetching and caching the checkout if short and not yet cached.
+[[nodiscard]] std::expected<std::string, Error> try_git_resolve_short_rev(
+    const std::string& url, const std::string& rev_spec, GitFetch fetch);
 std::string git_resolve_short_rev(const std::string& url, const std::string& rev_spec,
                                   GitFetch fetch);
 // Selects the highest semver tag from `tags` matching `reqs` (using `<package>-vX.Y.Z` /
@@ -86,13 +97,18 @@ bool has_package_semver_tags(const std::vector<GitTagRef>& tags, std::string_vie
 bool has_package_semver_tags(const std::vector<std::string>& tags, std::string_view package);
 // `$AGNI_HOME/git` when AGNI_HOME is set (absolute), else `%LOCALAPPDATA%\agni\git` on Windows
 // and `$XDG_CACHE_HOME/agni/git` (else `~/.cache/agni/git`) elsewhere.
+[[nodiscard]] std::expected<std::filesystem::path, Error> try_git_cache_root();
 std::filesystem::path git_cache_root();
 // The canonical checkout of (url, rev), fetched first when missing and `fetch` allows it. The
 // tree is checked (regular files and directories only) and its checksum computed once per
 // process; the result is registered for git_origin.
+[[nodiscard]] std::expected<std::filesystem::path, Error> try_git_checkout(
+    const std::string& url, const std::string& rev, GitFetch fetch);
 std::filesystem::path git_checkout(const std::string& url, const std::string& rev, GitFetch fetch);
 // `agni update ALIAS` (D-B19): removes the cached checkout of (url, rev) so the next
 // git_checkout fetches it again. Same URL / rev checks as git_checkout; a missing entry is fine.
+[[nodiscard]] std::expected<void, Error> try_discard_git_checkout(const std::string& url,
+                                                                  const std::string& rev);
 void discard_git_checkout(const std::string& url, const std::string& rev);
 // The source a git_checkout result came from, or null for any other directory.
 const GitSource* git_origin(const std::filesystem::path& root);
@@ -108,5 +124,7 @@ struct GitLocation {
 std::optional<GitLocation> git_location(const std::filesystem::path& path);
 // BLAKE3 over the sorted (relative path, size, bytes) of every regular file under `root`; a
 // symlink, junction or special file is PKG0007.
+[[nodiscard]] std::expected<std::string, Error> try_tree_checksum(
+    const std::filesystem::path& root);
 std::string tree_checksum(const std::filesystem::path& root);
 } // namespace crux::project

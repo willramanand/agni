@@ -19,6 +19,7 @@
 
 #include "diagnostic_render.hpp"
 #include "package/error.h"
+#include "package/registry/Common.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
@@ -26,9 +27,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -44,22 +47,6 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr unsigned http_timeout_ms = 120 * 1000;
-
-[[noreturn]] void fail(const std::string& code, const std::string& message) {
-    throw Error(code, message);
-}
-
-std::string shown(std::string_view text) {
-    std::string out(text.substr(0, 256));
-    std::replace_if(
-        out.begin(), out.end(),
-        [](char c) {
-            const auto b = static_cast<unsigned char>(c);
-            return c != '\n' && (b < 0x20 || b == 0x7f || b > 0x7f);
-        },
-        '?');
-    return out;
-}
 
 std::string ascii_lower(std::string_view s) {
     std::string out(s);
@@ -157,7 +144,8 @@ bool is_loopback_http(std::string_view rest) {
            std::all_of(port.begin(), port.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
-TempDirGuard::TempDirGuard(const fs::path& parent, std::string_view tag) {
+std::expected<TempDirGuard, Error> TempDirGuard::create(const fs::path& parent,
+                                                       std::string_view tag) {
     std::error_code ec;
     fs::create_directories(parent, ec);
     std::random_device rd;
@@ -165,29 +153,30 @@ TempDirGuard::TempDirGuard(const fs::path& parent, std::string_view tag) {
         const auto nonce = (static_cast<uint64_t>(rd()) << 32U) | static_cast<uint64_t>(rd());
         fs::path cand = parent / (std::string(tag) + "-" + std::to_string(nonce));
         if (fs::create_directory(cand, ec) && !ec) {
-            dir = std::move(cand);
-            return;
+            TempDirGuard guard;
+            guard.dir = std::move(cand);
+            return guard;
         }
     }
-    fail("PKG0002", "cannot allocate temporary directory under " + parent.string());
+    return reg_error("PKG0002", "cannot allocate temporary directory under " + parent.string());
 }
 
 TempDirGuard::~TempDirGuard() {
     if (!dir.empty()) {
-        try {
-            std::error_code ec;
-            fs::remove_all(dir, ec);
-        } catch (...) {
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        if (ec) {
             std::fputs("warning: failed to remove temporary registry directory\n", stderr);
         }
     }
 }
 
-void atomic_write_text(const fs::path& target, std::string_view content, bool owner_only) {
+std::expected<void, Error> atomic_write_text(const fs::path& target, std::string_view content,
+                                             bool owner_only) {
     std::error_code ec;
     fs::create_directories(target.parent_path(), ec);
     if (ec) {
-        fail("PKG0003", "cannot create directory for " + target.string());
+        return reg_error("PKG0003", "cannot create directory for " + target.string());
     }
     std::random_device rd;
     const auto nonce = (static_cast<uint64_t>(rd()) << 32U) | static_cast<uint64_t>(rd());
@@ -198,7 +187,7 @@ void atomic_write_text(const fs::path& target, std::string_view content, bool ow
         const mode_t mode = owner_only ? 0600 : 0644;
         const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL, mode);
         if (fd < 0) {
-            fail("PKG0003", "cannot stage file " + tmp.string());
+            return reg_error("PKG0003", "cannot stage file " + tmp.string());
         }
         size_t written = 0;
         while (written < content.size()) {
@@ -206,24 +195,24 @@ void atomic_write_text(const fs::path& target, std::string_view content, bool ow
             if (n <= 0) {
                 ::close(fd);
                 fs::remove(tmp, ec);
-                fail("PKG0003", "cannot write file " + tmp.string());
+                return reg_error("PKG0003", "cannot write file " + tmp.string());
             }
             written += static_cast<size_t>(n);
         }
         if (owner_only && ::fchmod(fd, 0600) != 0) {
             ::close(fd);
             fs::remove(tmp, ec);
-            fail("PKG0003", "cannot restrict permissions on " + tmp.string());
+            return reg_error("PKG0003", "cannot restrict permissions on " + tmp.string());
         }
         if (::close(fd) != 0) {
             fs::remove(tmp, ec);
-            fail("PKG0003", "cannot finalize file " + tmp.string());
+            return reg_error("PKG0003", "cannot finalize file " + tmp.string());
         }
 #else
         if (owner_only) {
             HANDLE token_handle = nullptr;
             if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token_handle)) {
-                fail("PKG0003", "cannot query process token for credentials ACL");
+                return reg_error("PKG0003", "cannot query process token for credentials ACL");
             }
             DWORD needed = 0;
             GetTokenInformation(token_handle, TokenUser, nullptr, 0, &needed);
@@ -231,7 +220,7 @@ void atomic_write_text(const fs::path& target, std::string_view content, bool ow
             if (needed == 0 ||
                 !GetTokenInformation(token_handle, TokenUser, tok_buf.data(), needed, &needed)) {
                 CloseHandle(token_handle);
-                fail("PKG0003", "cannot query user SID for credentials ACL");
+                return reg_error("PKG0003", "cannot query user SID for credentials ACL");
             }
             const auto* user = reinterpret_cast<const TOKEN_USER*>(tok_buf.data());
             EXPLICIT_ACCESSW ea{};
@@ -244,7 +233,7 @@ void atomic_write_text(const fs::path& target, std::string_view content, bool ow
             PACL new_dacl = nullptr;
             if (SetEntriesInAclW(1, &ea, nullptr, &new_dacl) != ERROR_SUCCESS || !new_dacl) {
                 CloseHandle(token_handle);
-                fail("PKG0003", "cannot build owner-only DACL for credentials file");
+                return reg_error("PKG0003", "cannot build owner-only DACL for credentials file");
             }
             SECURITY_DESCRIPTOR sd{};
             if (!InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION) ||
@@ -252,7 +241,7 @@ void atomic_write_text(const fs::path& target, std::string_view content, bool ow
                 !SetSecurityDescriptorControl(&sd, SE_DACL_PROTECTED, SE_DACL_PROTECTED)) {
                 LocalFree(new_dacl);
                 CloseHandle(token_handle);
-                fail("PKG0003", "cannot initialize owner-only security descriptor");
+                return reg_error("PKG0003", "cannot initialize owner-only security descriptor");
             }
             SECURITY_ATTRIBUTES sa{};
             sa.nLength = sizeof(sa);
@@ -263,7 +252,8 @@ void atomic_write_text(const fs::path& target, std::string_view content, bool ow
             LocalFree(new_dacl);
             CloseHandle(token_handle);
             if (h == INVALID_HANDLE_VALUE) {
-                fail("PKG0003", "cannot create owner-only credentials file " + tmp.string());
+                return reg_error("PKG0003",
+                                 "cannot create owner-only credentials file " + tmp.string());
             }
             size_t written = 0;
             while (written < content.size()) {
@@ -273,7 +263,7 @@ void atomic_write_text(const fs::path& target, std::string_view content, bool ow
                 if (!WriteFile(h, content.data() + written, chunk, &n, nullptr) || n == 0) {
                     CloseHandle(h);
                     fs::remove(tmp, ec);
-                    fail("PKG0003", "cannot write credentials file " + tmp.string());
+                    return reg_error("PKG0003", "cannot write credentials file " + tmp.string());
                 }
                 written += static_cast<size_t>(n);
             }
@@ -281,55 +271,55 @@ void atomic_write_text(const fs::path& target, std::string_view content, bool ow
             const bool closed = CloseHandle(h) != FALSE;
             if (!flushed || !closed) {
                 fs::remove(tmp, ec);
-                fail("PKG0003", "cannot flush credentials file " + tmp.string());
+                return reg_error("PKG0003", "cannot flush credentials file " + tmp.string());
             }
         } else {
             std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
             if (!out) {
-                fail("PKG0003", "cannot stage file " + tmp.string());
+                return reg_error("PKG0003", "cannot stage file " + tmp.string());
             }
             out.write(content.data(), static_cast<std::streamsize>(content.size()));
             out.flush();
             if (!out) {
                 out.close();
                 fs::remove(tmp, ec);
-                fail("PKG0003", "cannot write file " + tmp.string());
+                return reg_error("PKG0003", "cannot write file " + tmp.string());
             }
             out.close();
         }
 #endif
     }
-    try {
-        crux::PublishFile(tmp, target);
-    } catch (const std::exception& err) {
+    if (auto published = crux::TryPublishFile(tmp, target); !published) {
         fs::remove(tmp, ec);
-        fail("PKG0003", err.what());
+        return reg_error("PKG0003", published.error());
     }
+    return {};
 }
 
-void check_credentials_permissions(const fs::path& cred_path) {
+std::expected<void, Error> check_credentials_permissions(const fs::path& cred_path) {
 #ifndef _WIN32
     struct stat st{};
     if (::lstat(cred_path.c_str(), &st) == 0) {
         if (!S_ISREG(st.st_mode)) {
-            fail("PKG0003", "credentials file " + cred_path.string() +
-                                " must be a regular file (not a symlink)");
+            return reg_error("PKG0003", "credentials file " + cred_path.string() +
+                                            " must be a regular file (not a symlink)");
         }
         if (st.st_uid != ::getuid()) {
-            fail("PKG0003",
-                 "credentials file " + cred_path.string() + " is not owned by the current user");
+            return reg_error("PKG0003", "credentials file " + cred_path.string() +
+                                            " is not owned by the current user");
         }
         if ((st.st_mode & 0077) != 0) {
-            fail("PKG0003", "credentials file " + cred_path.string() +
-                                " is accessible by group/others; fix with `chmod 600`");
+            return reg_error("PKG0003", "credentials file " + cred_path.string() +
+                                            " is accessible by group/others; fix with `chmod 600`");
         }
     }
 #else
     (void)cred_path;
 #endif
+    return {};
 }
 
-std::string find_curl_program() {
+std::expected<std::string, Error> find_curl_program() {
     if (const auto chosen = abs_agni_env_path("CURL")) {
         return chosen->string();
     }
@@ -366,17 +356,19 @@ std::string find_curl_program() {
         }
     }
 #endif
-    fail("PKG0002", "registry operations require `curl` on PATH (or an absolute AGNI_CURL)");
+    return reg_error("PKG0002",
+                     "registry operations require `curl` on PATH (or an absolute AGNI_CURL)");
 }
 
-std::string escape_curl_cfg(std::string_view value) {
+std::expected<std::string, Error> escape_curl_cfg(std::string_view value) {
     std::string out;
     out.reserve(value.size() + 4);
     out.push_back('"');
     for (char c : value) {
         const auto b = static_cast<unsigned char>(c);
         if (b < 0x20 || b == 0x7f) {
-            fail("PKG0001", "registry request value contains illegal control characters");
+            return reg_error("PKG0001",
+                             "registry request value contains illegal control characters");
         }
         if (c == '\\' || c == '"') {
             out.push_back('\\');
@@ -387,21 +379,35 @@ std::string escape_curl_cfg(std::string_view value) {
     return out;
 }
 
-HttpResponse http_request(const std::string& method, const std::string& url,
-                          const std::vector<std::pair<std::string, std::string>>& headers,
-                          const std::vector<uint8_t>* req_body, size_t max_download) {
+std::expected<HttpResponse, Error> http_request(
+    const std::string& method, const std::string& url,
+    const std::vector<std::pair<std::string, std::string>>& headers,
+    const std::vector<uint8_t>* req_body, size_t max_download) {
     if (!valid_registry_url(url)) {
-        fail("PKG0001", "invalid registry request URL: " + shown(url));
+        return reg_error("PKG0001", "invalid registry request URL: " + shown(url));
     }
-    const std::string curl_exe = find_curl_program();
-    TempDirGuard scratch(registry_cache_root() / "tmp", "http");
-    const fs::path hdr_path = scratch.dir / "headers.txt";
-    const fs::path out_path = scratch.dir / "body.bin";
-    const fs::path req_path = scratch.dir / "req.bin";
+    const auto curl_exe = find_curl_program();
+    if (!curl_exe) return std::unexpected(curl_exe.error());
+    const auto cache_root = try_registry_cache_root();
+    if (!cache_root) return std::unexpected(cache_root.error());
+    auto scratch = TempDirGuard::create(*cache_root / "tmp", "http");
+    if (!scratch) return std::unexpected(scratch.error());
+    const fs::path hdr_path = scratch->dir / "headers.txt";
+    const fs::path out_path = scratch->dir / "body.bin";
+    const fs::path req_path = scratch->dir / "req.bin";
+
+    const auto esc_url = escape_curl_cfg(url);
+    if (!esc_url) return std::unexpected(esc_url.error());
+    const auto esc_method = escape_curl_cfg(method);
+    if (!esc_method) return std::unexpected(esc_method.error());
+    const auto esc_hdr = escape_curl_cfg(hdr_path.string());
+    if (!esc_hdr) return std::unexpected(esc_hdr.error());
+    const auto esc_out = escape_curl_cfg(out_path.string());
+    if (!esc_out) return std::unexpected(esc_out.error());
 
     std::string cfg;
-    cfg += "url = " + escape_curl_cfg(url) + "\n";
-    cfg += "request = " + escape_curl_cfg(method) + "\n";
+    cfg += "url = " + *esc_url + "\n";
+    cfg += "request = " + *esc_method + "\n";
     cfg += "silent\nshow-error\n";
     cfg += "connect-timeout = 15\n";
     cfg += "max-time = 120\n";
@@ -414,45 +420,55 @@ HttpResponse http_request(const std::string& method, const std::string& url,
         cfg += "proto-redir = \"=https\"\n";
     }
     cfg += "max-filesize = " + std::to_string(max_download) + "\n";
-    cfg += "dump-header = " + escape_curl_cfg(hdr_path.string()) + "\n";
-    cfg += "output = " + escape_curl_cfg(out_path.string()) + "\n";
+    cfg += "dump-header = " + *esc_hdr + "\n";
+    cfg += "output = " + *esc_out + "\n";
     cfg += "write-out = \"%{http_code}\"\n";
     for (const auto& [k, v] : headers) {
         std::string hdr_line = k;
         hdr_line += ": ";
         hdr_line += v;
+        const auto esc_line = escape_curl_cfg(hdr_line);
+        if (!esc_line) return std::unexpected(esc_line.error());
         cfg += "header = ";
-        cfg += escape_curl_cfg(hdr_line);
+        cfg += *esc_line;
         cfg += '\n';
     }
     if (req_body != nullptr) {
         std::ofstream req_out(req_path, std::ios::binary | std::ios::trunc);
         if (!req_out) {
-            fail("PKG0002", "cannot stage HTTP request payload");
+            return reg_error("PKG0002", "cannot stage HTTP request payload");
         }
         if (!req_body->empty()) {
             req_out.write(reinterpret_cast<const char*>(req_body->data()),
                           static_cast<std::streamsize>(req_body->size()));
         }
         req_out.close();
-        cfg += "data-binary = " + escape_curl_cfg("@" + req_path.string()) + "\n";
+        const auto esc_req = escape_curl_cfg("@" + req_path.string());
+        if (!esc_req) return std::unexpected(esc_req.error());
+        cfg += "data-binary = " + *esc_req + "\n";
     }
 
     static const std::vector<std::string> strip_env = {"AGNI_REGISTRY_TOKEN",
                                                        "CRUX_REGISTRY_TOKEN"};
-    const auto res = CaptureProcess({curl_exe, "--config", "-"}, size_t{64} * 1024, false,
-                                    http_timeout_ms, &cfg, &strip_env);
-    if (res.exit_code != 0) {
-        fail("PKG0002", "HTTP request failed for " + shown(url) + ": " + shown(res.err));
+    const auto res = TryCaptureProcess({*curl_exe, "--config", "-"}, size_t{64} * 1024, false,
+                                       http_timeout_ms, &cfg, &strip_env);
+    if (!res) {
+        return reg_error("PKG0002", "HTTP request failed for " + shown(url) + ": " +
+                                        shown(res.error()));
+    }
+    if (res->exit_code != 0) {
+        return reg_error("PKG0002", "HTTP request failed for " + shown(url) + ": " +
+                                        shown(res->err));
     }
     HttpResponse resp;
-    const std::string code_str = trim_copy(res.out);
+    const std::string code_str = trim_copy(res->out);
     if (!code_str.empty()) {
-        try {
-            resp.status = std::stoi(code_str);
-        } catch (...) {
-            resp.status = 0;
-        }
+        int parsed_status = 0;
+        const auto [ptr, ec] =
+            std::from_chars(code_str.data(), code_str.data() + code_str.size(), parsed_status);
+        resp.status = (ec == std::errc{} && ptr == code_str.data() + code_str.size())
+                          ? parsed_status
+                          : 0;
     }
     {
         std::ifstream hf(hdr_path, std::ios::binary);
@@ -477,7 +493,7 @@ HttpResponse http_request(const std::string& method, const std::string& url,
         if (fs::is_regular_file(out_path, ec)) {
             const auto sz = fs::file_size(out_path, ec);
             if (ec || sz > max_download) {
-                fail("PKG0007", "registry response exceeds size limit for " + shown(url));
+                return reg_error("PKG0007", "registry response exceeds size limit for " + shown(url));
             }
             resp.body.resize(static_cast<size_t>(sz));
             std::ifstream bf(out_path, std::ios::binary);
@@ -512,68 +528,59 @@ std::string body_error_hint(const HttpResponse& resp) {
     return shown(text);
 }
 
-void hydrate_config_json(RegistryConfig& cfg, bool offline, bool allow_remote, bool fill_api,
-                         bool fill_index, bool fill_dl) {
+std::expected<void, Error> hydrate_config_json(RegistryConfig& cfg, bool offline, bool allow_remote,
+                                               bool fill_api, bool fill_index, bool fill_dl) {
     if (!fill_api && !fill_index && !fill_dl) {
-        return;
+        return {};
     }
-    const fs::path cache_dir = registry_cache_root() / registry_dir_id(cfg.canonical_url);
+    const auto cache_root = try_registry_cache_root();
+    if (!cache_root) return std::unexpected(cache_root.error());
+    const fs::path cache_dir = *cache_root / registry_dir_id(cfg.canonical_url);
     const fs::path cached_cfg_file = cache_dir / "config.json";
     std::string json_text;
 
-    const auto apply_json = [&](const std::string& raw) -> bool {
-        try {
-            auto parsed = Agni::Protocol::TryParseJson(raw);
-            if (!parsed.m_Value || !parsed.m_Value->IsObject()) {
-                return false;
-            }
-            const auto& j = *parsed.m_Value;
-            if (fill_api) {
-                if (const auto* api = j.StringAt("api"); api && !api->empty()) {
-                    if (!valid_registry_url(*api)) {
-                        fail("PKG0001", "registry config.json contains invalid api URL");
-                    }
-                    cfg.api_url = canonical_registry_url(*api);
-                }
-            }
-            if (fill_index) {
-                if (const auto* idx = j.StringAt("index"); idx && !idx->empty()) {
-                    if (!valid_registry_url(*idx)) {
-                        fail("PKG0001", "registry config.json contains invalid index URL");
-                    }
-                    cfg.index_url = canonical_registry_url(*idx);
-                }
-            }
-            if (fill_dl) {
-                if (const auto* dl = j.StringAt("dl"); dl && !dl->empty()) {
-                    if (!valid_registry_url(*dl)) {
-                        fail("PKG0001", "registry config.json contains invalid dl URL");
-                    }
-                    cfg.dl_url = canonical_registry_url(*dl);
-                }
-            }
-            return true;
-        } catch (const Error&) {
-            throw;
-        } catch (...) {
+    const auto apply_json = [&](const std::string& raw) -> std::expected<bool, Error> {
+        auto parsed = Agni::Protocol::TryParseJson(raw);
+        if (!parsed.m_Value || !parsed.m_Value->IsObject()) {
             return false;
         }
+        const auto& j = *parsed.m_Value;
+        if (fill_api) {
+            if (const auto* api = j.StringAt("api"); api && !api->empty()) {
+                if (!valid_registry_url(*api)) {
+                    return reg_error("PKG0001", "registry config.json contains invalid api URL");
+                }
+                cfg.api_url = canonical_registry_url(*api);
+            }
+        }
+        if (fill_index) {
+            if (const auto* idx = j.StringAt("index"); idx && !idx->empty()) {
+                if (!valid_registry_url(*idx)) {
+                    return reg_error("PKG0001", "registry config.json contains invalid index URL");
+                }
+                cfg.index_url = canonical_registry_url(*idx);
+            }
+        }
+        if (fill_dl) {
+            if (const auto* dl = j.StringAt("dl"); dl && !dl->empty()) {
+                if (!valid_registry_url(*dl)) {
+                    return reg_error("PKG0001", "registry config.json contains invalid dl URL");
+                }
+                cfg.dl_url = canonical_registry_url(*dl);
+            }
+        }
+        return true;
     };
 
     if (!offline && allow_remote) {
-        try {
-            const auto resp = http_request("GET", cfg.canonical_url + "/config.json", {}, nullptr,
-                                           size_t{256} * 1024);
-            if (resp.status == 200 && !resp.body.empty()) {
-                json_text = json_text_view(resp.body);
-                if (apply_json(json_text)) {
-                    atomic_write_text(cached_cfg_file, json_text, false);
-                    return;
-                }
-            }
-        } catch (const Error& err) {
-            if (err.code == "PKG0001") {
-                throw;
+        const auto resp =
+            http_request("GET", cfg.canonical_url + "/config.json", {}, nullptr, size_t{256} * 1024);
+        if (resp && resp->status == 200 && !resp->body.empty()) {
+            json_text = json_text_view(resp->body);
+            const auto applied = apply_json(json_text);
+            if (!applied) return std::unexpected(applied.error());
+            if (*applied) {
+                return atomic_write_text(cached_cfg_file, json_text, false);
             }
         }
     }
@@ -582,8 +589,10 @@ void hydrate_config_json(RegistryConfig& cfg, bool offline, bool allow_remote, b
         std::ifstream f(cached_cfg_file, std::ios::binary);
         std::ostringstream ss;
         ss << f.rdbuf();
-        apply_json(ss.str());
+        const auto applied = apply_json(ss.str());
+        if (!applied) return std::unexpected(applied.error());
     }
+    return {};
 }
 
 } // namespace crux::project::registry_internal

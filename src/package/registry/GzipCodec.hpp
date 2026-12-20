@@ -4,7 +4,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <vector>
+
+#include "package/error.h"
 
 namespace crux::project::registry_internal {
 
@@ -21,9 +24,9 @@ struct BitStream {
     int bit_cnt = 0;
 
     void ensure(int need);
-    uint32_t read_bits(int n);
+    [[nodiscard]] std::expected<uint32_t, Error> read_bits(int n);
     void align_byte();
-    void read_bytes(uint8_t* dst, size_t n);
+    [[nodiscard]] std::expected<void, Error> read_bytes(uint8_t* dst, size_t n);
 };
 
 struct HuffTable {
@@ -31,11 +34,12 @@ struct HuffTable {
     std::array<uint16_t, max_bits + 1> counts{};
     std::vector<uint16_t> symbols;
 
-    void build(const uint8_t* lengths, size_t num_syms);
-    uint16_t decode(BitStream& bs) const;
+    [[nodiscard]] std::expected<void, Error> build(const uint8_t* lengths, size_t num_syms);
+    [[nodiscard]] std::expected<uint16_t, Error> decode(BitStream& bs) const;
 };
 
-std::vector<uint8_t> gunzip_bounded(const std::vector<uint8_t>& gz, size_t max_out);
+[[nodiscard]] std::expected<std::vector<uint8_t>, Error> gunzip_bounded(
+    const std::vector<uint8_t>& gz, size_t max_out);
 std::vector<uint8_t> gzip_stored_deterministic(const std::vector<uint8_t>& raw);
 
 } // namespace crux::project::registry_internal

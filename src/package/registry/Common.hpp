@@ -1,12 +1,18 @@
 #ifndef AGNI_SRC_PACKAGE_REGISTRY_COMMON_HPP_
 #define AGNI_SRC_PACKAGE_REGISTRY_COMMON_HPP_
 
+#include <expected>
 #include <string>
 #include <string_view>
 
+#include "package/error.h"
+
 namespace crux::project::registry_internal {
 
-[[noreturn]] void fail(const std::string& code, const std::string& message);
+[[nodiscard]] inline std::unexpected<Error> reg_error(const std::string& code,
+                                                      const std::string& message) {
+    return std::unexpected<Error>(Error(code, message));
+}
 std::string shown(std::string_view text);
 bool is_lower_hex64(std::string_view text);
 bool valid_bearer_token_syntax(std::string_view token);

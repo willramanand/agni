@@ -816,15 +816,22 @@ std::expected<Package, Error> ReadPackage(
           chosen = std::move(**resolved);
         } else {
           if (!spec.rev.empty()) {
-            chosen.rev = git_resolve_short_rev(spec.url, spec.rev, git_fetch);
+            auto r = try_git_resolve_short_rev(spec.url, spec.rev, git_fetch);
+            if (!r) return std::unexpected(r.error());
+            chosen.rev = std::move(*r);
           } else if (!spec.tag.empty()) {
-            chosen.rev = git_resolve_tag(spec.url, spec.tag, git_fetch);
+            auto r = try_git_resolve_tag(spec.url, spec.tag, git_fetch);
+            if (!r) return std::unexpected(r.error());
+            chosen.rev = std::move(*r);
             chosen.resolved_tag = spec.tag;
           } else if (!spec.branch.empty()) {
-            chosen.rev = git_resolve_branch(spec.url, spec.branch, git_fetch);
+            auto r = try_git_resolve_branch(spec.url, spec.branch, git_fetch);
+            if (!r) return std::unexpected(r.error());
+            chosen.rev = std::move(*r);
           } else {
-            const auto tags = git_list_tags(spec.url, git_fetch);
-            const auto picked = select_semver_tag(tags, {spec.version},
+            const auto tags = try_git_list_tags(spec.url, git_fetch);
+            if (!tags) return std::unexpected(tags.error());
+            const auto picked = select_semver_tag(*tags, {spec.version},
                                                   spec.package, spec.subdir);
             if (!picked) {
               return PackageError("PKG0002", "no tag in " + spec.url +
@@ -836,7 +843,10 @@ std::expected<Package, Error> ReadPackage(
             chosen.resolved_tag = picked->tag;
           }
         }
-        const fs::path checkout = git_checkout(spec.url, chosen.rev, git_fetch);
+        const auto checkout_res =
+            try_git_checkout(spec.url, chosen.rev, git_fetch);
+        if (!checkout_res) return std::unexpected(checkout_res.error());
+        const fs::path& checkout = *checkout_res;
         fs::path selected;
         std::string actual_subdir;
         if (chosen.has_subdir) {
@@ -944,10 +954,11 @@ std::expected<Package, Error> ReadPackage(
         }
         const bool remote_cfg =
             (registry_resolver == nullptr) && (git_fetch == GitFetch::allowed);
-        const RegistryConfig reg_cfg =
-            resolve_registry_config(workspace, raw_registry,
-                                    git_fetch == GitFetch::offline, remote_cfg);
-        RegistryDepSpec spec{reg_cfg.canonical_url, reg_pkg_name, req_version};
+        const auto reg_cfg = try_resolve_registry_config(
+            workspace, raw_registry, git_fetch == GitFetch::offline,
+            remote_cfg);
+        if (!reg_cfg) return std::unexpected(reg_cfg.error());
+        RegistryDepSpec spec{reg_cfg->canonical_url, reg_pkg_name, req_version};
         RegistryResolvedChoice chosen;
         if (registry_resolver) {
           auto resolved = (*registry_resolver)(package.name, alias, spec);
@@ -957,11 +968,12 @@ std::expected<Package, Error> ReadPackage(
           }
           chosen = std::move(**resolved);
         } else {
-          const auto versions = fetch_sparse_index(
-              reg_cfg, reg_pkg_name, git_fetch != GitFetch::allowed);
+          const auto versions = try_fetch_sparse_index(
+              *reg_cfg, reg_pkg_name, git_fetch != GitFetch::allowed);
+          if (!versions) return std::unexpected(versions.error());
           const RegistryIndexVersion* best = nullptr;
           std::optional<SemVer> best_sv;
-          for (const auto& v : versions) {
+          for (const auto& v : *versions) {
             if (v.yanked) {
               continue;
             }
@@ -980,11 +992,13 @@ std::expected<Package, Error> ReadPackage(
             msg += '\'';
             return PackageError("PKG0002", msg);
           }
-          chosen = {best->vers, best->cksum, best->tree_blake3, reg_cfg};
+          chosen = {best->vers, best->cksum, best->tree_blake3, *reg_cfg};
         }
-        const fs::path checkout = registry_checkout(
+        const auto checkout_res = try_registry_checkout(
             chosen.cfg, reg_pkg_name, chosen.version, chosen.archive_sha256,
             chosen.tree_blake3, git_fetch);
+        if (!checkout_res) return std::unexpected(checkout_res.error());
+        const fs::path& checkout = *checkout_res;
         dependency = Dependency{checkout, checkout, req_version};
         dependency.registry = chosen.cfg.canonical_url;
         dependency.registry_package = reg_pkg_name;

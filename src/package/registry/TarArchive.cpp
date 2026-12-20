@@ -3,6 +3,7 @@
 #include "base/hash.h"
 #include "diagnostic_render.hpp"
 #include "package/error.h"
+#include "package/registry/Common.hpp"
 #include "package/registry/GzipCodec.hpp"
 
 #include <algorithm>
@@ -11,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -18,6 +20,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -26,22 +29,6 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr size_t max_pax_bytes = 8192;
-
-[[noreturn]] void fail(const std::string& code, const std::string& message) {
-    throw Error(code, message);
-}
-
-std::string shown(std::string_view text) {
-    std::string out(text.substr(0, 256));
-    std::replace_if(
-        out.begin(), out.end(),
-        [](char c) {
-            const auto b = static_cast<unsigned char>(c);
-            return c != '\n' && (b < 0x20 || b == 0x7f || b > 0x7f);
-        },
-        '?');
-    return out;
-}
 
 std::string ascii_lower(std::string_view s) {
     std::string out(s);
@@ -112,30 +99,31 @@ bool valid_utf8(std::string_view s) {
     return true;
 }
 
-std::string validate_archive_relpath(std::string_view raw, bool is_dir) {
+std::expected<std::string, Error> validate_archive_relpath(std::string_view raw, bool is_dir) {
     if (raw.empty()) {
-        fail("PKG0007", "archive contains empty entry path");
+        return reg_error("PKG0007", "archive contains empty entry path");
     }
     if (!valid_utf8(raw)) {
-        fail("PKG0007", "archive entry path is not valid UTF-8: " + shown(raw));
+        return reg_error("PKG0007", "archive entry path is not valid UTF-8: " + shown(raw));
     }
     if (raw.front() == '/' || raw.starts_with("./")) {
-        fail("PKG0007", "archive entry path escapes root: " + shown(raw));
+        return reg_error("PKG0007", "archive entry path escapes root: " + shown(raw));
     }
     if (is_dir && raw.back() == '/') {
         raw.remove_suffix(1);
     }
     if (raw.empty() || raw.back() == '/') {
-        fail("PKG0007", "archive contains malformed entry path: " + shown(raw));
+        return reg_error("PKG0007", "archive contains malformed entry path: " + shown(raw));
     }
     if (raw.size() > 1024) {
-        fail("PKG0007", "archive entry path exceeds 1024 bytes");
+        return reg_error("PKG0007", "archive entry path exceeds 1024 bytes");
     }
     for (char c : raw) {
         const auto b = static_cast<unsigned char>(c);
         if (b < 0x20 || b == 0x7f || c == '\\' || c == ':' || c == '<' || c == '>' || c == '"' ||
             c == '|' || c == '?' || c == '*') {
-            fail("PKG0007", "archive entry path contains forbidden character: " + shown(raw));
+            return reg_error("PKG0007",
+                             "archive entry path contains forbidden character: " + shown(raw));
         }
     }
     std::string normalized;
@@ -147,14 +135,14 @@ std::string validate_archive_relpath(std::string_view raw, bool is_dir) {
         }
         const std::string_view seg = raw.substr(start, end - start);
         if (seg.empty() || seg == "." || seg == ".." || seg.back() == '.' || seg.back() == ' ') {
-            fail("PKG0007", "archive entry segment is unsafe: " + shown(raw));
+            return reg_error("PKG0007", "archive entry segment is unsafe: " + shown(raw));
         }
         if (is_windows_reserved_stem(seg)) {
-            fail("PKG0007", "archive entry uses Windows reserved name: " + shown(raw));
+            return reg_error("PKG0007", "archive entry uses Windows reserved name: " + shown(raw));
         }
         const std::string low = ascii_lower(seg);
         if (low == ".git" || low == ".agni" || low == ".crux" || low.starts_with(".env")) {
-            fail("PKG0007", "archive contains forbidden metadata path: " + shown(raw));
+            return reg_error("PKG0007", "archive contains forbidden metadata path: " + shown(raw));
         }
         if (seg_idx++ > 0) {
             normalized.push_back('/');
@@ -168,7 +156,7 @@ std::string validate_archive_relpath(std::string_view raw, bool is_dir) {
     return normalized;
 }
 
-uint64_t parse_tar_octal(const uint8_t* p, size_t n) {
+std::expected<uint64_t, Error> parse_tar_octal(const uint8_t* p, size_t n) {
     size_t i = 0;
     while (i < n && (p[i] == ' ' || p[i] == 0)) {
         ++i;
@@ -176,7 +164,7 @@ uint64_t parse_tar_octal(const uint8_t* p, size_t n) {
     uint64_t val = 0;
     for (; i < n && p[i] != 0 && p[i] != ' '; ++i) {
         if (p[i] < '0' || p[i] > '7') {
-            fail("PKG0007", "invalid octal field in tar header");
+            return reg_error("PKG0007", "invalid octal field in tar header");
         }
         val = (val << 3U) | static_cast<uint64_t>(p[i] - '0');
     }
@@ -234,8 +222,9 @@ void append_tar_header(std::vector<uint8_t>& tar, std::string_view name, std::st
     tar.insert(tar.end(), hdr.begin(), hdr.end());
 }
 
-void parse_pax_overrides(const uint8_t* buf, size_t len, std::optional<std::string>& out_path,
-                         std::optional<uint64_t>& out_size) {
+std::expected<void, Error> parse_pax_overrides(const uint8_t* buf, size_t len,
+                                               std::optional<std::string>& out_path,
+                                               std::optional<uint64_t>& out_size) {
     size_t pos = 0;
     while (pos < len) {
         size_t sp = pos;
@@ -243,29 +232,29 @@ void parse_pax_overrides(const uint8_t* buf, size_t len, std::optional<std::stri
             ++sp;
         }
         if (sp == pos || sp >= len || buf[sp] != ' ') {
-            fail("PKG0007", "malformed PAX extended header in archive");
+            return reg_error("PKG0007", "malformed PAX extended header in archive");
         }
         uint64_t rec_len = 0;
         for (size_t k = pos; k < sp; ++k) {
             const uint64_t digit = static_cast<uint64_t>(buf[k] - '0');
             if (rec_len > (max_pax_bytes - digit) / 10) {
-                fail("PKG0007", "PAX record length overflow in archive");
+                return reg_error("PKG0007", "PAX record length overflow in archive");
             }
             rec_len = rec_len * 10 + digit;
         }
         if (rec_len < static_cast<uint64_t>(sp - pos + 3) ||
             pos + rec_len > static_cast<uint64_t>(len)) {
-            fail("PKG0007", "out-of-bounds PAX record length in archive");
+            return reg_error("PKG0007", "out-of-bounds PAX record length in archive");
         }
         const size_t rec_end = pos + static_cast<size_t>(rec_len);
         if (buf[rec_end - 1] != '\n') {
-            fail("PKG0007", "unterminated PAX record in archive");
+            return reg_error("PKG0007", "unterminated PAX record in archive");
         }
         const std::string_view kv(reinterpret_cast<const char*>(buf + sp + 1),
                                   rec_end - (sp + 1) - 1);
         const auto eq = kv.find('=');
         if (eq == std::string_view::npos) {
-            fail("PKG0007", "malformed PAX key/value record");
+            return reg_error("PKG0007", "malformed PAX key/value record");
         }
         const std::string_view key = kv.substr(0, eq);
         const std::string_view val = kv.substr(eq + 1);
@@ -274,15 +263,15 @@ void parse_pax_overrides(const uint8_t* buf, size_t len, std::optional<std::stri
         } else if (key == "size") {
             uint64_t parsed = 0;
             if (val.empty()) {
-                fail("PKG0007", "empty PAX size override");
+                return reg_error("PKG0007", "empty PAX size override");
             }
             for (char c : val) {
                 if (c < '0' || c > '9') {
-                    fail("PKG0007", "invalid PAX size override");
+                    return reg_error("PKG0007", "invalid PAX size override");
                 }
                 const uint64_t digit = static_cast<uint64_t>(c - '0');
                 if (parsed > (max_registry_single_file_bytes - digit) / 10) {
-                    fail("PKG0007", "PAX size override exceeds maximum file limit");
+                    return reg_error("PKG0007", "PAX size override exceeds maximum file limit");
                 }
                 parsed = parsed * 10 + digit;
             }
@@ -290,6 +279,7 @@ void parse_pax_overrides(const uint8_t* buf, size_t len, std::optional<std::stri
         }
         pos = rec_end;
     }
+    return {};
 }
 
 // ---------- Gitignore & Publish File Discovery ----------
@@ -386,19 +376,23 @@ bool builtin_excluded_entry(std::string_view rel_path, std::string_view base_nam
 
 // ---------- Tar Pack / Unpack Helpers ----------
 
-void unpack_tar_gz_verified(const std::vector<uint8_t>& bytes, const fs::path& staging_dir) {
+std::expected<void, Error> unpack_tar_gz_verified(const std::vector<uint8_t>& bytes,
+                                                  const fs::path& staging_dir) {
     if (bytes.size() > max_registry_archive_bytes) {
-        fail("PKG0007", "downloaded registry archive exceeds 10 MiB limit");
+        return reg_error("PKG0007", "downloaded registry archive exceeds 10 MiB limit");
     }
-    const auto tar = gunzip_bounded(bytes, max_registry_unpacked_bytes);
+    const auto tar_res = gunzip_bounded(bytes, max_registry_unpacked_bytes);
+    if (!tar_res) return std::unexpected(tar_res.error());
+    const auto& tar = *tar_res;
     if (tar.size() % 512 != 0) {
-        fail("PKG0007", "corrupt tar stream: size is not a multiple of 512 bytes");
+        return reg_error("PKG0007", "corrupt tar stream: size is not a multiple of 512 bytes");
     }
 
     std::error_code ec;
     fs::create_directories(staging_dir, ec);
     if (ec) {
-        fail("PKG0002", "cannot create registry staging directory " + staging_dir.string());
+        return reg_error("PKG0002",
+                         "cannot create registry staging directory " + staging_dir.string());
     }
 
     std::set<std::string> seen_lower_paths;
@@ -416,24 +410,27 @@ void unpack_tar_gz_verified(const std::vector<uint8_t>& bytes, const fs::path& s
         if (all_zero_512(hdr)) {
             for (size_t z = offset + 512; z < tar.size(); ++z) {
                 if (tar[z] != 0) {
-                    fail("PKG0007", "trailing non-zero data after tar EOF marker");
+                    return reg_error("PKG0007", "trailing non-zero data after tar EOF marker");
                 }
             }
             saw_eof = true;
             break;
         }
 
-        const uint64_t want_sum = parse_tar_octal(hdr + 148, 8);
+        const auto want_sum = parse_tar_octal(hdr + 148, 8);
+        if (!want_sum) return std::unexpected(want_sum.error());
         uint64_t got_sum = 0;
         for (size_t i = 0; i < 512; ++i) {
             got_sum += (i >= 148 && i < 156) ? static_cast<uint64_t>(' ') : hdr[i];
         }
-        if (want_sum != got_sum) {
-            fail("PKG0007", "tar header checksum mismatch");
+        if (*want_sum != got_sum) {
+            return reg_error("PKG0007", "tar header checksum mismatch");
         }
 
         const uint8_t typeflag = hdr[156];
-        uint64_t size = parse_tar_octal(hdr + 124, 12);
+        const auto size_res = parse_tar_octal(hdr + 124, 12);
+        if (!size_res) return std::unexpected(size_res.error());
+        uint64_t size = *size_res;
         std::string raw_name = read_tar_cstr(hdr, 100);
         const std::string raw_prefix = read_tar_cstr(hdr + 345, 155);
         if (!raw_prefix.empty()) {
@@ -446,17 +443,21 @@ void unpack_tar_gz_verified(const std::vector<uint8_t>& bytes, const fs::path& s
 
         if (typeflag == 'x') {
             if (size > max_pax_bytes || offset + ((size + 511) / 512) * 512 > tar.size()) {
-                fail("PKG0007", "oversized or truncated PAX header in archive");
+                return reg_error("PKG0007", "oversized or truncated PAX header in archive");
             }
-            parse_pax_overrides(tar.data() + offset, static_cast<size_t>(size), pax_path, pax_size);
+            if (auto ok = parse_pax_overrides(tar.data() + offset, static_cast<size_t>(size),
+                                              pax_path, pax_size);
+                !ok) {
+                return ok;
+            }
             offset += static_cast<size_t>(((size + 511) / 512) * 512);
             continue;
         }
         if (typeflag == 'g') {
-            fail("PKG0007", "global PAX headers are forbidden in registry archives");
+            return reg_error("PKG0007", "global PAX headers are forbidden in registry archives");
         }
         if (typeflag != '0' && typeflag != '\0' && typeflag != '5') {
-            fail("PKG0007", "archive contains forbidden non-regular entry type");
+            return reg_error("PKG0007", "archive contains forbidden non-regular entry type");
         }
         const bool is_dir = (typeflag == '5');
         if (pax_path) {
@@ -469,23 +470,26 @@ void unpack_tar_gz_verified(const std::vector<uint8_t>& bytes, const fs::path& s
         }
 
         if (++entries > max_registry_entries) {
-            fail("PKG0007", "archive exceeds maximum of 4096 entries");
+            return reg_error("PKG0007", "archive exceeds maximum of 4096 entries");
         }
         if (size > max_registry_single_file_bytes || (is_dir && size != 0)) {
-            fail("PKG0007", "archive file exceeds 16 MiB limit or directory has non-zero size");
+            return reg_error("PKG0007",
+                             "archive file exceeds 16 MiB limit or directory has non-zero size");
         }
         if (total_file_bytes + size > max_registry_unpacked_bytes) {
-            fail("PKG0007", "archive total extracted bytes exceed 64 MiB limit");
+            return reg_error("PKG0007", "archive total extracted bytes exceed 64 MiB limit");
         }
         const size_t padded = static_cast<size_t>(((size + 511) / 512) * 512);
         if (offset + padded > tar.size()) {
-            fail("PKG0007", "truncated tar entry payload in archive");
+            return reg_error("PKG0007", "truncated tar entry payload in archive");
         }
 
-        const std::string rel = validate_archive_relpath(raw_name, is_dir);
+        const auto rel_res = validate_archive_relpath(raw_name, is_dir);
+        if (!rel_res) return std::unexpected(rel_res.error());
+        const auto& rel = *rel_res;
         const std::string low_rel = ascii_lower(rel);
         if (!seen_lower_paths.insert(low_rel).second) {
-            fail("PKG0007", "archive contains case-colliding path: " + shown(rel));
+            return reg_error("PKG0007", "archive contains case-colliding path: " + shown(rel));
         }
 
         // Track and validate all parent directory prefixes so files never collide with dirs
@@ -495,40 +499,46 @@ void unpack_tar_gz_verified(const std::vector<uint8_t>& bytes, const fs::path& s
             const std::string pref = rel.substr(0, slash);
             const std::string low_pref = ascii_lower(pref);
             if (file_paths.contains(low_pref)) {
-                fail("PKG0007", "archive entry path traverses through regular file: " + shown(rel));
+                return reg_error("PKG0007",
+                                 "archive entry path traverses through regular file: " + shown(rel));
             }
             const auto [it, inserted] = canonical_dirs.emplace(low_pref, pref);
             if (!inserted && it->second != pref) {
-                fail("PKG0007", "archive contains case-colliding directory: " + shown(rel));
+                return reg_error("PKG0007",
+                                 "archive contains case-colliding directory: " + shown(rel));
             }
         }
 
         const fs::path dst = staging_dir / fs::path(rel);
         if (is_dir) {
             if (file_paths.contains(low_rel)) {
-                fail("PKG0007", "archive entry collides with regular file: " + shown(rel));
+                return reg_error("PKG0007",
+                                 "archive entry collides with regular file: " + shown(rel));
             }
             const auto [it, inserted] = canonical_dirs.emplace(low_rel, rel);
             if (!inserted && it->second != rel) {
-                fail("PKG0007", "archive contains case-colliding directory: " + shown(rel));
+                return reg_error("PKG0007",
+                                 "archive contains case-colliding directory: " + shown(rel));
             }
             fs::create_directories(dst, ec);
             if (ec) {
-                fail("PKG0002", "cannot create directory in staging cache: " + shown(rel));
+                return reg_error("PKG0002",
+                                 "cannot create directory in staging cache: " + shown(rel));
             }
         } else {
             if (canonical_dirs.contains(low_rel)) {
-                fail("PKG0007", "archive entry collides with directory: " + shown(rel));
+                return reg_error("PKG0007", "archive entry collides with directory: " + shown(rel));
             }
             file_paths.insert(low_rel);
             total_file_bytes += static_cast<size_t>(size);
             fs::create_directories(dst.parent_path(), ec);
             if (ec) {
-                fail("PKG0002", "cannot create parent directory in staging cache: " + shown(rel));
+                return reg_error("PKG0002",
+                                 "cannot create parent directory in staging cache: " + shown(rel));
             }
             std::ofstream out(dst, std::ios::binary | std::ios::trunc);
             if (!out) {
-                fail("PKG0002", "cannot write extracted file: " + shown(rel));
+                return reg_error("PKG0002", "cannot write extracted file: " + shown(rel));
             }
             if (size > 0) {
                 out.write(reinterpret_cast<const char*>(tar.data() + offset),
@@ -536,29 +546,33 @@ void unpack_tar_gz_verified(const std::vector<uint8_t>& bytes, const fs::path& s
             }
             out.close();
             if (!out) {
-                fail("PKG0002", "failed writing extracted file: " + shown(rel));
+                return reg_error("PKG0002", "failed writing extracted file: " + shown(rel));
             }
         }
         offset += padded;
     }
     if (!saw_eof) {
-        fail("PKG0007", "truncated tar stream missing EOF marker");
+        return reg_error("PKG0007", "truncated tar stream missing EOF marker");
     }
+    return {};
 }
 
-PackedArchive pack_tar_gz_deterministic(const fs::path& package_root) {
-    const fs::path canonical_root = fs::canonical(package_root);
+std::expected<PackedArchive, Error> pack_tar_gz_deterministic(const fs::path& package_root) {
+    std::error_code ec;
+    const fs::path canonical_root = fs::canonical(package_root, ec);
+    if (ec) {
+        return reg_error("PKG0002", "cannot resolve package directory " + package_root.string());
+    }
     const auto rules = load_gitignore(canonical_root);
 
     std::vector<std::pair<std::string, fs::path>> files;
     std::set<std::string> lower_paths;
-    std::error_code ec;
 
     for (auto it = fs::recursive_directory_iterator(canonical_root, ec);
          !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
         const auto status = it->symlink_status(ec);
         if (ec) {
-            fail("PKG0002", "cannot inspect package tree while packing");
+            return reg_error("PKG0002", "cannot inspect package tree while packing");
         }
         const std::string rel = it->path().lexically_relative(canonical_root).generic_string();
         const std::string base = it->path().filename().string();
@@ -570,24 +584,26 @@ PackedArchive pack_tar_gz_deterministic(const fs::path& package_root) {
             continue;
         }
         if (fs::is_symlink(status)) {
-            fail("PKG0001", "cannot publish package containing symlink: " + shown(rel));
+            return reg_error("PKG0001", "cannot publish package containing symlink: " + shown(rel));
         }
         if (!is_dir && !fs::is_regular_file(status)) {
-            fail("PKG0001", "cannot publish special file: " + shown(rel));
+            return reg_error("PKG0001", "cannot publish special file: " + shown(rel));
         }
         if (fs::is_regular_file(status)) {
-            const std::string clean = validate_archive_relpath(rel, false);
-            if (!lower_paths.insert(ascii_lower(clean)).second) {
-                fail("PKG0001", "package contains case-colliding file paths: " + shown(clean));
+            const auto clean = validate_archive_relpath(rel, false);
+            if (!clean) return std::unexpected(clean.error());
+            if (!lower_paths.insert(ascii_lower(*clean)).second) {
+                return reg_error("PKG0001",
+                                 "package contains case-colliding file paths: " + shown(*clean));
             }
-            files.emplace_back(clean, it->path());
+            files.emplace_back(*clean, it->path());
         }
     }
     if (ec) {
-        fail("PKG0002", "cannot walk package directory " + canonical_root.string());
+        return reg_error("PKG0002", "cannot walk package directory " + canonical_root.string());
     }
     if (files.size() > max_registry_entries) {
-        fail("PKG0001", "package exceeds maximum of 4096 packed files");
+        return reg_error("PKG0001", "package exceeds maximum of 4096 packed files");
     }
     std::sort(files.begin(), files.end(),
               [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -600,20 +616,21 @@ PackedArchive pack_tar_gz_deterministic(const fs::path& package_root) {
     for (const auto& [rel, full_path] : files) {
         const auto sz = fs::file_size(full_path, ec);
         if (ec || sz > max_registry_single_file_bytes) {
-            fail("PKG0001", "packed file exceeds 16 MiB limit or cannot be sized: " + shown(rel));
+            return reg_error("PKG0001",
+                             "packed file exceeds 16 MiB limit or cannot be sized: " + shown(rel));
         }
         if (packed.uncompressed_bytes + static_cast<size_t>(sz) > max_registry_unpacked_bytes) {
-            fail("PKG0001", "packed package exceeds 64 MiB uncompressed limit");
+            return reg_error("PKG0001", "packed package exceeds 64 MiB uncompressed limit");
         }
         std::vector<uint8_t> data(static_cast<size_t>(sz));
         std::ifstream in(full_path, std::ios::binary);
         if (!in) {
-            fail("PKG0002", "cannot read file for packing: " + shown(rel));
+            return reg_error("PKG0002", "cannot read file for packing: " + shown(rel));
         }
         if (sz > 0) {
             in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(sz));
             if (!in) {
-                fail("PKG0002", "failed reading file for packing: " + shown(rel));
+                return reg_error("PKG0002", "failed reading file for packing: " + shown(rel));
             }
         }
         packed.uncompressed_bytes += data.size();
@@ -668,7 +685,7 @@ PackedArchive pack_tar_gz_deterministic(const fs::path& package_root) {
     packed.tree_blake3 = tree_hasher.GetHexDigest();
     packed.bytes = gzip_stored_deterministic(tar);
     if (packed.bytes.size() > max_registry_archive_bytes) {
-        fail("PKG0001", "compressed package archive exceeds 10 MiB limit");
+        return reg_error("PKG0001", "compressed package archive exceeds 10 MiB limit");
     }
     packed.archive_sha256 = crux::sha256_hex(
         std::string_view(reinterpret_cast<const char*>(packed.bytes.data()), packed.bytes.size()));

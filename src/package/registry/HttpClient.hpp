@@ -1,10 +1,12 @@
 #ifndef AGNI_SRC_PACKAGE_REGISTRY_HTTP_CLIENT_HPP_
 #define AGNI_SRC_PACKAGE_REGISTRY_HTTP_CLIENT_HPP_
 
+#include "package/error.h"
 #include "registry_source.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -26,18 +28,32 @@ bool is_loopback_http(std::string_view rest);
 
 struct TempDirGuard {
     std::filesystem::path dir;
-    explicit TempDirGuard(const std::filesystem::path& parent, std::string_view tag);
+    TempDirGuard() = default;
     ~TempDirGuard();
     TempDirGuard(const TempDirGuard&) = delete;
     TempDirGuard& operator=(const TempDirGuard&) = delete;
+    [[nodiscard]] static std::expected<TempDirGuard, Error> create(
+        const std::filesystem::path& parent, std::string_view tag);
+    TempDirGuard(TempDirGuard&& other) noexcept : dir(std::move(other.dir)) {
+        other.dir.clear();
+    }
+    TempDirGuard& operator=(TempDirGuard&& other) noexcept {
+        if (this != &other) {
+            dir = std::move(other.dir);
+            other.dir.clear();
+        }
+        return *this;
+    }
 };
 
-void atomic_write_text(const std::filesystem::path& target, std::string_view content,
-                       bool owner_only = false);
-void check_credentials_permissions(const std::filesystem::path& cred_path);
+[[nodiscard]] std::expected<void, Error> atomic_write_text(const std::filesystem::path& target,
+                                                           std::string_view content,
+                                                           bool owner_only = false);
+[[nodiscard]] std::expected<void, Error> check_credentials_permissions(
+    const std::filesystem::path& cred_path);
 
-std::string find_curl_program();
-std::string escape_curl_cfg(std::string_view value);
+[[nodiscard]] std::expected<std::string, Error> find_curl_program();
+[[nodiscard]] std::expected<std::string, Error> escape_curl_cfg(std::string_view value);
 
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
 struct HttpResponse {
@@ -46,14 +62,18 @@ struct HttpResponse {
     std::map<std::string, std::string> headers;
 };
 
-HttpResponse http_request(const std::string& method, const std::string& url,
-                          const std::vector<std::pair<std::string, std::string>>& headers = {},
-                          const std::vector<uint8_t>* req_body = nullptr,
-                          size_t max_download = max_registry_archive_bytes);
+[[nodiscard]] std::expected<HttpResponse, Error> http_request(
+    const std::string& method, const std::string& url,
+    const std::vector<std::pair<std::string, std::string>>& headers = {},
+    const std::vector<uint8_t>* req_body = nullptr,
+    size_t max_download = max_registry_archive_bytes);
 std::string body_error_hint(const HttpResponse& resp);
 
-void hydrate_config_json(RegistryConfig& cfg, bool offline, bool allow_remote, bool fill_api = true,
-                         bool fill_index = true, bool fill_dl = true);
+[[nodiscard]] std::expected<void, Error> hydrate_config_json(RegistryConfig& cfg, bool offline,
+                                                             bool allow_remote,
+                                                             bool fill_api = true,
+                                                             bool fill_index = true,
+                                                             bool fill_dl = true);
 
 } // namespace crux::project::registry_internal
 

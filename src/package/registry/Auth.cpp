@@ -33,6 +33,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <expected>
 #include <iostream>
 #include <optional>
 #include <random>
@@ -45,9 +46,9 @@ namespace crux::project {
 namespace {
 
 using registry_internal::body_error_hint;
-using registry_internal::fail;
 using registry_internal::http_request;
 using registry_internal::json_text_view;
+using registry_internal::reg_error;
 using registry_internal::shown;
 using registry_internal::url_decode;
 using registry_internal::url_encode;
@@ -166,37 +167,44 @@ void open_browser_url(const std::string& url) {
 
 } // namespace
 
-std::string registry_whoami(const RegistryConfig& cfg, const std::string& token) {
+std::expected<std::string, Error> try_registry_whoami(const RegistryConfig& cfg,
+                                                       const std::string& token) {
     if (!valid_bearer_token_syntax(token)) {
-        fail("PKG0001", "registry token must be printable ASCII without whitespace");
+        return reg_error("PKG0001", "registry token must be printable ASCII without whitespace");
     }
     const auto resp =
         http_request("GET", cfg.api_url + "/whoami", {{"Authorization", "Bearer " + token}},
                      nullptr, size_t{64} * 1024);
-    if (resp.status == 401 || resp.status == 403) {
-        fail("PKG0002", "registry token rejected (" + std::to_string(resp.status) +
-                            "): " + body_error_hint(resp));
+    if (!resp) return std::unexpected(resp.error());
+    if (resp->status == 401 || resp->status == 403) {
+        return reg_error("PKG0002", "registry token rejected (" + std::to_string(resp->status) +
+                                        "): " + body_error_hint(*resp));
     }
-    if (resp.status != 200) {
-        fail("PKG0002", "failed to verify token at " + cfg.api_url + "/whoami (HTTP " +
-                            std::to_string(resp.status) + "): " + body_error_hint(resp));
+    if (resp->status != 200) {
+        return reg_error("PKG0002", "failed to verify token at " + cfg.api_url + "/whoami (HTTP " +
+                                        std::to_string(resp->status) +
+                                        "): " + body_error_hint(*resp));
     }
-    try {
-        auto parsed = Agni::Protocol::TryParseJson(json_text_view(resp.body));
-        if (!parsed.m_Value) {
-            fail("PKG0002", std::string("malformed JSON from registry owners: ") + parsed.m_Error);
-        }
-        const auto& j = *parsed.m_Value;
-        if (const auto* login = j.StringAt("github_login"); login && !login->empty()) {
-            return *login;
-        }
-    } catch (...) {
-        return "authenticated-user";
+    auto parsed = Agni::Protocol::TryParseJson(json_text_view(resp->body));
+    if (!parsed.m_Value) {
+        return reg_error("PKG0002",
+                         std::string("malformed JSON from registry owners: ") + parsed.m_Error);
     }
-    return "authenticated-user";
+    const auto& j = *parsed.m_Value;
+    if (const auto* login = j.StringAt("github_login"); login && !login->empty()) {
+        return *login;
+    }
+    return std::string("authenticated-user");
 }
 
-std::string registry_login_browser(const RegistryConfig& cfg) {
+// Wave R6: remove once cli/lsp switch to Try*
+std::string registry_whoami(const RegistryConfig& cfg, const std::string& token) {
+    auto result = try_registry_whoami(cfg, token);
+    if (!result) throw result.error();
+    return std::move(*result);
+}
+
+std::expected<std::string, Error> try_registry_login_browser(const RegistryConfig& cfg) {
     const auto verifier = base64url_nopad(random_bytes(32));
     const auto sha_hex = crux::sha256_hex(verifier);
     const auto challenge = base64url_nopad(hex_decode_bytes(sha_hex));
@@ -205,7 +213,7 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
 #ifdef _WIN32
     WSADATA wsa{};
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
-        fail("PKG0002", "cannot initialize Winsock for browser login callback");
+        return reg_error("PKG0002", "cannot initialize Winsock for browser login callback");
     }
     struct WsaGuard {
         ~WsaGuard() {
@@ -214,7 +222,7 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
     } wsa_guard;
     SOCKET srv = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (srv == INVALID_SOCKET) {
-        fail("PKG0002", "cannot open loopback socket for browser login");
+        return reg_error("PKG0002", "cannot open loopback socket for browser login");
     }
     struct SockGuard {
         SOCKET s;
@@ -227,7 +235,7 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
 #else
     int srv = ::socket(AF_INET, SOCK_STREAM, 0);
     if (srv < 0) {
-        fail("PKG0002", "cannot open loopback socket for browser login");
+        return reg_error("PKG0002", "cannot open loopback socket for browser login");
     }
     struct SockGuard {
         int s;
@@ -245,11 +253,11 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
     addr.sin_port = 0;
     if (::bind(srv, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) != 0 ||
         ::listen(srv, 1) != 0) {
-        fail("PKG0002", "cannot bind loopback listener for browser login");
+        return reg_error("PKG0002", "cannot bind loopback listener for browser login");
     }
     socklen_t addr_len = sizeof(addr);
     if (::getsockname(srv, reinterpret_cast<sockaddr*>(&addr), &addr_len) != 0) {
-        fail("PKG0002", "cannot query loopback port");
+        return reg_error("PKG0002", "cannot query loopback port");
     }
     const uint16_t port = ntohs(addr.sin_port);
 
@@ -269,22 +277,22 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
     FD_SET(srv, &fds);
     timeval tv{180, 0};
     if (::select(0, &fds, nullptr, nullptr, &tv) <= 0) {
-        fail("PKG0002", "browser login timed out waiting for OAuth callback");
+        return reg_error("PKG0002", "browser login timed out waiting for OAuth callback");
     }
     SOCKET cli = ::accept(srv, nullptr, nullptr);
     SockGuard cli_guard{cli};
     if (cli == INVALID_SOCKET) {
-        fail("PKG0002", "failed to accept loopback login callback");
+        return reg_error("PKG0002", "failed to accept loopback login callback");
     }
 #else
     pollfd pfd{srv, POLLIN, 0};
     if (::poll(&pfd, 1, 180 * 1000) <= 0) {
-        fail("PKG0002", "browser login timed out waiting for OAuth callback");
+        return reg_error("PKG0002", "browser login timed out waiting for OAuth callback");
     }
     int cli = ::accept(srv, nullptr, nullptr);
     SockGuard cli_guard{cli};
     if (cli < 0) {
-        fail("PKG0002", "failed to accept loopback login callback");
+        return reg_error("PKG0002", "failed to accept loopback login callback");
     }
 #endif
     std::array<char, 8192> req_buf{};
@@ -340,7 +348,7 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
 #else
         ::send(cli, bad_html.data(), bad_html.size(), 0);
 #endif
-        fail("PKG0002", "browser login callback failed state verification or lacked code");
+        return reg_error("PKG0002", "browser login callback failed state verification or lacked code");
     }
 
     const std::string ok_html =
@@ -368,47 +376,60 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
     const auto ex =
         http_request("POST", cfg.api_url + "/auth/exchange", {{"Content-Type", "application/json"}},
                      &body_bytes, size_t{64} * 1024);
-    if (ex.status != 200) {
-        fail("PKG0002", "PKCE exchange failed (HTTP " + std::to_string(ex.status) +
-                            "): " + body_error_hint(ex));
+    if (!ex) return std::unexpected(ex.error());
+    if (ex->status != 200) {
+        return reg_error("PKG0002", "PKCE exchange failed (HTTP " + std::to_string(ex->status) +
+                                        "): " + body_error_hint(*ex));
     }
-    auto parsed_outcome = Agni::Protocol::TryParseJson(json_text_view(ex.body));
+    auto parsed_outcome = Agni::Protocol::TryParseJson(json_text_view(ex->body));
     if (!parsed_outcome.m_Value) {
-        fail("PKG0002",
-             std::string("malformed JSON from registry exchange: ") + parsed_outcome.m_Error);
+        return reg_error("PKG0002", std::string("malformed JSON from registry exchange: ") +
+                                        parsed_outcome.m_Error);
     }
     const auto& parsed = *parsed_outcome.m_Value;
     const auto* tok = parsed.StringAt("token");
     if (!tok || tok->empty()) {
-        fail("PKG0002", "registry exchange response did not contain token");
+        return reg_error("PKG0002", "registry exchange response did not contain token");
     }
-    save_registry_token(cfg, *tok);
+    if (auto saved = try_save_registry_token(cfg, *tok); !saved) {
+        return std::unexpected(saved.error());
+    }
     if (const auto* login = parsed.StringAt("github_login"); login && !login->empty()) {
         return *login;
     }
-    return registry_whoami(cfg, *tok);
+    return try_registry_whoami(cfg, *tok);
 }
 
-std::string registry_login_device(const RegistryConfig& cfg) {
+// Wave R6: remove once cli/lsp switch to Try*
+std::string registry_login_browser(const RegistryConfig& cfg) {
+    auto result = try_registry_login_browser(cfg);
+    if (!result) throw result.error();
+    return std::move(*result);
+}
+
+std::expected<std::string, Error> try_registry_login_device(const RegistryConfig& cfg) {
     const std::vector<uint8_t> empty_json{'{', '}'};
     const auto start =
         http_request("POST", cfg.api_url + "/auth/device/start",
                      {{"Content-Type", "application/json"}}, &empty_json, size_t{64} * 1024);
-    if (start.status != 200) {
-        fail("PKG0002", "device login start failed (HTTP " + std::to_string(start.status) +
-                            "): " + body_error_hint(start));
+    if (!start) return std::unexpected(start.error());
+    if (start->status != 200) {
+        return reg_error("PKG0002", "device login start failed (HTTP " +
+                                        std::to_string(start->status) +
+                                        "): " + body_error_hint(*start));
     }
-    auto sj_outcome = Agni::Protocol::TryParseJson(json_text_view(start.body));
+    auto sj_outcome = Agni::Protocol::TryParseJson(json_text_view(start->body));
     if (!sj_outcome.m_Value) {
-        fail("PKG0002",
-             std::string("malformed JSON from registry device flow start: ") + sj_outcome.m_Error);
+        return reg_error("PKG0002",
+                         std::string("malformed JSON from registry device flow start: ") +
+                             sj_outcome.m_Error);
     }
     const auto& sj = *sj_outcome.m_Value;
     const auto* dev_code = sj.StringAt("device_code");
     const auto* user_code = sj.StringAt("user_code");
     const auto* verify_uri = sj.StringAt("verification_uri");
     if (!dev_code || !user_code || !verify_uri) {
-        fail("PKG0002", "malformed device flow start response from registry");
+        return reg_error("PKG0002", "malformed device flow start response from registry");
     }
     const int64_t interval_s = std::max<int64_t>(1, sj.IntegerAt("interval").value_or(5));
     std::cerr << "Visit " << shown(*verify_uri) << " and enter code: " << shown(*user_code) << "\n";
@@ -423,27 +444,32 @@ std::string registry_login_device(const RegistryConfig& cfg) {
         const auto poll =
             http_request("POST", cfg.api_url + "/auth/device/poll",
                          {{"Content-Type", "application/json"}}, &p_bytes, size_t{64} * 1024);
-        if (poll.status == 200) {
-            auto res_outcome = Agni::Protocol::TryParseJson(json_text_view(poll.body));
+        if (!poll) return std::unexpected(poll.error());
+        if (poll->status == 200) {
+            auto res_outcome = Agni::Protocol::TryParseJson(json_text_view(poll->body));
             if (!res_outcome.m_Value) {
-                fail("PKG0002", std::string("malformed JSON from registry device flow poll: ") +
-                                    res_outcome.m_Error);
+                return reg_error("PKG0002",
+                                 std::string("malformed JSON from registry device flow poll: ") +
+                                     res_outcome.m_Error);
             }
             const auto& res = *res_outcome.m_Value;
             if (const auto* tok = res.StringAt("token"); tok && !tok->empty()) {
-                save_registry_token(cfg, *tok);
+                if (auto saved = try_save_registry_token(cfg, *tok); !saved) {
+                    return std::unexpected(saved.error());
+                }
                 if (const auto* login = res.StringAt("github_login"); login && !login->empty()) {
                     return *login;
                 }
-                return registry_whoami(cfg, *tok);
+                return try_registry_whoami(cfg, *tok);
             }
             const auto* status = res.StringAt("status");
             if (!status || (*status != "pending" && *status != "authorization_pending")) {
-                fail("PKG0002", "device flow poll failed: " + body_error_hint(poll));
+                return reg_error("PKG0002", "device flow poll failed: " + body_error_hint(*poll));
             }
-        } else if (poll.status != 202 && poll.status != 400 && poll.status != 428) {
-            fail("PKG0002", "device flow poll failed (HTTP " + std::to_string(poll.status) +
-                                "): " + body_error_hint(poll));
+        } else if (poll->status != 202 && poll->status != 400 && poll->status != 428) {
+            return reg_error("PKG0002", "device flow poll failed (HTTP " +
+                                            std::to_string(poll->status) +
+                                            "): " + body_error_hint(*poll));
         }
 #ifdef _WIN32
         Sleep(static_cast<DWORD>(interval_s * 1000));
@@ -451,7 +477,14 @@ std::string registry_login_device(const RegistryConfig& cfg) {
         sleep(static_cast<unsigned>(interval_s));
 #endif
     }
-    fail("PKG0002", "device flow login timed out");
+    return reg_error("PKG0002", "device flow login timed out");
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
+std::string registry_login_device(const RegistryConfig& cfg) {
+    auto result = try_registry_login_device(cfg);
+    if (!result) throw result.error();
+    return std::move(*result);
 }
 
 } // namespace crux::project
