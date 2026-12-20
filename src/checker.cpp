@@ -82,6 +82,7 @@
 #include "sema/effects/replay.h"
 #include "sema/generics/owner.h"
 #include "sema/generics/instance_borrows.h"
+#include "sema/generics/instance_bounds.h"
 #include "sema/generics/parameters.h"
 #include "sema/generics/structural_bounds.h"
 #include "sema/generics/type_parameters.h"
@@ -1429,7 +1430,7 @@ std::string zero_valid_failure(const Program& program, const Type& t, std::set<s
     return {};
 }
 // The scope's type parameter `t` names (the innermost, last, non-const one), else null;
-// check_instance_bounds and marker_rule read the same one.
+// CheckInstanceBounds and marker_rule read the same one.
 const GenericParam* scope_type_parameter(const Program& program, const Type& t) {
     const auto matches = [&](const GenericParam& p) {
         return p.name == t.name &&
@@ -4003,9 +4004,6 @@ enum class MissingLookup { Type, NullaryGenericCall, Function };
     }
     source.fail(std::move(diagnostic));
 }
-void check_instance_bounds(Program& program, const std::vector<GenericParam>& generics,
-                           const std::vector<Type>& args, const std::string& name, Unit& use,
-                           Span span);
 Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                       const LocalNames* locals) {
     const auto& written = *type.args;
@@ -4156,7 +4154,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
             std::ranges::none_of(args, [](const Type& a) { return TypeMentionsParameter(a); });
         if (bounded && !program.navigating) {
             if (!concrete || program.instance_bounds_ready) {
-                check_instance_bounds(program, generics, args, alias->name, unit, span);
+                CheckInstanceBounds(program, generics, args, alias->name, unit, span);
             } else {
                 if (active_body_ctx && active_body_ctx->speculative) {
                     DeferNonInstanceTask();
@@ -4718,7 +4716,9 @@ void check_instance_bound_param(Program& program, const std::vector<GenericParam
     }
 }
 
-void recheck_bounds(Program& program, const DeferredBoundCheck& check) {
+}  // namespace
+
+void RecheckBounds(Program& program, const DeferredBoundCheck& check) {
     if (!check.generics) {
         return;
     }
@@ -4732,7 +4732,7 @@ void recheck_bounds(Program& program, const DeferredBoundCheck& check) {
 // R4c c5 slice 3 (D478): an instance's args meet its template's bounds. A parameter arg
 // (`S<T>` in generic code) needs the same bound on its own declaration; a concrete one needs
 // Copy / a conformance (checked once every impl is known: Program::instance_bound_checks).
-void check_instance_bounds(Program& program, const std::vector<GenericParam>& generics,
+void CheckInstanceBounds(Program& program, const std::vector<GenericParam>& generics,
                            const std::vector<Type>& args, const std::string& name, Unit& use,
                            Span span) {
     const bool allow_defer = !program.traits_final || ActiveInstanceNesting(program) > 0;
@@ -4750,6 +4750,8 @@ void check_instance_bounds(Program& program, const std::vector<GenericParam>& ge
             {&use, span, name, &generics, args, std::move(deferred_indices)});
     }
 }
+
+namespace {
 // D481: instance nesting depth bound (rustc's default recursion limit is 128, clang's template
 // instantiation depth 1024); written code nests a handful, self-growth reaches it in < 1 s.
 constexpr size_t generic_instance_depth_limit = 256;
@@ -4856,7 +4858,7 @@ Type InstantiateType(Program& program, const Structure* structure, const Enumera
             concrete = concrete && !TypeMentionsParameter(a);
         }
         if (bounded && (!concrete || program.instance_bounds_ready)) {
-            check_instance_bounds(program, generics, args,
+            CheckInstanceBounds(program, generics, args,
                                   (structure ? structure->name : enumeration->name), *use,
                                   use_span);
         }
@@ -7008,7 +7010,7 @@ void settle_pending_instances(Program& program) {
             }
         }
         for (const auto& check : bounds) {
-            recheck_bounds(program, check);
+            RecheckBounds(program, check);
         }
         for (const auto& check : checks) {
             const UninitLinearArrayScope uninit_scope(check.allow_uninit);
@@ -12912,7 +12914,7 @@ class Checker {
                 }
             }
             // SA.6: a type parameter argument is Copy when its own declaration says so (Copy or
-            // Plain), the rule check_instance_bounds uses (`dup<T: Copy>` calling `c.get()`).
+            // Plain), the rule CheckInstanceBounds uses (`dup<T: Copy>` calling `c.get()`).
             const GenericParam* declared = argument.form == Type::Parameter
                                                ? scope_type_parameter(program, argument)
                                                : nullptr;
@@ -31001,7 +31003,7 @@ class Phases {
                 continue; // the instance failed to make (already reported)
             }
             recover(*use->source, [&] {
-                check_instance_bounds(program,
+                CheckInstanceBounds(program,
                                       s ? s->instance_of->generics : e->instance_of->generics,
                                       s ? s->instance_args : e->instance_args,
                                       s ? s->instance_of->name : e->instance_of->name, *use, span);
@@ -31011,7 +31013,7 @@ class Phases {
         program.alias_bound_checks.clear();
         for (auto& [alias, args, use, span] : pending_aliases) {
             recover(*use->source, [&] {
-                check_instance_bounds(program, alias->generics, args, alias->name, *use, span);
+                CheckInstanceBounds(program, alias->generics, args, alias->name, *use, span);
             });
         }
     }
@@ -33484,7 +33486,7 @@ class Phases {
         program.deferred_bounds.clear();
         program.deferred_copy.clear();
         for (const auto& check : bounds) {
-            recover(*check.unit->source, [&] { recheck_bounds(program, check); });
+            recover(*check.unit->source, [&] { RecheckBounds(program, check); });
         }
         check_instance_arrays();
         // H3.2a (spec section 15 rule 2): packed fields are cleanup-free (dropping one would

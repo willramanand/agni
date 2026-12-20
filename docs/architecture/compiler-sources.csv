@@ -910,3 +910,4 @@ src/checker.cpp,src/sema/types/void_result.h,sema,src/sema/types/void_result.h,6
 src/checker.cpp,src/sema/types/void_result.cc,sema,src/sema/types/void_result.cc,6,all,crux_frontend,retain nested generic result diagnostics and deprecation context
 src/checker.cpp,src/sema/passes/deprecation_scope.h,sema,src/sema/passes/deprecation_scope.h,6,all,,retain nested generic result diagnostics and deprecation context
 src/checker.cpp,src/sema/types/resolve.h,sema,src/sema/types/resolve.h,6,all,,separate type resolution from concrete type construction
+src/checker.cpp,src/sema/generics/instance_bounds.h,sema,src/sema/generics/instance_bounds.h,6,all,,expose initial and deferred generic bound validation
