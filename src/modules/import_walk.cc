@@ -21,6 +21,7 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
+#include "modules/EmbeddedInputs.hpp"
 #include "modules/loader.h"
 #include "modules/snapshot_provider.h"
 #include "source/body_skips.h"
@@ -286,7 +287,7 @@ void ModuleLoader::VisitImports(size_t root_index) {
     auto& frame = stack.back();
     auto& unit = *program_.units[frame.index];
     if (frame.next == unit.module.imports.size()) {
-      ResolveEmbeds(unit);
+      ResolveEmbeds(unit, root_, source_plan_, program_.inputs_log);
       active_.erase(frame.index);
       complete_.insert(frame.index);
       program_.order.push_back(frame.index);

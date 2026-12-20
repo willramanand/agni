@@ -21,6 +21,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "modules/load_observer.h"
+#include "modules/InputLog.hpp"
 #include "modules/loader.h"
 #include "modules/path_scope.h"
 #include "modules/snapshot_provider.h"
@@ -120,7 +121,7 @@ ModuleLoader::Opened ModuleLoader::OpenUnit(
     regular = regular && RegularOf(path, error);
   }
   if (!error) {
-    RecordProbe(InputProbe::Regular, path, regular);
+    RecordProbe(program_.inputs_log, InputProbe::Regular, path, regular);
   }
   if (!regular) {
     return error ? Opened::kUnusable : Opened::kMissing;
@@ -132,7 +133,7 @@ ModuleLoader::Opened ModuleLoader::OpenUnit(
   if (error) {
     return Opened::kUnusable;
   }
-  RecordProbe(InputProbe::Canonical, requested_path, ProbePathBytes(path));
+  RecordProbe(program_.inputs_log, InputProbe::Canonical, requested_path, ProbePathBytes(path));
   if (!WithinRoot(path, allowed_root)) {
     return Opened::kOutside;
   }

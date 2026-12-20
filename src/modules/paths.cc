@@ -10,6 +10,7 @@
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/unit.h"
+#include "modules/InputLog.hpp"
 #include "modules/loader.h"
 #include "modules/path_scope.h"
 #include "source/body_skips.h"
@@ -150,7 +151,7 @@ bool ModuleLoader::EntryFile(const fs::path& path) {
       regular_memo_.emplace(path, Answer<bool>{result, {}});
     }
   }
-  RecordProbe(InputProbe::Regular, path, result);
+  RecordProbe(program_.inputs_log, InputProbe::Regular, path, result);
   return result;
 }
 
@@ -160,7 +161,7 @@ bool ModuleLoader::EquivalentFiles(const fs::path& a, const fs::path& b) {
   const bool result = sources_ && !(fs::exists(a) && fs::exists(b))
                           ? fs::weakly_canonical(a) == fs::weakly_canonical(b)
                           : EquivalentOf(a, b);
-  RecordProbe(InputProbe::Equivalent, a, result, b);
+  RecordProbe(program_.inputs_log, InputProbe::Equivalent, a, result, b);
   return result;
 }
 
@@ -212,7 +213,7 @@ bool ModuleLoader::ProbePath(const fs::path& path, std::error_code& error) {
   if (found && !Overlay(path)) {
     found = ExactCase(path);
   }
-  RecordProbe(InputProbe::Exists, path, found);
+  RecordProbe(program_.inputs_log, InputProbe::Exists, path, found);
   return found;
 }
 
@@ -307,7 +308,7 @@ fs::path ModuleLoader::WeaklyCanonicalPath(const fs::path& path,
     weak_memo_.emplace(
         path, Answer<fs::path>{result, error});  // package roots repeat
   }
-  RecordProbe(InputProbe::WeaklyCanonical, path,
+  RecordProbe(program_.inputs_log, InputProbe::WeaklyCanonical, path,
               error ? std::string("!") : ProbePathBytes(result));
   return result;
 }

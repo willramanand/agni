@@ -25,6 +25,7 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
+#include "modules/InputLog.hpp"
 #include "modules/loader.h"
 #include "modules/path_scope.h"
 #include "modules/snapshot_provider.h"
@@ -69,7 +70,7 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
     }
   }
   if (!error) {
-    RecordProbe(InputProbe::Regular, path, regular);
+    RecordProbe(program_.inputs_log, InputProbe::Regular, path, regular);
   }
   if (error || !regular) {
     return &export_summary_cache_.emplace(cache_key, std::move(summary))
@@ -82,7 +83,7 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
     return &export_summary_cache_.emplace(cache_key, std::move(summary))
                 .first->second;
   }
-  RecordProbe(InputProbe::Canonical, requested_path, ProbePathBytes(path));
+  RecordProbe(program_.inputs_log, InputProbe::Canonical, requested_path, ProbePathBytes(path));
   if (!WithinRoot(path, req.allowed_root)) {
     return &export_summary_cache_.emplace(cache_key, std::move(summary))
                 .first->second;
@@ -351,8 +352,8 @@ bool ModuleLoader::ResolveExportRoute(Unit& importer, const Request& start_req,
           hops_fresh = false;
           break;
         }
-        RecordProbe(InputProbe::Regular, hop_path, true);
-        RecordProbe(InputProbe::Canonical, hop_path, ProbePathBytes(canon));
+        RecordProbe(program_.inputs_log, InputProbe::Regular, hop_path, true);
+        RecordProbe(program_.inputs_log, InputProbe::Canonical, hop_path, ProbePathBytes(canon));
         hop_files.emplace_back(canon, read.text);
       }
       if (hops_fresh) {

@@ -1076,7 +1076,6 @@ src/modules.cpp,src/modules/import_walk.cc,modules,src/modules/import_walk.cc,5,
 src/modules.cpp,src/modules/exports.cc,modules,src/modules/exports.cc,5,all,crux_frontend,split by responsibility
 src/modules.cpp,src/modules/open_unit.cc,modules,src/modules/open_unit.cc,5,all,crux_frontend,split by responsibility
 src/modules.cpp,src/modules/paths.cc,modules,src/modules/paths.cc,5,all,crux_frontend,split by responsibility
-src/modules.cpp,src/modules/embeds.cc,modules,src/modules/embeds.cc,5,all,crux_frontend,split by responsibility
 src/modules.cpp,src/modules/prefetch.cc,modules,src/modules/prefetch.cc,5,all,crux_frontend,split by responsibility
 src/modules.cpp,src/modules/discovery.cc,modules,src/modules/discovery.cc,5,all,crux_frontend,split by responsibility
 src/modules.cpp,src/modules/loader.h,modules,src/modules/loader.h,5,all,,split by responsibility
@@ -1091,3 +1090,6 @@ src/source_plan.cpp,src/modules/SourcePlan.cpp,modules,src/modules/SourcePlan.cp
 src/crux.hpp,src/modules/SourcePlan.hpp,modules,src/modules/SourcePlan.hpp,3,all,,extract modules contracts
 src/checker.cpp,src/ir/ArrayPassing.cpp,ir,src/ir/ArrayPassing.cpp,7,all,crux_frontend,aggregate ABI passing classification
 src/checker.cpp,src/ir/ArrayPassing.hpp,ir,src/ir/ArrayPassing.hpp,7,all,,aggregate ABI passing classification
+src/modules.cpp,src/modules/EmbeddedInputs.cpp,modules,src/modules/EmbeddedInputs.cpp,5,all,crux_frontend,split by responsibility
+src/modules.cpp,src/modules/EmbeddedInputs.hpp,modules,src/modules/EmbeddedInputs.hpp,5,all,,active embed sites
+src/modules.cpp,src/modules/InputLog.hpp,modules,src/modules/InputLog.hpp,5,all,,ordered source input observations

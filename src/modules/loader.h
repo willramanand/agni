@@ -17,7 +17,6 @@
 
 #include "base/file_metadata.h"
 #include "base/string_hash.h"
-#include "model/ast.h"
 #include "model/declarations.h"
 #include "model/module.h"
 #include "model/program.h"
@@ -29,8 +28,6 @@
 #include "modules/source_provider.h"
 #include "platform/files.h"
 #include "source/body_skips.h"
-#include "source/filesystem_probe.h"
-#include "source/input_probe.h"
 #include "source/package_plan.h"
 #include "source/shipped_std.h"
 #include "source/source_file.h"
@@ -217,27 +214,6 @@ class ModuleLoader final {
   const std::string* Overlay(const fs::path& path) const {
     return sources_ ? sources_->Text(path) : nullptr;
   }
-  // L4 (D642, D-C231): the root a unit's `@build::embed` paths must stay
-  // inside: its package's root in a project build, the shipped std root for
-  // std, else the module root.
-  fs::path EmbedRoot(const Unit& unit) const;
-  // A Windows device name (`CON`, `nul.txt`, `COM1`, `LPT¹`, `CONIN$`): opens
-  // the device, not a file, in any directory. Refused on every host so a
-  // package means the same everywhere.
-  static bool DeviceName(std::string_view component);
-  // L4: reads every `@build::embed` file of `unit` into its literal (each
-  // failure is its own diagnostic). Trust boundary: the written path is
-  // untrusted package input. It must be a relative `/` path of plain components
-  // (no root, drive, stream or device name); `..` is allowed (`../assets/x`
-  // from src/) because the canonical form (every `..`, symlink, junction and
-  // reparse point resolved) must lie inside embed_root, which catches every
-  // escape; it must be a regular file within embed_size_limit; embed_text
-  // checks UTF-8.
-  void ResolveEmbeds(Unit& unit);
-  static void ValidateEmbedPath(Source& source, const std::string& spelled,
-                                const std::string& written, Span span);
-  void EmbedFile(Unit& unit, Expr& e);
-  void EmbedDir(Unit& unit, Expr& e);
   struct Request {
     std::string package_id, logical_name, key;
     fs::path module_root, path, allowed_root;
@@ -266,20 +242,6 @@ class ModuleLoader final {
   // internal compiler error.
   [[noreturn]] static void Unusable(Unit& unit, const Import& import,
                                     const std::error_code& error);
-  // P1c 15 (D42): every filesystem answer the program depends on goes to
-  // Program::inputs_log, negative ones included, so the no-op fast path can
-  // replay it.
-  void RecordProbe(InputProbe::Kind kind, const fs::path& path,
-                   std::string result, const fs::path& other = {}) {
-    program_.inputs_log.push_back(
-        {kind, ProbePathBytes(path),
-         other.empty() ? std::string() : ProbePathBytes(other),
-         std::move(result)});
-  }
-  void RecordProbe(InputProbe::Kind kind, const fs::path& path, bool result,
-                   const fs::path& other = {}) {
-    RecordProbe(kind, path, std::string(result ? "1" : "0"), other);
-  }
   static std::optional<SourceOrigin::DiskStamp> DiskStamp(const fs::path& path);
   // SO.1 (D-B3): on case-insensitive systems (Windows, macOS by default)
   // `std/time/Duration.agni` exists when `std/time/duration.agni` does, so the

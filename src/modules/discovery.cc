@@ -22,6 +22,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "modules/load_observer.h"
+#include "modules/InputLog.hpp"
 #include "modules/loader.h"
 #include "modules/snapshot_provider.h"
 #include "modules/source_provider.h"
@@ -57,7 +58,7 @@ ModuleLoader::ModuleLoader(Source& entry, Module module, const fs::path& root,
       snapshots_(session) {
   program_.build = build;
   program_.target = build.target;
-  RecordProbe(InputProbe::Canonical, root, ProbePathBytes(this->root_));
+  RecordProbe(program_.inputs_log, InputProbe::Canonical, root, ProbePathBytes(this->root_));
   auto unit = std::make_unique<Unit>();
   unit->source = &entry;
   unit->module = std::move(module);

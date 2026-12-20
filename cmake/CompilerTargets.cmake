@@ -121,7 +121,7 @@ target_sources(crux_frontend PRIVATE src/driver/module_snapshots.cc)
 target_sources(crux_frontend PRIVATE
   src/modules/discovery.cc
   src/modules/prefetch.cc
-  src/modules/embeds.cc
+  src/modules/EmbeddedInputs.cpp
   src/modules/paths.cc
   src/modules/open_unit.cc
   src/modules/exports.cc
