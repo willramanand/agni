@@ -1,6 +1,7 @@
 #include "syntax/selection.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <map>
 #include <optional>
 #include <set>
@@ -21,18 +22,18 @@
 
 namespace crux {
 
-bool evaluate(const TargetPredicate& condition, const BuildConfig& build) {
+bool EvaluateTarget(const TargetPredicate& condition, const BuildConfig& build) {
   const auto& target = *build.target;
   switch (condition.kind) {
     case TargetPredicate::Any:
       return std::any_of(
           condition.children.begin(), condition.children.end(),
-          [&](const TargetPredicate& child) { return evaluate(child, build); });
+          [&](const TargetPredicate& child) { return EvaluateTarget(child, build); });
     case TargetPredicate::All:
-      return evaluate(condition.children, build);
+      return EvaluateTarget(condition.children, build);
     case TargetPredicate::Not:
       return !condition.children.empty() &&
-             !evaluate(condition.children.front(), build);
+             !EvaluateTarget(condition.children.front(), build);
     case TargetPredicate::Leaf:
       break;
   }
@@ -73,14 +74,14 @@ bool evaluate(const TargetPredicate& condition, const BuildConfig& build) {
   }
   return false;
 }
-bool evaluate(const std::vector<TargetPredicate>& conditions,
+bool EvaluateTarget(const std::vector<TargetPredicate>& conditions,
               const BuildConfig& build) {
   return std::all_of(conditions.begin(), conditions.end(),
                      [&](const TargetPredicate& condition) {
-                       return evaluate(condition, build);
+                       return EvaluateTarget(condition, build);
                      });
 }
-std::string condition_text(const TargetPredicate& condition) {
+std::string TargetConditionText(const TargetPredicate& condition) {
   if (condition.kind == TargetPredicate::Leaf) {
     if (condition.predicate == "build::test") {
       return "build::test";
@@ -91,20 +92,20 @@ std::string condition_text(const TargetPredicate& condition) {
                      : condition.kind == TargetPredicate::All ? "all("
                                                               : "not(";
   for (size_t i = 0; i < condition.children.size(); ++i) {
-    text += (i ? ", " : "") + condition_text(condition.children[i]);
+    text += (i ? ", " : "") + TargetConditionText(condition.children[i]);
   }
   return text + ")";
 }
-std::string annotation_text(const TargetPredicate& condition) {
+std::string TargetAnnotationText(const TargetPredicate& condition) {
   return (condition.predicate.starts_with("build::") ? "@" : "@target::") +
-         condition_text(condition);
+         TargetConditionText(condition);
 }
-void select_target(Source& source, Module& module,
+void SelectTarget(Source& source, Module& module,
                    const TargetDescription& target,
                    std::vector<Span>& inactive_spans) {
-  select_target(source, module, BuildConfig{&target}, inactive_spans);
+  SelectTarget(source, module, BuildConfig{&target}, inactive_spans);
 }
-void select_target(Source& source, Module& module, const BuildConfig& build,
+void SelectTarget(Source& source, Module& module, const BuildConfig& build,
                    std::vector<Span>& inactive_spans) {
   const auto& target = *build.target;
   // H5.3b E0804 (spec 16 rule 4): an undeclared feature name; a `pub` item a
@@ -160,13 +161,13 @@ void select_target(Source& source, Module& module, const BuildConfig& build,
     for (const auto& condition : declaration.target_conditions) {
       features(features, condition, false, visible);
     }
-    return evaluate(declaration.target_conditions, build);
+    return EvaluateTarget(declaration.target_conditions, build);
   };
   if (!module.target_conditions.empty()) {
     for (const auto& condition : module.target_conditions) {
       features(features, condition, false, false);
     }
-    if (!evaluate(module.target_conditions, build)) {
+    if (!EvaluateTarget(module.target_conditions, build)) {
       // RF1.b (D1030): the whole module is inactive: loaded but empty (no
       // declarations, no imports opened, no embeds read).
       Module gated;
@@ -191,7 +192,7 @@ void select_target(Source& source, Module& module, const BuildConfig& build,
     for (const auto& condition : conditions) {
       features(features, condition, false, false);
     }
-    if (evaluate(conditions, build)) {
+    if (EvaluateTarget(conditions, build)) {
       continue;
     }
     const Span span = site.arm ? site.arm->span : site.block->span;
@@ -283,7 +284,7 @@ void select_target(Source& source, Module& module, const BuildConfig& build,
         features(features, condition, false, enumeration.public_symbol);
       }
       if (!variant.target_conditions.empty() &&
-          !evaluate(variant.target_conditions, build)) {
+          !EvaluateTarget(variant.target_conditions, build)) {
         variant.inactive = true;
         variant.fields.clear();
         inactive_spans.push_back(variant.span);

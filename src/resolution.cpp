@@ -284,7 +284,7 @@ ImportInsertion import_position(const std::string& text, size_t last_import_end)
     const bool crlf = lf != std::string::npos && lf && text[lf - 1] == '\r';
     size_t at = last_import_end;
     if (!at || at > text.size() || text[at - 1] != ';') {
-        const auto path = module_declaration_path(text);
+        const auto path = ModuleDeclarationPath(text);
         if (path.empty()) {
             return {0, true, crlf};
         }
@@ -325,7 +325,7 @@ Span first_or(const std::vector<Span>& names, Span fallback, bool last = false) 
 }
 } // namespace
 SymbolReference describe(const Unit& owner, const Function& function) {
-    const auto names = keyword_path(owner.source->text, function.span, "fn");
+    const auto names = KeywordPath(owner.source->text, function.span, "fn");
     const bool method = function.name.find('.') != std::string::npos;
     return described(owner, method ? SymbolReference::Method : SymbolReference::Function,
                      first_or(names, function.span, true),
@@ -333,7 +333,7 @@ SymbolReference describe(const Unit& owner, const Function& function) {
                      function.public_symbol);
 }
 SymbolReference describe(const Unit& owner, const Structure& structure) {
-    const auto names = keyword_path(owner.source->text, structure.span, "struct");
+    const auto names = KeywordPath(owner.source->text, structure.span, "struct");
     return described(owner, SymbolReference::Structure, first_or(names, structure.span),
                      module_line(owner.module) + (structure.public_symbol ? "pub " : "") +
                          (structure.linear ? "linear " : "") +
@@ -341,12 +341,12 @@ SymbolReference describe(const Unit& owner, const Structure& structure) {
                      structure.public_symbol);
 }
 SymbolReference describe(const Unit& owner, const Structure& structure, const Field& field) {
-    auto span = identifier_span(owner.source->text, field.span, field.name);
+    auto span = IdentifierSpan(owner.source->text, field.span, field.name);
     return described(owner, SymbolReference::Field, span.end ? span : field.span,
                      structure.name + '.' + display_field(field), field.public_symbol);
 }
 SymbolReference describe(const Unit& owner, const Enumeration& enumeration) {
-    const auto names = keyword_path(owner.source->text, enumeration.span, "enum");
+    const auto names = KeywordPath(owner.source->text, enumeration.span, "enum");
     std::string detail = module_line(owner.module) + (enumeration.public_symbol ? "pub " : "") +
                          (enumeration.linear ? "linear " : "") +
                          (enumeration.ref_enum ? "ref enum " : "enum ") + enumeration.name;
@@ -358,19 +358,19 @@ SymbolReference describe(const Unit& owner, const Enumeration& enumeration) {
 }
 SymbolReference describe(const Unit& owner, const Enumeration& enumeration, size_t variant) {
     const auto& selected = enumeration.variants.at(variant);
-    auto span = identifier_span(owner.source->text, selected.span, selected.name);
+    auto span = IdentifierSpan(owner.source->text, selected.span, selected.name);
     return described(owner, SymbolReference::Variant, span.end ? span : selected.span,
                      module_line(owner.module) + display_variant(enumeration, selected));
 }
 SymbolReference describe(const Unit& owner, const Constant& constant) {
-    const auto names = keyword_path(owner.source->text, constant.span, "const");
+    const auto names = KeywordPath(owner.source->text, constant.span, "const");
     return described(owner, SymbolReference::Constant, first_or(names, constant.span),
                      module_line(owner.module) + (constant.public_symbol ? "pub " : "") + "const " +
                          constant.name + ": " + display_type(constant.type),
                      constant.public_symbol);
 }
 SymbolReference describe(const Unit& owner, const TypeAlias& alias) {
-    const auto names = keyword_path(owner.source->text, alias.span, "type");
+    const auto names = KeywordPath(owner.source->text, alias.span, "type");
     auto detail =
         module_line(owner.module) + (alias.public_symbol ? "pub " : "") + "type " + alias.name;
     // A placeholder (D227) kept only the name: nothing was written to show.
@@ -389,7 +389,7 @@ SymbolReference describe(const Unit& owner, const TypeAlias& alias) {
 }
 SymbolReference describe_module(const Unit& owner) {
     const auto& text = owner.source->text;
-    const auto names = keyword_path(text, {0, text.size()}, "module");
+    const auto names = KeywordPath(text, {0, text.size()}, "module");
     const Span declared = names.empty() ? Span{} : Span{names.front().start, names.back().end};
     return described(owner, SymbolReference::Module, declared,
                      "module " + display_name(owner.module.name));
@@ -436,11 +436,11 @@ void index_declarations(const Program& program, size_t unit_index, ResolutionInd
     // Imports link each path segment to the identity selected by the module loader.
     const auto& text = unit.source->text;
     for (const auto& import : module.imports) {
-        auto segments = keyword_path(text, import.span, "import");
+        auto segments = KeywordPath(text, import.span, "import");
         if (segments.empty()) {
             // D1104: a grouped item's span holds only its own path (`b::Y as Z` of
             // `import a::{X, b::Y as Z};`), no keyword.
-            segments = path_spans(text, import.span.start, import.span.end);
+            segments = PathSpans(text, import.span.start, import.span.end);
         }
         if (segments.empty()) {
             continue;
@@ -498,7 +498,7 @@ void index_declarations(const Program& program, size_t unit_index, ResolutionInd
         target->span = segments.back();
         index.references.push_back(*target);
         const auto alias =
-            identifier_span(text, {segments.back().end, import.span.end}, import.alias);
+            IdentifierSpan(text, {segments.back().end, import.span.end}, import.alias);
         if (alias.end > alias.start) {
             target->span = alias;
             target->detail = "import alias " + import.alias + " =\n" + target->detail;

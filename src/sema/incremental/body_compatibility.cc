@@ -105,7 +105,7 @@ bool SameTokensOutsideBodies(const Source& old_src,
     bool saw_close = false;
     for (size_t ti = 0; ti < toks.size(); ++ti) {
       const auto& t = toks[ti];
-      if (t.kind == Token::End) {
+      if (t.kind == Token::kEnd) {
         if (in_body) {
           return false;
         }
@@ -115,7 +115,7 @@ bool SameTokensOutsideBodies(const Source& old_src,
       if (bi < bodies.size() && t.span.start >= bodies[bi].start &&
           t.span.end <= bodies[bi].end) {
         if (!in_body) {
-          if (t.span.start != bodies[bi].start || t.kind != Token::Symbol ||
+          if (t.span.start != bodies[bi].start || t.kind != Token::kSymbol ||
               t.text != "{") {
             return false;
           }
@@ -125,7 +125,7 @@ bool SameTokensOutsideBodies(const Source& old_src,
           seq.push_back(-1 - static_cast<int64_t>(bi));
         }
         if (t.span.end == bodies[bi].end) {
-          if (t.kind != Token::Symbol || t.text != "}") {
+          if (t.kind != Token::kSymbol || t.text != "}") {
             return false;
           }
           saw_close = true;
@@ -165,7 +165,7 @@ bool SameTokensOutsideBodies(const Source& old_src,
     if (ot.kind != nt.kind || ot.text != nt.text) {
       return false;
     }
-    if (ot.kind == Token::Text || ot.kind == Token::Char) {
+    if (ot.kind == Token::kText || ot.kind == Token::kChar) {
       if (ot.span.end > old_src.text.size() ||
           nt.span.end > new_src.text.size()) {
         return false;
@@ -344,7 +344,7 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
   Source old_lex_src{old_unit.source->path, old_unit.source->text, {}};
   std::vector<Token> old_tokens;
   try {
-    old_tokens = lex(old_lex_src);
+    old_tokens = Lex(old_lex_src);
   } catch (const Stop&) {
     return false;
   }

@@ -72,9 +72,9 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   crux::Module mod;
   std::vector<crux::Span> inactive;
   try {
-    tokens = crux::lex(src);
-    mod = crux::parse_decl_only(src, tokens);
-    crux::select_target(src, mod, cfg, inactive);
+    tokens = crux::Lex(src);
+    mod = crux::ParseDeclOnly(src, tokens);
+    crux::SelectTarget(src, mod, cfg, inactive);
   } catch (const crux::Stop&) {
     return std::nullopt;
   }
@@ -186,7 +186,7 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   int brace_depth = 0;
   for (size_t i = 0; i < tokens.size(); ++i) {
     const auto& tok = tokens[i];
-    if (tok.kind == crux::Token::Symbol) {
+    if (tok.kind == crux::Token::kSymbol) {
       if (tok.text == "{") {
         ++brace_depth;
       } else if (tok.text == "}") {
@@ -199,12 +199,12 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
     if (brace_depth != 0 || in_inactive(tok.span.start)) {
       continue;
     }
-    if (!module_decl_span && tok.kind == crux::Token::Word &&
+    if (!module_decl_span && tok.kind == crux::Token::kWord &&
         tok.text == "module") {
       for (size_t j = i + 1; j < tokens.size(); ++j) {
-        if (tokens[j].kind == crux::Token::Symbol && tokens[j].text == ";") {
+        if (tokens[j].kind == crux::Token::kSymbol && tokens[j].text == ";") {
           module_decl_span = crux::Span{tok.span.start, tokens[j].span.end};
-          if (j == i + 2 && tokens[i + 1].kind == crux::Token::Word) {
+          if (j == i + 2 && tokens[i + 1].kind == crux::Token::kWord) {
             orig_module_name = tokens[i + 1].text;
           }
           i = j;
@@ -213,10 +213,10 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
       }
       continue;
     }
-    if (tok.kind == crux::Token::Word && tok.text == "fn" &&
-        i + 2 < tokens.size() && tokens[i + 1].kind == crux::Token::Word &&
+    if (tok.kind == crux::Token::kWord && tok.text == "fn" &&
+        i + 2 < tokens.size() && tokens[i + 1].kind == crux::Token::kWord &&
         tokens[i + 1].text == "main" &&
-        tokens[i + 2].kind == crux::Token::Symbol &&
+        tokens[i + 2].kind == crux::Token::kSymbol &&
         tokens[i + 2].text == "(") {
       main_name_span = tokens[i + 1].span;
       ++main_token_hits;
@@ -267,7 +267,7 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
       !orig_shadowed_by_import) {
     for (size_t i = 0; i + 1 < tokens.size(); ++i) {
       const auto& tok = tokens[i];
-      if (tok.kind != crux::Token::Word || tok.text != orig_module_name ||
+      if (tok.kind != crux::Token::kWord || tok.text != orig_module_name ||
           in_inactive(tok.span.start)) {
         continue;
       }
@@ -275,10 +275,10 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
           tok.span.end <= module_decl_span->end) {
         continue;
       }
-      if (tokens[i + 1].kind == crux::Token::Symbol &&
+      if (tokens[i + 1].kind == crux::Token::kSymbol &&
           tokens[i + 1].text == "::") {
         const bool preceded_by_sep =
-            i > 0 && tokens[i - 1].kind == crux::Token::Symbol &&
+            i > 0 && tokens[i - 1].kind == crux::Token::kSymbol &&
             (tokens[i - 1].text == "::" || tokens[i - 1].text == ".");
         if (!preceded_by_sep) {
           edits.push_back({tok.span.start, tok.span.end, staged_mod_name});

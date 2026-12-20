@@ -69,13 +69,13 @@ void run() {
         @target::os("linux") fn selected(x:Missing){unknown(x);}
         )",
                   {}};
-    auto module = parse(source, lex(source));
+    auto module = Parse(source, Lex(source));
     require(source.diagnostics.empty() && module.functions.size() == 2,
             "conditional declarations must parse before filtering");
     require(module.functions[0].target_conditions[0].value == "windows",
             "target strings must decode compile-time escapes");
     std::vector<Span> inactive;
-    select_target(source, module, *find_target("windows-x64"), inactive);
+    SelectTarget(source, module, *find_target("windows-x64"), inactive);
     require(module.functions.size() == 1 && inactive.size() == 1,
             "inactive declarations must leave a reusable source range");
     // HX1.7 (L312): only the key's own sanitizer set asks for the ASan DLL copy. A library or a
@@ -145,18 +145,18 @@ void run() {
                 "condition_predicate must recognize build::test");
         TargetPredicate test_leaf{"build::test", "", {0, 0}};
         TargetPredicate not_test{"not", "", {0, 0}, {test_leaf}, TargetPredicate::Not};
-        require(condition_text(test_leaf) == "build::test",
+        require(TargetConditionText(test_leaf) == "build::test",
                 "condition_text for build::test must omit parentheses");
-        require(annotation_text(test_leaf) == "@build::test",
+        require(TargetAnnotationText(test_leaf) == "@build::test",
                 "annotation_text for build::test must be @build::test");
-        require(condition_text(not_test) == "not(build::test)",
+        require(TargetConditionText(not_test) == "not(build::test)",
                 "condition_text for not(build::test) must format cleanly");
         BuildConfig non_test = build_config(host_target(), "", false, {}, {});
         BuildConfig test_cfg = build_config(host_target(), "", false, {}, {});
         test_cfg.test_build = true;
-        require(!evaluate(test_leaf, non_test) && evaluate(not_test, non_test),
+        require(!EvaluateTarget(test_leaf, non_test) && EvaluateTarget(not_test, non_test),
                 "build::test must evaluate false when test_build is false");
-        require(evaluate(test_leaf, test_cfg) && !evaluate(not_test, test_cfg),
+        require(EvaluateTarget(test_leaf, test_cfg) && !EvaluateTarget(not_test, test_cfg),
                 "build::test must evaluate true when test_build is true");
     }
 }

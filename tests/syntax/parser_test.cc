@@ -37,23 +37,23 @@ bool At(crux::Span span, std::size_t start, std::size_t end) {
 void CheckInterpolation() {
   crux::Source source{"format.agni", "// note\n$\"a {x + 2:04} b\"", {}};
   std::vector<crux::Trivia> trivia;
-  const auto tokens = crux::lex(source, &trivia);
-  Require(trivia.size() == 2 && trivia[0].kind == crux::Trivia::LineComment &&
+  const auto tokens = crux::Lex(source, &trivia);
+  Require(trivia.size() == 2 && trivia[0].kind == crux::Trivia::kLineComment &&
               At(trivia[0].span, 0, 7) &&
-              trivia[1].kind == crux::Trivia::Whitespace &&
+              trivia[1].kind == crux::Trivia::kWhitespace &&
               At(trivia[1].span, 7, 8),
           "comment and newline spans");
-  Require(tokens.size() == 2 && tokens.front().kind == crux::Token::Text &&
+  Require(tokens.size() == 2 && tokens.front().kind == crux::Token::kText &&
               tokens.front().text == source.text.substr(8) &&
               At(tokens.front().span, 8, 25) &&
-              tokens.back().kind == crux::Token::End &&
+              tokens.back().kind == crux::Token::kEnd &&
               At(tokens.back().span, 25, 25),
           "interpolation token and EOF spans");
-  const auto holes = crux::interpolation_holes(source, 8);
+  const auto holes = crux::InterpolationHoles(source, 8);
   Require(holes.size() == 1 && holes[0].open == 12 && holes[0].split == 18 &&
               holes[0].close == 21,
           "interpolation format boundary");
-  const auto inner = crux::lex_interpolation_hole(source, 13, 18);
+  const auto inner = crux::LexInterpolationHole(source, 13, 18);
   Require(inner.size() == 4 && inner[0].text == "x" && inner[1].text == "+" &&
               inner[2].text == "2" && At(inner[1].span, 15, 16) &&
               At(inner.back().span, 18, 18),
@@ -85,35 +85,35 @@ void CheckLazyBodies() {
       "unit.agni",
       "module demo; pub fn calc(x: i32): i32 { return x + 2 * 3; }",
       {}};
-  const auto tokens = crux::lex(source);
-  const auto full = crux::parse(source, tokens);
+  const auto tokens = crux::Lex(source);
+  const auto full = crux::Parse(source, tokens);
   Require(full.name == "demo" && full.functions.size() == 1 &&
               full.functions.front().body_portable,
           "portable free function");
   CheckFunction(full.functions.front());
-  auto declaration = crux::parse_decl_only(source, tokens);
+  auto declaration = crux::ParseDeclOnly(source, tokens);
   auto& fn = declaration.functions.at(0);
   Require(At(fn.lazy_body, 38, 59) && fn.body && fn.body->statements.empty(),
           "skipped declaration body");
-  const auto skipped = crux::lex_skipping(source, {fn.lazy_body});
+  const auto skipped = crux::LexSkipping(source, {fn.lazy_body});
   Require(skipped && skipped->size() >= 2 &&
-              (*skipped)[skipped->size() - 2].text == crux::lazy_body_text &&
-              !crux::lex_skipping(source, {{38, 60}}),
+              (*skipped)[skipped->size() - 2].text == crux::kLazyBodyText &&
+              !crux::LexSkipping(source, {{38, 60}}),
           "lazy lexer range and invalid end");
-  auto replay = crux::parse(source, *skipped);
+  auto replay = crux::Parse(source, *skipped);
   auto& pending = replay.functions.at(0);
   const auto* original = pending.body.get();
   source.text[47] = ')';
   {
     crux::AstArenaScope scope(replay.arena.get());
-    Require(!crux::parse_lazy_body(source, pending) &&
+    Require(!crux::ParseLazyBody(source, pending) &&
                 pending.body.get() == original &&
                 At(pending.lazy_body, 38, 59) && source.diagnostics.empty() &&
                 source.warnings.empty(),
             "failed lazy parse rolls back");
     source.text[47] = 'x';
     Require(
-        crux::parse_lazy_body(source, pending) && At(pending.lazy_body, 0, 0),
+        crux::ParseLazyBody(source, pending) && At(pending.lazy_body, 0, 0),
         "lazy body materialization");
   }
   CheckFunction(pending);
@@ -121,8 +121,8 @@ void CheckLazyBodies() {
 
 void CheckEntry() {
   crux::Source source{"entry.agni", "module demo; async fn main() {}", {}};
-  const auto tokens = crux::lex(source);
-  const auto module = crux::parse(source, tokens);
+  const auto tokens = crux::Lex(source);
+  const auto module = crux::Parse(source, tokens);
   Require(module.functions.size() == 2 &&
               module.functions[0].name == "$main_op" &&
               module.functions[1].name == "main" && module.functions[1].body &&
@@ -130,7 +130,7 @@ void CheckEntry() {
               module.imports.size() == 1 && module.imports[0].alias == "$task",
           "async entry synthesis");
   crux::SyntaxLayout layout;
-  const auto written = crux::parse(source, tokens, &layout);
+  const auto written = crux::Parse(source, tokens, &layout);
   Require(source.diagnostics.empty() && written.functions.size() == 1 &&
               written.functions.front().name == "main" &&
               written.imports.empty() && layout.tokens.size() == 10,
@@ -142,7 +142,7 @@ void CheckRecovery() {
                       "module demo; fn broken() { let x = ; } fn also() { let "
                       "y = ; } fn next() {}",
                       {}};
-  const auto module = crux::parse(source, crux::lex(source));
+  const auto module = crux::Parse(source, crux::Lex(source));
   Require(module.functions.size() == 3 &&
               module.functions.back().name == "next" &&
               At(module.functions.back().span, 63, 75) &&
@@ -157,7 +157,7 @@ void CheckRecovery() {
   crux::Source unterminated{
       "text.agni", "module demo; fn bad() { let x = \"unfinished; }", {}};
   try {
-    crux::lex(unterminated);
+    crux::Lex(unterminated);
     throw std::runtime_error("accepted unterminated string");
   } catch (const crux::Stop&) {
     const auto& error = unterminated.diagnostics.at(0);
@@ -172,7 +172,7 @@ void CheckRecoverySites() {
                        "module demo; interface I { fn bad(:i32); fn "
                        "other(:i32); fn good(); } fn next() {}",
                        {}};
-  const auto module = crux::parse(members, crux::lex(members));
+  const auto module = crux::Parse(members, crux::Lex(members));
   const auto& interface = module.interfaces.at(0);
   Require(interface.poisoned && interface.placeholder &&
               interface.requirements.size() == 1 &&
@@ -189,7 +189,7 @@ void CheckRecoverySites() {
 
   crux::Source declarations{
       "declarations.agni", "module demo; fn broken(:i32) {} fn next() {}", {}};
-  const auto partial = crux::parse(declarations, crux::lex(declarations));
+  const auto partial = crux::Parse(declarations, crux::Lex(declarations));
   Require(partial.functions.size() == 2 && partial.functions[0].poisoned &&
               partial.functions[0].name == "broken" &&
               partial.functions[1].name == "next" &&
@@ -201,7 +201,7 @@ void CheckRecoverySites() {
                           "module demo; fn first() { let x = 1 < 2 < 3; 1 = 2; "
                           "return; } fn next() {}",
                           {}};
-  const auto body = crux::parse(statements, crux::lex(statements));
+  const auto body = crux::Parse(statements, crux::Lex(statements));
   Require(body.functions.at(0).partial_body && body.functions[0].body &&
               body.functions[0].body->statements.size() == 1 &&
               body.functions[0].body->statements.front()->kind ==
@@ -217,7 +217,7 @@ void CheckRecoverySites() {
                       "module demo; fn first() { return if a { let x = ; 1 } "
                       "else { 2 }; } fn next() {}",
                       {}};
-  const auto arms = crux::parse(nested, crux::lex(nested));
+  const auto arms = crux::Parse(nested, crux::Lex(nested));
   const auto& statement = arms.functions.at(0).body->statements.at(0);
   Require(statement->expr && At(statement->expr->span, 33, 64) &&
               arms.functions.at(1).name == "next" &&
@@ -234,7 +234,7 @@ void CheckRecoveryLimit() {
   crux::set_error_limit(1);
   auto stopped = [](crux::Source& source) {
     try {
-      crux::parse(source, crux::lex(source));
+      crux::Parse(source, crux::Lex(source));
     } catch (const crux::Stop&) {
       return;
     }
@@ -279,7 +279,7 @@ void CheckNesting() {
           std::string(limit + 5, ')') + "; }",
       {}};
   try {
-    crux::parse(source, crux::lex(source));
+    crux::Parse(source, crux::Lex(source));
     throw std::runtime_error("accepted excessive nesting");
   } catch (const crux::Stop&) {
     const auto& error = source.diagnostics.at(0);

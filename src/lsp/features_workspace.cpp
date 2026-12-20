@@ -368,7 +368,7 @@ std::optional<Json> Server::loan_region(const Analysis& analysis, size_t offset,
         if (at == tokens.end() || at->span.start != start) {
             return start + 1;
         }
-        if (exclusive && at + 1 != tokens.end() && at[1].kind == Token::Word &&
+        if (exclusive && at + 1 != tokens.end() && at[1].kind == Token::kWord &&
             at[1].text == "mut") {
             return at[1].span.end;
         }

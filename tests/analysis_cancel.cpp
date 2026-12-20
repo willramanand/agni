@@ -30,8 +30,8 @@ constexpr const char* entry_text = "module main;\n"
                                    "fn main(): i32 { return helper(); }\n";
 Module parsed(Source& source) {
     source.validate();
-    auto tokens = lex(source);
-    auto module = parse(source, tokens);
+    auto tokens = Lex(source);
+    auto module = Parse(source, tokens);
     require(source.diagnostics.empty(), "the fixture parses");
     return module;
 }

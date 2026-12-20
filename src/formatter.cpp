@@ -28,8 +28,8 @@ using Role = SyntaxLayout::Role;
 struct Item {
     std::string text;
     Span span;
-    Role role = SyntaxLayout::None;
-    Token::Kind kind = Token::Symbol;
+    Role role = SyntaxLayout::kNone;
+    Token::Kind kind = Token::kSymbol;
     bool comment = false, line_comment = false, statement_end = false;
     char arm_layout = 0; // an `if` expression arm (IfArm): 0 undecided, 1 one line, 2 broken
 };
@@ -75,9 +75,9 @@ void statement_ends(const Stmt& statement, std::vector<size_t>& ends) {
 Syntax syntax(Source& source) {
     source.validate();
     Syntax result;
-    auto tokens = lex(source, &result.trivia);
+    auto tokens = Lex(source, &result.trivia);
     result.layout.tokens.reserve(tokens.size());
-    auto module = parse(source, tokens, &result.layout);
+    auto module = Parse(source, tokens, &result.layout);
     if (!source.diagnostics.empty()) {
         throw Stop{};
     }
@@ -174,7 +174,7 @@ size_t columns(const std::string& text) {
 // comments are kept byte-for-byte, embedded line ends included.
 std::string comment_text(const Source& source, const Trivia& trivia) {
     auto text = source.text.substr(trivia.span.start, trivia.span.end - trivia.span.start);
-    if (trivia.kind == Trivia::LineComment) {
+    if (trivia.kind == Trivia::kLineComment) {
         while (!text.empty() && text.back() == '\r') {
             text.pop_back();
         }
@@ -185,12 +185,12 @@ std::string comment_text(const Source& source, const Trivia& trivia) {
 FormatOptions::Newline detect_newline(const Source& source, const Syntax& syntax) {
     for (const auto& trivia : syntax.trivia) {
         size_t end = std::string::npos;
-        if (trivia.kind == Trivia::Whitespace) {
+        if (trivia.kind == Trivia::kWhitespace) {
             end = source.text.find('\n', trivia.span.start);
             if (end >= trivia.span.end) {
                 end = std::string::npos;
             }
-        } else if (trivia.kind == Trivia::LineComment && trivia.span.end < source.text.size()) {
+        } else if (trivia.kind == Trivia::kLineComment && trivia.span.end < source.text.size()) {
             end = trivia.span.end; // the lexer stops a line comment at the '\n'
         }
         if (end != std::string::npos) {
@@ -287,7 +287,7 @@ bool space_between(const Item* previous, const Item& current) {
     const auto& left = previous->text;
     const auto& right = current.text;
     if (right == "," || right == ";" || right == ":" || right == "::" ||
-        current.role == SyntaxLayout::Suffix || current.role == SyntaxLayout::AngleClose) {
+        current.role == SyntaxLayout::kSuffix || current.role == SyntaxLayout::kAngleClose) {
         return false;
     }
     // Ranges are tight everywhere (Rust-like): match value ranges `'a'..='z'`, `-128..=-1`, and
@@ -295,35 +295,35 @@ bool space_between(const Item* previous, const Item& current) {
     if (left == ".." || left == "..=" || right == ".." || right == "..=") {
         return false;
     }
-    if (right == "." && current.role != SyntaxLayout::Prefix) {
-        return previous->kind == Token::Number;
+    if (right == "." && current.role != SyntaxLayout::kPrefix) {
+        return previous->kind == Token::kNumber;
     }
     if (left == "." || left == "::" || left == "(" || left == "[" ||
-        previous->role == SyntaxLayout::AngleOpen) {
+        previous->role == SyntaxLayout::kAngleOpen) {
         return false;
     }
-    if (previous->role == SyntaxLayout::Prefix) {
+    if (previous->role == SyntaxLayout::kPrefix) {
         return left == "&" && right == "&";
     }
-    if (current.role == SyntaxLayout::AngleOpen) {
+    if (current.role == SyntaxLayout::kAngleOpen) {
         return left == "for";
     }
     if (right == "(") {
-        if (current.role == SyntaxLayout::Tight) {
+        if (current.role == SyntaxLayout::kTight) {
             return false;
         }
-        if (current.role == SyntaxLayout::Control && previous->role == SyntaxLayout::AngleClose) {
+        if (current.role == SyntaxLayout::kControl && previous->role == SyntaxLayout::kAngleClose) {
             return false;
         }
-        if (current.role == SyntaxLayout::List) {
-            if (left == ")" || left == "]" || previous->role == SyntaxLayout::AngleClose) {
+        if (current.role == SyntaxLayout::kList) {
+            if (left == ")" || left == "]" || previous->role == SyntaxLayout::kAngleClose) {
                 return false;
             }
-            if (previous->kind == Token::FloatNumber && !left.empty() &&
+            if (previous->kind == Token::kFloatNumber && !left.empty() &&
                 (std::isalpha(static_cast<unsigned char>(left.back())) || left.back() == '_')) {
                 return false;
             }
-            if (previous->kind != Token::Word) {
+            if (previous->kind != Token::kWord) {
                 return true;
             }
             static constexpr std::array<std::string_view, 17> spaced_words{
@@ -335,7 +335,7 @@ bool space_between(const Item* previous, const Item& current) {
     }
     // Array suffixes and indexes attach to their operand; array literals are spaced operands.
     if (right == "[") {
-        return current.role != SyntaxLayout::Tight;
+        return current.role != SyntaxLayout::kTight;
     }
     return true;
 }
@@ -347,12 +347,12 @@ class Formatter {
     std::set<size_t> extra_commas;
     Writer out;
     bool hard(Role role) const {
-        return role == SyntaxLayout::Block || role == SyntaxLayout::Members ||
-               role == SyntaxLayout::Enum || role == SyntaxLayout::Match;
+        return role == SyntaxLayout::kBlock || role == SyntaxLayout::kMembers ||
+               role == SyntaxLayout::kEnum || role == SyntaxLayout::kMatch;
     }
     bool opening(const Item& item) const {
         return !item.comment && (item.text == "(" || item.text == "{" || item.text == "[" ||
-                                 item.role == SyntaxLayout::AngleOpen);
+                                 item.role == SyntaxLayout::kAngleOpen);
     }
     bool newline_between(size_t left, size_t right, size_t minimum = 1) const {
         const auto gap = std::string_view(source.text).substr(left, right - left);
@@ -404,8 +404,8 @@ class Formatter {
         return false;
     }
     static bool logical_context(Role context) {
-        return context == SyntaxLayout::None || context == SyntaxLayout::Block ||
-               context == SyntaxLayout::IfArm || context == SyntaxLayout::Control;
+        return context == SyntaxLayout::kNone || context == SyntaxLayout::kBlock ||
+               context == SyntaxLayout::kIfArm || context == SyntaxLayout::kControl;
     }
     size_t inline_tail_width(size_t end, size_t limit_end, bool parent_multi,
                              Role parent_context) const {
@@ -462,7 +462,7 @@ class Formatter {
             }
         }
         if (!saw_comma_or_stop && parent_multi && options.commas == FormatOptions::Multiline &&
-            (parent_context == SyntaxLayout::List || parent_context == SyntaxLayout::Enum)) {
+            (parent_context == SyntaxLayout::kList || parent_context == SyntaxLayout::kEnum)) {
             ++tail;
         }
         return tail;
@@ -523,7 +523,7 @@ class Formatter {
                items[last + 1].text == "else") {
             size_t k = last + 2;
             while (k < items.size() &&
-                   !(opening(items[k]) && items[k].role == SyntaxLayout::IfArm)) {
+                   !(opening(items[k]) && items[k].role == SyntaxLayout::kIfArm)) {
                 k = opening(items[k]) ? closing[k] + 1 : k + 1;
             }
             if (k >= items.size()) {
@@ -551,7 +551,7 @@ class Formatter {
         if (end == begin + 1) {
             return false;
         }
-        if (items[begin].role == SyntaxLayout::IfArm) {
+        if (items[begin].role == SyntaxLayout::kIfArm) {
             return items[begin].arm_layout != 1;
         }
         if (hard(items[begin].role)) {
@@ -561,14 +561,14 @@ class Formatter {
         if (!width) {
             return true;
         }
-        const bool angle_wrappable = items[begin].role == SyntaxLayout::AngleOpen &&
+        const bool angle_wrappable = items[begin].role == SyntaxLayout::kAngleOpen &&
                                      options.wrapping == FormatOptions::Width &&
                                      has_top_level_comma(begin, end);
-        const bool control_wrappable = items[begin].role == SyntaxLayout::Control &&
+        const bool control_wrappable = items[begin].role == SyntaxLayout::kControl &&
                                        options.wrapping == FormatOptions::Width &&
                                        !for_control_header(begin, end) &&
                                        has_top_level_logical_op(begin, end);
-        if (items[begin].role != SyntaxLayout::List && !angle_wrappable && !control_wrappable) {
+        if (items[begin].role != SyntaxLayout::kList && !angle_wrappable && !control_wrappable) {
             return false;
         }
         if (options.wrapping == FormatOptions::Always) {
@@ -651,11 +651,11 @@ class Formatter {
             }
             if (opening(item)) {
                 const size_t last = closing[i];
-                if (item.role == SyntaxLayout::IfArm && item.arm_layout == 0) {
+                if (item.role == SyntaxLayout::kIfArm && item.arm_layout == 0) {
                     if_chain(i, end, multi, context);
                 }
                 const bool wrapped = multiline(i, last, end, multi, context);
-                if ((hard(item.role) || (item.role == SyntaxLayout::IfArm && wrapped)) &&
+                if ((hard(item.role) || (item.role == SyntaxLayout::kIfArm && wrapped)) &&
                     options.braces == FormatOptions::NextLine) {
                     out.line();
                 }
@@ -668,7 +668,7 @@ class Formatter {
                     out.line();
                     ++out.depth;
                     if (options.commas == FormatOptions::Multiline &&
-                        (item.role == SyntaxLayout::List || item.role == SyntaxLayout::Enum)) {
+                        (item.role == SyntaxLayout::kList || item.role == SyntaxLayout::kEnum)) {
                         size_t tail = last - 1;
                         while (tail > i && items[tail].comment) {
                             --tail;
@@ -693,8 +693,8 @@ class Formatter {
                 }
                 out.write(items[last].text);
                 suffix(last, multi);
-                if (item.role == SyntaxLayout::Block || item.role == SyntaxLayout::Members ||
-                    item.role == SyntaxLayout::Enum || items[last].statement_end) {
+                if (item.role == SyntaxLayout::kBlock || item.role == SyntaxLayout::kMembers ||
+                    item.role == SyntaxLayout::kEnum || items[last].statement_end) {
                     const auto next = last + 1 < end ? items[last + 1].text : "";
                     if (next != "else" && next != "," && next != ";" && next != ")") {
                         out.line();
@@ -721,13 +721,13 @@ class Formatter {
                 }
                 // `for (init; condition; step)` and repeat literals `[value; count]` stay on a
                 // line.
-                if (context == SyntaxLayout::Control || context == SyntaxLayout::List) {
+                if (context == SyntaxLayout::kControl || context == SyntaxLayout::kList) {
                     out.space();
                 } else {
                     out.line();
                 }
             } else if (item.text == ",") {
-                if (multi && context != SyntaxLayout::Control && !conformance_head) {
+                if (multi && context != SyntaxLayout::kControl && !conformance_head) {
                     out.line();
                 } else {
                     out.space();
@@ -758,12 +758,12 @@ class Formatter {
             if (item.comment) {
                 continue;
             }
-            if (item.text == "-" && item.role == SyntaxLayout::None && before &&
+            if (item.text == "-" && item.role == SyntaxLayout::kNone && before &&
                 (before->text == "..=" || before->text == ".." || before->text == "|" ||
                  before->text == "," || before->text == "{" || before->text == "(" ||
                  before->text == ":") &&
-                i + 1 < items.size() && items[i + 1].kind == Token::Number) {
-                item.role = SyntaxLayout::Prefix;
+                i + 1 < items.size() && items[i + 1].kind == Token::kNumber) {
+                item.role = SyntaxLayout::kPrefix;
             }
             before = &item;
         }
@@ -775,14 +775,14 @@ class Formatter {
         items.reserve(syntax.layout.tokens.size() + syntax.trivia.size());
         for (const auto& token : syntax.layout.tokens) {
             items.push_back(
-                {token.text, token.span, syntax.layout.role_at(token.span.start), token.kind});
+                {token.text, token.span, syntax.layout.RoleAt(token.span.start), token.kind});
             items.back().statement_end = std::binary_search(
                 syntax.statement_ends.begin(), syntax.statement_ends.end(), token.span.end);
         }
         for (const auto& trivia : syntax.trivia) {
-            if (trivia.kind == Trivia::LineComment || trivia.kind == Trivia::BlockComment) {
-                items.push_back({comment_text(source, trivia), trivia.span, SyntaxLayout::None,
-                                 Token::Symbol, true, trivia.kind == Trivia::LineComment});
+            if (trivia.kind == Trivia::kLineComment || trivia.kind == Trivia::kBlockComment) {
+                items.push_back({comment_text(source, trivia), trivia.span, SyntaxLayout::kNone,
+                                 Token::kSymbol, true, trivia.kind == Trivia::kLineComment});
             }
         }
         std::sort(items.begin(), items.end(), [](const auto& left, const auto& right) {
@@ -796,7 +796,7 @@ class Formatter {
                 stack.push_back(i);
             } else if (!items[i].comment &&
                        (items[i].text == ")" || items[i].text == "}" || items[i].text == "]" ||
-                        items[i].role == SyntaxLayout::AngleClose)) {
+                        items[i].role == SyntaxLayout::kAngleClose)) {
                 if (stack.empty()) {
                     throw std::logic_error("formatter delimiter mismatch");
                 }
@@ -809,7 +809,7 @@ class Formatter {
         }
     }
     std::string run() {
-        render(0, items.size(), SyntaxLayout::None, true);
+        render(0, items.size(), SyntaxLayout::kNone, true);
         auto text = out.finish();
         return source.text.starts_with("\xef\xbb\xbf") ? "\xef\xbb\xbf" + text : text;
     }
@@ -827,7 +827,7 @@ std::vector<std::string> signature(const Source& source, const Syntax& syntax) {
         pieces.push_back({token.span.start, std::to_string(token.kind) + ':' + token.text});
     }
     for (const auto& trivia : syntax.trivia) {
-        if (trivia.kind != Trivia::Whitespace) {
+        if (trivia.kind != Trivia::kWhitespace) {
             pieces.push_back({trivia.span.start, "trivia:" + comment_text(source, trivia)});
         }
     }

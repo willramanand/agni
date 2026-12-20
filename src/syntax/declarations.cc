@@ -30,7 +30,7 @@
 
 namespace crux::syntax_internal {
 
-bool Parser::valid_c_header_spec(std::string_view raw) {
+bool Parser::ValidCHeaderSpec(std::string_view raw) {
   if (raw.empty()) {
     return false;
   }
@@ -68,22 +68,22 @@ bool Parser::valid_c_header_spec(std::string_view raw) {
   return true;
 }
 
-std::string Parser::parse_c_header_spec(Token& out_tok) {
-  if (peek().kind != Token::Text || peek().text.empty() ||
-      peek().text.front() != '"' || peek().text.starts_with("\"\"\"")) {
-    s.fail("E0003", "expected single-line string literal C header path",
-           peek().span);
+std::string Parser::ParseCHeaderSpec(Token& out_tok) {
+  if (Peek().kind != Token::kText || Peek().text.empty() ||
+      Peek().text.front() != '"' || Peek().text.starts_with("\"\"\"")) {
+    source_.fail("E0003", "expected single-line string literal C header path",
+           Peek().span);
   }
-  out_tok = take();
-  std::string header_spec = decode_text(s, out_tok);
-  if (!valid_c_header_spec(header_spec)) {
-    s.fail("E0003", "invalid C header path '" + header_spec + "'",
+  out_tok = Take();
+  std::string header_spec = DecodeText(source_, out_tok);
+  if (!ValidCHeaderSpec(header_spec)) {
+    source_.fail("E0003", "invalid C header path '" + header_spec + "'",
            out_tok.span);
   }
   return header_spec;
 }
 
-std::string Parser::derive_c_import_alias(std::string_view raw_spec,
+std::string Parser::DeriveCImportAlias(std::string_view raw_spec,
                                           Span span) {
   std::string_view inner = raw_spec;
   if (inner.size() >= 2 && inner.front() == '<' && inner.back() == '>') {
@@ -100,10 +100,10 @@ std::string Parser::derive_c_import_alias(std::string_view raw_spec,
   std::string alias;
   alias.reserve(inner.size());
   for (char c : inner) {
-    alias.push_back((alpha(c) || (!alias.empty() && digit(c))) ? c : '_');
+    alias.push_back((Alpha(c) || (!alias.empty() && Digit(c))) ? c : '_');
   }
-  if (!valid_identifier(alias)) {
-    s.fail("E0003",
+  if (!ValidIdentifier(alias)) {
+    source_.fail("E0003",
            "cannot derive identifier alias from C header '" +
                std::string(raw_spec) + "'",
            span);
@@ -111,20 +111,20 @@ std::string Parser::derive_c_import_alias(std::string_view raw_spec,
   return alias;
 }
 
-void Parser::push_c_import(Module& m, std::string alias,
+void Parser::PushCImport(Module& m, std::string alias,
                            std::string header_spec, Span span,
                            std::vector<TargetPredicate> conditions,
                            bool public_import) {
-  import_aliases.insert(alias);
+  import_aliases_.insert(alias);
   m.imports.push_back({"c." + alias, std::move(alias), span,
                        std::move(conditions), public_import,
                        std::move(header_spec)});
 }
 
-std::string Parser::path(size_t* qualifiers) {
-  auto name = identifier().text;
-  while (eat("::")) {
-    name += '.' + identifier().text;
+std::string Parser::ParsePath(size_t* qualifiers) {
+  auto name = ParseIdentifier().text;
+  while (Eat("::")) {
+    name += '.' + ParseIdentifier().text;
     if (qualifiers) {
       ++*qualifiers;
     }
@@ -132,116 +132,116 @@ std::string Parser::path(size_t* qualifiers) {
   return name;
 }
 
-bool Parser::import_tree(const std::string& prefix,
+bool Parser::ParseImportTree(const std::string& prefix,
                          std::vector<ImportItem>& out) {
   Guard guard(*this);
-  const auto start = peek().span.start;
-  auto name = identifier().text;
+  const auto start = Peek().span.start;
+  auto name = ParseIdentifier().text;
   if (!prefix.empty()) {
     name = prefix + '.' + name;
   }
-  while (eat("::")) {
-    if (at("{")) {
-      const auto open = take();
-      mark(open, SyntaxLayout::List);
-      if (at("}")) {
-        const auto close = take();  // resync then resumes at the `;`
-        s.fail("E0003", "an import group lists at least one name",
+  while (Eat("::")) {
+    if (At("{")) {
+      const auto open = Take();
+      Mark(open, SyntaxLayout::kList);
+      if (At("}")) {
+        const auto close = Take();  // resync then resumes at the `;`
+        source_.fail("E0003", "an import group lists at least one name",
                {open.span.start, close.span.end});
       }
       do {
-        import_tree(name, out);
-      } while (eat(",") && !at("}"));
-      need("}");
+        ParseImportTree(name, out);
+      } while (Eat(",") && !At("}"));
+      Need("}");
       return true;
     }
-    if (at("*")) {
-      s.fail(
+    if (At("*")) {
+      source_.fail(
           "E0003",
           "glob imports are not supported; name each item: import a::{X, Y};",
-          peek().span);
+          Peek().span);
     }
-    name += '.' + identifier().text;
+    name += '.' + ParseIdentifier().text;
   }
-  if (at(".")) {
-    s.fail("E0003", "imports use '::'; migrate dotted module paths",
-           peek().span);
+  if (At(".")) {
+    source_.fail("E0003", "imports use '::'; migrate dotted module paths",
+           Peek().span);
   }
   const auto dot = name.find_last_of('.');
   auto alias = name.substr(dot == std::string::npos ? 0 : dot + 1);
-  if (eat("as")) {
-    alias = identifier().text;
+  if (Eat("as")) {
+    alias = ParseIdentifier().text;
   }
   out.push_back(
-      {std::move(name), std::move(alias), {start, ts[pos - 1].span.end}});
+      {std::move(name), std::move(alias), {start, tokens_[position_ - 1].span.end}});
   return false;
 }
 
-Module Parser::module() {
+Module Parser::ParseModule() {
   Module m;
   // RF1.b (D1030): `@target::os("windows") module m;` gates the whole module.
-  m.target_conditions = target_annotations();
-  refuse_unattached();
-  need("module");
-  const auto root = peek().span;
-  m.name = path();
+  m.target_conditions = ParseTargetAnnotations();
+  RefuseUnattached();
+  Need("module");
+  const auto root = Peek().span;
+  m.name = ParsePath();
   if (m.name == "std" || m.name.starts_with("std.")) {
     m.declared_std_root = root;
   }
-  if (at(".")) {
-    s.fail("E0003", "module paths use '::'; migrate dotted module declarations",
-           peek().span);
+  if (At(".")) {
+    source_.fail("E0003", "module paths use '::'; migrate dotted module declarations",
+           Peek().span);
   }
-  need(";");
+  Need(";");
   bool declarations_started = false;
-  while (peek().kind != Token::End) {
-    auto origin = pos;
+  while (Peek().kind != Token::kEnd) {
+    auto origin = position_;
     // A module declaration cannot capture parameters of an earlier function.
-    local_names.clear();
-    pending = {};
-    partial.reset();
+    local_names_.clear();
+    pending_ = {};
+    partial_.reset();
     try {
-      refuse_unattached();
+      RefuseUnattached();
       // h3-1a nit: a stacked declaration starts at its first `@`, built-in or
       // target.
-      const auto declaration_start = peek().span.start;
-      auto conditions = target_annotations();
-      if ((!builtins.empty() && !directive_attachable()) ||
-          (!user_annotations.empty() && !user_annotation_attachable())) {
-        refuse_unattached();  // E0801 before the declaration parses (h3-1a nit)
+      const auto declaration_start = Peek().span.start;
+      auto conditions = ParseTargetAnnotations();
+      if ((!builtins_.empty() && !DirectiveAttachable()) ||
+          (!user_annotations_.empty() && !UserAnnotationAttachable())) {
+        RefuseUnattached();  // E0801 before the declaration parses (h3-1a nit)
       }
-      pending.start = declaration_start;
-      pending.conditions = conditions;
+      pending_.start = declaration_start;
+      pending_.conditions = conditions;
       const bool public_import =
-          at("pub") && pos + 1 < ts.size() &&
-          (ts[pos + 1].text == "import" || is_at_import_c_at(pos + 1) ||
-           is_const_import_c_at(pos + 1));
+          At("pub") && position_ + 1 < tokens_.size() &&
+          (tokens_[position_ + 1].text == "import" || IsAtImportCAt(position_ + 1) ||
+           IsConstImportCAt(position_ + 1));
       if (public_import) {
-        eat("pub");
+        Eat("pub");
       }
-      if (eat("import")) {
+      if (Eat("import")) {
         if (declarations_started) {
-          s.fail("E0003", "imports must precede other declarations",
-                 {declaration_start, peek().span.start});
+          source_.fail("E0003", "imports must precede other declarations",
+                 {declaration_start, Peek().span.start});
         }
-        if (at("c") && pos + 1 < ts.size() && ts[pos + 1].kind == Token::Text) {
-          take();  // `c`
+        if (At("c") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].kind == Token::kText) {
+          Take();  // `c`
           Token header_tok;
-          const std::string header_spec = parse_c_header_spec(header_tok);
+          const std::string header_spec = ParseCHeaderSpec(header_tok);
           std::string alias =
-              eat("as") ? identifier().text
-                        : derive_c_import_alias(header_spec, header_tok.span);
-          auto end = need(";").span.end;
-          push_c_import(m, std::move(alias), header_spec,
+              Eat("as") ? ParseIdentifier().text
+                        : DeriveCImportAlias(header_spec, header_tok.span);
+          auto end = Need(";").span.end;
+          PushCImport(m, std::move(alias), header_spec,
                         {declaration_start, end}, std::move(conditions),
                         public_import);
           continue;
         }
         std::vector<ImportItem> items;
-        const bool grouped = import_tree({}, items);
-        auto end = need(";").span.end;
+        const bool grouped = ParseImportTree({}, items);
+        auto end = Need(";").span.end;
         for (auto& item : items) {
-          import_aliases.insert(item.alias);
+          import_aliases_.insert(item.alias);
           // D1104: a grouped item spans its own text (diagnostics, the editor
           // index); a flat import keeps the whole declaration.
           m.imports.push_back(
@@ -251,50 +251,50 @@ Module Parser::module() {
         }
         continue;
       }
-      if (is_at_import_c_at(pos)) {
+      if (IsAtImportCAt(position_)) {
         if (declarations_started) {
-          s.fail("E0003", "imports must precede other declarations",
-                 {declaration_start, peek().span.start});
+          source_.fail("E0003", "imports must precede other declarations",
+                 {declaration_start, Peek().span.start});
         }
-        mark(take(), SyntaxLayout::Prefix);  // `@`
-        identifier();                        // `import_c`
-        mark(need("("), SyntaxLayout::Tight);
+        Mark(Take(), SyntaxLayout::kPrefix);  // `@`
+        ParseIdentifier();                        // `import_c`
+        Mark(Need("("), SyntaxLayout::kTight);
         Token header_tok;
-        const std::string header_spec = parse_c_header_spec(header_tok);
-        need(")");
+        const std::string header_spec = ParseCHeaderSpec(header_tok);
+        Need(")");
         std::string alias =
-            eat("as") ? identifier().text
-                      : derive_c_import_alias(header_spec, header_tok.span);
-        auto end = need(";").span.end;
-        push_c_import(m, std::move(alias), header_spec,
+            Eat("as") ? ParseIdentifier().text
+                      : DeriveCImportAlias(header_spec, header_tok.span);
+        auto end = Need(";").span.end;
+        PushCImport(m, std::move(alias), header_spec,
                       {declaration_start, end}, std::move(conditions),
                       public_import);
         continue;
       }
-      if (is_const_import_c_at(pos)) {
-        take();  // `const`
-        std::string alias = identifier().text;
-        need("=");
-        mark(take(), SyntaxLayout::Prefix);  // `@`
-        identifier();                        // `import_c`
-        mark(need("("), SyntaxLayout::Tight);
+      if (IsConstImportCAt(position_)) {
+        Take();  // `const`
+        std::string alias = ParseIdentifier().text;
+        Need("=");
+        Mark(Take(), SyntaxLayout::kPrefix);  // `@`
+        ParseIdentifier();                        // `import_c`
+        Mark(Need("("), SyntaxLayout::kTight);
         Token header_tok;
-        std::string header_spec = parse_c_header_spec(header_tok);
-        need(")");
-        auto end = need(";").span.end;
-        push_c_import(m, std::move(alias), std::move(header_spec),
+        std::string header_spec = ParseCHeaderSpec(header_tok);
+        Need(")");
+        auto end = Need(";").span.end;
+        PushCImport(m, std::move(alias), std::move(header_spec),
                       {declaration_start, end}, std::move(conditions),
                       public_import);
         continue;
       }
       declarations_started = true;
-      if (at("static_assert")) {
+      if (At("static_assert")) {
         // H2.3a (spec section 13): parsed as the call the block statement form
         // is.
-        auto assertion = expr();
-        const auto end = need(";").span.end;
+        auto assertion = ParseExpression();
+        const auto end = Need(";").span.end;
         if (assertion->kind != Expr::Call) {
-          s.fail("E0003", "expected static_assert(condition, \"message\");",
+          source_.fail("E0003", "expected static_assert(condition, \"message\");",
                  assertion->span);
         }
         m.static_asserts.push_back({std::move(assertion),
@@ -302,50 +302,50 @@ Module Parser::module() {
                                     std::move(conditions)});
         continue;
       }
-      if (at("test") && pos + 1 < ts.size() &&
-          ts[pos + 1].kind == Token::Text && ts[pos + 1].text.front() == '"') {
+      if (At("test") && position_ + 1 < tokens_.size() &&
+          tokens_[position_ + 1].kind == Token::kText && tokens_[position_ + 1].text.front() == '"') {
         m.functions.push_back(
-            test_declaration(m, declaration_start, std::move(conditions)));
+            ParseTestDeclaration(m, declaration_start, std::move(conditions)));
         continue;
       }
-      if (at("bench") && pos + 1 < ts.size() &&
-          ts[pos + 1].kind == Token::Text && ts[pos + 1].text.front() == '"') {
+      if (At("bench") && position_ + 1 < tokens_.size() &&
+          tokens_[position_ + 1].kind == Token::kText && tokens_[position_ + 1].text.front() == '"') {
         m.functions.push_back(
-            bench_declaration(m, declaration_start, std::move(conditions)));
+            BenchDeclaration(m, declaration_start, std::move(conditions)));
         continue;
       }
       Function f;
-      f.span = peek().span;
+      f.span = Peek().span;
       f.span.start = declaration_start;
       f.target_conditions = std::move(conditions);
-      const auto modifiers_start = peek().span.start;
+      const auto modifiers_start = Peek().span.start;
       StdOnlyNames std_only(m);
-      f.public_symbol = visibility(&std_only.written, &std_only.package);
+      f.public_symbol = ParseVisibility(&std_only.written, &std_only.package);
       f.package_only = std_only.package;
-      pending.visible = f.public_symbol;
+      pending_.visible = f.public_symbol;
       auto inline_fn_follows = [&]() {
-        size_t t = pos + 1;
-        if (t < ts.size() && ts[t].text == "const") {
+        size_t t = position_ + 1;
+        if (t < tokens_.size() && tokens_[t].text == "const") {
           ++t;
         }
-        if (t < ts.size() && ts[t].text == "async") {
+        if (t < tokens_.size() && tokens_[t].text == "async") {
           ++t;
-          if (t < ts.size() && ts[t].text == "gen") {
+          if (t < tokens_.size() && tokens_[t].text == "gen") {
             ++t;
           }
-        } else if (t < ts.size() && ts[t].text == "gen") {
+        } else if (t < tokens_.size() && tokens_[t].text == "gen") {
           ++t;
         }
-        if (t < ts.size() && ts[t].text == "unsafe") {
+        if (t < tokens_.size() && tokens_[t].text == "unsafe") {
           ++t;
         }
-        return t < ts.size() && ts[t].text == "fn";
+        return t < tokens_.size() && tokens_[t].text == "fn";
       };
-      if ((at("inline") || at("noinline")) && inline_fn_follows()) {
-        const auto kw = take();
+      if ((At("inline") || At("noinline")) && inline_fn_follows()) {
+        const auto kw = Take();
         std::string prefix =
             modifiers_start < kw.span.start
-                ? s.text.substr(modifiers_start,
+                ? source_.text.substr(modifiers_start,
                                 kw.span.start - modifiers_start)
                 : std::string{};
         while (!prefix.empty() &&
@@ -356,38 +356,38 @@ Module Parser::module() {
         const Span fix_span =
             prefix.empty() ? kw.span : Span{modifiers_start, kw.span.end};
         auto d = diagnostic_rules::error(
-            s, diagnostic_rules::codegen_inline_keyword, fix_span,
+            source_, diagnostic_rules::codegen_inline_keyword, fix_span,
             "`" + kw.text + "` modifier has moved to `@codegen::" + kw.text +
                 "`",
             "declare-inline-hint",
             "Move `" + kw.text + "` to `@codegen::" + kw.text +
                 "` before the function declaration.");
         d.fix = "@codegen::" + kw.text + (prefix.empty() ? "" : " " + prefix);
-        s.fail(std::move(d));
+        source_.fail(std::move(d));
       }
       // L-7 slice 3: `[pub] const fn f(..)` is a function evaluable at compile
       // time.
-      if (at("const") && pos + 1 < ts.size() && ts[pos + 1].text == "fn") {
-        take();
+      if (At("const") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "fn") {
+        Take();
         f.const_fn = true;
-      } else if (eat("const")) {
+      } else if (Eat("const")) {
         bool assoc_const = false;
-        auto name = identifier();
-        if (at(".")) {
+        auto name = ParseIdentifier();
+        if (At(".")) {
           // R4-11 (D1011): `const T.NAME: X = v;` = a conformance's associated
           // constant, an ordinary constant named `T.NAME`.
-          take();
-          name.text += '.' + identifier().text;
+          Take();
+          name.text += '.' + ParseIdentifier().text;
           assoc_const = true;
         }
         std::vector<BuiltinAnnotation> const_anns;
-        attach_builtins(const_anns, assoc_const ? 0U : annotations::Constant);
-        expect(Pending::Kind::Constant, name.text);
-        need(":");
-        auto ty = type();
-        need("=");
-        auto value = expr();
-        auto end = need(";");
+        AttachBuiltins(const_anns, assoc_const ? 0U : annotations::kConstant);
+        Expect(Pending::Kind::kConstant, name.text);
+        Need(":");
+        auto ty = ParseType();
+        Need("=");
+        auto value = ParseExpression();
+        auto end = Need(";");
         m.constants.push_back({name.text,
                                {},
                                ty,
@@ -397,28 +397,28 @@ Module Parser::module() {
         m.constants.back().target_conditions = std::move(f.target_conditions);
         continue;
       }
-      if (eat("type")) {
-        auto name = identifier();
+      if (Eat("type")) {
+        auto name = ParseIdentifier();
         // R5c.1 slice 3 (as `fn Owner<T>.m`): the formatter keeps written owner
         // args (E0419 in the checker), so their tokens go through the layout as
         // type args; skip_owner_args alone moves past them unrecorded and `agni
         // fmt` dropped them.
         auto owner_args_at = [&]() {
-          const size_t owner_start = pos;
-          auto args = skip_owner_args();
-          if (args && layout) {
-            pos = owner_start;
-            type_arguments();
+          const size_t owner_start = position_;
+          auto args = SkipOwnerArgs();
+          if (args && layout_) {
+            position_ = owner_start;
+            ParseTypeArguments();
           }
           return args;
         };
         auto owner_args = owner_args_at();
-        if (at(".") || at("::")) {
-          refuse_unattached();
+        if (At(".") || At("::")) {
+          RefuseUnattached();
           // IS1 A1 (spec 20 `assoc_def`): `type T.Name = X;`,
           // `type T.I<A>.Name = X;`, `type q::Sq.Name = X;`.
           if (f.public_symbol) {
-            s.fail("E0003",
+            source_.fail("E0003",
                    "an associated type definition has no 'pub'; exposure "
                    "follows the conformance",
                    f.span);
@@ -426,8 +426,8 @@ Module Parser::module() {
           AssociatedDefinition definition;
           std::string owner = name.text;
           std::string written = name.text;
-          while (!owner_args && eat("::")) {
-            const auto part = identifier().text;
+          while (!owner_args && Eat("::")) {
+            const auto part = ParseIdentifier().text;
             owner += '.' + part;
             written += "::" + part;
           }
@@ -435,34 +435,34 @@ Module Parser::module() {
             owner_args = owner_args_at();
           }
           definition.owner = Type{owner};
-          const size_t tail_start = pos;
-          auto tail = receiver_tail();
-          record_owner_args(m, owner_args, "type", written, tail_start);
+          const size_t tail_start = position_;
+          auto tail = ParseReceiverTail();
+          RecordOwnerArgs(m, owner_args, "type", written, tail_start);
           definition.interface = std::move(tail.qualifier);
           definition.name = tail.name.text;
-          need("=");
+          Need("=");
           // RF2.d.6 (F-045): `type W.T = B.T;` forwards a generic owner's
           // param's associated type (the owner's params, like a method's).
-          type_parameter_names.clear();
+          type_parameter_names_.clear();
           if (const auto* names = owner.find('.') == std::string::npos
-                                      ? owner_params(owner)
+                                      ? OwnerParams(owner)
                                       : nullptr) {
-            type_parameter_names = *names;
+            type_parameter_names_ = *names;
           }
-          definition.type = type();
-          type_parameter_names.clear();
-          definition.span = {f.span.start, need(";").span.end};
+          definition.type = ParseType();
+          type_parameter_names_.clear();
+          definition.span = {f.span.start, Need(";").span.end};
           definition.target_conditions = std::move(f.target_conditions);
           m.associated_definitions.push_back(std::move(definition));
           continue;
         }
         std::vector<BuiltinAnnotation> alias_anns;
-        attach_builtins(alias_anns, annotations::TypeAlias);
-        expect(Pending::Kind::Alias, name.text);
-        auto generics = generic_params();
-        need("=");
-        auto target = type();
-        auto end = need(";");
+        AttachBuiltins(alias_anns, annotations::kTypeAlias);
+        Expect(Pending::Kind::kAlias, name.text);
+        auto generics = ParseGenericParams();
+        Need("=");
+        auto target = ParseType();
+        auto end = Need(";");
         TypeAlias alias{
             name.text, target, {f.span.start, end.span.end}, f.public_symbol};
         alias.target_conditions = std::move(f.target_conditions);
@@ -473,56 +473,56 @@ Module Parser::module() {
       // R4-13 (D948): `ref enum` / `linear enum` / `linear ref enum` (`ref` and
       // `linear` are plain words elsewhere).
       const bool linear_enum =
-          at("linear") && pos + 1 < ts.size() &&
-          (ts[pos + 1].text == "enum" ||
-           (ts[pos + 1].text == "ref" && pos + 2 < ts.size() &&
-            ts[pos + 2].text == "enum"));
+          At("linear") && position_ + 1 < tokens_.size() &&
+          (tokens_[position_ + 1].text == "enum" ||
+           (tokens_[position_ + 1].text == "ref" && position_ + 2 < tokens_.size() &&
+            tokens_[position_ + 2].text == "enum"));
       if (linear_enum) {
-        take();
+        Take();
       }
       const bool ref_enum =
-          at("ref") && pos + 1 < ts.size() && ts[pos + 1].text == "enum";
+          At("ref") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "enum";
       if (ref_enum) {
-        take();
+        Take();
       }
-      if (eat("enum")) {
+      if (Eat("enum")) {
         Enumeration enumeration;
         enumeration.ref_enum = ref_enum;
         enumeration.linear = linear_enum;
         enumeration.span.start = f.span.start;
-        const auto enumeration_name = identifier();
+        const auto enumeration_name = ParseIdentifier();
         enumeration.name = enumeration_name.text;
-        expect(Pending::Kind::Enumeration, enumeration.name);
+        Expect(Pending::Kind::kEnumeration, enumeration.name);
         enumeration.module_name = m.name;
         enumeration.public_symbol = f.public_symbol;
         enumeration.target_conditions = std::move(f.target_conditions);
-        attach_builtins(enumeration.annotations, annotations::Enum);
-        attach_user_annotations(enumeration.user_annotations);
-        enumeration.generics = generic_params();
-        if (eat(":")) {
-          const size_t repr_start = peek().span.start;
-          enumeration.repr_type = type();
-          enumeration.repr_span = {repr_start, ts[pos - 1].span.end};
+        AttachBuiltins(enumeration.annotations, annotations::kEnum);
+        AttachUserAnnotations(enumeration.user_annotations);
+        enumeration.generics = ParseGenericParams();
+        if (Eat(":")) {
+          const size_t repr_start = Peek().span.start;
+          enumeration.repr_type = ParseType();
+          enumeration.repr_span = {repr_start, tokens_[position_ - 1].span.end};
         }
-        if (eat("impl")) {
-          conformance_list(m, Type{enumeration.name}, enumeration_name.span,
+        if (Eat("impl")) {
+          ParseConformanceList(m, Type{enumeration.name}, enumeration_name.span,
                            false, enumeration.target_conditions,
                            m.enumerations.size(), true);
         }
-        mark(need("{"), SyntaxLayout::Enum);
-        while (!at("}") && peek().kind != Token::End) {
+        Mark(Need("{"), SyntaxLayout::kEnum);
+        while (!At("}") && Peek().kind != Token::kEnd) {
           // H5.4b: `@build::feature("d3d12") d3d12 { .. },` gates one variant;
           // UA.1: user annotations may attach to variants too.
           std::vector<TargetPredicate> variant_conditions;
           std::vector<BuiltinAnnotation> variant_builtins;
           std::vector<UserAnnotation> variant_users;
-          const size_t variant_start = peek().span.start;
-          if (at("@")) {
-            variant_conditions = target_annotations();
-            attach_builtins(variant_builtins, annotations::Variant);
-            attach_user_annotations(variant_users);
+          const size_t variant_start = Peek().span.start;
+          if (At("@")) {
+            variant_conditions = ParseTargetAnnotations();
+            AttachBuiltins(variant_builtins, annotations::kVariant);
+            AttachUserAnnotations(variant_users);
           }
-          auto name = identifier();
+          auto name = ParseIdentifier();
           Variant variant{name.text, name.span, {}};
           if (!variant_conditions.empty() || !variant_users.empty() ||
               !variant_builtins.empty()) {
@@ -530,67 +530,67 @@ Module Parser::module() {
             variant.target_conditions = std::move(variant_conditions);
             variant.user_annotations = std::move(variant_users);
           }
-          if (at("wraps")) {
+          if (At("wraps")) {
             // R4b b3 (spec 8): contextual `name wraps E` = one field `cause:
             // E`.
-            auto keyword = need("wraps");
-            auto cause = type();
+            auto keyword = Need("wraps");
+            auto cause = ParseType();
             variant.fields.push_back({"cause", cause, keyword.span, true});
             variant.wraps = true;
-          } else if (eat("{")) {
-            mark_previous(SyntaxLayout::List);
-            if (!at("}")) {
+          } else if (Eat("{")) {
+            MarkPrevious(SyntaxLayout::kList);
+            if (!At("}")) {
               do {
-                auto field_users = variant_field_annotations();
-                bool visible = visibility();
-                auto field = identifier();
-                need(":");
-                auto field_type = type();
+                auto field_users = ParseVariantFieldAnnotations();
+                bool visible = ParseVisibility();
+                auto field = ParseIdentifier();
+                Need(":");
+                auto field_type = ParseType();
                 variant.fields.push_back(
                     {field.text, field_type, field.span, visible});
                 variant.fields.back().user_annotations = std::move(field_users);
-              } while (eat(",") && !at("}"));
+              } while (Eat(",") && !At("}"));
             }
-            variant.span.end = need("}").span.end;
-          } else if (eat("=")) {
+            variant.span.end = Need("}").span.end;
+          } else if (Eat("=")) {
             {
               AstArenaPauseGuard pause;
-              variant.discriminant = to_shared_expr(expr());
+              variant.discriminant = to_shared_expr(ParseExpression());
             }
             variant.span.end = variant.discriminant->span.end;
-            if (at("wraps") || at("{")) {
-              s.fail("E0003",
+            if (At("wraps") || At("{")) {
+              source_.fail("E0003",
                      "a variant with a discriminant cannot have payload fields",
-                     peek().span);
+                     Peek().span);
             }
           }
           enumeration.variants.push_back(std::move(variant));
-          if (!eat(",")) {
+          if (!Eat(",")) {
             break;
           }
         }
-        enumeration.span.end = need("}").span.end;
+        enumeration.span.end = Need("}").span.end;
         m.enumerations.push_back(std::move(enumeration));
         continue;
       }
-      if (eat("distinct")) {
+      if (Eat("distinct")) {
         // H3.1c (spec section 5, section 20 `distinct`): `[pub] distinct D: T;`
         // = a record of one hidden field `repr: T` the checker / lowering treat
         // as T.
         Structure structure;
         structure.distinct = true;
         structure.span.start = f.span.start;
-        const auto distinct_name = identifier();
+        const auto distinct_name = ParseIdentifier();
         structure.name = distinct_name.text;
-        expect(Pending::Kind::Structure, structure.name);
+        Expect(Pending::Kind::kStructure, structure.name);
         structure.module_name = m.name;
         structure.public_symbol = f.public_symbol;
         structure.target_conditions = std::move(f.target_conditions);
-        attach_builtins(structure.annotations, annotations::Distinct);
-        need(":");
-        const auto repr_start = peek().span.start;
-        auto repr = type();
-        const auto end = need(";");
+        AttachBuiltins(structure.annotations, annotations::kDistinct);
+        Need(":");
+        const auto repr_start = Peek().span.start;
+        auto repr = ParseType();
+        const auto end = Need(";");
         structure.fields.push_back(
             {"repr", repr, {repr_start, end.span.start}, false});
         structure.span.end = end.span.end;
@@ -601,101 +601,101 @@ Module Parser::module() {
       // open distinct E: T (D-C240: T = c_int unless spelled); `c opaque N;` =
       // an incomplete C type (pointer use only).
       const bool c_enum =
-          at("c") && pos + 1 < ts.size() && ts[pos + 1].text == "enum";
+          At("c") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "enum";
       const bool c_opaque =
-          at("c") && pos + 1 < ts.size() && ts[pos + 1].text == "opaque";
+          At("c") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "opaque";
       if (c_enum || c_opaque) {
-        take();
-        take();
+        Take();
+        Take();
         Structure structure;
         structure.distinct = c_enum;
         structure.c_enum = c_enum;
         structure.c_opaque = c_opaque;
         structure.span.start = f.span.start;
-        const auto declared = identifier();
+        const auto declared = ParseIdentifier();
         structure.name = declared.text;
-        expect(Pending::Kind::Structure, structure.name);
+        Expect(Pending::Kind::kStructure, structure.name);
         structure.module_name = m.name;
         structure.public_symbol = f.public_symbol;
         structure.target_conditions = std::move(f.target_conditions);
-        attach_builtins(structure.annotations, annotations::Distinct);
+        AttachBuiltins(structure.annotations, annotations::kDistinct);
         if (c_opaque) {
-          structure.span.end = need(";").span.end;
+          structure.span.end = Need(";").span.end;
           m.structures.push_back(std::move(structure));
           continue;
         }
         Span repr_span = declared.span;
         Type repr{"c_int"};
-        if (eat(":")) {
-          const auto repr_start = peek().span.start;
-          repr = type();
-          repr_span = {repr_start, ts[pos - 1].span.end};
+        if (Eat(":")) {
+          const auto repr_start = Peek().span.start;
+          repr = ParseType();
+          repr_span = {repr_start, tokens_[position_ - 1].span.end};
         }
         structure.fields.push_back({"repr", repr, repr_span, false});
-        if (eat("impl")) {
-          conformance_list(m, Type{structure.name}, declared.span, false,
+        if (Eat("impl")) {
+          ParseConformanceList(m, Type{structure.name}, declared.span, false,
                            structure.target_conditions, m.structures.size());
         }
-        mark(need("{"), SyntaxLayout::Enum);
-        while (!at("}") && peek().kind != Token::End) {
-          const auto member = identifier();
-          need("=");
+        Mark(Need("{"), SyntaxLayout::kEnum);
+        while (!At("}") && Peek().kind != Token::kEnd) {
+          const auto member = ParseIdentifier();
+          Need("=");
           std::string value;
-          if (at("-")) {
-            mark(take(), SyntaxLayout::Prefix);
+          if (At("-")) {
+            Mark(Take(), SyntaxLayout::kPrefix);
             value = "-";
           }
-          const auto number = take();
-          if (number.kind != Token::Number) {
-            s.fail("E0003", "a c enum constant takes an integer literal",
+          const auto number = Take();
+          if (number.kind != Token::kNumber) {
+            source_.fail("E0003", "a c enum constant takes an integer literal",
                    number.span);
           }
           value += number.text;
           structure.c_enum_members.push_back(
               {member.text, value, {member.span.start, number.span.end}});
-          if (!eat(",")) {
+          if (!Eat(",")) {
             break;
           }
         }
-        structure.span.end = need("}").span.end;
+        structure.span.end = Need("}").span.end;
         m.structures.push_back(std::move(structure));
         continue;
       }
       // L-7 slice 1 (spec 13): `reflect struct` / `reflect c struct`.
       const bool reflect_struct =
-          at("reflect") && pos + 1 < ts.size() &&
-          (ts[pos + 1].text == "struct" ||
-           (ts[pos + 1].text == "c" && pos + 2 < ts.size() &&
-            ts[pos + 2].text == "struct"));
+          At("reflect") && position_ + 1 < tokens_.size() &&
+          (tokens_[position_ + 1].text == "struct" ||
+           (tokens_[position_ + 1].text == "c" && position_ + 2 < tokens_.size() &&
+            tokens_[position_ + 2].text == "struct"));
       if (reflect_struct) {
-        take();
+        Take();
       }
       // H3.1b2 (D-C57): `c struct` = a struct with target C layout; H3.1b3: `c
       // union` = the same record with every member at offset 0.
       const bool c_struct =
-          at("c") && pos + 1 < ts.size() && ts[pos + 1].text == "struct";
+          At("c") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "struct";
       const bool c_union =
-          at("c") && pos + 1 < ts.size() && ts[pos + 1].text == "union";
+          At("c") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "union";
       // R4b b6 (D113): `ref struct` = a struct that may hold borrows (`ref` is
       // a plain word elsewhere). DF.4a (spec 9 Linear): `linear struct` /
       // `linear ref struct` (`linear` is a plain word elsewhere).
       const bool linear_struct =
-          at("linear") && pos + 1 < ts.size() &&
-          (ts[pos + 1].text == "struct" ||
-           (ts[pos + 1].text == "ref" && pos + 2 < ts.size() &&
-            ts[pos + 2].text == "struct"));
+          At("linear") && position_ + 1 < tokens_.size() &&
+          (tokens_[position_ + 1].text == "struct" ||
+           (tokens_[position_ + 1].text == "ref" && position_ + 2 < tokens_.size() &&
+            tokens_[position_ + 2].text == "struct"));
       if (linear_struct) {
-        take();
+        Take();
       }
       const bool ref_struct =
-          at("ref") && pos + 1 < ts.size() && ts[pos + 1].text == "struct";
+          At("ref") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "struct";
       if (c_struct || c_union || ref_struct) {
-        take();
+        Take();
       }
       if (c_union) {
-        take();  // `union` is a plain word outside `c union`
+        Take();  // `union` is a plain word outside `c union`
       }
-      if (c_union || eat("struct")) {
+      if (c_union || Eat("struct")) {
         Structure structure;
         structure.c_layout = c_struct || c_union;
         structure.c_union = c_union;
@@ -703,70 +703,70 @@ Module Parser::module() {
         structure.ref_struct = ref_struct;
         structure.linear = linear_struct;
         structure.span.start = f.span.start;
-        const auto structure_name = identifier();
+        const auto structure_name = ParseIdentifier();
         structure.name = structure_name.text;
-        expect(Pending::Kind::Structure, structure.name);
+        Expect(Pending::Kind::kStructure, structure.name);
         structure.module_name = m.name;
         structure.public_symbol = f.public_symbol;
         structure.target_conditions = std::move(f.target_conditions);
-        attach_builtins(structure.annotations, c_union ? annotations::CUnion
+        AttachBuiltins(structure.annotations, c_union ? annotations::kCUnion
                                                : c_struct
-                                                   ? annotations::CStruct
-                                                   : annotations::Struct);
+                                                   ? annotations::kCStruct
+                                                   : annotations::kStruct);
         if (c_union) {
-          refuse_unattached();
+          RefuseUnattached();
         } else {
-          attach_user_annotations(structure.user_annotations);
+          AttachUserAnnotations(structure.user_annotations);
         }
-        structure.generics = generic_params();
+        structure.generics = ParseGenericParams();
         if (reflect_struct && !structure.generics.empty()) {
-          s.fail("E0901", "reflect of a generic struct is not implemented",
+          source_.fail("E0901", "reflect of a generic struct is not implemented",
                  structure_name.span);
         }
-        if (at(":")) {
+        if (At(":")) {
           // IS1 A2 (D706, D712): the legacy-list code is retired; `:` after a
           // type name is only a c enum representation.
-          s.fail("E0003",
+          source_.fail("E0003",
                  "legacy conformance list (`struct T: I`); write `struct T "
                  "impl I`",
-                 peek().span);
+                 Peek().span);
         }
-        if (eat("impl")) {
-          conformance_list(m, Type{structure.name}, structure_name.span, false,
+        if (Eat("impl")) {
+          ParseConformanceList(m, Type{structure.name}, structure_name.span, false,
                            structure.target_conditions, m.structures.size());
         }
-        mark(need("{"), SyntaxLayout::Members);
+        Mark(Need("{"), SyntaxLayout::kMembers);
         // RF2.d.2 (F-030): field types may project the struct's params
         // (`B.Device`).
-        type_parameter_names.clear();
+        type_parameter_names_.clear();
         for (const auto& g : structure.generics) {
-          type_parameter_names.push_back(g.name);
+          type_parameter_names_.push_back(g.name);
         }
         const bool gpu_record = std::any_of(
             structure.annotations.begin(), structure.annotations.end(),
             [](const BuiltinAnnotation& a) {
               return a.space == "layout" && a.name == "gpu";
             });
-        while (!at("}") && peek().kind != Token::End) {
+        while (!At("}") && Peek().kind != Token::kEnd) {
           std::vector<UserAnnotation> field_users;
-          auto field_annotations = field_builtins(
+          auto field_annotations = ParseFieldBuiltins(
               gpu_record, c_struct && !c_union, !c_union, &field_users);
           bool package = false;
-          bool visible = visibility(nullptr, &package);
-          auto name = identifier();
-          need(":");
-          auto field_type = type();
+          bool visible = ParseVisibility(nullptr, &package);
+          auto name = ParseIdentifier();
+          Need(":");
+          auto field_type = ParseType();
           E default_value;
-          if (at("=")) {  // RF1.a: `name: T = const_expr;` (spec section 9)
+          if (At("=")) {  // RF1.a: `name: T = const_expr;` (spec section 9)
             if (!structure.generics.empty()) {
-              s.fail("E0901",
+              source_.fail("E0901",
                      "field defaults on a generic struct are not supported yet",
-                     peek().span);
+                     Peek().span);
             }
-            take();
-            default_value = expr();
+            Take();
+            default_value = ParseExpression();
           }
-          auto end = need(";");
+          auto end = Need(";");
           structure.fields.push_back({name.text,
                                       field_type,
                                       {name.span.start, end.span.end},
@@ -787,144 +787,144 @@ Module Parser::module() {
             m.constants.back().target_conditions = structure.target_conditions;
           }
         }
-        type_parameter_names.clear();
-        structure.span.end = need("}").span.end;
+        type_parameter_names_.clear();
+        structure.span.end = Need("}").span.end;
         m.structures.push_back(std::move(structure));
         continue;
       }
       // R5.7b (D840): `unsafe interface I` (implementing it is the unsafe act).
-      const bool unsafe_interface = at("unsafe") && pos + 1 < ts.size() &&
-                                    ts[pos + 1].text == "interface";
+      const bool unsafe_interface = At("unsafe") && position_ + 1 < tokens_.size() &&
+                                    tokens_[position_ + 1].text == "interface";
       if (unsafe_interface) {
-        take();
+        Take();
       }
-      if (eat("interface")) {
+      if (Eat("interface")) {
         Interface interface;
-        attach_builtins(interface.annotations, annotations::Interface);
+        AttachBuiltins(interface.annotations, annotations::kInterface);
         interface.unsafe_interface = unsafe_interface;
         interface.span.start = f.span.start;
-        interface.name = identifier().text;
+        interface.name = ParseIdentifier().text;
         interface.module_name = m.name;
         interface.public_symbol = f.public_symbol;
         interface.target_conditions = std::move(f.target_conditions);
-        interface.generics = generic_params();
-        const size_t open = pos;
-        mark(need("{"), SyntaxLayout::Members);
-        while (!at("}") && peek().kind != Token::End) {
-          const size_t member_start = pos;
+        interface.generics = ParseGenericParams();
+        const size_t open = position_;
+        Mark(Need("{"), SyntaxLayout::kMembers);
+        while (!At("}") && Peek().kind != Token::kEnd) {
+          const size_t member_start = position_;
           try {
-            if (eat("type")) {
-              const size_t head = ts[pos - 1].span.start;
-              interface.types.push_back(associated_type(false));
+            if (Eat("type")) {
+              const size_t head = tokens_[position_ - 1].span.start;
+              interface.types.push_back(ParseAssociatedType(false));
               interface.types.back().head = head;
               continue;
             }
             // R4-11 (D1011): `const NAME: T;` (each conformance gives it).
-            if (eat("const")) {
+            if (Eat("const")) {
               AssociatedConst c;
-              c.head = ts[pos - 1].span.start;
-              auto name = identifier();
+              c.head = tokens_[position_ - 1].span.start;
+              auto name = ParseIdentifier();
               c.name = name.text;
               c.span = name.span;
-              need(":");
-              c.type = type();
-              if (at("=")) {
-                s.fail("E0901",
+              Need(":");
+              c.type = ParseType();
+              if (At("=")) {
+                source_.fail("E0901",
                        "a default value for an interface constant is not "
                        "supported; each conformance writes `const T." +
                            c.name + ": .. = ..;`",
-                       peek().span);
+                       Peek().span);
               }
-              c.span.end = need(";").span.end;
+              c.span.end = Need(";").span.end;
               interface.constants.push_back(std::move(c));
               continue;
             }
             // DF.3b (D124): `ref type X;` lets a conformance's X borrow.
-            if (at("ref") && pos + 1 < ts.size() &&
-                ts[pos + 1].text == "type") {
-              const size_t head = ts[pos].span.start;
-              take();
-              take();
-              interface.types.push_back(associated_type(false));
+            if (At("ref") && position_ + 1 < tokens_.size() &&
+                tokens_[position_ + 1].text == "type") {
+              const size_t head = tokens_[position_].span.start;
+              Take();
+              Take();
+              interface.types.push_back(ParseAssociatedType(false));
               interface.types.back().ref = true;
               interface.types.back().head = head;
               continue;
             }
             Function requirement;
-            requirement.span = peek().span;
+            requirement.span = Peek().span;
             bool req_async = false;
-            if (at("async") && pos + 1 < ts.size() &&
-                (ts[pos + 1].text == "fn" || ts[pos + 1].text == "unsafe" ||
-                 (ts[pos + 1].text == "gen" && pos + 2 < ts.size() &&
-                  ts[pos + 2].text == "fn"))) {
-              const Span async_span = take().span;
-              if (at("gen") && pos + 1 < ts.size() &&
-                  ts[pos + 1].text == "fn") {
+            if (At("async") && position_ + 1 < tokens_.size() &&
+                (tokens_[position_ + 1].text == "fn" || tokens_[position_ + 1].text == "unsafe" ||
+                 (tokens_[position_ + 1].text == "gen" && position_ + 2 < tokens_.size() &&
+                  tokens_[position_ + 2].text == "fn"))) {
+              const Span async_span = Take().span;
+              if (At("gen") && position_ + 1 < tokens_.size() &&
+                  tokens_[position_ + 1].text == "fn") {
                 Span gen_span = async_span;
-                gen_span.end = take().span.end;
-                fail_async_generator(gen_span,
+                gen_span.end = Take().span.end;
+                FailAsyncGenerator(gen_span,
                                      "`async gen fn` has been removed");
               }
               req_async = true;
             }
-            requirement.unsafe_function = eat("unsafe");
-            if (!req_async && at("async") && pos + 1 < ts.size() &&
-                (ts[pos + 1].text == "fn" ||
-                 (ts[pos + 1].text == "gen" && pos + 2 < ts.size() &&
-                  ts[pos + 2].text == "fn"))) {
-              const Span async_span = take().span;
-              if (at("gen") && pos + 1 < ts.size() &&
-                  ts[pos + 1].text == "fn") {
+            requirement.unsafe_function = Eat("unsafe");
+            if (!req_async && At("async") && position_ + 1 < tokens_.size() &&
+                (tokens_[position_ + 1].text == "fn" ||
+                 (tokens_[position_ + 1].text == "gen" && position_ + 2 < tokens_.size() &&
+                  tokens_[position_ + 2].text == "fn"))) {
+              const Span async_span = Take().span;
+              if (At("gen") && position_ + 1 < tokens_.size() &&
+                  tokens_[position_ + 1].text == "fn") {
                 Span gen_span = async_span;
-                gen_span.end = take().span.end;
-                fail_async_generator(gen_span,
+                gen_span.end = Take().span.end;
+                FailAsyncGenerator(gen_span,
                                      "`async gen fn` has been removed");
               }
               req_async = true;
             }
-            if (at("gen") && pos + 1 < ts.size() && ts[pos + 1].text == "fn") {
-              const Span gen_span = take().span;
-              fail_note(
+            if (At("gen") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "fn") {
+              const Span gen_span = Take().span;
+              FailNote(
                   "E0901", "`gen fn` has been removed", gen_span,
                   "implement `std::iter::Iterator` with `type Item = ...;` "
                   "instead");
             }
-            need("fn");
-            auto name = identifier();
+            Need("fn");
+            auto name = ParseIdentifier();
             requirement.name = name.text;
-            signature(requirement);
+            ParseSignature(requirement);
             if (!requirement.parameters.empty() &&
                 requirement.parameters.back().params) {
-              s.fail("E0901",
+              source_.fail("E0901",
                      "a `params` interface requirement is not supported yet",
                      requirement.parameters.back().span);
             }
             if (requirement.receiver_view_written) {
-              s.fail("E0901",
+              source_.fail("E0901",
                      "interface requirements cannot declare a receiver view",
                      requirement.receiver_view_span);
             }
-            if (at("{")) {
-              requirement.body = block();
+            if (At("{")) {
+              requirement.body = ParseBlock();
               requirement.has_default_body = true;
               requirement.span.end = requirement.body->span.end;
             } else {
-              requirement.span.end = need(";").span.end;
+              requirement.span.end = Need(";").span.end;
             }
             requirement.async_function = req_async;
             // A requirement's `<T>` scopes its own signature/body, keeping
             // interface generics.
-            type_parameter_names.clear();
+            type_parameter_names_.clear();
             for (const auto& g : interface.generics) {
-              type_parameter_names.push_back(g.name);
+              type_parameter_names_.push_back(g.name);
             }
             interface.requirements.push_back(std::move(requirement));
           } catch (const Stop&) {
             // c2 slice 4: a failed member resyncs to the next one; the
             // interface stays poisoned so impls and uses of it stay quiet.
-            type_parameter_names.clear();
+            type_parameter_names_.clear();
             for (const auto& g : interface.generics) {
-              type_parameter_names.push_back(g.name);
+              type_parameter_names_.push_back(g.name);
             }
             if (RecoverMember(open, member_start) == Recovery::kPropagate) {
               throw;
@@ -932,233 +932,233 @@ Module Parser::module() {
             interface.poisoned = interface.placeholder = true;
           }
         }
-        type_parameter_names.clear();
+        type_parameter_names_.clear();
         // An interface cut off by the end of input stays by name, poisoned
         // (D227).
-        if (!at("}")) {
+        if (!At("}")) {
           interface.poisoned = interface.placeholder = true;
         }
         m.interfaces.push_back(std::move(interface));
-        m.interfaces.back().span.end = need("}").span.end;
+        m.interfaces.back().span.end = Need("}").span.end;
         continue;
       }
       bool c_storage = false;  // R6a.7 slice 4: `extern C let / var`
-      if ((at("extern") || at("export")) && pos + 1 < ts.size() &&
-          ts[pos + 1].kind == Token::Word) {
+      if ((At("extern") || At("export")) && position_ + 1 < tokens_.size() &&
+          tokens_[position_ + 1].kind == Token::kWord) {
         // R6a.1 (spec 14): `extern C fn f(..): R;` / `export C [unsafe] fn
         // f(..) {..}`. H6.1: `extern <abi> fn` / `export <abi> fn`, any ABI
         // name (spec 15).
-        const auto keyword = take();
-        const auto abi_token = take();
-        f.abi = abi_word(keyword.text, abi_token);
-        c_storage = keyword.text == "extern" && (at("let") || at("var"));
+        const auto keyword = Take();
+        const auto abi_token = Take();
+        f.abi = AbiWord(keyword.text, abi_token);
+        c_storage = keyword.text == "extern" && (At("let") || At("var"));
         if (c_storage && f.abi != Abi::C) {
-          s.fail("E0610",
+          source_.fail("E0610",
                  "C storage takes no calling convention: write `extern C " +
-                     peek().text + "`",
+                     Peek().text + "`",
                  abi_token.span);
         }
-        if (!c_storage && !at("fn") &&
-            !(at("unsafe") && pos + 1 < ts.size() &&
-              ts[pos + 1].text == "fn")) {
-          s.fail(
+        if (!c_storage && !At("fn") &&
+            !(At("unsafe") && position_ + 1 < tokens_.size() &&
+              tokens_[position_ + 1].text == "fn")) {
+          source_.fail(
               "E0610",
-              "`" + keyword.text + ' ' + abi_token.text + ' ' + peek().text +
+              "`" + keyword.text + ' ' + abi_token.text + ' ' + Peek().text +
                   "` is not implemented; only C functions and `extern C let / "
                   "var` are",
-              peek().span);
+              Peek().span);
         }
         f.c_abi = keyword.text == "extern" ? Function::CAbi::Extern
                                            : Function::CAbi::Export;
         // Spec 14: an imported call needs an unsafe block, scalars included.
         f.unsafe_function = f.c_abi == Function::CAbi::Extern;
         if (!c_storage) {
-          attach_builtins(f.annotations, annotations::CFunction);  // R6a.8
-          attach_user_annotations(f.user_annotations);
+          AttachBuiltins(f.annotations, annotations::kCFunction);  // R6a.8
+          AttachUserAnnotations(f.user_annotations);
         }
       }
-      if (!at("fn")) {
+      if (!At("fn")) {
         // R8.5 (spec 12 rule 8): `[pub] thread_local static NAME: T = init;`,
         // one copy per thread (T need not be Share; no cleanup, E0862).
         bool per_thread = false;
-        if (at("thread_local") && pos + 1 < ts.size() &&
-            ts[pos + 1].text == "static" && !c_storage) {
-          take();
+        if (At("thread_local") && position_ + 1 < tokens_.size() &&
+            tokens_[position_ + 1].text == "static" && !c_storage) {
+          Take();
           per_thread = true;
         }
-        if (at("static") && !c_storage) {
+        if (At("static") && !c_storage) {
           // H4.3 (spec 12 rule 8): `[pub] static NAME: T = init;`, one global
           // the program shares; T Share + constant init are checked (E0862).
           GlobalDeclaration global;
           global.span.start = declaration_start;
-          take();
+          Take();
           global.is_static = true;
           global.per_thread = per_thread;
           global.public_symbol = f.public_symbol;
           global.target_conditions = std::move(f.target_conditions);
-          attach_builtins(global.annotations, annotations::Static);
+          AttachBuiltins(global.annotations, annotations::kStatic);
           for (const auto& a : global.annotations) {
             if (a.space == "link") {
-              s.fail("E0901",
+              source_.fail("E0901",
                      "@link:: directives on a static are not implemented",
                      a.span);
             }
           }
-          global.name = identifier().text;
-          need(":");
-          global.annotation = type();
-          need("=");
-          global.initializer = expr();
-          global.span.end = need(";").span.end;
+          global.name = ParseIdentifier().text;
+          Need(":");
+          global.annotation = ParseType();
+          Need("=");
+          global.initializer = ParseExpression();
+          global.span.end = Need(";").span.end;
           m.globals.push_back(std::move(global));
           continue;
         }
-        if (at("var") || at("let")) {
+        if (At("var") || At("let")) {
           GlobalDeclaration global;
           global.span.start = declaration_start;
-          global.mutable_binding = take().text == "var";
+          global.mutable_binding = Take().text == "var";
           global.public_symbol = f.public_symbol;
           global.target_conditions = std::move(f.target_conditions);
-          attach_builtins(global.annotations, annotations::Static);
+          AttachBuiltins(global.annotations, annotations::kStatic);
           for (const auto& a : global.annotations) {
             if (a.space == "layout" && a.name == "align") {
               // H4.3: only a `static` has storage to align.
-              s.fail("E0801",
+              source_.fail("E0801",
                      "'@layout::align' attaches to a `static`, not a module "
                      "let / var",
                      a.span);
             }
             if (!c_storage && a.space == "link" && a.name == "name") {
               // Spec 15: `@link::name` only on `export` / `extern` items.
-              s.fail("E0801",
+              source_.fail("E0801",
                      "@link::name attaches to extern / export C fn, extern C "
                      "let / var",
                      a.span);
             }
           }
-          global.name = identifier().text;
-          if (eat(":")) {
-            global.annotation = type();
+          global.name = ParseIdentifier().text;
+          if (Eat(":")) {
+            global.annotation = ParseType();
           }
           global.c_extern = c_storage;
           if (c_storage) {
             // Spec 14: an imported declaration names its C type and has no
             // initializer (the storage is defined by the C side).
             if (!global.annotation) {
-              s.fail("E0603",
+              source_.fail("E0603",
                      "an `extern C " +
                          std::string(global.mutable_binding ? "var" : "let") +
                          "` needs its C type: `name: T;`",
-                     peek().span);
+                     Peek().span);
             }
-            if (at("=")) {
-              s.fail("E0603",
+            if (At("=")) {
+              source_.fail("E0603",
                      "an imported C global has no initializer; the C side "
                      "defines it",
-                     peek().span);
+                     Peek().span);
             }
-            global.span.end = need(";").span.end;
+            global.span.end = Need(";").span.end;
             m.globals.push_back(std::move(global));
             continue;
           }
-          need("=");
-          global.initializer = expr();
-          global.span.end = need(";").span.end;
+          Need("=");
+          global.initializer = ParseExpression();
+          global.span.end = Need(";").span.end;
           m.globals.push_back(std::move(global));
           continue;
         }
-        if (eat("drop")) {
+        if (Eat("drop")) {
           if (f.public_symbol) {
-            s.fail("E0003", "a destructor has no 'pub' modifier", f.span);
+            source_.fail("E0003", "a destructor has no 'pub' modifier", f.span);
           }
           f.destructor_target = "<pending>";
         }
       }
-      if (conformance_statement_start() && f.destructor_target.empty()) {
+      if (ConformanceStatementStart() && f.destructor_target.empty()) {
         // IS1 A1 (spec 20 `conformance_stmt`): `T impl I<..>;` at module scope.
         // An item that starts with a type name: a type, then keyword `impl`.
-        const Span start = peek().span;
+        const Span start = Peek().span;
         // H4.1b (D-H4.2): `Name<T: B, ..>` = a bounded head (marker
         // conditions); the checker refuses it on any interface but Share /
         // Transfer.
         std::vector<GenericParam> bounded;
         Type target;
-        if (bounded_statement_head()) {
-          target = Type{path()};
-          bounded = generic_params();
+        if (BoundedStatementHead()) {
+          target = Type{ParsePath()};
+          bounded = ParseGenericParams();
         } else {
-          target = type();
+          target = ParseType();
         }
-        const Span target_span{start.start, ts[pos - 1].span.end};
-        if (!eat("impl")) {
-          s.fail("E0003", "expected function or constant declaration", start);
+        const Span target_span{start.start, tokens_[position_ - 1].span.end};
+        if (!Eat("impl")) {
+          source_.fail("E0003", "expected function or constant declaration", start);
         }
         if (f.public_symbol) {
-          s.fail("E0003", "a conformance statement has no 'pub'", f.span);
+          source_.fail("E0003", "a conformance statement has no 'pub'", f.span);
         }
         const size_t first = m.conformances.size();
-        conformance_list(m, target, target_span, true, f.target_conditions);
+        ParseConformanceList(m, target, target_span, true, f.target_conditions);
         for (size_t k = first; k < m.conformances.size(); ++k) {
           m.conformances[k].statement_generics = bounded;
         }
-        const auto semi = need(";");
+        const auto semi = Need(";");
         if (m.conformances.size() == first + 1) {
           m.conformances[first].statement_span = {start.start, semi.span.end};
         }
         continue;
       }
       bool written_unsafe = false;
-      if (at("unsafe") && pos + 1 < ts.size() && ts[pos + 1].text == "fn") {
-        take();
+      if (At("unsafe") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "fn") {
+        Take();
         f.unsafe_function = true;
         written_unsafe = true;
       }
-      if (at("async") && pos + 1 < ts.size() &&
-          (ts[pos + 1].text == "fn" ||
-           (ts[pos + 1].text == "gen" && pos + 2 < ts.size() &&
-            ts[pos + 2].text == "fn"))) {
-        Span async_gen_span = take().span;
-        if (eat("gen")) {
-          async_gen_span.end = ts[pos - 1].span.end;
-          fail_async_generator(async_gen_span,
+      if (At("async") && position_ + 1 < tokens_.size() &&
+          (tokens_[position_ + 1].text == "fn" ||
+           (tokens_[position_ + 1].text == "gen" && position_ + 2 < tokens_.size() &&
+            tokens_[position_ + 2].text == "fn"))) {
+        Span async_gen_span = Take().span;
+        if (Eat("gen")) {
+          async_gen_span.end = tokens_[position_ - 1].span.end;
+          FailAsyncGenerator(async_gen_span,
                                "`async gen fn` has been removed");
         }
         f.async_function = true;
-      } else if (at("gen") && pos + 1 < ts.size() && ts[pos + 1].text == "fn") {
-        const Span gen_span = take().span;
-        fail_note(
+      } else if (At("gen") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "fn") {
+        const Span gen_span = Take().span;
+        FailNote(
             "E0901", "`gen fn` has been removed", gen_span,
             "implement `std::iter::Iterator` with `type Item = ...;` instead");
       }
-      if (!at("fn")) {
+      if (!At("fn")) {
         // SA.11 (D-C305): Rust's `impl I for T` / `unsafe impl` is no item: the
         // plain E0003 plus the AX note naming the Agni conformance form.
-        if (at("impl") || (at("unsafe") && pos + 1 < ts.size() &&
-                           ts[pos + 1].text == "impl")) {
-          fail_note(
-              "E0003", "expected function or constant declaration", peek().span,
+        if (At("impl") || (At("unsafe") && position_ + 1 < tokens_.size() &&
+                           tokens_[position_ + 1].text == "impl")) {
+          FailNote(
+              "E0003", "expected function or constant declaration", Peek().span,
               "a conformance is declared on the type: `struct T impl I { .. }` "
               "(or the statement `T impl I;`, `impl unsafe I` for an unsafe "
               "interface) with each method at module scope as `fn T.m`");
         }
-        static const std::set<std::string> later = {
+        static const std::set<std::string> kLater = {
             "enum",   "drop",    "c",   "extern", "export",
             "unsafe", "reflect", "var", "let"};
-        if (later.contains(peek().text)) {
-          s.fail("E0901",
-                 "declaration feature '" + peek().text + "' is not implemented",
-                 peek().span);
+        if (kLater.contains(Peek().text)) {
+          source_.fail("E0901",
+                 "declaration feature '" + Peek().text + "' is not implemented",
+                 Peek().span);
         }
-        s.fail("E0003", "expected function or constant declaration",
-               peek().span);
+        source_.fail("E0003", "expected function or constant declaration",
+               Peek().span);
       }
       if (f.c_abi == Function::CAbi::None) {
         // SA.6 slice 3 (D-C296): `@runtime::builtin` on a plain fn.
-        attach_builtins(f.annotations, annotations::Function);
+        AttachBuiltins(f.annotations, annotations::kFunction);
         if (!f.destructor_target.empty()) {
-          refuse_unattached();
+          RefuseUnattached();
         } else {
-          attach_user_annotations(f.user_annotations);
+          AttachUserAnnotations(f.user_annotations);
         }
         f.builtin = std::ranges::any_of(f.annotations, [](const auto& a) {
           return a.space == "runtime" && a.name == "builtin";
@@ -1167,11 +1167,11 @@ Module Parser::module() {
         for (const auto& a : f.annotations) {
           if (a.space == "task") {
             if (!f.async_function) {
-              s.fail("E0801", directive_name(a) + " attaches to an async fn",
+              source_.fail("E0801", DirectiveName(a) + " attaches to an async fn",
                      a.span);
             }
             if (task_policy) {
-              s.fail("E0803", "choose either @task::local or @task::no_share",
+              source_.fail("E0803", "choose either @task::local or @task::no_share",
                      a.span);
             }
             task_policy = true;
@@ -1179,7 +1179,7 @@ Module Parser::module() {
           if (a.space == "codegen" &&
               (a.name == "inline" || a.name == "noinline")) {
             if (!f.inline_hint.empty() && f.inline_hint != a.name) {
-              s.fail("E0803",
+              source_.fail("E0803",
                      "choose either @codegen::inline or @codegen::noinline",
                      a.span);
             }
@@ -1192,42 +1192,42 @@ Module Parser::module() {
           }
         }
       }
-      need("fn");
+      Need("fn");
       size_t definition_qualifiers = 0;
-      f.name = path(&definition_qualifiers);
-      const size_t owner_start = pos;
-      auto owner_args = skip_owner_args();
+      f.name = ParsePath(&definition_qualifiers);
+      const size_t owner_start = position_;
+      auto owner_args = SkipOwnerArgs();
       std::vector<std::string> respell;
-      if (owner_args && !layout && bare_owner_params(owner_start, respell)) {
+      if (owner_args && !layout_ && ParseBareOwnerParams(owner_start, respell)) {
         // RF2.d.3 (D1071): `fn List<T>.clear` on `struct List<linear T>`
         // narrows the member to non-linear T; the checker keeps E0419 for any
         // other owner.
-        const size_t after = pos;
-        pos = owner_start;
-        f.owner_bounds_span = peek().span;
-        f.owner_bounds = generic_params();
-        pos = after;
-      } else if (owner_args && bounded_owner_args(owner_start)) {
+        const size_t after = position_;
+        position_ = owner_start;
+        f.owner_bounds_span = Peek().span;
+        f.owner_bounds = ParseGenericParams();
+        position_ = after;
+      } else if (owner_args && BoundedOwnerArgs(owner_start)) {
         // R5c.1 (D-R5c.11): `fn Slice<T: ops::Eq>.contains` re-spells the
         // owner's params to add bounds; the checker matches them against the
         // owner.
-        pos = owner_start;
-        f.owner_bounds_span = peek().span;
-        f.owner_bounds = generic_params();
+        position_ = owner_start;
+        f.owner_bounds_span = Peek().span;
+        f.owner_bounds = ParseGenericParams();
         owner_args.reset();
-      } else if (owner_args && layout) {
+      } else if (owner_args && layout_) {
         // R5c.1 slice 3: the formatter keeps a plain `fn Owner<T>.m` (E0419 in
         // the checker) as written, so its tokens go through the layout as type
         // args (fmt-cx `type_arguments`).
-        pos = owner_start;
-        type_arguments();
+        position_ = owner_start;
+        ParseTypeArguments();
       }
-      if (at(".")) {
+      if (At(".")) {
         // IS1 A1: `fn q::Sq.m` (module-qualified receiver) and
         // `fn Vec3.Mul<f32>.mul` (interface qualifier) keep their paths.
-        const size_t tail_start = pos;
-        auto tail = receiver_tail();
-        record_owner_args(m, owner_args, "fn", f.name, tail_start);
+        const size_t tail_start = position_;
+        auto tail = ParseReceiverTail();
+        RecordOwnerArgs(m, owner_args, "fn", f.name, tail_start);
         if (owner_args && !respell.empty()) {
           m.explicit_owner_args.back().respell = std::move(respell);
         }
@@ -1237,27 +1237,27 @@ Module Parser::module() {
         }
         f.name += '.' + tail.name.text;
       } else if (definition_qualifiers) {
-        s.fail(
+        source_.fail(
             "E0003",
             "define functions inside their module; members use 'Type.member'",
-            {f.span.start, ts[pos - 1].span.end});
+            {f.span.start, tokens_[position_ - 1].span.end});
       }
-      if (at(".") || at("::")) {
-        s.fail("E0003",
+      if (At(".") || At("::")) {
+        source_.fail("E0003",
                "define a member with 'fn Type.member', inside its module",
-               peek().span);
+               Peek().span);
       }
       if (!f.destructor_target.empty()) {
         f.destructor_target = f.name;
         f.name = "$drop." + f.name;
       } else {
-        expect(Pending::Kind::Function, f.name);  // destructors are never named
+        Expect(Pending::Kind::kFunction, f.name);  // destructors are never named
       }
-      signature(f);
+      ParseSignature(f);
       for (const auto& p : f.parameters) {
-        local_names.push_back(p.name);
+        local_names_.push_back(p.name);
       }
-      if (f.c_abi == Function::CAbi::Extern && (at("{") || at("=>"))) {
+      if (f.c_abi == Function::CAbi::Extern && (At("{") || At("=>"))) {
         // H6.1 (spec 15): the body form `extern <abi> fn f(..) {..}` is a local
         // Agni fn with a foreign convention (a callback / thunk), safe to call
         // unless written `unsafe`.
@@ -1269,83 +1269,83 @@ Module Parser::module() {
         // compiler,
         // `@runtime::builtin`). An empty block keeps passes that walk bodies
         // uniform; checker + lowering skip it.
-        if (at("{") || at("=>")) {
-          s.fail("E0603",
+        if (At("{") || At("=>")) {
+          source_.fail("E0603",
                  "a `@runtime::builtin` fn has no body; end it with ';'",
-                 peek().span);
+                 Peek().span);
         }
-        auto end = need(";");
+        auto end = Need(";");
         auto empty = make_stmt();
         empty->kind = Stmt::Block;
         empty->span = end.span;
         f.body = std::move(empty);
-        type_parameter_names.clear();
+        type_parameter_names_.clear();
         f.span.end = end.span.end;
         m.functions.push_back(std::move(f));
         continue;
       }
-      const size_t resyncs_before = resyncs;
+      const size_t resyncs_before = resyncs_;
       try {
-        if (at_lazy_body() && portable_signature(f)) {
+        if (AtLazyBody() && PortableSignature(f)) {
           // P2 b4 slice 2: a body the lexer skipped (lex_skipping).
-          const auto skipped = take();
+          const auto skipped = Take();
           auto empty = make_stmt();
           empty->kind = Stmt::Block;
           empty->span = skipped.span;
           f.body = std::move(empty);
           f.lazy_body = skipped.span;
           f.body_portable = true;
-        } else if (decl_only_skippable(f) && try_skip_decl_only_body(f)) {
+        } else if (DeclOnlySkippable(f) && TrySkipDeclOnlyBody(f)) {
           // L5.3 Part 1: declaration-only std parse skips balanced `{..}`
           // bodies.
-        } else if (at("=>")) {
-          f.body = expression_body(f);
+        } else if (At("=>")) {
+          f.body = ParseExpressionBody(f);
         } else {
-          const auto mark = body_mark();
-          f.body = block();
-          f.body_portable = portable_signature(f) && body_unchanged(mark);
+          const auto mark = SaveBodyMark();
+          f.body = ParseBlock();
+          f.body_portable = PortableSignature(f) && BodyUnchanged(mark);
         }
       } catch (const Stop&) {
-        type_parameter_names.clear();
+        type_parameter_names_.clear();
         if (f.destructor_target.empty()) {
-          partial = std::move(f);
+          partial_ = std::move(f);
         }
         throw;
       }
-      type_parameter_names.clear();
-      f.partial_body = resyncs != resyncs_before;
+      type_parameter_names_.clear();
+      f.partial_body = resyncs_ != resyncs_before;
       f.span.end = f.body->span.end;
       m.functions.push_back(std::move(f));
     } catch (const Stop&) {
       if (Recover(origin, RecoverySite::kDeclaration) == Recovery::kPropagate) {
         throw;
       }
-      keep_failed(m);
+      KeepFailed(m);
     }
   }
-  refuse_unattached();
+  RefuseUnattached();
   // R4d d3 slice 4: literal order (`$closure<N>`), so an enclosing closure's
   // body checks (and rewrites the nested literal) before the nested one, which
   // finishes parsing first.
-  std::ranges::stable_sort(closures, {}, [](const Function& f) {
+  std::ranges::stable_sort(closures_, {}, [](const Function& f) {
     return std::stoul(f.name.substr(std::string_view("$closure").size()));
   });
-  for (auto& closure : closures) {
+  for (auto& closure : closures_) {
     m.functions.push_back(std::move(closure));
   }
-  closures.clear();
-  if (range_value_used) {
+  closures_.clear();
+  if (range_value_used_) {
     m.imports.push_back(
         {lang_item_spec(LangItem::Range).path, range_alias, {}, {}, false});
   }
-  if (inclusive_range_used) {
+  if (inclusive_range_used_) {
     m.imports.push_back({lang_item_spec(LangItem::RangeInclusive).path,
                          inclusive_range_alias,
                          {},
                          {},
                          false});
   }
-  if (layout_query_used && m.name != "std.memory.core") {
+  if (layout_query_used_ && m.name != "std.memory.core") {
     m.imports.push_back({"std.memory.core.size_of", "$size_of", {}, {}, false});
     m.imports.push_back(
         {"std.memory.core.align_of", "$align_of", {}, {}, false});
@@ -1355,13 +1355,13 @@ Module Parser::module() {
   return m;
 }
 
-Function Parser::test_declaration(const Module& m, size_t start,
+Function Parser::ParseTestDeclaration(const Module& m, size_t start,
                                   std::vector<TargetPredicate> conditions) {
   Function f;
   f.test = true;
   f.span = {start, start};
   f.target_conditions = std::move(conditions);
-  attach_builtins(f.annotations, annotations::Test);
+  AttachBuiltins(f.annotations, annotations::kTest);
   for (const auto& a : f.annotations) {
     if (a.space == "test" && a.name == "serial") {
       f.test_serial = true;
@@ -1371,24 +1371,24 @@ Function Parser::test_declaration(const Module& m, size_t start,
                          a.more_texts.end());
     }
   }
-  take();  // `test`
-  const auto literal = take();
-  f.test_name = decode_text(s, literal);
+  Take();  // `test`
+  const auto literal = Take();
+  f.test_name = DecodeText(source_, literal);
   if (f.test_name.empty() || std::ranges::any_of(f.test_name, [](char c) {
         return static_cast<unsigned char>(c) < 0x20 || c == 0x7f;
       })) {
-    s.fail("E0880",
+    source_.fail("E0880",
            "a test name is a non-empty string without control characters",
            literal.span);
   }
-  if (eat("panics")) {
-    const auto code = take();
-    const bool valid = code.kind == Token::Word && code.text.size() == 5 &&
+  if (Eat("panics")) {
+    const auto code = Take();
+    const bool valid = code.kind == Token::kWord && code.text.size() == 5 &&
                        code.text[0] == 'P' &&
                        std::all_of(code.text.begin() + 1, code.text.end(),
                                    [](char c) { return c >= '0' && c <= '9'; });
     if (!valid) {
-      s.fail("E0880", "expected a panic code such as P0001 after 'panics'",
+      source_.fail("E0880", "expected a panic code such as P0001 after 'panics'",
              code.span);
     }
     f.test_panics = code.text;
@@ -1397,32 +1397,32 @@ Function Parser::test_declaration(const Module& m, size_t start,
   for (const auto& other : m.functions) {
     tests += other.test ? 1 : 0;
     if (other.test && other.test_name == f.test_name) {
-      s.fail("E0880",
+      source_.fail("E0880",
              "duplicate test name '" + f.test_name + "' in this module",
              literal.span);
     }
   }
   f.name = "$test" + std::to_string(tests);
-  const size_t resyncs_before = resyncs;
-  f.body = block();
-  f.partial_body = resyncs != resyncs_before;
+  const size_t resyncs_before = resyncs_;
+  f.body = ParseBlock();
+  f.partial_body = resyncs_ != resyncs_before;
   f.span.end = f.body->span.end;
   return f;
 }
 
-Function Parser::bench_declaration(const Module& m, size_t start,
+Function Parser::BenchDeclaration(const Module& m, size_t start,
                                    std::vector<TargetPredicate> conditions) {
   Function f;
   f.bench = true;
   f.span = {start, start};
   f.target_conditions = std::move(conditions);
-  take();  // `bench`
-  const auto literal = take();
-  f.test_name = decode_text(s, literal);
+  Take();  // `bench`
+  const auto literal = Take();
+  f.test_name = DecodeText(source_, literal);
   if (f.test_name.empty() || std::ranges::any_of(f.test_name, [](char c) {
         return static_cast<unsigned char>(c) < 0x20 || c == 0x7f;
       })) {
-    s.fail("E0880",
+    source_.fail("E0880",
            "a bench name is a non-empty string without control characters",
            literal.span);
   }
@@ -1430,21 +1430,21 @@ Function Parser::bench_declaration(const Module& m, size_t start,
   for (const auto& other : m.functions) {
     benches += other.bench ? 1 : 0;
     if (other.bench && other.test_name == f.test_name) {
-      s.fail("E0880",
+      source_.fail("E0880",
              "duplicate bench name '" + f.test_name + "' in this module",
              literal.span);
     }
   }
   f.name = "$bench" + std::to_string(benches);
-  signature(f);
+  ParseSignature(f);
   if (!f.generics.empty() || f.parameters.size() != 1 ||
       f.result.form != Type::Named || f.result.name != "void") {
-    s.fail("E0880",
+    source_.fail("E0880",
            "a bench takes one parameter `(b: &mut test::Bencher)` and returns "
            "void",
            literal.span);
   }
-  const size_t resyncs_before = resyncs;
+  const size_t resyncs_before = resyncs_;
   {
     // Keep the parameter visible only inside the bench. Restoring the
     // previous vector must not allocate while unwinding a failed body.
@@ -1452,82 +1452,82 @@ Function Parser::bench_declaration(const Module& m, size_t start,
       Parser& parser;
       std::vector<std::string> saved;
       ~BenchScope() {
-        parser.local_names = std::move(saved);
-        parser.type_parameter_names.clear();
+        parser.local_names_ = std::move(saved);
+        parser.type_parameter_names_.clear();
       }
-    } scope{*this, local_names};
-    local_names.push_back(f.parameters[0].name);
-    f.body = block();
+    } scope{*this, local_names_};
+    local_names_.push_back(f.parameters[0].name);
+    f.body = ParseBlock();
   }
-  f.partial_body = resyncs != resyncs_before;
+  f.partial_body = resyncs_ != resyncs_before;
   f.span.end = f.body->span.end;
   return f;
 }
 
-void Parser::keep_failed(Module& m) {
-  const Span span{pending.start,
-                  pos > 0 ? ts[pos - 1].span.end : pending.start};
+void Parser::KeepFailed(Module& m) {
+  const Span span{pending_.start,
+                  position_ > 0 ? tokens_[position_ - 1].span.end : pending_.start};
   auto empty_body = [&] {
     auto body = make_stmt();
     body->kind = Stmt::Block;
     body->span = {span.end, span.end};
     return body;
   };
-  if (partial) {
-    partial->partial_body = true;
-    partial->body = empty_body();
-    partial->span.end = span.end;
-    m.functions.push_back(std::move(*partial));
-    partial.reset();
+  if (partial_) {
+    partial_->partial_body = true;
+    partial_->body = empty_body();
+    partial_->span.end = span.end;
+    m.functions.push_back(std::move(*partial_));
+    partial_.reset();
     return;
   }
-  switch (pending.kind) {
-    case Pending::Kind::None:
+  switch (pending_.kind) {
+    case Pending::Kind::kNone:
       return;
-    case Pending::Kind::Function: {
+    case Pending::Kind::kFunction: {
       Function f;
-      f.name = pending.name;
+      f.name = pending_.name;
       f.span = span;
-      f.public_symbol = pending.visible;
+      f.public_symbol = pending_.visible;
       f.result = Type{"void"};
       f.body = empty_body();
-      f.target_conditions = std::move(pending.conditions);
+      f.target_conditions = std::move(pending_.conditions);
       f.poisoned = f.placeholder = true;
       m.functions.push_back(std::move(f));
       return;
     }
-    case Pending::Kind::Constant: {
-      Constant c{pending.name, {}, Type{}, nullptr, span, pending.visible};
-      c.target_conditions = std::move(pending.conditions);
+    case Pending::Kind::kConstant: {
+      Constant c{pending_.name, {}, Type{}, nullptr, span, pending_.visible};
+      c.target_conditions = std::move(pending_.conditions);
       c.poisoned = c.placeholder = true;
       m.constants.push_back(std::move(c));
       return;
     }
-    case Pending::Kind::Alias: {
-      TypeAlias alias{pending.name, Type{}, span, pending.visible};
-      alias.target_conditions = std::move(pending.conditions);
+    case Pending::Kind::kAlias: {
+      TypeAlias alias{pending_.name, Type{}, span, pending_.visible};
+      alias.target_conditions = std::move(pending_.conditions);
       alias.poisoned = alias.placeholder = true;
       m.aliases.push_back(std::move(alias));
       return;
     }
-    case Pending::Kind::Structure: {
+    case Pending::Kind::kStructure: {
       Structure structure;
-      structure.name = pending.name;
+      structure.name = pending_.name;
       structure.module_name = m.name;
       structure.span = span;
-      structure.public_symbol = pending.visible;
-      structure.target_conditions = std::move(pending.conditions);
+      structure.public_symbol = pending_.visible;
+      structure.target_conditions = std::move(pending_.conditions);
       structure.poisoned = structure.placeholder = true;
       m.structures.push_back(std::move(structure));
       return;
     }
-    case Pending::Kind::Enumeration: {
+    case Pending::Kind::kEnumeration: {
       Enumeration enumeration;
-      enumeration.name = pending.name;
+      enumeration.name = pending_.name;
       enumeration.module_name = m.name;
       enumeration.span = span;
-      enumeration.public_symbol = pending.visible;
-      enumeration.target_conditions = std::move(pending.conditions);
+      enumeration.public_symbol = pending_.visible;
+      enumeration.target_conditions = std::move(pending_.conditions);
       enumeration.poisoned = enumeration.placeholder = true;
       m.enumerations.push_back(std::move(enumeration));
       return;

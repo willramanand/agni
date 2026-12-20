@@ -69,12 +69,12 @@ fn plain_skippable(x: i32): i32 {
 )";
     Source s_full{"ranges_full.agni", src, {}};
     s_full.validate();
-    Module m_full = parse(s_full, lex(s_full));
+    Module m_full = Parse(s_full, Lex(s_full));
     check_or_die(s_full.diagnostics.empty(), "ranges full parse clean");
 
     Source s_decl{"ranges_decl.agni", src, {}};
     s_decl.validate();
-    Module m_decl = parse_decl_only(s_decl, lex(s_decl));
+    Module m_decl = ParseDeclOnly(s_decl, Lex(s_decl));
     check_or_die(s_decl.diagnostics.empty(), "ranges decl parse clean");
 
     check_or_die(!has_import_alias(m_full, "$Range"),
@@ -102,7 +102,7 @@ fn plain_skippable(x: i32): i32 {
     check_or_die(skip_fn && skip_fn->lazy_body.end != 0,
                  "plain_skippable must skip");
     AstArenaScope scope(m_decl.arena.get());
-    check_or_die(parse_lazy_body(s_decl, *skip_fn),
+    check_or_die(ParseLazyBody(s_decl, *skip_fn),
                  "plain_skippable lazy reparse");
   }
 
@@ -132,7 +132,7 @@ drop fn Foo(self: &mut Foo) {}
 )";
     Source s{"closures.agni", src, {}};
     s.validate();
-    Module m = parse_decl_only(s, lex(s));
+    Module m = ParseDeclOnly(s, Lex(s));
     check_or_die(s.diagnostics.empty(), "closures parse clean");
     check_or_die(has_closure_fn(m),
                  "decl_only must preserve lifted $closureN functions");
@@ -169,7 +169,7 @@ drop fn Foo(self: &mut Foo) {}
     check_or_die(f_inc && f_inc->lazy_body.end != 0, "Foo.inc must skip");
 
     AstArenaScope scope(m.arena.get());
-    check_or_die(parse_lazy_body(s, *f_inc),
+    check_or_die(ParseLazyBody(s, *f_inc),
                  "Foo.inc lazy reparse must succeed");
   }
 
@@ -186,13 +186,13 @@ drop fn Foo(self: &mut Foo) {}
 
     Source e_decl{"app.agni", entry_text, {}};
     e_decl.validate();
-    Module m_decl_entry = parse(e_decl, lex(e_decl));
+    Module m_decl_entry = Parse(e_decl, Lex(e_decl));
     Program p_decl = load_program_decl_only_std(e_decl, std::move(m_decl_entry),
                                                 app_root, nullptr, cfg);
 
     Source e_full{"app.agni", entry_text, {}};
     e_full.validate();
-    Module m_full_entry = parse(e_full, lex(e_full));
+    Module m_full_entry = Parse(e_full, Lex(e_full));
     Program p_full =
         load_program(e_full, std::move(m_full_entry), app_root, nullptr, cfg);
 
@@ -226,7 +226,7 @@ drop fn Foo(self: &mut Foo) {}
           if (f.lazy_body.end != 0) {
             ++std_skipped;
             check_or_die(
-                parse_lazy_body(*du.source, f),
+                ParseLazyBody(*du.source, f),
                 "every decl_only skipped std body must reparse cleanly");
             ++std_reparsed;
           }
@@ -242,7 +242,7 @@ drop fn Foo(self: &mut Foo) {}
     // Reload decl-only (since we reparsed above) and verify snapshot refusal.
     Source e_decl2{"app2.agni", entry_text, {}};
     e_decl2.validate();
-    Module m_decl2 = parse(e_decl2, lex(e_decl2));
+    Module m_decl2 = Parse(e_decl2, Lex(e_decl2));
     Program p_decl2 = load_program_decl_only_std(e_decl2, std::move(m_decl2),
                                                  app_root, nullptr, cfg);
     Digest secret{};

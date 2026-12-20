@@ -23,7 +23,7 @@ namespace crux {
 // run starts its own line after whitespace W; every content line starts with W
 // (blank lines may be shorter), W is removed, the first and last newline are
 // not part of the value, CRLF reads as LF (D561).
-static std::string decode_raw(Source& source, const Token& token,
+static std::string DecodeRaw(Source& source, const Token& token,
                               const std::vector<RawHoleMark>* marks = nullptr) {
   const std::string_view text = token.text;
   const size_t quotes = text.find_first_not_of('"');
@@ -111,15 +111,15 @@ static std::string decode_raw(Source& source, const Token& token,
   }
   return result;
 }
-std::string decode_raw_masked(Source& source, const Token& token,
+std::string DecodeRawMasked(Source& source, const Token& token,
                               const std::vector<RawHoleMark>& marks) {
-  return decode_raw(source, token, &marks);
+  return DecodeRaw(source, token, &marks);
 }
-std::string decode_text(Source& source, const Token& token) {
-  if (token.kind == Token::Text && token.text.starts_with("\"\"\"")) {
-    return decode_raw(source, token);
+std::string DecodeText(Source& source, const Token& token) {
+  if (token.kind == Token::kText && token.text.starts_with("\"\"\"")) {
+    return DecodeRaw(source, token);
   }
-  if (token.kind != Token::Text || token.text.size() < 2 ||
+  if (token.kind != Token::kText || token.text.size() < 2 ||
       token.text.front() != '"' || token.text.back() != '"') {
     source.fail("E0007", "expected a complete text literal", token.span);
   }
@@ -190,15 +190,15 @@ std::string decode_text(Source& source, const Token& token) {
   }
   return result;
 }
-std::string decode_c_text(Source& source, const Token& token) {
-  if (token.kind != Token::Text || token.text.size() < 3 ||
+std::string DecodeCText(Source& source, const Token& token) {
+  if (token.kind != Token::kText || token.text.size() < 3 ||
       (token.text.front() != 'c' && token.text.front() != 'w')) {
     source.fail("E0007", "expected a complete C string literal", token.span);
   }
   const Token body{token.text.substr(1),
                    {token.span.start + 1, token.span.end},
-                   Token::Text};
-  auto result = decode_text(source, body);
+                   Token::kText};
+  auto result = DecodeText(source, body);
   if (const auto nul = result.find('\0'); nul != std::string::npos) {
     source.fail("E0010",
                 "a C string literal cannot contain a NUL (`\\0`): C reads it "
@@ -208,15 +208,15 @@ std::string decode_c_text(Source& source, const Token& token) {
   }
   return result;
 }
-static uint32_t hex_digit(char d) {
+static uint32_t HexDigit(char d) {
   return d >= '0' && d <= '9'   ? static_cast<uint32_t>(d - '0')
          : d >= 'a' && d <= 'f' ? static_cast<uint32_t>(d - 'a' + 10)
          : d >= 'A' && d <= 'F' ? static_cast<uint32_t>(d - 'A' + 10)
                                 : 16;
 }
-std::string decode_byte_text(Source& source, const Token& token) {
+std::string DecodeByteText(Source& source, const Token& token) {
   const std::string_view text = token.text;
-  if (token.kind != Token::Text || text.size() < 3 ||
+  if (token.kind != Token::kText || text.size() < 3 ||
       !text.starts_with("b\"") || text.back() != '"') {
     source.fail("E0007", "expected a complete byte string literal", token.span);
   }
@@ -256,8 +256,8 @@ std::string decode_byte_text(Source& source, const Token& token) {
     } else if (e == '\\' || e == '"' || e == '\'') {
       result += e;
     } else if (e == 'x') {
-      const uint32_t high = i + 2 < text.size() ? hex_digit(text[i + 1]) : 16;
-      const uint32_t low = i + 3 < text.size() ? hex_digit(text[i + 2]) : 16;
+      const uint32_t high = i + 2 < text.size() ? HexDigit(text[i + 1]) : 16;
+      const uint32_t low = i + 3 < text.size() ? HexDigit(text[i + 2]) : 16;
       if (high == 16 || low == 16) {
         source.fail("E0007", "a byte escape is \\x and exactly two hex digits",
                     where(escape, i + 3));
@@ -276,7 +276,7 @@ std::string decode_byte_text(Source& source, const Token& token) {
   }
   return result;
 }
-uint32_t scan_char_literal(Source& source, size_t& at) {
+uint32_t ScanCharLiteral(Source& source, size_t& at) {
   const std::string& text = source.text;
   const size_t start = at;
   const bool byte = text[at] == 'b';
@@ -311,8 +311,8 @@ uint32_t scan_char_literal(Source& source, size_t& at) {
       value = static_cast<unsigned char>(c);
     } else if (c == 'x' && byte) {
       // R6a.9g (D-C281): `b'\xNN'` names any byte, 0x00..=0xFF.
-      const uint32_t high = at < text.size() ? hex_digit(text[at]) : 16;
-      const uint32_t low = at + 1 < text.size() ? hex_digit(text[at + 1]) : 16;
+      const uint32_t high = at < text.size() ? HexDigit(text[at]) : 16;
+      const uint32_t low = at + 1 < text.size() ? HexDigit(text[at + 1]) : 16;
       if (high == 16 || low == 16) {
         fail("a byte escape is \\x and exactly two hex digits");
       }
@@ -327,7 +327,7 @@ uint32_t scan_char_literal(Source& source, size_t& at) {
       ++at;
       size_t digits = 0;
       while (at < text.size() && text[at] != '}') {
-        const uint32_t digit = hex_digit(text[at]);
+        const uint32_t digit = HexDigit(text[at]);
         if (digit == 16 || ++digits > 6) {
           fail("invalid Unicode escape: 1 to 6 hex digits inside \\u{...}");
         }

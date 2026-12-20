@@ -20,7 +20,7 @@ std::string joined(const std::string& text, const std::vector<crux::Span>& spans
     return out;
 }
 void expect(const std::string& text, const std::string& expected) {
-    const auto got = joined(text, crux::module_declaration_path(text));
+    const auto got = joined(text, crux::ModuleDeclarationPath(text));
     if (got != expected) {
         std::fprintf(stderr, "'%s': expected '%s', got '%s'\n", text.c_str(), expected.c_str(),
                      got.c_str());

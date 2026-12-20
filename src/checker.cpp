@@ -98,6 +98,7 @@
 #include "syntax/identifier.h"
 #include "syntax/parser.h"
 #include "syntax/path_spans.h"
+#include "syntax/selection.h"
 #include "target.hpp"
 #include "transform/async_transform.h"
 #include "typed_walk.hpp"
@@ -1082,7 +1083,7 @@ void emit_deprecation_warning(const Program& program, const Unit& unit, Source& 
     if (is_w0937_suppressed(src, span)) {
         return;
     }
-    std::string msg = annotations::format_deprecation_message(item_name, info);
+    std::string msg = annotations::FormatDeprecationMessage(item_name, info);
     for (const auto& w : src.warnings) {
         if (w.code == diagnostic_rules::deprecated_use.code && w.span.start == span.start &&
             w.span.end == span.end && w.message == msg) {
@@ -1616,10 +1617,10 @@ void fold_directive_constants(Program& program, Unit& unit,
             source.fail("E0802", message, a.constant_span);
         }
         const auto value = static_cast<uint64_t>(*found->expr->constant);
-        const auto* entry = annotations::find(a.space, a.name);
-        if (entry && entry->argument == annotations::Argument::BitWidth) {
+        const auto* entry = annotations::Find(a.space, a.name);
+        if (entry && entry->argument == annotations::Argument::kBitWidth) {
             // H3.3a: the width range depends on the field type (check_bitfield, E0842).
-        } else if (value == 0 || (value & (value - 1)) != 0 || value > annotations::max_alignment) {
+        } else if (value == 0 || (value & (value - 1)) != 0 || value > annotations::kMaxAlignment) {
             source.fail("E0802",
                         shown + " takes a power of two from 1 to 2^32; '" + *a.constant + "' is " +
                             std::to_string(value),
@@ -2660,7 +2661,7 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
             std::string inner;
             if (!marker_rule(program, field.type, kind, walk, why ? &inner : nullptr)) {
                 return fail([&] {
-                    if (walk.origins && valid_identifier(field.name)) {
+                    if (walk.origins && ValidIdentifier(field.name)) {
                         walk.origin(program, module, field.span, capture ? "capture" : "field",
                                     std::string(capture ? "capture '" : "field '") + field.name +
                                         "' of type " +
@@ -3599,7 +3600,7 @@ Diagnostic missing_name(const Source& source, diagnostic_rules::Rule rule, const
         "Check the spelling and scope of this name. Import a public declaration before using it.");
     auto& facts = *diagnostic.facts;
     facts.place = name;
-    if (const auto path = module_declaration_path(source.text); !path.empty()) {
+    if (const auto path = ModuleDeclarationPath(source.text); !path.empty()) {
         facts.origin.push_back({"scope", source.locate({path.front().start, path.back().end}),
                                 "this module sets the scope for imports"});
     }
@@ -3675,7 +3676,7 @@ std::optional<Wide> find_checked_int_constant(Program& program, Unit& unit, cons
         for (const auto& u : program.units) {
             if (&u->module == target && u->source) {
                 annotations::DeprecationInfo info;
-                if (annotations::parse_leading_deprecation(u->source->text, constant.span.start,
+                if (annotations::ParseLeadingDeprecation(u->source->text, constant.span.start,
                                                            constant.span.end, info)) {
                     emit_deprecation_warning(program, unit, source, span, constant.name, info,
                                              &constant);
@@ -4804,7 +4805,7 @@ void finish_alias(Program& program, Unit& owner, TypeAlias& alias, size_t outer_
     auto resolved = [&] {
         annotations::DeprecationInfo dep_info;
         const bool self_deprecated =
-            owner.source && annotations::parse_leading_deprecation(
+            owner.source && annotations::ParseLeadingDeprecation(
                                 owner.source->text, alias.span.start, alias.span.end, dep_info);
         const DeprecatedSuppressGuard dep_guard(self_deprecated);
         Resolving resolving{active_alias_targets_resolving(program)};
@@ -5232,10 +5233,10 @@ Span generic_name_span(const Source& source, const std::string& path, const Type
     }
     const auto before = args.front().span.start;
     const auto name = path.substr(path.rfind('.') + 1);
-    auto at = identifier_before(source.text, before, '<');
+    auto at = IdentifierBefore(source.text, before, '<');
     if (!at.end || source.text.compare(at.start, at.end - at.start, name) != 0) {
         // Comments between the name and the argument can interrupt the backwards scan.
-        at = identifier_span(source.text, {fallback.start, before}, name);
+        at = IdentifierSpan(source.text, {fallback.start, before}, name);
     }
     return at.end ? at : fallback;
 }
@@ -5369,7 +5370,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
     if (alias) {
         if (const auto& owner = owner_unit(program, *target); owner.source) {
             annotations::DeprecationInfo info;
-            if (annotations::parse_leading_deprecation(owner.source->text, alias->span.start,
+            if (annotations::ParseLeadingDeprecation(owner.source->text, alias->span.start,
                                                        alias->span.end, info)) {
                 auto& src = active_unit_source(unit);
                 emit_deprecation_warning(program, unit, src,
@@ -7621,7 +7622,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         }
         if (const auto& owner = owner_unit(program, *target); owner.source) {
             annotations::DeprecationInfo info;
-            if (annotations::parse_leading_deprecation(owner.source->text, alias.span.start,
+            if (annotations::ParseLeadingDeprecation(owner.source->text, alias.span.start,
                                                        alias.span.end, info)) {
                 emit_deprecation_warning(program, unit, active_unit_source(unit), span, alias.name,
                                          info, &alias);
@@ -10076,7 +10077,7 @@ class Checker {
         }
         const auto& v = base.variants[variant_idx];
         annotations::DeprecationInfo info;
-        if (annotations::parse_leading_deprecation(owner->source->text, v.span.start, v.span.end,
+        if (annotations::ParseLeadingDeprecation(owner->source->text, v.span.start, v.span.end,
                                                    info)) {
             emit_deprecation_warning(program, unit, s, span, base.name + "." + v.name, info, &v);
         }
@@ -10086,7 +10087,7 @@ class Checker {
             return;
         }
         annotations::DeprecationInfo info;
-        if (annotations::parse_leading_deprecation(owner->source->text, c.span.start, c.span.end,
+        if (annotations::ParseLeadingDeprecation(owner->source->text, c.span.start, c.span.end,
                                                    info)) {
             emit_deprecation_warning(program, unit, s, span, c.name, info, &c);
         }
@@ -10938,7 +10939,7 @@ class Checker {
                 std::string message = "enum variant '";
                 message.append(tag).append("' is inactive in this configuration (needs");
                 for (const auto& condition : variant.target_conditions) {
-                    message.append(" ").append(annotation_text(condition));
+                    message.append(" ").append(TargetAnnotationText(condition));
                 }
                 message.append(")");
                 s.fail("E0100", message, span);
@@ -10973,7 +10974,7 @@ class Checker {
             std::vector<std::string> result;
             result.reserve(conditions.size());
             for (const auto& condition : conditions) {
-                result.push_back(annotation_text(condition));
+                result.push_back(TargetAnnotationText(condition));
             }
             std::sort(result.begin(), result.end());
             result.erase(std::unique(result.begin(), result.end()), result.end());
@@ -13106,7 +13107,7 @@ class Checker {
                     resolve_type(program, unit, owner, at);
                     if (path.size() < e->text.size() && !e->type_args->empty()) {
                         const auto member = e->text.substr(path.size() + 1);
-                        const auto where = identifier_span(
+                        const auto where = IdentifierSpan(
                             s.text, {e->type_args->back().span.end, e->span.end}, member);
                         s.fail("E0100", "unknown member '" + member + "' on type '" + path + "'",
                                where.end ? where : at);
@@ -13317,7 +13318,7 @@ class Checker {
             probe_name(name);
             if (alias == "memory" && dot != std::string::npos &&
                 memory_layout_query(std::string_view(name).substr(dot + 1))) {
-                const auto at = identifier_span(s.text, span, alias);
+                const auto at = IdentifierSpan(s.text, span, alias);
                 s.fail(diagnostic_rules::with_subject(
                     s, "E0110", "unknown module alias 'memory': add `import std::memory;`",
                     at.end ? at : span, MissingModule{alias}));
@@ -20265,7 +20266,7 @@ class Checker {
             if (field == structure.fields.end()) {
                 return;
             }
-            const auto use = member_after(
+            const auto use = MemberAfter(
                 s.text, step->kind == Expr::Member ? step->args[0]->span.end : step->span.start);
             if (const auto* owner = unit_named(structure.module_name)) {
                 index_link(use, describe(*owner, structure, *field));
@@ -24543,7 +24544,7 @@ class Checker {
                            e->args[i]->span);
                 }
                 {
-                    Span fspan = identifier_before(s.text, e->args[i]->span.start, ':');
+                    Span fspan = IdentifierBefore(s.text, e->args[i]->span.start, ':');
                     if (fspan.end <= fspan.start) {
                         fspan = e->args[i]->span;
                     }
@@ -25059,7 +25060,7 @@ class Checker {
             if (const auto info = find_deprecation(f.annotations)) {
                 Span use_span = e->span;
                 if (instance && !e->args.empty() && e->args[0]->span.end < e->span.end) {
-                    const Span m = member_after(s.text, e->args[0]->span.end);
+                    const Span m = MemberAfter(s.text, e->args[0]->span.end);
                     if (m.end > m.start) {
                         use_span = m;
                     }
@@ -25695,7 +25696,7 @@ class Checker {
     // SA.6 slice 2 (D-C295): the stream kind fn `leaf` of `home` declares by
     // `@runtime::print("kind")` (the choice's index), none when it carries no such annotation.
     static std::optional<uint64_t> print_stream(const Module& home, const std::string& leaf) {
-        const auto* entry = annotations::find("runtime", "print");
+        const auto* entry = annotations::Find("runtime", "print");
         for (const auto& f : home.functions) {
             if (f.name != leaf) {
                 continue;
@@ -25932,7 +25933,7 @@ class Checker {
         }
         if (inclusive) {
             // HX1.4 (L627, L1636): a RangeInclusive value ending at the type max stops there.
-            auto flag = inclusive_range_step(
+            auto flag = InclusiveRangeStep(
                 loop, [&](Span span) { return range_field("start", span); },
                 [&](Span span) { return range_field("end", span); }, counter + "$g", head);
             st.statements.insert(st.statements.end() - 1, std::move(flag));
@@ -27413,7 +27414,7 @@ class Checker {
     }
     // Links every qualifier of `name` (modules, then types) and returns the identifier spans.
     std::vector<Span> index_qualifiers(const std::string& name, Span span) {
-        auto segments = path_spans(s.text, span.start, span.end);
+        auto segments = PathSpans(s.text, span.start, span.end);
         const auto parts = path_parts(name);
         if (segments.size() == parts.size() + 1 &&
             s.text.compare(segments.front().start, segments.front().end - segments.front().start,
@@ -27472,7 +27473,7 @@ class Checker {
             }
             return;
         }
-        const auto at = identifier_span(s.text, span, name);
+        const auto at = IdentifierSpan(s.text, span, name);
         if (at.end <= at.start) {
             return;
         }
@@ -27517,7 +27518,7 @@ class Checker {
         if (!program.resolutions || e.args.empty()) {
             return;
         }
-        Span at = member_after(s.text, e.args[0]->span.end);
+        Span at = MemberAfter(s.text, e.args[0]->span.end);
         if (e.args[0]->span.start == e.span.start && e.args[0]->span.end == e.span.end) {
             // Expanded `local.field.field` path: every node shares the whole path span.
             size_t depth = 0;
@@ -27529,7 +27530,7 @@ class Checker {
                     break;
                 }
             }
-            const auto segments = path_spans(s.text, e.span.start, e.span.end);
+            const auto segments = PathSpans(s.text, e.span.start, e.span.end);
             at = depth < segments.size() ? segments[depth] : Span{};
         }
         auto found = program.structures->find(e.args[0]->type.name);
@@ -27561,9 +27562,9 @@ class Checker {
         if (const auto bound = bound_requirements.find(&f); bound != bound_requirements.end()) {
             // A bound call links to the interface requirement (the LSP adds the impls); a static
             // `T.make(..)` / `T.I.make(..)` (R4-1 slice 3) on its last path segment.
-            const auto segments = path_spans(s.text, e.span.start, e.span.end);
+            const auto segments = PathSpans(s.text, e.span.start, e.span.end);
             const auto at = instance && !e.args.empty() && e.args[0]->span.end < e.span.end
-                                ? member_after(s.text, e.args[0]->span.end)
+                                ? MemberAfter(s.text, e.args[0]->span.end)
                             : segments.empty() ? Span{}
                                                : segments.back();
             attach_deref_trace(
@@ -27590,11 +27591,11 @@ class Checker {
         }
         if (instance && !e.args.empty() && e.args[0]->span.end < e.span.end) {
             attach_deref_trace(
-                index_link(member_after(s.text, e.args[0]->span.end), describe(*owner, f)),
+                index_link(MemberAfter(s.text, e.args[0]->span.end), describe(*owner, f)),
                 e.args[0].get());
             return;
         }
-        const auto segments = instance ? path_spans(s.text, e.span.start, e.span.end)
+        const auto segments = instance ? PathSpans(s.text, e.span.start, e.span.end)
                                        : index_qualifiers(e.text, e.span);
         if (!segments.empty()) {
             const auto ref_idx = index_link(segments.back(), describe(*owner, f));
@@ -27612,7 +27613,7 @@ class Checker {
     // `m::Pair<u8>.make()`: path_spans stops at `<`, so index_qualifiers never matched; link the
     // module and type segments before the type args (c-raw-mem-ed2, `memory::Uninit<u32>.new()`).
     void index_generic_type_path(const Expr& e) {
-        const auto segments = path_spans(s.text, e.span.start, e.span.end);
+        const auto segments = PathSpans(s.text, e.span.start, e.span.end);
         const auto parts = path_parts(e.text);
         if (segments.empty() || segments.size() + 1 != parts.size()) {
             return;
@@ -27717,7 +27718,7 @@ class Checker {
             }
         }
         for (size_t i = 0; i < e.args.size() && i < e.field_names.size(); ++i) {
-            const auto at = identifier_before(s.text, e.args[i]->span.start, ':');
+            const auto at = IdentifierBefore(s.text, e.args[i]->span.start, ':');
             for (const auto& field : found->second->fields) {
                 if (field.name == e.field_names[i] && at.end - at.start == field.name.size() &&
                     s.text.compare(at.start, at.end - at.start, field.name) == 0) {
@@ -27843,7 +27844,7 @@ class Checker {
         if (auto found = program.structures->find(e->args[0]->type.name);
             found != program.structures->end() && !found->second->tuple) {
             Span at = (!e->args.empty() && e->args[0]->span.end < e->span.end)
-                          ? member_after(s.text, e->args[0]->span.end)
+                          ? MemberAfter(s.text, e->args[0]->span.end)
                           : Span{};
             if (at.end <= at.start) {
                 at = e->span;
@@ -28960,7 +28961,7 @@ class Checker {
     void constant(Constant& c) {
         annotations::DeprecationInfo dep_info;
         const bool self_dep =
-            unit.source && annotations::parse_leading_deprecation(unit.source->text, c.span.start,
+            unit.source && annotations::ParseLeadingDeprecation(unit.source->text, c.span.start,
                                                                   c.span.end, dep_info);
         const DeprecatedSuppressGuard dep_guard(self_dep);
         if (functions.contains(c.name)) {
@@ -32933,7 +32934,7 @@ class Phases {
                     for (auto& variant : enumeration.variants) {
                         annotations::DeprecationInfo var_dep_info;
                         const bool var_dep =
-                            unit->source && annotations::parse_leading_deprecation(
+                            unit->source && annotations::ParseLeadingDeprecation(
                                                 unit->source->text, variant.span.start,
                                                 variant.span.end, var_dep_info);
                         const DeprecatedSuppressGuard var_dep_guard(var_dep);

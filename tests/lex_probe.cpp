@@ -143,9 +143,9 @@ std::vector<size_t> module_ends(const crux::Module& module) {
 int dump_roles(crux::Source& source) {
     try {
         source.validate();
-        const auto tokens = crux::lex(source);
+        const auto tokens = crux::Lex(source);
         crux::SyntaxLayout layout;
-        const auto module = crux::parse(source, tokens, &layout);
+        const auto module = crux::Parse(source, tokens, &layout);
         if (!source.diagnostics.empty()) {
             throw crux::Stop{};
         }
@@ -203,7 +203,7 @@ int main(int argc, char** argv) try {
         source.validate();
         // Tokens and trivia merged in source order; trivia kind = 8 + Trivia::Kind.
         std::vector<crux::Trivia> trivia;
-        const auto tokens = crux::lex(source, &trivia);
+        const auto tokens = crux::Lex(source, &trivia);
         size_t next_trivia = 0;
         for (const auto& token : tokens) {
             while (next_trivia < trivia.size() &&

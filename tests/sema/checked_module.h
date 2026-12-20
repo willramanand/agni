@@ -34,8 +34,8 @@ inline Program CheckModule(std::string_view body, bool expect_error = false,
   unit.source->text =
       "module " + std::string(module_name) + "; " + std::string(body);
   program.order = {0};
-  const auto tokens = lex(*unit.source);
-  unit.module = parse(*unit.source, tokens);
+  const auto tokens = Lex(*unit.source);
+  unit.module = Parse(*unit.source, tokens);
   Require(unit.source->diagnostics.empty(), "fixture failed to parse");
   bool stopped = false;
   try {

@@ -158,7 +158,7 @@ std::optional<Server::RenameTarget> Server::rename_target(Document& document, co
     const auto kind = found->kind;
     const bool aliasable = kind != SymbolReference::Local && kind != SymbolReference::Field &&
                            kind != SymbolReference::Variant && kind != SymbolReference::Method;
-    if (kind != SymbolReference::Module && !valid_identifier(declared)) {
+    if (kind != SymbolReference::Module && !ValidIdentifier(declared)) {
         return refuse("the declaration of '" + renamed.name + "' is not located");
     }
     if (!aliasable && renamed.name != declared) {
@@ -168,7 +168,7 @@ std::optional<Server::RenameTarget> Server::rename_target(Document& document, co
     if (!renamed.alias && kind == SymbolReference::Module) {
         return refuse("modules are renamed by moving their file");
     }
-    if (!valid_identifier(renamed.name)) {
+    if (!ValidIdentifier(renamed.name)) {
         return refuse("'" + renamed.name + "' is not an identifier");
     }
     if (!renamed.alias && !editable(path_key(fs::path(found->target)))) {
@@ -197,10 +197,10 @@ Json Server::rename(Document& document, const Json& params) {
         failure.emplace(RequestFailed, "cannot rename: " + std::move(why));
         return {};
     };
-    if (reserved_word(name)) {
+    if (ReservedWord(name)) {
         return refuse("'" + name + "' is a keyword");
     }
-    if (!valid_identifier(name)) {
+    if (!ValidIdentifier(name)) {
         return refuse("'" + name + "' is not an identifier");
     }
     if (is_builtin_type_name(name)) {

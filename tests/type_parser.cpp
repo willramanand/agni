@@ -41,7 +41,7 @@ void require(bool value, const char* message) {
 
 Type parameter(const std::string& spelling) {
     crux::Source source{"type-test.agni", "module types; fn f(value:" + spelling + "){}", {}};
-    auto module = crux::parse(source, crux::lex(source));
+    auto module = crux::Parse(source, crux::Lex(source));
     require(source.diagnostics.empty(), "unexpected type parse error");
     return module.functions.at(0).parameters.at(0).type;
 }
@@ -104,7 +104,7 @@ void declaration_capture_scopes() {
                            fn another(stale: i32) {}
                            bench "fresh" (b: &mut test::Bencher) { discard fn(): i32 => 2; })",
                         {}};
-    auto module = crux::parse(source, crux::lex(source));
+    auto module = crux::Parse(source, crux::Lex(source));
     require(source.diagnostics.empty(), "unexpected closure parse error");
     const auto& test = module.functions.at(4);
     const auto& bench = module.functions.at(5);
@@ -129,7 +129,7 @@ void sealed_method_closure_scopes() {
                            }
                            fn unrelated() { discard fn(v: T): T => v; })",
                         {}};
-    auto module = crux::parse(source, crux::lex(source));
+    auto module = crux::Parse(source, crux::Lex(source));
     require(source.diagnostics.empty(), "unexpected sealed method parse error");
     const auto& bounded = module.functions.at(4).generics;
     require(bounded.size() == 1 && bounded[0].name == "T" &&
@@ -209,10 +209,10 @@ void run() {
         "f(x:Result<i32,Result<i32,i32>>){var y:Result<i32,i32>=ok(x);discard y;}\n",
         {}};
     std::vector<crux::Trivia> trivia;
-    auto original_tokens = crux::lex(preserved, &trivia);
+    auto original_tokens = crux::Lex(preserved, &trivia);
     std::vector<crux::Span> pieces;
     for (const auto& token : original_tokens) {
-        if (token.kind != crux::Token::End) {
+        if (token.kind != crux::Token::kEnd) {
             pieces.push_back(token.span);
         }
     }
@@ -230,7 +230,7 @@ void run() {
     require(position == preserved.text.size(),
             "lossless token stream must include trailing trivia");
     crux::SyntaxLayout layout;
-    crux::parse(preserved, original_tokens, &layout);
+    crux::Parse(preserved, original_tokens, &layout);
     require(preserved.diagnostics.empty(), "layout collection must preserve parser acceptance");
     size_t previous = 0;
     for (const auto& token : layout.tokens) {
@@ -347,7 +347,7 @@ void run() {
     for (const auto& spelling : {"i32??", "i32? ?", "(i32?)??"}) {
         crux::Source source{
             "type-test.agni", "module types; fn f(value:" + std::string(spelling) + "){}", {}};
-        auto module = crux::parse(source, crux::lex(source));
+        auto module = crux::Parse(source, crux::Lex(source));
         require(!source.diagnostics.empty() && source.diagnostics[0].code == "E0003",
                 "repeated optional suffixes must be diagnosed");
     }

@@ -33,8 +33,8 @@ void AddUnit(Program& program, std::string_view text) {
   unit.storage = std::make_unique<Source>();
   unit.source = unit.storage.get();
   unit.source->text = text;
-  const auto tokens = lex(*unit.source);
-  unit.module = parse(*unit.source, tokens);
+  const auto tokens = Lex(*unit.source);
+  unit.module = Parse(*unit.source, tokens);
   unit.source->path = unit.module.name + ".agni";
 }
 

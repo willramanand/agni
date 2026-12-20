@@ -438,8 +438,8 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
           checks["types"] = "not_run";
           active = "syntax";
           candidate.reset();
-          auto fresh_tokens = lex(source);
-          module = parse(source, fresh_tokens);
+          auto fresh_tokens = Lex(source);
+          module = Parse(source, fresh_tokens);
         }
       }
     }

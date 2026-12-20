@@ -53,8 +53,8 @@ std::optional<StagedBodies> StageBodyChanges(
     std::vector<Token> new_tokens;
     try {
       item.source->validate();
-      new_tokens = lex(*item.source);
-      item.module = parse(*item.source, new_tokens);
+      new_tokens = Lex(*item.source);
+      item.module = Parse(*item.source, new_tokens);
       if (!item.source->diagnostics.empty()) {
         return std::nullopt;
       }
@@ -65,7 +65,7 @@ std::optional<StagedBodies> StageBodyChanges(
       tmp_unit.module = std::move(item.module);
       refuse_std_only(tmp_unit);
       std::optional<BuildConfig> pkg_build;
-      select_target(*tmp_unit.source, tmp_unit.module,
+      SelectTarget(*tmp_unit.source, tmp_unit.module,
                     program.build.for_package(old_unit.package_id, pkg_build),
                     item.inactive);
       if (!old_unit.package_id.empty()) {

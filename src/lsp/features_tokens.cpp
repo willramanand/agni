@@ -148,14 +148,14 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document, s
             return t.span.start < span.start;
         });
         while (at != lexed.end() && at->span.start < span.end &&
-               !(at->kind == crux::Token::Word && at->text == "import")) {
+               !(at->kind == crux::Token::kWord && at->text == "import")) {
             ++at;
         }
         if (at == lexed.end() || at->span.start >= span.end) {
             continue;
         }
         for (++at; at != lexed.end() && at + 1 != lexed.end() && at->span.end <= span.end &&
-                   at->kind == crux::Token::Word && (at + 1)->text == "::";
+                   at->kind == crux::Token::kWord && (at + 1)->text == "::";
              at += 2) {
             tokens.push_back({at->span.start, at->span.end, Namespace, 0});
         }
@@ -164,7 +164,7 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document, s
     if (analysis->program && !analysis->program->units.empty()) {
         const auto& unit = *analysis->program->units[0];
         for (const auto& type_path : analysis->layout.type_paths) {
-            const auto segments = path_spans(text, type_path.start, type_path.end);
+            const auto segments = PathSpans(text, type_path.start, type_path.end);
             std::string name;
             for (size_t i = 0; i < segments.size(); ++i) {
                 name += (i ? "." : "") +
@@ -233,7 +233,7 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document, s
     std::unique_ptr<Source> scratch;
     std::vector<Span> literals;
     for (const auto& token : analysis->layout.tokens) {
-        if (token.kind != crux::Token::Text || token.span.end > text.size()) {
+        if (token.kind != crux::Token::kText || token.span.end > text.size()) {
             continue;
         }
         if (!token.text.starts_with('$')) {
@@ -252,7 +252,7 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document, s
             literals.pop_back();
             std::vector<InterpolationHole> holes;
             try {
-                holes = interpolation_holes(*scratch, literal.start);
+                holes = InterpolationHoles(*scratch, literal.start);
             } catch (...) {
                 scratch->diagnostics.clear();
                 string_lines(literal.start, literal.end);
@@ -263,12 +263,12 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document, s
                 string_lines(hole_from, hole.open);
                 std::vector<crux::Token> inner;
                 try {
-                    inner = lex_interpolation_hole(*scratch, hole.open + 1, hole.split);
+                    inner = LexInterpolationHole(*scratch, hole.open + 1, hole.split);
                 } catch (...) {
                     scratch->diagnostics.clear();
                 }
                 for (const auto& part : inner) {
-                    if (part.kind != crux::Token::Text || part.span.end > hole.split) {
+                    if (part.kind != crux::Token::kText || part.span.end > hole.split) {
                         continue;
                     }
                     if (part.text.starts_with('$')) {

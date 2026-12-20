@@ -23,49 +23,49 @@
 
 namespace crux {
 
-using syntax_internal::lex_range;
+using syntax_internal::LexRange;
 using syntax_internal::Parser;
 
 // Test hook (c1 review): AGNI_INTERNAL_TYPE_SCAN=1 prints the tokens the
 // type-argument scans visited, so a test can show the scan stays linear in the
 // source (C++ parser only).
-static bool type_scan_report() {
-  static const bool report =
+static bool TypeScanReport() {
+  static const bool kReport =
       EnvironmentValue("AGNI_INTERNAL_TYPE_SCAN").value_or("") == "1";
-  return report;
+  return kReport;
 }
 namespace {
-Module parse_impl(Source& source, const std::vector<Token>& tokens,
+Module ParseImpl(Source& source, const std::vector<Token>& tokens,
                   SyntaxLayout* layout, bool decl_only_bodies) {
   auto arena = std::make_shared<AstArena>();
   Module result;
   {
     AstArenaScope scope(arena.get());
     Parser parser(source, tokens, layout, decl_only_bodies);
-    result = parser.module();
-    result.embeds = parser.take_embeds();
-    result.condition_blocks = parser.take_condition_blocks();
-    syntax_internal::FinishModule(result, tokens, parser.parsed_text_literals(),
-                                  parser.parsed_c_text_literals(),
+    result = parser.ParseModule();
+    result.embeds = parser.TakeEmbeds();
+    result.condition_blocks = parser.TakeConditionBlocks();
+    syntax_internal::FinishModule(result, tokens, parser.ParsedTextLiterals(),
+                                  parser.ParsedCTextLiterals(),
                                   layout != nullptr);
-    if (type_scan_report()) {
-      std::cerr << "type-scan " << parser.type_scan_tokens() << '\n';
-      std::cerr << "statement-scan " << parser.statement_scan_tokens() << '\n';
+    if (TypeScanReport()) {
+      std::cerr << "type-scan " << parser.TypeScanTokens() << '\n';
+      std::cerr << "statement-scan " << parser.StatementScanTokens() << '\n';
     }
   }
   result.arena = std::move(arena);
   return result;
 }
 }  // namespace
-Module parse(Source& source, const std::vector<Token>& tokens,
+Module Parse(Source& source, const std::vector<Token>& tokens,
              SyntaxLayout* layout) {
-  return parse_impl(source, tokens, layout, false);
+  return ParseImpl(source, tokens, layout, false);
 }
-Module parse_decl_only(Source& source, const std::vector<Token>& tokens,
+Module ParseDeclOnly(Source& source, const std::vector<Token>& tokens,
                        SyntaxLayout* layout) {
-  return parse_impl(source, tokens, layout, true);
+  return ParseImpl(source, tokens, layout, true);
 }
-bool parse_lazy_body(Source& source, Function& f) {
+bool ParseLazyBody(Source& source, Function& f) {
   const Span span = f.lazy_body;
   if (span.end <= span.start || span.end > source.text.size()) {
     return false;
@@ -74,10 +74,10 @@ bool parse_lazy_body(Source& source, Function& f) {
                warnings = source.warnings.size();
   S body;
   try {
-    const auto tokens = lex_range(source, span.start, span.end, nullptr);
+    const auto tokens = LexRange(source, span.start, span.end, nullptr);
     if (tokens.back().span.start == span.end) {
       Parser parser(source, tokens, nullptr);
-      body = parser.lazy_body(f);
+      body = parser.ParseLazyBody(f);
     }
   } catch (const Stop&) {
     body = nullptr;

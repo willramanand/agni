@@ -188,7 +188,7 @@ class LangItemInventory(unittest.TestCase):
         for source, text in sources():
             if source == ('syntax/declarations.cpp' if 'syntax/declarations.cpp' in INDEX else 'parser.cpp'):
                 # Auto-import of size_of/align_of/offset_of skips std.memory.core itself.
-                text = text.replace('layout_query_used && m.name != "std.memory.core"', 'layout_query_used')
+                text = text.replace('layout_query_used_ && m.name != "std.memory.core"', 'layout_query_used_')
             for match in shortcut.finditer(text):
                 self.fail(f'{source} dispatches by builtin spelling: {match[0]}')
 

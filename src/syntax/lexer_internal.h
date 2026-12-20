@@ -12,10 +12,10 @@
 namespace crux {
 struct Source;
 namespace syntax_internal {
-inline bool alpha(char c) {
+inline bool Alpha(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
-inline bool digit(char c) { return c >= '0' && c <= '9'; }
+inline bool Digit(char c) { return c >= '0' && c <= '9'; }
 
 // Extent + holes of each interpolated literal one parse scanned, by its `$`
 // offset: a nested literal is scanned once, not again at every enclosing level
@@ -25,7 +25,7 @@ struct InterpolationScan {
   std::vector<InterpolationHole> holes;
 };
 using InterpolationScans = std::unordered_map<size_t, InterpolationScan>;
-size_t scan_interpolated(Source& s, size_t start,
+size_t ScanInterpolated(Source& s, size_t start,
                          std::vector<InterpolationHole>* holes,
                          size_t depth = 0, InterpolationScans* scans = nullptr);
 
@@ -34,7 +34,7 @@ size_t scan_interpolated(Source& s, size_t start,
 // token crosses n). With `scans` (a hole), a nested `$"` token keeps only its
 // opener as text: the parser reads it by span, and copying the whole literal at
 // every level would be quadratic.
-std::vector<Token> lex_range(Source& s, size_t i, size_t n,
+std::vector<Token> LexRange(Source& s, size_t i, size_t n,
                              std::vector<Trivia>* trivia,
                              InterpolationScans* scans = nullptr);
 

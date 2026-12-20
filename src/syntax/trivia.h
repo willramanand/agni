@@ -6,7 +6,7 @@
 namespace crux {
 
 struct Trivia {
-  enum Kind { Whitespace, LineComment, BlockComment, ByteOrderMark } kind;
+  enum Kind { kWhitespace, kLineComment, kBlockComment, kByteOrderMark } kind;
   Span span;
 };
 

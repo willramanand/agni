@@ -53,8 +53,8 @@ void fixture(const std::string& path) {
     text << in.rdbuf();
     crux::Source source{path, text.str(), {}};
     std::vector<crux::Trivia> trivia;
-    auto tokens = crux::lex(source, &trivia);
-    auto module = crux::parse(source, tokens);
+    auto tokens = crux::Lex(source, &trivia);
+    auto module = crux::Parse(source, tokens);
     require(source.diagnostics.empty(), "fixture parses");
     auto warnings = crux::doc::attach_doc_comments(source, tokens, trivia, module);
 
@@ -117,8 +117,8 @@ void edge_cases() {
                         "/// targeted\n@target::os(\"linux\")\nfn c() {}\n/// end",
                         {}};
     std::vector<crux::Trivia> trivia;
-    auto tokens = crux::lex(source, &trivia);
-    auto module = crux::parse(source, tokens);
+    auto tokens = crux::Lex(source, &trivia);
+    auto module = crux::Parse(source, tokens);
     require(source.diagnostics.empty(), "edge parses");
     auto warnings = crux::doc::attach_doc_comments(source, tokens, trivia, module);
     require(named(module.functions, "a").doc.end == 0, "//// is not doc");
@@ -136,8 +136,8 @@ void trailing_and_import() {
         "const B: i32 = 2;\n",
         {}};
     std::vector<crux::Trivia> trivia;
-    auto tokens = crux::lex(source, &trivia);
-    auto module = crux::parse(source, tokens);
+    auto tokens = crux::Lex(source, &trivia);
+    auto module = crux::Parse(source, tokens);
     require(source.diagnostics.empty(), "trail parses");
     auto warnings = crux::doc::attach_doc_comments(source, tokens, trivia, module);
     require(named(module.constants, "B").doc.end == 0, "trailing /// does not document B");
@@ -149,8 +149,8 @@ void trailing_and_import() {
 
 crux::Module parse_doc(crux::Source& source, std::vector<crux::Diagnostic>& warnings) {
     std::vector<crux::Trivia> trivia;
-    auto tokens = crux::lex(source, &trivia);
-    auto module = crux::parse(source, tokens);
+    auto tokens = crux::Lex(source, &trivia);
+    auto module = crux::Parse(source, tokens);
     require(source.diagnostics.empty(), source.path + " parses");
     warnings = crux::doc::attach_doc_comments(source, tokens, trivia, module);
     return module;

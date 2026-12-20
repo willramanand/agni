@@ -109,8 +109,8 @@ void emit_diag(const Diagnostic& d, bool& first) {
 void Analyze(Source& entry, Program& program, const fs::path& src_path,
              const TargetDescription& target) {
   try {
-    auto toks = lex(entry);
-    auto mod = parse(entry, toks);
+    auto toks = Lex(entry);
+    auto mod = Parse(entry, toks);
     program = load_program(entry, std::move(mod), src_path.parent_path(),
                            nullptr, target);
     check(program, true);

@@ -108,8 +108,8 @@ void BorrowChecker::suggest_argument_move(const Expr& e, const State& state,
     }
   }
   if (root->kind != Expr::Name || !root->link_name.empty() ||
-      root->symbol < 0 || !valid_identifier(root->text) ||
-      (direct_field && !valid_identifier(e.text))) {
+      root->symbol < 0 || !ValidIdentifier(root->text) ||
+      (direct_field && !ValidIdentifier(e.text))) {
     return;
   }
   const auto place = direct_field ? root->text + "." + e.text : root->text;
@@ -221,7 +221,7 @@ bool BorrowChecker::isolated_move(const Expr& e, const Expr& root,
 
 void BorrowChecker::reject_discard(const Expr& e, const Local& local,
                                    const char* message) const {
-  if (e.symbol < 0 || !e.link_name.empty() || !valid_identifier(e.text)) {
+  if (e.symbol < 0 || !e.link_name.empty() || !ValidIdentifier(e.text)) {
     return;
   }
   for (const auto& step : cfg.instructions) {
@@ -1524,7 +1524,7 @@ Value BorrowChecker::evaluate(const Expr& e, State& state, bool inspect) {
                   std::find(callee->borrow_sources_more->begin(),
                             callee->borrow_sources_more->end(),
                             i) != callee->borrow_sources_more->end()) {
-                if (valid_identifier(callee->parameters[i].name)) {
+                if (ValidIdentifier(callee->parameters[i].name)) {
                   info.borrowed_params.push_back(callee->parameters[i].name);
                 }
               }
@@ -1627,7 +1627,7 @@ Value BorrowChecker::evaluate(const Expr& e, State& state, bool inspect) {
                 (void)callee_u;
                 if (callee_fn &&
                     src_it->second < callee_fn->parameters.size() &&
-                    valid_identifier(
+                    ValidIdentifier(
                         callee_fn->parameters[src_it->second].name)) {
                   source_param = callee_fn->parameters[src_it->second].name;
                 }

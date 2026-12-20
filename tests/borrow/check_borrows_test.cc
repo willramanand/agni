@@ -50,7 +50,7 @@ void Run(const Case& test, bool dense) {
   auto& source = *unit.source;
   source.text = test.text;
   source.path = "flow.agni";
-  unit.module = parse(source, lex(source));
+  unit.module = Parse(source, Lex(source));
   program.order.push_back(0);
   check(program, false);
   Require(source.diagnostics.empty(), "before borrowing");

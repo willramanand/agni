@@ -10,7 +10,7 @@ namespace crux {
 struct Token {
   std::string text;
   Span span;
-  enum Kind { Word, Number, FloatNumber, Symbol, End, Text, Char } kind;
+  enum Kind { kWord, kNumber, kFloatNumber, kSymbol, kEnd, kText, kChar } kind;
 };
 
 }  // namespace crux

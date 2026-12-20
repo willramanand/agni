@@ -13,15 +13,15 @@
 namespace crux::annotations {
 namespace {
 
-constexpr std::array<std::string_view, 8> namespaces = {
+constexpr std::array<std::string_view, 8> kNamespaces = {
     "target", "build", "link", "codegen", "layout", "runtime", "meta", "test"};
-constexpr std::array<std::string_view, 5> annotation_targets = {
+constexpr std::array<std::string_view, 5> kAnnotationTargets = {
     "struct", "enum", "field", "variant", "fn"};
-constexpr std::array<std::string_view, 1> meta_fields_choices = {"all"};
-constexpr std::array<std::string_view, 4> gpu_rules = {
+constexpr std::array<std::string_view, 1> kMetaFieldsChoices = {"all"};
+constexpr std::array<std::string_view, 4> kGpuRules = {
     "std140", "std430", "scalar", "hlsl_cbuffer"};
 // Sealed standard library declarations, in registry order.
-constexpr auto lang_items = [] {
+constexpr auto kLangItems = [] {
   std::array<std::string_view, lang_item_specs.size() + reflect_items.size() +
                                    contract_items.size()>
       names{};
@@ -39,276 +39,276 @@ constexpr auto lang_items = [] {
 }();
 // SA.6 slice 2 (D-C295): `@runtime::print` stream kinds; the index is the
 // `Handler.to` argument.
-constexpr std::array<std::string_view, 4> print_streams = {
+constexpr std::array<std::string_view, 4> kPrintStreams = {
     "stdout", "stdout_line", "stderr", "stderr_line"};
 // LC7 / L10.10: `@runtime::hook` executable startup hook kinds.
-constexpr std::array<std::string_view, 5> hook_kinds = {
+constexpr std::array<std::string_view, 5> kHookKinds = {
     "args", "ignore_sigpipe", "main_thread", "executable", "async_main"};
 // L5.7 / LC5: `@runtime::scope` marks scoped-spawn entry points (`entry`) and
 // spawn methods
 // (`spawn`) checked under S1-S2 borrow scoping outside `shipped_std`.
-constexpr std::array<std::string_view, 2> scope_roles = {"entry", "spawn"};
-constexpr unsigned record = Struct | CStruct | CUnion;
-constexpr unsigned deprecated_targets =
-    Function | CFunction | Struct | CStruct | CUnion | Distinct | Enum |
-    Variant | Interface | TypeAlias | Constant | Static | Field | GpuField |
-    CField;
+constexpr std::array<std::string_view, 2> kScopeRoles = {"entry", "spawn"};
+constexpr unsigned kRecord = kStruct | kCStruct | kCUnion;
+constexpr unsigned kDeprecatedTargets =
+    kFunction | kCFunction | kStruct | kCStruct | kCUnion | kDistinct | kEnum |
+    kVariant | kInterface | kTypeAlias | kConstant | kStatic | kField | kGpuField |
+    kCField;
 // Attachment table (history.md#layout-control, D-C52 [L]).
 // Layout rows not effective yet (D695) on a target are refused (E0901): align
 // is effective on struct since H3.1b, field + c struct since H3.1b2 (c union
 // H3.1b3, static H4.3, D696), packed on struct since H3.2a, c struct since
 // H3.2b, bits on c struct fields since H3.3a (native + packed H3.3b, checker),
 // gpu (std140 / std430 / scalar) + vec H3.4a, hlsl_cbuffer + cb_element H3.4b.
-constexpr auto table = std::to_array<Entry>({
+constexpr auto kTable = std::to_array<Entry>({
     {"task",
      "local",
-     Function,
-     Argument::None,
+     kFunction,
+     Argument::kNone,
      {},
      "async fn declarations",
-     Function},
+     kFunction},
     {"task",
      "no_share",
-     Function,
-     Argument::None,
+     kFunction,
+     Argument::kNone,
      {},
      "async fn declarations",
-     Function},
+     kFunction},
     {"task",
      "not_across_await",
-     Struct | Enum,
-     Argument::None,
+     kStruct | kEnum,
+     Argument::kNone,
      {},
      "struct and enum declarations",
-     Struct | Enum},
+     kStruct | kEnum},
     {"task",
      "fixed",
-     Struct | Enum,
-     Argument::None,
+     kStruct | kEnum,
+     Argument::kNone,
      {},
      "struct and enum declarations",
-     Struct | Enum},
+     kStruct | kEnum},
     {"target",
      "os",
-     Declaration,
-     Argument::TargetValue,
+     kDeclaration,
+     Argument::kTargetValue,
      {},
      "imports and declarations",
-     Declaration},
+     kDeclaration},
     {"target",
      "arch",
-     Declaration,
-     Argument::TargetValue,
+     kDeclaration,
+     Argument::kTargetValue,
      {},
      "imports and declarations",
-     Declaration},
+     kDeclaration},
     {"target",
      "family",
-     Declaration,
-     Argument::TargetValue,
+     kDeclaration,
+     Argument::kTargetValue,
      {},
      "imports and declarations",
-     Declaration},
+     kDeclaration},
     {"layout",
      "align",
-     record | Field | Static,
-     Argument::PowerOfTwo,
+     kRecord | kField | kStatic,
+     Argument::kPowerOfTwo,
      {},
      "struct, c struct, c union, their fields, static",
-     Struct | CStruct | CUnion | Field | Static},
+     kStruct | kCStruct | kCUnion | kField | kStatic},
     {"layout",
      "packed",
-     Struct | CStruct,
-     Argument::OptionalPowerOfTwo,
+     kStruct | kCStruct,
+     Argument::kOptionalPowerOfTwo,
      {},
      "struct, c struct",
-     Struct | CStruct},
+     kStruct | kCStruct},
     {"layout",
      "bits",
-     Field,
-     Argument::BitWidth,
+     kField,
+     Argument::kBitWidth,
      {},
      "fields of struct, c struct",
-     Field},
+     kField},
     // H3.4a: std140 / std430 / scalar check (layout::GpuCheck); `hlsl_cbuffer`
     // lands in H3.4b (Parser::attach_builtins refuses it, E0901).
-    {"layout", "gpu", CStruct, Argument::Choice, gpu_rules, "c struct",
-     CStruct},
+    {"layout", "gpu", kCStruct, Argument::kChoice, kGpuRules, "c struct",
+     kCStruct},
     {"layout",
      "vec",
-     GpuField,
-     Argument::None,
+     kGpuField,
+     Argument::kNone,
      {},
      "fields of a @layout::gpu c struct",
-     GpuField},
+     kGpuField},
     // R6a.7 slice 4 (D-C241): an `extern C let / var` defined in a DLL; Windows
     // reads it through the import table (`__imp_name`), other targets ignore
     // it.
     {"link",
      "dllimport",
-     Static,
-     Argument::None,
+     kStatic,
+     Argument::kNone,
      {},
      "extern C let / var",
-     Static},
+     kStatic},
     // R6a.8 (spec 15, D-C242): the C symbol of an `extern` / `export C fn` or
     // an `extern C let / var` when it differs from the Agni name; an ASCII C
     // identifier. H9.2b (D-C69): on a `c struct` field, the symbol
     // `Library.load_table` resolves for it.
     {"link",
      "name",
-     CFunction | Static | CField,
-     Argument::Symbol,
+     kCFunction | kStatic | kCField,
+     Argument::kSymbol,
      {},
      "extern / export C fn, extern C let / var, c struct fields",
-     CFunction | Static | CField},
+     kCFunction | kStatic | kCField},
     // L5.1b: native library(-ies) needed at link time when a reached `extern C
     // fn` or `extern C let / var` is linked (vendored archive name or OS import
     // library name).
     {"link",
      "library",
-     CFunction | Static,
-     Argument::FeatureList,
+     kCFunction | kStatic,
+     Argument::kFeatureList,
      {},
      "extern C fn, extern C let / var",
-     CFunction | Static},
+     kCFunction | kStatic},
     // LC7: marks declared `@link::library(...)` on this extern as vendored C
     // archive(s) so missing vendor `DEPS` errors (E9002) instead of falling
     // back to OS `-l` system links.
     {"link",
      "vendor",
-     CFunction | Static,
-     Argument::None,
+     kCFunction | kStatic,
+     Argument::kNone,
      {},
      "extern C fn, extern C let / var",
-     CFunction | Static},
+     kCFunction | kStatic},
     // L4: compile-time file / directory embed (history.md#core-ergonomics
     // section 4); expression position only.
     {"build",
      "embed",
-     Expression,
-     Argument::EmbedPath,
+     kExpression,
+     Argument::kEmbedPath,
      {},
      "expressions",
-     Expression},
+     kExpression},
     {"build",
      "embed_text",
-     Expression,
-     Argument::EmbedPath,
+     kExpression,
+     Argument::kEmbedPath,
      {},
      "expressions",
-     Expression},
+     kExpression},
     {"build",
      "embed_dir",
-     Expression,
-     Argument::EmbedPath,
+     kExpression,
+     Argument::kEmbedPath,
      {},
      "expressions",
-     Expression},
-    {"runtime", "lang_item", Struct | CStruct | Enum | Interface | Function,
-     Argument::Choice, lang_items,
+     kExpression},
+    {"runtime", "lang_item", kStruct | kCStruct | kEnum | kInterface | kFunction,
+     Argument::kChoice, kLangItems,
      "struct, c struct, enum, interface and fn declarations in shipped std",
-     Struct | CStruct | Enum | Interface | Function},
+     kStruct | kCStruct | kEnum | kInterface | kFunction},
     // SA.6 slice 3 (D-C296): a bodiless shipped-std `fn` whose semantics the
     // compiler provides
     // (`std::memory` intrinsics); the checker binds calls by this marker, not
     // by a name list.
     {"runtime",
      "builtin",
-     Function,
-     Argument::None,
+     kFunction,
+     Argument::kNone,
      {},
      "fn declarations in shipped std",
-     Function},
+     kFunction},
     // SA.6 slice 2 (D-C295): a shipped-std print fn; a statement call
     // `f($"..")` formats into the callee module's `fmt::Handler` type made by
     // `Handler.to(k)`, k = the choice's index.
-    {"runtime", "print", Function, Argument::Choice, print_streams,
-     "fn declarations in shipped std", Function},
-    {"runtime", "hook", Function, Argument::Choice, hook_kinds,
-     "fn declarations in shipped std", Function},
-    {"runtime", "scope", Function, Argument::Choice, scope_roles,
-     "fn declarations", Function},
+    {"runtime", "print", kFunction, Argument::kChoice, kPrintStreams,
+     "fn declarations in shipped std", kFunction},
+    {"runtime", "hook", kFunction, Argument::kChoice, kHookKinds,
+     "fn declarations in shipped std", kFunction},
+    {"runtime", "scope", kFunction, Argument::kChoice, kScopeRoles,
+     "fn declarations", kFunction},
     // H7.4 (spec 15 SIMD rule 7, D-H7.8): a fn compiled with these LLVM
     // per-arch features (names checked against the target's feature table,
     // E0802); calls outside a context that enables them need `unsafe` (E0851).
     {"codegen",
      "target_feature",
-     Function,
-     Argument::FeatureList,
+     kFunction,
+     Argument::kFeatureList,
      {},
      "fn declarations",
-     Function},
+     kFunction},
     {"codegen",
      "inline",
-     Function,
-     Argument::None,
+     kFunction,
+     Argument::kNone,
      {},
      "fn declarations",
-     Function},
+     kFunction},
     {"codegen",
      "noinline",
-     Function,
-     Argument::None,
+     kFunction,
+     Argument::kNone,
      {},
      "fn declarations",
-     Function},
+     kFunction},
     // RO.5 (history.md#vortex-mid-gaps): hosted process-wide panic hook in
     // executable builds.
     {"runtime",
      "panic",
-     Function,
-     Argument::None,
+     kFunction,
+     Argument::kNone,
      {},
      "free function",
-     Function},
+     kFunction},
     // UA.1 (history.md#user-annotations, D-GX.79): marks a struct as a user
     // annotation type.
-    {"meta", "annotation", Struct, Argument::TargetList, annotation_targets,
-     "struct declarations", Struct},
+    {"meta", "annotation", kStruct, Argument::kTargetList, kAnnotationTargets,
+     "struct declarations", kStruct},
     // UA.6 (spec 13, D-GX.85): opts a struct into exposing non-pub fields to
     // external `meta::fields<T>()`.
-    {"meta", "fields", Struct | CStruct, Argument::Choice, meta_fields_choices,
-     "struct and c struct declarations", Struct | CStruct},
+    {"meta", "fields", kStruct | kCStruct, Argument::kChoice, kMetaFieldsChoices,
+     "struct and c struct declarations", kStruct | kCStruct},
     // Test filtering and concurrency metadata on `test "..."` declarations.
-    {"test", "tag", Test, Argument::TagList, {}, "test declarations", Test},
-    {"test", "serial", Test, Argument::None, {}, "test declarations", Test},
+    {"test", "tag", kTest, Argument::kTagList, {}, "test declarations", kTest},
+    {"test", "serial", kTest, Argument::kNone, {}, "test declarations", kTest},
     {"lint",
      "deprecated",
-     deprecated_targets,
-     Argument::Deprecated,
+     kDeprecatedTargets,
+     Argument::kDeprecated,
      {},
      "fn, method, struct, enum, variant, interface, type alias, const, static, "
      "and field "
      "declarations",
-     deprecated_targets},
+     kDeprecatedTargets},
 });
 
-std::string_view argument_name(Argument argument) {
+std::string_view ArgumentName(Argument argument) {
   switch (argument) {
-    case Argument::None:
+    case Argument::kNone:
       return "none";
-    case Argument::TargetValue:
+    case Argument::kTargetValue:
       return "target_string";
-    case Argument::PowerOfTwo:
+    case Argument::kPowerOfTwo:
       return "const_power_of_two";
-    case Argument::OptionalPowerOfTwo:
+    case Argument::kOptionalPowerOfTwo:
       return "optional_const_power_of_two";
-    case Argument::BitWidth:
+    case Argument::kBitWidth:
       return "const_bit_width";
-    case Argument::Choice:
+    case Argument::kChoice:
       return "string_choice";
-    case Argument::EmbedPath:
+    case Argument::kEmbedPath:
       return "embed_path";
-    case Argument::Symbol:
+    case Argument::kSymbol:
       return "symbol_text";
-    case Argument::FeatureList:
+    case Argument::kFeatureList:
       return "feature_texts";
-    case Argument::TargetList:
+    case Argument::kTargetList:
       return "target_list";
-    case Argument::TagList:
+    case Argument::kTagList:
       return "tag_texts";
-    case Argument::Deprecated:
+    case Argument::kDeprecated:
       return "deprecated";
   }
   return "none";
@@ -316,8 +316,8 @@ std::string_view argument_name(Argument argument) {
 
 }  // namespace
 
-bool reserved_namespace(std::string_view space) {
-  for (const auto name : namespaces) {
+bool ReservedNamespace(std::string_view space) {
+  for (const auto name : kNamespaces) {
     if (name == space) {
       return true;
     }
@@ -325,8 +325,8 @@ bool reserved_namespace(std::string_view space) {
   return false;
 }
 
-const Entry* find(std::string_view space, std::string_view name) {
-  for (const auto& entry : table) {
+const Entry* Find(std::string_view space, std::string_view name) {
+  for (const auto& entry : kTable) {
     if (entry.space == space && entry.name == name) {
       return &entry;
     }
@@ -334,13 +334,13 @@ const Entry* find(std::string_view space, std::string_view name) {
   return nullptr;
 }
 
-std::span<const Entry> entries() { return table; }
+std::span<const Entry> Entries() { return kTable; }
 
-std::string capabilities_json() {
+std::string CapabilitiesJson() {
   // Names, argument kinds and choices are fixed identifiers: no JSON escaping
   // needed.
   std::string out = "[";
-  for (const auto& entry : table) {
+  for (const auto& entry : kTable) {
     if (out.size() > 1) {
       out += ',';
     }
@@ -349,7 +349,7 @@ std::string capabilities_json() {
     out += "::";
     out += entry.name;
     out += "\",\"argument\":\"";
-    out += argument_name(entry.argument);
+    out += ArgumentName(entry.argument);
     out += "\",\"attaches\":\"";
     out += entry.attaches;
     out += "\",\"effective\":";
@@ -369,7 +369,7 @@ std::string capabilities_json() {
   return out;
 }
 
-std::string format_deprecation_message(std::string_view item_name,
+std::string FormatDeprecationMessage(std::string_view item_name,
                                        const DeprecationInfo& info) {
   std::string msg = "'";
   msg += item_name;
@@ -388,17 +388,17 @@ std::string format_deprecation_message(std::string_view item_name,
 
 namespace {
 
-bool is_ident_start(char c) {
+bool IsIdentStart(char c) {
   const auto u = static_cast<unsigned char>(c);
   return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || u == '_';
 }
 
-bool is_ident_char(char c) {
+bool IsIdentChar(char c) {
   const auto u = static_cast<unsigned char>(c);
-  return is_ident_start(c) || (u >= '0' && u <= '9');
+  return IsIdentStart(c) || (u >= '0' && u <= '9');
 }
 
-void skip_ws_comments(std::string_view text, size_t& pos, size_t end) {
+void SkipWsComments(std::string_view text, size_t& pos, size_t end) {
   while (pos < end) {
     const char c = text[pos];
     if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
@@ -424,7 +424,7 @@ void skip_ws_comments(std::string_view text, size_t& pos, size_t end) {
   }
 }
 
-bool parse_string_lit(std::string_view text, size_t& pos, size_t end,
+bool ParseStringLit(std::string_view text, size_t& pos, size_t end,
                       std::string& out) {
   if (pos >= end || text[pos] != '"') {
     return false;
@@ -468,7 +468,7 @@ bool parse_string_lit(std::string_view text, size_t& pos, size_t end,
   return false;
 }
 
-void skip_balanced(std::string_view text, size_t& pos, size_t end, char open_ch,
+void SkipBalanced(std::string_view text, size_t& pos, size_t end, char open_ch,
                    char close_ch) {
   if (pos >= end || text[pos] != open_ch) {
     return;
@@ -478,12 +478,12 @@ void skip_balanced(std::string_view text, size_t& pos, size_t end, char open_ch,
     const char c = text[pos];
     if (c == '"') {
       std::string dummy;
-      (void)parse_string_lit(text, pos, end, dummy);
+      (void)ParseStringLit(text, pos, end, dummy);
       continue;
     }
     if (c == '/' && pos + 1 < end &&
         (text[pos + 1] == '/' || text[pos + 1] == '*')) {
-      skip_ws_comments(text, pos, end);
+      SkipWsComments(text, pos, end);
       continue;
     }
     if (c == open_ch) {
@@ -502,7 +502,7 @@ void skip_balanced(std::string_view text, size_t& pos, size_t end, char open_ch,
 
 }  // namespace
 
-bool parse_leading_deprecation(std::string_view source_text, size_t start,
+bool ParseLeadingDeprecation(std::string_view source_text, size_t start,
                                size_t end, DeprecationInfo& out) {
   end = std::min(end, source_text.size());
   if (start >= end) {
@@ -510,46 +510,46 @@ bool parse_leading_deprecation(std::string_view source_text, size_t start,
   }
   size_t pos = start;
   while (true) {
-    skip_ws_comments(source_text, pos, end);
+    SkipWsComments(source_text, pos, end);
     if (pos >= end || source_text[pos] != '@') {
       return false;
     }
     ++pos;
-    skip_ws_comments(source_text, pos, end);
-    if (pos >= end || !is_ident_start(source_text[pos])) {
+    SkipWsComments(source_text, pos, end);
+    if (pos >= end || !IsIdentStart(source_text[pos])) {
       return false;
     }
     const size_t first_start = pos;
-    while (pos < end && is_ident_char(source_text[pos])) {
+    while (pos < end && IsIdentChar(source_text[pos])) {
       ++pos;
     }
     const std::string_view first =
         source_text.substr(first_start, pos - first_start);
-    skip_ws_comments(source_text, pos, end);
+    SkipWsComments(source_text, pos, end);
 
     bool is_dep = false;
     if (pos + 1 < end && source_text[pos] == ':' &&
         source_text[pos + 1] == ':') {
       pos += 2;
-      skip_ws_comments(source_text, pos, end);
+      SkipWsComments(source_text, pos, end);
       const size_t second_start = pos;
-      while (pos < end && is_ident_char(source_text[pos])) {
+      while (pos < end && IsIdentChar(source_text[pos])) {
         ++pos;
       }
       const std::string_view second =
           source_text.substr(second_start, pos - second_start);
-      skip_ws_comments(source_text, pos, end);
+      SkipWsComments(source_text, pos, end);
       const bool more_colons = pos + 1 < end && source_text[pos] == ':' &&
                                source_text[pos + 1] == ':';
       is_dep = !more_colons && first == "lint" && second == "deprecated";
       while (pos + 1 < end && source_text[pos] == ':' &&
              source_text[pos + 1] == ':') {
         pos += 2;
-        skip_ws_comments(source_text, pos, end);
-        while (pos < end && is_ident_char(source_text[pos])) {
+        SkipWsComments(source_text, pos, end);
+        while (pos < end && IsIdentChar(source_text[pos])) {
           ++pos;
         }
-        skip_ws_comments(source_text, pos, end);
+        SkipWsComments(source_text, pos, end);
       }
     } else {
       is_dep = (first == "deprecated");
@@ -557,11 +557,11 @@ bool parse_leading_deprecation(std::string_view source_text, size_t start,
 
     if (!is_dep) {
       if (pos < end && source_text[pos] == '(') {
-        skip_balanced(source_text, pos, end, '(', ')');
-        skip_ws_comments(source_text, pos, end);
+        SkipBalanced(source_text, pos, end, '(', ')');
+        SkipWsComments(source_text, pos, end);
       }
       if (pos < end && source_text[pos] == '{') {
-        skip_balanced(source_text, pos, end, '{', '}');
+        SkipBalanced(source_text, pos, end, '{', '}');
       }
       continue;
     }
@@ -569,27 +569,27 @@ bool parse_leading_deprecation(std::string_view source_text, size_t start,
     out = {};
     if (pos < end && source_text[pos] == '(') {
       ++pos;
-      skip_ws_comments(source_text, pos, end);
+      SkipWsComments(source_text, pos, end);
       if (pos < end && source_text[pos] == '"') {
-        (void)parse_string_lit(source_text, pos, end, out.note);
+        (void)ParseStringLit(source_text, pos, end, out.note);
       } else {
         while (pos < end && source_text[pos] != ')') {
-          if (!is_ident_start(source_text[pos])) {
+          if (!IsIdentStart(source_text[pos])) {
             break;
           }
           const size_t kstart = pos;
-          while (pos < end && is_ident_char(source_text[pos])) {
+          while (pos < end && IsIdentChar(source_text[pos])) {
             ++pos;
           }
           const std::string_view key = source_text.substr(kstart, pos - kstart);
-          skip_ws_comments(source_text, pos, end);
+          SkipWsComments(source_text, pos, end);
           if (pos >= end || source_text[pos] != '=') {
             break;
           }
           ++pos;
-          skip_ws_comments(source_text, pos, end);
+          SkipWsComments(source_text, pos, end);
           std::string val;
-          if (!parse_string_lit(source_text, pos, end, val)) {
+          if (!ParseStringLit(source_text, pos, end, val)) {
             break;
           }
           if (key == "since") {
@@ -597,10 +597,10 @@ bool parse_leading_deprecation(std::string_view source_text, size_t start,
           } else if (key == "note") {
             out.note = std::move(val);
           }
-          skip_ws_comments(source_text, pos, end);
+          SkipWsComments(source_text, pos, end);
           if (pos < end && source_text[pos] == ',') {
             ++pos;
-            skip_ws_comments(source_text, pos, end);
+            SkipWsComments(source_text, pos, end);
           } else {
             break;
           }

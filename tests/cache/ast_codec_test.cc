@@ -141,8 +141,8 @@ test "corpus_smoke" {
   crux::Source source{"corpus.agni", src_text, {}};
   try {
     source.validate();
-    auto tokens = crux::lex(source);
-    crux::Module parsed = crux::parse(source, tokens);
+    auto tokens = crux::Lex(source);
+    crux::Module parsed = crux::Parse(source, tokens);
     if (!source.diagnostics.empty()) {
       std::cerr << "FAIL: corpus parse had " << source.diagnostics.size()
                 << " diagnostics: " << source.diagnostics.front().message
@@ -191,9 +191,9 @@ pub async fn main(): i32 {
 )CX";
     crux::Source l10_source{"l10_10_codec.agni", l10_10_src, {}};
     l10_source.validate();
-    auto l10_tokens = crux::lex(l10_source);
+    auto l10_tokens = crux::Lex(l10_source);
     crux::SyntaxLayout l10_layout;
-    crux::Module l10_parsed = crux::parse(l10_source, l10_tokens, &l10_layout);
+    crux::Module l10_parsed = crux::Parse(l10_source, l10_tokens, &l10_layout);
     if (!l10_source.diagnostics.empty()) {
       std::cerr << "FAIL: l10_10 parse had " << l10_source.diagnostics.size()
                 << " diagnostics: " << l10_source.diagnostics.front().message
@@ -250,8 +250,8 @@ bool test_reject_malformed_and_bounds() {
                       "module tiny;\npub fn f(x: i32): i32 { return x + 1; }\n",
                       {}};
   source.validate();
-  auto tokens = crux::lex(source);
-  crux::Module parsed = crux::parse(source, tokens);
+  auto tokens = crux::Lex(source);
+  crux::Module parsed = crux::Parse(source, tokens);
   auto enc = crux::encode_module_ast(parsed);
   if (!enc) {
     std::cerr << "FAIL: tiny encode failed\n";
@@ -453,8 +453,8 @@ bool test_daemon_ast_cache_lifecycle() {
 
   crux::Source s1{mod_path.string(), v1, {}};
   s1.validate();
-  auto tok1 = crux::lex(s1);
-  crux::Module m1 = crux::parse(s1, tok1);
+  auto tok1 = crux::Lex(s1);
+  crux::Module m1 = crux::Parse(s1, tok1);
   const auto st1 = crux::query_file_stat(mod_path);
   if (!st1) {
     std::cerr << "FAIL: query_file_stat returned nullopt\n";

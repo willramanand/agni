@@ -210,7 +210,7 @@ std::optional<size_t> BorrowChecker::whole_parameter(const Path& path,
     const auto place =
         std::string_view(source.text).substr(span.start, span.end - span.start);
     auto part = place;
-    while (valid_identifier(part.substr(0, part.find('.')))) {
+    while (ValidIdentifier(part.substr(0, part.find('.')))) {
       const auto dot = part.find('.');
       if (dot == std::string_view::npos) {
         diagnostic.facts->place = place;

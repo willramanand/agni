@@ -119,10 +119,10 @@ class Loader final {
         }
         if (decl_only) {
             StageScope lex_scope("load_modules.lex");
-            auto tokens = lex(source);
+            auto tokens = Lex(source);
             lex_scope.stop();
             StageScope parse_scope("load_modules.parse");
-            module = parse_decl_only(source, tokens);
+            module = ParseDeclOnly(source, tokens);
             parse_scope.stop();
             if (used_skips) {
                 for (const auto& f : module.functions) {
@@ -141,11 +141,11 @@ class Loader final {
                 bool taken = false;
                 try {
                     StageScope lex_scope("load_modules.lex");
-                    auto tokens = lex_skipping(source, spans);
+                    auto tokens = LexSkipping(source, spans);
                     lex_scope.stop();
                     if (tokens) {
                         StageScope parse_scope("load_modules.parse");
-                        module = parse(source, *tokens);
+                        module = Parse(source, *tokens);
                         parse_scope.stop();
                         const auto lazy =
                             std::ranges::count_if(module.functions, [](const Function& f) {
@@ -170,10 +170,10 @@ class Loader final {
             }
         }
         StageScope lex_scope("load_modules.lex");
-        auto tokens = lex(source);
+        auto tokens = Lex(source);
         lex_scope.stop();
         StageScope parse_scope("load_modules.parse");
-        module = parse(source, tokens);
+        module = Parse(source, tokens);
         parse_scope.stop();
     }
     static bool same_skip_spans(const std::vector<Span>& a, const std::vector<Span>& b) noexcept {
@@ -1584,7 +1584,7 @@ class Loader final {
         }
         refuse_std_only(target);
         std::optional<BuildConfig> package_build;
-        select_target(*target.source, target.module,
+        SelectTarget(*target.source, target.module,
                       program.build.for_package(package_id, package_build), target.inactive_spans);
         return Opened::Ok;
     }
@@ -1904,7 +1904,7 @@ class Loader final {
             std::optional<BuildConfig> package_build;
             std::vector<Span> inactive;
             try {
-                select_target(*overlay_src, overlay_mod,
+                SelectTarget(*overlay_src, overlay_mod,
                               program.build.for_package(req.package_id, package_build), inactive);
             } catch (const Stop&) {
                 return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
@@ -1993,7 +1993,7 @@ class Loader final {
                 std::optional<BuildConfig> package_build;
                 parsed.inactive_spans.clear();
                 try {
-                    select_target(*parsed.source, parsed.module,
+                    SelectTarget(*parsed.source, parsed.module,
                                   program.build.for_package(req.package_id, package_build),
                                   parsed.inactive_spans);
                 } catch (const Stop&) {
@@ -2473,7 +2473,7 @@ class Loader final {
         unit->source = &entry;
         unit->module = std::move(module);
         std::optional<BuildConfig> package_build;
-        select_target(entry, unit->module,
+        SelectTarget(entry, unit->module,
                       program.build.for_package(plan ? plan->entry_package : std::string_view{},
                                                 package_build),
                       unit->inactive_spans);

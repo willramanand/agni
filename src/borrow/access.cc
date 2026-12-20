@@ -158,13 +158,13 @@ std::string BorrowChecker::diagnostic_place(const Expr* named,
   if (named && named->kind == Expr::Borrow && !named->args.empty()) {
     named = named->args.front().get();
   }
-  if (named && named->kind == Expr::Name && valid_identifier(named->text)) {
+  if (named && named->kind == Expr::Name && ValidIdentifier(named->text)) {
     return named->text;
   }
   if (span.start < span.end && span.end <= source.text.size()) {
     const auto text =
         std::string_view(source.text).substr(span.start, span.end - span.start);
-    if (valid_identifier(text)) {
+    if (ValidIdentifier(text)) {
       return std::string(text);
     }
   }

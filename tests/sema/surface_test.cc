@@ -64,8 +64,8 @@ std::unique_ptr<Unit> ParseUnit(std::string_view text) {
   unit->source = unit->storage.get();
   unit->source->path = "surface.agni";
   unit->source->text = text;
-  const auto tokens = lex(*unit->source);
-  unit->module = parse(*unit->source, tokens);
+  const auto tokens = Lex(*unit->source);
+  unit->module = Parse(*unit->source, tokens);
   return unit;
 }
 

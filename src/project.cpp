@@ -223,7 +223,7 @@ std::string c_import_folded(std::string_view text) {
     return lower;
 }
 bool c_import_identifier(std::string_view text) {
-    if (text.empty() || text.size() > 255 || reserved_word(text) ||
+    if (text.empty() || text.size() > 255 || ReservedWord(text) ||
         !((text[0] >= 'a' && text[0] <= 'z') || (text[0] >= 'A' && text[0] <= 'Z') ||
           text[0] == '_')) {
         return false;

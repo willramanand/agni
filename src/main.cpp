@@ -247,9 +247,9 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         active = "syntax";
         auto tokens = timings.measure("lex", [&] {
             source.validate();
-            return lex(source);
+            return Lex(source);
         });
-        auto module = timings.measure("parse", [&] { return parse(source, tokens); });
+        auto module = timings.measure("parse", [&] { return Parse(source, tokens); });
         // Recovered syntax errors: what parsed still loads and type-checks (D203, D227).
         const bool syntax_failed = !source.diagnostics.empty();
         if (file_plan.source_plan) {

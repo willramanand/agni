@@ -31,7 +31,7 @@ bool under(const fs::path& child, const fs::path& parent) {
 }
 } // namespace
 ModulePath module_path(const std::string& text, const fs::path& file) {
-    ModulePath out{keyword_path(text, {0, text.size()}, "module"), file.parent_path(), {}};
+    ModulePath out{KeywordPath(text, {0, text.size()}, "module"), file.parent_path(), {}};
     // module a::b in <root>/a/b.agni: the root is two levels up, and the path must agree.
     for (size_t i = out.names.size(); i-- > 0;) {
         const auto& name = out.names[i];

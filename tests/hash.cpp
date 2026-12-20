@@ -1826,8 +1826,8 @@ int deep(const fs::path& entry_path) {
     source.text = ReadWholeFile(entry_path);
     try {
         source.validate();
-        auto tokens = lex(source);
-        auto module = parse(source, tokens);
+        auto tokens = Lex(source);
+        auto module = Parse(source, tokens);
         auto program = load_program(source, std::move(module), entry_path.parent_path());
         check(program, true);
         for (size_t i = 0; i < program.units.size(); ++i) {
@@ -3937,8 +3937,8 @@ int std_snapshot_tests(const fs::path& scratch) {
         auto root_u = std::make_unique<Unit>();
         root_u->storage = std::make_unique<Source>(Source{canon_main.string(), main_text, {}});
         root_u->source = root_u->storage.get();
-        auto root_toks = lex(*root_u->source);
-        root_u->module = parse(*root_u->source, root_toks);
+        auto root_toks = Lex(*root_u->source);
+        root_u->module = Parse(*root_u->source, root_toks);
         root_u->module.name = "main";
         root_u->shipped_std = false;
         prog.units.push_back(std::move(root_u));
@@ -3947,8 +3947,8 @@ int std_snapshot_tests(const fs::path& scratch) {
         auto std_u = std::make_unique<Unit>();
         std_u->storage = std::make_unique<Source>(Source{canon_file.string(), src_text, {}});
         std_u->source = std_u->storage.get();
-        auto tokens = lex(*std_u->source);
-        std_u->module = parse(*std_u->source, tokens);
+        auto tokens = Lex(*std_u->source);
+        std_u->module = Parse(*std_u->source, tokens);
         std_u->module.name = "std.sample";
         std_u->shipped_std = true;
         std_u->read_stat = query_file_stat(canon_file);
@@ -4263,8 +4263,8 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     auto load = [&](const StdSnapshot* snap) {
         entries.push_back(std::make_unique<Source>(Source{canon_main.string(), main_text, {}}));
         Source& entry = *entries.back();
-        auto tokens = lex(entry);
-        auto module = parse(entry, tokens);
+        auto tokens = Lex(entry);
+        auto module = Parse(entry, tokens);
         return load_program(entry, std::move(module), scratch, nullptr, BuildConfig{&target},
                             nullptr, snap);
     };

@@ -4,6 +4,7 @@
 #include "doc/model.hpp"
 #include "model/qualified_member.h"
 #include "protocol/json_string.h"
+#include "syntax/selection.h"
 
 #include <algorithm>
 #include <sstream>
@@ -57,7 +58,7 @@ std::string signature(std::string_view text, size_t start, std::string_view stop
 std::string targets(const std::vector<TargetPredicate>& conditions) {
     std::string out = "[";
     for (size_t i = 0; i < conditions.size(); ++i) {
-        out += (i ? "," : "") + json_string(condition_text(conditions[i]));
+        out += (i ? "," : "") + json_string(TargetConditionText(conditions[i]));
     }
     return out + "]";
 }

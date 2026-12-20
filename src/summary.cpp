@@ -1118,7 +1118,7 @@ void BodySummaries::enter_unit(Program& program, std::size_t index) {
         if (f.lazy_body.end == 0 || f.summary_skipped) {
             continue;
         }
-        if (!parse_lazy_body(*unit.source, f)) {
+        if (!ParseLazyBody(*unit.source, f)) {
             throw SummaryStale();
         }
         ++lazy_parsed;

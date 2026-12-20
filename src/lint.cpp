@@ -114,12 +114,12 @@ size_t skip_quoted_literal(std::string_view text, size_t pos, char quote) {
 // Reuse the parser's bounded interpolation scanner. Literal text and format
 // specifiers cannot reference an item, but expressions inside holes can.
 size_t index_interpolation(Source& source, SourceIndex& index, size_t start) {
-    const auto holes = interpolation_holes(source, start);
+    const auto holes = InterpolationHoles(source, start);
     for (const auto& hole : holes) {
-        for (const auto& token : lex_interpolation_hole(source, hole.open + 1, hole.split)) {
-            if (token.kind == Token::Word) {
+        for (const auto& token : LexInterpolationHole(source, hole.open + 1, hole.split)) {
+            if (token.kind == Token::kWord) {
                 index.code_words[text_of(source, token.span)].push_back(token.span);
-            } else if (token.kind == Token::Text && token.text.starts_with('$')) {
+            } else if (token.kind == Token::kText && token.text.starts_with('$')) {
                 index_interpolation(source, index, token.span.start);
             }
         }

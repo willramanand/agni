@@ -207,7 +207,7 @@ std::string root_blocker(const Program& program, const Module& module, const Sou
 
 void prepare_root(Source& source, Module& module, const SourcePlan* plan,
                   const TargetDescription& target, std::vector<Span>& inactive_spans) {
-    select_target(source, module, target, inactive_spans);
+    SelectTarget(source, module, target, inactive_spans);
     if (plan) {
         module.name = plan->entry_package + '.' + module.name;
     }
@@ -216,7 +216,7 @@ void prepare_root(Source& source, Module& module, const SourcePlan* plan,
 void prepare_root(Source& source, Module& module, const SourcePlan* plan, const BuildConfig& build,
                   std::vector<Span>& inactive_spans) {
     std::optional<BuildConfig> package_build;
-    select_target(source, module,
+    SelectTarget(source, module,
                   build.for_package(plan ? plan->entry_package : std::string_view{}, package_build),
                   inactive_spans);
     if (plan) {

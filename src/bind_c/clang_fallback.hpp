@@ -117,7 +117,7 @@ inline bool fb_ascii_c_id(std::string_view name) {
 inline std::string fb_crux_name(const std::string& name) {
     const bool reserved_ty = Type{name}.bits() || name == "void" || name == "Result" ||
                              name == "Slice" || name == "SliceMut";
-    return (reserved_word(name) || reserved_ty) ? (name + "_") : name;
+    return (ReservedWord(name) || reserved_ty) ? (name + "_") : name;
 }
 
 inline std::optional<std::string> decode_c_string_token_sequence(std::string_view body) {

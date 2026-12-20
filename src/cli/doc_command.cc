@@ -90,8 +90,8 @@ bool EmitConventionViolations(const ProjectBuild& build,
       entry_pkg.entry.string(), crux::ReadWholeFile(entry_pkg.entry), {}};
   src.validate();
   const auto sp = crux::read_source_plan(src, fs::path(), &plan_text);
-  auto tokens = crux::lex(src);
-  auto mod = crux::parse(src, tokens);
+  auto tokens = crux::Lex(src);
+  auto mod = crux::Parse(src, tokens);
   auto prog =
       crux::load_program(src, std::move(mod), entry_pkg.entry.parent_path(),
                          sp.get(), build.selected);

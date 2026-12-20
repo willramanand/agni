@@ -24,7 +24,7 @@
 
 namespace crux::syntax_internal {
 
-std::optional<unsigned long long> Parser::literal_number(
+std::optional<unsigned long long> Parser::LiteralNumber(
     const std::string& text) {
   std::string digits;
   for (const char c : text) {
@@ -62,63 +62,63 @@ std::optional<unsigned long long> Parser::literal_number(
   return value;
 }
 
-std::string Parser::directive_name(const BuiltinAnnotation& a) {
+std::string Parser::DirectiveName(const BuiltinAnnotation& a) {
   if (a.space == "lint" && a.name == "deprecated") {
     return "@deprecated";
   }
   return "@" + a.space + "::" + a.name;
 }
 
-void Parser::builtin_annotation(const Token& start, const Token& space,
+void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space,
                                 bool bare_deprecated) {
   BuiltinAnnotation a{bare_deprecated ? "lint" : space.text,
                       bare_deprecated ? "deprecated" : std::string{},
                       std::nullopt, std::nullopt, start.span};
   Token name = space;
   if (!bare_deprecated) {
-    need("::");
-    name = identifier();
+    Need("::");
+    name = ParseIdentifier();
     a.name = name.text;
   }
-  const auto* entry = annotations::find(a.space, a.name);
+  const auto* entry = annotations::Find(a.space, a.name);
   if (!entry) {
     if (a.space == "layout" && a.name == "cb_element") {
-      fail_note("E0801", "annotation '@layout::cb_element' was removed",
+      FailNote("E0801", "annotation '@layout::cb_element' was removed",
                 name.span,
                 "use `@layout::gpu(...)` for GPU buffer layout checks instead");
     }
-    if (import_aliases.contains(space.text)) {
+    if (import_aliases_.contains(space.text)) {
       const std::string note_text =
           "'" + space.text +
           "' is a reserved annotation namespace; alias the "
           "import (e.g. `import ... as my_" +
           space.text + ";`) to use user annotations from it";
-      fail_note("E0801",
-                "unknown built-in annotation '" + directive_name(a) + "'",
+      FailNote("E0801",
+                "unknown built-in annotation '" + DirectiveName(a) + "'",
                 name.span, note_text.c_str());
     }
-    s.fail("E0801", "unknown built-in annotation '" + directive_name(a) + "'",
+    source_.fail("E0801", "unknown built-in annotation '" + DirectiveName(a) + "'",
            name.span);
   }
-  for (const auto& seen : builtins) {
+  for (const auto& seen : builtins_) {
     if (seen.space == a.space && seen.name == a.name) {
-      s.fail("E0803", "repeated directive '" + directive_name(a) + "'",
+      source_.fail("E0803", "repeated directive '" + DirectiveName(a) + "'",
              {start.span.start, name.span.end});
     }
   }
   a.span.end = name.span.end;
-  if (entry->argument == annotations::Argument::Deprecated) {
-    if (at("(")) {
-      mark(take(), SyntaxLayout::Tight);
-      if (!at(")")) {
-        if (peek().kind == Token::Text) {
-          a.text = decode_text(s, take());
-          if (at(",")) {
-            s.fail(
+  if (entry->argument == annotations::Argument::kDeprecated) {
+    if (At("(")) {
+      Mark(Take(), SyntaxLayout::kTight);
+      if (!At(")")) {
+        if (Peek().kind == Token::kText) {
+          a.text = DecodeText(source_, Take());
+          if (At(",")) {
+            source_.fail(
                 "E0802",
                 "@deprecated(\"...\") takes one reason string; for named "
                 "fields write `@deprecated(since = \"...\", note = \"...\")`",
-                peek().span);
+                Peek().span);
           }
         } else {
           bool seen_since = false;
@@ -126,49 +126,49 @@ void Parser::builtin_annotation(const Token& start, const Token& space,
           std::string since_val;
           std::string note_val;
           do {
-            if (peek().kind != Token::Word) {
-              s.fail("E0802",
+            if (Peek().kind != Token::kWord) {
+              source_.fail("E0802",
                      "@deprecated takes a string literal or named fields "
                      "`since = \"...\", note = \"...\"`",
-                     peek().span);
+                     Peek().span);
             }
-            const auto key = take();
+            const auto key = Take();
             if (key.text != "since" && key.text != "note") {
-              s.fail("E0802",
+              source_.fail("E0802",
                      "unknown @deprecated field '" + key.text +
                          "'; expected `since` or `note`",
                      key.span);
             }
-            if (!eat("=")) {
-              s.fail(
+            if (!Eat("=")) {
+              source_.fail(
                   "E0802",
                   "@deprecated field '" + key.text + "' requires `= \"...\"`",
-                  peek().span);
+                  Peek().span);
             }
-            if (peek().kind != Token::Text) {
-              s.fail("E0802",
+            if (Peek().kind != Token::kText) {
+              source_.fail("E0802",
                      "@deprecated '" + key.text +
                          "' value must be a string "
                          "literal",
-                     peek().span);
+                     Peek().span);
             }
-            auto val = decode_text(s, take());
+            auto val = DecodeText(source_, Take());
             if (key.text == "since") {
               if (seen_since) {
-                s.fail("E0802", "duplicate 'since' argument in @deprecated",
+                source_.fail("E0802", "duplicate 'since' argument in @deprecated",
                        key.span);
               }
               seen_since = true;
               since_val = std::move(val);
             } else {
               if (seen_note) {
-                s.fail("E0802", "duplicate 'note' argument in @deprecated",
+                source_.fail("E0802", "duplicate 'note' argument in @deprecated",
                        key.span);
               }
               seen_note = true;
               note_val = std::move(val);
             }
-          } while (eat(",") && !at(")"));
+          } while (Eat(",") && !At(")"));
           if (seen_since || seen_note) {
             a.text = seen_note ? std::move(note_val) : std::string{};
             if (seen_since) {
@@ -177,127 +177,127 @@ void Parser::builtin_annotation(const Token& start, const Token& space,
           }
         }
       }
-      a.span.end = need(")").span.end;
+      a.span.end = Need(")").span.end;
     }
-    builtins.push_back(std::move(a));
+    builtins_.push_back(std::move(a));
     return;
   }
   bool parenthesized = false;
-  if (at("(")) {
+  if (At("(")) {
     parenthesized = true;
-    mark(take(), SyntaxLayout::Tight);
-    if (!at(")")) {
-      auto argument = take();
-      if (argument.kind == Token::Number) {
-        a.number = literal_number(argument.text);
+    Mark(Take(), SyntaxLayout::kTight);
+    if (!At(")")) {
+      auto argument = Take();
+      if (argument.kind == Token::kNumber) {
+        a.number = LiteralNumber(argument.text);
         if (!a.number) {
-          s.fail("E0802",
-                 directive_name(a) + " takes an unsuffixed integer literal",
+          source_.fail("E0802",
+                 DirectiveName(a) + " takes an unsuffixed integer literal",
                  argument.span);
         }
-      } else if (argument.kind == Token::Text) {
-        a.text = decode_text(s, argument);
-      } else if (argument.kind == Token::Word) {
+      } else if (argument.kind == Token::kText) {
+        a.text = DecodeText(source_, argument);
+      } else if (argument.kind == Token::kWord) {
         // H3.1b3 (D702): a const item name, `m::NAME` across modules; the
         // checker folds it (and checks its range) before layouts.
         std::string constant = argument.text;
         Span constant_span = argument.span;
-        while (at("::")) {
-          take();
-          const auto part = identifier();
+        while (At("::")) {
+          Take();
+          const auto part = ParseIdentifier();
           constant += "." + part.text;
           constant_span.end = part.span.end;
         }
         a.constant = std::move(constant);
         a.constant_span = constant_span;
       } else {
-        s.fail("E0802",
-               directive_name(a) +
+        source_.fail("E0802",
+               DirectiveName(a) +
                    " takes an integer literal, a const name or a text",
                argument.span);
       }
       // H7.4 / UA.1 / Test tags: FeatureList / TargetList / TagList take
       // comma-separated texts.
       while (entry &&
-             (entry->argument == annotations::Argument::FeatureList ||
-              entry->argument == annotations::Argument::TargetList ||
-              entry->argument == annotations::Argument::TagList) &&
-             a.text && at(",")) {
-        take();
-        const auto more = take();
-        if (more.kind != Token::Text) {
-          s.fail("E0802",
-                 directive_name(a) +
-                     (entry->argument == annotations::Argument::TargetList
+             (entry->argument == annotations::Argument::kFeatureList ||
+              entry->argument == annotations::Argument::kTargetList ||
+              entry->argument == annotations::Argument::kTagList) &&
+             a.text && At(",")) {
+        Take();
+        const auto more = Take();
+        if (more.kind != Token::kText) {
+          source_.fail("E0802",
+                 DirectiveName(a) +
+                     (entry->argument == annotations::Argument::kTargetList
                           ? " takes target names as texts"
-                      : entry->argument == annotations::Argument::TagList
+                      : entry->argument == annotations::Argument::kTagList
                           ? " takes tag names as texts"
                           : " takes feature names as texts"),
                  more.span);
         }
-        a.more_texts.push_back(decode_text(s, more));
+        a.more_texts.push_back(DecodeText(source_, more));
         if (a.more_texts.size() > 255) {  // + the first > 256 (list bound)
-          s.fail("E0802",
-                 directive_name(a) +
-                     (entry->argument == annotations::Argument::TargetList
+          source_.fail("E0802",
+                 DirectiveName(a) +
+                     (entry->argument == annotations::Argument::kTargetList
                           ? " takes at most 256 targets"
-                      : entry->argument == annotations::Argument::TagList
+                      : entry->argument == annotations::Argument::kTagList
                           ? " takes at most 256 tags"
                           : " takes at most 256 features"),
                  more.span);
         }
       }
-      if (at(",")) {
-        s.fail("E0802", directive_name(a) + " takes at most one argument",
-               peek().span);
+      if (At(",")) {
+        source_.fail("E0802", DirectiveName(a) + " takes at most one argument",
+               Peek().span);
       }
     }
-    a.span.end = need(")").span.end;
+    a.span.end = Need(")").span.end;
   }
   auto bad = [&](const std::string& message) {
-    s.fail("E0802", directive_name(a) + " " + message, a.span);
+    source_.fail("E0802", DirectiveName(a) + " " + message, a.span);
   };
   const bool numeric =
-      entry->argument == annotations::Argument::PowerOfTwo ||
-      entry->argument == annotations::Argument::OptionalPowerOfTwo ||
-      entry->argument == annotations::Argument::BitWidth;
+      entry->argument == annotations::Argument::kPowerOfTwo ||
+      entry->argument == annotations::Argument::kOptionalPowerOfTwo ||
+      entry->argument == annotations::Argument::kBitWidth;
   if (a.constant) {
     if (!numeric) {
       bad("takes no const name");
     }
-    builtins.push_back(
+    builtins_.push_back(
         std::move(a));  // range checked when the checker folds it
     return;
   }
   auto power_of_two = [&] {
     const auto n = a.number.value_or(0);
     if (!a.number || n == 0 || (n & (n - 1)) != 0 ||
-        n > annotations::max_alignment) {
+        n > annotations::kMaxAlignment) {
       bad("takes a power of two from 1 to 2^32");
     }
   };
   switch (entry->argument) {
-    case annotations::Argument::None:
+    case annotations::Argument::kNone:
       if (parenthesized) {
         bad("takes no argument");
       }
       break;
-    case annotations::Argument::PowerOfTwo:
+    case annotations::Argument::kPowerOfTwo:
       power_of_two();
       break;
-    case annotations::Argument::OptionalPowerOfTwo:
+    case annotations::Argument::kOptionalPowerOfTwo:
       if (parenthesized) {
         power_of_two();
       }
       break;
-    case annotations::Argument::BitWidth:
+    case annotations::Argument::kBitWidth:
       // H3.3a: 0 and widths past the field type are E0842 (checker
       // check_bitfield).
       if (!a.number) {
         bad("takes a bit width from 1 to the field's width");
       }
       break;
-    case annotations::Argument::Choice: {
+    case annotations::Argument::kChoice: {
       bool known = false;
       for (const auto choice : entry->choices) {
         known = known || (a.text && *a.text == choice);
@@ -311,17 +311,17 @@ void Parser::builtin_annotation(const Token& start, const Token& space,
       }
       break;
     }
-    case annotations::Argument::TargetValue:
-    case annotations::Argument::Deprecated:
+    case annotations::Argument::kTargetValue:
+    case annotations::Argument::kDeprecated:
       break;  // handled before this switch
-    case annotations::Argument::EmbedPath:
-      s.fail("E0801",
-             directive_name(a) +
-                 " is an expression (`let data = " + directive_name(a) +
+    case annotations::Argument::kEmbedPath:
+      source_.fail("E0801",
+             DirectiveName(a) +
+                 " is an expression (`let data = " + DirectiveName(a) +
                  "(\"file\");`), not a declaration directive",
              a.span);
       break;
-    case annotations::Argument::FeatureList:
+    case annotations::Argument::kFeatureList:
       // H7.4: names are checked against the target's table by the checker
       // (E0802).
       if (!a.text) {
@@ -329,14 +329,14 @@ void Parser::builtin_annotation(const Token& start, const Token& space,
             "`@codegen::target_feature(\"avx2\")`");
       }
       break;
-    case annotations::Argument::Symbol:
+    case annotations::Argument::kSymbol:
       // R6a.8: the symbol's spelling is checked with the declaration (E0603 /
       // E0611).
       if (!a.text) {
         bad("takes the C symbol as a text: `@link::name(\"symbol\")`");
       }
       break;
-    case annotations::Argument::TargetList: {
+    case annotations::Argument::kTargetList: {
       if (!a.text) {
         bad("takes target names as texts: `@meta::annotation(\"field\")`");
       }
@@ -367,7 +367,7 @@ void Parser::builtin_annotation(const Token& start, const Token& space,
       }
       break;
     }
-    case annotations::Argument::TagList: {
+    case annotations::Argument::kTagList: {
       if (!a.text) {
         bad("takes tag names as texts: `@test::tag(\"slow\")`");
       }
@@ -399,12 +399,12 @@ void Parser::builtin_annotation(const Token& start, const Token& space,
       break;
     }
   }
-  builtins.push_back(std::move(a));
+  builtins_.push_back(std::move(a));
 }
 
-void Parser::user_annotation(const Token& start, const Token& first) {
-  if (!at("::")) {
-    s.fail("E0801",
+void Parser::ParseUserAnnotation(const Token& start, const Token& first) {
+  if (!At("::")) {
+    source_.fail("E0801",
            "user annotations must be qualified (`@module::Name`), not '@" +
                first.text + "'",
            {start.span.start, first.span.end});
@@ -413,19 +413,19 @@ void Parser::user_annotation(const Token& start, const Token& first) {
   ua.path = first.text;
   ua.segment_spans.push_back(first.span);
   size_t segments = 1;
-  while (at("::")) {
-    take();
-    auto seg = identifier();
+  while (At("::")) {
+    Take();
+    auto seg = ParseIdentifier();
     ua.path += '.' + seg.text;
     ua.segment_spans.push_back(seg.span);
     ++segments;
   }
   ua.path_span = {first.span.start, ua.segment_spans.back().end};
-  if (at("(")) {
-    s.fail("E0802",
+  if (At("(")) {
+    source_.fail("E0802",
            "user annotation values use struct initializer syntax `@" + ua.path +
                " { field: value }`, not positional `(...)`",
-           peek().span);
+           Peek().span);
   }
   std::shared_ptr<Expr> init;
   {
@@ -435,8 +435,8 @@ void Parser::user_annotation(const Token& start, const Token& first) {
     init->text = ua.path;
     init->module_segments = segments - 1;
     init->span = {start.span.start, ua.path_span.end};
-    if (eat("{")) {
-      initializer(*init);
+    if (Eat("{")) {
+      ParseInitializer(*init);
       ua.span = {start.span.start, init->span.end};
     } else {
       init->rest_defaults = true;
@@ -444,52 +444,52 @@ void Parser::user_annotation(const Token& start, const Token& first) {
     }
   }
   ua.init = std::move(init);
-  user_annotations.push_back(std::move(ua));
+  user_annotations_.push_back(std::move(ua));
 }
 
-void Parser::attach_builtins(std::vector<BuiltinAnnotation>& into,
+void Parser::AttachBuiltins(std::vector<BuiltinAnnotation>& into,
                              unsigned target) {
-  for (const auto& a : builtins) {
-    const auto* entry = annotations::find(a.space, a.name);
+  for (const auto& a : builtins_) {
+    const auto* entry = annotations::Find(a.space, a.name);
     if ((entry->targets & target) == 0) {
-      s.fail("E0801",
-             directive_name(a) + " attaches to " + std::string(entry->attaches),
+      source_.fail("E0801",
+             DirectiveName(a) + " attaches to " + std::string(entry->attaches),
              a.span);
     }
   }
   // D695: a valid directive whose engine has not landed is refused, never
   // ignored.
-  for (const auto& a : builtins) {
-    const auto* entry = annotations::find(a.space, a.name);
+  for (const auto& a : builtins_) {
+    const auto* entry = annotations::Find(a.space, a.name);
     if ((entry->effective & target) == 0) {
-      s.fail("E0901",
-             "'" + directive_name(a) + "' parsed but has no layout effect yet",
+      source_.fail("E0901",
+             "'" + DirectiveName(a) + "' parsed but has no layout effect yet",
              a.span);
     }
     if (a.space == "layout" && a.name == "gpu" && a.text &&
         *a.text == "hlsl_cbuffer") {
-      s.fail("E0901",
+      source_.fail("E0901",
              "'@layout::gpu(\"hlsl_cbuffer\")' parsed but has no layout effect "
              "yet",
              a.span);
     }
   }
-  into = std::move(builtins);
-  builtins.clear();
+  into = std::move(builtins_);
+  builtins_.clear();
 }
 
-void Parser::refuse_unattached() {
-  if (!builtins.empty()) {
-    const auto& a = builtins.front();
-    s.fail("E0801",
-           directive_name(a) +
+void Parser::RefuseUnattached() {
+  if (!builtins_.empty()) {
+    const auto& a = builtins_.front();
+    source_.fail("E0801",
+           DirectiveName(a) +
                " does not attach to this declaration; it attaches to " +
-               std::string(annotations::find(a.space, a.name)->attaches),
+               std::string(annotations::Find(a.space, a.name)->attaches),
            a.span);
   }
-  if (!user_annotations.empty()) {
-    const auto& ua = user_annotations.front();
-    s.fail("E0801",
+  if (!user_annotations_.empty()) {
+    const auto& ua = user_annotations_.front();
+    source_.fail("E0801",
            "user annotation '@" + ua.path +
                "' does not attach to this declaration; user annotations attach "
                "to struct, "
@@ -498,147 +498,147 @@ void Parser::refuse_unattached() {
   }
 }
 
-bool Parser::user_annotation_attachable() const {
-  size_t at_token = pos;
-  if (at_token < ts.size() && ts[at_token].text == "pub") {
+bool Parser::UserAnnotationAttachable() const {
+  size_t at_token = position_;
+  if (at_token < tokens_.size() && tokens_[at_token].text == "pub") {
     ++at_token;
-    if (at_token + 2 < ts.size() && ts[at_token].text == "(" &&
-        (ts[at_token + 1].text == "pkg" || ts[at_token + 1].text == "std") &&
-        ts[at_token + 2].text == ")") {
+    if (at_token + 2 < tokens_.size() && tokens_[at_token].text == "(" &&
+        (tokens_[at_token + 1].text == "pkg" || tokens_[at_token + 1].text == "std") &&
+        tokens_[at_token + 2].text == ")") {
       at_token += 3;
     }
   }
-  if (at_token >= ts.size()) {
+  if (at_token >= tokens_.size()) {
     return false;
   }
-  if ((ts[at_token].text == "extern" || ts[at_token].text == "export") &&
-      at_token + 2 < ts.size() && parse_abi(ts[at_token + 1].text) &&
-      (ts[at_token + 2].text == "fn" ||
-       (ts[at_token + 2].text == "unsafe" && at_token + 3 < ts.size() &&
-        ts[at_token + 3].text == "fn"))) {
+  if ((tokens_[at_token].text == "extern" || tokens_[at_token].text == "export") &&
+      at_token + 2 < tokens_.size() && parse_abi(tokens_[at_token + 1].text) &&
+      (tokens_[at_token + 2].text == "fn" ||
+       (tokens_[at_token + 2].text == "unsafe" && at_token + 3 < tokens_.size() &&
+        tokens_[at_token + 3].text == "fn"))) {
     return true;
   }
   // `[reflect] [linear] [ref] [c] struct` or `[linear] [ref] enum`
   size_t s_tok = at_token;
-  if (s_tok < ts.size() && ts[s_tok].text == "reflect") {
+  if (s_tok < tokens_.size() && tokens_[s_tok].text == "reflect") {
     ++s_tok;
   }
-  if (s_tok < ts.size() && ts[s_tok].text == "linear") {
+  if (s_tok < tokens_.size() && tokens_[s_tok].text == "linear") {
     ++s_tok;
   }
-  if (s_tok < ts.size() && ts[s_tok].text == "ref") {
+  if (s_tok < tokens_.size() && tokens_[s_tok].text == "ref") {
     ++s_tok;
   }
-  if (s_tok < ts.size() && ts[s_tok].text == "c" && s_tok + 1 < ts.size() &&
-      ts[s_tok + 1].text == "struct") {
+  if (s_tok < tokens_.size() && tokens_[s_tok].text == "c" && s_tok + 1 < tokens_.size() &&
+      tokens_[s_tok + 1].text == "struct") {
     ++s_tok;
   }
-  if (s_tok < ts.size() &&
-      (ts[s_tok].text == "struct" || ts[s_tok].text == "enum")) {
+  if (s_tok < tokens_.size() &&
+      (tokens_[s_tok].text == "struct" || tokens_[s_tok].text == "enum")) {
     return true;
   }
   // `[const] [async|gen] [unsafe] fn`
   size_t f_tok = at_token;
-  if (f_tok < ts.size() && ts[f_tok].text == "const") {
+  if (f_tok < tokens_.size() && tokens_[f_tok].text == "const") {
     ++f_tok;
   }
-  if (f_tok < ts.size() && ts[f_tok].text == "async") {
+  if (f_tok < tokens_.size() && tokens_[f_tok].text == "async") {
     ++f_tok;
-    if (f_tok < ts.size() && ts[f_tok].text == "gen") {
+    if (f_tok < tokens_.size() && tokens_[f_tok].text == "gen") {
       ++f_tok;
     }
-  } else if (f_tok < ts.size() && ts[f_tok].text == "gen") {
+  } else if (f_tok < tokens_.size() && tokens_[f_tok].text == "gen") {
     ++f_tok;
   }
-  if (f_tok < ts.size() && ts[f_tok].text == "unsafe") {
+  if (f_tok < tokens_.size() && tokens_[f_tok].text == "unsafe") {
     ++f_tok;
   }
-  return f_tok < ts.size() && ts[f_tok].text == "fn";
+  return f_tok < tokens_.size() && tokens_[f_tok].text == "fn";
 }
 
-bool Parser::directive_attachable() const {
-  if (!builtins.empty() && std::ranges::all_of(builtins, [](const auto& a) {
+bool Parser::DirectiveAttachable() const {
+  if (!builtins_.empty() && std::ranges::all_of(builtins_, [](const auto& a) {
         return a.space == "lint" && a.name == "deprecated";
       })) {
-    if (user_annotation_attachable()) {
+    if (UserAnnotationAttachable()) {
       return true;
     }
-    size_t at_token = pos;
-    if (at_token < ts.size() && ts[at_token].text == "pub") {
+    size_t at_token = position_;
+    if (at_token < tokens_.size() && tokens_[at_token].text == "pub") {
       ++at_token;
-      if (at_token + 2 < ts.size() && ts[at_token].text == "(" &&
-          (ts[at_token + 1].text == "pkg" || ts[at_token + 1].text == "std") &&
-          ts[at_token + 2].text == ")") {
+      if (at_token + 2 < tokens_.size() && tokens_[at_token].text == "(" &&
+          (tokens_[at_token + 1].text == "pkg" || tokens_[at_token + 1].text == "std") &&
+          tokens_[at_token + 2].text == ")") {
         at_token += 3;
       }
     }
-    if (at_token >= ts.size()) {
+    if (at_token >= tokens_.size()) {
       return false;
     }
-    if ((ts[at_token].text == "extern" || ts[at_token].text == "export") &&
-        at_token + 2 < ts.size() && parse_abi(ts[at_token + 1].text) &&
-        (ts[at_token + 2].text == "let" || ts[at_token + 2].text == "var" ||
-         ts[at_token + 2].text == "fn" || ts[at_token + 2].text == "unsafe")) {
+    if ((tokens_[at_token].text == "extern" || tokens_[at_token].text == "export") &&
+        at_token + 2 < tokens_.size() && parse_abi(tokens_[at_token + 1].text) &&
+        (tokens_[at_token + 2].text == "let" || tokens_[at_token + 2].text == "var" ||
+         tokens_[at_token + 2].text == "fn" || tokens_[at_token + 2].text == "unsafe")) {
       return true;
     }
-    const auto& word = ts[at_token].text;
+    const auto& word = tokens_[at_token].text;
     const bool c_decl =
-        word == "c" && at_token + 1 < ts.size() &&
-        (ts[at_token + 1].text == "struct" ||
-         ts[at_token + 1].text == "union" || ts[at_token + 1].text == "enum" ||
-         ts[at_token + 1].text == "opaque");
-    const bool unsafe_iface = word == "unsafe" && at_token + 1 < ts.size() &&
-                              ts[at_token + 1].text == "interface";
+        word == "c" && at_token + 1 < tokens_.size() &&
+        (tokens_[at_token + 1].text == "struct" ||
+         tokens_[at_token + 1].text == "union" || tokens_[at_token + 1].text == "enum" ||
+         tokens_[at_token + 1].text == "opaque");
+    const bool unsafe_iface = word == "unsafe" && at_token + 1 < tokens_.size() &&
+                              tokens_[at_token + 1].text == "interface";
     return word == "const" || word == "type" || word == "distinct" ||
            word == "interface" || word == "static" || word == "thread_local" ||
            word == "let" || word == "var" || c_decl || unsafe_iface;
   }
-  if (std::ranges::any_of(builtins, [](const auto& a) {
+  if (std::ranges::any_of(builtins_, [](const auto& a) {
         return a.space == "task" || a.space == "codegen";
       })) {
     // Includes `pub(pkg) fn` / `async fn` / `const fn`. Function parsers
     // validate details.
-    return user_annotation_attachable();
+    return UserAnnotationAttachable();
   }
-  size_t at_token = pos;
-  if (at_token < ts.size() && ts[at_token].text == "pub") {
+  size_t at_token = position_;
+  if (at_token < tokens_.size() && tokens_[at_token].text == "pub") {
     ++at_token;
   }
   // L-7 slice 2: `@layout::..` on a `reflect struct` / `reflect c struct`
   // (dylib tables).
-  if (at_token + 1 < ts.size() && ts[at_token].text == "reflect" &&
-      (ts[at_token + 1].text == "struct" || ts[at_token + 1].text == "c")) {
+  if (at_token + 1 < tokens_.size() && tokens_[at_token].text == "reflect" &&
+      (tokens_[at_token + 1].text == "struct" || tokens_[at_token + 1].text == "c")) {
     ++at_token;
   }
-  if (at_token >= ts.size()) {
+  if (at_token >= tokens_.size()) {
     return false;
   }
   // R6a.7 slice 4: `extern C let / var` takes `@link::dllimport`; R6a.8:
   // `extern` / `export C fn` and `extern C let / var` take `@link::name`.
-  if ((ts[at_token].text == "extern" || ts[at_token].text == "export") &&
-      at_token + 2 < ts.size() && parse_abi(ts[at_token + 1].text) &&
-      (ts[at_token + 2].text == "let" || ts[at_token + 2].text == "var" ||
-       ts[at_token + 2].text == "fn" || ts[at_token + 2].text == "unsafe")) {
+  if ((tokens_[at_token].text == "extern" || tokens_[at_token].text == "export") &&
+      at_token + 2 < tokens_.size() && parse_abi(tokens_[at_token + 1].text) &&
+      (tokens_[at_token + 2].text == "let" || tokens_[at_token + 2].text == "var" ||
+       tokens_[at_token + 2].text == "fn" || tokens_[at_token + 2].text == "unsafe")) {
     return true;
   }
-  const auto& word = ts[at_token].text;
+  const auto& word = tokens_[at_token].text;
   const bool c_record =
-      word == "c" && at_token + 1 < ts.size() &&
-      (ts[at_token + 1].text == "struct" || ts[at_token + 1].text == "union");
+      word == "c" && at_token + 1 < tokens_.size() &&
+      (tokens_[at_token + 1].text == "struct" || tokens_[at_token + 1].text == "union");
   // D780: `[pub] ref struct` takes `@runtime::lang_item`.
-  const bool ref_record = word == "ref" && at_token + 1 < ts.size() &&
-                          ts[at_token + 1].text == "struct";
+  const bool ref_record = word == "ref" && at_token + 1 < tokens_.size() &&
+                          tokens_[at_token + 1].text == "struct";
   // LC5: `[pub] unsafe interface` (`Region`, `StableList`) takes
   // `@runtime::lang_item`.
-  const bool unsafe_iface = word == "unsafe" && at_token + 1 < ts.size() &&
-                            ts[at_token + 1].text == "interface";
+  const bool unsafe_iface = word == "unsafe" && at_token + 1 < tokens_.size() &&
+                            tokens_[at_token + 1].text == "interface";
   // SA.6 slice 3: `[pub] [unsafe] fn` takes `@runtime::builtin`.
   const bool function =
-      word == "fn" || (word == "unsafe" && at_token + 1 < ts.size() &&
-                       ts[at_token + 1].text == "fn");
-  if (at_token == pos && ts[at_token].text == "test" &&
-      at_token + 1 < ts.size() && ts[at_token + 1].kind == Token::Text &&
-      !ts[at_token + 1].text.empty() && ts[at_token + 1].text.front() == '"') {
+      word == "fn" || (word == "unsafe" && at_token + 1 < tokens_.size() &&
+                       tokens_[at_token + 1].text == "fn");
+  if (at_token == position_ && tokens_[at_token].text == "test" &&
+      at_token + 1 < tokens_.size() && tokens_[at_token + 1].kind == Token::kText &&
+      !tokens_[at_token + 1].text.empty() && tokens_[at_token + 1].text.front() == '"') {
     return true;
   }
   // H4.3: `[pub] static NAME: T = init;` takes the Static directives.
@@ -648,114 +648,114 @@ bool Parser::directive_attachable() const {
          function;
 }
 
-std::vector<BuiltinAnnotation> Parser::field_builtins(
+std::vector<BuiltinAnnotation> Parser::ParseFieldBuiltins(
     bool gpu_record, bool c_record, bool allow_user,
     std::vector<UserAnnotation>* field_users) {
-  auto conditions = target_annotations();
+  auto conditions = ParseTargetAnnotations();
   if (!conditions.empty()) {
-    s.fail("E0122",
+    source_.fail("E0122",
            "target annotations attach to top-level imports and declarations",
            conditions.front().span);
   }
   std::vector<BuiltinAnnotation> result;
-  attach_builtins(result, annotations::Field |
-                              (gpu_record ? annotations::GpuField : 0U) |
-                              (c_record ? annotations::CField : 0U));
+  AttachBuiltins(result, annotations::kField |
+                              (gpu_record ? annotations::kGpuField : 0U) |
+                              (c_record ? annotations::kCField : 0U));
   if (field_users && allow_user) {
-    attach_user_annotations(*field_users);
+    AttachUserAnnotations(*field_users);
   } else {
-    refuse_unattached();
+    RefuseUnattached();
   }
   return result;
 }
 
-std::vector<UserAnnotation> Parser::variant_field_annotations() {
-  auto conditions = target_annotations();
+std::vector<UserAnnotation> Parser::ParseVariantFieldAnnotations() {
+  auto conditions = ParseTargetAnnotations();
   if (!conditions.empty()) {
-    s.fail("E0122",
+    source_.fail("E0122",
            "target annotations attach to top-level imports and declarations",
            conditions.front().span);
   }
-  if (!builtins.empty()) {
-    refuse_unattached();
+  if (!builtins_.empty()) {
+    RefuseUnattached();
   }
   std::vector<UserAnnotation> result;
-  attach_user_annotations(result);
+  AttachUserAnnotations(result);
   return result;
 }
 
-std::vector<TargetPredicate> Parser::target_annotations() {
+std::vector<TargetPredicate> Parser::ParseTargetAnnotations() {
   std::vector<TargetPredicate> result;
-  while (at("@")) {
-    if (is_at_import_c_at(pos)) {
+  while (At("@")) {
+    if (IsAtImportCAt(position_)) {
       break;
     }
-    take();
-    auto start = ts[pos - 1];
-    mark(start, SyntaxLayout::Prefix);
-    auto space = identifier();
-    if (space.text == "deprecated" && !at("::")) {
-      builtin_annotation(start, space, true);
+    Take();
+    auto start = tokens_[position_ - 1];
+    Mark(start, SyntaxLayout::kPrefix);
+    auto space = ParseIdentifier();
+    if (space.text == "deprecated" && !At("::")) {
+      ParseBuiltinAnnotation(start, space, true);
       continue;
     }
     // H5.3b: `@build::feature("x")` / `@build::profile("x")` / `@build::test`
     // are conditions; other `@build::` directives stay built-in annotations.
     const bool build_condition =
-        space.text == "build" && at("::") && pos + 1 < ts.size() &&
-        (ts[pos + 1].text == "feature" || ts[pos + 1].text == "profile" ||
-         ts[pos + 1].text == "test");
+        space.text == "build" && At("::") && position_ + 1 < tokens_.size() &&
+        (tokens_[position_ + 1].text == "feature" || tokens_[position_ + 1].text == "profile" ||
+         tokens_[position_ + 1].text == "test");
     if (space.text != "target" && !build_condition) {
       // Reserve only these spellings. A user module named task/lint may still
       // define annotations with other names.
-      if (annotations::reserved_namespace(space.text) ||
-          ((space.text == "task" || space.text == "lint") && at("::") &&
-           pos + 1 < ts.size() &&
-           (pos + 2 >= ts.size() || ts[pos + 2].text != "::") &&
-           annotations::find(space.text, ts[pos + 1].text))) {
-        builtin_annotation(start, space);
+      if (annotations::ReservedNamespace(space.text) ||
+          ((space.text == "task" || space.text == "lint") && At("::") &&
+           position_ + 1 < tokens_.size() &&
+           (position_ + 2 >= tokens_.size() || tokens_[position_ + 2].text != "::") &&
+           annotations::Find(space.text, tokens_[position_ + 1].text))) {
+        ParseBuiltinAnnotation(start, space);
       } else {
-        user_annotation(start, space);
+        ParseUserAnnotation(start, space);
       }
       continue;
     }
-    need("::");
+    Need("::");
     if (build_condition) {
-      auto name = take();
-      result.push_back(condition_leaf(start, "build::" + name.text));
+      auto name = Take();
+      result.push_back(ConditionLeaf(start, "build::" + name.text));
     } else {
-      result.push_back(condition_term(start));
+      result.push_back(ConditionTerm(start));
     }
   }
   return result;
 }
 
-TargetPredicate Parser::condition_term(const Token& start) {
+TargetPredicate Parser::ConditionTerm(const Token& start) {
   Guard guard(*this);
-  auto name = identifier();
+  auto name = ParseIdentifier();
   std::string predicate = name.text;
-  if (predicate == "build" && at("::")) {
-    need("::");
-    predicate += "::" + identifier().text;
+  if (predicate == "build" && At("::")) {
+    Need("::");
+    predicate += "::" + ParseIdentifier().text;
   }
   if (predicate != "any" && predicate != "all" && predicate != "not") {
-    return condition_leaf(start, predicate, name.span);
+    return ConditionLeaf(start, predicate, name.span);
   }
   TargetPredicate node;
   node.kind = predicate == "any"   ? TargetPredicate::Any
               : predicate == "all" ? TargetPredicate::All
                                    : TargetPredicate::Not;
   node.predicate = predicate;
-  mark(need("("), SyntaxLayout::Tight);
-  if (!at(")")) {
+  Mark(Need("("), SyntaxLayout::kTight);
+  if (!At(")")) {
     do {
-      node.children.push_back(condition_term(peek()));
-    } while (eat(","));
+      node.children.push_back(ConditionTerm(Peek()));
+    } while (Eat(","));
   }
-  auto end = need(")");
+  auto end = Need(")");
   node.span = {start.span.start, end.span.end};
   if (node.children.empty() ||
       (node.kind == TargetPredicate::Not && node.children.size() != 1)) {
-    s.fail("E0122",
+    source_.fail("E0122",
            node.kind == TargetPredicate::Not
                ? "@target::not takes exactly one condition"
                : "@target::" + predicate + " takes at least one condition",
@@ -764,29 +764,29 @@ TargetPredicate Parser::condition_term(const Token& start) {
   return node;
 }
 
-TargetPredicate Parser::condition_leaf(const Token& start,
+TargetPredicate Parser::ConditionLeaf(const Token& start,
                                        const std::string& predicate,
                                        std::optional<Span> name_span) {
   if (!condition_predicate(predicate)) {
-    s.fail("E0120", "unknown built-in target predicate '" + predicate + "'",
+    source_.fail("E0120", "unknown built-in target predicate '" + predicate + "'",
            name_span.value_or(start.span));
   }
   if (predicate == "build::test") {
-    if (at("(")) {
-      s.fail("E0122", "@build::test does not take arguments", peek().span);
+    if (At("(")) {
+      source_.fail("E0122", "@build::test does not take arguments", Peek().span);
     }
-    return {predicate, "", {start.span.start, ts[pos - 1].span.end}};
+    return {predicate, "", {start.span.start, tokens_[position_ - 1].span.end}};
   }
-  mark(need("("), SyntaxLayout::Tight);
-  if (peek().kind != Token::Text) {
-    s.fail("E0122", "target predicates require one compile-time string literal",
-           peek().span);
+  Mark(Need("("), SyntaxLayout::kTight);
+  if (Peek().kind != Token::kText) {
+    source_.fail("E0122", "target predicates require one compile-time string literal",
+           Peek().span);
   }
-  auto argument = take();
-  auto value = decode_text(s, argument);
-  auto end = need(")");
+  auto argument = Take();
+  auto value = DecodeText(source_, argument);
+  auto end = Need(")");
   if (!target_predicate_value(predicate, value)) {
-    s.fail("E0121",
+    source_.fail("E0121",
            "invalid value '" + value + "' for " +
                (predicate.starts_with("build::") ? "@" : "@target::") +
                predicate,

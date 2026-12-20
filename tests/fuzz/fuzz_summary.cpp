@@ -74,7 +74,7 @@ void lex_spans(const crux::UnitSummary& unit, std::string_view text) {
     source.text = std::string(text);
     std::optional<std::vector<crux::Token>> tokens;
     try {
-        tokens = crux::lex_skipping(source, spans);
+        tokens = crux::LexSkipping(source, spans);
     } catch (const crux::Stop&) {
         return; // a lex error in the text between spans: a diagnostic, not a crash
     }
@@ -83,7 +83,7 @@ void lex_spans(const crux::UnitSummary& unit, std::string_view text) {
     }
     size_t at = 0;
     for (const auto& token : *tokens) {
-        if (token.text != crux::lazy_body_text) {
+        if (token.text != crux::kLazyBodyText) {
             continue;
         }
         require(at < spans.size() && token.span.start == spans[at].start &&

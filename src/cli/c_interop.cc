@@ -67,10 +67,10 @@ void ScanCImports(const fs::path& cx_file, std::string_view text,
   crux::Source src{cx_file.generic_string(), std::string(text), {}};
   crux::Module mod;
   try {
-    auto tokens = crux::lex(src);
-    mod = crux::parse_decl_only(src, tokens);
+    auto tokens = crux::Lex(src);
+    mod = crux::ParseDeclOnly(src, tokens);
     std::vector<crux::Span> inactive;
-    crux::select_target(src, mod, build_cfg, inactive);
+    crux::SelectTarget(src, mod, build_cfg, inactive);
   } catch (const crux::Stop&) {
     return;
   }

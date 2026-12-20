@@ -357,7 +357,7 @@ std::vector<Diagnostic> check_docs(Program& program, const std::filesystem::path
         }
         const size_t first = out.size();
         std::vector<Trivia> trivia;
-        auto tokens = lex(*unit->source, &trivia);
+        auto tokens = Lex(*unit->source, &trivia);
         for (auto& orphan : attach_doc_comments(*unit->source, tokens, trivia, unit->module)) {
             // A block above an item `@target` dropped is not an orphan.
             if (!inactive(*unit, orphan.span)) {

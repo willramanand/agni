@@ -129,13 +129,6 @@ std::string target_config_key(const BuildConfig& build);
 // the optimization level's default, else `profile:a>b;features:x,y[;declared:..]`. Not in CGU
 // keys: those hash each unit's condition_inputs instead (a toggle rebuilds only what it gates).
 std::string build_conditions_key(const BuildConfig& build);
-struct TargetPredicate;
-bool evaluate(const TargetPredicate& condition, const BuildConfig& build);
-bool evaluate(const std::vector<TargetPredicate>& conditions, const BuildConfig& build);
-// `any(os("linux"), build::feature("x"))`: a condition as written inside a combinator.
-std::string condition_text(const TargetPredicate& condition);
-// `@target::os("linux")` / `@build::feature("x")`: one stacked annotation.
-std::string annotation_text(const TargetPredicate& condition);
 // R6a.1 (spec 14): the fixed-width Agni type a target C scalar (`c_int`, `c_long`, ..) has on
 // `target` (LLP64 / LP64, plain-char sign), or null when `name` is no C scalar. `c_bool` -> bool.
 const char* c_scalar_type(const TargetDescription& target, std::string_view name);

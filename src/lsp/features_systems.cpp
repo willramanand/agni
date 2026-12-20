@@ -3,6 +3,7 @@
 #include "analysis/resolution_index.h"
 #include "ir/data_layout.h"
 #include "sema/receiver_view.h"
+#include "syntax/selection.h"
 #include "systems.hpp"
 
 #include <array>
@@ -69,7 +70,7 @@ std::string conditions(const std::vector<TargetPredicate>& list, const std::stri
     }
     std::string text;
     for (const auto& condition : list) {
-        text += std::string(text.empty() ? "`" : " + `") + annotation_text(condition) + "`";
+        text += std::string(text.empty() ? "`" : " + `") + TargetAnnotationText(condition) + "`";
     }
     return text + ": active for target '" + target + "'";
 }

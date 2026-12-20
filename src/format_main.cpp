@@ -301,8 +301,8 @@ extern "C" void agni_fmt_refused(const uint8_t* name, size_t name_len, const uin
                           {}};
             try {
                 source.validate();
-                const auto tokens = lex(source);
-                (void)parse(source, tokens);
+                const auto tokens = Lex(source);
+                (void)Parse(source, tokens);
             } catch (const Stop&) {
                 // A parser stop should always leave a diagnostic on the source.
                 if (source.diagnostics.empty()) {

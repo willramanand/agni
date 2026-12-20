@@ -128,8 +128,8 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
         // fixups.
         snapshots.active_pkg_snapshots.clear();
         pkg_hydrated_units = 0;
-        auto fresh_tokens = lex(source);
-        auto fresh_root = parse(source, fresh_tokens);
+        auto fresh_tokens = Lex(source);
+        auto fresh_root = Parse(source, fresh_tokens);
         AppendTestImports(file_plan, fresh_root);
         loaded = load_program_with_pkg_snapshots(
             source, std::move(fresh_root), file_request.module_root,
@@ -183,8 +183,8 @@ void ModuleLoad::ReloadFromSource(FileSession& session,
   if (summaries) {
     summaries->clear_source_keys();
   }
-  auto fresh_tokens = lex(source);
-  auto fresh_root = parse(source, fresh_tokens);
+  auto fresh_tokens = Lex(source);
+  auto fresh_root = Parse(source, fresh_tokens);
   AppendTestImports(file_plan, fresh_root);
   program = timings.measure("load_modules", [&] {
     return load_program(

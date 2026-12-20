@@ -526,8 +526,8 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
     std::optional<PackageSpellingScope> spelling; // bound for the checker's detail strings
     try {
         source.validate();
-        auto tokens = lex(source);
-        auto module = parse(source, tokens, &result->layout);
+        auto tokens = Lex(source);
+        auto module = Parse(source, tokens, &result->layout);
         for (const auto& import : module.imports) {
             result->imports.emplace_back(import.path, import.span);
             result->import_aliases[import.alias] = import.path;
@@ -546,7 +546,7 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
         }
         spelling.emplace(result->spellings);
         // Selecting here keeps inactive ranges even when loading later stops.
-        select_target(source, module, build, result->inactive);
+        SelectTarget(source, module, build, result->inactive);
         // D270: a probe recheck checks only the root body holding the cursor; a full probe
         // checks every body (it is the reference a recheck must match). Tests turn the body
         // scope off to compare a scoped recheck with an unscoped one.

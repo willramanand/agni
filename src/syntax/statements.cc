@@ -25,26 +25,26 @@
 
 namespace crux::syntax_internal {
 
-bool Parser::for_in_pattern_follows() const {
-  if (pos >= ts.size()) {
+bool Parser::ForInPatternFollows() const {
+  if (position_ >= tokens_.size()) {
     return false;
   }
-  if (ts[pos].kind == Token::Word && pos + 1 < ts.size() &&
-      (ts[pos + 1].text == "in" || ts[pos + 1].text == ",")) {
+  if (tokens_[position_].kind == Token::kWord && position_ + 1 < tokens_.size() &&
+      (tokens_[position_ + 1].text == "in" || tokens_[position_ + 1].text == ",")) {
     return true;
   }
-  if (ts[pos].text != "(" && ts[pos].text != "{" &&
-      !typed_struct_pattern_follows()) {
+  if (tokens_[position_].text != "(" && tokens_[position_].text != "{" &&
+      !TypedStructPatternFollows()) {
     return false;
   }
-  size_t i = pos;
+  size_t i = position_;
   int paren = 0;
   int brace = 0;
   int angle = 0;
   bool saw_delim = false;
-  while (i < ts.size()) {
-    const auto& txt = ts[i].text;
-    if (txt == ";" || ts[i].kind == Token::End) {
+  while (i < tokens_.size()) {
+    const auto& txt = tokens_[i].text;
+    if (txt == ";" || tokens_[i].kind == Token::kEnd) {
       return false;
     }
     if (txt == "(") {
@@ -70,35 +70,35 @@ bool Parser::for_in_pattern_follows() const {
     }
     ++i;
     if (saw_delim && paren == 0 && brace == 0 && angle == 0) {
-      return i < ts.size() && ts[i].text == "in";
+      return i < tokens_.size() && tokens_[i].text == "in";
     }
   }
   return false;
 }
 
-S Parser::range_for(S loop) {
+S Parser::ParseRangeFor(S loop) {
   BindingPattern pattern;
-  if (at("(") || at("{") || typed_struct_pattern_follows()) {
-    pattern = parse_binding_pattern(false);
+  if (At("(") || At("{") || TypedStructPatternFollows()) {
+    pattern = ParseBindingPattern(false);
   } else {
-    const auto name = identifier();
-    if (at(",")) {
-      fail_note("E0003", "a `for` binds one pattern", peek().span,
+    const auto name = ParseIdentifier();
+    if (At(",")) {
+      FailNote("E0003", "a `for` binds one pattern", Peek().span,
                 "index and element: `for ((i, x) in xs.enumerate())`");
     }
-    pattern.kind = BindingPattern::Kind::Name;
+    pattern.kind = BindingPattern::Kind::kName;
     pattern.name = name.text;
     pattern.span = name.span;
   }
-  need("in");
-  const auto tag = std::to_string(++hidden_loops);
-  auto first = expr();
-  const bool range = at("..") || at("..=");
-  const bool inclusive = range && peek().text == "..=";
+  Need("in");
+  const auto tag = std::to_string(++hidden_loops_);
+  auto first = ParseExpression();
+  const bool range = At("..") || At("..=");
+  const bool inclusive = range && Peek().text == "..=";
   E last;
   if (range) {
-    take();
-    last = expr();
+    Take();
+    last = ParseExpression();
   }
   const bool is_method_enum = !range && first->kind == Expr::MethodCall &&
                               first->text == "enumerate" &&
@@ -116,16 +116,16 @@ S Parser::range_for(S loop) {
   } else if (is_call_enum) {
     const size_t cut =
         first->text.size() - std::string_view(".enumerate").size();
-    auto base = synthetic(Expr::Name, first->text.substr(0, cut), first->span);
+    auto base = Synthetic(Expr::Name, first->text.substr(0, cut), first->span);
     base->module_segments = first->module_segments;
     first = std::move(base);
   }
-  const Span head{first->span.start, peek().span.start};
-  need(")");
-  const size_t saved_locals = local_names.size();
-  collect_binding_names(pattern, local_names);
-  auto user = block();
-  local_names.resize(saved_locals);
+  const Span head{first->span.start, Peek().span.start};
+  Need(")");
+  const size_t saved_locals = local_names_.size();
+  CollectBindingNames(pattern, local_names_);
+  auto user = ParseBlock();
+  local_names_.resize(saved_locals);
   auto wrapper = make_stmt();
   wrapper->kind = Stmt::Block;
   wrapper->range_for = range;
@@ -135,9 +135,9 @@ S Parser::range_for(S loop) {
   E elem_init;
   if (range) {
     const auto end = "$end" + tag;
-    const bool end_first = literal_bound(*first);
-    auto start = hidden_binding(index, true, std::move(first), head);
-    auto stop = hidden_binding(end, false, std::move(last), head);
+    const bool end_first = LiteralBound(*first);
+    auto start = HiddenBinding(index, true, std::move(first), head);
+    auto stop = HiddenBinding(end, false, std::move(last), head);
     if (end_first) {
       wrapper->statements.push_back(std::move(stop));
       wrapper->statements.push_back(std::move(start));
@@ -145,11 +145,11 @@ S Parser::range_for(S loop) {
       wrapper->statements.push_back(std::move(start));
       wrapper->statements.push_back(std::move(stop));
     }
-    auto compare = synthetic(Expr::Binary, inclusive ? "<=" : "<", head);
-    compare->args.push_back(synthetic(Expr::Name, index, head));
-    compare->args.push_back(synthetic(Expr::Name, end, head));
+    auto compare = Synthetic(Expr::Binary, inclusive ? "<=" : "<", head);
+    compare->args.push_back(Synthetic(Expr::Name, index, head));
+    compare->args.push_back(Synthetic(Expr::Name, end, head));
     loop->condition = std::move(compare);
-    elem_init = synthetic(Expr::Name, index, pattern.span);
+    elem_init = Synthetic(Expr::Name, index, pattern.span);
   } else {
     const auto view = "$s" + tag;
     // L1 slice 2 (D630): `for (x in &mut xs)` binds `x: &mut T` through an
@@ -172,36 +172,36 @@ S Parser::range_for(S loop) {
         first->kind == Expr::Initializer) {
       const auto owner = "$a" + tag;
       wrapper->statements.push_back(
-          hidden_binding(owner, exclusive, std::move(first), head));
-      first = synthetic(Expr::Name, owner, head);
+          HiddenBinding(owner, exclusive, std::move(first), head));
+      first = Synthetic(Expr::Name, owner, head);
     }
-    auto all = synthetic(Expr::Index, "", head);
+    auto all = Synthetic(Expr::Index, "", head);
     all->range_index = true;
     all->args.push_back(std::move(first));
-    all->args.push_back(synthetic(Expr::Integer, "0", head));
+    all->args.push_back(Synthetic(Expr::Integer, "0", head));
     // `&xs[..]`: a shared view, so the body may still read `xs` (a `SliceMut` /
     // `&mut` operand would otherwise keep its exclusive access).
-    auto shared = synthetic(Expr::Borrow, exclusive ? "&mut" : "&", head);
+    auto shared = Synthetic(Expr::Borrow, exclusive ? "&mut" : "&", head);
     shared->args.push_back(std::move(all));
     wrapper->statements.push_back(
-        hidden_binding(view, false, std::move(shared), head));
+        HiddenBinding(view, false, std::move(shared), head));
     auto start =
-        hidden_binding(index, true, synthetic(Expr::Integer, "0", head), head);
+        HiddenBinding(index, true, Synthetic(Expr::Integer, "0", head), head);
     start->annotation = Type{"usize"};
     wrapper->statements.push_back(std::move(start));
-    auto compare = synthetic(Expr::Binary, "<", head);
-    compare->args.push_back(synthetic(Expr::Name, index, head));
-    compare->args.push_back(synthetic(Expr::Call, view + ".len", head));
+    auto compare = Synthetic(Expr::Binary, "<", head);
+    compare->args.push_back(Synthetic(Expr::Name, index, head));
+    compare->args.push_back(Synthetic(Expr::Call, view + ".len", head));
     loop->condition = std::move(compare);
-    auto at_index = synthetic(Expr::Index, "", pattern.span);
-    at_index->args.push_back(synthetic(Expr::Name, view, pattern.span));
-    at_index->args.push_back(synthetic(Expr::Name, index, pattern.span));
-    elem_init = synthetic(Expr::Borrow, exclusive ? "&mut" : "&", pattern.span);
+    auto at_index = Synthetic(Expr::Index, "", pattern.span);
+    at_index->args.push_back(Synthetic(Expr::Name, view, pattern.span));
+    at_index->args.push_back(Synthetic(Expr::Name, index, pattern.span));
+    elem_init = Synthetic(Expr::Borrow, exclusive ? "&mut" : "&", pattern.span);
     elem_init->args.push_back(std::move(at_index));
     if (is_enumerate) {
-      auto pair = synthetic(Expr::Initializer, "$tuple", pattern.span);
+      auto pair = Synthetic(Expr::Initializer, "$tuple", pattern.span);
       pair->field_names = {"0", "1"};
-      pair->args.push_back(synthetic(Expr::Name, index, pattern.span));
+      pair->args.push_back(Synthetic(Expr::Name, index, pattern.span));
       pair->args.push_back(std::move(elem_init));
       elem_init = std::move(pair);
     }
@@ -210,31 +210,31 @@ S Parser::range_for(S loop) {
   step->kind = Stmt::Assign;
   step->op = "+=";
   step->span = head;
-  step->place = synthetic(Expr::Name, index, head);
-  step->expr = synthetic(Expr::Integer, "1", head);
+  step->place = Synthetic(Expr::Name, index, head);
+  step->expr = Synthetic(Expr::Integer, "1", head);
   loop->increment = std::move(step);
   if (inclusive) {
     // HX1.4 (L627): `a..=MAX` must not step past the end (`+= 1` overflowed: a
     // debug panic, an endless loop at release).
     const auto end = "$end" + tag;
-    wrapper->statements.push_back(inclusive_range_step(
-        *loop, [&](Span span) { return synthetic(Expr::Name, index, span); },
-        [&](Span span) { return synthetic(Expr::Name, end, span); }, "$g" + tag,
+    wrapper->statements.push_back(InclusiveRangeStep(
+        *loop, [&](Span span) { return Synthetic(Expr::Name, index, span); },
+        [&](Span span) { return Synthetic(Expr::Name, end, span); }, "$g" + tag,
         head));
   }
   auto body = make_stmt();
   body->kind = Stmt::Block;
   body->span = user->span;
-  if (pattern.kind == BindingPattern::Kind::Name) {
-    body->statements.push_back(hidden_binding(
+  if (pattern.kind == BindingPattern::Kind::kName) {
+    body->statements.push_back(HiddenBinding(
         pattern.name, pattern.mut, std::move(elem_init), pattern.span));
   } else {
-    const auto hidden = "$d" + std::to_string(++hidden_destructures);
+    const auto hidden = "$d" + std::to_string(++hidden_destructures_);
     auto head_bind =
-        hidden_binding(hidden, false, std::move(elem_init), pattern.span);
-    head_bind->destructure = build_destructure_info(pattern, true);
+        HiddenBinding(hidden, false, std::move(elem_init), pattern.span);
+    head_bind->destructure = BuildDestructureInfo(pattern, true);
     body->statements.push_back(std::move(head_bind));
-    splice_pattern_elements(hidden, pattern, pattern.span, true,
+    SplicePatternElements(hidden, pattern, pattern.span, true,
                             body->statements, false);
   }
   body->statements.push_back(std::move(user));
@@ -244,16 +244,16 @@ S Parser::range_for(S loop) {
   return wrapper;
 }
 
-bool Parser::let_name_form() {
-  const auto& word = peek().text;
-  return peek().kind == Token::Word && word != "_" && word != "ok" &&
+bool Parser::LetNameForm() {
+  const auto& word = Peek().text;
+  return Peek().kind == Token::kWord && word != "_" && word != "ok" &&
          word != "err" && word != "true" && word != "false" && word != "null" &&
-         pos + 1 < ts.size() && ts[pos + 1].text == "=";
+         position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "=";
 }
 
-S Parser::while_let(S loop) {
-  const auto let = take();
-  loop->condition = synthetic(Expr::Boolean, "true", let.span);
+S Parser::ParseWhileLet(S loop) {
+  const auto let = Take();
+  loop->condition = Synthetic(Expr::Boolean, "true", let.span);
   const auto stop = [&](Span span) {
     auto brk = make_stmt();
     brk->kind = Stmt::Break;
@@ -266,117 +266,117 @@ S Parser::while_let(S loop) {
   };
   auto inner = make_stmt();
   inner->span.start = let.span.start;
-  if (let_name_form()) {
+  if (LetNameForm()) {
     inner->kind = Stmt::IfLet;
-    inner->name = identifier().text;
-    local_names.push_back(inner->name);
-    need("=");
-    inner->condition = expr(1, false);
-    inner->body = block();
-    inner->span.end = ts[pos - 1].span.end;
+    inner->name = ParseIdentifier().text;
+    local_names_.push_back(inner->name);
+    Need("=");
+    inner->condition = ParseExpression(1, false);
+    inner->body = ParseBlock();
+    inner->span.end = tokens_[position_ - 1].span.end;
     inner->otherwise = stop({inner->span.end, inner->span.end});
   } else {
-    inner = if_let_pattern(std::move(inner));
+    inner = ParseIfLetPattern(std::move(inner));
     auto& rest = *inner->expr->arms[1];
     if (rest.span.start != rest.span.end) {
-      s.fail("E0003", "a `while let` has no `else`", rest.span);
+      source_.fail("E0003", "a `while let` has no `else`", rest.span);
     }
     rest.body = stop(rest.span);
   }
-  if (at("else")) {
-    s.fail("E0003", "a `while let` has no `else`", peek().span);
+  if (At("else")) {
+    source_.fail("E0003", "a `while let` has no `else`", Peek().span);
   }
   auto body = make_stmt();
   body->kind = Stmt::Block;
   body->span = inner->span;
   body->statements.push_back(std::move(inner));
   loop->body = std::move(body);
-  loop->span.end = ts[pos - 1].span.end;
+  loop->span.end = tokens_[position_ - 1].span.end;
   return loop;
 }
 
-S Parser::if_let_pattern(S st) {
+S Parser::ParseIfLetPattern(S st) {
   auto match = make_expr();
   match->kind = Expr::Match;
   match->span.start = st->span.start;
   auto arm = make_match_arm();
-  arm->span.start = peek().span.start;
-  match_pattern(*arm);
-  need("=");
-  match->args.push_back(expr(1, false));
-  const size_t outer_locals = local_names.size();
-  local_names.insert(local_names.end(), arm->bindings.begin(),
+  arm->span.start = Peek().span.start;
+  ParseMatchPattern(*arm);
+  Need("=");
+  match->args.push_back(ParseExpression(1, false));
+  const size_t outer_locals = local_names_.size();
+  local_names_.insert(local_names_.end(), arm->bindings.begin(),
                      arm->bindings.end());
-  arm->body = block();  // R8 carry: pattern bindings are capturable locals
-  local_names.resize(outer_locals);
-  arm->span.end = ts[pos - 1].span.end;
+  arm->body = ParseBlock();  // R8 carry: pattern bindings are capturable locals
+  local_names_.resize(outer_locals);
+  arm->span.end = tokens_[position_ - 1].span.end;
   auto rest = make_match_arm();
   rest->wildcard = true;
-  rest->span.start = ts[pos - 1].span.end;
-  if (eat("else")) {
-    rest->span.start = ts[pos - 1].span.start;
-    rest->body = at("if") ? stmt() : block();
+  rest->span.start = tokens_[position_ - 1].span.end;
+  if (Eat("else")) {
+    rest->span.start = tokens_[position_ - 1].span.start;
+    rest->body = At("if") ? ParseStatement() : ParseBlock();
   } else {
     rest->body = make_stmt();
     rest->body->kind = Stmt::Block;
     rest->body->span = {rest->span.start, rest->span.start};
   }
-  rest->span.end = ts[pos - 1].span.end;
+  rest->span.end = tokens_[position_ - 1].span.end;
   match->arms.push_back(std::move(arm));
   match->arms.push_back(std::move(rest));
-  match->span.end = ts[pos - 1].span.end;
+  match->span.end = tokens_[position_ - 1].span.end;
   st->kind = Stmt::Match;
   st->if_let_pattern = true;
   st->expr = std::move(match);
-  st->span.end = ts[pos - 1].span.end;
+  st->span.end = tokens_[position_ - 1].span.end;
   return st;
 }
 
-void Parser::if_arm(MatchArm& arm) {
+void Parser::ParseIfArm(MatchArm& arm) {
   Guard guard(*this);
   auto b = make_stmt();
   b->kind = Stmt::Block;
-  auto opening = need("{");
+  auto opening = Need("{");
   b->span.start = opening.span.start;
   // One line when the whole chain fits and every arm is just its value, else
   // laid out like a match body; no line break after its `}` (`if c { a } else {
   // b } + 1`).
-  mark(opening, SyntaxLayout::IfArm);
-  const size_t outer_locals = local_names.size();
+  Mark(opening, SyntaxLayout::kIfArm);
+  const size_t outer_locals = local_names_.size();
   const bool outer_tail =
-      tail_allowed;  // a nested `if` expression is the outer arm's tail
+      tail_allowed_;  // a nested `if` expression is the outer arm's tail
   bool tail = false;
-  while (!at("}") && peek().kind != Token::End) {
-    auto origin = pos;
+  while (!At("}") && Peek().kind != Token::kEnd) {
+    auto origin = position_;
     try {
-      tail_allowed = true;
-      tail_found = false;
-      const bool nested_if = at("if") && pos + 1 < ts.size() &&
-                             ts[pos + 1].text != "(" &&
-                             ts[pos + 1].text != "let";
-      b->statements.push_back(nested_if ? simple() : stmt());
-      tail_allowed = false;
-      for (auto& part : spliced) {
+      tail_allowed_ = true;
+      tail_found_ = false;
+      const bool nested_if = At("if") && position_ + 1 < tokens_.size() &&
+                             tokens_[position_ + 1].text != "(" &&
+                             tokens_[position_ + 1].text != "let";
+      b->statements.push_back(nested_if ? ParseSimpleStatement() : ParseStatement());
+      tail_allowed_ = false;
+      for (auto& part : spliced_) {
         b->statements.push_back(std::move(part));
       }
-      spliced.clear();
-      if (tail_found) {
+      spliced_.clear();
+      if (tail_found_) {
         tail = true;
         break;
       }
     } catch (const Stop&) {
-      tail_allowed = false;
-      spliced.clear();
+      tail_allowed_ = false;
+      spliced_.clear();
       if (Recover(origin, RecoverySite::kStatement) == Recovery::kPropagate) {
         throw;
       }
-      ++resyncs;
+      ++resyncs_;
     }
   }
-  tail_allowed = outer_tail;
-  tail_found = false;
-  local_names.resize(std::min(local_names.size(), outer_locals));
-  b->span.end = need("}").span.end;
+  tail_allowed_ = outer_tail;
+  tail_found_ = false;
+  local_names_.resize(std::min(local_names_.size(), outer_locals));
+  b->span.end = Need("}").span.end;
   arm.span.end = b->span.end;
   if (tail) {
     arm.expr = std::move(b->statements.back()->expr);
@@ -387,111 +387,111 @@ void Parser::if_arm(MatchArm& arm) {
   }
 }
 
-S Parser::block() {
+S Parser::ParseBlock() {
   Guard guard(*this);
   auto b = make_stmt();
   b->kind = Stmt::Block;
-  auto opening = need("{");
+  auto opening = Need("{");
   b->span.start = opening.span.start;
-  mark(opening, SyntaxLayout::Block);
-  const size_t outer_locals = local_names.size();
+  Mark(opening, SyntaxLayout::kBlock);
+  const size_t outer_locals = local_names_.size();
   const bool outer_tail =
-      std::exchange(tail_allowed, false);  // D1107: nested block
-  while (!at("}") && peek().kind != Token::End) {
-    auto origin = pos;
+      std::exchange(tail_allowed_, false);  // D1107: nested block
+  while (!At("}") && Peek().kind != Token::kEnd) {
+    auto origin = position_;
     try {
-      b->statements.push_back(stmt());
-      for (auto& part : spliced) {
+      b->statements.push_back(ParseStatement());
+      for (auto& part : spliced_) {
         b->statements.push_back(std::move(part));
       }
-      spliced.clear();
+      spliced_.clear();
     } catch (const Stop&) {
-      spliced.clear();
+      spliced_.clear();
       if (Recover(origin, RecoverySite::kStatement) == Recovery::kPropagate) {
         throw;
       }
-      ++resyncs;
+      ++resyncs_;
     }
   }
-  local_names.resize(
-      std::min(local_names.size(), outer_locals));  // names end with the block
-  tail_allowed = outer_tail;
-  b->span.end = need("}").span.end;
+  local_names_.resize(
+      std::min(local_names_.size(), outer_locals));  // names end with the block
+  tail_allowed_ = outer_tail;
+  b->span.end = Need("}").span.end;
   return b;
 }
 
-E Parser::value_expr() {
-  auto first = expr();
-  if (!at("..") && !at("..=")) {
+E Parser::ValueExpr() {
+  auto first = ParseExpression();
+  if (!At("..") && !At("..=")) {
     return first;
   }
-  const auto dots = take();
+  const auto dots = Take();
   const bool inclusive = dots.text == "..=";
-  (inclusive ? inclusive_range_used : range_value_used) = true;
-  auto last = expr();
-  auto range = synthetic(Expr::Initializer,
+  (inclusive ? inclusive_range_used_ : range_value_used_) = true;
+  auto last = ParseExpression();
+  auto range = Synthetic(Expr::Initializer,
                          inclusive ? inclusive_range_alias : range_alias,
                          {first->span.start, last->span.end});
   range->field_names = {"start", "end"};
   range->args.push_back(std::move(first));
   range->args.push_back(std::move(last));
-  tree_limit(*range);
+  TreeLimit(*range);
   return range;
 }
 
-bool Parser::destructure_follows() const {
-  if (!(at("let") || at("var")) || pos + 1 >= ts.size()) {
+bool Parser::DestructureFollows() const {
+  if (!(At("let") || At("var")) || position_ + 1 >= tokens_.size()) {
     return false;
   }
-  if (ts[pos + 1].text == "(" || ts[pos + 1].text == "{") {
+  if (tokens_[position_ + 1].text == "(" || tokens_[position_ + 1].text == "{") {
     return true;
   }
-  if (pos + 2 >= ts.size() || ts[pos + 1].kind != Token::Word) {
+  if (position_ + 2 >= tokens_.size() || tokens_[position_ + 1].kind != Token::kWord) {
     return false;
   }
-  const auto& next = ts[pos + 2].text;
+  const auto& next = tokens_[position_ + 2].text;
   return next == "{" || next == "::" || next == "<";
 }
 
-Parser::BindingPattern Parser::parse_binding_pattern(bool default_mut) {
+Parser::BindingPattern Parser::ParseBindingPattern(bool default_mut) {
   Guard guard(*this);
   BindingPattern result;
-  if (at("(")) {
-    result.kind = BindingPattern::Kind::Tuple;
-    const auto opening = need("(");
-    mark(opening, SyntaxLayout::List);
-    if (at(")")) {
-      s.fail("E0003", "a tuple pattern needs at least 2 elements",
-             Span{opening.span.start, peek().span.end});
+  if (At("(")) {
+    result.kind = BindingPattern::Kind::kTuple;
+    const auto opening = Need("(");
+    Mark(opening, SyntaxLayout::kList);
+    if (At(")")) {
+      source_.fail("E0003", "a tuple pattern needs at least 2 elements",
+             Span{opening.span.start, Peek().span.end});
     }
-    while (!at(")")) {
-      if (eat("..")) {
+    while (!At(")")) {
+      if (Eat("..")) {
         result.rest = true;
-        if (eat(",") && !at(")")) {
-          s.fail("E0003", "'..' must be the last element of a tuple pattern",
-                 peek().span);
+        if (Eat(",") && !At(")")) {
+          source_.fail("E0003", "'..' must be the last element of a tuple pattern",
+                 Peek().span);
         }
         break;
       }
       const size_t idx = result.arity++;
-      auto sub = parse_binding_element(default_mut);
+      auto sub = ParseBindingElement(default_mut);
       const Span el_span = sub.span;
       result.fields.push_back(BindingPattern::Field{
           std::to_string(idx), el_span,
           std::make_unique<BindingPattern>(std::move(sub))});
-      if (!eat(",")) {
+      if (!Eat(",")) {
         break;
       }
     }
-    const auto closing = need(")");
+    const auto closing = Need(")");
     result.span = {opening.span.start, closing.span.end};
     if (result.arity == 0) {
-      fail_note(
+      FailNote(
           "E0003", "use `discard expr;` instead of an empty tuple pattern",
           result.span, "write `discard expr;` to explicitly discard a value");
     }
     if (result.arity == 1 && !result.rest) {
-      s.fail(
+      source_.fail(
           "E0003",
           "a single-element tuple pattern is not valid (tuples have at least 2 "
           "elements)",
@@ -499,103 +499,103 @@ Parser::BindingPattern Parser::parse_binding_pattern(bool default_mut) {
     }
     return result;
   }
-  result.kind = BindingPattern::Kind::Struct;
-  const Span start = peek().span;
-  if (!at("{")) {
-    result.struct_type = type();
+  result.kind = BindingPattern::Kind::kStruct;
+  const Span start = Peek().span;
+  if (!At("{")) {
+    result.struct_type = ParseType();
   }
-  const auto opening = need("{");
-  mark(opening, SyntaxLayout::List);
-  while (!at("}")) {
-    if (eat("..")) {
+  const auto opening = Need("{");
+  Mark(opening, SyntaxLayout::kList);
+  while (!At("}")) {
+    if (Eat("..")) {
       result.rest = true;
-      if (eat(",") && !at("}")) {
-        s.fail("E0003", "'..' must be the last item in a struct pattern",
-               peek().span);
+      if (Eat(",") && !At("}")) {
+        source_.fail("E0003", "'..' must be the last item in a struct pattern",
+               Peek().span);
       }
       break;
     }
-    const bool saw_var = eat("var");
-    const auto field = identifier();
-    if (eat(":")) {
+    const bool saw_var = Eat("var");
+    const auto field = ParseIdentifier();
+    if (Eat(":")) {
       if (saw_var) {
-        s.fail("E0003", "put `var` on the bound variable name after ':'",
+        source_.fail("E0003", "put `var` on the bound variable name after ':'",
                field.span);
       }
-      auto sub = parse_binding_element(default_mut);
+      auto sub = ParseBindingElement(default_mut);
       result.fields.push_back(BindingPattern::Field{
           field.text, field.span,
           std::make_unique<BindingPattern>(std::move(sub))});
     } else {
       auto leaf = std::make_unique<BindingPattern>();
-      leaf->kind = BindingPattern::Kind::Name;
+      leaf->kind = BindingPattern::Kind::kName;
       leaf->span = field.span;
       leaf->name = field.text;
       leaf->mut = saw_var || default_mut;
       result.fields.push_back(
           BindingPattern::Field{field.text, field.span, std::move(leaf)});
     }
-    if (!eat(",")) {
+    if (!Eat(",")) {
       break;
     }
   }
-  const auto closing = need("}");
+  const auto closing = Need("}");
   result.span = {start.start, closing.span.end};
   return result;
 }
 
-Parser::BindingPattern Parser::parse_binding_element(bool default_mut) {
-  if (at("(") || at("{") || typed_struct_pattern_follows()) {
-    return parse_binding_pattern(default_mut);
+Parser::BindingPattern Parser::ParseBindingElement(bool default_mut) {
+  if (At("(") || At("{") || TypedStructPatternFollows()) {
+    return ParseBindingPattern(default_mut);
   }
   BindingPattern el;
-  if (eat("_")) {
-    el.kind = BindingPattern::Kind::Wildcard;
-    el.span = ts[pos - 1].span;
+  if (Eat("_")) {
+    el.kind = BindingPattern::Kind::kWildcard;
+    el.span = tokens_[position_ - 1].span;
     return el;
   }
-  if (at(".") || result_pattern_follows()) {
-    s.fail("E0003",
+  if (At(".") || ResultPatternFollows()) {
+    source_.fail("E0003",
            "a variant pattern can fail to match: destructure it with `match` "
            "or `if let`, "
            "not `let` / `for`",
-           peek().span);
+           Peek().span);
   }
-  const Span start = peek().span;
-  const bool mut = eat("var") || default_mut;
-  const auto id = identifier();
+  const Span start = Peek().span;
+  const bool mut = Eat("var") || default_mut;
+  const auto id = ParseIdentifier();
   if (id.text == "_") {
-    el.kind = BindingPattern::Kind::Wildcard;
+    el.kind = BindingPattern::Kind::kWildcard;
     el.span = id.span;
     if (mut && !default_mut) {
-      s.fail("E0003", "wildcard '_' cannot be bound with 'var'", start);
+      source_.fail("E0003", "wildcard '_' cannot be bound with 'var'", start);
     }
     return el;
   }
-  el.kind = BindingPattern::Kind::Name;
+  el.kind = BindingPattern::Kind::kName;
   el.span = {start.start, id.span.end};
   el.name = id.text;
   el.mut = mut;
   return el;
 }
 
-void Parser::collect_binding_names(const BindingPattern& bp,
+void Parser::CollectBindingNames(const BindingPattern& bp,
                                    std::vector<std::string>& out) {
-  if (bp.kind == BindingPattern::Kind::Name) {
+  if (bp.kind == BindingPattern::Kind::kName) {
     out.push_back(bp.name);
     return;
   }
   for (const auto& f : bp.fields) {
     if (f.sub) {
-      collect_binding_names(*f.sub, out);
+      CollectBindingNames(*f.sub, out);
     }
   }
 }
 
-std::shared_ptr<Stmt::Destructure> Parser::build_destructure_info(
+std::shared_ptr<Stmt::Destructure> Parser::BuildDestructureInfo(
     const BindingPattern& bp, bool allow_ref) {
   auto d = std::make_shared<Stmt::Destructure>();
-  d->tuple = bp.kind == BindingPattern::Kind::Tuple;
+  d->tuple = bp.kind == BindingPattern::Kind::kTuple;
   d->arity = bp.arity;
   d->rest = bp.rest;
   d->allow_ref = allow_ref;
@@ -603,7 +603,7 @@ std::shared_ptr<Stmt::Destructure> Parser::build_destructure_info(
     d->type = *bp.struct_type;
   }
   for (const auto& f : bp.fields) {
-    const bool wild = !f.sub || f.sub->kind == BindingPattern::Kind::Wildcard;
+    const bool wild = !f.sub || f.sub->kind == BindingPattern::Kind::kWildcard;
     if (d->tuple && wild) {
       continue;
     }
@@ -614,7 +614,7 @@ std::shared_ptr<Stmt::Destructure> Parser::build_destructure_info(
     d->spans.push_back(f.span);
     if (wild) {
       d->names.emplace_back("_");
-    } else if (f.sub->kind == BindingPattern::Kind::Name) {
+    } else if (f.sub->kind == BindingPattern::Kind::kName) {
       d->names.push_back(f.sub->name);
     } else {
       d->names.emplace_back("$nested");
@@ -623,307 +623,307 @@ std::shared_ptr<Stmt::Destructure> Parser::build_destructure_info(
   return d;
 }
 
-void Parser::splice_pattern_elements(const std::string& hidden,
+void Parser::SplicePatternElements(const std::string& hidden,
                                      const BindingPattern& bp, Span end_span,
                                      bool allow_ref, std::vector<S>& out,
                                      bool record_locals) {
   for (const auto& f : bp.fields) {
-    if (!f.sub || f.sub->kind == BindingPattern::Kind::Wildcard) {
+    if (!f.sub || f.sub->kind == BindingPattern::Kind::kWildcard) {
       continue;
     }
-    auto member = synthetic(Expr::Member, f.key, f.span);
-    member->args.push_back(synthetic(Expr::Name, hidden, f.span));
-    auto moved = synthetic(Expr::Move, "move", f.span);
+    auto member = Synthetic(Expr::Member, f.key, f.span);
+    member->args.push_back(Synthetic(Expr::Name, hidden, f.span));
+    auto moved = Synthetic(Expr::Move, "move", f.span);
     moved->args.push_back(std::move(member));
-    if (f.sub->kind == BindingPattern::Kind::Name) {
-      auto binding = hidden_binding(f.sub->name, f.sub->mut, std::move(moved),
+    if (f.sub->kind == BindingPattern::Kind::kName) {
+      auto binding = HiddenBinding(f.sub->name, f.sub->mut, std::move(moved),
                                     f.sub->span);
       binding->destructure_part = true;
       if (record_locals) {
-        local_names.push_back(f.sub->name);
+        local_names_.push_back(f.sub->name);
       }
       out.push_back(std::move(binding));
     } else {
-      const auto sub_hidden = "$d" + std::to_string(++hidden_destructures);
-      auto sub = hidden_binding(sub_hidden, false, std::move(moved), f.span);
+      const auto sub_hidden = "$d" + std::to_string(++hidden_destructures_);
+      auto sub = HiddenBinding(sub_hidden, false, std::move(moved), f.span);
       sub->destructure_part = true;
-      sub->destructure = build_destructure_info(*f.sub, allow_ref);
+      sub->destructure = BuildDestructureInfo(*f.sub, allow_ref);
       out.push_back(std::move(sub));
-      splice_pattern_elements(sub_hidden, *f.sub, f.span, allow_ref, out,
+      SplicePatternElements(sub_hidden, *f.sub, f.span, allow_ref, out,
                               record_locals);
     }
   }
   auto end = make_stmt();
   end->kind = Stmt::Discard;
-  end->expr = synthetic(Expr::Name, hidden, end_span);
+  end->expr = Synthetic(Expr::Name, hidden, end_span);
   end->span = end_span;
   end->destructure_part = true;
   end->destructure_end = true;
   out.push_back(std::move(end));
 }
 
-S Parser::destructure(bool semicolon) {
-  const auto keyword = take();
-  const auto pattern = parse_binding_pattern(keyword.text == "var");
+S Parser::ParseDestructure(bool semicolon) {
+  const auto keyword = Take();
+  const auto pattern = ParseBindingPattern(keyword.text == "var");
   std::optional<Type> annotation;
-  if (eat(":")) {
-    annotation = type();
+  if (Eat(":")) {
+    annotation = ParseType();
   }
-  need("=");
-  auto value = value_expr();
+  Need("=");
+  auto value = ValueExpr();
   if (!semicolon) {
-    s.fail("E0003", "a destructuring `let` is a statement of its own",
+    source_.fail("E0003", "a destructuring `let` is a statement of its own",
            keyword.span);
   }
-  need(";");
-  const Span span{keyword.span.start, ts[pos - 1].span.end};
-  const auto hidden = "$d" + std::to_string(++hidden_destructures);
-  auto head = hidden_binding(hidden, false, std::move(value), span);
+  Need(";");
+  const Span span{keyword.span.start, tokens_[position_ - 1].span.end};
+  const auto hidden = "$d" + std::to_string(++hidden_destructures_);
+  auto head = HiddenBinding(hidden, false, std::move(value), span);
   head->annotation = std::move(annotation);
-  head->destructure = build_destructure_info(pattern, false);
-  splice_pattern_elements(hidden, pattern, span, false, spliced, true);
+  head->destructure = BuildDestructureInfo(pattern, false);
+  SplicePatternElements(hidden, pattern, span, false, spliced_, true);
   return head;
 }
 
-S Parser::simple(bool semicolon) {
-  if (destructure_follows()) {
-    return destructure(semicolon);
+S Parser::ParseSimpleStatement(bool semicolon) {
+  if (DestructureFollows()) {
+    return ParseDestructure(semicolon);
   }
   auto st = make_stmt();
-  st->span.start = peek().span.start;
+  st->span.start = Peek().span.start;
   bool is_async_let = false;
-  if (at("async") && pos + 1 < ts.size() &&
-      (ts[pos + 1].text == "let" || ts[pos + 1].text == "var")) {
-    const Span async_span = peek().span;
-    take();  // `async`
+  if (At("async") && position_ + 1 < tokens_.size() &&
+      (tokens_[position_ + 1].text == "let" || tokens_[position_ + 1].text == "var")) {
+    const Span async_span = Peek().span;
+    Take();  // `async`
     if (!semicolon) {
-      s.fail("E0003", "`async let` is only allowed as a block statement",
+      source_.fail("E0003", "`async let` is only allowed as a block statement",
              async_span);
     }
-    if (at("var")) {
-      s.fail("E0003", "`async let` bindings are immutable; use `async let`",
-             peek().span);
+    if (At("var")) {
+      source_.fail("E0003", "`async let` bindings are immutable; use `async let`",
+             Peek().span);
     }
     is_async_let = true;
   }
-  if (at("let") || at("var")) {
+  if (At("let") || At("var")) {
     st->kind = Stmt::Binding;
     st->async_let = is_async_let;
-    st->mutable_binding = take().text == "var";
-    if (at("_")) {
-      fail_note("E0003", "'let _ = ...' is not valid; use 'discard ...;'",
-                peek().span, "to ignore a value, write `discard expr;`");
+    st->mutable_binding = Take().text == "var";
+    if (At("_")) {
+      FailNote("E0003", "'let _ = ...' is not valid; use 'discard ...;'",
+                Peek().span, "to ignore a value, write `discard expr;`");
     }
-    st->name = identifier().text;
-    local_names.push_back(st->name);
-    if (eat(":")) {
-      st->annotation = type();
+    st->name = ParseIdentifier().text;
+    local_names_.push_back(st->name);
+    if (Eat(":")) {
+      st->annotation = ParseType();
     }
-    if (at(";")) {
-      s.fail("E0901",
+    if (At(";")) {
+      source_.fail("E0901",
              "uninitialized locals are not supported; initialize this binding",
-             peek().span);
+             Peek().span);
     }
-    need("=");
-    st->expr = value_expr();
+    Need("=");
+    st->expr = ValueExpr();
   } else {
-    st->expr = expr();
+    st->expr = ParseExpression();
     st->kind = Stmt::Expression;
-    static const std::set<std::string> assignment = {
+    static const std::set<std::string> kAssignment = {
         "=",  "+=", "-=",  "*=",  "/=",  "%=",  "&=",
         "|=", "^=", "<<=", ">>=", "+%=", "-%=", "*%="};
-    if (assignment.contains(peek().text)) {
+    if (kAssignment.contains(Peek().text)) {
       st->kind = Stmt::Assign;
-      st->op = take().text;
+      st->op = Take().text;
       if (st->expr->kind == Expr::Initializer && st->expr->text == "$tuple") {
-        fail_note("E0106", "destructuring assignment is not supported",
+        FailNote("E0106", "destructuring assignment is not supported",
                   st->expr->span,
                   "use `swap(&mut a, &mut b)` or separate assignments");
       }
       if (st->expr->kind != Expr::Name && st->expr->kind != Expr::Member &&
           st->expr->kind != Expr::Dereference &&
           st->expr->kind != Expr::Index) {
-        s.fail("E0106", "assignment requires an addressable place",
+        source_.fail("E0106", "assignment requires an addressable place",
                st->expr->span);
       }
       st->place = std::move(st->expr);
-      st->expr = value_expr();
+      st->expr = ValueExpr();
     }
   }
-  if (semicolon && tail_allowed && st->kind == Stmt::Expression && at("}")) {
-    tail_found = true;  // D1107: an `if` expression arm's value
+  if (semicolon && tail_allowed_ && st->kind == Stmt::Expression && At("}")) {
+    tail_found_ = true;  // D1107: an `if` expression arm's value
   } else if (semicolon) {
-    if (st->kind == Stmt::Expression && at("}")) {
-      fail_note(
-          "E0003", "expected ';', found '}'", peek().span,
+    if (st->kind == Stmt::Expression && At("}")) {
+      FailNote(
+          "E0003", "expected ';', found '}'", Peek().span,
           "a block never yields its last expression: end it with `;`, or write "
           "`return value;` (Agni has no implicit tail return)");
     }
-    need(";");
+    Need(";");
   }
-  st->span.end = ts[pos - 1].span.end;
+  st->span.end = tokens_[position_ - 1].span.end;
   return st;
 }
 
-bool Parser::at_condition() const {
-  if (!at("@") || pos + 2 >= ts.size() || ts[pos + 2].text != "::") {
+bool Parser::AtCondition() const {
+  if (!At("@") || position_ + 2 >= tokens_.size() || tokens_[position_ + 2].text != "::") {
     return false;
   }
-  const auto& space = ts[pos + 1].text;
+  const auto& space = tokens_[position_ + 1].text;
   return space == "target" ||
-         (space == "build" && pos + 3 < ts.size() &&
-          (ts[pos + 3].text == "feature" || ts[pos + 3].text == "profile" ||
-           ts[pos + 3].text == "test"));
+         (space == "build" && position_ + 3 < tokens_.size() &&
+          (tokens_[position_ + 3].text == "feature" || tokens_[position_ + 3].text == "profile" ||
+           tokens_[position_ + 3].text == "test"));
 }
 
-std::vector<TargetPredicate> Parser::gated_part(const char* what) {
-  const size_t start = peek().span.start;
-  auto conditions = target_annotations();
-  if (!builtins.empty() || !user_annotations.empty()) {
-    builtins.clear();
-    user_annotations.clear();
-    s.fail("E0122", std::string("a ") + what + " takes conditions only",
-           Span{start, peek().span.start});
+std::vector<TargetPredicate> Parser::GatedPart(const char* what) {
+  const size_t start = Peek().span.start;
+  auto conditions = ParseTargetAnnotations();
+  if (!builtins_.empty() || !user_annotations_.empty()) {
+    builtins_.clear();
+    user_annotations_.clear();
+    source_.fail("E0122", std::string("a ") + what + " takes conditions only",
+           Span{start, Peek().span.start});
   }
   return conditions;
 }
 
-S Parser::stmt() {
+S Parser::ParseStatement() {
   Guard guard(*this);
-  if (at("{")) {
-    return block();
+  if (At("{")) {
+    return ParseBlock();
   }
-  if (at_condition()) {
+  if (AtCondition()) {
     // H5.4 (spec 16 rule 5): conditions on a block statement; no `else`
     // (D-H5.9).
-    const size_t start = peek().span.start;
-    auto conditions = target_annotations();
-    if (!builtins.empty() || !user_annotations.empty() || !at("{")) {
-      s.fail("E0122",
+    const size_t start = Peek().span.start;
+    auto conditions = ParseTargetAnnotations();
+    if (!builtins_.empty() || !user_annotations_.empty() || !At("{")) {
+      source_.fail("E0122",
              "conditions inside a function attach to block statements only: "
              "`@target::os(\"windows\") { .. }`",
-             at("{") ? Span{start, peek().span.start} : peek().span);
+             At("{") ? Span{start, Peek().span.start} : Peek().span);
     }
-    auto inner = block();
+    auto inner = ParseBlock();
     inner->span.start = start;
-    condition_blocks.push_back(
+    condition_blocks_.push_back(
         {std::move(conditions), inner.get(), nullptr, nullptr, start});
     return inner;
   }
-  if (at("unsafe") && pos + 1 < ts.size() && ts[pos + 1].text == "{") {
-    const auto start = take().span.start;
-    auto inner = block();
+  if (At("unsafe") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "{") {
+    const auto start = Take().span.start;
+    auto inner = ParseBlock();
     inner->unsafe_block = true;
     inner->span.start = start;
     return inner;
   }
   auto st = make_stmt();
-  st->span.start = peek().span.start;
+  st->span.start = Peek().span.start;
   // L5 (history.md#core-ergonomics section 5, D643): `name: while (...)` /
   // `name: for (...)`.
-  if (!type_remainder && peek().kind == Token::Word &&
-      !reserved_word(peek().text) && pos + 1 < ts.size() &&
-      ts[pos + 1].text == ":") {
-    const auto label = take();
-    take();
-    if (!at("while") && !at("for") &&
-        !(at("const") && pos + 1 < ts.size() && ts[pos + 1].text == "for")) {
-      s.fail("E0913", "a label must precede a 'while' or 'for' loop",
+  if (!type_remainder_ && Peek().kind == Token::kWord &&
+      !ReservedWord(Peek().text) && position_ + 1 < tokens_.size() &&
+      tokens_[position_ + 1].text == ":") {
+    const auto label = Take();
+    Take();
+    if (!At("while") && !At("for") &&
+        !(At("const") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "for")) {
+      source_.fail("E0913", "a label must precede a 'while' or 'for' loop",
              label.span);
     }
     st->label = label.text;
   }
-  if (at("match")) {
-    st->expr = expr(1, true, true);
-    if (tail_allowed && at("}")) {
+  if (At("match")) {
+    st->expr = ParseExpression(1, true, true);
+    if (tail_allowed_ && At("}")) {
       st->kind =
           Stmt::Expression;  // D1107: a match as an `if` expression arm's value
-      tail_found = true;
+      tail_found_ = true;
     } else if (st->expr->kind == Expr::Match) {
       st->kind = Stmt::Match;
-      eat(";");
+      Eat(";");
     } else {
       st->kind = Stmt::Expression;
-      need(";");
+      Need(";");
     }
-  } else if (eat("if")) {
+  } else if (Eat("if")) {
     st->kind = Stmt::If;
-    if (eat("let")) {
-      if (!let_name_form()) {
-        return if_let_pattern(std::move(st));
+    if (Eat("let")) {
+      if (!LetNameForm()) {
+        return ParseIfLetPattern(std::move(st));
       }
       st->kind = Stmt::IfLet;
-      st->name = identifier().text;
-      local_names.push_back(st->name);
-      need("=");
-      st->condition = expr(1, false);
+      st->name = ParseIdentifier().text;
+      local_names_.push_back(st->name);
+      Need("=");
+      st->condition = ParseExpression(1, false);
     } else {
-      mark(need("("), SyntaxLayout::Control);
-      st->condition = expr();
-      need(")");
+      Mark(Need("("), SyntaxLayout::kControl);
+      st->condition = ParseExpression();
+      Need(")");
     }
-    st->body = block();
-    if (eat("else")) {
-      st->otherwise = at("if") ? stmt() : block();
+    st->body = ParseBlock();
+    if (Eat("else")) {
+      st->otherwise = At("if") ? ParseStatement() : ParseBlock();
     }
-  } else if (eat("while")) {
+  } else if (Eat("while")) {
     st->kind = Stmt::While;
-    if (at("let")) {
-      return while_let(std::move(st));
+    if (At("let")) {
+      return ParseWhileLet(std::move(st));
     }
-    mark(need("("), SyntaxLayout::Control);
-    st->condition = expr();
-    need(")");
-    st->body = block();
-  } else if (eat("for")) {
+    Mark(Need("("), SyntaxLayout::kControl);
+    st->condition = ParseExpression();
+    Need(")");
+    st->body = ParseBlock();
+  } else if (Eat("for")) {
     st->kind = Stmt::For;
-    mark(need("("), SyntaxLayout::Control);
-    if (for_in_pattern_follows()) {
-      return range_for(std::move(st));
+    Mark(Need("("), SyntaxLayout::kControl);
+    if (ForInPatternFollows()) {
+      return ParseRangeFor(std::move(st));
     }
-    if (!at(";")) {
-      st->init = simple(false);
+    if (!At(";")) {
+      st->init = ParseSimpleStatement(false);
     }
-    need(";");
-    if (!at(";")) {
-      st->condition = expr();
+    Need(";");
+    if (!At(";")) {
+      st->condition = ParseExpression();
     }
-    need(";");
-    if (!at(")")) {
-      st->increment = simple(false);
+    Need(";");
+    if (!At(")")) {
+      st->increment = ParseSimpleStatement(false);
     }
-    need(")");
-    st->body = block();
-  } else if (at("const") && pos + 1 < ts.size() && ts[pos + 1].text == "for") {
-    take();  // const
-    take();  // for
+    Need(")");
+    st->body = ParseBlock();
+  } else if (At("const") && position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "for") {
+    Take();  // const
+    Take();  // for
     st->kind = Stmt::ConstFor;
     auto info = std::make_shared<Stmt::ConstForInfo>();
-    if (at("<")) {
-      info->bounds = generic_params();
+    if (At("<")) {
+      info->bounds = ParseGenericParams();
       for (const auto& p : info->bounds) {
         if (p.const_type) {
-          s.fail("E0003", "`const` parameters are not allowed on `const for`",
+          source_.fail("E0003", "`const` parameters are not allowed on `const for`",
                  p.span);
         }
         if (p.default_type) {
-          s.fail("E0003", "type defaults are not allowed on `const for`",
+          source_.fail("E0003", "type defaults are not allowed on `const for`",
                  p.span);
         }
       }
     }
-    mark(need("("), SyntaxLayout::Control);
-    const auto var = identifier();
+    Mark(Need("("), SyntaxLayout::kControl);
+    const auto var = ParseIdentifier();
     info->var_name = var.text;
     info->var_span = var.span;
-    if (!eat("in")) {
-      s.fail("E0003", "expected 'in' in `const for` header", peek().span);
+    if (!Eat("in")) {
+      source_.fail("E0003", "expected 'in' in `const for` header", Peek().span);
     }
-    st->expr = expr();
-    need(")");
+    st->expr = ParseExpression();
+    Need(")");
     st->const_for = std::move(info);
-    const auto saved_types = type_parameter_names;
-    const auto saved_locals = local_names;
+    const auto saved_types = type_parameter_names_;
+    const auto saved_locals = local_names_;
     struct RestoreConstFor {
       std::vector<std::string>& types;
       std::vector<std::string> saved_t;
@@ -933,24 +933,24 @@ S Parser::stmt() {
         types = std::move(saved_t);
         locals = std::move(saved_l);
       }
-    } restore{type_parameter_names, saved_types, local_names, saved_locals};
+    } restore{type_parameter_names_, saved_types, local_names_, saved_locals};
     for (const auto& p : st->const_for->bounds) {
-      type_parameter_names.push_back(p.name);
+      type_parameter_names_.push_back(p.name);
     }
-    local_names.push_back(st->const_for->var_name);
-    st->body = block();
-  } else if (eat("discard")) {
+    local_names_.push_back(st->const_for->var_name);
+    st->body = ParseBlock();
+  } else if (Eat("discard")) {
     st->kind = Stmt::Discard;
-    st->expr = expr();
-    need(";");
-  } else if (at("consume") && pos + 1 < ts.size() &&
-             ts[pos + 1].kind == Token::Word &&
-             (ts[pos + 1].text == "self" ||
-              (pos + 2 < ts.size() && ts[pos + 2].text == ";"))) {
-    take();
-    const Token target = identifier();
+    st->expr = ParseExpression();
+    Need(";");
+  } else if (At("consume") && position_ + 1 < tokens_.size() &&
+             tokens_[position_ + 1].kind == Token::kWord &&
+             (tokens_[position_ + 1].text == "self" ||
+              (position_ + 2 < tokens_.size() && tokens_[position_ + 2].text == ";"))) {
+    Take();
+    const Token target = ParseIdentifier();
     if (target.text != "self") {
-      s.fail("E0003", "'consume' only ends 'self': write 'consume self;'",
+      source_.fail("E0003", "'consume' only ends 'self': write 'consume self;'",
              target.span);
     }
     auto name = make_expr();
@@ -961,33 +961,33 @@ S Parser::stmt() {
     st->destructure_end = true;
     st->consume_self = true;
     st->expr = std::move(name);
-    need(";");
-  } else if (eat("defer")) {
+    Need(";");
+  } else if (Eat("defer")) {
     st->kind = Stmt::Defer;
-    st->body = stmt();
-  } else if (at("yield")) {
-    const auto mark = body_mark();
+    st->body = ParseStatement();
+  } else if (At("yield")) {
+    const auto mark = SaveBodyMark();
     std::vector<std::pair<size_t, SyntaxLayout::Role>> saved_roles;
     size_t saved_type_paths = 0;
-    if (layout) {
-      saved_roles = layout->roles;
-      saved_type_paths = layout->type_paths.size();
+    if (layout_) {
+      saved_roles = layout_->roles;
+      saved_type_paths = layout_->type_paths.size();
     }
-    const auto saved_locals = local_names.size();
+    const auto saved_locals = local_names_.size();
     try {
-      return simple();
+      return ParseSimpleStatement();
     } catch (const Stop&) {
       const bool post_yield_syntax_error =
-          mark.pos + 1 < ts.size() &&
-          (ts[mark.pos + 1].text == ";" || ts[mark.pos + 1].text == "." ||
-           ts[mark.pos + 1].text == "::" || ts[mark.pos + 1].text == "(" ||
-           ts[mark.pos + 1].text == "=" ||
-           (ts[mark.pos + 1].text.size() >= 2 &&
-            ts[mark.pos + 1].text.back() == '=' &&
-            ts[mark.pos + 1].text != "=="));
+          mark.pos + 1 < tokens_.size() &&
+          (tokens_[mark.pos + 1].text == ";" || tokens_[mark.pos + 1].text == "." ||
+           tokens_[mark.pos + 1].text == "::" || tokens_[mark.pos + 1].text == "(" ||
+           tokens_[mark.pos + 1].text == "=" ||
+           (tokens_[mark.pos + 1].text.size() >= 2 &&
+            tokens_[mark.pos + 1].text.back() == '=' &&
+            tokens_[mark.pos + 1].text != "=="));
       const bool reached_assign = [&] {
-        for (size_t k = mark.pos + 1; k < pos && k < ts.size(); ++k) {
-          const auto& t = ts[k].text;
+        for (size_t k = mark.pos + 1; k < position_ && k < tokens_.size(); ++k) {
+          const auto& t = tokens_[k].text;
           if (t == "=" || t == "+=" || t == "-=" || t == "*=" || t == "/=" ||
               t == "%=" || t == "&=" || t == "|=" || t == "^=" || t == "<<=" ||
               t == ">>=" || t == "+%=" || t == "-%=" || t == "*%=") {
@@ -996,51 +996,51 @@ S Parser::stmt() {
         }
         return false;
       }();
-      if (mark.pos + 1 >= ts.size() || post_yield_syntax_error ||
+      if (mark.pos + 1 >= tokens_.size() || post_yield_syntax_error ||
           reached_assign) {
         throw;
       }
-      const Span word_span = ts[mark.pos].span;
-      restore_body_mark(mark);
-      if (layout) {
-        layout->roles = std::move(saved_roles);
-        layout->type_paths.resize(saved_type_paths);
+      const Span word_span = tokens_[mark.pos].span;
+      RestoreBodyMark(mark);
+      if (layout_) {
+        layout_->roles = std::move(saved_roles);
+        layout_->type_paths.resize(saved_type_paths);
       }
-      local_names.resize(saved_locals);
-      fail_note(
+      local_names_.resize(saved_locals);
+      FailNote(
           "E0901", "`yield` has been removed with `gen fn`", word_span,
           "implement `std::iter::Iterator` with `type Item = ...;` instead");
     }
-  } else if (eat("return")) {
+  } else if (Eat("return")) {
     st->kind = Stmt::Return;
-    if (!at(";")) {
-      st->expr = value_expr();
+    if (!At(";")) {
+      st->expr = ValueExpr();
     }
-    need(";");
-  } else if (at("break") || at("continue")) {
-    st->kind = take().text == "break" ? Stmt::Break : Stmt::Continue;
-    if (!at(";")) {
-      st->label = identifier().text;
+    Need(";");
+  } else if (At("break") || At("continue")) {
+    st->kind = Take().text == "break" ? Stmt::Break : Stmt::Continue;
+    if (!At(";")) {
+      st->label = ParseIdentifier().text;
     }
-    need(";");
+    Need(";");
   } else {
-    static const std::set<std::string> later = {"unsafe", "match", "discard",
+    static const std::set<std::string> kLater = {"unsafe", "match", "discard",
                                                 "drop", "const"};
-    if (later.contains(peek().text)) {
-      s.fail("E0901",
-             "statement feature '" + peek().text + "' is not implemented",
-             peek().span);
+    if (kLater.contains(Peek().text)) {
+      source_.fail("E0901",
+             "statement feature '" + Peek().text + "' is not implemented",
+             Peek().span);
     }
-    return simple();
+    return ParseSimpleStatement();
   }
-  st->span.end = ts[pos - 1].span.end;
+  st->span.end = tokens_[position_ - 1].span.end;
   return st;
 }
 
 }  // namespace crux::syntax_internal
 
 namespace crux {
-S inclusive_range_step(Stmt& loop, const std::function<E(Span)>& counter,
+S InclusiveRangeStep(Stmt& loop, const std::function<E(Span)>& counter,
                        const std::function<E(Span)>& end,
                        const std::string& flag, Span head) {
   const auto make = [&](Expr::Kind kind, std::string text) {

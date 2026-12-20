@@ -24,19 +24,19 @@
 
 namespace crux::syntax_internal {
 
-const std::vector<std::string>* Parser::owner_params(const std::string& owner) {
-  if (!owner_generic_names) {
-    owner_generic_names.emplace();
-    for (size_t i = 0; i + 2 < ts.size(); ++i) {
-      if ((ts[i].text != "struct" && ts[i].text != "enum") ||
-          ts[i + 1].kind != Token::Word || ts[i + 2].text != "<") {
+const std::vector<std::string>* Parser::OwnerParams(const std::string& owner) {
+  if (!owner_generic_names_) {
+    owner_generic_names_.emplace();
+    for (size_t i = 0; i + 2 < tokens_.size(); ++i) {
+      if ((tokens_[i].text != "struct" && tokens_[i].text != "enum") ||
+          tokens_[i + 1].kind != Token::kWord || tokens_[i + 2].text != "<") {
         continue;
       }
-      auto& generic_names = (*owner_generic_names)[ts[i + 1].text];
+      auto& generic_names = (*owner_generic_names_)[tokens_[i + 1].text];
       int angle_depth = 1;
       bool expect = true;
-      for (size_t j = i + 3; j < ts.size() && angle_depth > 0; ++j) {
-        const auto& t = ts[j].text;
+      for (size_t j = i + 3; j < tokens_.size() && angle_depth > 0; ++j) {
+        const auto& t = tokens_[j].text;
         if (t == "{" || t == ";") {
           break;
         }
@@ -48,106 +48,106 @@ const std::vector<std::string>* Parser::owner_params(const std::string& owner) {
           angle_depth -= 2;
         } else if (angle_depth == 1 && t == ",") {
           expect = true;
-        } else if (angle_depth == 1 && expect && ts[j].kind == Token::Word &&
+        } else if (angle_depth == 1 && expect && tokens_[j].kind == Token::kWord &&
                    !((t == "linear" || t == "ref" || t == "const") &&
-                     j + 1 < ts.size() && ts[j + 1].kind == Token::Word)) {
+                     j + 1 < tokens_.size() && tokens_[j + 1].kind == Token::kWord)) {
           generic_names.push_back(t);
           expect = false;
         }
       }
     }
   }
-  const auto found = owner_generic_names->find(owner);
-  return found == owner_generic_names->end() ? nullptr : &found->second;
+  const auto found = owner_generic_names_->find(owner);
+  return found == owner_generic_names_->end() ? nullptr : &found->second;
 }
 
-void Parser::drop_embeds(size_t origin) {
-  const size_t from = origin < ts.size() ? ts[origin].span.start : SIZE_MAX;
-  while (!embeds.empty() && embeds.back().start >= from) {
-    embeds.pop_back();
+void Parser::DropEmbeds(size_t origin) {
+  const size_t from = origin < tokens_.size() ? tokens_[origin].span.start : SIZE_MAX;
+  while (!embeds_.empty() && embeds_.back().start >= from) {
+    embeds_.pop_back();
   }
   // H5.4: the gated arms / blocks of the discarded nodes (select_target would
   // touch freed Stmt / Expr).
-  std::erase_if(condition_blocks,
+  std::erase_if(condition_blocks_,
                 [&](const auto& site) { return site.start >= from; });
 }
 
-E Parser::embedding(const Token& at_sign) {
-  mark(at_sign, SyntaxLayout::Prefix);
-  identifier();  // `build` (expr() checked it)
-  need("::");
-  auto name = identifier();
+E Parser::ParseEmbedding(const Token& at_sign) {
+  Mark(at_sign, SyntaxLayout::kPrefix);
+  ParseIdentifier();  // `build` (expr() checked it)
+  Need("::");
+  auto name = ParseIdentifier();
   if (name.text != "embed" && name.text != "embed_text" &&
       name.text != "embed_dir") {
-    s.fail("E0801",
+    source_.fail("E0801",
            "unknown built-in '@build::" + name.text +
                "' in an expression (only @build::embed / @build::embed_text / "
                "@build::embed_dir)",
            {at_sign.span.start, name.span.end});
   }
   const std::string spelled = "@build::" + name.text;
-  mark(need("("), SyntaxLayout::Tight);
-  if (peek().kind != Token::Text || peek().text.front() == '$') {
-    s.fail("E0802", spelled + " takes one string literal path", peek().span);
+  Mark(Need("("), SyntaxLayout::kTight);
+  if (Peek().kind != Token::kText || Peek().text.front() == '$') {
+    source_.fail("E0802", spelled + " takes one string literal path", Peek().span);
   }
-  auto path = take();
-  if (at(",")) {
-    s.fail("E0901", spelled + " does not support options such as `align = N`",
-           peek().span);
+  auto path = Take();
+  if (At(",")) {
+    source_.fail("E0901", spelled + " does not support options such as `align = N`",
+           Peek().span);
   }
-  need(")");
+  Need(")");
   auto e = make_expr();
   e->kind = Expr::Integer;
   if (name.text == "embed_dir") {
     e->literal = Expr::Literal::DirEntries;
-    text_literals = true;
+    text_literals_ = true;
   } else if (name.text == "embed") {
     e->literal = Expr::Literal::Bytes;
   } else {
     e->literal = Expr::Literal::Text;
-    text_literals = true;
+    text_literals_ = true;
   }
-  e->text = decode_text(s, path);
+  e->text = DecodeText(source_, path);
   e->embed_pending = true;
-  embeds.push_back({e.get(), at_sign.span.start});
+  embeds_.push_back({e.get(), at_sign.span.start});
   return e;
 }
 
-Parser::BodyMark Parser::body_mark() const {
-  return {pos,
-          closures.size(),
-          closure_count,
-          hidden_loops,
-          hidden_destructures,
-          embeds.size(),
-          condition_blocks.size(),
-          resyncs,
-          s.diagnostics.size(),
-          s.warnings.size(),
-          {range_value_used, inclusive_range_used, text_literals,
-           c_text_literals, layout_query_used}};
+Parser::BodyMark Parser::SaveBodyMark() const {
+  return {position_,
+          closures_.size(),
+          closure_count_,
+          hidden_loops_,
+          hidden_destructures_,
+          embeds_.size(),
+          condition_blocks_.size(),
+          resyncs_,
+          source_.diagnostics.size(),
+          source_.warnings.size(),
+          {range_value_used_, inclusive_range_used_, text_literals_,
+           c_text_literals_, layout_query_used_}};
 }
 
-void Parser::restore_body_mark(const BodyMark& mark) {
-  pos = mark.pos;
-  closures.resize(mark.closures);
-  closure_count = mark.closure_count;
-  hidden_loops = mark.hidden_loops;
-  hidden_destructures = mark.hidden_destructures;
-  embeds.resize(mark.embeds);
-  condition_blocks.resize(mark.conditions);
-  resyncs = mark.resyncs;
-  s.diagnostics.resize(mark.diagnostics);
-  s.warnings.resize(mark.warnings);
-  range_value_used = mark.flags[0];
-  inclusive_range_used = mark.flags[1];
-  text_literals = mark.flags[2];
-  c_text_literals = mark.flags[3];
-  layout_query_used = mark.flags[4];
+void Parser::RestoreBodyMark(const BodyMark& mark) {
+  position_ = mark.pos;
+  closures_.resize(mark.closures);
+  closure_count_ = mark.closure_count;
+  hidden_loops_ = mark.hidden_loops;
+  hidden_destructures_ = mark.hidden_destructures;
+  embeds_.resize(mark.embeds);
+  condition_blocks_.resize(mark.conditions);
+  resyncs_ = mark.resyncs;
+  source_.diagnostics.resize(mark.diagnostics);
+  source_.warnings.resize(mark.warnings);
+  range_value_used_ = mark.flags[0];
+  inclusive_range_used_ = mark.flags[1];
+  text_literals_ = mark.flags[2];
+  c_text_literals_ = mark.flags[3];
+  layout_query_used_ = mark.flags[4];
 }
 
-bool Parser::body_unchanged(const BodyMark& mark) const {
-  const BodyMark now = body_mark();
+bool Parser::BodyUnchanged(const BodyMark& mark) const {
+  const BodyMark now = SaveBodyMark();
   if (now.closures != mark.closures ||
       now.closure_count != mark.closure_count ||
       now.hidden_loops != mark.hidden_loops ||
@@ -161,9 +161,9 @@ bool Parser::body_unchanged(const BodyMark& mark) const {
   }
   // module(): the `StringView` / `CStr` / `WStr` imports scan every token;
   // owner_params() scans `struct` / `enum` heads.
-  for (size_t k = mark.pos; k < now.pos && k < ts.size(); ++k) {
-    const auto& t = ts[k];
-    if (t.kind == Token::Word &&
+  for (size_t k = mark.pos; k < now.pos && k < tokens_.size(); ++k) {
+    const auto& t = tokens_[k];
+    if (t.kind == Token::kWord &&
         (t.text == "StringView" || t.text == "CStr" || t.text == "WStr" ||
          t.text == "struct" || t.text == "enum")) {
       return false;
@@ -172,7 +172,7 @@ bool Parser::body_unchanged(const BodyMark& mark) const {
   return true;
 }
 
-bool Parser::portable_signature(const Function& f) {
+bool Parser::PortableSignature(const Function& f) {
   return f.name.find('.') == std::string::npos && f.name != "main" &&
          f.destructor_target.empty() && !f.conformance_statement &&
          !f.receiver && !f.method_type && f.generics.empty() &&
@@ -181,8 +181,8 @@ bool Parser::portable_signature(const Function& f) {
          !f.builtin;
 }
 
-bool Parser::decl_only_skippable(const Function& f) const {
-  return decl_only_bodies && type_parameter_names.empty() &&
+bool Parser::DeclOnlySkippable(const Function& f) const {
+  return decl_only_bodies_ && type_parameter_names_.empty() &&
          f.generics.empty() && f.owner_generics == 0 &&
          f.owner_bounds.empty() && !f.const_fn && !f.async_function &&
          !f.closure && !f.test && !f.bench && f.c_abi == Function::CAbi::None &&
@@ -190,8 +190,8 @@ bool Parser::decl_only_skippable(const Function& f) const {
          !f.conformance_statement && !f.method_type && f.name != "main";
 }
 
-bool Parser::body_module_side_effects_clear(const BodyMark& mark) const {
-  const BodyMark now = body_mark();
+bool Parser::BodyModuleSideEffectsClear(const BodyMark& mark) const {
+  const BodyMark now = SaveBodyMark();
   return now.closures == mark.closures &&
          now.closure_count == mark.closure_count && now.embeds == mark.embeds &&
          now.conditions == mark.conditions && now.resyncs == mark.resyncs &&
@@ -200,26 +200,26 @@ bool Parser::body_module_side_effects_clear(const BodyMark& mark) const {
                     std::begin(mark.flags));
 }
 
-bool Parser::try_skip_decl_only_body(Function& f) {
-  if (!at("{")) {
+bool Parser::TrySkipDeclOnlyBody(Function& f) {
+  if (!At("{")) {
     return false;
   }
-  const size_t saved_pos = pos;
-  const bool saved_layout = layout_query_used;
-  const bool saved_text = text_literals;
-  const bool saved_ctext = c_text_literals;
+  const size_t saved_pos = position_;
+  const bool saved_layout = layout_query_used_;
+  const bool saved_text = text_literals_;
+  const bool saved_ctext = c_text_literals_;
   const auto restore = [&]() {
-    pos = saved_pos;
-    layout_query_used = saved_layout;
-    text_literals = saved_text;
-    c_text_literals = saved_ctext;
+    position_ = saved_pos;
+    layout_query_used_ = saved_layout;
+    text_literals_ = saved_text;
+    c_text_literals_ = saved_ctext;
   };
-  const Token lbrace = take();
+  const Token lbrace = Take();
   Token rbrace = lbrace;
   size_t brace_depth = 1;
-  while (brace_depth > 0 && peek().kind != Token::End) {
-    const Token t = take();
-    if (t.kind == Token::Symbol) {
+  while (brace_depth > 0 && Peek().kind != Token::kEnd) {
+    const Token t = Take();
+    if (t.kind == Token::kSymbol) {
       if (t.text == "{") {
         ++brace_depth;
       } else if (t.text == "}") {
@@ -228,8 +228,8 @@ bool Parser::try_skip_decl_only_body(Function& f) {
           rbrace = t;
         }
       } else if (t.text == ".." || t.text == "..=" ||
-                 (t.text == "@" && peek().kind == Token::Word &&
-                  (peek().text == "build" || peek().text == "target"))) {
+                 (t.text == "@" && Peek().kind == Token::kWord &&
+                  (Peek().text == "build" || Peek().text == "target"))) {
         // Range syntax may represent slice slicing, for-headers, or value
         // Range;
         // `@build`/`@target` also need full block parsing to preserve exact
@@ -237,27 +237,27 @@ bool Parser::try_skip_decl_only_body(Function& f) {
         restore();
         return false;
       }
-    } else if (t.kind == Token::Word) {
-      if (t.text == "fn" && peek().kind == Token::Symbol &&
-          (peek().text == "(" || peek().text == "[" || peek().text == "<")) {
+    } else if (t.kind == Token::kWord) {
+      if (t.text == "fn" && Peek().kind == Token::kSymbol &&
+          (Peek().text == "(" || Peek().text == "[" || Peek().text == "<")) {
         // Closures lift $closureN functions into Module::functions.
         restore();
         return false;
       }
       if (t.text == "size_of" || t.text == "align_of" ||
           t.text == "offset_of") {
-        layout_query_used = true;
+        layout_query_used_ = true;
       }
-    } else if (t.kind == Token::Text) {
+    } else if (t.kind == Token::kText) {
       if (!t.text.empty() && t.text.front() == '$') {
         // Interpolated $"..." holes can contain arbitrary expressions/closures.
         restore();
         return false;
       }
       if (!t.text.empty() && (t.text.front() == 'c' || t.text.front() == 'w')) {
-        c_text_literals = true;
+        c_text_literals_ = true;
       } else if (t.text.empty() || t.text.front() != 'b') {
-        text_literals = true;
+        text_literals_ = true;
       }
     }
   }
@@ -274,28 +274,28 @@ bool Parser::try_skip_decl_only_body(Function& f) {
   return true;
 }
 
-bool Parser::raw_address_follows() const {
-  if (type_remainder || !at("raw") || pos + 1 >= ts.size()) {
+bool Parser::RawAddressFollows() const {
+  if (type_remainder_ || !At("raw") || position_ + 1 >= tokens_.size()) {
     return false;
   }
-  static const std::set<std::string, std::less<>> operand_keywords = {
+  static const std::set<std::string, std::less<>> kOperandKeywords = {
       "mut", "true", "false", "null", "move", "new", "match", "try", "await"};
-  const auto& next = ts[pos + 1];
-  return (next.kind == Token::Word && (!reserved_word(next.text) ||
-                                       operand_keywords.contains(next.text))) ||
-         next.kind == Token::Number || next.kind == Token::Char ||
-         next.kind == Token::Text || next.text == "*" ||
+  const auto& next = tokens_[position_ + 1];
+  return (next.kind == Token::kWord && (!ReservedWord(next.text) ||
+                                       kOperandKeywords.contains(next.text))) ||
+         next.kind == Token::kNumber || next.kind == Token::kChar ||
+         next.kind == Token::kText || next.text == "*" ||
          // H2.2c (D661): `&raw (*p).f` is a raw address; a call of a fn named
          // `raw` is borrowed as `&(raw(..))`.
          next.text == "(";
 }
 
-bool Parser::visibility(std::optional<Span>* std_only, bool* package) {
-  if (at("public") && pos + 1 < ts.size()) {
-    const auto& nxt = ts[pos + 1].text;
+bool Parser::ParseVisibility(std::optional<Span>* std_only, bool* package) {
+  if (At("public") && position_ + 1 < tokens_.size()) {
+    const auto& nxt = tokens_[position_ + 1].text;
     const bool field_decl = package && !std_only &&
-                            ts[pos + 1].kind == Token::Word &&
-                            pos + 2 < ts.size() && ts[pos + 2].text == ":";
+                            tokens_[position_ + 1].kind == Token::kWord &&
+                            position_ + 2 < tokens_.size() && tokens_[position_ + 2].text == ":";
     if (field_decl || nxt == "fn" || nxt == "struct" || nxt == "enum" ||
         nxt == "const" || nxt == "type" || nxt == "static" ||
         nxt == "interface" || nxt == "distinct" || nxt == "inline" ||
@@ -303,28 +303,28 @@ bool Parser::visibility(std::optional<Span>* std_only, bool* package) {
         nxt == "gen" || nxt == "c" || nxt == "reflect" || nxt == "ref" ||
         nxt == "linear" || nxt == "extern" || nxt == "export" || nxt == "@") {
       auto d = diagnostic_rules::error(
-          s, diagnostic_rules::visibility_public_keyword, peek().span,
+          source_, diagnostic_rules::visibility_public_keyword, Peek().span,
           "use 'pub' to expose a declaration", "declare-visibility",
           "Replace `public` with `pub`.");
       d.fix = "pub";
-      s.fail(std::move(d));
+      source_.fail(std::move(d));
     }
   }
-  const auto start = peek().span;
-  if (!eat("pub")) {
+  const auto start = Peek().span;
+  if (!Eat("pub")) {
     return false;
   }
   // D1106: `pub(pkg)` = public to the modules of the defining package (items,
   // methods, fields).
-  if (at("(") && pos + 2 < ts.size() && ts[pos + 1].text == "pkg" &&
-      ts[pos + 2].text == ")") {
+  if (At("(") && position_ + 2 < tokens_.size() && tokens_[position_ + 1].text == "pkg" &&
+      tokens_[position_ + 2].text == ")") {
     if (!package) {
-      s.fail("E0003", "pub(pkg) applies to declarations and struct fields only",
+      source_.fail("E0003", "pub(pkg) applies to declarations and struct fields only",
              start);
     }
-    mark(take(), SyntaxLayout::Tight);
-    take();
-    const auto end = take().span.end;
+    Mark(Take(), SyntaxLayout::kTight);
+    Take();
+    const auto end = Take().span.end;
     if (package) {
       *package = true;
     }
@@ -334,130 +334,130 @@ bool Parser::visibility(std::optional<Span>* std_only, bool* package) {
     return true;
   }
   // L7.12: `pub(std)` has been consolidated into `pub(pkg)`.
-  if (at("(") && pos + 2 < ts.size() && ts[pos + 1].text == "std" &&
-      ts[pos + 2].text == ")") {
-    const auto end = ts[pos + 2].span.end;
+  if (At("(") && position_ + 2 < tokens_.size() && tokens_[position_ + 1].text == "std" &&
+      tokens_[position_ + 2].text == ")") {
+    const auto end = tokens_[position_ + 2].span.end;
     auto d = diagnostic_rules::error(
-        s, diagnostic_rules::visibility_pub_std, {start.start, end},
+        source_, diagnostic_rules::visibility_pub_std, {start.start, end},
         "`pub(std)` has been consolidated into `pub(pkg)`",
         "declare-visibility", "Replace `pub(std)` with `pub(pkg)`.");
     d.fix = "pub(pkg)";
-    s.fail(std::move(d));
+    source_.fail(std::move(d));
   }
   return true;
 }
 
 bool Parser::CanRecover() const {
-  if (s.diagnostics.empty()) {
+  if (source_.diagnostics.empty()) {
     return false;
   }
-  const auto& code = s.diagnostics.back().code;
+  const auto& code = source_.diagnostics.back().code;
   if (code != "E0003" && code != "E0004" && code != "E0106") {
     return false;
   }
   if (const size_t limit = error_limit();
-      limit != 0 && s.diagnostics.size() >= limit) {
-    s.fail("E0002", error_limit_note(limit), peek().span);
+      limit != 0 && source_.diagnostics.size() >= limit) {
+    source_.fail("E0002", error_limit_note(limit), Peek().span);
   }
   return true;
 }
 
 Parser::Recovery Parser::RecoverMember(size_t open, size_t member_start) {
-  drop_embeds(member_start);
+  DropEmbeds(member_start);
   if (!CanRecover()) {
     return Recovery::kPropagate;
   }
   int brace_depth = 0;  // braces open inside the member at the error point
-  for (size_t i = open + 1; i < pos; ++i) {
-    brace_depth += ts[i].text == "{" ? 1 : ts[i].text == "}" ? -1 : 0;
+  for (size_t i = open + 1; i < position_; ++i) {
+    brace_depth += tokens_[i].text == "{" ? 1 : tokens_[i].text == "}" ? -1 : 0;
   }
-  while (peek().kind != Token::End) {
+  while (Peek().kind != Token::kEnd) {
     if (brace_depth <= 0) {
-      if (at("}")) {
+      if (At("}")) {
         return Recovery::kResume;
       }
-      if (pos > member_start && (at("fn") || at("pub") || at("type"))) {
+      if (position_ > member_start && (At("fn") || At("pub") || At("type"))) {
         return Recovery::kResume;
       }
-      if (eat(";")) {
+      if (Eat(";")) {
         return Recovery::kResume;
       }
     }
-    if (eat("{")) {
+    if (Eat("{")) {
       ++brace_depth;
-    } else if (eat("}")) {
+    } else if (Eat("}")) {
       if (--brace_depth <= 0) {
         return Recovery::kResume;
       }
     } else {
-      take();
+      Take();
     }
   }
   return Recovery::kResume;
 }
 
-bool Parser::conformance_statement_start() const {
-  if (!statement_word(pos)) {
+bool Parser::ConformanceStatementStart() const {
+  if (!StatementWord(position_)) {
     return false;
   }
-  size_t i = path_end(pos);
-  if (i < ts.size() && ts[i].text == "<") {
-    const auto [close, rem] = angle_group(i);
+  size_t i = PathEnd(position_);
+  if (i < tokens_.size() && tokens_[i].text == "<") {
+    const auto [close, rem] = AngleGroup(i);
     if (close < 0 || rem != 0) {
       return false;  // aborted, or a `>>` run closed past the group (old: depth
                      // < 0)
     }
     i = static_cast<size_t>(close) + 1;
   }
-  return i < ts.size() && ts[i].text == "impl";
+  return i < tokens_.size() && tokens_[i].text == "impl";
 }
 
-bool Parser::bounded_statement_head() const {
-  if (!statement_word(pos)) {
+bool Parser::BoundedStatementHead() const {
+  if (!StatementWord(position_)) {
     return false;
   }
-  const size_t open = path_end(pos);
-  if (open >= ts.size() || ts[open].text != "<") {
+  const size_t open = PathEnd(position_);
+  if (open >= tokens_.size() || tokens_[open].text != "<") {
     return false;
   }
-  const long long close = angle_group(open).close;
+  const long long close = AngleGroup(open).close;
   if (close < 0) {
     return false;
   }
   for (auto i = open + 2; i < static_cast<size_t>(close); ++i) {
-    if (ts[i].text == ":" && statement_word(i - 1)) {
+    if (tokens_[i].text == ":" && StatementWord(i - 1)) {
       return true;
     }
   }
   return false;
 }
 
-size_t Parser::path_end(size_t k) const {
-  if (path_ends.empty()) {
-    path_ends.assign(ts.size(), 0);
+size_t Parser::PathEnd(size_t k) const {
+  if (path_ends_.empty()) {
+    path_ends_.assign(tokens_.size(), 0);
   }
   std::vector<size_t> chain;
   size_t j = k;
-  while (path_ends[j] == 0 && j + 2 < ts.size() && ts[j + 1].text == "::" &&
-         statement_word(j + 2)) {
+  while (path_ends_[j] == 0 && j + 2 < tokens_.size() && tokens_[j + 1].text == "::" &&
+         StatementWord(j + 2)) {
     chain.push_back(j);
-    ++statement_scanned;
+    ++statement_scanned_;
     j += 2;
   }
-  const size_t end = path_ends[j] != 0 ? path_ends[j] : j + 1;
-  path_ends[j] = end;
+  const size_t end = path_ends_[j] != 0 ? path_ends_[j] : j + 1;
+  path_ends_[j] = end;
   for (const size_t c : chain) {
-    path_ends[c] = end;
+    path_ends_[c] = end;
   }
   return end;
 }
 
-Parser::AngleClose Parser::angle_group(size_t q0) const {
-  if (angle_closes.empty()) {
-    angle_closes.assign(ts.size(), AngleClose{});
+Parser::AngleClose Parser::AngleGroup(size_t q0) const {
+  if (angle_closes_.empty()) {
+    angle_closes_.assign(tokens_.size(), AngleClose{});
   }
-  if (angle_closes[q0].close != -2) {
-    return angle_closes[q0];
+  if (angle_closes_[q0].close != -2) {
+    return angle_closes_[q0];
   }
   struct Frame {
     size_t q;
@@ -467,7 +467,7 @@ Parser::AngleClose Parser::angle_group(size_t q0) const {
   std::vector<Frame> frames{{q0, 1, 0}};
   const auto abort_all = [&] {
     for (const auto& f : frames) {
-      angle_closes[f.q] = {-1, 0};
+      angle_closes_[f.q] = {-1, 0};
     }
     frames.clear();
   };
@@ -480,26 +480,26 @@ Parser::AngleClose Parser::angle_group(size_t q0) const {
         return;
       }
       levels = -frames.back().depth;
-      angle_closes[frames.back().q] = {static_cast<long long>(c), levels};
+      angle_closes_[frames.back().q] = {static_cast<long long>(c), levels};
       frames.pop_back();
     }
   };
   size_t i = q0 + 1;
   while (!frames.empty()) {
-    ++statement_scanned;
-    if (i >= ts.size()) {
+    ++statement_scanned_;
+    if (i >= tokens_.size()) {
       abort_all();
       break;
     }
-    const auto& x = ts[i].text;
+    const auto& x = tokens_[i].text;
     const char closer = frames.back().closer;
-    if (ts[i].kind == Token::End || x == "{" || x == "}" || x == "=" ||
+    if (tokens_[i].kind == Token::kEnd || x == "{" || x == "}" || x == "=" ||
         (x == ";" && closer != ']')) {
       abort_all();
       break;
     }
     if (x == "(" || x == "[" || (closer == 0 && x == "<")) {
-      if (const auto known = angle_closes[i]; known.close == -1) {
+      if (const auto known = angle_closes_[i]; known.close == -1) {
         abort_all();
         break;
       } else if (known.close >= 0) {
@@ -517,7 +517,7 @@ Parser::AngleClose Parser::angle_group(size_t q0) const {
         abort_all();
         break;
       }
-      angle_closes[frames.back().q] = {static_cast<long long>(i), 0};
+      angle_closes_[frames.back().q] = {static_cast<long long>(i), 0};
       frames.pop_back();
     } else if (closer != 0) {
       // inside brackets: `<` / `>` are not angles
@@ -527,73 +527,73 @@ Parser::AngleClose Parser::angle_group(size_t q0) const {
     }
     ++i;
   }
-  return angle_closes[q0];
+  return angle_closes_[q0];
 }
 
 Parser::Recovery Parser::Recover(size_t origin, RecoverySite site) {
-  drop_embeds(origin);
-  builtins.clear();  // H3.1a: a failed declaration's stack is not "unattached"
+  DropEmbeds(origin);
+  builtins_.clear();  // H3.1a: a failed declaration's stack is not "unattached"
                      // (E0801)
-  user_annotations.clear();
+  user_annotations_.clear();
   if (!CanRecover()) {
     return Recovery::kPropagate;
   }
   const bool declaration = site == RecoverySite::kDeclaration;
-  if (pos == origin && peek().kind != Token::End) {
-    take();
+  if (position_ == origin && Peek().kind != Token::kEnd) {
+    Take();
   }
   int braces = 0;
-  static const std::set<std::string> statement_starts = {
+  static const std::set<std::string> kStatementStarts = {
       "let",   "var",      "if",    "while", "for",    "return",
       "break", "continue", "match", "defer", "discard"};
-  while (peek().kind != Token::End) {
+  while (Peek().kind != Token::kEnd) {
     if (braces == 0) {
       if (declaration &&
-          (at("fn") || at("pub") || at("const") || at("type") || at("struct") ||
-           at("enum") || at("drop") || at("interface") || at("impl") ||
-           conformance_statement_start())) {
+          (At("fn") || At("pub") || At("const") || At("type") || At("struct") ||
+           At("enum") || At("drop") || At("interface") || At("impl") ||
+           ConformanceStatementStart())) {
         return Recovery::kResume;
       }
-      if (!declaration && (at("}") || statement_starts.contains(peek().text))) {
+      if (!declaration && (At("}") || kStatementStarts.contains(Peek().text))) {
         return Recovery::kResume;
       }
-      if (!declaration && eat(";")) {
+      if (!declaration && Eat(";")) {
         return Recovery::kResume;
       }
     }
-    if (eat("{")) {
+    if (Eat("{")) {
       ++braces;
-    } else if (eat("}")) {
+    } else if (Eat("}")) {
       if (braces > 0) {
         --braces;
       } else if (declaration) {
         return Recovery::kResume;
       }
     } else {
-      take();
+      Take();
     }
   }
   return Recovery::kResume;
 }
 
-const char* Parser::foreign_token_note(const std::string& x) const {
-  const auto& found = peek().text;
+const char* Parser::ForeignTokenNote(const std::string& x) const {
+  const auto& found = Peek().text;
   if (found == "?") {
     return "Agni propagates an error with a prefix `try`: `let v = try f();` "
            "(no postfix "
            "`?`)";
   }
-  if (found == "!" && pos > 0 && ts[pos - 1].kind == Token::Word &&
-      pos + 1 < ts.size() && ts[pos + 1].text == "(") {
+  if (found == "!" && position_ > 0 && tokens_[position_ - 1].kind == Token::kWord &&
+      position_ + 1 < tokens_.size() && tokens_[position_ + 1].text == "(") {
     return "Agni has no macros (`name!(..)`); call a function";
   }
-  if (x == "{" && found == "-" && pos + 1 < ts.size() &&
-      ts[pos + 1].text == ">") {
+  if (x == "{" && found == "-" && position_ + 1 < tokens_.size() &&
+      tokens_[position_ + 1].text == ">") {
     return "Agni writes the result type after `:`: `fn f(x: i32): i32 { .. }`";
   }
   // SA.8 (D-C307): Zig's `errdefer f();` reads as the expression `errdefer`
   // missing a `;`.
-  if (x == ";" && pos > 0 && ts[pos - 1].text == "errdefer") {
+  if (x == ";" && position_ > 0 && tokens_[position_ - 1].text == "errdefer") {
     return "Agni has no `errdefer`: clean up through an owner's `drop`, a "
            "`defer` whose "
            "call checks a success flag, or a `linear` guard the success path "
@@ -602,40 +602,40 @@ const char* Parser::foreign_token_note(const std::string& x) const {
   return nullptr;
 }
 
-void Parser::validate_identifier(const Token& token) {
-  if (token.kind != Token::Word || reserved_word(token.text)) {
+void Parser::ValidateIdentifier(const Token& token) {
+  if (token.kind != Token::kWord || ReservedWord(token.text)) {
     if (token.text == "mut") {
-      fail_note(
+      FailNote(
           "E0003", "expected identifier", token.span,
           "a binding that changes is `var x = ..`; `let` never reassigns (no "
           "`let mut`)");
     }
-    if (token.text == "new" && pos > 0 && &token == &ts[pos] &&
-        ts[pos - 1].text == "::") {
-      fail_note(
+    if (token.text == "new" && position_ > 0 && &token == &tokens_[position_] &&
+        tokens_[position_ - 1].text == "::") {
+      FailNote(
           "E0003", "expected identifier", token.span,
           "type members use `.`: `Type.new()`; `::` only qualifies modules");
     }
-    s.fail("E0003", "expected identifier", token.span);
+    source_.fail("E0003", "expected identifier", token.span);
   }
 }
 
-S Parser::lazy_body(const Function& f) {
-  local_names.clear();
+S Parser::ParseLazyBody(const Function& f) {
+  local_names_.clear();
   for (const auto& p : f.parameters) {
-    local_names.push_back(p.name);
+    local_names_.push_back(p.name);
   }
-  type_parameter_names.clear();
+  type_parameter_names_.clear();
   // The file parse recorded this body as portable when it left each flag alone
   // or found it already set by an earlier fn; this parser starts with every
   // flag false, so seed them.
-  range_value_used = inclusive_range_used = text_literals = c_text_literals =
-      layout_query_used = true;
-  const auto mark = body_mark();
-  auto body = block();
-  const bool ok = f.body_portable ? body_unchanged(mark)
-                                  : body_module_side_effects_clear(mark);
-  if (peek().kind != Token::End || !ok) {
+  range_value_used_ = inclusive_range_used_ = text_literals_ = c_text_literals_ =
+      layout_query_used_ = true;
+  const auto mark = SaveBodyMark();
+  auto body = ParseBlock();
+  const bool ok = f.body_portable ? BodyUnchanged(mark)
+                                  : BodyModuleSideEffectsClear(mark);
+  if (Peek().kind != Token::kEnd || !ok) {
     return nullptr;
   }
   return body;

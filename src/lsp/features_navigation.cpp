@@ -127,7 +127,7 @@ std::optional<SymbolReference> Server::resolve_at(Analysis& analysis, size_t off
     const auto& text = analysis.source->text;
     for (const auto path : analysis.type_path_spans->containing(offset)) {
         const auto& type_path = analysis.layout.type_paths[path];
-        const auto segments = path_spans(text, type_path.start, type_path.end);
+        const auto segments = PathSpans(text, type_path.start, type_path.end);
         std::string name;
         for (size_t i = 0; i < segments.size(); ++i) {
             name += (i ? "." : "") +
@@ -172,7 +172,7 @@ std::optional<OwnerWord> owner_word(const Analysis& analysis, size_t offset) {
     const auto& tokens = analysis.layout.tokens;
     const auto at = std::partition_point(
         tokens.begin(), tokens.end(), [&](const Token& token) { return token.span.end < offset; });
-    if (at == tokens.end() || at->span.start > offset || at->kind != Token::Word) {
+    if (at == tokens.end() || at->span.start > offset || at->kind != Token::kWord) {
         return std::nullopt;
     }
     OwnerWord word{at->span, "", at->text == "Self"};
@@ -219,7 +219,7 @@ std::optional<std::pair<Span, std::string>> Server::new_site(Analysis& analysis,
     if ((at == tokens.end() || at->span.start > offset) && at != tokens.begin()) {
         --at;
     }
-    if (at == tokens.end() || at->kind != Token::Word || at->text != "new" ||
+    if (at == tokens.end() || at->kind != Token::kWord || at->text != "new" ||
         at->span.start > offset || at->span.end < offset) {
         return std::nullopt;
     }
@@ -227,7 +227,7 @@ std::optional<std::pair<Span, std::string>> Server::new_site(Analysis& analysis,
     // The checker records no link for the type of a `new`: resolve the spelled path from the root.
     std::string name, spelled; // spelled: as written (`mod::T`, c-debt-batch10)
     // Words joined by `::`: step over each `::` to the next word.
-    for (++at; at != tokens.end() && at->kind == Token::Word; at += 2) {
+    for (++at; at != tokens.end() && at->kind == Token::kWord; at += 2) {
         name += at->text;
         spelled += at->text;
         if (at + 1 == tokens.end() || at[1].text != "::") {
@@ -431,7 +431,7 @@ std::optional<LocalBindingInfo> find_local_binding(const Module& module, const s
     }
     const auto same_span = [](Span a, Span b) { return a.start == b.start && a.end == b.end; };
     for (const auto& p : enclosing->parameters) {
-        if (p.name == name && same_span(identifier_span(text, p.span, p.name), decl)) {
+        if (p.name == name && same_span(IdentifierSpan(text, p.span, p.name), decl)) {
             return LocalBindingInfo{enclosing, &p.type, p.symbol, nullptr, p.name};
         }
     }
@@ -471,9 +471,9 @@ std::optional<LocalBindingInfo> find_local_binding(const Module& module, const s
                         std::min({arm->bindings.size(), arm->symbols.size(), arm->types.size()});
                     for (size_t i = 0; i < n; ++i) {
                         if (arm->symbols[i] >= 0 && arm->bindings[i] == name &&
-                            identifier_span(text, arm->span, arm->bindings[i]).start ==
+                            IdentifierSpan(text, arm->span, arm->bindings[i]).start ==
                                 decl.start &&
-                            identifier_span(text, arm->span, arm->bindings[i]).end == decl.end) {
+                            IdentifierSpan(text, arm->span, arm->bindings[i]).end == decl.end) {
                             found = LocalBindingInfo{enclosing, &arm->types[i], arm->symbols[i],
                                                      nullptr, arm->bindings[i]};
                             return;
@@ -489,7 +489,7 @@ std::optional<LocalBindingInfo> find_local_binding(const Module& module, const s
             if ((st.kind == Stmt::Binding || st.kind == Stmt::IfLet || st.kind == Stmt::For) &&
                 st.symbol >= 0 && st.name == name && st.span.start <= decl.start &&
                 decl.end <= st.span.end) {
-                const Span id = identifier_span(text, st.span, st.name);
+                const Span id = IdentifierSpan(text, st.span, st.name);
                 if (id.start == decl.start && id.end == decl.end) {
                     found = LocalBindingInfo{enclosing, &st.type, st.symbol,
                                              st.kind == Stmt::Binding ? st.expr.get() : nullptr,
@@ -1111,31 +1111,31 @@ std::optional<std::pair<Span, std::string>> Server::literal_site(Analysis& analy
     auto found = std::partition_point(tokens.begin(), tokens.end(),
                                       [&](const Token& token) { return token.span.end <= offset; });
     if (found == tokens.end() || found->span.start > offset ||
-        (found->kind != Token::Char && found->kind != Token::Text)) {
+        (found->kind != Token::kChar && found->kind != Token::kText)) {
         return std::nullopt;
     }
     // Inside a `$"` hole (c-lsp-interp): the literal under the cursor in the hole expression,
     // nested `$"` read by span (its token keeps only the opener, r2-7-end); hole code that is
     // no literal and no symbol has no hover. The braces belong to the outer literal.
     Token chosen = *found;
-    if (chosen.kind == Token::Text && chosen.text.starts_with('$')) {
+    if (chosen.kind == Token::kText && chosen.text.starts_with('$')) {
         Source scan;
         scan.text = analysis.source->text;
         try {
             for (;;) {
-                const auto holes = interpolation_holes(scan, chosen.span.start);
+                const auto holes = InterpolationHoles(scan, chosen.span.start);
                 const auto hole = std::find_if(holes.begin(), holes.end(), [&](const auto& h) {
                     return h.open < offset && offset < h.close;
                 });
                 if (hole == holes.end()) {
                     break;
                 }
-                const auto inner = lex_interpolation_hole(scan, hole->open + 1, hole->split);
+                const auto inner = LexInterpolationHole(scan, hole->open + 1, hole->split);
                 const auto part = std::find_if(inner.begin(), inner.end(), [&](const Token& t) {
-                    return t.kind != Token::End && t.span.start <= offset && offset < t.span.end;
+                    return t.kind != Token::kEnd && t.span.start <= offset && offset < t.span.end;
                 });
                 if (part == inner.end() ||
-                    (part->kind != Token::Text && part->kind != Token::Char)) {
+                    (part->kind != Token::kText && part->kind != Token::kChar)) {
                     return std::nullopt;
                 }
                 chosen =
@@ -1154,9 +1154,9 @@ std::optional<std::pair<Span, std::string>> Server::literal_site(Analysis& analy
     scratch.text = at->text;
     std::string code, note;
     try {
-        if (at->kind == Token::Char) {
+        if (at->kind == Token::kChar) {
             size_t cursor = 0;
-            const auto scalar = scan_char_literal(scratch, cursor);
+            const auto scalar = ScanCharLiteral(scratch, cursor);
             char hex[16];
             if (at->text.front() == 'b') {
                 std::snprintf(hex, sizeof hex, "0x%02X", static_cast<unsigned>(scalar));
@@ -1174,10 +1174,10 @@ std::optional<std::pair<Span, std::string>> Server::literal_site(Analysis& analy
             // R6a.9g: `b"..."` byte strings hover as `Slice<u8>` with their byte count.
             const bool byte_string = at->text.starts_with("b\"");
             const size_t prefix = interpolated || byte_string ? 1 : 0;
-            const Token whole{at->text, {0, at->text.size()}, Token::Text};
+            const Token whole{at->text, {0, at->text.size()}, Token::kText};
             const auto bytes = interpolated  ? std::string()
-                               : byte_string ? decode_byte_text(scratch, whole)
-                                             : decode_text(scratch, whole);
+                               : byte_string ? DecodeByteText(scratch, whole)
+                                             : DecodeText(scratch, whole);
             // Long literals are cut (on a UTF-8 boundary, never inside an escape such as
             // `\u{1F600}`) so the hover stays one short line.
             // Raw `"""` text (D561) has no escapes: a `\` there is one plain byte
@@ -1260,8 +1260,8 @@ size_t declaration_end(const std::vector<Token>& tokens, size_t from, bool brace
     auto at = std::lower_bound(tokens.begin(), tokens.end(), from,
                                [](const Token& t, size_t offset) { return t.span.start < offset; });
     int depth = 0;
-    for (; at != tokens.end() && at->kind != Token::End; ++at) {
-        if (at->kind != Token::Symbol) {
+    for (; at != tokens.end() && at->kind != Token::kEnd; ++at) {
+        if (at->kind != Token::kSymbol) {
             continue;
         }
         const auto& s = at->text;
@@ -1322,7 +1322,7 @@ std::vector<Span> generic_uses(const std::vector<Token>& tokens, const GenericSi
     auto at = std::lower_bound(tokens.begin(), tokens.end(), param.span.end,
                                [](const Token& t, size_t offset) { return t.span.start < offset; });
     for (; at != tokens.end() && at->span.end <= site.scope_end; ++at) {
-        if (at->kind == Token::Word && at->text == param.name &&
+        if (at->kind == Token::kWord && at->text == param.name &&
             (at == tokens.begin() || std::prev(at)->text != ".")) {
             uses.push_back(at->span);
         }
@@ -1347,13 +1347,13 @@ std::optional<InstanceHover> instance_hover(const Analysis& analysis, size_t off
     const auto& tokens = analysis.layout.tokens;
     auto at = std::partition_point(tokens.begin(), tokens.end(),
                                    [&](const Token& t) { return t.span.end <= offset; });
-    if (at == tokens.end() || at->kind != Token::Word || at + 1 == tokens.end() ||
+    if (at == tokens.end() || at->kind != Token::kWord || at + 1 == tokens.end() ||
         at[1].text != "<") {
         return std::nullopt;
     }
     std::string args;
     int depth = 0;
-    for (auto t = at + 1; t != tokens.end() && t->kind != Token::End; ++t) {
+    for (auto t = at + 1; t != tokens.end() && t->kind != Token::kEnd; ++t) {
         const int closes = t->text == ">" ? 1 : t->text == ">>" ? 2 : 0;
         if (t->text == "<") {
             if (depth++ == 0) {
@@ -1500,7 +1500,7 @@ std::optional<GenericHit> generic_at(const Analysis& analysis, size_t offset) {
                 return t.span.start < use.end;
             });
             if (next != tokens.end() && next->text == "." && next + 1 != tokens.end() &&
-                next[1].kind == Token::Word && inside(next[1].span)) {
+                next[1].kind == Token::kWord && inside(next[1].span)) {
                 return GenericHit{site, &unit, use, next[1].span};
             }
         }
@@ -1981,7 +1981,7 @@ std::optional<std::string> method_instance_note(const Analysis& analysis,
                 return std::nullopt;
             }
         }
-    } else if (at[-2].kind == Token::Word) {
+    } else if (at[-2].kind == Token::kWord) {
         const auto receiver = resolve(at[-2].span.start);
         if (!receiver || (receiver->kind != SymbolReference::Local &&
                           receiver->kind != SymbolReference::Field)) {
@@ -2040,7 +2040,7 @@ std::optional<std::pair<Span, std::string>> Server::layout_site(Analysis& analys
     const auto& tokens = analysis.layout.tokens;
     const auto at = std::partition_point(
         tokens.begin(), tokens.end(), [&](const Token& token) { return token.span.end <= offset; });
-    if (at == tokens.end() || at->span.start > offset || at->kind != Token::Word) {
+    if (at == tokens.end() || at->span.start > offset || at->kind != Token::kWord) {
         return std::nullopt;
     }
     const auto& word = at->text;
@@ -2226,7 +2226,7 @@ Json Server::hover(Document& document, const Json& params) {
                                                    return token.span.start < found->declaration.end;
                                                });
                  t != lexed.end() && t->span.start < limit && close == std::string::npos; ++t) {
-                if (t->kind != crux::Token::Symbol) {
+                if (t->kind != crux::Token::kSymbol) {
                     continue;
                 }
                 if (t->text == "<") {

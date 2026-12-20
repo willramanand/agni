@@ -144,7 +144,7 @@ template <typename... Parts> std::string cat(const Parts&... parts) {
 // D985: a C name that is an Agni reserved word or built-in type name gets a trailing `_`
 // (`type` -> `type_`, `u8` -> `u8_`).
 std::string crux_name(const std::string& c_name) {
-    return reserved_word(c_name) || reserved_type_name(c_name) ? c_name + "_" : c_name;
+    return ReservedWord(c_name) || reserved_type_name(c_name) ? c_name + "_" : c_name;
 }
 
 bool module_path_ok(std::string_view path) {
@@ -153,7 +153,7 @@ bool module_path_ok(std::string_view path) {
         const size_t end = path.find("::", start);
         const std::string_view part = path.substr(
             start, end == std::string_view::npos ? std::string_view::npos : end - start);
-        if (!valid_identifier(part)) {
+        if (!ValidIdentifier(part)) {
             return false;
         }
         if (end == std::string_view::npos) {

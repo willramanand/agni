@@ -53,8 +53,8 @@ static int probe(int argc, char** argv) {
             crux::Program program;
             try {
                 source.validate();
-                auto tokens = crux::lex(source);
-                auto module = crux::parse(source, tokens);
+                auto tokens = crux::Lex(source);
+                auto module = crux::Parse(source, tokens);
                 program = crux::load_program(source, std::move(module), path.parent_path(), nullptr,
                                              target);
             } catch (...) {

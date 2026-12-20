@@ -38,94 +38,94 @@ namespace crux::syntax_internal {
 // layout for a single parse. Nested interpolation parsers share the scan cache.
 // The module retains the arena. No parser state escapes into the resulting AST.
 class Parser {
-  Source& s;
-  const std::vector<Token>& ts;
-  SyntaxLayout* layout;
-  void mark(const Token& token, SyntaxLayout::Role role) {
-    if (layout) {
-      layout->mark(token.span.start, role);
+  Source& source_;
+  const std::vector<Token>& tokens_;
+  SyntaxLayout* layout_;
+  void Mark(const Token& token, SyntaxLayout::Role role) {
+    if (layout_) {
+      layout_->Mark(token.span.start, role);
     }
   }
-  void mark_previous(SyntaxLayout::Role role) { mark(ts[pos - 1], role); }
-  size_t pos = 0;
+  void MarkPrevious(SyntaxLayout::Role role) { Mark(tokens_[position_ - 1], role); }
+  size_t position_ = 0;
   // R4c c5 slice 2 (D475): the type parameters of the fn being parsed
   // (signature + body), so `T.Name` parses as an associated type path (any
   // other `X.Y` type stays E0003).
-  std::vector<std::string> type_parameter_names;
+  std::vector<std::string> type_parameter_names_;
   // RF2.d.2 (F-030): each generic struct / enum of this file -> its parameter
   // names, so a method `fn Owner.m` (whose params are the owner's, D476) parses
   // `B.Assoc` projections. One token scan, on first need; a declaration after
   // the method counts too.
   std::optional<std::map<std::string, std::vector<std::string>>>
-      owner_generic_names;
-  const std::vector<std::string>* owner_params(const std::string& owner);
+      owner_generic_names_;
+  const std::vector<std::string>* OwnerParams(const std::string& owner);
   // R4d d3 slice 7 (D755): the generics of the fn whose body is being parsed; a
   // closure literal whose tokens name one inherits them all (it is generic over
   // them).
-  std::vector<GenericParam> enclosing_generics;
+  std::vector<GenericParam> enclosing_generics_;
   // R4d d2: closure literals lifted to module fns (appended after the module's
   // own fns), and the parameter / `let` names of the enclosing bodies (a
   // closure naming one is a capture).
-  std::vector<Function> closures;
-  std::vector<std::string> local_names;
-  size_t closure_count = 0;
+  std::vector<Function> closures_;
+  std::vector<std::string> local_names_;
+  size_t closure_count_ = 0;
   // L1: numbers the hidden locals of each range `for` (`$i1`, `$end1`, `$s1`).
-  size_t hidden_loops = 0;
-  size_t hidden_destructures = 0;
+  size_t hidden_loops_ = 0;
+  size_t hidden_destructures_ = 0;
   // R4-4: statements a destructuring `let` adds after itself; block() splices
   // them in.
-  std::vector<S> spliced;
+  std::vector<S> spliced_;
   // D1107: inside an `if` expression arm block, a last expression statement
   // without `;`
   // (`{ let t = f(); t + 1 }`) is the arm's value. if_arm sets `tail_allowed`
   // around each of its direct statements (block() clears it for nested blocks);
   // simple() / stmt() set `tail_found` when they took such a tail.
-  bool tail_allowed = false;
-  bool tail_found = false;
+  bool tail_allowed_ = false;
+  bool tail_found_ = false;
   // L1 slice 5 (D628): a range value names `std::ops::Range` / `RangeInclusive`
   // through a hidden import (`$Range` / `$RangeInclusive`), added once per
   // module that writes one.
-  bool range_value_used = false;
-  bool inclusive_range_used = false;
-  bool text_literals = false;  // D780: a StringView text literal was parsed
-  bool c_text_literals =
+  bool range_value_used_ = false;
+  bool inclusive_range_used_ = false;
+  bool text_literals_ = false;  // D780: a StringView text literal was parsed
+  bool c_text_literals_ =
       false;  // SA.5: a `c"..."` / `w"..."` literal was parsed
-  bool layout_query_used =
+  bool layout_query_used_ =
       false;  // L7.12: `size_of`/`align_of`/`offset_of` without import
   // Parsing the type after `as`: a `*` there is multiplication, not a pointer
   // suffix (D591).
-  bool in_cast_type = false;
+  bool in_cast_type_ = false;
   // L4: the `@build::embed` literals made so far, in source order
   // (Module::embeds).
-  std::vector<Module::EmbedSite> embeds;
+  std::vector<Module::EmbedSite> embeds_;
   // H5.4: conditional block statements, inner first (Module::condition_blocks).
-  std::vector<Module::ConditionBlock> condition_blocks;
+  std::vector<Module::ConditionBlock> condition_blocks_;
   // Recovery from token `origin` discards every node made at or after it.
-  void drop_embeds(size_t origin);
+  void DropEmbeds(size_t origin);
   // L4 (history.md#core-ergonomics section 4, D641, D-C217):
   // `@build::embed("path")` -> `Slice<u8>`,
   // `@build::embed_text("path")` -> `StringView`, `@build::embed_dir("path")`
   // -> `Slice<(StringView, Slice<u8>)>`, after `@` (taken). The only built-in
   // directives allowed in expression position; the loader reads the file /
   // directory (load_program).
-  E embedding(const Token& at_sign);
+  E ParseEmbedding(const Token& at_sign);
   struct CastTypeScope {
     Parser& p;
     bool outer;
-    CastTypeScope(Parser& p, bool value) : p(p), outer(p.in_cast_type) {
-      p.in_cast_type = value;
+    CastTypeScope(Parser& p, bool value) : p(p), outer(p.in_cast_type_) {
+      p.in_cast_type_ = value;
     }
-    ~CastTypeScope() { p.in_cast_type = outer; }
+    ~CastTypeScope() { p.in_cast_type_ = outer; }
     CastTypeScope(const CastTypeScope&) = delete;
     CastTypeScope& operator=(const CastTypeScope&) = delete;
   };
   // The last type_head ended in its own spelled `const T*` (not a parenthesized
   // one): `?` right after it is ambiguous, spec grammar notes ask for `(const
   // T*)?`.
-  bool spelled_const_pointer = false;
+  bool spelled_const_pointer_ = false;
   // Statement-level resyncs so far: a function body that needed one is marked
   // partial (D227).
-  size_t resyncs = 0;
+  size_t resyncs_ = 0;
   // Parser and module state a body parse may change: a body that changes none
   // of it (and holds no token a file-wide scan reads) parses alone exactly as
   // inside its file.
@@ -134,99 +134,99 @@ class Parser {
         embeds, conditions, resyncs, diagnostics, warnings;
     bool flags[5];
   };
-  BodyMark body_mark() const;
-  void restore_body_mark(const BodyMark& mark);
-  bool body_unchanged(const BodyMark& mark) const;
+  BodyMark SaveBodyMark() const;
+  void RestoreBodyMark(const BodyMark& mark);
+  bool BodyUnchanged(const BodyMark& mark) const;
   // A fn whose body may be lazy: free, non-generic, synchronous, no member /
   // test / main / foreign ABI (the checker rewrites member bodies before
   // checking them, `Self`).
-  static bool portable_signature(const Function& f);
-  bool at_lazy_body() const {
-    return peek().kind == Token::Symbol && peek().text == lazy_body_text;
+  static bool PortableSignature(const Function& f);
+  bool AtLazyBody() const {
+    return Peek().kind == Token::kSymbol && Peek().text == kLazyBodyText;
   }
-  bool decl_only_bodies = false;
+  bool decl_only_bodies_ = false;
   // L5.3: non-generic, non-const, synchronous fn/method bodies in
   // declaration-only std loading can skip block parsing (`lazy_body` keeps the
   // balanced `{..}` span).
-  bool decl_only_skippable(const Function& f) const;
-  bool body_module_side_effects_clear(const BodyMark& mark) const;
-  bool try_skip_decl_only_body(Function& f);
+  bool DeclOnlySkippable(const Function& f) const;
+  bool BodyModuleSideEffectsClear(const BodyMark& mark) const;
+  bool TrySkipDeclOnlyBody(Function& f);
   // The declaration being parsed, from its name on: when it fails, a poisoned
   // placeholder keeps the name, so uses stay silent instead of reporting an
   // unknown name (R3b.2, D227).
   struct Pending {
     enum class Kind {
-      None,
-      Function,
-      Constant,
-      Alias,
-      Structure,
-      Enumeration
-    } kind = Kind::None;
+      kNone,
+      kFunction,
+      kConstant,
+      kAlias,
+      kStructure,
+      kEnumeration
+    } kind = Kind::kNone;
     std::string name;
     size_t start = 0;
     bool visible = false;
     std::vector<TargetPredicate> conditions;
-  } pending;
+  } pending_;
   // H3.1a: the current `@` stack's non-target directives until a declaration
   // attaches them.
-  std::vector<BuiltinAnnotation> builtins;
-  std::vector<UserAnnotation> user_annotations;
-  std::set<std::string> import_aliases;
+  std::vector<BuiltinAnnotation> builtins_;
+  std::vector<UserAnnotation> user_annotations_;
+  std::set<std::string> import_aliases_;
   // A function whose signature parsed and whose body then failed at declaration
   // level.
-  std::optional<Function> partial;
-  std::optional<Token> type_remainder;
-  size_t depth = 0;
+  std::optional<Function> partial_;
+  std::optional<Token> type_remainder_;
+  size_t depth_ = 0;
   // Interpolated literal scans this parse and its hole parsers share (made on
   // first use).
-  std::shared_ptr<InterpolationScans> scans;
+  std::shared_ptr<InterpolationScans> scans_;
   // Recursion guards derived from this thread's stack (base/depth_limits.h).
   // Later passes recurse once per syntax level too, so these also bound the
   // checker, borrow analysis and lowering.
-  const DepthLimits limits = GetDepthLimits();
+  const DepthLimits limits_ = GetDepthLimits();
   struct Guard {
     Parser& p;
     explicit Guard(Parser& p) : p(p) {
-      if (++p.depth > p.limits.nesting) {
-        p.s.fail("E0002",
+      if (++p.depth_ > p.limits_.nesting) {
+        p.source_.fail("E0002",
                  "nesting exceeds the compiler's stack-derived limit of " +
-                     std::to_string(p.limits.nesting) + " levels",
-                 p.peek().span);
+                     std::to_string(p.limits_.nesting) + " levels",
+                 p.Peek().span);
       }
     }
-    ~Guard() { --p.depth; }
+    ~Guard() { --p.depth_; }
   };
-  const Token& peek() const {
-    return type_remainder ? *type_remainder : ts[pos];
+  const Token& Peek() const {
+    return type_remainder_ ? *type_remainder_ : tokens_[position_];
   }
-  Token take() {
-    auto t = peek();
-    if (t.kind != Token::End) {
-      if (layout) {
-        layout->tokens.push_back(t);
+  Token Take() {
+    auto t = Peek();
+    if (t.kind != Token::kEnd) {
+      if (layout_) {
+        layout_->tokens.push_back(t);
       }
-      type_remainder.reset();
-      ++pos;
+      type_remainder_.reset();
+      ++position_;
     }
     return t;
   }
-  bool at(const std::string& x) const { return peek().text == x; }
-  bool eat(const std::string& x) {
-    if (!at(x)) {
+  bool At(const std::string& x) const { return Peek().text == x; }
+  bool Eat(const std::string& x) {
+    if (!At(x)) {
       return false;
     }
-    take();
+    Take();
     return true;
   }
   // D595: after `&`, `raw` starts a raw address when an operand follows it
   // (`mut`, a word other than a keyword that cannot start an operand, a literal
   // or `*`); `&raw`, `&raw.f`,
   // `&raw(x)`, `&raw as T`, `&raw else` borrow a name `raw`.
-  bool raw_address_follows() const;
+  bool RawAddressFollows() const;
   // `std_only` (top level) receives the written `pub(pkg)` and `package`
   // whether it was package-scoped; a struct field passes only `package`.
-  bool visibility(std::optional<Span>* std_only = nullptr,
+  bool ParseVisibility(std::optional<Span>* std_only = nullptr,
                   bool* package = nullptr);
   // D939: names a `pub(std)` declaration adds to the module (every collection a
   // top-level declaration lands in), recorded when the declaration's parse ends
@@ -244,7 +244,7 @@ class Parser {
     StdOnlyNames(const StdOnlyNames&) = delete;
     StdOnlyNames& operator=(const StdOnlyNames&) = delete;
     template <class T>
-    void add(const std::vector<T>& items, size_t from) {
+    void Add(const std::vector<T>& items, size_t from) {
       for (size_t k = from; k < items.size(); ++k) {
         Module::list(package ? m.pkg_only : m.std_only, items[k].name,
                      *written);
@@ -257,13 +257,13 @@ class Parser {
       if (!written) {
         return;
       }
-      add(m.functions, sizes[0]);
-      add(m.constants, sizes[1]);
-      add(m.aliases, sizes[2]);
-      add(m.structures, sizes[3]);
-      add(m.enumerations, sizes[4]);
-      add(m.globals, sizes[5]);
-      add(m.interfaces, sizes[6]);
+      Add(m.functions, sizes[0]);
+      Add(m.constants, sizes[1]);
+      Add(m.aliases, sizes[2]);
+      Add(m.structures, sizes[3]);
+      Add(m.enumerations, sizes[4]);
+      Add(m.globals, sizes[5]);
+      Add(m.interfaces, sizes[6]);
     }
   };
   // Only the catch sites translate a failed recovery back to the original
@@ -288,21 +288,21 @@ class Parser {
   // ..`: 4 KB took 0.44 s). Each path end and each `<` group's close is now
   // computed once per parse (memo below), so all calls together stay linear in
   // the token count.
-  bool conformance_statement_start() const;
+  bool ConformanceStatementStart() const;
   // H4.1b: a statement head `Name<.. P: B ..>` or `m::Name<.. P: B ..>` (a `:`
   // right after a word inside the group).
-  bool bounded_statement_head() const;
-  bool statement_word(size_t k) const {
-    return k < ts.size() && ts[k].kind == Token::Word &&
-           !reserved_word(ts[k].text);
+  bool BoundedStatementHead() const;
+  bool StatementWord(size_t k) const {
+    return k < tokens_.size() && tokens_[k].kind == Token::kWord &&
+           !ReservedWord(tokens_[k].text);
   }
   // Tokens the statement-head scans visited (AGNI_INTERNAL_TYPE_SCAN hook,
   // `statement-scan`).
-  mutable uint64_t statement_scanned = 0;
+  mutable uint64_t statement_scanned_ = 0;
   // Index after the path `Word {:: Word}` starting at word k; memoized per
   // chain.
-  mutable std::vector<size_t> path_ends;
-  size_t path_end(size_t k) const;
+  mutable std::vector<size_t> path_ends_;
+  size_t PathEnd(size_t k) const;
   // The `<` group opened at token q: (index of the `>`-run token that closes
   // it, levels that run closes beyond this group), or close -1 when a
   // terminator / unbalanced bracket / End comes first. Balanced `(..)` / `[..]`
@@ -319,106 +319,106 @@ class Parser {
     long long rem = 0;
   };
   mutable std::vector<AngleClose>
-      angle_closes;  // per opener token: `<`, `(` or `[`
-  AngleClose angle_group(size_t q0) const;
+      angle_closes_;  // per opener token: `<`, `(` or `[`
+  AngleClose AngleGroup(size_t q0) const;
   [[nodiscard]] Recovery Recover(size_t origin, RecoverySite site);
   // AX (D-C250): a diagnostic plus a note naming the Agni form of another
   // language's spelling.
-  [[noreturn]] void fail_note(const char* code, std::string message, Span span,
+  [[noreturn]] void FailNote(const char* code, std::string message, Span span,
                               const char* note) {
-    Diagnostic diagnostic{code, std::move(message), span, s.locate(span)};
-    diagnostic.related.push_back({s.locate(span), note});
-    s.fail(std::move(diagnostic));
+    Diagnostic diagnostic{code, std::move(message), span, source_.locate(span)};
+    diagnostic.related.push_back({source_.locate(span), note});
+    source_.fail(std::move(diagnostic));
   }
   // AX (D-C250): the note for a token other languages put where Agni expected
   // `x`, or null.
-  const char* foreign_token_note(const std::string& x) const;
-  Token need(const std::string& x) {
-    if (!at(x)) {
-      std::string message = "expected '" + x + "', found '" + peek().text + "'";
-      if (const char* note = foreign_token_note(x)) {
-        fail_note("E0003", std::move(message), peek().span, note);
+  const char* ForeignTokenNote(const std::string& x) const;
+  Token Need(const std::string& x) {
+    if (!At(x)) {
+      std::string message = "expected '" + x + "', found '" + Peek().text + "'";
+      if (const char* note = ForeignTokenNote(x)) {
+        FailNote("E0003", std::move(message), Peek().span, note);
       }
-      s.fail("E0003", std::move(message), peek().span);
+      source_.fail("E0003", std::move(message), Peek().span);
     }
-    return take();
+    return Take();
   }
-  void validate_identifier(const Token& token);
-  Token identifier() {
-    validate_identifier(peek());
-    return take();
+  void ValidateIdentifier(const Token& token);
+  Token ParseIdentifier() {
+    ValidateIdentifier(Peek());
+    return Take();
   }
   // D678: a member after `.` may be the keyword `new` (`Uninit<T>.new()`, `fn
   // Uninit.new`): `new X` is prefix-only, so `.new` is never a heap allocation.
-  Token member_name() {
-    if (peek().kind == Token::Word && peek().text == "new") {
-      return take();
+  Token MemberName() {
+    if (Peek().kind == Token::kWord && Peek().text == "new") {
+      return Take();
     }
-    return identifier();
+    return ParseIdentifier();
   }
   // H3.1a: an unsuffixed integer literal (`16`, `0x10`, `1_024`); nullopt
   // otherwise.
-  static std::optional<unsigned long long> literal_number(
+  static std::optional<unsigned long long> LiteralNumber(
       const std::string& text);
-  static std::string directive_name(const BuiltinAnnotation& a);
+  static std::string DirectiveName(const BuiltinAnnotation& a);
   // H3.1a: `@ns::name[(arg)]` of a reserved non-target namespace against the
   // registry. One literal argument at most (every schema takes <= 1), so no
   // nesting reaches here.
-  void builtin_annotation(const Token& start, const Token& space,
+  void ParseBuiltinAnnotation(const Token& start, const Token& space,
                           bool bare_deprecated = false);
   // UA.1: `@module::Type [{ ... }]` in annotation position (initializer
   // evaluated at compile time).
-  void user_annotation(const Token& start, const Token& first);
-  void attach_user_annotations(std::vector<UserAnnotation>& into) {
-    into = std::move(user_annotations);
-    user_annotations.clear();
+  void ParseUserAnnotation(const Token& start, const Token& first);
+  void AttachUserAnnotations(std::vector<UserAnnotation>& into) {
+    into = std::move(user_annotations_);
+    user_annotations_.clear();
   }
   // H3.1a: hand the stack's directives to a declaration of kind `target`, or
   // E0801.
-  void attach_builtins(std::vector<BuiltinAnnotation>& into, unsigned target);
+  void AttachBuiltins(std::vector<BuiltinAnnotation>& into, unsigned target);
   // Directives left when the next declaration starts: their declaration kind
   // took none.
-  void refuse_unattached();
-  bool user_annotation_attachable() const;
+  void RefuseUnattached();
+  bool UserAnnotationAttachable() const;
   // Whether the declaration after an `@` stack can take built-in directives:
   // `[pub] struct`,
   // `[pub] let` / `var`. Any other kind refuses the stack before it parses
   // (E0801).
-  bool directive_attachable() const;
+  bool DirectiveAttachable() const;
   // A struct field's `@` stack: `@target` stays top-level only (E0122). H3.4a:
   // a field of a
   // `@layout::gpu` record also takes `@layout::vec` (GpuField); elsewhere it is
   // E0801. H9.2b: a `c struct` field also takes `@link::name` (CField).
-  std::vector<BuiltinAnnotation> field_builtins(
+  std::vector<BuiltinAnnotation> ParseFieldBuiltins(
       bool gpu_record = false, bool c_record = false, bool allow_user = true,
       std::vector<UserAnnotation>* field_users = nullptr);
-  std::vector<UserAnnotation> variant_field_annotations();
-  bool is_at_import_c_at(size_t idx) const {
-    return idx + 1 < ts.size() && ts[idx].text == "@" &&
-           ts[idx + 1].text == "import_c";
+  std::vector<UserAnnotation> ParseVariantFieldAnnotations();
+  bool IsAtImportCAt(size_t idx) const {
+    return idx + 1 < tokens_.size() && tokens_[idx].text == "@" &&
+           tokens_[idx + 1].text == "import_c";
   }
-  bool is_const_import_c_at(size_t idx) const {
-    return idx + 4 < ts.size() && ts[idx].text == "const" &&
-           ts[idx + 1].kind == Token::Word && ts[idx + 2].text == "=" &&
-           ts[idx + 3].text == "@" && ts[idx + 4].text == "import_c";
+  bool IsConstImportCAt(size_t idx) const {
+    return idx + 4 < tokens_.size() && tokens_[idx].text == "const" &&
+           tokens_[idx + 1].kind == Token::kWord && tokens_[idx + 2].text == "=" &&
+           tokens_[idx + 3].text == "@" && tokens_[idx + 4].text == "import_c";
   }
-  static bool valid_c_header_spec(std::string_view raw);
-  std::string parse_c_header_spec(Token& out_tok);
-  std::string derive_c_import_alias(std::string_view raw_spec, Span span);
-  void push_c_import(Module& m, std::string alias, std::string header_spec,
+  static bool ValidCHeaderSpec(std::string_view raw);
+  std::string ParseCHeaderSpec(Token& out_tok);
+  std::string DeriveCImportAlias(std::string_view raw_spec, Span span);
+  void PushCImport(Module& m, std::string alias, std::string header_spec,
                      Span span, std::vector<TargetPredicate> conditions,
                      bool public_import);
-  std::vector<TargetPredicate> target_annotations();
+  std::vector<TargetPredicate> ParseTargetAnnotations();
   // H5.1: one condition after `@target::` or inside a combinator: a leaf
   // `os("linux")`, `build::feature("x")` (qualified inside combinators,
   // D-H5.1), or `any` / `all` / `not` of nested conditions.
-  TargetPredicate condition_term(const Token& start);
+  TargetPredicate ConditionTerm(const Token& start);
   // `predicate("value")` after its name; `name_span` = the predicate name for
   // E0120.
-  TargetPredicate condition_leaf(const Token& start,
+  TargetPredicate ConditionLeaf(const Token& start,
                                  const std::string& predicate,
                                  std::optional<Span> name_span = std::nullopt);
-  std::string path(size_t* qualifiers = nullptr);
+  std::string ParsePath(size_t* qualifiers = nullptr);
   // D1104: one import item, flat (`a::b::X as Y`) or grouped (`a::{X, b::{Y, Z
   // as W}}`), appended to `out` as the flat imports it means (parse-time
   // desugar: the resolver only sees flat imports). `prefix` = the dotted path
@@ -427,43 +427,43 @@ class Parser {
     std::string path, alias;
     Span span;
   };
-  bool import_tree(const std::string& prefix, std::vector<ImportItem>& out);
+  bool ParseImportTree(const std::string& prefix, std::vector<ImportItem>& out);
   // A declaration or callable whose ungrouped result is itself a callback
   // owns the trailing 'fails'. Parentheses and other delimiters start fresh.
-  enum class FailsOwner { Callable, Enclosing };
-  Type type_head(FailsOwner owner);
-  void close_angle() {
+  enum class FailsOwner { kCallable, kEnclosing };
+  Type ParseTypeHead(FailsOwner owner);
+  void CloseAngle() {
     // In a type, consume one closing angle even when the lexer formed >= or >>.
-    if (peek().text.size() > 1 && peek().text.starts_with('>')) {
-      split_first(SyntaxLayout::AngleClose);
+    if (Peek().text.size() > 1 && Peek().text.starts_with('>')) {
+      SplitFirst(SyntaxLayout::kAngleClose);
     } else {
-      mark(need(">"), SyntaxLayout::AngleClose);
+      Mark(Need(">"), SyntaxLayout::kAngleClose);
     }
   }
   // Consume the first character of a multi-character token (`>>`, `>=`, `*=`)
   // in a type; the rest stays as the next token.
-  void split_first(SyntaxLayout::Role role) {
-    auto remainder = peek();
-    if (layout) {
+  void SplitFirst(SyntaxLayout::Role role) {
+    auto remainder = Peek();
+    if (layout_) {
       auto first = remainder;
       first.text = remainder.text.substr(0, 1);
       first.span.end = first.span.start + 1;
-      layout->tokens.push_back(first);
-      mark(first, role);
+      layout_->tokens.push_back(first);
+      Mark(first, role);
     }
     remainder.text.erase(0, 1);
     ++remainder.span.start;
-    type_remainder = std::move(remainder);
+    type_remainder_ = std::move(remainder);
   }
   // `<A, B>` after a type or expression name (R4c c1, D559): each argument is a
   // type, or an integer / char literal (optionally negated) for a `const`
   // parameter. Richer constant arguments arrive with const generics (c6).
-  std::shared_ptr<const TypeArguments> type_arguments();
-  static bool fn_interface_name(std::string_view word) {
+  std::shared_ptr<const TypeArguments> ParseTypeArguments();
+  static bool FnInterfaceName(std::string_view word) {
     return word == "Fn" || word == "FnMut" || word == "FnOnce";
   }
   // `<T: A + B, const N: usize>` after a declaration name (R4c c1, D114).
-  std::vector<GenericParam> generic_params();
+  std::vector<GenericParam> ParseGenericParams();
   // Spec section 11 expression rule (D560): after a name, `<` opens a
   // type-argument list when the tokens up to its matching `>` can form one and
   // that `>` is followed by `(`, `.`, `::` or `{`; otherwise it is less-than. A
@@ -472,27 +472,27 @@ class Parser {
   // keeps its own depth / paren base on a deque) and memoizes them, so `a < b,
   // c < d, ...` costs linear work, not one scan per `<` (c1 review: was
   // quadratic).
-  bool type_arguments_follow() const;
+  bool TypeArgumentsFollow() const;
   // Verdicts per `<` token index: 0 unknown, 1 type arguments, 2 less-than.
-  mutable std::vector<int8_t> verdicts;
+  mutable std::vector<int8_t> verdicts_;
   // Tokens the scans visited (AGNI_INTERNAL_TYPE_SCAN test hook in parse()).
-  mutable uint64_t scanned = 0;
-  void scan_type_arguments(size_t from) const;
+  mutable uint64_t scanned_ = 0;
+  void ScanTypeArguments(size_t from) const;
   // H6.1 (spec 15): the ABI name after `extern` / `export` (`C`, `sysv64`,
   // `win64`, `efiapi`, `vectorcall`); whether the target supports it is the
   // checker's call (E0608 there too).
-  Abi abi_word(const std::string& keyword, const Token& word);
-  Type callable_result(FailsOwner owner);
-  Type type_atom(FailsOwner owner);
-  Type type(FailsOwner owner = FailsOwner::Callable);
+  Abi AbiWord(const std::string& keyword, const Token& word);
+  Type ParseCallableResult(FailsOwner owner);
+  Type ParseTypeAtom(FailsOwner owner);
+  Type ParseType(FailsOwner owner = FailsOwner::kCallable);
   // A prefix operator's operand (`*` `&` `-` `!` `~` `move` `try` `await`
   // `&raw`): postfix calls / members / indexing only (13), so `as` (12) applies
   // to the whole prefix expression:
   // `*p as u64` = `(*p) as u64` (spec 20 `cast_expr = unary_expression "as"
   // type`; CX-463).
-  static constexpr int prefix_operand = 13;
-  static int precedence(const std::string& op);
-  void tree_limit(Expr& e) {
+  static constexpr int kPrefixOperand = 13;
+  static int Precedence(const std::string& op);
+  void TreeLimit(Expr& e) {
     // A call through a dotted name keeps its segments' depth (see the name fold
     // in postfix parsing).
     e.tree_depth =
@@ -510,21 +510,21 @@ class Parser {
         e.tree_depth = std::max(e.tree_depth, arm->expr->tree_depth + 1);
       }
     }
-    if (e.tree_depth > limits.expression) {
-      s.fail("E0002",
+    if (e.tree_depth > limits_.expression) {
+      source_.fail("E0002",
              "expression tree depth exceeds the compiler's stack-derived limit "
              "of " +
-                 std::to_string(limits.expression),
+                 std::to_string(limits_.expression),
              e.span);
     }
   }
-  void initializer(Expr& e);
-  static E synthetic(Expr::Kind kind, std::string text, Span span);
-  static S hidden_binding(std::string_view name, bool mutable_binding, E value,
+  void ParseInitializer(Expr& e);
+  static E Synthetic(Expr::Kind kind, std::string text, Span span);
+  static S HiddenBinding(std::string_view name, bool mutable_binding, E value,
                           Span span);
-  static bool literal_bound(const Expr& e) {
+  static bool LiteralBound(const Expr& e) {
     if (e.kind == Expr::Unary && e.text == "-") {
-      return literal_bound(*e.args[0]);
+      return LiteralBound(*e.args[0]);
     }
     return e.kind == Expr::Integer && e.literal == Expr::Literal::Number;
   }
@@ -540,32 +540,32 @@ class Parser {
   //   $iN += 1)
   //          { let x = &$sN[$iN]; .. } }` (the view holds the loan on xs for
   //          the whole loop)
-  bool for_in_pattern_follows() const;
-  S range_for(S loop);
+  bool ForInPatternFollows() const;
+  S ParseRangeFor(S loop);
   // `if let NAME = optional` (not a pattern): a plain word followed by `=`.
   // Literal words
   // (`true` / `false` / `null`) are never a binding name: they take the pattern
   // path, which rejects them as patterns (E0003).
-  bool let_name_form();
+  bool LetNameForm();
   // L1 (D-C221): `while let PATTERN = v { body }` is `while (true) { if let
   // PATTERN = v { body } else { break; } }` (the `if let` either form), so it
   // keeps every `if let` / match rule and `continue` re-tests the scrutinee.
   // `loop` has consumed `while`.
-  S while_let(S loop);
+  S ParseWhileLet(S loop);
   // A match value pattern bound: an integer or char / byte literal, optionally
   // negated. L8 (D-C221): `if let PATTERN = value { A } else { B }` with any
   // match pattern is the statement `match value { PATTERN => { A } _ => { B }
   // }`, so it keeps every match rule (bindings, exhaustiveness-free catch-all,
   // borrow narrowing). `if let name = optional` stays Stmt::IfLet. `st` has
   // consumed `if let`.
-  S if_let_pattern(S st);
+  S ParseIfLetPattern(S st);
   // D1107: an `if` expression arm `{ statements.. value }`: the last statement,
   // an expression without `;`, is the arm's value (arm.expr); the statements
   // before it stay arm.body, a Block (absent when the arm is just `{ value }`).
   // An arm without a value keeps its body only, which must leave (`return` /
   // panic) like a value match's block arm (D1068). Inside the arm, `if` not
   // followed by `(` / `let` starts a nested `if` expression.
-  void if_arm(MatchArm& arm);
+  void ParseIfArm(MatchArm& arm);
   // D1107: `if c { a } else { b }` in expression position (`t` = the taken
   // `if`) is the value match `Expr::Match` with text "if": args = {c}, arms =
   // {then, else (wildcard)}; the checker types c as bool and dispatches on it.
@@ -573,51 +573,51 @@ class Parser {
   // PATTERN = v { a } else { b }` is text "if let" with the pattern arm (the
   // `if let` statement's D-C221 form). `else` is required: the expression needs
   // a value either way.
-  E if_expression(const Token& t);
+  E ParseIfExpression(const Token& t);
   // `ok(` / `err(`: the positional result variant form (a bare `ok` stays an
   // identifier).
-  bool result_pattern_follows() const {
-    return (at("ok") || at("err")) && pos + 1 < ts.size() &&
-           ts[pos + 1].text == "(";
+  bool ResultPatternFollows() const {
+    return (At("ok") || At("err")) && position_ + 1 < tokens_.size() &&
+           tokens_[position_ + 1].text == "(";
   }
-  bool sub_pattern_follows() const {
-    return at("(") || at("{") || typed_struct_pattern_follows() || at("true") ||
-           at("false") || at("-") || peek().kind == Token::Number ||
-           peek().kind == Token::Char || at(".") || result_pattern_follows();
+  bool SubPatternFollows() const {
+    return At("(") || At("{") || TypedStructPatternFollows() || At("true") ||
+           At("false") || At("-") || Peek().kind == Token::kNumber ||
+           Peek().kind == Token::kChar || At(".") || ResultPatternFollows();
   }
-  std::vector<MatchValuePattern> parse_value_patterns();
-  std::shared_ptr<MatchPattern> parse_match_pattern(
+  std::vector<MatchValuePattern> ParseValuePatterns();
+  std::shared_ptr<MatchPattern> ParseMatchPattern(
       std::vector<std::string>& out_bindings);
   // One match arm's pattern (shared by `match` and the `if let` pattern form,
   // D-C221).
   template <typename Target>
-  void parse_variant_arm_pattern(Target& out);
-  static std::vector<std::string> sorted_binding_names(
+  void ParseVariantArmPattern(Target& out);
+  static std::vector<std::string> SortedBindingNames(
       const std::vector<std::string>& raw, bool& has_duplicate);
-  void match_pattern(MatchArm& arm);
-  E pattern_literal();
+  void ParseMatchPattern(MatchArm& arm);
+  E ParsePatternLiteral();
   // `{{` / `}}` -> one brace in an interpolated text segment; escapes stay for
   // decode_text.
-  static std::string collapse_braces(std::string_view text, bool escapes);
+  static std::string CollapseBraces(std::string_view text, bool escapes);
   // `$"..."` / `$"""..."""` (history.md#string-format F0): a left-nested `+`
   // chain of text segments and hole expressions marked `interpolation`. The
   // checker folds it to one static literal when every hole is constant text
   // (D607) and refuses runtime holes (D600).
-  E interpolated(const Token& t);
-  E expr(int lowest = 1, bool named_initializer = true,
+  E ParseInterpolated(const Token& t);
+  E ParseExpression(int lowest = 1, bool named_initializer = true,
          bool statement_match = false);
-  S block();
+  S ParseBlock();
   // L1 slice 5 (D628, D-C268): `a..b` / `a..=b` as a value (a binding /
   // assignment value or a `return`) is the initializer `$Range{start: a, end:
   // b}` of std::ops::Range<T> (T from the bounds). `for` heads and `xs[a..b]`
   // keep their own forms.
-  E value_expr();
+  E ValueExpr();
   // R4-4: `let T {` / `let a::T {` / `let T<A> {` / L2.1 `let (` / L2.2 `let {`
   // starts a destructuring `let`.
-  bool destructure_follows() const;
+  bool DestructureFollows() const;
   struct BindingPattern {
-    enum class Kind { Name, Wildcard, Tuple, Struct };
-    Kind kind = Kind::Name;
+    enum class Kind { kName, kWildcard, kTuple, kStruct };
+    Kind kind = Kind::kName;
     Span span;
     std::string name;
     bool mut = false;
@@ -631,60 +631,60 @@ class Parser {
     size_t arity = 0;
     bool rest = false;
   };
-  bool typed_struct_pattern_follows() const {
-    return peek().kind == Token::Word && pos + 1 < ts.size() &&
-           (ts[pos + 1].text == "{" || ts[pos + 1].text == "::" ||
-            ts[pos + 1].text == "<");
+  bool TypedStructPatternFollows() const {
+    return Peek().kind == Token::kWord && position_ + 1 < tokens_.size() &&
+           (tokens_[position_ + 1].text == "{" || tokens_[position_ + 1].text == "::" ||
+            tokens_[position_ + 1].text == "<");
   }
-  BindingPattern parse_binding_pattern(bool default_mut);
-  BindingPattern parse_binding_element(bool default_mut);
-  static void collect_binding_names(const BindingPattern& bp,
+  BindingPattern ParseBindingPattern(bool default_mut);
+  BindingPattern ParseBindingElement(bool default_mut);
+  static void CollectBindingNames(const BindingPattern& bp,
                                     std::vector<std::string>& out);
-  std::shared_ptr<Stmt::Destructure> build_destructure_info(
+  std::shared_ptr<Stmt::Destructure> BuildDestructureInfo(
       const BindingPattern& bp, bool allow_ref);
-  void splice_pattern_elements(const std::string& hidden,
+  void SplicePatternElements(const std::string& hidden,
                                const BindingPattern& bp, Span end_span,
                                bool allow_ref, std::vector<S>& out,
                                bool record_locals);
   // R4-4 / L2: `let T { a, b: x, .. } = v;`, `let { a, b } = v;`, `let (a, b) =
   // v;` become the hidden binding `let $dN = v;` plus per-element bindings and
   // `discard $dN;` end.
-  S destructure(bool semicolon);
-  S simple(bool semicolon = true);
+  S ParseDestructure(bool semicolon);
+  S ParseSimpleStatement(bool semicolon = true);
   // H5.4: a statement starting `@target::` or `@build::feature` /
   // `@build::profile` /
   // `@build::test`.
-  bool at_condition() const;
+  bool AtCondition() const;
   // H5.4b: the condition stack of a variant or match arm (built-in directives
   // -> E0122).
-  std::vector<TargetPredicate> gated_part(const char* what);
-  S stmt();
+  std::vector<TargetPredicate> GatedPart(const char* what);
+  S ParseStatement();
 
  public:
-  Parser(Source& s, const std::vector<Token>& ts, SyntaxLayout* layout,
+  Parser(Source& source, const std::vector<Token>& tokens, SyntaxLayout* layout,
          bool decl_only_bodies = false)
-      : s(s), ts(ts), layout(layout), decl_only_bodies(decl_only_bodies) {}
-  std::vector<Module::EmbedSite> take_embeds() { return std::move(embeds); }
-  std::vector<Module::ConditionBlock> take_condition_blocks() {
-    return std::move(condition_blocks);
+      : source_(source), tokens_(tokens), layout_(layout), decl_only_bodies_(decl_only_bodies) {}
+  std::vector<Module::EmbedSite> TakeEmbeds() { return std::move(embeds_); }
+  std::vector<Module::ConditionBlock> TakeConditionBlocks() {
+    return std::move(condition_blocks_);
   }
-  uint64_t type_scan_tokens() const { return scanned; }
-  uint64_t statement_scan_tokens() const { return statement_scanned; }
-  bool parsed_text_literals() const { return text_literals; }
-  bool parsed_c_text_literals() const { return c_text_literals; }
+  uint64_t TypeScanTokens() const { return scanned_; }
+  uint64_t StatementScanTokens() const { return statement_scanned_; }
+  bool ParsedTextLiterals() const { return text_literals_; }
+  bool ParsedCTextLiterals() const { return c_text_literals_; }
   // P2 b4 slice 2: the tokens are one fn body `{..}` + End; parses it in the
   // state the file parse had there (parameters in scope, no type parameters).
   // Null unless the body parsed to the end and portably.
-  S lazy_body(const Function& f);
-  Module module();
+  S ParseLazyBody(const Function& f);
+  Module ParseModule();
   // L3 (D637, D640): `test "name" [panics Pxxxx] { body }` at module scope. The
   // name is one plain string literal without control characters (the runner
   // lists names one per line, D-C226); the expected panic code is `P` + four
   // digits.
-  Function test_declaration(const Module& m, size_t start,
+  Function ParseTestDeclaration(const Module& m, size_t start,
                             std::vector<TargetPredicate> conditions);
   // VG (G1b): `bench "name" (b: &mut test::Bencher) { body }` at module scope.
-  Function bench_declaration(const Module& m, size_t start,
+  Function BenchDeclaration(const Module& m, size_t start,
                              std::vector<TargetPredicate> conditions);
   // `<generics>(params): R fails E from p` after a function name.
   // R4b b2 (spec 4): `=> expr;` means exactly `{ return expr; }`, or `{ expr;
@@ -694,20 +694,20 @@ class Parser {
   // the expression is a Name of it (a named fn value, so it coerces to `fn(A):
   // R`). Names of enclosing params / locals are recorded for the checker's
   // capture error (captures are d3).
-  bool async_closure_follows() const;
-  [[noreturn]] void fail_async_generator(Span span, const char* message);
-  E parse_async_closure(const Token& async_tok);
-  E closure_literal(const Token& t, bool async_closure = false,
+  bool AsyncClosureFollows() const;
+  [[noreturn]] void FailAsyncGenerator(Span span, const char* message);
+  E ParseAsyncClosure(const Token& async_tok);
+  E ParseClosureLiteral(const Token& t, bool async_closure = false,
                     size_t span_start = SIZE_MAX);
-  S expression_body(Function& f, bool closure = false);
-  void signature(Function& f);
+  S ParseExpressionBody(Function& f, bool closure = false);
+  void ParseSignature(Function& f);
   // `type Name;` (interface) / `type Name = T;` (impl) after `type`.
-  AssociatedType associated_type(bool defined);
+  AssociatedType ParseAssociatedType(bool defined);
   // IS1 A1 (spec 20 `conf_list`): `[unsafe] I<..> {, [unsafe] I<..>}` after
   // `impl` (the caller ate it), on a struct / enum head or a module-scope
   // statement. Interface paths go through type(), so its depth bound covers
   // hostile input; no count cap (D-none).
-  void conformance_list(Module& m, const Type& target, Span target_span,
+  void ParseConformanceList(Module& m, const Type& target, Span target_span,
                         bool statement,
                         const std::vector<TargetPredicate>& conditions,
                         std::optional<size_t> owner = {},
@@ -717,7 +717,7 @@ class Parser {
   // (`fn Vec3.Mul<f32>.mul`), false for a method's own generics (`fn
   // Pair.m<C>(..)`). A linear token scan that stops at the first token no
   // type-argument list holds.
-  bool qualifier_follows() const;
+  bool QualifierFollows() const;
   // IS1 A8 (D727): `fn Holder<T>.I<A>.m` / `type Holder<T>.I<A>.Name` write
   // owner args the member takes implicitly (D476). Bounded lookahead (depth <=
   // 64, stops at `;` `{` `}` `(`
@@ -727,14 +727,14 @@ class Parser {
   // skipped from `from` (at `<`) to `pos` bound a parameter (`<T: B>`, a `:` at
   // depth 1): a bounded member head, not E0419's case. D1071: whether tokens
   // [from, pos) are `<A, B>`, names only (a bare re-spell).
-  bool bare_owner_params(size_t from, std::vector<std::string>& names) const;
-  bool bounded_owner_args(size_t from) const;
-  std::optional<Span> skip_owner_args();
+  bool ParseBareOwnerParams(size_t from, std::vector<std::string>& names) const;
+  bool BoundedOwnerArgs(size_t from) const;
+  std::optional<Span> SkipOwnerArgs();
   // The written text of tokens [from, pos) (`.I<A, B>.m`), for E0419's
   // suggestion: one space wherever the source has a gap (whitespace / comments
   // / newlines) or after ',' (`[u8; 4]`).
-  std::string written_tokens(size_t from) const;
-  void record_owner_args(Module& m, std::optional<Span> args,
+  std::string WrittenTokens(size_t from) const;
+  void RecordOwnerArgs(Module& m, std::optional<Span> args,
                          const std::string& keyword, const std::string& owner,
                          size_t tail_start);
   // IS1 A1 (spec 20 `receiver`): after a receiver path, `. [iface_ref .] name`.
@@ -744,15 +744,15 @@ class Parser {
     std::optional<Type> qualifier;
     Token name;
   };
-  ReceiverTail receiver_tail();
-  void expect(Pending::Kind kind, const std::string& name) {
-    pending.kind = kind;
-    pending.name = name;
+  ReceiverTail ParseReceiverTail();
+  void Expect(Pending::Kind kind, const std::string& name) {
+    pending_.kind = kind;
+    pending_.name = name;
   }
   // After a declaration-level resync: a function whose signature parsed stays,
   // its body partial; any other named declaration leaves a poisoned placeholder
   // (D227).
-  void keep_failed(Module& m);
+  void KeepFailed(Module& m);
 };
 
 }  // namespace crux::syntax_internal

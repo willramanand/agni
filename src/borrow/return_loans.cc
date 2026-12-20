@@ -509,7 +509,7 @@ void BorrowChecker::verify_return(const Value& value, Span span) {
       auto& facts = *diagnostic.facts;
       if (certain && root.is_parameter()) {
         for (const auto& input : function.parameters) {
-          if (input.symbol == root.symbol() && valid_identifier(input.name)) {
+          if (input.symbol == root.symbol() && ValidIdentifier(input.name)) {
             facts.place = input.name;
             break;
           }

@@ -29,8 +29,8 @@ Json Server::document_symbols(Document& document) const {
     Module module;
     try {
         source.validate();
-        auto tokens = lex(source);
-        module = parse(source, tokens);
+        auto tokens = Lex(source);
+        module = Parse(source, tokens);
     } catch (const Stop&) {
         // No syntax tree for this text: keep the outline of the last text that parsed, so
         // it does not flicker away mid-edit (D227; its ranges may trail the edit).
@@ -42,13 +42,13 @@ Json Server::document_symbols(Document& document) const {
     std::vector<std::string> structure_order;
     auto symbols = Json::array();
     for (const auto& structure : module.structures) {
-        const auto names = keyword_path(text, structure.span, "struct");
+        const auto names = KeywordPath(text, structure.span, "struct");
         auto item = symbol(structure.name, 23, "", lines, structure.span,
                            names.empty() ? Span{} : names.front(), utf8);
         auto children = Json::array();
         for (const auto& field : structure.fields) {
             children.push(symbol(field.name, 8, display_type(field.type), lines, field.span,
-                                 identifier_span(text, field.span, field.name), utf8));
+                                 IdentifierSpan(text, field.span, field.name), utf8));
         }
         item.set("children", std::move(children));
         structure_order.push_back(structure.name);
@@ -59,13 +59,13 @@ Json Server::document_symbols(Document& document) const {
     std::map<std::string, Json> enumerations;
     std::vector<std::string> enumeration_order;
     for (const auto& enumeration : module.enumerations) {
-        const auto names = keyword_path(text, enumeration.span, "enum");
+        const auto names = KeywordPath(text, enumeration.span, "enum");
         auto item = symbol(enumeration.name, 10, "", lines, enumeration.span,
                            names.empty() ? Span{} : names.front(), utf8);
         auto children = Json::array();
         for (const auto& variant : enumeration.variants) {
             children.push(symbol(variant.name, 22, "", lines, variant.span,
-                                 identifier_span(text, variant.span, variant.name), utf8));
+                                 IdentifierSpan(text, variant.span, variant.name), utf8));
         }
         item.set("children", std::move(children));
         enumeration_order.push_back(enumeration.name);
@@ -81,7 +81,7 @@ Json Server::document_symbols(Document& document) const {
                 lines, function.span, keyword, utf8));
             continue;
         }
-        const auto names = keyword_path(text, function.span, "fn");
+        const auto names = KeywordPath(text, function.span, "fn");
         if (!function.destructor_target.empty()) {
             // c-raw-mem-ed4: `drop fn Holder(..)` nests under its struct as `drop` (D480: a
             // generic struct's destructor runs per instance).
@@ -137,14 +137,14 @@ Json Server::document_symbols(Document& document) const {
         if (constant.name.starts_with('$')) {
             continue; // RF1.a: a field default's hidden constant
         }
-        const auto names = keyword_path(text, constant.span, "const");
+        const auto names = KeywordPath(text, constant.span, "const");
         symbols.push(symbol(constant.name, 14, display_type(constant.type), lines, constant.span,
                             names.empty() ? Span{} : names.front(), utf8));
     }
     // Module storage (`static`, `thread_local static`, module / extern `let` / `var`): Variable.
     for (const auto& global : module.globals) {
         const char* keyword = global.is_static ? "static" : global.mutable_binding ? "var" : "let";
-        const auto names = keyword_path(text, global.span, keyword);
+        const auto names = KeywordPath(text, global.span, keyword);
         const auto& shown = global.annotation ? *global.annotation : global.type;
         symbols.push(symbol(global.name, 13, display_type(shown), lines, global.span,
                             names.empty() ? Span{} : names.front(), utf8));
@@ -196,7 +196,7 @@ Json Server::document_symbols(Document& document) const {
     for (const auto& name : structure_order) {
         symbols.push(std::move(structures.at(name)));
     }
-    const auto module_names = keyword_path(text, {0, text.size()}, "module");
+    const auto module_names = KeywordPath(text, {0, text.size()}, "module");
     const Span module_name =
         module_names.empty() ? Span{} : Span{module_names.front().start, module_names.back().end};
     auto root =

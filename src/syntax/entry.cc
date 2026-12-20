@@ -22,7 +22,7 @@ namespace {
 // runs it and on `err(e)` does `discard $io.eprintln($"error: {e}"); return 1;`
 // (hidden `import std::io as $io`), so E must be a hole type (`description()`
 // for named types, D851). Every node spans `main`.
-void failing_main(Module& m, bool& text_literals) {
+void FailingMain(Module& m, bool& text_literals) {
   auto user = std::ranges::find_if(m.functions, [](const Function& f) {
     return f.name == "main" && f.result.form == Type::Result &&
            f.parameters.empty() && f.generics.empty() && !f.receiver &&
@@ -115,7 +115,7 @@ void failing_main(Module& m, bool& text_literals) {
 // L10.10 (D1142): ensure `std::task` (`@runtime::hook("async_main")`) is loaded
 // for every `async fn main`, and adapt non-`i32` valid exit types (`void` or
 // non-`i32` integers) to the `Poll<i32>` runtime hook contract.
-void async_main_wrapper(Module& m) {
+void AsyncMainWrapper(Module& m) {
   auto user = std::ranges::find_if(m.functions, [](const Function& f) {
     return f.name == "main" && f.async_function && f.parameters.empty() &&
            f.generics.empty() && !f.receiver && !f.poisoned &&
@@ -193,8 +193,8 @@ void FinishModule(Module& m, const std::vector<Token>& tokens,
   // synthesized wrapper, whose nodes span `main` and would add a statement end
   // there.
   if (!layout) {
-    failing_main(m, text_literals);
-    async_main_wrapper(m);
+    FailingMain(m, text_literals);
+    AsyncMainWrapper(m);
   }
   // D780: a StringView text literal (plain, `$"..."` pieces,
   // `@build::embed_text`) or the name `StringView` loads the lang item's leaf
@@ -202,7 +202,7 @@ void FinishModule(Module& m, const std::vector<Token>& tokens,
   // `b"..."` and `@build::embed` bytes load nothing.
   if (m.name != "std.string.view" &&
       (text_literals || std::ranges::any_of(tokens, [](const Token& t) {
-         return t.kind == Token::Word && t.text == "StringView";
+         return t.kind == Token::kWord && t.text == "StringView";
        }))) {
     m.imports.push_back({"std.string.view", "$text", {}, {}, false});
   }
@@ -211,7 +211,7 @@ void FinishModule(Module& m, const std::vector<Token>& tokens,
   // collections).
   if (m.name != "std.ffi.cstr" &&
       (c_text_literals || std::ranges::any_of(tokens, [](const Token& t) {
-         return t.kind == Token::Word && (t.text == "CStr" || t.text == "WStr");
+         return t.kind == Token::kWord && (t.text == "CStr" || t.text == "WStr");
        }))) {
     m.imports.push_back({"std.ffi.cstr", "$ctext", {}, {}, false});
   }

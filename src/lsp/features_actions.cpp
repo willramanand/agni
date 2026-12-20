@@ -133,7 +133,7 @@ std::optional<std::string> requirement_signature(const Program& program, const U
     Source signature{source.path, source.text.substr(span.start, span.end - span.start - 1), {}};
     std::vector<Token> tokens;
     try {
-        tokens = lex(signature);
+        tokens = Lex(signature);
     } catch (const Stop&) {
         return std::nullopt;
     }
@@ -162,7 +162,7 @@ std::optional<std::string> requirement_signature(const Program& program, const U
     size_t parameter = 0;
     for (size_t i = method + 2; i + 1 < tokens.size(); ++i) {
         const auto& token = tokens[i];
-        if (token.kind != Token::Word) {
+        if (token.kind != Token::kWord) {
             continue;
         }
         if (parameter < requirement.parameters.size() &&
@@ -543,8 +543,8 @@ bool unsafe_wrap_hides_binding(const EnclosingStmt& found, const std::vector<Tok
     auto it = std::partition_point(tokens.begin(), tokens.end(),
                                    [&](const Token& t) { return t.span.start < stmt.span.end; });
     for (; it != tokens.end() && it->span.start < found.scope_end; ++it) {
-        if ((it->kind == Token::Word && it->text == name) ||
-            (it->kind == Token::Text && it->text.find('{') != std::string::npos &&
+        if ((it->kind == Token::kWord && it->text == name) ||
+            (it->kind == Token::kText && it->text.find('{') != std::string::npos &&
              it->text.find(name) != std::string::npos)) {
             return true;
         }

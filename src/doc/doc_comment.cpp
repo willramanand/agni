@@ -21,7 +21,7 @@ namespace crux::doc {
 namespace {
 
 bool is_doc_line(const std::string& text, const Trivia& trivia) {
-    if (trivia.kind != Trivia::LineComment) {
+    if (trivia.kind != Trivia::kLineComment) {
         return false;
     }
     std::string_view line(text.data() + trivia.span.start, trivia.span.end - trivia.span.start);
@@ -98,7 +98,7 @@ std::vector<DocBlock> doc_blocks(const std::string& text, const std::vector<Triv
             continue;
         }
         // Extend over `///` lines one newline apart.
-        while (next + 1 < trivia.size() && trivia[next].kind == Trivia::Whitespace &&
+        while (next + 1 < trivia.size() && trivia[next].kind == Trivia::kWhitespace &&
                newlines(text, trivia[next].span) == 1 &&
                trivia[next + 1].span.start == trivia[next].span.end &&
                is_doc_line(text, trivia[next + 1])) {
@@ -106,7 +106,7 @@ std::vector<DocBlock> doc_blocks(const std::string& text, const std::vector<Triv
             next += 2;
         }
         // Directly above a token: at most one newline of whitespace, then no further trivia.
-        if (next < trivia.size() && trivia[next].kind == Trivia::Whitespace &&
+        if (next < trivia.size() && trivia[next].kind == Trivia::kWhitespace &&
             trivia[next].span.start == block.span.end && newlines(text, trivia[next].span) <= 1) {
             auto end = trivia[next].span.end;
             bool trivia_follows = next + 1 < trivia.size() && trivia[next + 1].span.start == end;

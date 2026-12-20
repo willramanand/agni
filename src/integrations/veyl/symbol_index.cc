@@ -127,7 +127,7 @@ std::vector<Token> UixTokens(std::string_view text) {
           ++i;
         }
       }
-      result.push_back({"", {start, i}, Token::Text});
+      result.push_back({"", {start, i}, Token::kText});
       continue;
     }
     if (c == '<' && expr == 0 && !control &&
@@ -168,7 +168,7 @@ std::vector<Token> UixTokens(std::string_view text) {
     }
     result.push_back({std::string(text.substr(start, i - start)),
                       {start, i},
-                      Letter(c) ? Token::Word : Token::Symbol});
+                      Letter(c) ? Token::kWord : Token::kSymbol});
   }
   return result;
 }
@@ -209,7 +209,7 @@ struct File {
         [](const Token& item, size_t byte) { return item.span.start < byte; });
     for (; token != tokens.end() && token->span.end <= static_cast<size_t>(end);
          ++token) {
-      if (token->kind == Token::Word && token->text == name) {
+      if (token->kind == Token::kWord && token->text == name) {
         return Position{path, token->span.start, token->span.end};
       }
     }
@@ -246,7 +246,7 @@ struct Index {
     } else {
       Source source{key, std::move(doc.text), {}};
       try {
-        doc.tokens = lex(source);
+        doc.tokens = Lex(source);
       } catch (const Stop&) {
         // A consumer is often half-edited while its UI contract builds.
         doc.tokens.clear();
@@ -442,9 +442,9 @@ struct Index {
       if (name == "}" && --depth <= 0) {
         callable.clear();
       }
-      if (name == "<" && f.tokens[i].kind == Token::Symbol &&
+      if (name == "<" && f.tokens[i].kind == Token::kSymbol &&
           (w(i + 1) == "/" ||
-           (i + 1 < f.tokens.size() && f.tokens[i + 1].kind == Token::Word)) &&
+           (i + 1 < f.tokens.size() && f.tokens[i + 1].kind == Token::kWord)) &&
           w(i - 1) != "list" && w(i - 1) != "model") {
         in_tag = true;
         tag_depth = depth;
@@ -460,7 +460,7 @@ struct Index {
         }
         continue;
       }
-      if (f.tokens[i].kind != Token::Word || w(i - 1) == "@") {
+      if (f.tokens[i].kind != Token::kWord || w(i - 1) == "@") {
         continue;
       }
       if (in_tag && depth == tag_depth && w(i + 1) == "=") {
@@ -612,7 +612,7 @@ struct Index {
         }
         continue;
       }
-      if (tokens[i].kind != Token::Word) {
+      if (tokens[i].kind != Token::kWord) {
         continue;
       }
       if (name == "fn") {

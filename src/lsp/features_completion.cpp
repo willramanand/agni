@@ -585,7 +585,7 @@ class Collector {
             for (const auto& item : module.globals) {
                 if (visible(owner, item.public_symbol)) {
                     add(entry(item.name, VariableItem, Items, global_detail(item)), &owner,
-                        identifier_span(owner.source->text, item.span, item.name));
+                        IdentifierSpan(owner.source->text, item.span, item.name));
                 }
             }
         }
@@ -1307,27 +1307,27 @@ std::vector<Candidate> annotation_candidates(const Program& program, const Unit&
     std::vector<Candidate> out;
     std::set<std::string> seen;
     Docs docs;
-    const bool reserved = annotations::reserved_namespace(qualifier);
+    const bool reserved = annotations::ReservedNamespace(qualifier);
     if (reserved || (qualifier == "task" && (mask & AnnAsync))) {
         unsigned builtin_mask = 0;
         if (mask & AnnStruct) {
-            builtin_mask |= annotations::Struct | annotations::CStruct | annotations::CUnion |
-                            annotations::Declaration;
+            builtin_mask |= annotations::kStruct | annotations::kCStruct | annotations::kCUnion |
+                            annotations::kDeclaration;
         }
         if (mask & AnnEnum) {
-            builtin_mask |= annotations::Enum | annotations::Declaration;
+            builtin_mask |= annotations::kEnum | annotations::kDeclaration;
         }
         if (mask & AnnField) {
-            builtin_mask |= annotations::Field | annotations::GpuField | annotations::CField;
+            builtin_mask |= annotations::kField | annotations::kGpuField | annotations::kCField;
         }
         if (mask & AnnVariant) {
-            builtin_mask |= annotations::Variant;
+            builtin_mask |= annotations::kVariant;
         }
         if (mask & AnnFn) {
             builtin_mask |=
-                annotations::Function | annotations::CFunction | annotations::Declaration;
+                annotations::kFunction | annotations::kCFunction | annotations::kDeclaration;
         }
-        for (const auto& entry : annotations::entries()) {
+        for (const auto& entry : annotations::Entries()) {
             if (entry.space == qualifier && (entry.targets & builtin_mask) != 0 &&
                 seen.insert(std::string(entry.name)).second) {
                 out.push_back({std::string(entry.name),
@@ -1349,7 +1349,7 @@ std::vector<Candidate> annotation_candidates(const Program& program, const Unit&
     const auto consider_struct = [&](const std::string& label, const Unit& owner,
                                      const Structure& st, bool is_public) {
         // The parser reserves these exact paths even on non-async declarations.
-        if (qualifier == "task" && annotations::find(qualifier, label)) {
+        if (qualifier == "task" && annotations::Find(qualifier, label)) {
             return;
         }
         const bool is_visible = is_public || owner.module.name == root.module.name;
