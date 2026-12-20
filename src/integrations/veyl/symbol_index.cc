@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -10,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -218,6 +221,14 @@ struct File {
   }
 };
 
+std::expected<std::string, std::string> ReadFileText(const fs::path& path) {
+  auto read = ReadBounded(path, size_t{256} * 1024 * 1024);
+  if (read.status != BoundedRead::kOk) {
+    return std::unexpected("cannot read file: " + path.string());
+  }
+  return std::move(read.text);
+}
+
 struct Index {
   const Package& owner;
   std::string_view module_name;
@@ -228,15 +239,22 @@ struct Index {
   Index(const Package& package, std::string_view module)
       : owner(package), module_name(module) {}
 
-  File& OpenFile(const fs::path& path) {
-    auto key = fs::canonical(path).string();
+  std::expected<File*, std::string> OpenFile(const fs::path& path) {
+    std::error_code ec;
+    auto key_path = fs::canonical(path, ec);
+    if (ec) {
+      return std::unexpected("cannot resolve file: " + path.string());
+    }
+    auto key = key_path.string();
     auto [it, added] = files.try_emplace(key);
     auto& doc = it->second;
     if (!added) {
-      return doc;
+      return &doc;
     }
     doc.path = key;
-    doc.text = ReadWholeFile(path);
+    auto text = ReadFileText(path);
+    if (!text) return std::unexpected(text.error());
+    doc.text = std::move(*text);
     if (path.extension() == ".uix") {
       doc.tokens = UixTokens(doc.text);
       doc.unit = doc.DeclaredUnit();
@@ -246,6 +264,7 @@ struct Index {
       uix.push_back(key);
     } else {
       Source source{key, std::move(doc.text), {}};
+      // Wave R6: replace when platform callers use Try*
       try {
         doc.tokens = Lex(source);
       } catch (const Stop&) {
@@ -254,7 +273,7 @@ struct Index {
       }
       doc.text = std::move(source.text);
     }
-    return doc;
+    return &doc;
   }
 
   void Use(const std::string& key, const Position& pos) {
@@ -315,22 +334,24 @@ struct Index {
     }
   }
 
-  void Metadata(const fs::path& path) {
-    const auto meta_outcome = TryParseJson(ReadWholeFile(path));
+  std::expected<void, std::string> Metadata(const fs::path& path) {
+    auto text = ReadFileText(path);
+    if (!text) return std::unexpected(text.error());
+    const auto meta_outcome = TryParseJson(*text);
     if (!meta_outcome.m_Value) {
-      throw std::runtime_error(meta_outcome.m_Error);
+      return std::unexpected(meta_outcome.m_Error);
     }
     const auto& meta = *meta_outcome.m_Value;
     const auto host = Value(meta, "component");
     if (host.empty()) {
-      return;
+      return {};
     }
     BindUnique(components, Leaf(host), host);
     BindUnique(wrappers, path.stem().stem().string(), host);
     Details(meta, host);
     const auto* source = meta.Get("source");
     if (!source) {
-      return;
+      return {};
     }
     for (const auto& declaration : List(*source, "declarations")) {
       const auto key = Value(declaration, "name");
@@ -386,16 +407,20 @@ struct Index {
             heading + f.text.substr(begin, std::min(size_t{256}, end - begin));
       }
     }
+    return {};
   }
 
-  void NativeModels(const fs::path& revision) {
+  std::expected<void, std::string> NativeModels(const fs::path& revision) {
     const auto map = revision / "models/types.origin.json";
-    if (!fs::is_regular_file(map)) {
-      return;
+    std::error_code ec;
+    if (!fs::is_regular_file(map, ec) || ec) {
+      return {};
     }
-    const auto origins_outcome = TryParseJson(ReadWholeFile(map));
+    auto text = ReadFileText(map);
+    if (!text) return std::unexpected(text.error());
+    const auto origins_outcome = TryParseJson(*text);
     if (!origins_outcome.m_Value) {
-      throw std::runtime_error(origins_outcome.m_Error);
+      return std::unexpected(origins_outcome.m_Error);
     }
     const auto& origins = *origins_outcome.m_Value;
     for (const auto& decl : List(origins, "declarations")) {
@@ -410,10 +435,12 @@ struct Index {
         continue;
       }
       const auto path = owner.source_root / relative;
-      if (!fs::is_regular_file(path)) {
+      if (!fs::is_regular_file(path, ec) || ec) {
         continue;
       }
-      auto pos = OpenFile(path).Locate(decl, Leaf(key));
+      auto doc = OpenFile(path);
+      if (!doc) return std::unexpected(doc.error());
+      auto pos = (*doc)->Locate(decl, Leaf(key));
       if (!pos) {
         continue;
       }
@@ -427,6 +454,7 @@ struct Index {
         native_modules[key] = native.substr(0, native.rfind("::"));
       }
     }
+    return {};
   }
 
   std::string DataType(const std::string& key) const {
@@ -741,88 +769,129 @@ struct Index {
 };
 }  // namespace
 
-bool IndexSymbols(const Package& owner, std::string_view module,
-                  const fs::path& revision, const fs::path& src) {
+std::expected<bool, std::string> TryIndexSymbols(const Package& owner,
+                                                  std::string_view module,
+                                                  const fs::path& revision,
+                                                  const fs::path& src) {
   Index index(owner, module);
-  auto deps_outcome = TryParseJson(ReadWholeFile(revision / "inputs.json"));
+  auto deps_text = ReadFileText(revision / "inputs.json");
+  if (!deps_text) return std::unexpected(deps_text.error());
+  auto deps_outcome = TryParseJson(*deps_text);
   if (!deps_outcome.m_Value) {
-    throw std::runtime_error(deps_outcome.m_Error);
+    return std::unexpected(deps_outcome.m_Error);
   }
   auto& deps = *deps_outcome.m_Value;
+  std::error_code ec;
   for (const auto& dep : List(deps, "inputs")) {
     if (!dep.IsString()) {
       continue;
     }
     const fs::path path = dep.Text();
-    if (path.extension() == ".uix" && fs::is_regular_file(path)) {
-      index.OpenFile(path);
+    if (path.extension() == ".uix" && fs::is_regular_file(path, ec) && !ec) {
+      if (auto ok = index.OpenFile(path); !ok) return std::unexpected(ok.error());
     }
   }
   std::set<fs::path> metadata;
-  for (const auto& file : fs::directory_iterator(revision / "meta")) {
-    if (file.is_regular_file() &&
-        file.path().filename().string().ends_with(".meta.json")) {
-      metadata.insert(file.path());
+  fs::directory_iterator meta_it(revision / "meta", ec), meta_end;
+  if (ec) return std::unexpected(ec.message());
+  for (; meta_it != meta_end; meta_it.increment(ec)) {
+    if (ec) return std::unexpected(ec.message());
+    if (meta_it->is_regular_file(ec) && !ec &&
+        meta_it->path().filename().string().ends_with(".meta.json")) {
+      metadata.insert(meta_it->path());
     }
   }
   for (const auto& path : metadata) {
-    index.Metadata(path);
+    if (auto ok = index.Metadata(path); !ok) return std::unexpected(ok.error());
   }
-  index.NativeModels(revision);
+  if (auto ok = index.NativeModels(revision); !ok) {
+    return std::unexpected(ok.error());
+  }
   for (const auto& path : index.uix) {
     index.UixReferences(index.files.at(path));
   }
   for (const auto& [name, host] : index.wrappers) {
     const auto path = src / (name + ".agni");
-    if (fs::is_regular_file(path)) {
-      index.AgniReferences(index.OpenFile(path), host);
+    if (fs::is_regular_file(path, ec) && !ec) {
+      auto doc = index.OpenFile(path);
+      if (!doc) return std::unexpected(doc.error());
+      index.AgniReferences(**doc, host);
     }
   }
   std::set<fs::path> consumers;
-  for (fs::recursive_directory_iterator it(owner.source_root), end; it != end;
-       ++it) {
+  fs::recursive_directory_iterator it(owner.source_root, ec), end;
+  if (ec) return std::unexpected(ec.message());
+  for (; it != end; it.increment(ec)) {
+    if (ec) return std::unexpected(ec.message());
     const auto& path = it->path();
-    if (it->is_symlink() || path.filename() == ".agni" ||
+    if ((it->is_symlink(ec) && !ec) || path.filename() == ".agni" ||
         path.filename() == ".git") {
       it.disable_recursion_pending();
-    } else if (it->is_regular_file() && path.extension() == ".agni") {
+    } else if (it->is_regular_file(ec) && !ec && path.extension() == ".agni") {
       consumers.insert(path);
     }
   }
-  if (!owner.entry.empty() && fs::is_regular_file(owner.entry)) {
+  if (!owner.entry.empty() && fs::is_regular_file(owner.entry, ec) && !ec) {
     consumers.insert(owner.entry);
   }
   for (const auto& path : consumers) {
-    index.AgniReferences(index.OpenFile(path), {});
+    auto doc = index.OpenFile(path);
+    if (!doc) return std::unexpected(doc.error());
+    index.AgniReferences(**doc, {});
   }
   const auto report = index.Serialize();
   const auto path = revision / "symbols.json";
-  if (fs::is_regular_file(path) && ReadWholeFile(path) == report) {
-    return false;
+  if (fs::is_regular_file(path, ec) && !ec) {
+    auto existing = ReadFileText(path);
+    if (existing && *existing == report) {
+      return false;
+    }
   }
-  ReplaceFileContents(path, report);
+  // Wave R6: replace when platform callers use Try*
+  try {
+    ReplaceFileContents(path, report);
+  } catch (const std::exception& err) {
+    return std::unexpected(err.what());
+  }
   return true;
 }
 
-std::string BindingNotes(const fs::path& revision, const fs::path& src,
-                         std::string_view diagnostics) {
-  const auto index_outcome =
-      TryParseJson(ReadWholeFile(revision / "symbols.json"));
+// Wave R6: remove once cli/lsp switch to Try*
+bool IndexSymbols(const Package& owner, std::string_view module,
+                  const fs::path& revision, const fs::path& src) {
+  auto result = TryIndexSymbols(owner, module, revision, src);
+  if (!result) throw std::runtime_error(result.error());
+  return *result;
+}
+
+std::expected<std::string, std::string> TryBindingNotes(
+    const fs::path& revision, const fs::path& src,
+    std::string_view diagnostics) {
+  auto index_text = ReadFileText(revision / "symbols.json");
+  if (!index_text) return std::unexpected(index_text.error());
+  const auto index_outcome = TryParseJson(*index_text);
   if (!index_outcome.m_Value) {
-    throw std::runtime_error(index_outcome.m_Error);
+    return std::unexpected(index_outcome.m_Error);
   }
   const auto& index = *index_outcome.m_Value;
   std::map<std::string, std::string> texts;
-  const auto position = [&](const Json& location) {
+  const auto position = [&](const Json& location)
+      -> std::expected<std::pair<std::string, std::string>, std::string> {
     const auto path = Value(location, "file");
     auto [it, fresh] = texts.try_emplace(path);
     if (fresh) {
-      it->second = ReadWholeFile(path);
+      auto read = ReadFileText(path);
+      if (!read) return std::unexpected(read.error());
+      it->second = std::move(*read);
     }
     const auto& text = it->second;
-    const auto start = static_cast<size_t>(location.IntegerAt("start").value());
+    const auto start_opt = location.IntegerAt("start");
+    if (!start_opt || *start_opt < 0) {
+      return std::unexpected("stale UIX declaration");
+    }
+    const auto start = static_cast<size_t>(*start_opt);
     if (start >= text.size()) {
-      throw std::runtime_error("stale UIX declaration");
+      return std::unexpected("stale UIX declaration");
     }
     const auto prefix = std::string_view(text).substr(0, start);
     const auto line = std::count(prefix.begin(), prefix.end(), '\n') + 1;
@@ -837,9 +906,14 @@ std::string BindingNotes(const fs::path& revision, const fs::path& src,
       if (path.parent_path() != src || path.extension() != ".agni") {
         continue;
       }
-      const auto [generated, col] = position(use);
+      auto gen_pos = position(use);
+      if (!gen_pos) return std::unexpected(gen_pos.error());
+      const auto& [generated, col] = *gen_pos;
+      (void)col;
       if (diagnostics.find(generated) != std::string_view::npos) {
-        const auto [original, column] = position(symbol);
+        auto orig_pos = position(symbol);
+        if (!orig_pos) return std::unexpected(orig_pos.error());
+        const auto& [original, column] = *orig_pos;
         notes += original + column + ": note: source of " +
                  Value(symbol, "qualified") + "\n";
         break;
@@ -847,5 +921,13 @@ std::string BindingNotes(const fs::path& revision, const fs::path& src,
     }
   }
   return notes;
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
+std::string BindingNotes(const fs::path& revision, const fs::path& src,
+                         std::string_view diagnostics) {
+  auto result = TryBindingNotes(revision, src, diagnostics);
+  if (!result) throw std::runtime_error(result.error());
+  return std::move(*result);
 }
 }  // namespace crux::project

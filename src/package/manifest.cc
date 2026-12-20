@@ -107,22 +107,11 @@ std::expected<Package, Error> ReadPackage(
   if (auto ok = ParseBuildTable(data, canonical_root, package); !ok) {
     return std::unexpected(ok.error());
   }
-  // Commit 3: remove throwing adapters once ManifestRules uses std::expected.
   auto inputs = ReadProjectInputs(
-      data, root, workspace,
-      {[](const toml::table& t, const std::string& k) {
-         auto r = RequireString(t, k);
-         if (!r) throw r.error();
-         return std::move(*r);
-       },
-       [](const fs::path& r_root, const std::string& rel) {
-         auto r = ContainedPath(r_root, rel);
-         if (!r) throw r.error();
-         return std::move(*r);
-       },
-       CImportIdentifier});
+      data, root, workspace, {RequireString, ContainedPath, CImportIdentifier});
+  if (!inputs) return std::unexpected(inputs.error());
   if (application_inputs) {
-    *application_inputs = std::move(inputs);
+    *application_inputs = std::move(*inputs);
   }
   // RF2.a2 (history.md#library-output): `[lib]`. Untrusted input: the three
   // keys only, `kind` one of two words, `name` a bounded file stem

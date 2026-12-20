@@ -3,13 +3,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
+#include <expected>
 #include <filesystem>
 #include <limits>
 #include <map>
 #include <memory>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -70,10 +69,11 @@ bool Qualified(std::string_view name, std::string_view separator) {
   }
 }
 
-std::vector<std::string> Names(const toml::node& value, bool types) {
+std::expected<std::vector<std::string>, std::string> Names(
+    const toml::node& value, bool types) {
   const auto* list = value.as_array();
   if (!list || list->empty()) {
-    throw std::runtime_error("expected a nonempty array of names");
+    return std::unexpected("expected a nonempty array of names");
   }
   std::vector<std::string> selected;
   std::set<std::string> seen;
@@ -81,11 +81,11 @@ std::vector<std::string> Names(const toml::node& value, bool types) {
     const auto* text = item.as_string();
     if (!text ||
         (types ? !Qualified(text->get(), "::") : !Identifier(text->get()))) {
-      throw std::runtime_error(types ? "invalid Agni enum name"
-                                     : "invalid field name");
+      return std::unexpected(types ? "invalid Agni enum name"
+                                   : "invalid field name");
     }
     if (!seen.insert(text->get()).second) {
-      throw std::runtime_error("duplicate selection: " + text->get());
+      return std::unexpected("duplicate selection: " + text->get());
     }
     selected.push_back(text->get());
   }
@@ -145,60 +145,78 @@ void CheckImports(Program& program, const Selection& selection) {
   }
 }
 
+std::expected<std::unique_ptr<ModelSelection>, std::string> TryOpen(
+    const Source& entry, const fs::path& file) {
+  const auto read = ReadBounded(file, size_t{1024} * 1024);
+  if (read.status != BoundedRead::kOk) {
+    return std::unexpected("cannot read file: " + file.string());
+  }
+  auto table_res = TryParseToml(read.text, file.string());
+  if (!table_res) {
+    return std::unexpected(table_res.error().description);
+  }
+  const auto& table = *table_res;
+  for (const auto& [key, _] : table) {
+    if (key.str() != "module" && key.str() != "generated" &&
+        key.str() != "source" && key.str() != "records" &&
+        key.str() != "enums") {
+      return std::unexpected("unknown key: " + std::string(key.str()));
+    }
+  }
+  const auto source = table["source"].value_or<std::string>("");
+  if (source.empty() || source.find('\0') != std::string::npos ||
+      fs::path(source).is_absolute() ||
+      !SamePath(file.parent_path() / source, entry.path)) {
+    return std::unexpected(
+        "source must be a relative path to the checked model file");
+  }
+  auto result = std::make_unique<Selection>();
+  auto& selection = *result;
+  selection.module = table["module"].value_or<std::string>("");
+  selection.generated = table.contains("generated")
+                            ? table["generated"].value_or<std::string>("")
+                            : "ui";
+  if (!Qualified(selection.module, ".") || !Identifier(selection.generated) ||
+      selection.generated == "std" || selection.generated == "veyl_models") {
+    return std::unexpected(
+        "expected module = \"app.types\" and a valid generated module name");
+  }
+  if (const auto* enums = table.get("enums")) {
+    auto parsed_enums = Names(*enums, true);
+    if (!parsed_enums) return std::unexpected(parsed_enums.error());
+    selection.enums = std::move(*parsed_enums);
+    std::sort(selection.enums.begin(), selection.enums.end());
+  }
+  if (const auto* records = table.get("records")) {
+    if (!records->is_table()) {
+      return std::unexpected("records must be a table");
+    }
+    for (const auto& [key, fields] : *records->as_table()) {
+      if (!Qualified(key.str(), "::")) {
+        return std::unexpected("invalid Agni record name");
+      }
+      auto parsed_fields = Names(fields, false);
+      if (!parsed_fields) return std::unexpected(parsed_fields.error());
+      selection.records.emplace_back(key.str(), std::move(*parsed_fields));
+    }
+    std::sort(selection.records.begin(), selection.records.end(),
+              [](const auto& a, const auto& b) { return a.first < b.first; });
+  }
+  if (selection.enums.empty() && selection.records.empty()) {
+    return std::unexpected("select at least one record or enum");
+  }
+  return result;
+}
+
 std::unique_ptr<ModelSelection> Open(Source& entry, const fs::path& file) {
-  try {
-    const auto table = toml::parse(ReadWholeFile(file, size_t{1024} * 1024));
-    for (const auto& [key, _] : table) {
-      if (key.str() != "module" && key.str() != "generated" &&
-          key.str() != "source" && key.str() != "records" &&
-          key.str() != "enums") {
-        throw std::runtime_error("unknown key: " + std::string(key.str()));
-      }
-    }
-    const auto source = table["source"].value_or<std::string>("");
-    if (source.empty() || source.find('\0') != std::string::npos ||
-        fs::path(source).is_absolute() ||
-        !SamePath(file.parent_path() / source, entry.path)) {
-      throw std::runtime_error(
-          "source must be a relative path to the checked model file");
-    }
-    auto result = std::make_unique<Selection>();
-    auto& selection = *result;
-    selection.module = table["module"].value_or<std::string>("");
-    selection.generated = table.contains("generated")
-                              ? table["generated"].value_or<std::string>("")
-                              : "ui";
-    if (!Qualified(selection.module, ".") || !Identifier(selection.generated) ||
-        selection.generated == "std" || selection.generated == "veyl_models") {
-      throw std::runtime_error(
-          "expected module = \"app.types\" and a valid generated module name");
-    }
-    if (const auto* enums = table.get("enums")) {
-      selection.enums = Names(*enums, true);
-      std::sort(selection.enums.begin(), selection.enums.end());
-    }
-    if (const auto* records = table.get("records")) {
-      if (!records->is_table()) {
-        throw std::runtime_error("records must be a table");
-      }
-      for (const auto& [key, fields] : *records->as_table()) {
-        if (!Qualified(key.str(), "::")) {
-          throw std::runtime_error("invalid Agni record name");
-        }
-        selection.records.emplace_back(key.str(), Names(fields, false));
-      }
-      std::sort(selection.records.begin(), selection.records.end(),
-                [](const auto& a, const auto& b) { return a.first < b.first; });
-    }
-    if (selection.enums.empty() && selection.records.empty()) {
-      throw std::runtime_error("select at least one record or enum");
-    }
-    return result;
-  } catch (const std::exception& error) {
+  auto result = TryOpen(entry, file);
+  if (!result) {
     entry.fail("E0005",
-               "invalid Veyl selector '" + file.string() + "': " + error.what(),
+               "invalid Veyl selector '" + file.string() + "': " +
+                   result.error(),
                {});
   }
+  return std::move(*result);
 }
 
 Program Selection::Load(Source& entry, Module entry_module,
@@ -207,6 +225,7 @@ Program Selection::Load(Source& entry, Module entry_module,
                                    nullptr, build, DiskSources{});
   CheckImports(loaded, *this);
   if (!entry.diagnostics.empty()) {
+    // Wave R6: replace when FileExporter::Load returns std::expected
     throw Stop{};
   }
   return loaded;

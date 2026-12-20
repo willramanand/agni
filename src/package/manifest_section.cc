@@ -1,26 +1,39 @@
 #include "package/manifest_section.h"
 
+#include <expected>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <system_error>
 
+#include "package/diagnostic.h"
 #include "package/error.h"
 #include "package/package_graph.h"
 #include "toml_include.hpp"
 
 namespace crux::project {
 namespace fs = std::filesystem;
-std::shared_ptr<const ProjectInputs> ReadProjectInputs(
+std::expected<std::shared_ptr<const ProjectInputs>, Error> ReadProjectInputs(
     const toml::table& data, const fs::path& root, const fs::path& workspace,
     const ManifestRules& rules) {
   const auto* section = data.get(kProjectSection.name);
-  if (!section) return {};
+  if (!section) return std::shared_ptr<const ProjectInputs>{};
   const auto label = "[" + std::string(kProjectSection.name) + "]";
-  if (fs::canonical(root) != fs::canonical(workspace)) {
-    throw Error("PKG0001", label + " is a root project build input");
+  std::error_code root_ec;
+  const auto canon_root = fs::canonical(root, root_ec);
+  std::error_code ws_ec;
+  const auto canon_ws = fs::canonical(workspace, ws_ec);
+  if (root_ec || ws_ec) {
+    return internal::PackageError("PKG0002", "cannot resolve directory");
+  }
+  if (canon_root != canon_ws) {
+    return internal::PackageError("PKG0001",
+                                  label + " is a root project build input");
   }
   const auto* table = section->as_table();
-  if (!table) throw Error("PKG0001", label + " must be a table");
+  if (!table) {
+    return internal::PackageError("PKG0001", label + " must be a table");
+  }
   return kProjectSection.parse(*table, root, rules);
 }
 }  // namespace crux::project
