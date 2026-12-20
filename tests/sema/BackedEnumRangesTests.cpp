@@ -1,0 +1,94 @@
+#include <cstddef>
+#include <exception>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "checked_module.h"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/stop.h"
+#include "model/program.h"
+#include "sema/check_program.h"
+#include "source/source_file.h"
+
+namespace crux
+{
+namespace
+{
+using testing::Require;
+
+struct ExpectedDiagnostic
+{
+    std::string_view m_Code;
+    std::size_t m_StartOffset;
+};
+
+[[nodiscard]]
+auto CheckFixture(std::string_view body) -> std::vector<Diagnostic>
+{
+    Program program;
+    program.units.push_back(testing::ParseModule(body, "local", false));
+    program.order = {0};
+    try
+    {
+        check(program, false);
+    }
+    catch (const Stop&)
+    {
+    }
+    return program.units.front()->source->diagnostics;
+}
+
+void VerifyDiagnostics(std::string_view body, const std::vector<ExpectedDiagnostic>& expected, const char* context)
+{
+    const auto k_Actual = CheckFixture(body);
+    if (k_Actual.size() != expected.size())
+    {
+        std::string msg = context;
+        msg += ": expected ";
+        msg += std::to_string(expected.size());
+        msg += " diagnostics, got ";
+        msg += std::to_string(k_Actual.size());
+        for (const auto& diag : k_Actual)
+        {
+            msg += " [";
+            msg += diag.code;
+            msg += "@";
+            msg += std::to_string(diag.span.start);
+            msg += "]";
+        }
+        throw std::runtime_error(msg);
+    }
+    for (std::size_t index = 0; index < expected.size(); ++index)
+    {
+        const auto& diag = k_Actual[index];
+        const auto& want = expected[index];
+        Require(diag.code == want.m_Code && diag.span.start == want.m_StartOffset, context);
+    }
+}
+
+void CheckOverflowDoesNotLeakConstantState()
+{
+    VerifyDiagnostics("enum Bad:u8 { a=256 } fn ok(){} fn go(){ok();}", {{"E0501", 30}},
+                      "invalid u8 discriminant leaked constant_initializer into ordinary call");
+    VerifyDiagnostics("enum Bad:u8 { a=256 } fn ok(){} fn go(){ok();} fn after(){missing();}",
+                      {{"E0501", 30}, {"E0100", 72}},
+                      "invalid u8 discriminant leaked constant_initializer or hid missing() E0100");
+    VerifyDiagnostics("enum Good:u8 { a=0 } fn ok(){} fn go(){ok();}", {}, "valid backed enum control failed");
+}
+} // namespace
+} // namespace crux
+
+auto main() -> int
+{
+    try
+    {
+        crux::CheckOverflowDoesNotLeakConstantState();
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

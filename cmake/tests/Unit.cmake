@@ -594,6 +594,16 @@ target_compile_options(agni-global-signatures-tests PRIVATE -Wall -Wextra -Wconv
 add_test(NAME global-signatures COMMAND agni-global-signatures-tests)
 set_tests_properties(global-signatures PROPERTIES LABELS fast)
 
+add_executable(agni-backed-enum-ranges-tests tests/sema/BackedEnumRangesTests.cpp)
+target_link_libraries(agni-backed-enum-ranges-tests PRIVATE crux_frontend)
+target_compile_options(agni-backed-enum-ranges-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME backed-enum-ranges-serial COMMAND agni-backed-enum-ranges-tests)
+set_tests_properties(backed-enum-ranges-serial PROPERTIES
+    ENVIRONMENT "AGNI_FRONTEND_THREADS=1;AGNI_JOBS=1" LABELS fast)
+add_test(NAME backed-enum-ranges-parallel COMMAND agni-backed-enum-ranges-tests)
+set_tests_properties(backed-enum-ranges-parallel PROPERTIES
+    ENVIRONMENT "AGNI_FRONTEND_THREADS=2;AGNI_JOBS=2" LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
