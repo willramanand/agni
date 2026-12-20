@@ -1,7 +1,7 @@
 #include "sema/member_lookup.h"
 
 #include <optional>
-#include <stdexcept>
+#include <expected>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -129,9 +129,10 @@ std::optional<std::pair<Module*, std::string>> FindModuleMember(
   return {};
 }
 
-const Constant* FindConstant(const Module& module, const std::string& name) {
+std::expected<const Constant*, std::string> FindConstant(
+    const Module& module, const std::string& name) {
   if (!module.constant_index) {
-    throw std::logic_error("constant lookup before the declare pass");
+    return std::unexpected("constant lookup before the declare pass");
   }
   auto found = module.constant_index->find(name);
   return found == module.constant_index->end()

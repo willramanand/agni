@@ -461,26 +461,33 @@ Type InstantiateType(Program& program, const Structure* structure,
   // the group (D201) instead of leaving a half-made instance for the next use
   // to find.
   const auto build = [&](bool& poisoned, auto&& resolve_fields, auto&& settle) {
-    try {
-      {
-        InstanceNesting nesting(program);
-        const TypeParameters scope(program, bound);
-        resolve_fields();
-      }
-      if (program.traits_final) {
-        settle();
-        ActiveUnsettledInstances(program).push_back(name);
+    struct Guard {
+      Program& program;
+      bool& poisoned;
+      bool active = true;
+      ~Guard() {
+        if (!active) {
+          return;
+        }
+        poisoned = true;
         if (ActiveInstanceNesting(program) == 0) {
-          SettlePendingInstances(program);
+          DiscardPendingInstances(program);
         }
       }
-    } catch (...) {
-      poisoned = true;
-      if (ActiveInstanceNesting(program) == 0) {
-        DiscardPendingInstances(program);
-      }
-      throw;
+    } guard{program, poisoned};
+    {
+      InstanceNesting nesting(program);
+      const TypeParameters scope(program, bound);
+      resolve_fields();
     }
+    if (program.traits_final) {
+      settle();
+      ActiveUnsettledInstances(program).push_back(name);
+      if (ActiveInstanceNesting(program) == 0) {
+        SettlePendingInstances(program);
+      }
+    }
+    guard.active = false;
   };
   if (structure) {
     auto made = std::make_unique<Structure>();

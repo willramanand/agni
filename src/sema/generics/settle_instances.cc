@@ -109,69 +109,74 @@ void SettlePendingInstances(Program& program) {
   ActiveDeferredStorage(program).clear();
   ActiveDeferredCopy(program).clear();
   ActiveDeferredBounds(program).clear();
-  try {
-    std::set<std::string> active;
-    CapabilityGraph graph;
-    graph.set_strict_promises(program.strict_capability_promises);
-    std::vector<Structure*> pending_structs;
-    for (const auto& name : names) {
-      const Type* type = nullptr;
-      const Unit* owner = nullptr;
-      Span span;
-      if (auto found = program.structures->find(name);
-          found != program.structures->end()) {
-        type = &found->second->type;
-        owner = found->second->tuple ? found->second->generic_unit
-                                     : found->second->instance_of->generic_unit;
-        span = found->second->span;
-        // A legal self edge crosses indirection, so it cannot
-        // affect Copy or cleanup. The presence bits feed only
-        // themselves, except a struct destructor can release a
-        // linear duty through an optional owner of Self.
-        revisit = revisit || (type->traits->destructor && type->traits->linear);
-        pending_structs.push_back(found->second);
-      } else {
-        auto& made = *program.enumerations->at(name);
-        type = &made.type;
-        owner = made.instance_of->generic_unit;
-        span = made.span;
-        if (revisit) {
-          graph.add(made);
-        }
+  struct SettleGuard {
+    Program& program;
+    const std::vector<std::string>& names;
+    bool active = true;
+    ~SettleGuard() {
+      if (!active) {
+        return;
       }
-      active.clear();
-      MeasureLayout(program, ActiveWorkerLayouts(), active, *type,
-                    *owner->source, span);
+      program.unsettled_instances = names;
+      DiscardPendingInstances(program);
     }
-    if (revisit) {
-      for (Structure* s : pending_structs) {
-        graph.add(*s, false, StructureHasNoPadding(program, *s));
-      }
-      graph.settle();
+  } guard{program, names};
+  std::set<std::string> active;
+  CapabilityGraph graph;
+  graph.set_strict_promises(program.strict_capability_promises);
+  std::vector<Structure*> pending_structs;
+  for (const auto& name : names) {
+    const Type* type = nullptr;
+    const Unit* owner = nullptr;
+    Span span;
+    if (auto found = program.structures->find(name);
+        found != program.structures->end()) {
+      type = &found->second->type;
+      owner = found->second->tuple ? found->second->generic_unit
+                                   : found->second->instance_of->generic_unit;
+      span = found->second->span;
+      // A legal self edge crosses indirection, so it cannot
+      // affect Copy or cleanup. The presence bits feed only
+      // themselves, except a struct destructor can release a
+      // linear duty through an optional owner of Self.
+      revisit = revisit || (type->traits->destructor && type->traits->linear);
+      pending_structs.push_back(found->second);
     } else {
-      for (Structure* s : pending_structs) {
-        const bool no_pad = StructureHasNoPadding(program, *s);
-        if (s->tuple) {
-          settle_fields(*s, no_pad, program.strict_capability_promises);
-        } else if (s->instance_of) {
-          settle_instance_traits(*s, no_pad,
-                                 program.strict_capability_promises);
-        }
+      auto& made = *program.enumerations->at(name);
+      type = &made.type;
+      owner = made.instance_of->generic_unit;
+      span = made.span;
+      if (revisit) {
+        graph.add(made);
       }
     }
-    for (const auto& check : bounds) {
-      RecheckBounds(program, check);
-    }
-    for (const auto& check : checks) {
-      const UninitLinearArrayScope uninit_scope(check.allow_uninit);
-      ValidateArrayStorage(program, *check.unit->source, check.type,
-                           check.span);
-    }
-  } catch (...) {
-    program.unsettled_instances = names;
-    DiscardPendingInstances(program);
-    throw;
+    active.clear();
+    MeasureLayout(program, ActiveWorkerLayouts(), active, *type, *owner->source,
+                  span);
   }
+  if (revisit) {
+    for (Structure* s : pending_structs) {
+      graph.add(*s, false, StructureHasNoPadding(program, *s));
+    }
+    graph.settle();
+  } else {
+    for (Structure* s : pending_structs) {
+      const bool no_pad = StructureHasNoPadding(program, *s);
+      if (s->tuple) {
+        settle_fields(*s, no_pad, program.strict_capability_promises);
+      } else if (s->instance_of) {
+        settle_instance_traits(*s, no_pad, program.strict_capability_promises);
+      }
+    }
+  }
+  for (const auto& check : bounds) {
+    RecheckBounds(program, check);
+  }
+  for (const auto& check : checks) {
+    const UninitLinearArrayScope uninit_scope(check.allow_uninit);
+    ValidateArrayStorage(program, *check.unit->source, check.type, check.span);
+  }
+  guard.active = false;
 }
 
 }  // namespace crux

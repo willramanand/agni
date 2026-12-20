@@ -320,8 +320,8 @@ bool Checker::names_imported_late_constant(const Expr& e) {
     if (!selected || selected->first == &module || !selected->first->constant_index) {
         return false;
     }
-    const Constant* found = FindConstant(*selected->first, selected->second);
-    return found && found->late;
+    const auto found = FindConstant(*selected->first, selected->second);
+    return found && *found && (*found)->late;
 }
 bool Checker::holds_layout_query(const Expr& e) {
     if (LayoutQueryName(program, unit, e) || meta_builtin_name(e.text) == "has_hidden" ||
@@ -657,7 +657,8 @@ E Checker::field_default(const Structure& structure, size_t index, Span span) {
         if (candidate->module.name != own.module_name) {
             continue;
         }
-        const Constant* found = FindConstant(candidate->module, name);
+        const auto lookup = FindConstant(candidate->module, name);
+        const Constant* found = lookup ? *lookup : nullptr;
         if (!found) {
             return nullptr;
         }

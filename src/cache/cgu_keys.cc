@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <exception>
 #include <expected>
@@ -75,7 +77,14 @@ std::string UnitInputDigest(const Program& program, size_t index,
   }
   // R5.3d: what each symbol import resolves to (a facade rebinding changes it
   // while the importer's text and every imported interface stay the same).
-  HashField(hasher, imported_symbol_identities(program, index, false));
+  const auto identities_res = imported_symbol_identities(program, index, false);
+  if (!identities_res) {
+    std::fprintf(stderr, "internal error: %s\n",
+                 identities_res.error().c_str());
+    std::fflush(stderr);
+    std::abort();
+  }
+  HashField(hasher, *identities_res);
   AppendImportedSurfaces(hasher, program, index);
   const auto digest = hasher.GetDigest();
   return {reinterpret_cast<const char*>(digest.data()), digest.size()};
@@ -105,7 +114,12 @@ std::expected<std::vector<std::string>, std::exception_ptr> UnitInputDigests(
   // Phase 5B: compute per-unit interface_text + fingerprint + prefix hash in
   // parallel, then fold surface hashes in the exact serial post-order before
   // concurrent unit_input_digest reads.
-  precompute_interface_surfaces(program, workers);
+  if (const auto precomputed = precompute_interface_surfaces(program, workers);
+      !precomputed) {
+    std::fprintf(stderr, "internal error: %s\n", precomputed.error().c_str());
+    std::fflush(stderr);
+    std::abort();
+  }
   std::vector<std::string> digests(count);
   std::vector<uint64_t> bytes(count, 0);
   const auto escaped = RunPool(workers, count, [&](size_t i) {
@@ -614,12 +628,26 @@ Digest CopyKey(const Digest& secret, const Digest& base, const Program& program,
              valid_surface_mask(mit->second))
                 ? mit->second
                 : surface_facet_mask(SurfaceFacet::Decl);
+        const auto split_res = unit_split_surface_hash(program, unit->second);
+        if (!split_res) {
+          std::fprintf(stderr, "internal error: %s\n",
+                       split_res.error().c_str());
+          std::fflush(stderr);
+          std::abort();
+        }
         HashField(hasher, ConsumedSurfaceDigest(
                               {}, unit_surface_key(program, unit->second), mask,
                               unit_has_replace_bit(program, unit->second),
-                              unit_split_surface_hash(program, unit->second)));
+                              *split_res));
       } else {
-        HashField(hasher, interface_surface_hash(program, unit->second));
+        const auto hash_res = interface_surface_hash(program, unit->second);
+        if (!hash_res) {
+          std::fprintf(stderr, "internal error: %s\n",
+                       hash_res.error().c_str());
+          std::fflush(stderr);
+          std::abort();
+        }
+        HashField(hasher, hash_res->get());
       }
       continue;
     }

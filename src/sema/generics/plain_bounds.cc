@@ -3,8 +3,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -255,7 +256,11 @@ bool PlainRule(const Program& program, const Type& t,
   for (size_t i = 0; i < structure.fields.size(); ++i) {
     const auto field_offset = lowering::FieldOffset(types, *whole, {i});
     if (!field_offset) {
-      throw std::logic_error(std::string(types.error()));
+      std::fprintf(stderr, "internal error: %.*s\n",
+                   static_cast<int>(types.error().size()),
+                   types.error().data());
+      std::fflush(stderr);
+      std::abort();
     }
     placed.emplace_back(*field_offset, i);
   }

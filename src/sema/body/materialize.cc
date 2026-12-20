@@ -2,6 +2,7 @@
 
 #include <cstddef>
 
+#include "diagnostics/stop.h"
 #include "model/declarations.h"
 #include "model/program.h"
 #include "model/type.h"
@@ -61,7 +62,9 @@ bool InstanceMaterializer::Try(Unit& unit,
         break;
       }
     }
-  } catch (...) {
+  } catch (const Stop&) {
+    mat_failed = true;
+  } catch (const Poisoned&) {
     mat_failed = true;
   }
   bool emitted = false;

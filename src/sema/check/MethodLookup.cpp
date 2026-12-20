@@ -826,11 +826,15 @@ size_t Checker::qualified_value_end(const std::string& name) {
     }
     const auto& [target, member] = *imported;
     const auto dot = member.find('.');
-    if (dot == std::string::npos || FindConstant(*target, member)) {
+    if (dot == std::string::npos) {
+        return std::string::npos;
+    }
+    if (const auto full = FindConstant(*target, member); full && *full) {
         return std::string::npos;
     }
     const auto base = member.substr(0, dot);
-    const bool value = FindConstant(*target, base) ||
+    const auto base_const = FindConstant(*target, base);
+    const bool value = (base_const && *base_const) ||
                        std::ranges::any_of(target->globals, [&](const auto& g) {
                            return g.is_static && g.name == base;
                        });
@@ -972,7 +976,8 @@ bool Checker::associated_constant(Expr& e, bool index) {
         e.mutable_place = false;
         return true;
     }
-    const Constant* found = FindConstant(module, e.text);
+    const auto lookup = FindConstant(module, e.text);
+    const Constant* found = lookup ? *lookup : nullptr;
     if (!found) {
         return false;
     }

@@ -125,16 +125,24 @@ void ResolveAlias(Program& program, Unit& owner, TypeAlias& alias) {
   }
   alias.active = true;
   const auto outer_level = std::exchange(ActiveAliasLevel(program), 0);
-  try {
-    FinishAlias(program, owner, alias, outer_level);
-  } catch (...) {
-    // Poisoned (D201): uses abort silently, and the stale `active` mark cannot
-    // later report a cycle that is not there.
-    alias.active = false;
-    alias.poisoned = true;
-    ActiveAliasLevel(program) = outer_level;
-    throw;
-  }
+  struct AliasGuard {
+    Program& program;
+    TypeAlias& alias;
+    size_t outer_level;
+    bool active = true;
+    ~AliasGuard() {
+      if (!active) {
+        return;
+      }
+      // Poisoned (D201): uses abort silently, and the stale `active` mark
+      // cannot later report a cycle that is not there.
+      alias.active = false;
+      alias.poisoned = true;
+      ActiveAliasLevel(program) = outer_level;
+    }
+  } guard{program, alias, outer_level};
+  FinishAlias(program, owner, alias, outer_level);
+  guard.active = false;
 }
 // R4c c5 slice 2 (D474): `V<u8>` with `type V<T> = Pair<T, T>;` re-resolves the
 // alias's written target in its own unit with each parameter bound to its

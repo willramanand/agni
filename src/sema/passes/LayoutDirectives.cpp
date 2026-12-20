@@ -48,7 +48,8 @@ void FoldDirectiveConstants(Program& program, Unit& unit, std::vector<BuiltinAnn
             target = selected->first;
             member = selected->second;
         }
-        const Constant* found = FindConstant(*target, member);
+        const auto lookup = FindConstant(*target, member);
+        const Constant* found = lookup ? *lookup : nullptr;
         if (!found || (target != &unit.module && !found->public_symbol))
         {
             source.fail("E0802", shown + " argument '" + *a.constant + "' names no visible const item",

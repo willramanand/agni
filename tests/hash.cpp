@@ -580,7 +580,9 @@ std::map<std::string, std::string> deep_by_name(const Program& program) {
     program.deep_interface_hashes.reset();
     std::map<std::string, std::string> hashes;
     for (size_t i = 0; i < program.units.size(); ++i) {
-        hashes[program.units[i]->module.name] = deep_interface_hash(program, i);
+        const auto hashed = deep_interface_hash(program, i);
+        require(hashed.has_value(), "deep_interface_hash failed");
+        hashes[program.units[i]->module.name] = hashed->get();
     }
     return hashes;
 }
@@ -591,12 +593,16 @@ void index_independent(Program& program) {
     const auto before = deep_by_name(program);
     size_t importer = program.units.size();
     for (size_t i = 0; i < program.units.size() && importer == program.units.size(); ++i) {
-        if (deep_import_order(program, i).size() >= 2) {
+        const auto order = deep_import_order(program, i);
+        require(order.has_value(), "deep_import_order failed");
+        if (order->size() >= 2) {
             importer = i;
         }
     }
     require(importer < program.units.size(), "index: no unit with two imports");
-    const auto imports = deep_import_order(program, importer);
+    const auto imports_res = deep_import_order(program, importer);
+    require(imports_res.has_value(), "deep_import_order failed");
+    const auto& imports = *imports_res;
     const size_t a = std::min(imports[0], imports[1]), b = std::max(imports[0], imports[1]);
     std::swap(program.units[a], program.units[b]);
     const auto remap = [&](size_t index) { return index == a ? b : index == b ? a : index; };
@@ -617,19 +623,18 @@ void index_independent(Program& program) {
 // A cycle (LoadProgram rejects them before any hash) throws instead of looping forever.
 void cycle_refused(Program& program) {
     for (size_t i = 0; i < program.units.size(); ++i) {
-        const auto imports = deep_import_order(program, i);
+        const auto imports_res = deep_import_order(program, i);
+        require(imports_res.has_value(), "deep_import_order failed");
+        const auto& imports = *imports_res;
         if (imports.empty()) {
             continue;
         }
         program.units[imports[0]]->imports["crux_cycle_test"] = i;
         program.deep_interface_hashes.reset();
-        bool refused = false;
-        try {
-            (void)deep_interface_hash(program, i);
-        } catch (const std::logic_error& error) {
-            refused = std::string(error.what()).find("import cycle") != std::string::npos;
-        }
-        require(refused, "an import cycle must throw");
+        const auto cycle_res = deep_interface_hash(program, i);
+        const bool refused =
+            !cycle_res.has_value() && cycle_res.error().find("import cycle") != std::string::npos;
+        require(refused, "an import cycle must return an error");
         program.units[imports[0]]->imports.erase("crux_cycle_test");
         program.deep_interface_hashes.reset();
         std::cout << "ok deep cycle refused\n";
@@ -1754,7 +1759,8 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
             prog.consumed_surfaces.resize(1);
             prog.consumed_surfaces[0][1] = m_decl;
             prog.body_summaries = &bs;
-            collect_consumed_surfaces(prog);
+            require(collect_consumed_surfaces(prog).has_value(),
+                    "single-unit surface collection failed");
             prog.body_summaries = nullptr;
             require(prog.consumed_surfaces[0].contains(1) == bs.Skips(0),
                     "single-unit surface mask follows summary reuse");
@@ -1772,13 +1778,8 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
 
         // Even a single-unit program must validate import indices.
         prog.units[0]->imports.emplace("up", 1);
-        bool rejected = false;
-        try {
-            collect_consumed_surfaces(prog);
-        } catch (const std::logic_error&) {
-            rejected = true;
-        }
-        require(rejected, "single-unit surface collection accepted an invalid import index");
+        require(!collect_consumed_surfaces(prog).has_value(),
+                "single-unit surface collection accepted an invalid import index");
 
         // Each candidate names a different dependency. A local hit must not materialize the
         // deferred std candidate's upstream state. A later miss must still refresh that state.
@@ -1794,8 +1795,10 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         }
         auto candidate = [&](size_t dep, bool replace) {
             UnitSummary summary = rec;
+            const auto dep_split = unit_split_surface_hash(prog, dep);
+            require(dep_split.has_value(), "unit_split_surface_hash failed");
             summary.surface_deps = {
-                {unit_surface_key(prog, dep), m_decl, replace, unit_split_surface_hash(prog, dep)}};
+                {unit_surface_key(prog, dep), m_decl, replace, *dep_split}};
             return summary;
         };
         BodySummaries bs;
@@ -1888,7 +1891,9 @@ int deep(const fs::path& entry_path) {
         check(program, true);
         for (size_t i = 0; i < program.units.size(); ++i) {
             const auto& unit = *program.units[i];
-            std::cout << unit.module.name << ' ' << deep_interface_hash(program, i) << ' ';
+            const auto deep_res = deep_interface_hash(program, i);
+            require(deep_res.has_value(), "deep_interface_hash failed");
+            std::cout << unit.module.name << ' ' << deep_res->get() << ' ';
             std::set<std::string> names;
             for (const auto& [name, index] : unit.imports) {
                 (void)name;
@@ -1902,8 +1907,11 @@ int deep(const fs::path& entry_path) {
             std::cout << '\n';
         }
         // Memoized: the same reference, unchanged.
-        const auto* before = &deep_interface_hash(program, 0);
-        require(before == &deep_interface_hash(program, 0), "deep hash must be memoized");
+        const auto first_deep = deep_interface_hash(program, 0);
+        const auto second_deep = deep_interface_hash(program, 0);
+        require(first_deep.has_value() && second_deep.has_value() &&
+                    &first_deep->get() == &second_deep->get(),
+                "deep hash must be memoized");
         index_independent(program);
         cycle_refused(program);
     } catch (const Stop&) {

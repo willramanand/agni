@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -237,7 +239,13 @@ void AppendImportedSurfaces(Hasher& hasher, const Program& program,
       !program.units[index]->shipped_std &&
       index < program.consumed_surfaces.size() &&
       !program.consumed_surfaces[index].empty()) {
-    std::vector<size_t> deps = deep_import_order(program, index);
+    auto deps_res = deep_import_order(program, index);
+    if (!deps_res) {
+      std::fprintf(stderr, "internal error: %s\n", deps_res.error().c_str());
+      std::fflush(stderr);
+      std::abort();
+    }
+    std::vector<size_t> deps = std::move(*deps_res);
     for (const auto& [dep_idx, mask] : program.consumed_surfaces[index]) {
       (void)mask;
       if (dep_idx != index && dep_idx < program.units.size()) {
@@ -263,21 +271,39 @@ void AppendImportedSurfaces(Hasher& hasher, const Program& program,
           (mit != masks.end() && valid_surface_mask(mit->second))
               ? mit->second
               : surface_facet_mask(SurfaceFacet::Decl);
+      const auto split_res = unit_split_surface_hash(program, import);
+      if (!split_res) {
+        std::fprintf(stderr, "internal error: %s\n", split_res.error().c_str());
+        std::fflush(stderr);
+        std::abort();
+      }
       const Digest dep_digest =
           ConsumedSurfaceDigest({}, unit_surface_key(program, import), mask,
                                 unit_has_replace_bit(program, import),
-                                unit_split_surface_hash(program, import));
+                                *split_res);
       HashField(hasher, dep_digest);
     }
     return;
   }
-  const auto imports = deep_import_order(program, index);
+  const auto imports_res = deep_import_order(program, index);
+  if (!imports_res) {
+    std::fprintf(stderr, "internal error: %s\n", imports_res.error().c_str());
+    std::fflush(stderr);
+    std::abort();
+  }
+  const auto& imports = *imports_res;
   HashField(hasher, std::to_string(imports.size()));
   for (auto import : imports) {
     const auto& imported = *program.units[import];
     HashField(hasher, imported.module.name);
     HashField(hasher, imported.package_id);
-    HashField(hasher, interface_surface_hash(program, import));
+    const auto hash_res = interface_surface_hash(program, import);
+    if (!hash_res) {
+      std::fprintf(stderr, "internal error: %s\n", hash_res.error().c_str());
+      std::fflush(stderr);
+      std::abort();
+    }
+    HashField(hasher, hash_res->get());
   }
 }
 
@@ -377,7 +403,14 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
       HashField(hasher, input);
     }
   }
-  HashField(hasher, imported_symbol_identities(program, index, false));
+  const auto identities_res = imported_symbol_identities(program, index, false);
+  if (!identities_res) {
+    std::fprintf(stderr, "internal error: %s\n",
+                 identities_res.error().c_str());
+    std::fflush(stderr);
+    std::abort();
+  }
+  HashField(hasher, *identities_res);
   AppendImportedSurfaces(hasher, program, index);
 
   // Collect private callees directly referenced by generic templates or `const

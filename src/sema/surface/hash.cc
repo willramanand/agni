@@ -5,9 +5,9 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
+#include <expected>
+#include <functional>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -73,9 +73,10 @@ SplitSurfaceHash compute_split_surface_hash(std::string_view decl_text,
   return out;
 }
 
-const std::string& deep_interface_hash(const Program& program, size_t unit) {
+std::expected<std::reference_wrapper<const std::string>, std::string>
+deep_interface_hash(const Program& program, size_t unit) {
   if (unit >= program.units.size()) {
-    throw std::logic_error("deep_interface_hash: unit index out of range");
+    return std::unexpected("deep_interface_hash: unit index out of range");
   }
   if (!program.deep_interface_hashes) {
     program.deep_interface_hashes =
@@ -95,17 +96,21 @@ const std::string& deep_interface_hash(const Program& program, size_t unit) {
     if (!memo[at].empty()) {
       continue;
     }
-    const auto imports = deep_import_order(program, at);
+    const auto imports_res = deep_import_order(program, at);
+    if (!imports_res) {
+      return std::unexpected(imports_res.error());
+    }
+    const auto& imports = *imports_res;
     if (!imports_done) {
       if (open[at]) {
-        throw std::logic_error("deep_interface_hash: import cycle");
+        return std::unexpected("deep_interface_hash: import cycle");
       }
       open[at] = true;
       pending.emplace_back(at, true);
       for (auto import : imports) {
         if (memo[import].empty()) {
           if (open[import]) {
-            throw std::logic_error("deep_interface_hash: import cycle");
+            return std::unexpected("deep_interface_hash: import cycle");
           }
           pending.emplace_back(import, false);
         }
@@ -115,9 +120,13 @@ const std::string& deep_interface_hash(const Program& program, size_t unit) {
     // R5.3d: what each `pub import` resolves to is part of the facade's
     // interface, so a rebinding edit rekeys importers that name the item by
     // qualification.
-    const auto text = interface_text(program.units[at]->module) +
-                      "reexports\n" +
-                      imported_symbol_identities(program, at, true);
+    const auto reexports_res = imported_symbol_identities(program, at, true);
+    if (!reexports_res) {
+      return std::unexpected(reexports_res.error());
+    }
+    const auto text =
+        interface_text(program.units[at]->module) + "reexports\n" +
+        *reexports_res;
     Hasher hasher;
     hasher.Update("crux-deep-16\n")
         .Update(std::to_string(text.size()) + '\n')
@@ -126,18 +135,20 @@ const std::string& deep_interface_hash(const Program& program, size_t unit) {
       if (memo[import].empty()) {
         // Unreachable: every import was pushed above this unit, so it is hashed
         // first.
-        throw std::logic_error("deep_interface_hash: import cycle");
+        return std::unexpected("deep_interface_hash: import cycle");
       }
       hasher.Update(memo[import]);
     }
     memo[at] = hasher.GetHexDigest();
   }
-  return memo[unit];
+  return std::cref(memo[unit]);
 }
 
-SplitSurfaceHash unit_split_surface_hash(const Program& program, size_t unit) {
+std::expected<SplitSurfaceHash, std::string> unit_split_surface_hash(
+    const Program& program, size_t unit) {
   if (unit >= program.units.size() || !program.units[unit]) {
-    throw std::logic_error("unit_split_surface_hash: unit index out of range");
+    return std::unexpected(
+        "unit_split_surface_hash: unit index out of range");
   }
   return ComputeUnitSplitSurfaceHash(program, unit);
 }
@@ -262,18 +273,23 @@ struct PrecomputedSurface {
   bool replace_bit = false;
   std::pair<std::string, size_t> fp;
   std::vector<size_t> named;
+  std::string error;
 };
-void PrepareUnitSurface(const Program& program,
-                        const Program::InterfaceSurfaces& surfaces, size_t at,
-                        const std::vector<size_t>& imports,
-                        PrecomputedSurface& out) {
+std::expected<void, std::string> PrepareUnitSurface(
+    const Program& program, const Program::InterfaceSurfaces& surfaces,
+    size_t at, const std::vector<size_t>& imports, PrecomputedSurface& out) {
   const auto& here = *program.units[at];
   const auto& module = here.module;
   const std::string surface = interface_text(module);
   out.split = ComputeUnitSplitSurfaceHash(program, at);
   out.replace_bit = ComputeModuleReplaceBit(module);
   out.fp = {fingerprint(surface), surface.size()};
-  const std::string reexports = imported_symbol_identities(program, at, true);
+  const auto reexports_res = imported_symbol_identities(program, at, true);
+  if (!reexports_res) {
+    out.error = reexports_res.error();
+    return std::unexpected(out.error);
+  }
+  const std::string& reexports = *reexports_res;
   const size_t total_len =
       surface.size() + 10 + reexports.size();  // "reexports\n" = 10
   char len_buf[32];
@@ -300,12 +316,14 @@ void PrepareUnitSurface(const Program& program,
     out.named.insert(out.named.end(), imports.begin(), imports.end());
   }
   out.ready = true;
+  return {};
 }
 }  // namespace
-void precompute_interface_surfaces(const Program& program, size_t workers) {
+std::expected<void, std::string> precompute_interface_surfaces(
+    const Program& program, size_t workers) {
   const size_t count = program.units.size();
   if (count == 0) {
-    return;
+    return {};
   }
   EnsureInterfaceSurfaces(program);
   auto& surfaces = *program.interface_surfaces;
@@ -315,7 +333,11 @@ void precompute_interface_surfaces(const Program& program, size_t workers) {
   to_compute.reserve(count);
   std::vector<std::vector<size_t>> unit_imports(count);
   for (size_t i = 0; i < count; ++i) {
-    unit_imports[i] = deep_import_order(program, i);
+    auto order_res = deep_import_order(program, i);
+    if (!order_res) {
+      return std::unexpected(order_res.error());
+    }
+    unit_imports[i] = std::move(*order_res);
     for (const size_t imp : unit_imports[i]) {
       if (memo[imp].empty() && !needed[imp]) {
         needed[imp] = 1;
@@ -324,26 +346,30 @@ void precompute_interface_surfaces(const Program& program, size_t workers) {
     }
   }
   if (to_compute.empty()) {
-    return;
+    return {};
   }
   if (workers <= 1 || to_compute.size() < 4) {
     for (size_t i = 0; i < count; ++i) {
       for (const size_t imp : unit_imports[i]) {
-        (void)interface_surface_hash(program, imp);
+        if (const auto hashed = interface_surface_hash(program, imp); !hashed) {
+          return std::unexpected(hashed.error());
+        }
       }
     }
-    return;
+    return {};
   }
   std::vector<PrecomputedSurface> pre(count);
-  const auto errors = RunPool(
+  (void)RunPool(
       std::min(workers, to_compute.size()), to_compute.size(), [&](size_t idx) {
         const size_t at = to_compute[idx];
-        PrepareUnitSurface(program, surfaces, at, unit_imports[at], pre[at]);
-        return true;
+        return PrepareUnitSurface(program, surfaces, at, unit_imports[at],
+                                  pre[at])
+            .has_value();
       });
-  for (const auto& err : errors) {
-    if (err) {
-      std::rethrow_exception(err);
+  for (size_t i = 0; i < to_compute.size(); ++i) {
+    const size_t at = to_compute[i];
+    if (!pre[at].error.empty()) {
+      return std::unexpected(pre[at].error);
     }
   }
   // Fold in the exact same serial post-order as `for (i) for (imp :
@@ -368,14 +394,14 @@ void precompute_interface_surfaces(const Program& program, size_t workers) {
         const auto& imports = unit_imports[at];
         if (!imports_done) {
           if (open[at]) {
-            throw std::logic_error("interface_surface_hash: import cycle");
+            return std::unexpected("interface_surface_hash: import cycle");
           }
           open[at] = 1;
           pending.emplace_back(at, true);
           for (const auto imp : imports) {
             if (memo[imp].empty()) {
               if (open[imp]) {
-                throw std::logic_error("interface_surface_hash: import cycle");
+                return std::unexpected("interface_surface_hash: import cycle");
               }
               pending.emplace_back(imp, false);
             }
@@ -383,7 +409,11 @@ void precompute_interface_surfaces(const Program& program, size_t workers) {
           continue;
         }
         if (!pre[at].ready) {
-          PrepareUnitSurface(program, surfaces, at, unit_imports[at], pre[at]);
+          if (const auto prep = PrepareUnitSurface(
+                  program, surfaces, at, unit_imports[at], pre[at]);
+              !prep) {
+            return std::unexpected(prep.error());
+          }
         }
         surfaces.interface_fingerprints[at] = std::move(pre[at].fp);
         surfaces.split_hashes[at] = pre[at].split;
@@ -403,16 +433,18 @@ void precompute_interface_surfaces(const Program& program, size_t workers) {
       }
     }
   }
+  return {};
 }
-const std::string& interface_surface_hash(const Program& program, size_t unit) {
+std::expected<std::reference_wrapper<const std::string>, std::string>
+interface_surface_hash(const Program& program, size_t unit) {
   if (unit >= program.units.size()) {
-    throw std::logic_error("interface_surface_hash: unit index out of range");
+    return std::unexpected("interface_surface_hash: unit index out of range");
   }
   EnsureInterfaceSurfaces(program);
   auto& surfaces = *program.interface_surfaces;
   auto& memo = surfaces.hashes;
   if (!memo[unit].empty()) {
-    return memo[unit];
+    return std::cref(memo[unit]);
   }
   // The deep hash's iterative post-order walk over deep_import_order (no
   // recursion limit).
@@ -426,17 +458,21 @@ const std::string& interface_surface_hash(const Program& program, size_t unit) {
     if (!memo[at].empty()) {
       continue;
     }
-    const auto imports = deep_import_order(program, at);
+    const auto imports_res = deep_import_order(program, at);
+    if (!imports_res) {
+      return std::unexpected(imports_res.error());
+    }
+    const auto& imports = *imports_res;
     if (!imports_done) {
       if (open[at]) {
-        throw std::logic_error("interface_surface_hash: import cycle");
+        return std::unexpected("interface_surface_hash: import cycle");
       }
       open[at] = 1;
       pending.emplace_back(at, true);
       for (auto import : imports) {
         if (memo[import].empty()) {
           if (open[import]) {
-            throw std::logic_error("interface_surface_hash: import cycle");
+            return std::unexpected("interface_surface_hash: import cycle");
           }
           pending.emplace_back(import, false);
         }
@@ -450,7 +486,11 @@ const std::string& interface_surface_hash(const Program& program, size_t unit) {
                                            surface.size()};
     surfaces.split_hashes[at] = ComputeUnitSplitSurfaceHash(program, at);
     surfaces.replace_bits[at] = ComputeModuleReplaceBit(module) ? 1 : 0;
-    const auto reexports = imported_symbol_identities(program, at, true);
+    const auto reexports_res = imported_symbol_identities(program, at, true);
+    if (!reexports_res) {
+      return std::unexpected(reexports_res.error());
+    }
+    const auto& reexports = *reexports_res;
     named.clear();
     NamedUnits(surfaces, here, surface, named);
     // A `pub import` names its defining unit by index, not by spelling: the
@@ -494,7 +534,7 @@ const std::string& interface_surface_hash(const Program& program, size_t unit) {
     }
     memo[at] = hasher.GetHexDigest();
   }
-  return memo[unit];
+  return std::cref(memo[unit]);
 }
 
 }  // namespace crux

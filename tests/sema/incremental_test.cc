@@ -144,10 +144,12 @@ void TestBodyEdit() {
               program.units.front()->source == root,
           "edit did not commit the checked body or replaced its importer");
   const auto clean = Checked(kEdit);
+  const auto prog_hash = interface_surface_hash(program, 1);
+  const auto clean_hash = interface_surface_hash(clean, 1);
   Require(
       interface_text(unit.module) == interface_text(clean.units[1]->module) &&
-          interface_surface_hash(program, 1) ==
-              interface_surface_hash(clean, 1),
+          prog_hash.has_value() && clean_hash.has_value() &&
+          prog_hash->get() == clean_hash->get(),
       "edited dependency has a different interface from a clean check");
 }
 

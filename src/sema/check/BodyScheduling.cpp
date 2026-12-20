@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <initializer_list>
 #include <ios>
@@ -1124,7 +1126,13 @@ void Checker::schedule_bodies(Program& program, const PhaseUnits& phase_units,
     std::vector<BodyTaskKey> planned_tasks;
     size_t planned_workers = 1;
     if (allow_parallel) {
-        planned_tasks = PlanBodyTasks(program, order, 1, 1 << 16, true);
+        auto planned_res = PlanBodyTasks(program, order, 1, 1 << 16, true);
+        if (!planned_res) {
+            std::fprintf(stderr, "internal error: %s\n", planned_res.error().c_str());
+            std::fflush(stderr);
+            std::abort();
+        }
+        planned_tasks = std::move(*planned_res);
         planned_workers = body_policy.Workers(planned_tasks.size());
     }
     if (planned_workers <= 1) {
@@ -1177,8 +1185,14 @@ void Checker::schedule_bodies(Program& program, const PhaseUnits& phase_units,
                     active_units.push_back(index);
                 }
             }
-            std::vector<BodyTaskKey> keys =
+            auto keys_res =
                 PlanBodyTasks(program, active_units, initial_base_symbol, 1 << 16, true);
+            if (!keys_res) {
+                std::fprintf(stderr, "internal error: %s\n", keys_res.error().c_str());
+                std::fflush(stderr);
+                std::abort();
+            }
+            std::vector<BodyTaskKey> keys = std::move(*keys_res);
             std::vector<WorkerOutcome> outcomes(keys.size());
             std::vector<BodyResult> committed_results(keys.size());
 

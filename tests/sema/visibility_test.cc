@@ -106,13 +106,9 @@ void TestInterfaceLookup() {
   Require(rejected && unit.source->diagnostics.back().code == "E0901" &&
               FindWrittenInterface(program, unit, spelled) == &iface,
           "registration and dynamic dispatch policies were conflated");
-  bool early = false;
-  try {
-    FindConstant(unit.module, "missing");
-  } catch (const std::logic_error&) {
-    early = true;
-  }
-  Require(early, "lookup silently accepted an uninitialized constant index");
+  const auto early_lookup = FindConstant(unit.module, "missing");
+  Require(!early_lookup.has_value(),
+          "lookup silently accepted an uninitialized constant index");
 }
 
 void TestLiteralRole() {

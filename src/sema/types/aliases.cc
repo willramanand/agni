@@ -1,8 +1,9 @@
 #include "sema/types/aliases.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <optional>
-#include <stdexcept>
 #include <string>
 
 #include "model/declarations.h"
@@ -18,7 +19,10 @@ namespace crux {
 
 TypeAlias* FindAlias(Module& module, const std::string& name) {
   if (!module.alias_index) {
-    throw std::logic_error("type alias lookup before the declare pass");
+    std::fputs("internal error: type alias lookup before the declare pass\n",
+               stderr);
+    std::fflush(stderr);
+    std::abort();
   }
   auto found = module.alias_index->find(name);
   return found == module.alias_index->end() ? nullptr
@@ -35,7 +39,9 @@ Unit& OwnerUnit(Program& program, const Module& module) {
       return *unit;
     }
   }
-  throw std::logic_error("type alias module has no unit");
+  std::fputs("internal error: type alias module has no unit\n", stderr);
+  std::fflush(stderr);
+  std::abort();
 }
 std::optional<VisibleAlias> FindVisibleAlias(Program& program, Unit& unit,
                                              const std::string& name) {

@@ -567,9 +567,12 @@ bool Checker::imported_constant_receiver(const Expr& e) {
         return false; // The method must follow a dot, not another module separator.
     }
     const auto selected = FindModuleMember(program, unit, receiver);
-    return selected && selected->first->constant_index &&
-           selected->second.find('.') == std::string::npos &&
-           FindConstant(*selected->first, selected->second);
+    if (!selected || !selected->first->constant_index ||
+        selected->second.find('.') != std::string::npos) {
+        return false;
+    }
+    const auto found = FindConstant(*selected->first, selected->second);
+    return found && *found;
 }
 bool Checker::constant_receiver(const std::string& text) {
     bool raw = false;

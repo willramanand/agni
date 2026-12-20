@@ -17,17 +17,15 @@ void CheckBodySignatures(Program& program, Unit& unit,
   for (auto& structure : unit.module.structures) {
     if (!structure.generics.empty()) {
       recovery.Check(*unit.source, structure, [&] {
-        const auto* outer = program.type_parameters;
+        struct TypeParamGuard {
+          Program& program;
+          const std::vector<GenericParam>* outer;
+          ~TypeParamGuard() { program.type_parameters = outer; }
+        } guard{program, program.type_parameters};
         program.type_parameters = &structure.generics;
-        try {
-          for (const auto& field : structure.fields) {
-            RejectLinearArrays(program, *unit.source, field.type, field.span);
-          }
-        } catch (...) {
-          program.type_parameters = outer;
-          throw;
+        for (const auto& field : structure.fields) {
+          RejectLinearArrays(program, *unit.source, field.type, field.span);
         }
-        program.type_parameters = outer;
       });
       continue;
     }
@@ -44,19 +42,17 @@ void CheckBodySignatures(Program& program, Unit& unit,
   for (auto& enumeration : unit.module.enumerations) {
     if (!enumeration.generics.empty()) {
       recovery.Check(*unit.source, enumeration, [&] {
-        const auto* outer = program.type_parameters;
+        struct TypeParamGuard {
+          Program& program;
+          const std::vector<GenericParam>* outer;
+          ~TypeParamGuard() { program.type_parameters = outer; }
+        } guard{program, program.type_parameters};
         program.type_parameters = &enumeration.generics;
-        try {
-          for (const auto& variant : enumeration.variants) {
-            for (const auto& field : variant.fields) {
-              RejectLinearArrays(program, *unit.source, field.type, field.span);
-            }
+        for (const auto& variant : enumeration.variants) {
+          for (const auto& field : variant.fields) {
+            RejectLinearArrays(program, *unit.source, field.type, field.span);
           }
-        } catch (...) {
-          program.type_parameters = outer;
-          throw;
         }
-        program.type_parameters = outer;
       });
       continue;
     }

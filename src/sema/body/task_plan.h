@@ -3,6 +3,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -35,11 +37,10 @@ struct BodyTaskKey {
 // stride)` in fixed
 // `(unit_index, is_synthesized, decl_index)` order for all eligible functions
 // in `unit_order`.
-std::vector<BodyTaskKey> PlanBodyTasks(const Program& program,
-                                       const std::vector<size_t>& unit_order,
-                                       int32_t initial_base_symbol,
-                                       int32_t symbol_stride = 1 << 16,
-                                       bool include_synthesized = true);
+std::expected<std::vector<BodyTaskKey>, std::string> PlanBodyTasks(
+    const Program& program, const std::vector<size_t>& unit_order,
+    int32_t initial_base_symbol, int32_t symbol_stride = 1 << 16,
+    bool include_synthesized = true);
 
 }  // namespace crux
 

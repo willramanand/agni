@@ -41,13 +41,20 @@ void CheckLayouts(Program& program, const PhaseUnits& phase_units,
     }
     recovery.Check(source, declaration, [&] {
       active.clear();
-      try {
-        MeasureLayout(program, worker, active, declaration.type, source,
-                      declaration.span);
-      } catch (...) {
-        recovery.PoisonActive(program, active);
-        throw;
-      }
+      struct PoisonGuard {
+        DeclarationRecovery& recovery;
+        Program& program;
+        std::set<std::string>& active;
+        bool failed = true;
+        ~PoisonGuard() {
+          if (failed) {
+            recovery.PoisonActive(program, active);
+          }
+        }
+      } guard{recovery, program, active};
+      MeasureLayout(program, worker, active, declaration.type, source,
+                    declaration.span);
+      guard.failed = false;
     });
   };
   for (size_t index : phase_units.DependencyOrder()) {

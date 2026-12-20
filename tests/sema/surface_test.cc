@@ -86,9 +86,13 @@ struct Surface {
 };
 
 Surface ReadSurface(const Program& program) {
-  return {interface_text(program.units[0]->module),
-          unit_split_surface_hash(program, 0), deep_interface_hash(program, 0),
-          interface_surface_hash(program, 0)};
+  const auto split = unit_split_surface_hash(program, 0);
+  const auto deep = deep_interface_hash(program, 0);
+  const auto visible = interface_surface_hash(program, 0);
+  Require(split.has_value() && deep.has_value() && visible.has_value(),
+          "surface hash computation failed");
+  return {interface_text(program.units[0]->module), *split, deep->get(),
+          visible->get()};
 }
 
 void TestSurface() {
@@ -151,16 +155,19 @@ void TestDependencies() {
   root.imported_symbols = {
       {"pub_name", {Symbol::Structure, 2, "Thing", {}, {}, true}},
       {"local", {Symbol::Function, 4, "call", {}, {}, false}}};
-  Require(deep_import_order(program, 0) == std::vector<size_t>{2, 4, 3, 1},
+  const auto order = deep_import_order(program, 0);
+  Require(order.has_value() && *order == std::vector<size_t>{2, 4, 3, 1},
           "imports must be distinct and ordered by module");
-  Require(imported_symbol_identities(program, 0, true) ==
-              "pub_name=0:pkg:alpha:Thing\n",
+  const auto reexports = imported_symbol_identities(program, 0, true);
+  Require(reexports.has_value() && *reexports == "pub_name=0:pkg:alpha:Thing\n",
           "re-export identity changed");
-  Require(imported_symbol_identities(program, 0, false) ==
-              "local=2::beta:call\npub_name=0:pkg:alpha:Thing\n",
+  const auto all_ids = imported_symbol_identities(program, 0, false);
+  Require(all_ids.has_value() &&
+              *all_ids == "local=2::beta:call\npub_name=0:pkg:alpha:Thing\n",
           "symbol identity order changed");
 
-  collect_consumed_surfaces(program);
+  Require(collect_consumed_surfaces(program).has_value(),
+          "collect_consumed_surfaces failed");
   const auto& consumed = program.consumed_surfaces.front();
   Require(consumed.size() == 4, "duplicate or missing dependency");
   for (size_t i = 1; i < program.units.size(); ++i) {
@@ -172,7 +179,8 @@ void TestDependencies() {
   const auto split = program.interface_surfaces->split_hashes;
   program.interface_surfaces.reset();
   // Four distinct imports force the worker path.
-  precompute_interface_surfaces(program, 2);
+  Require(precompute_interface_surfaces(program, 2).has_value(),
+          "precompute_interface_surfaces failed");
   Require(!program.interface_surfaces->hashes[1].empty(),
           "imports not precomputed");
   Require(ReadSurface(program) == serial &&

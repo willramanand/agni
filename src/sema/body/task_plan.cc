@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <stdexcept>
+#include <expected>
+#include <string>
 #include <vector>
 
 #include "model/program.h"
@@ -15,20 +16,19 @@ namespace crux {
 // stride)` in fixed
 // `(unit_index, is_synthesized, decl_index)` order for all eligible functions
 // in `unit_order`.
-std::vector<BodyTaskKey> PlanBodyTasks(const Program& program,
-                                       const std::vector<size_t>& unit_order,
-                                       int32_t initial_base_symbol,
-                                       int32_t symbol_stride,
-                                       bool include_synthesized) {
+std::expected<std::vector<BodyTaskKey>, std::string> PlanBodyTasks(
+    const Program& program, const std::vector<size_t>& unit_order,
+    int32_t initial_base_symbol, int32_t symbol_stride,
+    bool include_synthesized) {
   if (initial_base_symbol < 0 || symbol_stride <= 0) {
-    throw std::invalid_argument(
+    return std::unexpected(
         "plan_body_tasks: initial_base_symbol must be >= 0 and symbol_stride > "
         "0");
   }
   // A stopped serial prefix can leave the batch empty. Workers may only read
   // checker state for units whose prefix actually completed.
   if (unit_order.empty()) {
-    return {};
+    return std::vector<BodyTaskKey>{};
   }
   std::vector<size_t> ordered_units = unit_order;
   std::sort(ordered_units.begin(), ordered_units.end());
@@ -65,13 +65,14 @@ std::vector<BodyTaskKey> PlanBodyTasks(const Program& program,
     }
   }
   if (pending.empty()) {
-    return {};
+    return std::vector<BodyTaskKey>{};
   }
 
   const int64_t available = static_cast<int64_t>(INT32_MAX) -
                             static_cast<int64_t>(initial_base_symbol);
   if (available < static_cast<int64_t>(pending.size())) {
-    throw std::runtime_error("plan_body_tasks: symbol address space exhausted");
+    return std::unexpected(
+        "plan_body_tasks: symbol address space exhausted");
   }
   const int32_t effective_stride = static_cast<int32_t>(std::min<int64_t>(
       symbol_stride, available / static_cast<int64_t>(pending.size())));

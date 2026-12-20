@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <exception>
 #include <expected>
@@ -149,8 +151,13 @@ std::expected<PartitionMemoKeyInfo, std::exception_ptr> ComputePartitionMemoKey(
     }
   }
   if (!missing_units.empty()) {
-    precompute_interface_surfaces(program,
-                                  DefaultWorkers(missing_units.size()));
+    if (const auto precomputed = precompute_interface_surfaces(
+            program, DefaultWorkers(missing_units.size()));
+        !precomputed) {
+      std::fprintf(stderr, "internal error: %s\n", precomputed.error().c_str());
+      std::fflush(stderr);
+      std::abort();
+    }
     const auto escaped =
         RunPool(DefaultWorkers(missing_units.size()), missing_units.size(),
                 [&](size_t idx) {

@@ -1,6 +1,8 @@
 #include "sema/surface/describe.h"
 
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -619,7 +621,14 @@ SplitInterfaceText DescribeInterface(const Program& program, size_t unit_idx) {
     }
   }
   parts.decl += "reexports\n";
-  parts.decl += imported_symbol_identities(program, unit_idx, true);
+  const auto reexports = imported_symbol_identities(program, unit_idx, true);
+  if (!reexports) {
+    std::fputs("internal error: invalid import index in surface description\n",
+               stderr);
+    std::fflush(stderr);
+    std::abort();
+  }
+  parts.decl += *reexports;
   return parts;
 }
 

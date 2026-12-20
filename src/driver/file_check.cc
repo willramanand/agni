@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <unordered_set>
@@ -209,7 +211,11 @@ void CheckOwnership(Program& program, Source& source, Timings& timings) {
     }
     write();
   });
-  collect_consumed_surfaces(program);
+  if (const auto collected = collect_consumed_surfaces(program); !collected) {
+    std::fprintf(stderr, "internal error: %s\n", collected.error().c_str());
+    std::fflush(stderr);
+    std::abort();
+  }
   if (const auto verified = VerifyPostBorrowSurfaces(program); !verified) {
     throw SummaryStale{};
   }

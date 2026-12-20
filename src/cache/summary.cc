@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <expected>
 #include <functional>
@@ -126,7 +128,14 @@ Digest UnitSelfInputsVal(const Program& program, size_t index) {
   for (const auto& cond : unit.module.condition_inputs) {
     put(cond);
   }
-  put(imported_symbol_identities(program, index, false));
+  const auto identities_res = imported_symbol_identities(program, index, false);
+  if (!identities_res) {
+    std::fprintf(stderr, "internal error: %s\n",
+                 identities_res.error().c_str());
+    std::fflush(stderr);
+    std::abort();
+  }
+  put(*identities_res);
   return hasher.GetDigest();
 }
 
@@ -170,8 +179,14 @@ void RefreshUnitSurfaceState(BodySummaries& summaries, const Program& program,
   const Digest skey = unit_surface_key(program, u);
   const std::string raw_skey = DigestBytes(skey);
   summaries.unit_by_skey[raw_skey] = u;
+  const auto split_res = unit_split_surface_hash(program, u);
+  if (!split_res) {
+    std::fprintf(stderr, "internal error: %s\n", split_res.error().c_str());
+    std::fflush(stderr);
+    std::abort();
+  }
   summaries.current_surface_states[raw_skey] = {
-      unit_split_surface_hash(program, u), unit_has_replace_bit(program, u)};
+      *split_res, unit_has_replace_bit(program, u)};
   const Digest self_key = UnitSelfCtxKey(summaries.secret, *program.units[u]);
   const Digest self_val = UnitSelfInputsVal(program, u);
   summaries.current_surface_states[DigestBytes(self_key)] = {
@@ -809,7 +824,14 @@ SummaryFile CollectSummaries(const Program& program,
             sd.surface = {UnitSelfInputsVal(program, index), {}, {}, {}};
           } else if (const auto it = s_to_idx.find(DigestBytes(sd.unit_key));
                      it != s_to_idx.end()) {
-            sd.surface = unit_split_surface_hash(program, it->second);
+            const auto split_res = unit_split_surface_hash(program, it->second);
+            if (!split_res) {
+              std::fprintf(stderr, "internal error: %s\n",
+                           split_res.error().c_str());
+              std::fflush(stderr);
+              std::abort();
+            }
+            sd.surface = *split_res;
             sd.replace_bit = unit_has_replace_bit(program, it->second);
           }
         }
@@ -826,7 +848,14 @@ SummaryFile CollectSummaries(const Program& program,
             sd.unit_key = unit_surface_key(program, imp);
             sd.consumed_mask = mask;
             sd.replace_bit = unit_has_replace_bit(program, imp);
-            sd.surface = unit_split_surface_hash(program, imp);
+            const auto split_res = unit_split_surface_hash(program, imp);
+            if (!split_res) {
+              std::fprintf(stderr, "internal error: %s\n",
+                           split_res.error().c_str());
+              std::fflush(stderr);
+              std::abort();
+            }
+            sd.surface = *split_res;
             if (!DigestEqual(sd.unit_key, unit.predict)) {
               unit.surface_deps.push_back(sd);
             }

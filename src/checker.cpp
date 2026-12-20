@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <span>
@@ -381,7 +383,11 @@ void run_phases(Program& program, bool executable, CheckScope scope,
             BodyCheckRunStats local;
             phases.bodies(check_scope, stats ? *stats : local);
         });
-        collect_consumed_surfaces(program);
+        if (const auto collected = collect_consumed_surfaces(program); !collected) {
+            std::fprintf(stderr, "internal error: %s\n", collected.error().c_str());
+            std::fflush(stderr);
+            std::abort();
+        }
         program.phases_complete = true;
     } catch (const Stop&) {
         merge_diagnostics(root, root_start, starts);
@@ -687,8 +693,8 @@ std::string format_receiver_view(const Program& program, const Function& f,
     out += '}';
     return out;
 }
-void collect_consumed_surfaces(const Program& program) {
-    surface::CollectDependencies(program, [](const Program& checked, size_t unit) {
+std::expected<void, std::string> collect_consumed_surfaces(const Program& program) {
+    return surface::CollectDependencies(program, [](const Program& checked, size_t unit) {
         return checked.body_summaries && checked.body_summaries->Skips(unit);
     });
 }

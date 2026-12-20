@@ -180,7 +180,8 @@ Function* Checker::named_function_value(const std::string& name, Span span) {
         return find_function(name, span); // `Type.method` of this module
     }
     auto [target, member] = qualified(name, span);
-    if (FindConstant(*target, member) || member.find('.') != std::string::npos) {
+    if (const auto found = FindConstant(*target, member);
+        (found && *found) || member.find('.') != std::string::npos) {
         return nullptr;
     }
     for (const auto& f : target->functions) {
@@ -808,8 +809,8 @@ Binding Checker::lookup(const std::string& name, Span span) {
             return b;
         }
         auto [target, member] = qualified(name, span);
-        if (const Constant* found = FindConstant(*target, member)) {
-            const Constant& c = *found;
+        if (const auto lookup = FindConstant(*target, member); lookup && *lookup) {
+            const Constant& c = **lookup;
             if (target != &module && !c.public_symbol) {
                 s.fail(diagnostic_rules::with_subject(
                     s, "E0111", "constant '" + name + "' is private to module " + target->name,

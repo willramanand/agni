@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <functional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -28,10 +28,10 @@
 
 namespace crux {
 
-std::string imported_symbol_identities(const Program& program, size_t unit,
-                                       bool reexported_only) {
+std::expected<std::string, std::string> imported_symbol_identities(
+    const Program& program, size_t unit, bool reexported_only) {
   if (unit >= program.units.size()) {
-    throw std::logic_error(
+    return std::unexpected(
         "imported_symbol_identities: unit index out of range");
   }
   std::string text;
@@ -40,7 +40,7 @@ std::string imported_symbol_identities(const Program& program, size_t unit,
       continue;
     }
     if (symbol.unit >= program.units.size()) {
-      throw std::logic_error(
+      return std::unexpected(
           "imported_symbol_identities: import index out of range");
     }
     const auto& defining = *program.units[symbol.unit];
@@ -51,15 +51,16 @@ std::string imported_symbol_identities(const Program& program, size_t unit,
   return text;
 }
 
-std::vector<size_t> deep_import_order(const Program& program, size_t unit) {
+std::expected<std::vector<size_t>, std::string> deep_import_order(
+    const Program& program, size_t unit) {
   if (unit >= program.units.size()) {
-    throw std::logic_error("deep_import_order: unit index out of range");
+    return std::unexpected("deep_import_order: unit index out of range");
   }
   std::vector<size_t> imports;
   for (const auto& [name, index] : program.units[unit]->imports) {
     (void)name;
     if (index >= program.units.size()) {
-      throw std::logic_error("deep_import_order: import index out of range");
+      return std::unexpected("deep_import_order: import index out of range");
     }
     imports.push_back(index);
   }
@@ -68,7 +69,7 @@ std::vector<size_t> deep_import_order(const Program& program, size_t unit) {
   for (const auto& [name, symbol] : program.units[unit]->imported_symbols) {
     (void)name;
     if (symbol.unit >= program.units.size()) {
-      throw std::logic_error("deep_import_order: import index out of range");
+      return std::unexpected("deep_import_order: import index out of range");
     }
     if (symbol.unit != unit) {
       imports.push_back(symbol.unit);
@@ -98,11 +99,11 @@ void record_consumed_surface(const Program& program, size_t importer,
   program.consumed_surfaces[importer][imported] |= mask;
 }
 
-void surface::CollectDependencies(const Program& program,
-                                  ReplayedUnit replayed) {
+std::expected<void, std::string> surface::CollectDependencies(
+    const Program& program, ReplayedUnit replayed) {
   const size_t n = program.units.size();
   if (n == 0) {
-    return;
+    return {};
   }
   if (program.consumed_surfaces.size() != n) {
     program.consumed_surfaces.resize(n);
@@ -208,7 +209,8 @@ void surface::CollectDependencies(const Program& program,
     auto& mask_map = program.consumed_surfaces[u];
     mask_map.clear();
 
-    auto mark = [&](size_t target, uint8_t bits) {
+    std::string dep_error;
+    auto mark = [&](size_t target, uint8_t bits) -> bool {
       if (target != u && target < n && bits != 0) {
         mask_map[target] |= bits;
         if ((bits & m_inline) != 0) {
@@ -216,7 +218,12 @@ void surface::CollectDependencies(const Program& program,
           std::vector<uint8_t> seen(n, 0);
           seen[target] = 1;
           for (size_t qi = 0; qi < queue.size(); ++qi) {
-            for (const size_t dep : deep_import_order(program, queue[qi])) {
+            const auto order = deep_import_order(program, queue[qi]);
+            if (!order) {
+              dep_error = order.error();
+              return false;
+            }
+            for (const size_t dep : *order) {
               if (dep < n && dep != u && !program.units[dep]->shipped_std &&
                   !seen[dep]) {
                 seen[dep] = 1;
@@ -227,10 +234,17 @@ void surface::CollectDependencies(const Program& program,
           }
         }
       }
+      return true;
     };
 
-    for (const size_t dep : deep_import_order(program, u)) {
-      mark(dep, m_decl);
+    const auto unit_order = deep_import_order(program, u);
+    if (!unit_order) {
+      return std::unexpected(unit_order.error());
+    }
+    for (const size_t dep : *unit_order) {
+      if (!mark(dep, m_decl)) {
+        return std::unexpected(std::move(dep_error));
+      }
     }
     // Only other units can contribute. Preserve the import index checks above.
     if (n == 1) {
@@ -488,13 +502,21 @@ void surface::CollectDependencies(const Program& program,
       }
     }
     if (saw_folded_const) {
-      for (const size_t dep : deep_import_order(program, u)) {
-        if (unit_has_inline_or_const[dep]) {
-          mark(dep, m_inline);
+      const auto order = deep_import_order(program, u);
+      if (!order) {
+        return std::unexpected(order.error());
+      }
+      for (const size_t dep : *order) {
+        if (unit_has_inline_or_const[dep] && !mark(dep, m_inline)) {
+          return std::unexpected(std::move(dep_error));
         }
       }
     }
+    if (!dep_error.empty()) {
+      return std::unexpected(std::move(dep_error));
+    }
   }
+  return {};
 }
 
 }  // namespace crux

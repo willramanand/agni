@@ -147,13 +147,14 @@ void RunParityCheck(size_t jobs, std::string& out_serialized) {
 
   // A diagnostic can stop the serial prefix before any unit is ready for
   // workers.
-  Require(PlanBodyTasks(fix.program, {}, 1000, 64, true).empty(),
+  Require(PlanBodyTasks(fix.program, {}, 1000, 64, true)->empty(),
           "an empty active batch must not schedule uninitialized units");
 
   // Reverse unit order deliberately passed in to verify PlanBodyTasks
   // normalizes it.
-  std::vector<BodyTaskKey> keys =
-      PlanBodyTasks(fix.program, {3, 2, 1, 0}, 1000, 64, true);
+  auto keys_res = PlanBodyTasks(fix.program, {3, 2, 1, 0}, 1000, 64, true);
+  Require(keys_res.has_value(), "PlanBodyTasks failed");
+  std::vector<BodyTaskKey> keys = std::move(*keys_res);
 
   Require(!keys.empty(), "expected planned body tasks");
   for (size_t i = 0; i < keys.size(); ++i) {
@@ -287,19 +288,16 @@ static int RunProbe() {
   // rejection.
   {
     BuiltFixture tight_fix = MakeProgram();
-    const auto shrunk =
+    const auto shrunk_res =
         PlanBodyTasks(tight_fix.program, {0}, INT32_MAX - 10, 64, false);
+    Require(shrunk_res.has_value(), "PlanBodyTasks tight range failed");
+    const auto& shrunk = *shrunk_res;
     Require(shrunk.size() == 4, "tight range must not silently drop tasks");
     Require(shrunk[0].symbol_stride == 2,
             "expected dynamically shrunk stride=2");
-    bool bad_arg = false;
-    try {
-      (void)PlanBodyTasks(tight_fix.program, {0}, -1, 64, false);
-    } catch (const std::invalid_argument&) {
-      bad_arg = true;
-    }
-    Require(bad_arg,
-            "negative initial_base_symbol must throw invalid_argument");
+    const auto bad_arg = PlanBodyTasks(tight_fix.program, {0}, -1, 64, false);
+    Require(!bad_arg.has_value(),
+            "negative initial_base_symbol must return an error");
   }
 
   // 2. Test deterministic parity across jobs=1 and jobs=8 under reverse sleep
@@ -327,8 +325,9 @@ static int RunProbe() {
       "request worker selection changed after the environment was restored");
   // 4. Verify non-Stop exception rethrows deterministically.
   BuiltFixture err_fix = MakeProgram();
-  std::vector<BodyTaskKey> err_keys =
-      PlanBodyTasks(err_fix.program, {0}, 100, 16, false);
+  auto err_keys_res = PlanBodyTasks(err_fix.program, {0}, 100, 16, false);
+  Require(err_keys_res.has_value(), "PlanBodyTasks err_fix failed");
+  std::vector<BodyTaskKey> err_keys = std::move(*err_keys_res);
   bool caught_runtime = false;
   try {
     (void)RunParallelBodyChecks(err_fix.program, err_keys,

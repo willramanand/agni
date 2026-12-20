@@ -13,6 +13,8 @@
 #include "target.hpp"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -403,9 +405,15 @@ const Function* Backend::projection_callee(const std::string& link_name) {
             const auto& fns = program.units[unit]->module.functions;
             return !fns.empty() && target >= fns.data() && target < fns.data() + fns.size();
         };
+        const auto imports = deep_import_order(program, current_unit);
+        if (!imports) {
+            std::fputs("internal error: invalid import graph in ABI lookup\n", stderr);
+            std::fflush(stderr);
+            std::abort();
+        }
         if (within(current_unit) ||
             (target->public_symbol &&
-             std::ranges::any_of(deep_import_order(program, current_unit), within))) {
+             std::ranges::any_of(*imports, within))) {
             found = target;
         }
     }

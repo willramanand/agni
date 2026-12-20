@@ -2,11 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -139,7 +140,9 @@ LengthFold SubstituteLengthNode(
     if (source) {
       source->fail("E0501", msg, e.span);
     }
-    throw std::runtime_error(msg);
+    std::fprintf(stderr, "internal error: %s\n", msg.c_str());
+    std::fflush(stderr);
+    std::abort();
   };
   switch (e.kind) {
     case Expr::Integer:
@@ -247,21 +250,22 @@ std::optional<Wide> FindCheckedIntConstant(Program& program, Unit& unit,
   if (auto selected = FindModuleMember(program, unit, name)) {
     target = selected->first;
     member = selected->second;
-  } else if (name.find('.') != std::string::npos &&
-             FindConstant(unit.module, name)) {
+  } else if (name.find('.') != std::string::npos) {
+    const auto local_const = FindConstant(unit.module, name);
+    if (!local_const || !*local_const) {
+      if (!require_found) {
+        return std::nullopt;
+      }
+      source.fail("E0110",
+                  std::string("unknown module qualification in ") + context +
+                      " '" + name + "'",
+                  span);
+    }
     // R4-11: a concrete conformance's `const S.N` is a module constant named
     // "S.N".
-  } else if (name.find('.') != std::string::npos) {
-    if (!require_found) {
-      return std::nullopt;
-    }
-    source.fail("E0110",
-                std::string("unknown module qualification in ") + context +
-                    " '" + name + "'",
-                span);
   }
-  if (const Constant* found = FindConstant(*target, member)) {
-    const Constant& constant = *found;
+  if (const auto lookup = FindConstant(*target, member); lookup && *lookup) {
+    const Constant& constant = **lookup;
     if (target != &unit.module && !constant.public_symbol) {
       source.fail(diagnostic_rules::with_subject(
           source, "E0111",
@@ -667,7 +671,9 @@ Type substitute_array_length(
     if (err_source) {
       err_source->fail("E0002", msg, use_span);
     }
-    throw std::runtime_error(msg);
+    std::fprintf(stderr, "internal error: %s\n", msg.c_str());
+    std::fflush(stderr);
+    std::abort();
   }
   return Type::array(std::move(element), static_cast<uint64_t>(folded.value));
 }

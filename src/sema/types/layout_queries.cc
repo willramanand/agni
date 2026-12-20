@@ -3,9 +3,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -207,7 +208,11 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
       })) {
     const auto field_offset = lowering::FieldOffset(types, *laid, indices);
     if (!field_offset) {
-      throw std::logic_error(std::string(types.error()));
+      std::fprintf(stderr, "internal error: %.*s\n",
+                   static_cast<int>(types.error().size()),
+                   types.error().data());
+      std::fflush(stderr);
+      std::abort();
     }
     return *field_offset;
   }
@@ -238,7 +243,11 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
     const auto parent = CheckedIrShape(types, program, parents[i], step_open);
     const auto step_offset = lowering::FieldOffset(types, *parent, {indices[i]});
     if (!step_offset) {
-      throw std::logic_error(std::string(types.error()));
+      std::fprintf(stderr, "internal error: %.*s\n",
+                   static_cast<int>(types.error().size()),
+                   types.error().data());
+      std::fflush(stderr);
+      std::abort();
     }
     offset += *step_offset;
   }

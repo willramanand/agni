@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_SEMA_MEMBER_LOOKUP_H_
 #define AGNI_SRC_SEMA_MEMBER_LOOKUP_H_
 
+#include <expected>
 #include <optional>
 #include <string>
 #include <utility>
@@ -31,7 +32,8 @@ std::optional<std::pair<Module*, std::string>> FindModuleMember(
 const Interface* FindWrittenInterface(Program& program, Unit& unit,
                                       const Type& written);
 
-const Constant* FindConstant(const Module& module, const std::string& name);
+std::expected<const Constant*, std::string> FindConstant(
+    const Module& module, const std::string& name);
 const Interface* ReferenceInterface(Program& program, Unit& unit,
                                     const Type& written, Span span);
 const Interface* InterfaceOf(const Program& program, const Type& referent);
