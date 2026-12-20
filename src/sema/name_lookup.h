@@ -1,6 +1,8 @@
 #ifndef AGNI_SRC_SEMA_NAME_LOOKUP_H_
 #define AGNI_SRC_SEMA_NAME_LOOKUP_H_
 
+#include <cstddef>
+#include <optional>
 #include <string>
 
 namespace crux {
@@ -13,6 +15,10 @@ struct Unit;
 // (interfaces are not importable by symbol, E0110).
 const Unit* exact_unit(const Program& program, const Unit& unit,
                        const std::string& prefix);
+
+// Internal qualifier for an alias target whose unit is hidden from source.
+std::string HiddenUnitPrefix(size_t index);
+std::optional<size_t> HiddenUnitIndex(const std::string& prefix);
 
 }  // namespace crux
 

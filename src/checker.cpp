@@ -64,6 +64,7 @@
 #include "sema/context.h"
 #include "sema/declaration_index.h"
 #include "sema/generics/parameters.h"
+#include "sema/imported_symbols.h"
 #include "sema/instance_types.h"
 #include "sema/linear.h"
 #include "sema/name_lookup.h"
@@ -724,78 +725,6 @@ void capture_async_operation_effect(Program& program, const Function& fn) {
     fx.primary = fn.link_name;
     push_captured_effect(program, std::move(fx));
 }
-// RF2.d.2 rest (F-031): a call through an imported type alias (`FeatureSet.empty()` with only
-// `import sub::FeatureSet;`) reaches the alias target's members though the caller imports
-// neither the target nor its module. The checker spells the target through this prefix: a
-// control byte + the unit index, which no source text can write, so no name becomes visible.
-constexpr char hidden_unit_marker = '\x01';
-std::string hidden_unit_prefix(size_t index) {
-    return std::string(1, hidden_unit_marker) + std::to_string(index);
-}
-std::optional<size_t> hidden_unit_index(const std::string& prefix) {
-    if (prefix.size() < 2 || prefix.size() > 20 || prefix[0] != hidden_unit_marker) {
-        return std::nullopt;
-    }
-    size_t index = 0;
-    for (size_t i = 1; i < prefix.size(); ++i) {
-        if (prefix[i] < '0' || prefix[i] > '9') {
-            return std::nullopt;
-        }
-        index = index * 10 + static_cast<size_t>(prefix[i] - '0');
-    }
-    return index;
-}
-} // namespace
-const Unit* exact_unit(const Program& program, const Unit& unit, const std::string& prefix) {
-    auto logical = unit.module.name;
-    if (!unit.package_id.empty()) {
-        logical.erase(0, unit.package_id.size() + 1);
-    }
-    if (prefix == logical) {
-        return &unit;
-    }
-    if (const auto index = hidden_unit_index(prefix)) {
-        return *index < program.units.size() ? program.units[*index].get() : nullptr;
-    }
-    if (auto found = unit.imports.find(prefix); found != unit.imports.end()) {
-        return program.units[found->second].get();
-    }
-    if (auto found = unit.import_paths.find(prefix); found != unit.import_paths.end()) {
-        return program.units[found->second].get();
-    }
-    return nullptr;
-}
-namespace {
-const Unit::ImportedSymbol* imported_symbol(const Unit& unit, const std::string& name) {
-    if (auto found = unit.imported_symbols.find(name); found != unit.imported_symbols.end()) {
-        return &found->second;
-    }
-    if (auto found = unit.symbol_paths.find(name); found != unit.symbol_paths.end()) {
-        return &found->second;
-    }
-    return nullptr;
-}
-// D733: an unqualified interface name the module does not declare may be a symbol import
-// (`import std::ops::Add;` / `import std::ops::Add as Plus;`): its home module + real name.
-Module* imported_interface(const Program& program, const Unit& unit, std::string& name) {
-    for (const auto& i : unit.module.interfaces) {
-        if (i.name == name) {
-            return nullptr;
-        }
-    }
-    const auto* symbol = imported_symbol(unit, name);
-    if (!symbol || symbol->kind != Unit::ImportedSymbol::Interface) {
-        return nullptr;
-    }
-    name = symbol->name;
-    return &program.units[symbol->unit]->module;
-}
-bool imported_type(const Unit& unit, const std::string& name) {
-    const auto* symbol = imported_symbol(unit, name);
-    return symbol && (symbol->kind == Unit::ImportedSymbol::Structure ||
-                      symbol->kind == Unit::ImportedSymbol::Enumeration ||
-                      symbol->kind == Unit::ImportedSymbol::Alias);
-}
 // D555: a StringView may view borrowed bytes (`utf8::view`), so it is a borrowed type like
 // `Slice<u8>` (spec section 6 `ref struct` storage rule): locals, parameters and returns only,
 // never a struct / enum field, `own` payload or array element. The borrow engine still sees
@@ -863,12 +792,12 @@ std::pair<Module*, std::string> exact_member(Program& program, Unit& unit,
 }
 std::optional<std::pair<Module*, std::string>> module_member(Program& program, Unit& unit,
                                                              const std::string& name) {
-    if (const auto* symbol = imported_symbol(unit, name)) {
+    if (const auto* symbol = FindImportedSymbol(unit, name)) {
         return std::pair{&program.units[symbol->unit]->module, symbol->name};
     }
     auto boundary = name.find_last_of('.');
     while (boundary != std::string::npos) {
-        if (const auto* symbol = imported_symbol(unit, name.substr(0, boundary))) {
+        if (const auto* symbol = FindImportedSymbol(unit, name.substr(0, boundary))) {
             return std::pair{&program.units[symbol->unit]->module,
                              symbol->name + name.substr(boundary)};
         }
@@ -1176,7 +1105,7 @@ const Interface* reference_interface(Program& program, Unit& unit, const Type& w
     if (auto dot = name.rfind('.'); dot != std::string::npos) {
         std::tie(home, name) =
             exact_member(program, unit, name.substr(0, dot), name.substr(dot + 1));
-    } else if (Module* imported = imported_interface(program, unit, name)) {
+    } else if (Module* imported = FindImportedInterface(program, unit, name)) {
         home = imported;
     }
     if (!home) {
@@ -1245,7 +1174,7 @@ const Interface* written_interface(Program& program, Unit& unit, const Type& wri
     if (auto dot = path.rfind('.'); dot != std::string::npos) {
         std::tie(home, name) =
             exact_member(program, unit, path.substr(0, dot), path.substr(dot + 1));
-    } else if (Module* imported = imported_interface(program, unit, name)) {
+    } else if (Module* imported = FindImportedInterface(program, unit, name)) {
         home = imported;
     }
     if (home) {
@@ -3207,7 +3136,7 @@ const char* builtin_argument_error(const Expr& call, size_t types,
 }
 
 bool module_shadows_name(const Unit& unit, std::string_view name) {
-    if (imported_symbol(unit, std::string(name))) {
+    if (FindImportedSymbol(unit, std::string(name))) {
         return true;
     }
     const auto& m = unit.module;
@@ -7232,7 +7161,7 @@ std::optional<std::pair<std::string, uint64_t>> simd_alias(const std::string& na
 // The unqualified SIMD spellings are fallbacks. Look up an existing binding
 // without resolving it, so a private or malformed type keeps its own diagnostic.
 bool shadows_simd(const Program& program, const Unit& unit, const std::string& name) {
-    if (unit.builtin_types.contains(name) || imported_symbol(unit, name) ||
+    if (unit.builtin_types.contains(name) || FindImportedSymbol(unit, name) ||
         unit.imports.contains(name) ||
         (unit.module.alias_index && unit.module.alias_index->contains(name))) {
         return true;
@@ -9935,13 +9864,6 @@ void plain_linear_in(Source& source, const GenericParam& p) {
                     p.span);
     }
 }
-// A module-scope item `name` the unit declares or imports (shadows a builtin bound name).
-bool scope_item_in(const Unit& unit, const std::string& name) {
-    const auto& m = unit.module;
-    const auto named = [&](const auto& item) { return item.name == name; };
-    return imported_symbol(unit, name) || std::ranges::any_of(m.interfaces, named) ||
-           std::ranges::any_of(m.structures, named) || std::ranges::any_of(m.enumerations, named);
-}
 void validate_fn_bound_lending(Source& source, const GenericParam& p, const std::string& path,
                                const Type& fn_res) {
     if (!p.fn_bound_lending) {
@@ -10106,7 +10028,7 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
                 continue;
             }
             if ((path == "Share" || path == "Transfer" || path == "ReloadSafe") &&
-                !scope_item_in(unit, path)) {
+                !HasScopeItem(unit, path)) {
                 bool& flag = path == "Share"      ? p.share_bound
                              : path == "Transfer" ? p.transfer_bound
                                                   : p.reload_safe_bound;
@@ -10133,7 +10055,7 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
                 }
                 continue;
             }
-            if (try_structural_bound(source, p, path, scope_item_in(unit, path))) {
+            if (try_structural_bound(source, p, path, HasScopeItem(unit, path))) {
                 continue;
             }
             Module* home = &unit.module;
@@ -10141,7 +10063,7 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
             if (auto dot = path.rfind('.'); dot != std::string::npos) {
                 std::tie(home, name) =
                     exact_member(program, unit, path.substr(0, dot), path.substr(dot + 1));
-            } else if (Module* imported = imported_interface(program, unit, name)) {
+            } else if (Module* imported = FindImportedInterface(program, unit, name)) {
                 home = imported;
             }
             if (!home) {
@@ -13121,7 +13043,7 @@ class Checker {
         if (module_name == module.name) {
             return name;
         }
-        if (const auto* symbol = imported_symbol(unit, name);
+        if (const auto* symbol = FindImportedSymbol(unit, name);
             symbol && symbol->name == name &&
             program.units[symbol->unit]->module.name == module_name) {
             return name;
@@ -13137,7 +13059,7 @@ class Checker {
         // F-031: reached through an alias only (neither the target nor its module imported).
         for (size_t index = 0; index < program.units.size(); ++index) {
             if (program.units[index]->module.name == module_name) {
-                return hidden_unit_prefix(index) + '.' + name;
+                return HiddenUnitPrefix(index) + '.' + name;
             }
         }
         return {};
@@ -13193,7 +13115,7 @@ class Checker {
                 return;
             }
             e->text = spelled + e->text.substr(dot);
-            if (hidden_unit_index(spelled.substr(0, spelled.find('.')))) {
+            if (HiddenUnitIndex(spelled.substr(0, spelled.find('.')))) {
                 e->module_segments = 1; // the hidden prefix is the module path
             }
             if (args) {
@@ -13528,8 +13450,8 @@ class Checker {
             const auto member_end = e->text.find('.', boundary + 1);
             const bool explicit_symbol = unit.symbol_paths.contains(e->text.substr(0, member_end));
             if (!exact_module(program, unit, prefix) && !explicit_symbol) {
-                if (exact_module(program, unit, root) || imported_type(unit, prefix) ||
-                    imported_type(unit, root) ||
+                if (exact_module(program, unit, root) || IsImportedType(unit, prefix) ||
+                    IsImportedType(unit, root) ||
                     program.structures->contains(module.name + '.' + root) ||
                     program.enumerations->contains(module.name + '.' + root)) {
                     s.fail("E0003", "use '.' for type members; '::' qualifies imported modules",
@@ -13541,7 +13463,7 @@ class Checker {
             }
         } else if (!local && !program.structures->contains(module.name + '.' + root) &&
                    !program.enumerations->contains(module.name + '.' + root) &&
-                   !imported_type(unit, root) && !unit.builtin_types.contains(root) &&
+                   !IsImportedType(unit, root) && !unit.builtin_types.contains(root) &&
                    module_import(e->text) && qualified_value_end(e->text) == std::string::npos) {
             s.fail("E0003", "module access uses '::', not '.'; migrate this qualified expression",
                    e->span);
@@ -13920,7 +13842,7 @@ class Checker {
                                 dot == std::string::npos ? nullptr : &member);
         }
         if (name.find('.') == std::string::npos) {
-            const auto* symbol = imported_symbol(unit, name);
+            const auto* symbol = FindImportedSymbol(unit, name);
             if (!symbol || symbol->kind != Unit::ImportedSymbol::Function) {
                 return nullptr;
             }
@@ -16508,7 +16430,7 @@ class Checker {
         }
         if (name.find('.') == std::string::npos) {
             if (!functions.contains(name)) {
-                const auto* symbol = imported_symbol(unit, name);
+                const auto* symbol = FindImportedSymbol(unit, name);
                 if (!symbol || symbol->kind != Unit::ImportedSymbol::Function) {
                     return nullptr;
                 }
@@ -17201,7 +17123,7 @@ class Checker {
                 return found_binding;
             }
         }
-        if (const auto* symbol = imported_symbol(unit, name);
+        if (const auto* symbol = FindImportedSymbol(unit, name);
             symbol && symbol->kind == Unit::ImportedSymbol::Constant) {
             const auto& constants = program.units[symbol->unit]->module.constants;
             for (const auto& constant : constants) {
@@ -24591,7 +24513,7 @@ class Checker {
             if (auto member = module_member(program, unit, type_name)) {
                 return member->first->name == "std.string" && member->second == "String";
             }
-            if (const auto* sym = imported_symbol(unit, type_name)) {
+            if (const auto* sym = FindImportedSymbol(unit, type_name)) {
                 return sym->kind == Unit::ImportedSymbol::Structure && sym->name == "String" &&
                        program.units[sym->unit]->module.name == "std.string";
             }
@@ -33863,10 +33785,10 @@ class Phases {
         } else if (sealed == SealedOwner::Result) {
             with = Type::result(Type{"T"}, Type{"E"}); // `fn Result.m`: Self = `T fails E`
         } else if (stmt_owner_target && stmt_owner_target->name == "Option" &&
-                   stmt_owner_params.size() == 1 && !scope_item_in(unit, "Option")) {
+                   stmt_owner_params.size() == 1 && !HasScopeItem(unit, "Option")) {
             with = Type::compose(Type::Optional, Type{stmt_owner_params[0].name});
         } else if (stmt_owner_target && stmt_owner_target->name == "Result" &&
-                   stmt_owner_params.size() == 2 && !scope_item_in(unit, "Result")) {
+                   stmt_owner_params.size() == 2 && !HasScopeItem(unit, "Result")) {
             with = Type::result(Type{stmt_owner_params[0].name}, Type{stmt_owner_params[1].name});
         } else if (stmt_owner_target) {
             with = *stmt_owner_target;
@@ -35910,7 +35832,7 @@ class Phases {
         plain_linear_in(source, p);
     }
     static bool scope_item(const Unit& unit, const std::string& name) {
-        return scope_item_in(unit, name);
+        return HasScopeItem(unit, name);
     }
     // Whether `t` names type parameter `name` anywhere (instances via their args).
     bool names_parameter(const Type& t, const std::string& name) const {
@@ -36169,7 +36091,7 @@ class Phases {
                 if (auto dot = path.rfind('.'); dot != std::string::npos) {
                     std::tie(home, name) =
                         exact_member(program, unit, path.substr(0, dot), path.substr(dot + 1));
-                } else if (Module* imported = imported_interface(program, unit, name)) {
+                } else if (Module* imported = FindImportedInterface(program, unit, name)) {
                     home = imported;
                 }
                 if (!home) {
@@ -36829,7 +36751,7 @@ class Phases {
             if (!home) {
                 source.fail("E0102", "unknown interface '" + path + "'", span);
             }
-        } else if (Module* imported = imported_interface(program, unit, name)) {
+        } else if (Module* imported = FindImportedInterface(program, unit, name)) {
             home = imported;
         }
         Interface* interface = nullptr;

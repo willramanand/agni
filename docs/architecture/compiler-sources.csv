@@ -436,3 +436,6 @@ src/parser.cpp,src/syntax/declarations.cc,syntax,src/syntax/declarations.cc,6,al
 src/parser.cpp,src/syntax/types.cc,syntax,src/syntax/types.cc,6,all,crux-type-tests crux_frontend,split by responsibility
 src/parser.cpp,src/syntax/expressions.cc,syntax,src/syntax/expressions.cc,6,all,crux-type-tests crux_frontend,split by responsibility
 src/parser.cpp,src/syntax/statements.cc,syntax,src/syntax/statements.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/checker.cpp,src/sema/name_lookup.cc,sema,src/sema/name_lookup.cc,6,all,crux_frontend,match package names and imported declarations
+src/checker.cpp,src/sema/imported_symbols.h,sema,src/sema/imported_symbols.h,6,all,,match package names and imported declarations
+src/checker.cpp,src/sema/imported_symbols.cc,sema,src/sema/imported_symbols.cc,6,all,crux_frontend,match package names and imported declarations
