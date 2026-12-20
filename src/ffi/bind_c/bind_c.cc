@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -20,7 +20,6 @@
 #include <optional>
 #include <set>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -66,20 +65,20 @@ struct PreparedRequest {
   CImportCachePaths cache_paths;
 };
 
-PreparedRequest PrepareRequest(Options& options) {
+std::expected<PreparedRequest, std::string> PrepareRequest(Options& options) {
   const TargetDescription* target = find_target(options.target);
   if (!target) {
-    throw Failure("unknown target profile (" + std::string(tool_name) +
-                  " capabilities lists them)");
+    return std::unexpected("unknown target profile (" + std::string(tool_name) +
+                           " capabilities lists them)");
   }
   if (options.com && std::string_view(target->os) != "windows") {
     // COM is Windows-only (H9.3b): the Linux leg binds the same headers without
     // --com.
-    throw Failure(
+    return std::unexpected(
         "--com binds Windows COM interfaces: use a windows target profile");
   }
   if (!options.com_implement.empty() && !options.com) {
-    throw Failure("--com-implement needs --com");
+    return std::unexpected("--com-implement needs --com");
   }
   std::error_code error;
   const fs::path base_caller_dir =
@@ -90,7 +89,7 @@ PreparedRequest PrepareRequest(Options& options) {
     const auto resolved = ResolveInteropPath(base_caller_dir, entry,
                                              !options.dependency_mode, env_err);
     if (!resolved) {
-      throw Failure(env_err);
+      return std::unexpected(env_err);
     }
     options.includes.push_back(*resolved);
     if (!options.confine.empty()) {
@@ -102,7 +101,7 @@ PreparedRequest PrepareRequest(Options& options) {
     const auto resolved = ResolveInteropPath(base_caller_dir, entry,
                                              !options.dependency_mode, env_err);
     if (!resolved) {
-      throw Failure(env_err);
+      return std::unexpected(env_err);
     }
     options.system_includes.push_back(*resolved);
     if (!options.confine.empty()) {
@@ -115,7 +114,7 @@ PreparedRequest PrepareRequest(Options& options) {
         ResolvePkgConfig(options.pkg_configs, !options.dependency_mode,
                          options.pkg_config_bin, 30000, pkg_err);
     if (!pkg_cfg) {
-      throw Failure(pkg_err);
+      return std::unexpected(pkg_err);
     }
     for (const std::string& inc : pkg_cfg->include_dirs) {
       options.includes.emplace_back(inc);
@@ -141,7 +140,7 @@ PreparedRequest PrepareRequest(Options& options) {
     std::string h_err;
     const auto spec = ValidateHeaderSpec(raw_header_spec, h_err);
     if (!spec) {
-      throw Failure(h_err);
+      return std::unexpected(h_err);
     }
     std::vector<fs::path> search_roots;
     if (spec->is_angled_system) {
@@ -169,13 +168,13 @@ PreparedRequest PrepareRequest(Options& options) {
       }
     }
     if (!found_hdr) {
-      throw Failure("--header not found inside declared roots: " +
-                    raw_header_spec);
+      return std::unexpected("--header not found inside declared roots: " +
+                             raw_header_spec);
     }
   }
   if (!fs::is_regular_file(options.header, error)) {
-    throw Failure("--header is not a readable file: " +
-                  options.header.string());
+    return std::unexpected("--header is not a readable file: " +
+                           options.header.string());
   }
   const fs::path header = CanonicalOrEmpty(options.header);
   std::vector<fs::path> roots{header.parent_path()};
@@ -185,7 +184,8 @@ PreparedRequest PrepareRequest(Options& options) {
       "-x", "c", "-std=c11", "-target", target->llvm_triple, "-nostdinc"};
   for (const fs::path& include : options.includes) {
     if (!fs::is_directory(include, error)) {
-      throw Failure("--include is not a directory: " + include.string());
+      return std::unexpected("--include is not a directory: " +
+                             include.string());
     }
     const fs::path root = CanonicalOrEmpty(include);
     roots.push_back(root);
@@ -194,8 +194,8 @@ PreparedRequest PrepareRequest(Options& options) {
   }
   if (options.sysroot) {
     if (!fs::is_directory(*options.sysroot, error)) {
-      throw Failure("--sysroot is not a directory: " +
-                    options.sysroot->string());
+      return std::unexpected("--sysroot is not a directory: " +
+                             options.sysroot->string());
     }
     const fs::path root = CanonicalOrEmpty(*options.sysroot);
     roots.push_back(root);
@@ -205,7 +205,8 @@ PreparedRequest PrepareRequest(Options& options) {
   }
   for (const fs::path& include : options.system_includes) {
     if (!fs::is_directory(include, error)) {
-      throw Failure("--system-include is not a directory: " + include.string());
+      return std::unexpected("--system-include is not a directory: " +
+                             include.string());
     }
     const fs::path root = CanonicalOrEmpty(include);
     roots.push_back(root);
@@ -218,7 +219,7 @@ PreparedRequest PrepareRequest(Options& options) {
         options.clang_fallback || options.force_clang_fallback,
         options.clang_bin);
     if (!builtins) {
-      throw Failure(
+      return std::unexpected(
           "--clang-builtins: no lib/clang/<version>/include with stddef.h "
           "beside "
           "the configured libclang");
@@ -245,19 +246,19 @@ PreparedRequest PrepareRequest(Options& options) {
     // inclusion check after the parse holds every opened file to them. Sysroot
     // / builtins: toolchain.
     if (!confined(header)) {
-      throw Failure(
+      return std::unexpected(
           "--header resolves outside the --confine directories (a link "
           "swapped in after the manifest check?)");
     }
     for (const fs::path& root : bound) {
       if (!confined(root)) {
-        throw Failure(
+        return std::unexpected(
             "an --include resolves outside the --confine directories");
       }
     }
     for (const fs::path& root : system_roots) {
       if (!confined(root)) {
-        throw Failure(
+        return std::unexpected(
             "a --system-include resolves outside the --confine directories");
       }
     }
@@ -314,8 +315,13 @@ PreparedRequest PrepareRequest(Options& options) {
   return req;
 }
 
-int Generate(Options options, const Overlay* overlay) {
-  PreparedRequest req = PrepareRequest(options);
+std::expected<int, std::string> Generate(Options options,
+                                          const Overlay* overlay) {
+  auto req_opt = PrepareRequest(options);
+  if (!req_opt) {
+    return std::unexpected(std::move(req_opt.error()));
+  }
+  PreparedRequest& req = *req_opt;
   const TargetDescription* target = req.target;
   const fs::path& header = req.header;
   const std::vector<fs::path>& roots = req.roots;
@@ -337,7 +343,8 @@ int Generate(Options options, const Overlay* overlay) {
     }
     fs::create_directories(options.cache_dir, error);
     if (error) {
-      throw Failure("cannot create --cache-dir " + options.cache_dir.string());
+      return std::unexpected("cannot create --cache-dir " +
+                             options.cache_dir.string());
     }
     out = CanonicalConfinedPath(req.cache_paths.cx_path);
     manifest_file = CanonicalConfinedPath(req.cache_paths.manifest_path);
@@ -346,7 +353,7 @@ int Generate(Options options, const Overlay* overlay) {
     out = fs::absolute(options.out, error);
     if (error || CanonicalOrEmpty(out) == header ||
         fs::is_directory(out, error)) {
-      throw Failure(
+      return std::unexpected(
           "--out must name a new or existing file other than the header");
     }
     manifest_file = ManifestPath(out);
@@ -406,29 +413,27 @@ int Generate(Options options, const Overlay* overlay) {
       fb.explicit_confine = !options.confine.empty();
       fb.use_clang_builtins = options.clang_builtins;
 
-      fallback_detail::FallbackResult fb_res;
-      try {
-        fallback_detail::FallbackTranslator translator(fb, *target);
-        fb_res = translator.Run();
-      } catch (const std::exception& ex) {
-        throw Failure(ex.what());
+      fallback_detail::FallbackTranslator translator(fb, *target);
+      auto fb_res = translator.Run();
+      if (!fb_res) {
+        return std::unexpected(std::move(fb_res.error()));
       }
       std::ofstream cx_out(out, std::ios::binary | std::ios::trunc);
-      cx_out << fb_res.cx_text;
+      cx_out << fb_res->cx_text;
       cx_out.close();
       if (!cx_out) {
-        throw Failure("cannot write " + out.string());
+        return std::unexpected("cannot write " + out.string());
       }
       std::ofstream man_out(manifest_file, std::ios::binary | std::ios::trunc);
-      man_out << fb_res.manifest_text;
+      man_out << fb_res->manifest_text;
       man_out.close();
       if (!man_out) {
-        throw Failure("cannot write " + manifest_file.string());
+        return std::unexpected("cannot write " + manifest_file.string());
       }
-      ReportSkips(fb_res.skips);
+      ReportSkips(fb_res->skips);
       return 0;
     }
-    throw Failure(load_error);
+    return std::unexpected(load_error);
   }
   std::vector<const char*> argv;
   argv.reserve(arguments.size());
@@ -458,7 +463,7 @@ int Generate(Options options, const Overlay* overlay) {
     }
   } cleanup{clang, index, unit};
   if (code != 0 || !unit) {
-    throw Failure("libclang could not parse " + header_text);
+    return std::unexpected("libclang could not parse " + header_text);
   }
 
   // D985: every file the header opened must lie under a declared root.
@@ -491,7 +496,7 @@ int Generate(Options options, const Overlay* overlay) {
     std::string message =
         "header opens a file outside the declared include roots: ";
     message += inclusions.outside.front();
-    throw Failure(message);
+    return std::unexpected(std::move(message));
   }
 
   std::vector<std::string> errors;
@@ -508,7 +513,7 @@ int Generate(Options options, const Overlay* overlay) {
     for (const std::string& line : errors) {
       std::cerr << line << "\n";
     }
-    throw Failure("the header has C errors; nothing written");
+    return std::unexpected("the header has C errors; nothing written");
   }
 
   std::map<std::string, std::vector<std::string>> implement;
@@ -534,20 +539,23 @@ int Generate(Options options, const Overlay* overlay) {
     }
   }
   generator.Collect(unit);
+  if (!generator.Error().empty()) {
+    return std::unexpected(generator.Error());
+  }
   EvaluateMacros(*clang, index, header, arguments, generator,
                  options.string_macros);
   if (!generator.Conflicts().empty()) {
     for (const std::string& line : generator.Conflicts()) {
       std::cerr << line << "\n";
     }
-    throw Failure(
+    return std::unexpected(
         "the overlay contradicts the header's annotations; nothing written");
   }
   if (!generator.Collisions().empty()) {
     for (const std::string& line : generator.Collisions()) {
       std::cerr << line << "\n";
     }
-    throw Failure("Agni name collisions; nothing written");
+    return std::unexpected("Agni name collisions; nothing written");
   }
   const std::string output =
       generator.Render(options.module, options.header.filename().string());
@@ -569,7 +577,7 @@ int Generate(Options options, const Overlay* overlay) {
   file << output;
   file.close();
   if (!file) {
-    throw Failure("cannot write " + out.string());
+    return std::unexpected("cannot write " + out.string());
   }
   std::ostringstream manifest;
   manifest << "# Generated by " << tool_name << " bind-c. Do not edit.\n"
@@ -605,7 +613,7 @@ int Generate(Options options, const Overlay* overlay) {
   manifest_out << manifest.str();
   manifest_out.close();
   if (!manifest_out) {
-    throw Failure("cannot write " + manifest_file.string());
+    return std::unexpected("cannot write " + manifest_file.string());
   }
   ReportSkips(generator.Skips());
   return 0;
@@ -620,20 +628,20 @@ std::optional<std::string> OptionsDigest(
   for (std::string& argument : copy) {
     argv.push_back(argument.data());
   }
-  try {
-    Options options = ParseOptions(static_cast<int>(argv.size()), argv.data());
-    if (options.overlay) {
-      const BoundedRead bytes = ReadBounded(*options.overlay, kOverlayMaxBytes);
-      if (bytes.status != BoundedRead::kOk) {
-        throw Failure("--overlay is unreadable or too large");
-      }
-      options.overlay_digest = TextDigest(bytes.text);
-    }
-    return OptionsDigest(options);
-  } catch (const Failure& failure) {
-    error = failure.what();
+  auto options = ParseOptions(static_cast<int>(argv.size()), argv.data());
+  if (!options) {
+    error = std::move(options.error());
     return std::nullopt;
   }
+  if (options->overlay) {
+    const BoundedRead bytes = ReadBounded(*options->overlay, kOverlayMaxBytes);
+    if (bytes.status != BoundedRead::kOk) {
+      error = "--overlay is unreadable or too large";
+      return std::nullopt;
+    }
+    options->overlay_digest = TextDigest(bytes.text);
+  }
+  return OptionsDigest(*options);
 }
 
 std::optional<CImportResolvedRequest> ResolveCImportRequest(
@@ -644,30 +652,35 @@ std::optional<CImportResolvedRequest> ResolveCImportRequest(
   for (std::string& argument : copy) {
     argv.push_back(argument.data());
   }
-  try {
-    Options options = ParseOptions(static_cast<int>(argv.size()), argv.data());
-    if (options.overlay) {
-      const BoundedRead bytes = ReadBounded(*options.overlay, kOverlayMaxBytes);
-      if (bytes.status != BoundedRead::kOk) {
-        throw Failure("--overlay is unreadable or too large");
-      }
-      options.overlay_digest = TextDigest(bytes.text);
-    }
-    PreparedRequest req = PrepareRequest(options);
-    if (options.cache_dir.empty()) {
-      throw Failure("--cache-dir is required for resolve_c_import_request");
-    }
-    return CImportResolvedRequest{
-        std::move(req.cache_paths),
-        std::move(req.key_input),
-        std::move(req.roots),
-        options.target,
-        options.module,
-    };
-  } catch (const Failure& failure) {
-    error = failure.what();
+  auto options = ParseOptions(static_cast<int>(argv.size()), argv.data());
+  if (!options) {
+    error = std::move(options.error());
     return std::nullopt;
   }
+  if (options->overlay) {
+    const BoundedRead bytes = ReadBounded(*options->overlay, kOverlayMaxBytes);
+    if (bytes.status != BoundedRead::kOk) {
+      error = "--overlay is unreadable or too large";
+      return std::nullopt;
+    }
+    options->overlay_digest = TextDigest(bytes.text);
+  }
+  auto req = PrepareRequest(*options);
+  if (!req) {
+    error = std::move(req.error());
+    return std::nullopt;
+  }
+  if (options->cache_dir.empty()) {
+    error = "--cache-dir is required for resolve_c_import_request";
+    return std::nullopt;
+  }
+  return CImportResolvedRequest{
+      std::move(req->cache_paths),
+      std::move(req->key_input),
+      std::move(req->roots),
+      options->target,
+      options->module,
+  };
 }
 
 int RunBindC(int argc, char** argv) {
@@ -676,29 +689,28 @@ int RunBindC(int argc, char** argv) {
     Usage(std::cout);
     return 0;
   }
-  Options options;
-  try {
-    options = ParseOptions(argc, argv);
-  } catch (const Failure& failure) {
-    std::cerr << "error: bind-c: " << failure.what() << "\n";
+  auto options = ParseOptions(argc, argv);
+  if (!options) {
+    std::cerr << "error: bind-c: " << options.error() << "\n";
     Usage(std::cerr);
     return 2;
   }
-  try {
-    std::optional<Overlay> overlay;
-    if (options.overlay) {
-      std::string error;
-      overlay = ReadOverlay(*options.overlay, error);
-      if (!overlay) {
-        throw Failure("--overlay: " + error);
-      }
-      options.overlay_digest =
-          TextDigest(ReadBounded(*options.overlay, kOverlayMaxBytes).text);
+  std::optional<Overlay> overlay;
+  if (options->overlay) {
+    std::string error;
+    overlay = ReadOverlay(*options->overlay, error);
+    if (!overlay) {
+      std::cerr << "error: bind-c: --overlay: " << error << "\n";
+      return 1;
     }
-    return Generate(options, overlay ? &*overlay : nullptr);
-  } catch (const Failure& failure) {
-    std::cerr << "error: bind-c: " << failure.what() << "\n";
+    options->overlay_digest =
+        TextDigest(ReadBounded(*options->overlay, kOverlayMaxBytes).text);
+  }
+  auto result = Generate(std::move(*options), overlay ? &*overlay : nullptr);
+  if (!result) {
+    std::cerr << "error: bind-c: " << result.error() << "\n";
     return 1;
   }
+  return *result;
 }
 }  // namespace crux::bind_c

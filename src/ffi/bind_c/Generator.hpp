@@ -61,6 +61,8 @@ class Generator {
 
   const std::vector<std::string>& Collisions() const { return collisions_; }
 
+  const std::string& Error() const { return error_; }
+
   const std::vector<ManifestSkip>& Skips() const { return skips_; }
 
   std::vector<std::string> ManifestItems() const;
@@ -554,6 +556,7 @@ class Generator {
   std::map<std::string, std::array<unsigned long long, 11>>
       guids_;                        // interface -> IID parts
   std::set<std::string> bad_guids_;  // conflicting definitions
+  std::string error_;
 };
 
 void EvaluateMacros(const LibClang& clang, CXIndex index,

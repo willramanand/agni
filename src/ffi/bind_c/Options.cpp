@@ -76,7 +76,7 @@ bool Under(const fs::path& file, const fs::path& root) {
 }
 
 // Parses `bind-c` arguments: `--opt value` or `--opt=value`.
-Options ParseOptions(int argc, char** argv) {
+std::expected<Options, std::string> ParseOptions(int argc, char** argv) {
   Options options;
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
@@ -88,47 +88,89 @@ Options ParseOptions(int argc, char** argv) {
       arg.resize(eq);
       has_value = true;
     }
-    auto take = [&]() -> std::string {
+    std::string take_error;
+    auto take = [&]() -> std::optional<std::string> {
       if (has_value) {
         return value;
       }
       if (i + 1 >= argc) {
-        throw Failure("missing value after " + arg);
+        take_error = "missing value after " + arg;
+        return std::nullopt;
       }
-      return argv[++i];
+      return std::string(argv[++i]);
     };
     if (arg == "--header") {
-      options.raw_header = take();
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.raw_header = std::move(*v);
       options.header = options.raw_header;
     } else if (arg == "--module") {
-      options.module = take();
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.module = std::move(*v);
     } else if (arg == "--target") {
-      options.target = take();
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.target = std::move(*v);
     } else if (arg == "--include") {
-      options.includes.emplace_back(take());
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.includes.emplace_back(std::move(*v));
     } else if (arg == "--define") {
-      options.defines.push_back(take());
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.defines.push_back(std::move(*v));
     } else if (arg == "--sysroot") {
-      options.sysroot = fs::path(take());
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.sysroot = fs::path(std::move(*v));
     } else if (arg == "--system-include") {
-      options.system_includes.emplace_back(take());
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.system_includes.emplace_back(std::move(*v));
     } else if (arg == "--confine") {
       if (options.confine.size() >= 256) {
-        throw Failure("--confine is given at most 256 times");
+        return std::unexpected("--confine is given at most 256 times");
       }
-      options.confine.emplace_back(take());
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.confine.emplace_back(std::move(*v));
     } else if (arg == "--overlay") {
       if (options.overlay) {
-        throw Failure("--overlay is given at most once");
+        return std::unexpected("--overlay is given at most once");
       }
-      options.overlay = fs::path(take());
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.overlay = fs::path(std::move(*v));
     } else if (arg == "--com" && !has_value) {
       options.com = true;
     } else if (arg == "--com-implement") {
       if (options.com_implement.size() >= 4096) {
-        throw Failure("--com-implement is given at most 4096 times");
+        return std::unexpected("--com-implement is given at most 4096 times");
       }
-      const std::string spec = take();
+      auto spec_opt = take();
+      if (!spec_opt) {
+        return std::unexpected(std::move(take_error));
+      }
+      const std::string spec = std::move(*spec_opt);
       const size_t colon = spec.find(':');
       const std::string name = spec.substr(0, colon);
       bool valid = AsciiCIdentifier(name);
@@ -141,7 +183,7 @@ Options ParseOptions(int argc, char** argv) {
         }
       }
       if (!valid) {
-        throw Failure(
+        return std::unexpected(
             "--com-implement takes a C interface name, optionally "
             "`:Base1,Base2`");
       }
@@ -149,7 +191,7 @@ Options ParseOptions(int argc, char** argv) {
       if (at == options.com_implement.end() || *at != spec) {
         for (const std::string& other : options.com_implement) {
           if (other.substr(0, other.find(':')) == name) {
-            throw Failure("--com-implement names " + name + " twice");
+            return std::unexpected("--com-implement names " + name + " twice");
           }
         }
         options.com_implement.insert(at, spec);
@@ -158,36 +200,52 @@ Options ParseOptions(int argc, char** argv) {
       options.clang_builtins = true;
     } else if (arg == "--strip-prefix") {
       if (!options.strip_prefix.empty()) {
-        throw Failure("--strip-prefix is given at most once");
+        return std::unexpected("--strip-prefix is given at most once");
       }
-      const std::string prefix = take();
+      auto prefix_opt = take();
+      if (!prefix_opt) {
+        return std::unexpected(std::move(take_error));
+      }
+      const std::string prefix = std::move(*prefix_opt);
       if (!AsciiCIdentifier(prefix)) {
-        throw Failure(
+        return std::unexpected(
             "--strip-prefix takes a non-empty ASCII C identifier prefix");
       }
       options.strip_prefix = prefix;
     } else if (arg == "--dylib-table") {
       if (!options.dylib_table.empty()) {
-        throw Failure("--dylib-table is given at most once");
+        return std::unexpected("--dylib-table is given at most once");
       }
-      const std::string name = take();
+      auto name_opt = take();
+      if (!name_opt) {
+        return std::unexpected(std::move(take_error));
+      }
+      const std::string name = std::move(*name_opt);
       if (!AsciiCIdentifier(name) || name.size() > kDylibTableMaxName ||
           AgniName(name) != name) {
-        throw Failure(
+        return std::unexpected(
             "--dylib-table takes an ASCII identifier of at most 255 bytes that "
             "is not an Agni reserved word or built-in type name");
       }
       options.dylib_table = name;
     } else if (arg == "--out") {
-      options.out = take();
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.out = std::move(*v);
     } else if (arg == "--timeout") {
-      const std::string seconds = take();
+      auto seconds_opt = take();
+      if (!seconds_opt) {
+        return std::unexpected(std::move(take_error));
+      }
+      const std::string seconds = std::move(*seconds_opt);
       unsigned parsed = 0;
       const auto [end, error] = std::from_chars(
           seconds.data(), seconds.data() + seconds.size(), parsed);
       if (error != std::errc() || end != seconds.data() + seconds.size() ||
           parsed == 0 || parsed > 86400) {
-        throw Failure("--timeout takes whole seconds from 1 to 86400");
+        return std::unexpected("--timeout takes whole seconds from 1 to 86400");
       }
       options.timeout_seconds = parsed;
     } else if (arg == "--cimport" && !has_value) {
@@ -204,38 +262,66 @@ Options ParseOptions(int argc, char** argv) {
       options.clang_fallback = true;
       options.force_clang_fallback = true;
     } else if (arg == "--caller-dir") {
-      options.caller_dir = fs::path(take());
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.caller_dir = fs::path(std::move(*v));
     } else if (arg == "--cache-dir") {
-      options.cache_dir = fs::path(take());
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.cache_dir = fs::path(std::move(*v));
     } else if (arg == "--clang-bin") {
-      options.clang_bin = take();
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.clang_bin = std::move(*v);
     } else if (arg == "--pkg-config") {
-      options.pkg_configs.push_back(take());
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.pkg_configs.push_back(std::move(*v));
     } else if (arg == "--pkg-config-bin") {
-      options.pkg_config_bin = take();
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.pkg_config_bin = std::move(*v);
     } else if (arg == "--env-include") {
-      options.env_includes.push_back(take());
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.env_includes.push_back(std::move(*v));
     } else if (arg == "--env-system-include") {
-      options.env_system_includes.push_back(take());
+      auto v = take();
+      if (!v) {
+        return std::unexpected(std::move(take_error));
+      }
+      options.env_system_includes.push_back(std::move(*v));
     } else {
-      throw Failure("unknown bind-c option (see " + std::string(tool_name) +
-                    " bind-c --help)");
+      return std::unexpected("unknown bind-c option (see " +
+                             std::string(tool_name) + " bind-c --help)");
     }
   }
   if (options.header.empty() || options.module.empty() ||
       options.target.empty() ||
       (options.out.empty() && options.cache_dir.empty())) {
-    throw Failure(
+    return std::unexpected(
         "--header, --module, --target and --out (or --cache-dir) are required");
   }
   if (!ModulePathOk(options.module)) {
-    throw Failure(
+    return std::unexpected(
         "--module must be an Agni module path (identifiers joined by ::)");
   }
   for (const std::string& define : options.defines) {
     const size_t eq = define.find('=');
     if (!AsciiCIdentifier(std::string_view(define).substr(0, eq))) {
-      throw Failure(
+      return std::unexpected(
           "--define takes NAME or NAME=VALUE with an ASCII C identifier NAME");
     }
   }

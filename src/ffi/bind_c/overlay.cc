@@ -11,7 +11,16 @@
 #include <tuple>
 
 #include "platform/files.h"
+#ifndef TOML_EXCEPTIONS
+#define TOML_EXCEPTIONS 0
+#endif
+// Keep bind-c's TOML_EXCEPTIONS=0 instantiation in its own namespace so
+// toml++'s utf8_reader_interface vtable (outside impl_ex/impl_noex) cannot
+// COMDAT-collide with TOML_EXCEPTIONS=1 translation units.
+#define toml crux_bind_c_toml
 #include "toml_include.hpp"
+#undef toml
+namespace toml = crux_bind_c_toml;
 
 namespace crux::bind_c {
 namespace {
@@ -165,14 +174,13 @@ std::optional<Overlay> ParseOverlay(std::string_view text, std::string& error) {
     error = "overlay exceeds 8 MiB";
     return std::nullopt;
   }
-  toml::table doc;
-  try {
-    doc = toml::parse(text);
-  } catch (const toml::parse_error& failure) {
-    error =
-        "invalid TOML at line " + std::to_string(failure.source().begin.line);
+  toml::parse_result parsed = toml::parse(text);
+  if (!parsed) {
+    error = "invalid TOML at line " +
+            std::to_string(parsed.error().source().begin.line);
     return std::nullopt;
   }
+  toml::table doc = std::move(parsed).table();
   Reader read{error};
   if (!read.Keys(doc, "overlay",
                  {"schema", "param", "result", "interface", "status", "unsafe",

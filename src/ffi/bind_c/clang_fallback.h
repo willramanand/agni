@@ -7,13 +7,13 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <optional>
 #include <set>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -749,10 +749,10 @@ class FallbackTranslator {
         windows_(std::string_view(target.os) == "windows"),
         long64_(!windows_ && target.pointer_bits == 64) {}
 
-  FallbackResult Run() {
+  [[nodiscard]] std::expected<FallbackResult, std::string> Run() {
     const std::string clang_bin = FindClangExecutable(opts_.explicit_clang_bin);
     if (clang_bin.empty()) {
-      throw std::runtime_error(
+      return std::unexpected(
           "clang AST fallback needs an absolute Clang 23 path "
           "(AGNI_CLANG)");
     }
@@ -802,13 +802,11 @@ class FallbackTranslator {
     ast_args.push_back(header_canon.string());
 
     const unsigned timeout_ms = opts_.timeout_seconds * 1000U;
-    ProcessOutput ast_proc;
-    try {
-      ast_proc =
-          CaptureProcess(ast_args, size_t{64} * 1024 * 1024, false, timeout_ms);
-    } catch (const std::exception& ex) {
-      throw std::runtime_error(
-          std::string("clang AST fallback failed to launch: ") + ex.what());
+    auto ast_proc =
+        TryCaptureProcess(ast_args, size_t{64} * 1024 * 1024, false, timeout_ms);
+    if (!ast_proc) {
+      return std::unexpected("clang AST fallback failed to launch: " +
+                             ast_proc.error());
     }
 
     // Security: inspect `-H` header inclusion trace BEFORE checking exit_code /
@@ -818,7 +816,7 @@ class FallbackTranslator {
     std::set<std::pair<size_t, std::string>> manifest_inside;
     RecordManifestInput(header_canon, manifest_inside);
     {
-      std::istringstream err_stream(ast_proc.err);
+      std::istringstream err_stream(ast_proc->err);
       std::string line;
       while (std::getline(err_stream, line)) {
         if (!line.empty() && line.back() == '\r') {
@@ -835,7 +833,7 @@ class FallbackTranslator {
             CanonicalConfinedPath(fs::path(line.substr(dots + 1)));
         if (inc_canon.empty() ||
             !PathWithinAnyRoot(inc_canon, trusted_system_roots)) {
-          throw std::runtime_error(
+          return std::unexpected(
               "header opens a file outside the declared include roots: " +
               line.substr(dots + 1));
         }
@@ -845,9 +843,9 @@ class FallbackTranslator {
         RecordManifestInput(inc_canon, manifest_inside);
       }
     }
-    if (ast_proc.exit_code != 0) {
-      throw std::runtime_error("clang AST fallback failed parsing header:\n" +
-                               ast_proc.err);
+    if (ast_proc->exit_code != 0) {
+      return std::unexpected("clang AST fallback failed parsing header:\n" +
+                             ast_proc->err);
     }
 
     // 3. Macro pass (-E -dM).
@@ -855,11 +853,14 @@ class FallbackTranslator {
     macro_args.push_back("-E");
     macro_args.push_back("-dM");
     macro_args.push_back(header_canon.string());
-    ProcessOutput macro_proc =
-        CaptureProcess(macro_args, size_t{16} * 1024 * 1024, false, timeout_ms);
-    if (macro_proc.exit_code != 0) {
-      throw std::runtime_error("clang -E -dM macro pass failed:\n" +
-                               macro_proc.err);
+    auto macro_proc = TryCaptureProcess(macro_args, size_t{16} * 1024 * 1024,
+                                        false, timeout_ms);
+    if (!macro_proc) {
+      return std::unexpected(macro_proc.error());
+    }
+    if (macro_proc->exit_code != 0) {
+      return std::unexpected("clang -E -dM macro pass failed:\n" +
+                             macro_proc->err);
     }
 
     // 4. Parse AST JSON.
@@ -869,18 +870,18 @@ class FallbackTranslator {
     jlim.m_MaxArray = 500000;
     jlim.m_MaxMembers = 16384;
     jlim.m_MaxNodes = 5000000;
-    auto tu_outcome = Agni::Protocol::TryParseJson(ast_proc.out, jlim);
+    auto tu_outcome = Agni::Protocol::TryParseJson(ast_proc->out, jlim);
     if (!tu_outcome.m_Value) {
-      throw std::runtime_error(tu_outcome.m_Error);
+      return std::unexpected(tu_outcome.m_Error);
     }
     const Agni::Protocol::Json& tu = *tu_outcome.m_Value;
     const Agni::Protocol::Json* inner = tu.Get("inner");
     if (!inner || !inner->IsArray()) {
-      throw std::runtime_error("clang AST JSON missing top-level inner array");
+      return std::unexpected("clang AST JSON missing top-level inner array");
     }
 
     CollectAst(*inner);
-    CollectMacros(macro_proc.out, opened_user_files);
+    CollectMacros(macro_proc->out, opened_user_files);
 
     // Emit incomplete forward structs as opaque only if no complete definition
     // appeared.
@@ -894,8 +895,8 @@ class FallbackTranslator {
     }
 
     if (!collisions_.empty()) {
-      throw std::runtime_error("Agni name collisions in clang fallback:\n" +
-                               collisions_.front());
+      return std::unexpected("Agni name collisions in clang fallback:\n" +
+                             collisions_.front());
     }
 
     const std::string cx_output = RenderCx();
@@ -938,7 +939,7 @@ class FallbackTranslator {
           << "\nname = " << TomlQuote(sk.name)
           << "\nreason = " << TomlQuote(sk.reason) << "\n";
     }
-    return {cx_output, man.str(), skips_};
+    return FallbackResult{cx_output, man.str(), skips_};
   }
 
  private:
@@ -974,36 +975,35 @@ class FallbackTranslator {
         "-target", TargetTriple(),        "-E", "-Wp,-v",
         "-"};
     std::string empty_in;
-    try {
-      const ProcessOutput out =
-          CaptureProcess(args, size_t{1024} * 1024, false, 15000, &empty_in);
-      std::istringstream iss(out.err);
-      std::string line;
-      bool in_list = false;
-      while (std::getline(iss, line)) {
-        if (!line.empty() && line.back() == '\r') {
-          line.pop_back();
+    const auto out =
+        TryCaptureProcess(args, size_t{1024} * 1024, false, 15000, &empty_in);
+    if (!out) {
+      return res;
+    }
+    std::istringstream iss(out->err);
+    std::string line;
+    bool in_list = false;
+    while (std::getline(iss, line)) {
+      if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+      }
+      if (line.find("#include <...> search starts here:") !=
+          std::string::npos) {
+        in_list = true;
+        continue;
+      }
+      if (in_list) {
+        if (line.find("End of search list.") != std::string::npos) {
+          break;
         }
-        if (line.find("#include <...> search starts here:") !=
-            std::string::npos) {
-          in_list = true;
-          continue;
-        }
-        if (in_list) {
-          if (line.find("End of search list.") != std::string::npos) {
-            break;
-          }
-          const std::string trimmed = TrimCopy(line);
-          if (!trimmed.empty()) {
-            const fs::path p = CanonicalConfinedPath(fs::path(trimmed));
-            if (!p.empty()) {
-              res.push_back(p);
-            }
+        const std::string trimmed = TrimCopy(line);
+        if (!trimmed.empty()) {
+          const fs::path p = CanonicalConfinedPath(fs::path(trimmed));
+          if (!p.empty()) {
+            res.push_back(p);
           }
         }
       }
-    } catch (...) {
-      res.clear();
     }
     return res;
   }

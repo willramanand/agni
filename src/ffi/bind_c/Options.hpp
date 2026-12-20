@@ -2,10 +2,10 @@
 #define AGNI_SRC_FFI_BIND_C_OPTIONS_HPP_
 
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <iosfwd>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -80,10 +80,6 @@ inline constexpr size_t kDylibTableMaxFields = 65536;
 inline constexpr size_t kDylibTableMaxSymbol = 1024;
 inline constexpr size_t kDylibTableMaxName = 255;
 
-struct Failure : std::runtime_error {
-  using std::runtime_error::runtime_error;
-};
-
 bool AsciiCIdentifier(std::string_view name);
 bool ReservedTypeName(const std::string& name);
 
@@ -102,7 +98,8 @@ std::string AgniName(const std::string& c_name);
 bool ModulePathOk(std::string_view path);
 fs::path CanonicalOrEmpty(const fs::path& path);
 bool Under(const fs::path& file, const fs::path& root);
-Options ParseOptions(int argc, char** argv);
+[[nodiscard]] std::expected<Options, std::string> ParseOptions(int argc,
+                                                               char** argv);
 void Usage(std::ostream& out);
 
 }  // namespace crux::bind_c

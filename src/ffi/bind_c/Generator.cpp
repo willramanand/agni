@@ -62,10 +62,15 @@ void Generator::Collect(CXTranslationUnit unit) {
   clang_.clang_visitChildren(
       clang_.clang_getTranslationUnitCursor(unit),
       [](CXCursor cursor, CXCursor, CXClientData data) {
-        static_cast<Generator*>(data)->TopLevel(cursor);
-        return kCxChildVisitContinue;
+        auto* self = static_cast<Generator*>(data);
+        self->TopLevel(cursor);
+        return self->Error().empty() ? kCxChildVisitContinue
+                                     : kCxChildVisitBreak;
       },
       this);
+  if (!error_.empty()) {
+    return;
+  }
   // Anonymous enums no typedef named: their constants become `pub const`.
   for (const auto& [where, cursor] : anonymous_enums_) {
     if (!enums_.contains(where)) {
@@ -452,8 +457,10 @@ void Generator::TableField(const std::string& agni_name, const std::string& symb
     return;
   }
   if (table_fields_.size() >= kDylibTableMaxFields) {
-    throw Failure(
-        "--dylib-table: the header binds more than 65536 functions");
+    if (error_.empty()) {
+      error_ = "--dylib-table: the header binds more than 65536 functions";
+    }
+    return;
   }
   std::string field;
   if (agni_name != symbol) {

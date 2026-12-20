@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <charconv>
-#include <exception>
+#include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <system_error>
 
 #include "base/hash.h"
@@ -12,7 +14,6 @@
 #include "ffi/bind_c/libclang.h"
 #include "ffi/c_interop_config.h"
 #include "native_tools.hpp"
-#include "platform/cache_location.h"
 #include "platform/files.h"
 
 namespace crux::bind_c {
@@ -123,13 +124,59 @@ std::string StatStamp(const fs::path& library) {
          std::to_string(time.time_since_epoch().count());
 }
 
+std::optional<fs::path> ReadEnvPathNoThrow(const char* name) {
+#ifdef _WIN32
+  const std::wstring wide(name, name + std::strlen(name));
+  wchar_t* value = nullptr;
+  size_t size = 0;
+  const auto status = _wdupenv_s(&value, &size, wide.c_str());
+  std::unique_ptr<wchar_t, decltype(&std::free)> storage(value, &std::free);
+  if (status || !value || !*value) {
+    return std::nullopt;
+  }
+  return fs::path(value);
+#else
+  const char* value = std::getenv(name);
+  if (!value || !*value) {
+    return std::nullopt;
+  }
+  return fs::path(value);
+#endif
+}
+
+fs::path LocateCacheSecretDir() {
+  if (const auto file =
+          ReadEnvPathNoThrow("AGNI_INTERNAL_CACHE_SECRET_FILE")) {
+    if (!file->is_absolute() || !file->has_filename()) {
+      return {};
+    }
+    return file->parent_path();
+  }
+#ifdef _WIN32
+  const auto local = ReadEnvPathNoThrow("LOCALAPPDATA");
+  if (!local || !local->is_absolute()) {
+    return {};
+  }
+  return *local / "agni";
+#else
+  if (const auto xdg = ReadEnvPathNoThrow("XDG_CACHE_HOME");
+      xdg && xdg->is_absolute()) {
+    return *xdg / "agni";
+  }
+  const auto home = ReadEnvPathNoThrow("HOME");
+  if (!home || !home->is_absolute()) {
+    return {};
+  }
+  return *home / ".cache" / "agni";
+#endif
+}
+
 fs::path LibclangMemoFile(const fs::path& library) {
-  try {
-    return CacheSecretPath().parent_path() /
-           ("libclang-" + HashHex(library.generic_string()).substr(0, 16));
-  } catch (const std::exception&) {
+  const fs::path dir = LocateCacheSecretDir();
+  if (dir.empty()) {
     return {};  // no locatable cache directory: no memo
   }
+  return dir / ("libclang-" + HashHex(library.generic_string()).substr(0, 16));
 }
 
 }  // namespace

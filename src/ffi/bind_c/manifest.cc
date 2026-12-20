@@ -5,7 +5,6 @@
 
 #include <cstdint>
 #include <cstdlib>
-#include <exception>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -21,7 +20,16 @@
 #include "platform/files.h"
 #include "platform/subprocess.h"
 #include "support/tool_name.h"
+#ifndef TOML_EXCEPTIONS
+#define TOML_EXCEPTIONS 0
+#endif
+// Keep bind-c's TOML_EXCEPTIONS=0 instantiation in its own namespace so
+// toml++'s utf8_reader_interface vtable (outside impl_ex/impl_noex) cannot
+// COMDAT-collide with TOML_EXCEPTIONS=1 translation units.
+#define toml crux_bind_c_toml
 #include "toml_include.hpp"
+#undef toml
+namespace toml = crux_bind_c_toml;
 
 namespace crux::bind_c {
 namespace fs = std::filesystem;
@@ -161,14 +169,13 @@ std::optional<Manifest> ParseManifest(std::string_view text,
     error = "manifest exceeds 16 MiB";
     return std::nullopt;
   }
-  toml::table doc;
-  try {
-    doc = toml::parse(text);
-  } catch (const toml::parse_error& failure) {
+  toml::parse_result parsed = toml::parse(text);
+  if (!parsed) {
     error = "invalid TOML at line ";
-    error += std::to_string(failure.source().begin.line);
+    error += std::to_string(parsed.error().source().begin.line);
     return std::nullopt;
   }
+  toml::table doc = std::move(parsed).table();
   const auto version = doc["schema_version"].value_exact<int64_t>();
   if (!version) {
     error = "schema_version missing or not an integer";
@@ -698,19 +705,17 @@ std::optional<ResolvedPkgConfig> ResolvePkgConfig(
     }
     args.push_back(spec);
   }
-  ProcessOutput proc;
-  try {
-    proc = CaptureProcess(args, size_t{1024} * 1024, false, timeout_ms);
-  } catch (const std::exception& ex) {
-    error = std::string("pkg-config invocation failed: ") + ex.what();
+  auto proc = TryCaptureProcess(args, size_t{1024} * 1024, false, timeout_ms);
+  if (!proc) {
+    error = "pkg-config invocation failed: " + proc.error();
     return std::nullopt;
   }
-  if (proc.exit_code != 0) {
-    error = "pkg-config failed (exit " + std::to_string(proc.exit_code) +
-            "): " + proc.err;
+  if (proc->exit_code != 0) {
+    error = "pkg-config failed (exit " + std::to_string(proc->exit_code) +
+            "): " + proc->err;
     return std::nullopt;
   }
-  return ParsePkgConfigFlags(proc.out, error);
+  return ParsePkgConfigFlags(proc->out, error);
 }
 
 std::string ComputeCImportRequestKey(const CImportRequestKeyInput& input) {
