@@ -64,11 +64,11 @@ std::string ResponseFileBytes(const std::string& text) {
 
 std::size_t LinkResponseThreshold() {
   constexpr std::size_t kFallback = 30000;
-  const auto raw = EnvironmentValue("AGNI_INTERNAL_LINK_RSP_THRESHOLD");
-  if (!raw || raw->empty()) {
+  const auto raw = TryEnvironmentValue("AGNI_INTERNAL_LINK_RSP_THRESHOLD");
+  if (!raw || !*raw || (*raw)->empty()) {
     return kFallback;
   }
-  const char* value = raw->c_str();
+  const char* value = (*raw)->c_str();
   // strtoull skips leading spaces and accepts a sign (" -1" wraps): digits
   // only.
   if (*value < '0' || *value > '9') {

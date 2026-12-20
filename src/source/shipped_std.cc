@@ -14,7 +14,11 @@ namespace crux {
 
 bool native_tools::development() {
   static const bool located = [] {
-    const auto dir = ExecutablePath().parent_path();
+    const auto exe = TryExecutablePath();
+    if (!exe) {
+      return false;
+    }
+    const auto dir = exe->parent_path();
     if (!dir.is_absolute()) {
       return false;
     }
@@ -44,7 +48,11 @@ bool native_tools::development() {
 const std::filesystem::path& shipped_std_root() {
   namespace fs = std::filesystem;
   static const fs::path root = []() -> fs::path {
-    const auto dir = ExecutablePath().parent_path();
+    const auto exe = TryExecutablePath();
+    if (!exe) {
+      return {};
+    }
+    const auto dir = exe->parent_path();
     if (!dir.is_absolute()) {
       return {};
     }

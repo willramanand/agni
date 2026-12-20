@@ -115,9 +115,11 @@ size_t HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot,
   std::vector<std::function<void()>> undo_steps;
 
   auto abort_all = [&](const char* why = nullptr) -> size_t {
-    if (why && EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
-                   std::optional<std::string>("1")) {
-      std::fprintf(stderr, "[pkg-snap] abort_all: %s\n", why);
+    if (why) {
+      if (const auto trace = TryEnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP");
+          trace && *trace == "1") {
+        std::fprintf(stderr, "[pkg-snap] abort_all: %s\n", why);
+      }
     }
     for (auto it = undo_steps.rbegin(); it != undo_steps.rend(); ++it) {
       (*it)();

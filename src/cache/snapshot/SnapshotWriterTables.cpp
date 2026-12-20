@@ -182,8 +182,9 @@ bool WriteProgramConformanceTables(
                 })) {
               continue;
             }
-            if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
-                std::optional<std::string>("1")) {
+            if (const auto trace =
+                    TryEnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP");
+                trace && *trace == "1") {
               std::fprintf(stderr,
                            "[pkg-snap] drop conf head missing owner: %s|%s\n",
                            target.c_str(), head.first.c_str());
@@ -212,8 +213,9 @@ bool WriteProgramConformanceTables(
             for (const auto& argument : arguments) {
               if (!CollectTypeStdModules(argument, program, ptrs, pure_nominals,
                                          instance_deps, deps)) {
-                if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
-                    std::optional<std::string>("1")) {
+                if (const auto trace =
+                        TryEnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP");
+                    trace && *trace == "1") {
                   std::fprintf(stderr, "[pkg-snap] drop conf arg collect: %s\n",
                                target.c_str());
                 }
@@ -225,8 +227,9 @@ bool WriteProgramConformanceTables(
         }
       }
       if (!aw.ok || bw.failed_) {
-        if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
-            std::optional<std::string>("1")) {
+        if (const auto trace =
+                TryEnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP");
+            trace && *trace == "1") {
           std::fprintf(stderr, "[pkg-snap] drop conf aw: %s\n", target.c_str());
         }
         return false;

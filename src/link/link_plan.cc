@@ -172,7 +172,9 @@ std::expected<std::vector<std::string>, std::string> ExpandLinkLine(
     // search list after passing those directories individually to lld-link.
     // With no complete SDK leave its normal VS/Windows discovery enabled.
     arguments.emplace_back("/lldignoreenv");
-    const auto libs = EnvironmentValue("LIB").value_or("");
+    const auto libs_env = TryEnvironmentValue("LIB");
+    const std::string libs =
+        (libs_env && *libs_env) ? **libs_env : std::string{};
     std::string_view remaining(libs);
     bool crt = false, ucrt = false, sdk = false;
     while (!remaining.empty()) {

@@ -42,9 +42,13 @@ std::optional<std::string> SerializeSnapshotImpl(
     const fs::path& root_dir, const PtrLookup& ptrs,
     const std::vector<size_t>& owned_unit_indices,
     const StdSnapshot* existing_to_merge, bool is_pkg_mode) {
-  const bool trace_pkg =
-      is_pkg_mode && EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
-                         std::optional<std::string>("1");
+  const bool trace_pkg = [&] {
+    if (!is_pkg_mode) {
+      return false;
+    }
+    const auto trace = TryEnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP");
+    return trace && *trace == "1";
+  }();
   auto fail_snap = [&](const char* why) -> std::optional<std::string> {
     if (trace_pkg) {
       std::fprintf(stderr, "[pkg-snap] fail_snap: %s\n", why);
@@ -56,9 +60,14 @@ std::optional<std::string> SerializeSnapshotImpl(
     return fail_snap("empty_or_too_many_units");
   }
 
-  const bool strict_std_audit =
-      !is_pkg_mode && EnvironmentValue("AGNI_INTERNAL_STD_SNAPSHOT_STRICT") ==
-                          std::optional<std::string>("1");
+  const bool strict_std_audit = [&] {
+    if (is_pkg_mode) {
+      return false;
+    }
+    const auto strict =
+        TryEnvironmentValue("AGNI_INTERNAL_STD_SNAPSHOT_STRICT");
+    return strict && *strict == "1";
+  }();
 
   // Refuse if any owned unit had diagnostics, warnings, summary-skipped bodies
   // or embeds â€” a snapshot must be 100% clean, complete, and self-contained.
@@ -138,8 +147,9 @@ std::optional<std::string> SerializeSnapshotImpl(
     AstWriter aw{bw, ptrs, true};
     aw.WriteUnitBlob(u, is_pkg_mode);
     if (!aw.ok || bw.failed_) {
-      if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
-          std::optional<std::string>("1")) {
+      if (const auto trace =
+              TryEnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP");
+          trace && *trace == "1") {
         std::fprintf(stderr, "[pkg-snap] drop unit blob: %s\n",
                      u.module.name.c_str());
       }

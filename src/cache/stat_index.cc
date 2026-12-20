@@ -134,10 +134,9 @@ std::optional<std::string_view> StatNextWord(std::string_view& line) {
 }  // namespace
 
 bool StatIndexBypassed() {
-  return EnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL") ==
-             std::optional<std::string>("1") ||
-         EnvironmentValue("AGNI_INTERNAL_NO_STAT_CACHE") ==
-             std::optional<std::string>("1");
+  const auto verify = TryEnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL");
+  const auto no_cache = TryEnvironmentValue("AGNI_INTERNAL_NO_STAT_CACHE");
+  return (verify && *verify == "1") || (no_cache && *no_cache == "1");
 }
 
 std::optional<std::string> FormatStatIndex(

@@ -40,15 +40,16 @@ inline fs::path regular(const fs::path& path, bool preserve_leaf = false) {
 
 inline fs::path select_tool(const char* key, const char* configured, const char* windows,
                             const char* linux_name) {
-    if (const auto requested = EnvironmentValue(key)) {
-        return regular(*requested, true);
+    if (const auto requested = TryEnvironmentValue(key); requested && *requested) {
+        return regular(**requested, true);
     }
     if (development()) {
         return regular(configured, true);
     }
 #ifdef _WIN32
     (void)linux_name;
-    const fs::path root = EnvironmentValue("ProgramFiles").value_or("");
+    const auto root_env = TryEnvironmentValue("ProgramFiles");
+    const fs::path root = (root_env && *root_env) ? **root_env : std::string{};
     return root.is_absolute() ? regular(root / "LLVM" / "bin" / windows, true) : fs::path{};
 #elif defined(__linux__)
     (void)windows;
@@ -86,14 +87,15 @@ inline fs::path library(bool frontend, bool preserve_leaf = false) {
         return regular(file, preserve_leaf);
     };
     const char* key = frontend ? "AGNI_LIBCLANG" : "AGNI_LLVM_LIBRARY";
-    if (const auto requested = EnvironmentValue(key)) {
-        return select_file(*requested);
+    if (const auto requested = TryEnvironmentValue(key); requested && *requested) {
+        return select_file(**requested);
     }
     if (development()) {
         return select_file(frontend ? CRUX_LIBCLANG_LIBRARY : CRUX_LLVM_LIBRARY);
     }
 #ifdef _WIN32
-    const fs::path root = EnvironmentValue("ProgramFiles").value_or("");
+    const auto root_env = TryEnvironmentValue("ProgramFiles");
+    const fs::path root = (root_env && *root_env) ? **root_env : std::string{};
     if (root.is_absolute()) {
         return select_file(root / "LLVM" / "bin" / (frontend ? "libclang.dll" : "LLVM-C.dll"));
     }
@@ -124,8 +126,8 @@ inline bool use_captured_sdk() {
         return false;
     }
     const auto same_driver = [](const char* key, const char* configured) {
-        const auto value = EnvironmentValue(key);
-        return !value || (!value->empty() && fs::path(*value) == fs::path(configured));
+        const auto value = TryEnvironmentValue(key);
+        return !value || !*value || (!(*value)->empty() && fs::path(**value) == fs::path(configured));
     };
     return same_driver("AGNI_CLANG", CRUX_CLANG_PATH) && same_driver("AGNI_LLD", CRUX_LINKER_PATH);
 }

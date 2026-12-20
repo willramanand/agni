@@ -9,8 +9,10 @@
 namespace crux {
 
 std::ostream* DefaultScanReport() {
-  static const bool kReport =
-      EnvironmentValue("AGNI_INTERNAL_TYPE_SCAN").value_or("") == "1";
+  static const bool kReport = [] {
+    const auto env = TryEnvironmentValue("AGNI_INTERNAL_TYPE_SCAN");
+    return env && *env == "1";
+  }();
   return kReport ? &std::cerr : nullptr;
 }
 

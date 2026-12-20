@@ -221,19 +221,21 @@ bool resolve_color(std::string_view flag, bool json, bool for_stdout) {
     if (flag == "never") {
         return false;
     }
-    if (const auto env_color = AgniEnv("COLOR"); env_color && !env_color->empty()) {
-        if (*env_color == "always") {
+    if (const auto env_color = TryAgniEnv("COLOR");
+        env_color && *env_color && !(*env_color)->empty()) {
+        if (**env_color == "always") {
             (void)enable_terminal_vt(for_stdout);
             return true;
         }
-        if (*env_color == "never") {
+        if (**env_color == "never") {
             return false;
         }
     }
-    if (const auto no_color = EnvironmentValue("NO_COLOR"); no_color && !no_color->empty()) {
+    if (const auto no_color = TryEnvironmentValue("NO_COLOR");
+        no_color && *no_color && !(*no_color)->empty()) {
         return false;
     }
-    if (const auto term = EnvironmentValue("TERM"); term && *term == "dumb") {
+    if (const auto term = TryEnvironmentValue("TERM"); term && *term == "dumb") {
         return false;
     }
     const bool is_tty = for_stdout ? stdout_terminal() : StderrIsTerminal();
@@ -248,9 +250,9 @@ DiagnosticStyle resolve_diagnostic_style(std::string_view style_flag, std::strin
     if (json) {
         return DiagnosticStyle::Short;
     }
-    const auto env_style = AgniEnv("DIAGNOSTIC_STYLE");
-    if ((style_flag.empty() || style_flag == "auto") && env_style) {
-        style_flag = *env_style;
+    const auto env_style = TryAgniEnv("DIAGNOSTIC_STYLE");
+    if ((style_flag.empty() || style_flag == "auto") && env_style && *env_style) {
+        style_flag = **env_style;
     }
     if (style_flag == "rich") {
         return DiagnosticStyle::Rich;
@@ -261,7 +263,7 @@ DiagnosticStyle resolve_diagnostic_style(std::string_view style_flag, std::strin
     if (style_flag == "short") {
         return DiagnosticStyle::Short;
     }
-    const auto env_color = AgniEnv("COLOR");
+    const auto env_color = TryAgniEnv("COLOR");
     return StderrIsTerminal() || color_flag == "always" || (env_color && *env_color == "always")
                ? DiagnosticStyle::Rich
                : DiagnosticStyle::Short;

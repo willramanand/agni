@@ -39,13 +39,14 @@ namespace fs = std::filesystem;
 
 namespace {
 bool JobserverDisabled() {
-  const auto val = EnvironmentValue("AGNI_INTERNAL_JOBSERVER");
-  return val && (*val == "0" || *val == "off");
+  const auto val = TryEnvironmentValue("AGNI_INTERNAL_JOBSERVER");
+  return val && *val && (**val == "0" || **val == "off");
 }
 
 size_t MaxGlobalJobs(bool& custom) {
-  if (const auto env = AgniEnv("MAX_GLOBAL_JOBS"); env && !env->empty()) {
-    if (const auto parsed = Agni::ParseCount(*env); parsed && *parsed > 0) {
+  if (const auto env = TryAgniEnv("MAX_GLOBAL_JOBS");
+      env && *env && !(*env)->empty()) {
+    if (const auto parsed = Agni::ParseCount(**env); parsed && *parsed > 0) {
       custom = true;
       return std::clamp<size_t>(*parsed, 1, 1024);
     }
@@ -57,16 +58,17 @@ size_t MaxGlobalJobs(bool& custom) {
 }
 
 fs::path DefaultJobserverDir(bool custom, size_t cap) {
-  if (const auto override_dir = EnvironmentValue("AGNI_INTERNAL_JOBSERVER_DIR");
-      override_dir && !override_dir->empty()) {
-    return fs::path(*override_dir);
+  if (const auto override_dir =
+          TryEnvironmentValue("AGNI_INTERNAL_JOBSERVER_DIR");
+      override_dir && *override_dir && !(*override_dir)->empty()) {
+    return fs::path(**override_dir);
   }
   const std::string leaf = custom ? ("agni-jobserver-v1-" + std::to_string(cap))
                                   : std::string("agni-jobserver-v1");
 #ifdef _WIN32
-  if (const auto local = EnvironmentValue("LOCALAPPDATA");
-      local && !local->empty()) {
-    return fs::path(*local) / "agni" / leaf;
+  if (const auto local = TryEnvironmentValue("LOCALAPPDATA");
+      local && *local && !(*local)->empty()) {
+    return fs::path(**local) / "agni" / leaf;
   }
   std::error_code ec;
   const fs::path temp = fs::temp_directory_path(ec);
@@ -75,12 +77,13 @@ fs::path DefaultJobserverDir(bool custom, size_t cap) {
   }
   return temp / leaf;
 #else
-  if (const auto xdg = EnvironmentValue("XDG_RUNTIME_DIR");
-      xdg && !xdg->empty()) {
-    return fs::path(*xdg) / leaf;
+  if (const auto xdg = TryEnvironmentValue("XDG_RUNTIME_DIR");
+      xdg && *xdg && !(*xdg)->empty()) {
+    return fs::path(**xdg) / leaf;
   }
-  if (const auto home = EnvironmentValue("HOME"); home && !home->empty()) {
-    return fs::path(*home) / ".cache" / "agni" /
+  if (const auto home = TryEnvironmentValue("HOME");
+      home && *home && !(*home)->empty()) {
+    return fs::path(**home) / ".cache" / "agni" /
            (leaf + "-" + std::to_string(::geteuid()));
   }
   return fs::path("/tmp") / (leaf + "-" + std::to_string(::geteuid()));

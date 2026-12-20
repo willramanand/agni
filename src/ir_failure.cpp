@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <stdexcept>
 #include <string>
 
 namespace crux {
@@ -111,6 +112,8 @@ std::filesystem::path failed_ir_path(const std::filesystem::path& slot) {
     return slot / "failed-module.ll";
 }
 void save_failed_ir(const std::filesystem::path& staged, const std::filesystem::path& dump) {
-    PublishFile(staged, dump);
+    if (const auto res = TryPublishFile(staged, dump); !res) {
+        throw std::runtime_error(res.error());
+    }
 }
 } // namespace crux

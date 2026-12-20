@@ -54,7 +54,10 @@ bool ModuleLoader::Fetch(Fetched& fetched) const {
   // Test hook (P2 b6): AGNI_INTERNAL_PREFETCH_FAULT=<file name> skips this
   // guess so test_prefetch_fault_refetches shows the walk asks the filesystem
   // itself.
-  static const auto kFault = EnvironmentValue("AGNI_INTERNAL_PREFETCH_FAULT");
+  static const auto kFault = [] {
+    const auto value = TryEnvironmentValue("AGNI_INTERNAL_PREFETCH_FAULT");
+    return value ? *value : std::optional<std::string>{};
+  }();
   if (kFault && path.filename().string() == *kFault) {
     return false;
   }
@@ -243,7 +246,10 @@ void ModuleLoader::Prefetch() {
       }
     }
   }
-  static const auto kFault = EnvironmentValue("AGNI_INTERNAL_PREFETCH_FAULT");
+  static const auto kFault = [] {
+    const auto value = TryEnvironmentValue("AGNI_INTERNAL_PREFETCH_FAULT");
+    return value ? *value : std::optional<std::string>{};
+  }();
   std::set<fs::path> seen;
   std::set<fs::path> full_wanted;
   std::unordered_map<std::string, std::set<std::string>> symbol_wanted;

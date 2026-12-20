@@ -93,9 +93,10 @@ std::optional<fs::path> EnvPath(const char* name) {
   return value && *value ? std::optional<fs::path>(fs::path(value))
                          : std::nullopt;
 #else
-  const auto value = EnvironmentValue(name);
-  return value && !value->empty() ? std::optional<fs::path>(fs::path(*value))
-                                  : std::nullopt;
+  const auto value = TryEnvironmentValue(name);
+  return value && *value && !(*value)->empty()
+             ? std::optional<fs::path>(fs::path(**value))
+             : std::nullopt;
 #endif
 }
 
@@ -250,11 +251,12 @@ class StdCacheLock {
 }  // namespace
 
 uint64_t ResolveStdlibCacheMaxBytes() {
-  if (const auto raw = AgniEnv("STD_CACHE_MAX_MIB"); raw && !raw->empty()) {
-    if (*raw == "0") {
+  if (const auto raw = TryAgniEnv("STD_CACHE_MAX_MIB");
+      raw && *raw && !(*raw)->empty()) {
+    if (**raw == "0") {
       return 0;
     }
-    if (const auto mib = ParseU64(*raw, uint64_t{1} << 20); mib && *mib > 0) {
+    if (const auto mib = ParseU64(**raw, uint64_t{1} << 20); mib && *mib > 0) {
       return *mib << 20U;
     }
   }
@@ -263,19 +265,21 @@ uint64_t ResolveStdlibCacheMaxBytes() {
 
 std::optional<fs::path> ResolveStdlibCacheDir(bool no_incremental,
                                               bool verify_incremental) {
+  const auto verify_env =
+      TryEnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL");
   if (no_incremental || verify_incremental ||
-      EnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL") ==
-          std::optional<std::string>("1")) {
+      (verify_env && *verify_env == "1")) {
     return std::nullopt;
   }
-  if (const auto raw = AgniEnv("STD_CACHE"); raw && !raw->empty()) {
-    if (AsciiIequals(*raw, "off") || *raw == "0" ||
-        AsciiIequals(*raw, "false")) {
+  if (const auto raw = TryAgniEnv("STD_CACHE");
+      raw && *raw && !(*raw)->empty()) {
+    if (AsciiIequals(**raw, "off") || **raw == "0" ||
+        AsciiIequals(**raw, "false")) {
       return std::nullopt;
     }
     // Prefer wide path on Windows for non-ASCII paths.
     const auto configured = EnvPath("AGNI_STD_CACHE");
-    const fs::path chosen = configured ? *configured : fs::path(*raw);
+    const fs::path chosen = configured ? *configured : fs::path(**raw);
     std::error_code ec;
     const auto abs = fs::absolute(chosen, ec);
     if (ec || abs.empty()) {

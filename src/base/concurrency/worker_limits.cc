@@ -39,8 +39,8 @@ namespace crux {
 namespace {
 std::atomic<size_t> frontend_jobs{0};
 std::optional<size_t> EnvJobsOverride() {
-  if (const auto forced = AgniEnv("JOBS")) {
-    if (const auto parsed = Agni::ParseCount(*forced); parsed && *parsed > 0) {
+  if (const auto forced = TryAgniEnv("JOBS"); forced && *forced) {
+    if (const auto parsed = Agni::ParseCount(**forced); parsed && *parsed > 0) {
       return *parsed;
     }
   }
@@ -205,8 +205,8 @@ void SetFrontendJobs(size_t jobs) { frontend_jobs.store(jobs); }
 
 size_t FrontendWorkers(size_t count) {
   size_t jobs = frontend_jobs.load();
-  if (const auto forced = AgniEnv("FRONTEND_THREADS")) {
-    if (const auto parsed = Agni::ParseCount(*forced); parsed && *parsed > 0) {
+  if (const auto forced = TryAgniEnv("FRONTEND_THREADS"); forced && *forced) {
+    if (const auto parsed = Agni::ParseCount(**forced); parsed && *parsed > 0) {
       jobs = *parsed;
     }
   }
@@ -218,12 +218,12 @@ bool HasExplicitJobs() noexcept {
 }
 
 BodyWorkerPolicy ReadBodyWorkerPolicy(std::size_t explicit_jobs) {
-  auto value = AgniEnv("PARALLEL_BODIES");
-  if (value) {
-    for (char& c : *value) {
+  auto value = TryAgniEnv("PARALLEL_BODIES");
+  if (value && *value) {
+    for (char& c : **value) {
       c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
-    if (*value == "off" || *value == "0" || *value == "false") {
+    if (**value == "off" || **value == "0" || **value == "false") {
       return {false, explicit_jobs};
     }
   }

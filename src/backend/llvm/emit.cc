@@ -39,7 +39,8 @@ const HostCpuInfo& GetHostCpuInfo() {
   return kInfo;
 }
 void InitializeLlvmTimePasses(const LlvmApi& api) {
-  if (EnvironmentValue("AGNI_INTERNAL_LLVM_TIME_PASSES").value_or("") != "1") {
+  const auto time_passes = TryEnvironmentValue("AGNI_INTERNAL_LLVM_TIME_PASSES");
+  if (!time_passes || *time_passes != "1") {
     return;
   }
   static std::once_flag once;

@@ -46,20 +46,22 @@ bool present(const fs::path& file) {
 
 fs::path msvc_root() {
     // vswhere also covers custom Visual Studio and Build Tools installations.
-    const fs::path programs = EnvironmentValue("ProgramFiles(x86)").value_or("");
+    const auto programs_env = TryEnvironmentValue("ProgramFiles(x86)");
+    const fs::path programs =
+        (programs_env && *programs_env) ? **programs_env : std::string{};
     const auto where = programs / "Microsoft Visual Studio/Installer/vswhere.exe";
     if (!present(where)) {
         return {};
     }
-    auto result = CaptureProcess({where.string(), "-latest", "-products", "*", "-requires",
-                                  "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property",
-                                  "installationPath", "-utf8"},
-                                 32768, false, 5000);
-    if (result.exit_code || result.truncated || result.out.empty()) {
+    auto result = TryCaptureProcess({where.string(), "-latest", "-products", "*", "-requires",
+                                     "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                                     "-property", "installationPath", "-utf8"},
+                                    32768, false, 5000);
+    if (!result || result->exit_code || result->truncated || result->out.empty()) {
         return {};
     }
-    result.out.erase(result.out.find_last_not_of("\r\n") + 1);
-    const fs::path root(std::u8string(result.out.begin(), result.out.end()));
+    result->out.erase(result->out.find_last_not_of("\r\n") + 1);
+    const fs::path root(std::u8string(result->out.begin(), result->out.end()));
     if (!root.is_absolute()) {
         return {};
     }

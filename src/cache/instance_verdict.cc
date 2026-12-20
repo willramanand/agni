@@ -50,8 +50,9 @@ size_t InstanceVerdictSizeBound(size_t entries) {
 
 bool InstanceVerdictCacheEnabled() {
   if (const auto val =
-          EnvironmentValue("AGNI_INTERNAL_INSTANCE_VERDICT_CACHE")) {
-    if (*val == "off" || *val == "0" || *val == "false") {
+          TryEnvironmentValue("AGNI_INTERNAL_INSTANCE_VERDICT_CACHE");
+      val && *val) {
+    if (**val == "off" || **val == "0" || **val == "false") {
       return false;
     }
   }
@@ -59,9 +60,9 @@ bool InstanceVerdictCacheEnabled() {
 }
 
 std::optional<fs::path> InstanceVerdictCacheDirectory() {
-  if (const auto custom = AgniEnv("INSTANCE_VERDICT_CACHE");
-      custom && !custom->empty()) {
-    return fs::path(*custom);
+  if (const auto custom = TryAgniEnv("INSTANCE_VERDICT_CACHE");
+      custom && *custom && !(*custom)->empty()) {
+    return fs::path(**custom);
   }
   const auto secret_path = CacheSecretPath();
   if (secret_path.empty()) {

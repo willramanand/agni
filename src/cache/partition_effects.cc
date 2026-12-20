@@ -43,15 +43,15 @@ std::string PartitionCompilerFingerprint(const Program& program) {
     return std::string(nl == std::string_view::npos ? ctx : ctx.substr(0, nl));
   }
   static const std::string kCached = [] {
-    const auto exe = ExecutablePath();
-    if (exe.empty()) {
+    const auto exe = TryExecutablePath();
+    if (!exe || exe->empty()) {
       return std::string();
     }
-    if (const auto st = QueryFileStat(exe)) {
-      return exe.string() + ":" + std::to_string(st->size) + ":" +
+    if (const auto st = QueryFileStat(*exe)) {
+      return exe->string() + ":" + std::to_string(st->size) + ":" +
              std::to_string(st->mtime_ns) + ":" + std::to_string(st->ctime_ns);
     }
-    return exe.string();
+    return exe->string();
   }();
   return kCached;
 }

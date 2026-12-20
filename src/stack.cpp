@@ -73,7 +73,7 @@ size_t frontend_stack() {
 // Test-only fault injection: AGNI_INTERNAL_STACK_THREAD=fail (exact value) makes starting the
 // worker/frontend thread fail, to exercise the calling-thread fallback.
 bool thread_start_fault() {
-    const auto value = EnvironmentValue("AGNI_INTERNAL_STACK_THREAD");
+    const auto value = TryEnvironmentValue("AGNI_INTERNAL_STACK_THREAD");
     return value && *value == "fail";
 }
 

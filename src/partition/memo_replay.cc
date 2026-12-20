@@ -348,8 +348,9 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
       }
     }
 
-    const bool trace_mat =
-        EnvironmentValue("AGNI_INTERNAL_TRACE_PARTITION_MEMO") == "1";
+    const auto trace_env =
+        TryEnvironmentValue("AGNI_INTERNAL_TRACE_PARTITION_MEMO");
+    const bool trace_mat = trace_env && *trace_env == "1";
     const size_t k = memo.instances.size();
     const auto mt0 = trace_mat ? std::chrono::steady_clock::now()
                                : std::chrono::steady_clock::time_point{};

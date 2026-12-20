@@ -163,8 +163,8 @@ std::optional<std::string> SerializePackageSnapshot(
       SerializeSnapshotImpl(secret, context_digest, program, package_root, ptrs,
                             owned_indices, nullptr, true);
   if (!inner_bundle || inner_bundle->size() > kStdSnapshotMaxBytes) {
-    if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
-        std::optional<std::string>("1")) {
+    if (const auto trace = TryEnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP");
+        trace && *trace == "1") {
       std::fprintf(
           stderr,
           "[pkg-snap] serialize_snapshot_impl failed for %.*s (ok=%d)\n",

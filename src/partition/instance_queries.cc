@@ -22,17 +22,18 @@ namespace crux {
 // the recheck fire).
 const std::string& RecheckMode() {
   static const std::string kMode = [] {
-    auto value =
-        EnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
-    return value == "1" || value == "fault" ? value : std::string();
+    auto value = TryEnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES");
+    if (!value || !*value) {
+      return std::string();
+    }
+    return **value == "1" || **value == "fault" ? **value : std::string();
   }();
   return kMode;
 }
 bool RecheckDisabled() {
   static const bool kDisabled = [] {
-    auto value =
-        EnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
-    return value == "off" || value == "0";
+    auto value = TryEnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES");
+    return value && *value && (**value == "off" || **value == "0");
   }();
   return kDisabled;
 }

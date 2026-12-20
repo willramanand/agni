@@ -511,7 +511,11 @@ int RunFormatter(int argc, char** argv) {
   }
   // D-C261: the C++ engine owns JSON and no-operand package discovery.
   // An explicit differential oracle never changes the default route.
-  const auto engine = AgniEnv("FMT_ENGINE").value_or("");
+  const auto engine_env = TryAgniEnv("FMT_ENGINE");
+  if (!engine_env) {
+    return fail(FormatError("FMT0001", engine_env.error()));
+  }
+  const std::string engine = engine_env->value_or("");
   if (!engine.empty() && engine != "agni" && engine != "cxx") {
     return fail(FormatError("FMT0001", "AGNI_FMT_ENGINE must be agni or cxx"));
   }

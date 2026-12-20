@@ -40,8 +40,8 @@ bool ReachabilityEnabled(const ReachabilityOptions& opts) {
   if (opts.disabled) {
     return false;
   }
-  const auto raw = EnvironmentValue("AGNI_INTERNAL_REACHABILITY");
-  return !raw || *raw != "off";
+  const auto raw = TryEnvironmentValue("AGNI_INTERNAL_REACHABILITY");
+  return !raw || !*raw || **raw != "off";
 }
 std::expected<Reachability, ReachabilityError> ComputeReachability(
     const Program& program, Partition& partition,

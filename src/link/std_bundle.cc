@@ -30,8 +30,8 @@ std::optional<fs::path> PrepareStdBundle(
   if (members.size() < kStdBundleMinObjects) {
     return std::nullopt;
   }
-  if (EnvironmentValue("AGNI_INTERNAL_STD_BUNDLE") ==
-      std::optional<std::string>("off")) {
+  if (const auto bundle_env = TryEnvironmentValue("AGNI_INTERNAL_STD_BUNDLE");
+      bundle_env && *bundle_env == "off") {
     return std::nullopt;
   }
   std::sort(members.begin(), members.end(),

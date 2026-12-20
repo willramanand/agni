@@ -61,8 +61,8 @@ bool AsciiIStartsWith(std::string_view text, std::string_view prefix) {
   return true;
 }
 bool LinkIncrementalDisabledByEnv() {
-  const auto value = AgniEnv("NO_INCREMENTAL").value_or("");
-  return !value.empty() && value != "0";
+  const auto value = TryAgniEnv("NO_INCREMENTAL");
+  return value && *value && !(*value)->empty() && **value != "0";
 }
 }  // namespace link_internal
 std::expected<std::vector<std::string>, std::string> SanitizerLinkArguments(

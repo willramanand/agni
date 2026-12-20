@@ -91,9 +91,9 @@ std::string MakeExportKey(std::string_view from_module,
 }  // namespace
 
 bool StdSnapshotEnabled() {
-  if (const auto val = AgniEnv("STD_SNAPSHOT")) {
-    if (AsciiIequals(*val, "off") || *val == "0" ||
-        AsciiIequals(*val, "false")) {
+  if (const auto val = TryAgniEnv("STD_SNAPSHOT"); val && *val) {
+    if (AsciiIequals(**val, "off") || **val == "0" ||
+        AsciiIequals(**val, "false")) {
       return false;
     }
   }

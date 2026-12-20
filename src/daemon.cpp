@@ -92,8 +92,10 @@ std::string daemon_endpoint_key_for_identity(std::string_view build_id,
     std::error_code ec;
     const fs::path canonical = fs::weakly_canonical(compiler_exe, ec);
     const std::string exe_str = (ec ? compiler_exe : canonical).generic_string();
-    const std::string id_override = AgniEnv("DAEMON_ID").value_or("");
-    const std::string sock_override = AgniEnv("DAEMON_SOCKET").value_or("");
+    const auto id_env = TryAgniEnv("DAEMON_ID");
+    const std::string id_override = (id_env && *id_env) ? **id_env : std::string{};
+    const auto sock_env = TryAgniEnv("DAEMON_SOCKET");
+    const std::string sock_override = (sock_env && *sock_env) ? **sock_env : std::string{};
 
     Hasher h;
     // These libraries are loaded once per process. Keep a request for a different
@@ -132,7 +134,8 @@ std::string daemon_endpoint_key(std::string_view build_id, const fs::path& compi
 
 std::string daemon_endpoint_address(std::string_view build_id, const fs::path& compiler_exe,
                                     uint32_t pool_slot) {
-    const auto sock_override = AgniEnv("DAEMON_SOCKET");
+    const auto sock_env = TryAgniEnv("DAEMON_SOCKET");
+    const std::optional<std::string> sock_override = sock_env ? *sock_env : std::nullopt;
 #ifdef _WIN32
     if (sock_override && !sock_override->empty() && sock_override->starts_with(R"(\\.\pipe\)")) {
         if (pool_slot > 0) {
@@ -153,15 +156,16 @@ std::string daemon_endpoint_address(std::string_view build_id, const fs::path& c
         }
     }
     fs::path base;
-    if (const auto xdg = EnvironmentValue("XDG_RUNTIME_DIR"); xdg && !xdg->empty()) {
-        const fs::path xdg_path(*xdg);
+    if (const auto xdg = TryEnvironmentValue("XDG_RUNTIME_DIR");
+        xdg && *xdg && !(*xdg)->empty()) {
+        const fs::path xdg_path(**xdg);
         if (xdg_path.is_absolute()) {
             base = xdg_path / "agni";
         }
     }
     if (base.empty()) {
-        if (const auto home = EnvironmentValue("HOME"); home && !home->empty()) {
-            const fs::path home_path(*home);
+        if (const auto home = TryEnvironmentValue("HOME"); home && *home && !(*home)->empty()) {
+            const fs::path home_path(**home);
             if (home_path.is_absolute()) {
                 base = home_path / ".cache" / "agni";
             }
@@ -176,15 +180,15 @@ std::string daemon_endpoint_address(std::string_view build_id, const fs::path& c
 }
 
 std::optional<bool> daemon_env_enabled() {
-    const auto val = AgniEnv("DAEMON");
-    if (!val || val->empty()) {
+    const auto val = TryAgniEnv("DAEMON");
+    if (!val || !*val || (*val)->empty()) {
         return std::nullopt;
     }
-    if (ascii_iequals(*val, "1") || ascii_iequals(*val, "on") || ascii_iequals(*val, "auto") ||
-        ascii_iequals(*val, "true")) {
+    if (ascii_iequals(**val, "1") || ascii_iequals(**val, "on") || ascii_iequals(**val, "auto") ||
+        ascii_iequals(**val, "true")) {
         return true;
     }
-    if (ascii_iequals(*val, "0") || ascii_iequals(*val, "off") || ascii_iequals(*val, "false")) {
+    if (ascii_iequals(**val, "0") || ascii_iequals(**val, "off") || ascii_iequals(**val, "false")) {
         return false;
     }
     return std::nullopt;
@@ -194,8 +198,8 @@ uint64_t resolve_daemon_idle_secs(std::optional<uint64_t> flag_override) {
     if (flag_override) {
         return std::clamp<uint64_t>(*flag_override, 1, 86400);
     }
-    if (const auto env = AgniEnv("DAEMON_IDLE_SECS"); env && !env->empty()) {
-        if (const auto parsed = parse_u64_env(*env)) {
+    if (const auto env = TryAgniEnv("DAEMON_IDLE_SECS"); env && *env && !(*env)->empty()) {
+        if (const auto parsed = parse_u64_env(**env)) {
             return std::clamp<uint64_t>(*parsed, 1, 86400);
         }
     }
@@ -206,8 +210,8 @@ uint64_t resolve_daemon_max_rss_mib(std::optional<uint64_t> flag_override) {
     if (flag_override) {
         return std::clamp<uint64_t>(*flag_override, 64, 65536);
     }
-    if (const auto env = AgniEnv("DAEMON_MAX_RSS_MIB"); env && !env->empty()) {
-        if (const auto parsed = parse_u64_env(*env)) {
+    if (const auto env = TryAgniEnv("DAEMON_MAX_RSS_MIB"); env && *env && !(*env)->empty()) {
+        if (const auto parsed = parse_u64_env(**env)) {
             return std::clamp<uint64_t>(*parsed, 64, 65536);
         }
     }
@@ -215,8 +219,8 @@ uint64_t resolve_daemon_max_rss_mib(std::optional<uint64_t> flag_override) {
 }
 
 uint32_t resolve_daemon_max_workers() {
-    if (const auto env = AgniEnv("DAEMON_MAX_WORKERS"); env && !env->empty()) {
-        if (const auto parsed = parse_u64_env(*env)) {
+    if (const auto env = TryAgniEnv("DAEMON_MAX_WORKERS"); env && *env && !(*env)->empty()) {
+        if (const auto parsed = parse_u64_env(**env)) {
             return static_cast<uint32_t>(std::clamp<uint64_t>(*parsed, 1, daemon_max_pool_workers));
         }
     }
@@ -228,12 +232,12 @@ bool daemon_should_bypass(int argc, const char* const* argv) {
         return true;
     }
     // Check environment overrides that require direct execution / fault injection / verification.
-    if (const auto no_inc = AgniEnv("NO_INCREMENTAL");
-        no_inc && !no_inc->empty() && *no_inc != "0") {
+    if (const auto no_inc = TryAgniEnv("NO_INCREMENTAL");
+        no_inc && *no_inc && !(*no_inc)->empty() && **no_inc != "0") {
         return true;
     }
-    if (const auto verify = AgniEnv("VERIFY_INCREMENTAL");
-        verify && !verify->empty() && *verify != "0") {
+    if (const auto verify = TryAgniEnv("VERIFY_INCREMENTAL");
+        verify && *verify && !(*verify)->empty() && **verify != "0") {
         return true;
     }
     // Bypass whenever any AGNI_INTERNAL_* env var is set EXCEPT an explicit

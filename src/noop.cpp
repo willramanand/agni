@@ -30,6 +30,7 @@
 #include <expected>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
 #include <string_view>
 #include <system_error>
 #ifdef _WIN32
@@ -378,12 +379,16 @@ void check_cache_links(const fs::path& cache_root, const fs::path& slot) {
         if (!root.has_filename() && root.has_relative_path()) {
             root = root.parent_path(); // "dir/" -> "dir"
         }
+        std::expected<void, std::string> res;
         if (root.is_relative()) {
-            RequireNoLinks({}, root / leaf, "cache directory");
+            res = TryRequireNoLinks({}, root / leaf, "cache directory");
         } else if (root.has_relative_path()) {
-            RequireNoLinks(root.parent_path(), root.filename() / leaf, "cache directory");
+            res = TryRequireNoLinks(root.parent_path(), root.filename() / leaf, "cache directory");
         } else {
-            RequireNoLinks(root, leaf, "cache directory");
+            res = TryRequireNoLinks(root, leaf, "cache directory");
+        }
+        if (!res) {
+            throw std::runtime_error(res.error());
         }
     }
 }

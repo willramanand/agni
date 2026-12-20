@@ -256,7 +256,7 @@ bool AstTraceEnabled() {
   if (!daemon_is_server_process()) {
     return false;
   }
-  const auto v = AgniEnv("DAEMON_AST_TRACE");
+  const auto v = TryAgniEnv("DAEMON_AST_TRACE");
   return v && *v == "1";
 }
 
@@ -264,7 +264,7 @@ bool SnapshotTraceEnabled() {
   if (!daemon_is_server_process()) {
     return false;
   }
-  const auto v = AgniEnv("DAEMON_SNAPSHOT_TRACE");
+  const auto v = TryAgniEnv("DAEMON_SNAPSHOT_TRACE");
   if (v && *v == "1") {
     return true;
   }
@@ -283,7 +283,8 @@ std::string AstFaultMode() {
   if (!daemon_is_server_process()) {
     return {};
   }
-  return AgniEnv("DAEMON_AST_FAULT").value_or("");
+  const auto fault = TryAgniEnv("DAEMON_AST_FAULT");
+  return (fault && *fault) ? **fault : std::string{};
 }
 
 void TraceAstLine(std::string_view line) {

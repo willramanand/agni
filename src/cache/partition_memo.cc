@@ -78,8 +78,9 @@ size_t PartitionMemoSizeBound(size_t units) {
 }
 
 bool PartitionMemoEnabled() {
-  if (const auto val = EnvironmentValue("AGNI_INTERNAL_PARTITION_MEMO")) {
-    if (*val == "off" || *val == "0" || *val == "false") {
+  if (const auto val = TryEnvironmentValue("AGNI_INTERNAL_PARTITION_MEMO");
+      val && *val) {
+    if (**val == "off" || **val == "0" || **val == "false") {
       return false;
     }
   }
@@ -87,8 +88,9 @@ bool PartitionMemoEnabled() {
 }
 
 std::optional<fs::path> PartitionMemoDirectory() {
-  if (const auto val = AgniEnv("PARTITION_CACHE"); val && !val->empty()) {
-    return fs::path(*val).lexically_normal();
+  if (const auto val = TryAgniEnv("PARTITION_CACHE");
+      val && *val && !(*val)->empty()) {
+    return fs::path(**val).lexically_normal();
   }
   const auto secret_path = CacheSecretPath();
   if (secret_path.empty() || secret_path.parent_path().empty()) {
@@ -104,9 +106,9 @@ Digest ComputePartitionSlotKey(const Digest& secret, const Program& program,
   hasher.Update("crux-partition-slot-1\n");
   HashField(hasher, PartitionCompilerFingerprint(program));
   HashField(hasher, std::to_string(opt_level));
-  const auto o2_env = EnvironmentValue("AGNI_INTERNAL_O2_CGUS");
+  const auto o2_env = TryEnvironmentValue("AGNI_INTERNAL_O2_CGUS");
   HashField(hasher, o2_env && *o2_env == "whole" ? "whole" : "module");
-  const auto inst_env = EnvironmentValue("AGNI_INTERNAL_INSTANCES");
+  const auto inst_env = TryEnvironmentValue("AGNI_INTERNAL_INSTANCES");
   HashField(hasher, inst_env && *inst_env == "copies" ? "copies" : "owned");
   HashField(hasher, reach_opts.disabled ? "reach=0" : "reach=1");
   HashField(hasher, reach_opts.is_exec ? "exec=1" : "exec=0");
