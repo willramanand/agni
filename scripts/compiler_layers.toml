@@ -42,7 +42,7 @@ cache = "cache/products base base/concurrency cache/snapshot daemon driver model
 daemon = "base base/concurrency cache cache/snapshot driver model partition platform diagnostics protocol source support"
 package = "base base/concurrency cache diagnostics model platform protocol support target syntax"
 cli = "driver/exports target base base/concurrency cache cache/snapshot daemon diagnostics doc driver ffi ffi/bind_c format integrations/veyl lint lsp model package platform protocol support borrow modules sema source syntax"
-driver = "driver/exports driver/link analysis backend backend/llvm backend/x64 base/concurrency borrow cache cache/snapshot cli daemon debug diagnostics doc ffi integrations/veyl ir language link lint model partition platform runtime sema support syntax base lowering modules protocol source target transform"
+driver = "cache/products driver/exports driver/link analysis backend backend/llvm backend/x64 base/concurrency borrow cache cache/snapshot cli daemon debug diagnostics doc ffi integrations/veyl ir language link lint model partition platform runtime sema support syntax base lowering modules protocol source target transform"
 
 # Each exception has a single responsible module (the source file's owner),
 # a specific dependency path and a removal condition. Never match by basename.
