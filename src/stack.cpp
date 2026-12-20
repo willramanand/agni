@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <condition_variable>
-#include <exception>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -93,7 +92,6 @@ ThreadId current_thread_id() noexcept {
 
 struct Batch {
     const std::function<void(size_t)>* body = nullptr;
-    std::vector<std::exception_ptr> errors;
     std::mutex mutex;
     std::condition_variable done_cv;
     size_t remaining = 0;
@@ -203,11 +201,7 @@ void worker_loop(WorkerSlot* slot) {
             TuneWorkerThread();
             seen_priority_gen = gen;
         }
-        try {
-            (*batch->body)(index);
-        } catch (...) {
-            batch->errors[index] = std::current_exception();
-        }
+        (*batch->body)(index);
         const bool keep_alive = slot->pool->recycle(slot);
         {
             std::lock_guard lock(batch->mutex);
@@ -303,7 +297,6 @@ size_t PersistentPool::run(size_t count, const std::function<void(size_t)>& body
     }
     Batch batch;
     batch.body = &body;
-    batch.errors.resize(started);
     batch.remaining = started;
     for (size_t i = 0; i < started; ++i) {
         WorkerSlot* slot = picked[i];
@@ -317,11 +310,6 @@ size_t PersistentPool::run(size_t count, const std::function<void(size_t)>& body
     {
         std::unique_lock lock(batch.mutex);
         batch.done_cv.wait(lock, [&] { return batch.remaining == 0; });
-    }
-    for (size_t i = 0; i < started; ++i) {
-        if (batch.errors[i]) {
-            std::rethrow_exception(batch.errors[i]);
-        }
     }
     return started;
 }

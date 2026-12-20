@@ -18,25 +18,25 @@ namespace crux {
 // min(workers, count) persistent standard worker threads (8 MiB stack
 // reservation, throttled cooperatively by the cross-process jobserver); workers
 // <= 1, count <= 1, re-entrant calls inside a pool task, or no thread started
-// -> on the calling thread, in order. task returns false when index i failed
-// (an exception escaping it counts as failure and is kept). Once an index has
-// failed, no higher index is started, so every index below the lowest failure
-// has run. Returns the escaped exception per index (null when none).
-std::vector<std::exception_ptr> RunPool(
-    std::size_t workers, std::size_t count,
-    const std::function<bool(std::size_t)>& task);
+// -> on the calling thread, in order. task returns false when index i failed;
+// once an index has failed, no higher index is started, so every index below
+// the lowest failure has run. Tasks are non-throwing and report their own
+// status/error slots.
+void RunPool(std::size_t workers, std::size_t count,
+             const std::function<bool(std::size_t)>& task);
 // Same contract, executed on the persistent frontend deep-stack pool (256 MiB
 // stack reservation and budget, preserving depth_limits() for
-// parsing/borrowing/AST walks).
+// parsing/borrowing/AST walks). Transitional: returns an empty (all-null)
+// vector of size `count` until remaining frontend callers drop reading it;
+// never catches or throws exceptions.
 std::vector<std::exception_ptr> RunFrontendPool(
     std::size_t workers, std::size_t count,
     const std::function<bool(std::size_t)>& task);
 // Unthrottled pool execution (bypasses the cross-process jobserver), reserved
 // for internal concurrency selftests that must run all threads in parallel even
 // on a busy host.
-std::vector<std::exception_ptr> RunPoolUnthrottled(
-    std::size_t workers, std::size_t count,
-    const std::function<bool(std::size_t)>& task);
+void RunPoolUnthrottled(std::size_t workers, std::size_t count,
+                        const std::function<bool(std::size_t)>& task);
 
 }  // namespace crux
 

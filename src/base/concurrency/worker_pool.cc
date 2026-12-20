@@ -6,7 +6,6 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -40,10 +39,8 @@ struct SlotLease {
   SlotLease& operator=(const SlotLease&) = delete;
 };
 
-std::vector<std::exception_ptr> RunPoolImpl(
-    bool frontend_stack, bool bypass_jobserver, size_t workers, size_t count,
-    const std::function<bool(size_t)>& task) {
-  std::vector<std::exception_ptr> errors(count);
+void RunPoolImpl(bool frontend_stack, bool bypass_jobserver, size_t workers,
+                 size_t count, const std::function<bool(size_t)>& task) {
   std::atomic<size_t> next{0};
   // Lowest failed index so far (SIZE_MAX: none); only ever lowered.
   std::atomic<size_t> lowest_failed{SIZE_MAX};
@@ -60,13 +57,7 @@ std::vector<std::exception_ptr> RunPoolImpl(
       if (index >= count || index > lowest_failed.load()) {
         return;
       }
-      bool ok = false;
-      try {
-        ok = task(index);
-      } catch (...) {
-        errors[index] = std::current_exception();
-      }
-      if (!ok) {
+      if (!task(index)) {
         fail(index);
       }
     }
@@ -74,7 +65,7 @@ std::vector<std::exception_ptr> RunPoolImpl(
   const size_t requested = std::min(workers, count);
   if (requested <= 1 || in_pool_task) {
     drain();
-    return errors;
+    return;
   }
   Jobserver& server = DefaultJobserver();
   // Respect explicit `-j N` unless AGNI_MAX_GLOBAL_JOBS / CRUX_MAX_GLOBAL_JOBS
@@ -94,7 +85,7 @@ std::vector<std::exception_ptr> RunPoolImpl(
     if (started == 0) {
       drain();
     }
-    return errors;
+    return;
   }
 
   // Dynamic per-worker jobserver acquisition with a single-poller waiter queue:
@@ -182,23 +173,23 @@ std::vector<std::exception_ptr> RunPoolImpl(
     // calling thread does all the work, still in index order.
     drain();
   }
-  return errors;
 }
 
 }  // namespace
-std::vector<std::exception_ptr> RunPool(
-    size_t workers, size_t count, const std::function<bool(size_t)>& task) {
-  return RunPoolImpl(false, false, workers, count, task);
+void RunPool(size_t workers, size_t count,
+             const std::function<bool(size_t)>& task) {
+  RunPoolImpl(false, false, workers, count, task);
 }
 
 std::vector<std::exception_ptr> RunFrontendPool(
     size_t workers, size_t count, const std::function<bool(size_t)>& task) {
-  return RunPoolImpl(true, false, workers, count, task);
+  RunPoolImpl(true, false, workers, count, task);
+  return std::vector<std::exception_ptr>(count);
 }
 
-std::vector<std::exception_ptr> RunPoolUnthrottled(
-    size_t workers, size_t count, const std::function<bool(size_t)>& task) {
-  return RunPoolImpl(false, true, workers, count, task);
+void RunPoolUnthrottled(size_t workers, size_t count,
+                        const std::function<bool(size_t)>& task) {
+  RunPoolImpl(false, true, workers, count, task);
 }
 
 }  // namespace crux
