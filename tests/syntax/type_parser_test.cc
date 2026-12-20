@@ -464,7 +464,7 @@ void PackageSpellingsFollowTheirPlan() {
     }
     Require(crux::display_name("p_lib.lib.Point") == "lib::lib::Point",
             "scope restores the outer plan");
-    crux::set_BuildPackageSpellings(
+    crux::SetPackageSpellings(
         lib_spellings);  // a request re-binds after re-analysis
     Require(crux::display_name("p_lib.lib.Point") == "lib::Point",
             "set_package_spellings rebinds");

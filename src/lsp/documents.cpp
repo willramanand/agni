@@ -607,7 +607,7 @@ Analysis* Server::current(Document& document) {
         document.analysis->generation != document.generation) {
         return nullptr;
     }
-    set_BuildPackageSpellings(document.analysis->spellings); // D237: spelled by its own plan
+    SetPackageSpellings(document.analysis->spellings); // D237: spelled by its own plan
     return document.analysis.get();
 }
 AnalysisJob Server::job_for(const Document& document, std::shared_ptr<const std::string> text,

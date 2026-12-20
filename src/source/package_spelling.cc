@@ -73,7 +73,7 @@ void clear_package_names() {
   names.spellings.reset();
   bound_spellings().reset();
 }
-void set_package_spellings(std::shared_ptr<const PackageSpellings> spellings) {
+void SetPackageSpellings(std::shared_ptr<const PackageSpellings> spellings) {
   bound_spellings() = std::move(spellings);
 }
 PackageSpellingScope::PackageSpellingScope(
