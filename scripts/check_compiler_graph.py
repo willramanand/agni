@@ -273,6 +273,28 @@ def check_fast_x64(graph, owners, rows):
                     f"{node} links {name} in fast x64 oracle")
 
 
+def check_partition_policy(graph, owners):
+    target = "agni_partition_policy"
+    probe = "agni-cross-unit-tests"
+    unit = "src/partition/cross_unit.cc"
+    archive = graph.get(target)
+    require(archive and archive["type"] == "STATIC_LIBRARY", "missing partition policy archive")
+    compare(set(archive["sources"]), {unit}, "partition policy sources")
+    require(owners.get(unit) == [target], f"{unit} must belong only to {target}")
+    compare(closure(graph, target), {target, "agni_base"}, "partition policy dependencies")
+    require(target in graph["crux_frontend"]["dependencies"], "frontend missing partition policy")
+    compare(closure(graph, probe), {probe, target, "agni_base"}, "partition policy test dependencies")
+    compare(set(graph[probe]["sources"]), {"tests/partition/cross_unit_test.cc"},
+            "partition policy test sources")
+    archives = set()
+    for item in graph[probe]["libraries"]:
+        lib = item.replace("\\", "/").strip('"').split("/")[-1].lower()
+        match = re.fullmatch(r"(?:-l:?)?(?:lib)?((?:agni_|crux_|llvm)[\w.-]*?)(?:\.(?:lib|a|so))?", lib)
+        if match:
+            archives.add(match.group(1))
+    compare(archives, {target, "agni_base"}, "partition policy test linked libraries")
+
+
 def check_native_link(graph, owners, rows):
     target = "agni_link"
     archive = graph.get(target)
@@ -455,6 +477,7 @@ def audit(build, config, src, tests, rows, windows):
     check_platform(graph, owners)
     check_concurrency(graph, owners)
     check_fast_x64(graph, owners, rows)
+    check_partition_policy(graph, owners)
     check_native_link(graph, owners, rows)
     check_llvm(graph, owners, rows)
     check_veyl(graph, owners, rows)

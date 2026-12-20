@@ -222,6 +222,42 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         with self.assertRaisesRegex(ValueError, "frontend missing"):
             gate.check_snapshot_libraries(graph, owners)
 
+    def test_partition_policy_boundary(self):
+        archive = "agni_partition_policy"
+        probe = "agni-cross-unit-tests"
+        unit = "src/partition/cross_unit.cc"
+        owners = {unit: [archive]}
+
+        def fixture():
+            return {
+                archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=["agni_base"]),
+                "agni_base": dict(dependencies=[]),
+                "crux_frontend": dict(dependencies=[archive]),
+                probe: dict(sources=["tests/partition/cross_unit_test.cc"], dependencies=[archive],
+                            libraries=['"path with spaces/libagni_partition_policy.a"', "agni_base.lib"]),
+            }
+
+        gate.check_partition_policy(fixture(), owners)
+        for target, field, value in (
+            (archive, "dependencies", "crux_frontend"),
+            (archive, "sources", "src/driver/partition_plan.cc"),
+            (probe, "dependencies", "crux_frontend"),
+            (probe, "sources", "src/cache/summary.cc"),
+            (probe, "libraries", "-l:libcrux_frontend.a"),
+            (probe, "libraries", r"C:\build\Release\LLVMCore.lib"),
+        ):
+            with self.subTest(target=target, field=field, value=value), self.assertRaises(ValueError):
+                graph = fixture()
+                graph[target][field].append(value)
+                gate.check_partition_policy(graph, owners)
+        for target, field in (("crux_frontend", "dependencies"), (probe, "libraries")):
+            with self.subTest(missing=target), self.assertRaises(ValueError):
+                graph = fixture()
+                graph[target][field].clear()
+                gate.check_partition_policy(graph, owners)
+        with self.assertRaisesRegex(ValueError, "must belong only"):
+            gate.check_partition_policy(fixture(), {unit: [archive, "crux_frontend"]})
+
     def test_native_link_boundary(self):
         unit = "src/link/archive.cc"
         archive = "agni_link"

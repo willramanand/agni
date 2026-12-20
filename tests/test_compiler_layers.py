@@ -19,7 +19,10 @@ class LayersTest(unittest.TestCase):
                                ("link", "cache"), ("cache/products", "cache"),
                                ("backend/llvm", "backend/x64"), ("backend/llvm", "daemon"),
                                ("backend/llvm", "link"), ("backend/llvm", "driver"),
-                               ("backend/llvm", "cache")):
+                               ("backend/llvm", "cache"),
+                               ("partition", "cache"), ("partition", "cache/products"),
+                               ("partition", "driver"), ("partition", "lowering"),
+                               ("partition", "backend/llvm"), ("partition", "backend/x64")):
             with self.subTest(source=source, target=target):
                 with tempfile.TemporaryDirectory() as directory:
                     root = Path(directory).resolve()
