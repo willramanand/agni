@@ -141,9 +141,9 @@ auto Checker::ParseHoleFormat(const Expr& join) -> Checker::HoleFormat
         return out;
     }
     const Span k_Span = {join.m_FieldIndices[0], join.m_FieldIndices[1]};
-    std::string_view text = join.m_LinkName;
-    const auto k_Colon = text.find(':');
-    auto align = text.substr(0, k_Colon);
+    const std::string_view k_Text = join.m_LinkName;
+    const auto k_Colon = k_Text.find(':');
+    auto align = k_Text.substr(0, k_Colon);
     if (!align.empty())
     {
         align.remove_prefix(1); // the ','
@@ -175,7 +175,7 @@ auto Checker::ParseHoleFormat(const Expr& join) -> Checker::HoleFormat
     {
         return out;
     }
-    const auto k_Format = text.substr(k_Colon + 1);
+    const auto k_Format = k_Text.substr(k_Colon + 1);
     if (k_Format.empty() || std::string_view("DXxBF").find(k_Format[0]) == std::string_view::npos)
     {
         if (!k_Format.empty() && std::string_view("EeG").find(k_Format[0]) != std::string_view::npos)
@@ -356,12 +356,12 @@ auto Checker::InterpolationHandler(E& e) -> bool
     E* node = &chain;
     while ((*node)->m_Kind == Expr::Kind::Binary && (*node)->m_Interpolation)
     {
-        auto fmt = ParseHoleFormat(**node);
+        const auto k_Fmt = ParseHoleFormat(**node);
         if (Aborted())
         {
             return false;
         }
-        pieces.emplace_back(std::move((*node)->m_Args[1]), fmt);
+        pieces.emplace_back(std::move((*node)->m_Args[1]), k_Fmt);
         node = &(*node)->m_Args[0];
     }
     pieces.emplace_back(std::move(*node), HoleFormat{});
@@ -652,10 +652,10 @@ void Checker::RejectTry(DiagnosticRules::Rule rule, const Expr& attempt, std::st
     }
     if (m_CurrentFunction && m_CurrentFunction->m_Body)
     {
-        Span signature{m_CurrentFunction->m_Span.m_Start, m_CurrentFunction->m_Body->m_Span.m_Start};
-        if (signature.m_Start < signature.m_End && signature.m_End <= m_S.m_Text.size())
+        const Span k_Signature{m_CurrentFunction->m_Span.m_Start, m_CurrentFunction->m_Body->m_Span.m_Start};
+        if (k_Signature.m_Start < k_Signature.m_End && k_Signature.m_End <= m_S.m_Text.size())
         {
-            origins.push_back({"contract", m_S.Locate(signature),
+            origins.push_back({"contract", m_S.Locate(k_Signature),
                                m_Result.m_Form == Type::Form::Result
                                    ? "the enclosing function returns " + DisplayDiagnosticType(m_Program, m_Result)
                                    : "this function has no failure contract"});

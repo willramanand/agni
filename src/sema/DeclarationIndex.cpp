@@ -64,7 +64,7 @@ void DeclarationIndex::BuildBodyIndexes(const Program& program)
         ModuleFnIndex idx;
         const size_t k_N = u->m_Module.m_Functions.size() + u->m_Module.m_SynthesizedMethods.size();
         idx.m_ByName.reserve(k_N);
-        auto addFn = [&](Function& f)
+        const auto k_AddFn = [&](Function& f)
         {
             idx.m_ByName[f.m_Name].push_back(&f);
             if (f.m_ConformanceStatement)
@@ -83,13 +83,13 @@ void DeclarationIndex::BuildBodyIndexes(const Program& program)
         };
         for (auto& f : u->m_Module.m_Functions)
         {
-            addFn(f);
+            k_AddFn(f);
         }
-        for (auto& fp : u->m_Module.m_SynthesizedMethods)
+        for (const auto& fp : u->m_Module.m_SynthesizedMethods)
         {
             if (fp)
             {
-                addFn(*fp);
+                k_AddFn(*fp);
             }
         }
         m_ModFns.emplace(&u->m_Module, std::move(idx));
@@ -136,9 +136,9 @@ namespace
 template <class T>
 auto Named(const StringUnorderedMap<std::vector<T*>>& table, std::string_view name) -> std::span<T* const>
 {
-    if (auto it = table.find(name); it != table.end())
+    if (const auto k_It = table.find(name); k_It != table.end())
     {
-        return it->second;
+        return k_It->second;
     }
     return {};
 }
@@ -157,9 +157,9 @@ auto DeclarationIndex::UnitFor(const Module& module) const -> Unit*
 
 auto DeclarationIndex::FunctionsNamed(const Module* module, std::string_view name) const -> std::span<Function* const>
 {
-    if (auto it = m_ModFns.find(module); it != m_ModFns.end())
+    if (const auto k_It = m_ModFns.find(module); k_It != m_ModFns.end())
     {
-        return Named(it->second.m_ByName, name);
+        return Named(k_It->second.m_ByName, name);
     }
     return {};
 }
@@ -167,9 +167,9 @@ auto DeclarationIndex::FunctionsNamed(const Module* module, std::string_view nam
 auto DeclarationIndex::ImplementationsNamed(const Module* module, std::string_view name) const
     -> std::span<Function* const>
 {
-    if (auto it = m_ModFns.find(module); it != m_ModFns.end())
+    if (const auto k_It = m_ModFns.find(module); k_It != m_ModFns.end())
     {
-        return Named(it->second.m_ImplByMethod, name);
+        return Named(k_It->second.m_ImplByMethod, name);
     }
     return {};
 }

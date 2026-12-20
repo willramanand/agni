@@ -60,13 +60,13 @@ auto Checker::HoldsLinear(const Type& t, std::optional<std::unordered_set<std::s
     {
         return false;
     }
-    if (auto structure = m_Program.m_Structures->find(t.m_Name); structure != m_Program.m_Structures->end())
+    if (const auto k_Structure = m_Program.m_Structures->find(t.m_Name); k_Structure != m_Program.m_Structures->end())
     {
-        if (!structure->second->m_Closure && LinearArgument(*structure->second, seen))
+        if (!k_Structure->second->m_Closure && LinearArgument(*k_Structure->second, seen))
         {
             return true;
         }
-        for (const auto& field : structure->second->m_Fields)
+        for (const auto& field : k_Structure->second->m_Fields)
         {
             if (HoldsLinear(field.m_Type, seen))
             {
@@ -74,13 +74,14 @@ auto Checker::HoldsLinear(const Type& t, std::optional<std::unordered_set<std::s
             }
         }
     }
-    if (auto enumeration = m_Program.m_Enumerations->find(t.m_Name); enumeration != m_Program.m_Enumerations->end())
+    if (const auto k_Enumeration = m_Program.m_Enumerations->find(t.m_Name);
+        k_Enumeration != m_Program.m_Enumerations->end())
     {
-        if (LinearArgument(*enumeration->second, seen))
+        if (LinearArgument(*k_Enumeration->second, seen))
         {
             return true;
         }
-        for (const auto& variant : enumeration->second->m_Variants)
+        for (const auto& variant : k_Enumeration->second->m_Variants)
         {
             for (const auto& field : variant.m_Fields)
             {

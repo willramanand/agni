@@ -31,7 +31,7 @@ void CheckIndex::PrepareBodies()
 
 auto CheckIndex::EditHash(const Source& source) const -> std::string
 {
-    std::lock_guard guard(m_EditLock);
+    const std::lock_guard k_Guard(m_EditLock);
     const auto [k_Entry, k_Inserted] = m_EditHashes.try_emplace(&source);
     if (k_Inserted)
     {

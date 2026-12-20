@@ -131,15 +131,15 @@ auto DeepInterfaceHash(const Program& program, size_t unit)
             }
             open[k_At] = true;
             pending.emplace_back(k_At, true);
-            for (auto import : imports)
+            for (const auto k_Import : imports)
             {
-                if (memo[import].empty())
+                if (memo[k_Import].empty())
                 {
-                    if (open[import])
+                    if (open[k_Import])
                     {
                         return std::unexpected("deep_interface_hash: import cycle");
                     }
-                    pending.emplace_back(import, false);
+                    pending.emplace_back(k_Import, false);
                 }
             }
             continue;
@@ -155,15 +155,15 @@ auto DeepInterfaceHash(const Program& program, size_t unit)
         const auto k_Text = InterfaceText(program.m_Units[k_At]->m_Module) + "reexports\n" + *k_ReexportsRes;
         Hasher hasher;
         hasher.Update("crux-deep-16\n").Update(std::to_string(k_Text.size()) + '\n').Update(k_Text);
-        for (auto import : imports)
+        for (const auto k_Import : imports)
         {
-            if (memo[import].empty())
+            if (memo[k_Import].empty())
             {
                 // Unreachable: every import was pushed above this unit, so it is hashed
                 // first.
                 return std::unexpected("deep_interface_hash: import cycle");
             }
-            hasher.Update(memo[import]);
+            hasher.Update(memo[k_Import]);
         }
         memo[k_At] = hasher.GetHexDigest();
     }
@@ -561,15 +561,15 @@ auto InterfaceSurfaceHash(const Program& program, size_t unit)
             }
             open[k_At] = 1;
             pending.emplace_back(k_At, true);
-            for (auto import : imports)
+            for (const auto k_Import : imports)
             {
-                if (memo[import].empty())
+                if (memo[k_Import].empty())
                 {
-                    if (open[import])
+                    if (open[k_Import])
                     {
                         return std::unexpected("interface_surface_hash: import cycle");
                     }
-                    pending.emplace_back(import, false);
+                    pending.emplace_back(k_Import, false);
                 }
             }
             continue;
@@ -613,11 +613,11 @@ auto InterfaceSurfaceHash(const Program& program, size_t unit)
             named.insert(named.end(), imports.begin(), imports.end());
         }
         folded.clear();
-        for (auto index : named)
+        for (const auto k_Index : named)
         {
-            if (index != k_At && !memo[index].empty())
+            if (k_Index != k_At && !memo[k_Index].empty())
             {
-                folded.emplace_back(memo[index]);
+                folded.emplace_back(memo[k_Index]);
             }
         }
         // Sorted digests, not unit order: independent of unit indices and of how a

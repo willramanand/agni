@@ -48,6 +48,7 @@ public:
     void IndexCall(const Expr& e, const Function& f, bool instance);
     void IndexInitializer(const Expr& e);
     void IndexVariant(const std::string& text, Span span, const Enumeration& enumeration, size_t variant);
+    [[nodiscard]]
     auto OnTypeMember(Span span, const std::string& name) const -> Span;
 
 private:
@@ -79,6 +80,7 @@ private:
     auto IndexNominal(const std::string& name) -> std::optional<SymbolReference>;
     auto IndexQualifiers(const std::string& name, Span span) -> std::vector<Span>;
     void IndexGenericTypePath(const Expr& e);
+    [[nodiscard]]
     auto FormatDerefNote(const std::vector<DerefHop>& hops) const -> std::string;
     void AttachDerefTrace(std::optional<size_t> refIndex, const Expr* receiverExpr);
 };

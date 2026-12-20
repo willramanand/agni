@@ -99,9 +99,9 @@ auto ConditionalConformance(Module& module, ConformanceDecl& decl) -> bool
 // (`@Layout::align(8)` / `/// invariant` / `struct X impl ..`).
 auto TrimmedLine(std::string_view text, size_t from, size_t to) -> std::string_view
 {
-    auto line = text.substr(from, to - from);
-    const size_t k_First = line.find_first_not_of(" \t");
-    return k_First == std::string_view::npos ? std::string_view{} : line.substr(k_First);
+    const auto k_Line = text.substr(from, to - from);
+    const size_t k_First = k_Line.find_first_not_of(" \t");
+    return k_First == std::string_view::npos ? std::string_view{} : k_Line.substr(k_First);
 }
 auto DocCommentAbove(std::string_view text, size_t offset) -> bool
 {
@@ -129,12 +129,12 @@ auto DocCommentAbove(std::string_view text, size_t offset) -> bool
         const size_t end = lineFrom - 1; // the '\n' ending the line above
         const size_t k_Previous = end == 0 ? std::string_view::npos : text.rfind('\n', end - 1);
         const size_t k_From = k_Previous == std::string_view::npos ? 0 : k_Previous + 1;
-        auto line = TrimmedLine(text, k_From, end);
-        if (line.starts_with("///"))
+        const auto k_Line = TrimmedLine(text, k_From, end);
+        if (k_Line.starts_with("///"))
         {
             return true;
         }
-        if (!line.starts_with('@'))
+        if (!k_Line.starts_with('@'))
         {
             return false;
         }
@@ -144,8 +144,8 @@ auto DocCommentAbove(std::string_view text, size_t offset) -> bool
 }
 // H4.1b / LC3 / LC6: per-parameter needs for statement forms (`need_mode`:
 // 0=markers, 1=Copy promise, 2=Plain promise, 3=opt-out).
-auto MarkerNeeds(Unit& unit, const ConformanceDecl& decl, const std::vector<GenericParam>& generics, uint8_t needMode,
-                 SemaBailKind& bail) -> std::vector<uint8_t>
+auto MarkerNeeds(const Unit& unit, const ConformanceDecl& decl, const std::vector<GenericParam>& generics,
+                 uint8_t needMode, SemaBailKind& bail) -> std::vector<uint8_t>
 {
     bail = SemaBailKind::None;
     auto& source = *unit.m_Source;

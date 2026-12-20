@@ -41,13 +41,13 @@ auto NamesParameter(const Program& program, const Type& t, const std::string& na
     if (t.m_Form == Type::Form::Named && t.m_Traits && t.m_Traits->m_Parametric)
     {
         const std::vector<Type>* args = nullptr;
-        if (auto s = program.m_Structures->find(t.m_Name.Str()); s != program.m_Structures->end())
+        if (const auto k_S = program.m_Structures->find(t.m_Name.Str()); k_S != program.m_Structures->end())
         {
-            args = &s->second->m_InstanceArgs;
+            args = &k_S->second->m_InstanceArgs;
         }
-        else if (auto e = program.m_Enumerations->find(t.m_Name); e != program.m_Enumerations->end())
+        else if (const auto k_E = program.m_Enumerations->find(t.m_Name); k_E != program.m_Enumerations->end())
         {
-            args = &e->second->m_InstanceArgs;
+            args = &k_E->second->m_InstanceArgs;
         }
         if (!args)
         {

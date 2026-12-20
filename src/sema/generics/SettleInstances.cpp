@@ -40,9 +40,9 @@ auto StructureHasNoPadding(const Program& program, const Structure& s) -> bool
     {
         if (auto* ctx = g_ActiveBodyCtx)
         {
-            if (auto it = ctx->m_LayoutCache.m_Layouts.find(name); it != ctx->m_LayoutCache.m_Layouts.end())
+            if (const auto k_It = ctx->m_LayoutCache.m_Layouts.find(name); k_It != ctx->m_LayoutCache.m_Layouts.end())
             {
-                return &it->second;
+                return &k_It->second;
             }
         }
         const auto k_It = program.m_NominalLayouts->find(name);
@@ -54,7 +54,7 @@ auto StructureHasNoPadding(const Program& program, const Structure& s) -> bool
         return false;
     }
     const uint64_t k_Size = whole->m_Size;
-    auto nominalSize = [&](const Type& named) -> StorageLayout
+    const auto k_NominalSize = [&](const Type& named) -> StorageLayout
     {
         if (named.m_Name == "void" && named.m_Form == Type::Form::Named)
         {
@@ -75,7 +75,7 @@ auto StructureHasNoPadding(const Program& program, const Structure& s) -> bool
             }
             else
             {
-                bits += Layout::LayoutWith(field.m_Type, nominalSize).m_Size * 8;
+                bits += Layout::LayoutWith(field.m_Type, k_NominalSize).m_Size * 8;
             }
         }
         return bits == k_Size * 8;
@@ -83,7 +83,7 @@ auto StructureHasNoPadding(const Program& program, const Structure& s) -> bool
     uint64_t packed = 0;
     for (const auto& field : s.m_Fields)
     {
-        packed += Layout::LayoutWith(field.m_Type, nominalSize).m_Size;
+        packed += Layout::LayoutWith(field.m_Type, k_NominalSize).m_Size;
     }
     return k_Size == packed;
 }
@@ -94,13 +94,13 @@ void DiscardPendingInstances(Program& program)
 {
     for (const auto& name : ActiveUnsettledInstances(program))
     {
-        if (auto found = program.m_Structures->find(name); found != program.m_Structures->end())
+        if (const auto k_Found = program.m_Structures->find(name); k_Found != program.m_Structures->end())
         {
-            found->second->m_Poisoned = true;
+            k_Found->second->m_Poisoned = true;
         }
-        else if (auto e = program.m_Enumerations->find(name); e != program.m_Enumerations->end())
+        else if (const auto k_E = program.m_Enumerations->find(name); k_E != program.m_Enumerations->end())
         {
-            e->second->m_Poisoned = true;
+            k_E->second->m_Poisoned = true;
         }
     }
     ActiveUnsettledInstances(program).clear();
@@ -151,17 +151,18 @@ void SettlePendingInstances(Program& program)
         const Type* type = nullptr;
         const Unit* owner = nullptr;
         Span span;
-        if (auto found = program.m_Structures->find(name); found != program.m_Structures->end())
+        if (const auto k_Found = program.m_Structures->find(name); k_Found != program.m_Structures->end())
         {
-            type = &found->second->m_Type;
-            owner = found->second->m_Tuple ? found->second->m_GenericUnit : found->second->m_InstanceOf->m_GenericUnit;
-            span = found->second->m_Span;
+            type = &k_Found->second->m_Type;
+            owner = k_Found->second->m_Tuple ? k_Found->second->m_GenericUnit
+                                             : k_Found->second->m_InstanceOf->m_GenericUnit;
+            span = k_Found->second->m_Span;
             // A legal self edge crosses indirection, so it cannot
             // affect Copy or cleanup. The presence bits feed only
             // themselves, except a struct destructor can release a
             // linear duty through an optional owner of Self.
             revisit = revisit || (type->m_Traits->m_Destructor && type->m_Traits->m_Linear);
-            pendingStructs.push_back(found->second);
+            pendingStructs.push_back(k_Found->second);
         }
         else
         {

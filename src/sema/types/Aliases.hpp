@@ -12,7 +12,7 @@ struct Type;
 struct TypeAlias;
 struct Unit;
 auto FindAlias(Module& module, const std::string& name) -> TypeAlias*;
-auto OwnerUnit(Program& program, const Module& module) -> Unit&;
+auto OwnerUnit(const Program& program, const Module& module) -> Unit&;
 
 // The type alias that `name` spells from `unit` (a local, imported or qualified
 // one) with its defining unit; a private alias of another module is not

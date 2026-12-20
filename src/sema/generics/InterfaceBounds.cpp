@@ -36,14 +36,15 @@ auto ConformanceKey(const Program& program, const Type& type) -> std::string
     {
         return "Result";
     }
-    if (auto s = program.m_Structures->find(type.m_Name); s != program.m_Structures->end() && s->second->m_InstanceOf)
+    if (const auto k_S = program.m_Structures->find(type.m_Name);
+        k_S != program.m_Structures->end() && k_S->second->m_InstanceOf)
     {
-        return s->second->m_InstanceOf->m_Type.m_Name.Str();
+        return k_S->second->m_InstanceOf->m_Type.m_Name.Str();
     }
-    if (auto e = program.m_Enumerations->find(type.m_Name);
-        e != program.m_Enumerations->end() && e->second->m_InstanceOf)
+    if (const auto k_E = program.m_Enumerations->find(type.m_Name);
+        k_E != program.m_Enumerations->end() && k_E->second->m_InstanceOf)
     {
-        return e->second->m_InstanceOf->m_Type.m_Name.Str();
+        return k_E->second->m_InstanceOf->m_Type.m_Name.Str();
     }
     return type.m_Name.Str();
 }
@@ -227,13 +228,13 @@ auto SatisfiesInterface(Program& program, const Type& type, const Interface* int
         optArgs.push_back(*type.m_Error);
         args = &optArgs;
     }
-    else if (auto s = program.m_Structures->find(type.m_Name); s != program.m_Structures->end())
+    else if (const auto k_S = program.m_Structures->find(type.m_Name); k_S != program.m_Structures->end())
     {
-        args = &s->second->m_InstanceArgs;
+        args = &k_S->second->m_InstanceArgs;
     }
-    else if (auto e = program.m_Enumerations->find(type.m_Name); e != program.m_Enumerations->end())
+    else if (const auto k_E = program.m_Enumerations->find(type.m_Name); k_E != program.m_Enumerations->end())
     {
-        args = &e->second->m_InstanceArgs;
+        args = &k_E->second->m_InstanceArgs;
     }
     if (!args)
     {
@@ -360,14 +361,15 @@ auto SatisfiesBound(Program& program, const Type& type, const Interface* interfa
         }
         return false;
     };
-    if (auto s = program.m_Structures->find(type.m_Name); s != program.m_Structures->end() && s->second->m_InstanceOf)
+    if (const auto k_S = program.m_Structures->find(type.m_Name);
+        k_S != program.m_Structures->end() && k_S->second->m_InstanceOf)
     {
-        return k_TemplateBound(*s->second);
+        return k_TemplateBound(*k_S->second);
     }
-    if (auto e = program.m_Enumerations->find(type.m_Name);
-        e != program.m_Enumerations->end() && e->second->m_InstanceOf)
+    if (const auto k_E = program.m_Enumerations->find(type.m_Name);
+        k_E != program.m_Enumerations->end() && k_E->second->m_InstanceOf)
     {
-        return k_TemplateBound(*e->second);
+        return k_TemplateBound(*k_E->second);
     }
     return k_Exact();
 }

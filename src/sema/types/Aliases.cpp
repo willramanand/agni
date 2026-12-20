@@ -26,10 +26,10 @@ auto FindAlias(Module& module, const std::string& name) -> TypeAlias*
         std::fflush(stderr);
         std::abort();
     }
-    auto found = module.m_AliasIndex->find(name);
-    return found == module.m_AliasIndex->end() ? nullptr : &module.m_Aliases[found->second];
+    const auto k_Found = module.m_AliasIndex->find(name);
+    return k_Found == module.m_AliasIndex->end() ? nullptr : &module.m_Aliases[k_Found->second];
 }
-auto OwnerUnit(Program& program, const Module& module) -> Unit&
+auto OwnerUnit(const Program& program, const Module& module) -> Unit&
 {
     if (program.m_CheckIndex)
     {
@@ -38,7 +38,7 @@ auto OwnerUnit(Program& program, const Module& module) -> Unit&
             return *owner;
         }
     }
-    for (auto& unit : program.m_Units)
+    for (const auto& unit : program.m_Units)
     {
         if (&unit->m_Module == &module)
         {

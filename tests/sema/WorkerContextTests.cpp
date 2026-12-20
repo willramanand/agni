@@ -29,7 +29,7 @@ void TestWorkerLifetime()
 {
     Program program;
     Unit home;
-    Unit other;
+    const Unit k_Other;
     Source canonical;
     Source worker;
     home.m_Source = &canonical;
@@ -73,7 +73,7 @@ void TestWorkerLifetime()
         Require(ActiveWorkerLayouts() == &context.m_LayoutCache, "unwinding failed to restore outer worker");
         context.m_MissRequest.emplace();
         ClearThreadBail();
-        Require(ActiveUnitSource(other) == nullptr && CurrentThreadBail() == ThreadBailKind::Deferred,
+        Require(ActiveUnitSource(k_Other) == nullptr && CurrentThreadBail() == ThreadBailKind::Deferred,
                 "foreign diagnostic did not defer");
         ClearThreadBail();
         Require(context.m_DeferNonInstance && !context.m_MissRequest, "foreign source retained a stale request");

@@ -131,9 +131,9 @@ private:
     {
         if (t.m_Form == Type::Form::Named && t.m_Name.StartsWith("Self.") && !t.m_Args)
         {
-            if (auto found = m_Associated.find(t.m_Name.Str().substr(5)); found != m_Associated.end())
+            if (const auto k_Found = m_Associated.find(t.m_Name.Str().substr(5)); k_Found != m_Associated.end())
             {
-                t = found->second;
+                t = k_Found->second;
                 return;
             }
         }

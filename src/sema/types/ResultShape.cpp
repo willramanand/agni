@@ -83,9 +83,9 @@ auto ResolveResultShape(Program& program, const Unit& unit, const Type& result, 
     {
         effect->ResultShape(result);
     }
-    if (auto found = program.m_Enumerations->find(result.m_Name); found != program.m_Enumerations->end())
+    if (const auto k_Found = program.m_Enumerations->find(result.m_Name); k_Found != program.m_Enumerations->end())
     {
-        auto& shape = *found->second;
+        auto& shape = *k_Found->second;
         if (!program.m_Navigating)
         {
             if (g_ActiveBodyCtx && g_ActiveBodyCtx->m_Speculative)
@@ -152,7 +152,8 @@ auto ResolveResultShape(Program& program, const Unit& unit, const Type& result, 
             shape->m_RootSeen = true; // created from the root's own first spellings
         }
     }
-    Variant ok{"ok", span, {}}, err{"err", span, {}};
+    Variant ok{"ok", span, {}};
+    Variant err{"err", span, {}};
     if (result.m_Element->m_Name != "void")
     {
         ok.m_Fields.push_back({"payload", *result.m_Element, span, true});

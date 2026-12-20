@@ -27,7 +27,7 @@ using Testing::Require;
 void TestProjection()
 {
     auto program = Testing::CheckModule("");
-    auto& unit = *program.m_Units.front();
+    const auto& unit = *program.m_Units.front();
     GenericParam owner;
     owner.m_Name = "T";
     owner.m_Type = ScopedParameter(unit, {1, 2}, "T");

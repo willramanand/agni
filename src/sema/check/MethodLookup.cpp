@@ -64,21 +64,21 @@ void Checker::ExpandName(E& e)
     {
         return;
     }
-    auto text = e->m_Text;
-    auto span = e->m_Span;
-    size_t dot = text.find('.');
+    const auto k_Text = e->m_Text;
+    const auto k_Span = e->m_Span;
+    size_t dot = k_Text.find('.');
     auto base = MakeExpr();
     base->m_Kind = Expr::Kind::Name;
-    base->m_Text = text.substr(0, dot);
-    base->m_Span = span;
+    base->m_Text = k_Text.substr(0, dot);
+    base->m_Span = k_Span;
     while (dot != std::string::npos)
     {
-        size_t start = dot + 1;
-        dot = text.find('.', start);
+        const size_t k_Start = dot + 1;
+        dot = k_Text.find('.', k_Start);
         auto member = MakeExpr();
         member->m_Kind = Expr::Kind::Member;
-        member->m_Text = text.substr(start, dot - start);
-        member->m_Span = span;
+        member->m_Text = k_Text.substr(k_Start, dot - k_Start);
+        member->m_Span = k_Span;
         member->m_Args.push_back(std::move(base));
         base = std::move(member);
     }
@@ -154,13 +154,15 @@ auto Checker::InferLiteral(E& e, const std::optional<Type>& expected, std::vecto
     if (expected)
     {
         const void* of = nullptr;
-        if (auto found = m_Program.m_Structures->find(expected->m_Name); found != m_Program.m_Structures->end())
+        if (const auto k_Found = m_Program.m_Structures->find(expected->m_Name);
+            k_Found != m_Program.m_Structures->end())
         {
-            of = found->second->m_InstanceOf;
+            of = k_Found->second->m_InstanceOf;
         }
-        else if (auto en = m_Program.m_Enumerations->find(expected->m_Name); en != m_Program.m_Enumerations->end())
+        else if (const auto k_En = m_Program.m_Enumerations->find(expected->m_Name);
+                 k_En != m_Program.m_Enumerations->end())
         {
-            of = en->second->m_InstanceOf;
+            of = k_En->second->m_InstanceOf;
         }
         if (of && (of == generic || of == variantOf))
         {
@@ -295,8 +297,8 @@ auto Checker::LiteralType(const Expr& e, const std::optional<Type>& expected) ->
     Module* owner = nullptr;
     if (auto* generic = FindTemplate(m_Program, m_Unit, e.m_Text, &owner).first; generic && expected)
     {
-        if (auto found = m_Program.m_Structures->find(expected->m_Name);
-            found != m_Program.m_Structures->end() && found->second->m_InstanceOf == generic)
+        if (const auto k_Found = m_Program.m_Structures->find(expected->m_Name);
+            k_Found != m_Program.m_Structures->end() && k_Found->second->m_InstanceOf == generic)
         {
             return *expected;
         }
@@ -398,19 +400,20 @@ void Checker::AliasOwnerCall(const E& e)
         const std::string* name = nullptr;
         const std::string* moduleName = nullptr;
         const std::vector<Type>* args = nullptr;
-        if (auto st = m_Program.m_Structures->find(k_Instance.m_Name); st != m_Program.m_Structures->end())
+        if (const auto k_St = m_Program.m_Structures->find(k_Instance.m_Name); k_St != m_Program.m_Structures->end())
         {
-            const auto* own = st->second->m_InstanceOf ? st->second->m_InstanceOf : st->second;
+            const auto* own = k_St->second->m_InstanceOf ? k_St->second->m_InstanceOf : k_St->second;
             name = &own->m_Name;
             moduleName = &own->m_ModuleName;
-            args = st->second->m_InstanceOf ? &st->second->m_InstanceArgs : nullptr;
+            args = k_St->second->m_InstanceOf ? &k_St->second->m_InstanceArgs : nullptr;
         }
-        else if (auto en = m_Program.m_Enumerations->find(k_Instance.m_Name); en != m_Program.m_Enumerations->end())
+        else if (const auto k_En = m_Program.m_Enumerations->find(k_Instance.m_Name);
+                 k_En != m_Program.m_Enumerations->end())
         {
-            const auto* own = en->second->m_InstanceOf ? en->second->m_InstanceOf : en->second;
+            const auto* own = k_En->second->m_InstanceOf ? k_En->second->m_InstanceOf : k_En->second;
             name = &own->m_Name;
             moduleName = &own->m_ModuleName;
-            args = en->second->m_InstanceOf ? &en->second->m_InstanceArgs : nullptr;
+            args = k_En->second->m_InstanceOf ? &k_En->second->m_InstanceArgs : nullptr;
         }
         if (!name)
         {
@@ -441,19 +444,19 @@ void Checker::AliasOwnerCall(const E& e)
     const std::string* name = nullptr;
     const std::string* moduleName = nullptr;
     const std::vector<Type>* args = nullptr;
-    if (auto st = m_Program.m_Structures->find(k_Instance.m_Name);
-        st != m_Program.m_Structures->end() && st->second->m_InstanceOf)
+    if (const auto k_St = m_Program.m_Structures->find(k_Instance.m_Name);
+        k_St != m_Program.m_Structures->end() && k_St->second->m_InstanceOf)
     {
-        name = &st->second->m_InstanceOf->m_Name;
-        moduleName = &st->second->m_InstanceOf->m_ModuleName;
-        args = &st->second->m_InstanceArgs;
+        name = &k_St->second->m_InstanceOf->m_Name;
+        moduleName = &k_St->second->m_InstanceOf->m_ModuleName;
+        args = &k_St->second->m_InstanceArgs;
     }
-    else if (auto en = m_Program.m_Enumerations->find(k_Instance.m_Name);
-             en != m_Program.m_Enumerations->end() && en->second->m_InstanceOf)
+    else if (const auto k_En = m_Program.m_Enumerations->find(k_Instance.m_Name);
+             k_En != m_Program.m_Enumerations->end() && k_En->second->m_InstanceOf)
     {
-        name = &en->second->m_InstanceOf->m_Name;
-        moduleName = &en->second->m_InstanceOf->m_ModuleName;
-        args = &en->second->m_InstanceArgs;
+        name = &k_En->second->m_InstanceOf->m_Name;
+        moduleName = &k_En->second->m_InstanceOf->m_ModuleName;
+        args = &k_En->second->m_InstanceArgs;
     }
     if (!name || *moduleName != owner->m_Name)
     {
@@ -945,8 +948,8 @@ void Checker::Dereference(E& e)
 auto Checker::ResolveField(const Type& type, const std::string& name, Span span, bool failMissing)
     -> std::pair<const Field*, size_t>
 {
-    auto found = m_Program.m_Structures->find(type.m_Name);
-    if (found == m_Program.m_Structures->end())
+    const auto k_Found = m_Program.m_Structures->find(type.m_Name);
+    if (k_Found == m_Program.m_Structures->end())
     {
         if (!failMissing)
         {
@@ -956,7 +959,7 @@ auto Checker::ResolveField(const Type& type, const std::string& name, Span span,
         FailNonthrowing(m_S, "E0102", "type '" + DisplayType(type) + "' has no fields", span);
         return {nullptr, 0};
     }
-    const auto& structure = *found->second;
+    const auto& structure = *k_Found->second;
     if (structure.m_Poisoned)
     {
         RecordPoisoned();
@@ -1075,13 +1078,13 @@ auto Checker::QualifiedValueEnd(const std::string& name) -> size_t
 }
 auto Checker::Qualified(const std::string& name, Span span) -> std::pair<Module*, std::string>
 {
-    auto dot = name.find('.');
-    auto alias = name.substr(0, dot);
+    const auto k_Dot = name.find('.');
+    const auto k_Alias = name.substr(0, k_Dot);
     for (auto i = m_Scopes.ReverseBegin(); i != m_Scopes.ReverseEnd(); ++i)
     {
-        if (i->contains(alias))
+        if (i->contains(k_Alias))
         {
-            FailNonthrowing(m_S, "E0102", "binding '" + alias + "' is not a module", span);
+            FailNonthrowing(m_S, "E0102", "binding '" + k_Alias + "' is not a module", span);
             return {nullptr, {}};
         }
     }
@@ -1089,16 +1092,17 @@ auto Checker::Qualified(const std::string& name, Span span) -> std::pair<Module*
     if (!imported)
     {
         ProbeName(m_Program, m_Unit, m_Scopes, m_Symbols, name);
-        if (alias == "memory" && dot != std::string::npos && MemoryLayoutQuery(std::string_view(name).substr(dot + 1)))
+        if (k_Alias == "memory" && k_Dot != std::string::npos &&
+            MemoryLayoutQuery(std::string_view(name).substr(k_Dot + 1)))
         {
-            const auto k_At = IdentifierSpan(m_S.m_Text, span, alias);
+            const auto k_At = IdentifierSpan(m_S.m_Text, span, k_Alias);
             RecordStop(m_S, DiagnosticRules::with_subject(m_S, "E0110",
                                                           "unknown module alias 'memory': add `import std::memory;`",
-                                                          k_At.m_End ? k_At : span, MissingModule{alias}));
+                                                          k_At.m_End ? k_At : span, MissingModule{k_Alias}));
             return {nullptr, {}};
         }
-        RecordStop(m_S, DiagnosticRules::with_subject(m_S, "E0110", "unknown module alias '" + alias + "'", span,
-                                                      MissingModule{alias}));
+        RecordStop(m_S, DiagnosticRules::with_subject(m_S, "E0110", "unknown module alias '" + k_Alias + "'", span,
+                                                      MissingModule{k_Alias}));
         return {nullptr, {}};
     }
     return *imported;
@@ -1122,7 +1126,7 @@ auto Checker::StaticBoundParam(const std::string& name) const -> const GenericPa
     {
         return nullptr;
     }
-    auto matchIn = [&](const GenericParam& p) -> const GenericParam*
+    const auto k_MatchIn = [&](const GenericParam& p) -> const GenericParam*
     {
         if (!p.m_ConstType && name.compare(0, k_Dot, p.m_Name) == 0 && p.m_Name.size() == k_Dot)
         {
@@ -1140,7 +1144,7 @@ auto Checker::StaticBoundParam(const std::string& name) const -> const GenericPa
     };
     for (auto it = m_ConstForParams.rbegin(); it != m_ConstForParams.rend(); ++it)
     {
-        if (const auto* hit = matchIn(**it))
+        if (const auto* hit = k_MatchIn(**it))
         {
             return hit;
         }
@@ -1151,7 +1155,7 @@ auto Checker::StaticBoundParam(const std::string& name) const -> const GenericPa
     }
     for (const auto& p : m_CurrentFunction->m_Generics)
     {
-        if (const auto* hit = matchIn(p))
+        if (const auto* hit = k_MatchIn(p))
         {
             return hit;
         }
@@ -1315,7 +1319,7 @@ auto Checker::ScalarStatic(const std::string& name, Span span) -> Function*
     const auto* ci = m_Program.m_CheckIndex ? m_Program.m_CheckIndex->BodyDeclarations() : nullptr;
     for (auto* home : homes)
     {
-        auto visit = [&](Function& f)
+        const auto k_Visit = [&](Function& f)
         {
             if (f.m_Name != name || f.m_Receiver || &f == match || (home != &m_Module && !f.m_PublicSymbol))
             {
@@ -1338,7 +1342,7 @@ auto Checker::ScalarStatic(const std::string& name, Span span) -> Function*
             {
                 if (DeclarationIndex::IsDeclaredFunction(*home, f))
                 {
-                    visit(*f);
+                    k_Visit(*f);
                     if (Aborted())
                     {
                         return nullptr;
@@ -1350,7 +1354,7 @@ auto Checker::ScalarStatic(const std::string& name, Span span) -> Function*
         {
             for (auto& f : home->m_Functions)
             {
-                visit(f);
+                k_Visit(f);
                 if (Aborted())
                 {
                     return nullptr;
@@ -1497,11 +1501,11 @@ auto Checker::ImplMethod(const Type& type, const std::string& name, Span span, b
     const auto& baseHomes = ReexportHomes();
     std::vector<Module*> extraHomes;
     const std::vector<Module*>* homesPtr = &baseHomes;
-    if (auto e = m_Program.m_Enumerations->find(type.m_Name); e != m_Program.m_Enumerations->end())
+    if (const auto k_E = m_Program.m_Enumerations->find(type.m_Name); k_E != m_Program.m_Enumerations->end())
     {
-        if (e->second->m_ModuleName != m_Module.m_Name && !e->second->m_PublicSymbol)
+        if (k_E->second->m_ModuleName != m_Module.m_Name && !k_E->second->m_PublicSymbol)
         {
-            FailNonthrowing(m_S, "E0111", "containing type is private to module " + e->second->m_ModuleName, span);
+            FailNonthrowing(m_S, "E0111", "containing type is private to module " + k_E->second->m_ModuleName, span);
             return nullptr;
         }
         std::vector<Module*> enumHomes;
@@ -1514,7 +1518,7 @@ auto Checker::ImplMethod(const Type& type, const std::string& name, Span span, b
         };
         if (m_Program.m_CheckIndex)
         {
-            for (Unit* u : m_Program.m_CheckIndex->Declarations().UnitsNamed(e->second->m_ModuleName))
+            for (Unit* u : m_Program.m_CheckIndex->Declarations().UnitsNamed(k_E->second->m_ModuleName))
             {
                 k_AddEnumHome(&u->m_Module);
             }
@@ -1523,7 +1527,7 @@ auto Checker::ImplMethod(const Type& type, const std::string& name, Span span, b
         {
             for (const auto& u : m_Program.m_Units)
             {
-                if (u->m_Module.m_Name == e->second->m_ModuleName)
+                if (u->m_Module.m_Name == k_E->second->m_ModuleName)
                 {
                     k_AddEnumHome(&u->m_Module);
                 }
@@ -1604,7 +1608,7 @@ auto Checker::ImplMethod(const Type& type, const std::string& name, Span span, b
         }
         else
         {
-            auto scanImpl = [&](auto& list)
+            const auto k_ScanImpl = [&](auto& list)
             {
                 for (auto& item : list)
                 {
@@ -1629,12 +1633,12 @@ auto Checker::ImplMethod(const Type& type, const std::string& name, Span span, b
                     }
                 }
             };
-            scanImpl(home->m_Functions);
+            k_ScanImpl(home->m_Functions);
             if (Aborted())
             {
                 return nullptr;
             }
-            scanImpl(home->m_SynthesizedMethods);
+            k_ScanImpl(home->m_SynthesizedMethods);
             if (Aborted())
             {
                 return nullptr;
@@ -1683,11 +1687,11 @@ auto Checker::EnumMethod(const Type& type, const std::string& name, Span span) -
     const auto* named = e->second->m_InstanceOf ? e->second->m_InstanceOf : e->second;
     const auto k_QualifiedName = named->m_Name + '.' + name;
     const auto* ci = m_Program.m_CheckIndex ? &m_Program.m_CheckIndex->Declarations() : nullptr;
-    auto checkTarget = [&](Unit* target) -> Function*
+    const auto k_CheckTarget = [&](Unit* target) -> Function*
     {
         std::vector<Function*> qualified;
         Function* direct = nullptr;
-        auto visitFn = [&](Function& f)
+        const auto k_VisitFn = [&](Function& f)
         {
             // An instance also takes its template's impl methods (local only, D479).
             if ((f.m_ConformanceStatement && !e->second->m_InstanceOf) || f.m_Name != k_QualifiedName)
@@ -1720,7 +1724,7 @@ auto Checker::EnumMethod(const Type& type, const std::string& name, Span span) -
         {
             for (Function* f : ci->FunctionsNamed(&target->m_Module, k_QualifiedName))
             {
-                visitFn(*f);
+                k_VisitFn(*f);
                 if (Aborted())
                 {
                     return nullptr;
@@ -1731,15 +1735,15 @@ auto Checker::EnumMethod(const Type& type, const std::string& name, Span span) -
         {
             for (auto& f : target->m_Module.m_Functions)
             {
-                visitFn(f);
+                k_VisitFn(f);
                 if (Aborted())
                 {
                     return nullptr;
                 }
             }
-            for (auto& fp : target->m_Module.m_SynthesizedMethods)
+            for (const auto& fp : target->m_Module.m_SynthesizedMethods)
             {
-                visitFn(*fp);
+                k_VisitFn(*fp);
                 if (Aborted())
                 {
                     return nullptr;
@@ -1760,7 +1764,7 @@ auto Checker::EnumMethod(const Type& type, const std::string& name, Span span) -
     {
         for (Unit* target : ci->UnitsNamed(named->m_ModuleName))
         {
-            auto* f = checkTarget(target);
+            auto* f = k_CheckTarget(target);
             if (Aborted())
             {
                 return nullptr;
@@ -1778,7 +1782,7 @@ auto Checker::EnumMethod(const Type& type, const std::string& name, Span span) -
         {
             continue;
         }
-        auto* f = checkTarget(target.get());
+        auto* f = k_CheckTarget(target.get());
         if (Aborted())
         {
             return nullptr;
@@ -1978,16 +1982,17 @@ auto Checker::FindMethod(const Type& receiverType, const std::string& name, Span
     if (type.m_Form == Type::Form::Named && name == "poll")
     {
         // R9 step 4: an async fn's operation polls by hand too (an executor, a test).
-        if (auto found = m_Program.m_Structures->find(type.m_Name.Str()); found != m_Program.m_Structures->end())
+        if (const auto k_Found = m_Program.m_Structures->find(type.m_Name.Str());
+            k_Found != m_Program.m_Structures->end())
         {
-            if (found->second->m_AsyncFn && found->second->m_AsyncFn->m_AsyncPoll)
+            if (k_Found->second->m_AsyncFn && k_Found->second->m_AsyncFn->m_AsyncPoll)
             {
-                return found->second->m_AsyncFn->m_AsyncPoll;
+                return k_Found->second->m_AsyncFn->m_AsyncPoll;
             }
-            if (found->second->m_InstanceOf && found->second->m_InstanceOf->m_AsyncFn &&
-                found->second->m_InstanceOf->m_AsyncFn->m_AsyncPoll)
+            if (k_Found->second->m_InstanceOf && k_Found->second->m_InstanceOf->m_AsyncFn &&
+                k_Found->second->m_InstanceOf->m_AsyncFn->m_AsyncPoll)
             {
-                return found->second->m_InstanceOf->m_AsyncFn->m_AsyncPoll; // R9 s5 (owner generics)
+                return k_Found->second->m_InstanceOf->m_AsyncFn->m_AsyncPoll; // R9 s5 (owner generics)
             }
         }
     }
@@ -2124,13 +2129,13 @@ auto Checker::FindMethod(const Type& receiverType, const std::string& name, Span
     }
     const auto* named = structure->second->m_InstanceOf ? structure->second->m_InstanceOf : structure->second;
     const auto k_QualifiedName = named->m_Name + '.' + name;
-    auto checkTarget = [&](Unit* target) -> Function*
+    const auto k_CheckTarget = [&](Unit* target) -> Function*
     {
         // IS1 A6 (D701): qualified members `fn T.I<A>.m` answer `v.m()` only when one
         // is the sole candidate; two -> E0416 naming the qualified call.
         std::vector<Function*> qualified;
         Function* direct = nullptr;
-        auto visitFn = [&](Function& f)
+        const auto k_VisitFn = [&](Function& f)
         {
             if (f.m_Name != k_QualifiedName)
             {
@@ -2156,7 +2161,7 @@ auto Checker::FindMethod(const Type& receiverType, const std::string& name, Span
         {
             for (Function* f : ci->FunctionsNamed(&target->m_Module, k_QualifiedName))
             {
-                visitFn(*f);
+                k_VisitFn(*f);
                 if (Aborted())
                 {
                     return nullptr;
@@ -2167,15 +2172,15 @@ auto Checker::FindMethod(const Type& receiverType, const std::string& name, Span
         {
             for (auto& f : target->m_Module.m_Functions)
             {
-                visitFn(f);
+                k_VisitFn(f);
                 if (Aborted())
                 {
                     return nullptr;
                 }
             }
-            for (auto& fp : target->m_Module.m_SynthesizedMethods)
+            for (const auto& fp : target->m_Module.m_SynthesizedMethods)
             {
-                visitFn(*fp);
+                k_VisitFn(*fp);
                 if (Aborted())
                 {
                     return nullptr;
@@ -2200,7 +2205,7 @@ auto Checker::FindMethod(const Type& receiverType, const std::string& name, Span
             {
                 continue;
             }
-            auto isCallableField = [&](Type ft)
+            const auto k_IsCallableField = [&](Type ft)
             {
                 while (ft.Reference() || ft.m_Form == Type::Form::Owner)
                 {
@@ -2228,7 +2233,7 @@ auto Checker::FindMethod(const Type& receiverType, const std::string& name, Span
                 }
                 return false;
             };
-            if (m_CallableFieldProbe && isCallableField(f.m_Type))
+            if (m_CallableFieldProbe && k_IsCallableField(f.m_Type))
             {
                 *m_CallableFieldProbe = &f; // D-CI3-2: the caller calls through it
                 return nullptr;
@@ -2250,7 +2255,7 @@ auto Checker::FindMethod(const Type& receiverType, const std::string& name, Span
     {
         for (Unit* target : ci->UnitsNamed(structure->second->m_ModuleName))
         {
-            auto* f = checkTarget(target);
+            auto* f = k_CheckTarget(target);
             if (Aborted())
             {
                 return nullptr;
@@ -2269,7 +2274,7 @@ auto Checker::FindMethod(const Type& receiverType, const std::string& name, Span
             {
                 continue;
             }
-            auto* f = checkTarget(target.get());
+            auto* f = k_CheckTarget(target.get());
             if (Aborted())
             {
                 return nullptr;
@@ -2292,9 +2297,9 @@ auto Checker::FindMethod(const Type& receiverType, const std::string& name, Span
         {
             continue;
         }
-        if (auto found = table->find(name); found != table->end())
+        if (const auto k_Found = table->find(name); k_Found != table->end())
         {
-            match = found->second;
+            match = k_Found->second;
             break;
         }
     }
@@ -2362,14 +2367,14 @@ auto Checker::FindMethod(const Type& receiverType, const std::string& name, Span
                     {
                         continue;
                     }
-                    auto hit = std::ranges::find_if(*table,
-                                                    [&](const auto& m)
-                                                    {
-                                                        return m.second.first == only;
-                                                    });
-                    if (hit != table->end())
+                    const auto k_Hit = std::ranges::find_if(*table,
+                                                            [&](const auto& m)
+                                                            {
+                                                                return m.second.first == only;
+                                                            });
+                    if (k_Hit != table->end())
                     {
-                        match = hit->second;
+                        match = k_Hit->second;
                         break;
                     }
                 }

@@ -59,14 +59,15 @@ auto FindTemplate(Program& program, Unit& unit, const std::string& name, Module*
     }
     *owner = target;
     const auto k_Key = target->m_Name + "." + member;
-    if (auto s = program.m_Structures->find(k_Key); s != program.m_Structures->end() && !s->second->m_Generics.empty())
+    if (const auto k_S = program.m_Structures->find(k_Key);
+        k_S != program.m_Structures->end() && !k_S->second->m_Generics.empty())
     {
-        return {s->second, nullptr};
+        return {k_S->second, nullptr};
     }
-    if (auto e = program.m_Enumerations->find(k_Key);
-        e != program.m_Enumerations->end() && !e->second->m_Generics.empty())
+    if (const auto k_E = program.m_Enumerations->find(k_Key);
+        k_E != program.m_Enumerations->end() && !k_E->second->m_Generics.empty())
     {
-        return {nullptr, e->second};
+        return {nullptr, k_E->second};
     }
     return {};
 }

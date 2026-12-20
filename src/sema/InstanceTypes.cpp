@@ -33,9 +33,9 @@ auto InstanceResultShape(Program& program, size_t unit, const Type& result) -> T
     Type out = ResolveResultShape(program, *program.m_Units[unit], result, Span{});
     if (!k_Existed && program.m_Enumerations)
     {
-        if (auto found = program.m_Enumerations->find(out.m_Name); found != program.m_Enumerations->end())
+        if (const auto k_Found = program.m_Enumerations->find(out.m_Name); k_Found != program.m_Enumerations->end())
         {
-            found->second->m_PostCheckOnly = true;
+            k_Found->second->m_PostCheckOnly = true;
         }
     }
     return out;
@@ -80,13 +80,13 @@ auto SubstituteInstanceType(Program& program, const Type& parametric,
     const Structure* structure = nullptr;
     const Enumeration* enumeration = nullptr;
     const std::vector<Type>* args = nullptr;
-    if (auto s = program.m_Structures->find(parametric.m_Name); s != program.m_Structures->end())
+    if (const auto k_S = program.m_Structures->find(parametric.m_Name); k_S != program.m_Structures->end())
     {
-        if (s->second->m_Tuple)
+        if (k_S->second->m_Tuple)
         {
             std::vector<Type> concrete;
-            concrete.reserve(s->second->m_InstanceArgs.size());
-            for (const auto& arg : s->second->m_InstanceArgs)
+            concrete.reserve(k_S->second->m_InstanceArgs.size());
+            for (const auto& arg : k_S->second->m_InstanceArgs)
             {
                 concrete.push_back(k_Argument(arg));
                 if (HasThreadBail())
@@ -94,15 +94,15 @@ auto SubstituteInstanceType(Program& program, const Type& parametric,
                     return Type{};
                 }
             }
-            return MakeTuple(program, s->second->m_GenericUnit, std::move(concrete), s->second->m_Span);
+            return MakeTuple(program, k_S->second->m_GenericUnit, std::move(concrete), k_S->second->m_Span);
         }
-        structure = s->second->m_InstanceOf;
-        args = &s->second->m_InstanceArgs;
+        structure = k_S->second->m_InstanceOf;
+        args = &k_S->second->m_InstanceArgs;
     }
-    else if (auto e = program.m_Enumerations->find(parametric.m_Name); e != program.m_Enumerations->end())
+    else if (const auto k_E = program.m_Enumerations->find(parametric.m_Name); k_E != program.m_Enumerations->end())
     {
-        enumeration = e->second->m_InstanceOf;
-        args = &e->second->m_InstanceArgs;
+        enumeration = k_E->second->m_InstanceOf;
+        args = &k_E->second->m_InstanceArgs;
     }
     if (!args || (!structure && !enumeration))
     {

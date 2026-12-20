@@ -84,13 +84,13 @@ auto InstanceDepth(const Program& program, const Type& type) -> size_t
     }
     if (type.m_Form == Type::Form::Named)
     {
-        if (auto s = program.m_Structures->find(type.m_Name); s != program.m_Structures->end())
+        if (const auto k_S = program.m_Structures->find(type.m_Name); k_S != program.m_Structures->end())
         {
-            depth = std::max(depth, s->second->m_InstanceDepth);
+            depth = std::max(depth, k_S->second->m_InstanceDepth);
         }
-        else if (auto e = program.m_Enumerations->find(type.m_Name); e != program.m_Enumerations->end())
+        else if (const auto k_E = program.m_Enumerations->find(type.m_Name); k_E != program.m_Enumerations->end())
         {
-            depth = std::max(depth, e->second->m_InstanceDepth);
+            depth = std::max(depth, k_E->second->m_InstanceDepth);
         }
     }
     return depth;
@@ -411,25 +411,25 @@ auto InstantiateType(Program& program, const Structure* structure, const Enumera
             }
         }
     };
-    if (auto s = program.m_Structures->find(name); s != program.m_Structures->end())
+    if (const auto k_S = program.m_Structures->find(name); k_S != program.m_Structures->end())
     {
-        if (s->second->m_Poisoned && !program.m_Navigating)
+        if (k_S->second->m_Poisoned && !program.m_Navigating)
         {
             RecordThreadPoisoned();
             return Type{};
         }
-        k_ReusedStruct(*s->second);
-        return s->second->m_Type;
+        k_ReusedStruct(*k_S->second);
+        return k_S->second->m_Type;
     }
-    if (auto e = program.m_Enumerations->find(name); e != program.m_Enumerations->end())
+    if (const auto k_E = program.m_Enumerations->find(name); k_E != program.m_Enumerations->end())
     {
-        if (e->second->m_Poisoned && !program.m_Navigating)
+        if (k_E->second->m_Poisoned && !program.m_Navigating)
         {
             RecordThreadPoisoned();
             return Type{};
         }
-        k_ReusedEnum(*e->second);
-        return e->second->m_Type;
+        k_ReusedEnum(*k_E->second);
+        return k_E->second->m_Type;
     }
     // Navigation reads checker state only (like an unresolved alias): making an
     // instance here would pay layout work and add program state outside checking.
@@ -465,7 +465,7 @@ auto InstantiateType(Program& program, const Structure* structure, const Enumera
     program.m_InstanceNameBytes += name.size();
     if (program.m_InstanceNameBytes > program.m_TypeNameBudget)
     {
-        auto& unit = use ? *use : *(structure ? structure->m_GenericUnit : enumeration->m_GenericUnit);
+        const auto& unit = use ? *use : *(structure ? structure->m_GenericUnit : enumeration->m_GenericUnit);
         RecordThreadStop(*unit.m_Source, "E0002",
                          "generic instance names exceed " + std::to_string(Program::k_TypeNameBytesPerSourceByte) +
                              " bytes per source byte (at least 64 MiB); a generic type that "
@@ -487,7 +487,7 @@ auto InstantiateType(Program& program, const Structure* structure, const Enumera
     ++depth;
     if (depth > k_GenericInstanceDepthLimit)
     {
-        auto& unit = use ? *use : *(structure ? structure->m_GenericUnit : enumeration->m_GenericUnit);
+        const auto& unit = use ? *use : *(structure ? structure->m_GenericUnit : enumeration->m_GenericUnit);
         RecordThreadStop(*unit.m_Source, "E0002",
                          "generic instance of '" + (structure ? structure->m_Name : enumeration->m_Name) +
                              "' nests more than " + std::to_string(k_GenericInstanceDepthLimit) +
@@ -537,7 +537,7 @@ auto InstantiateType(Program& program, const Structure* structure, const Enumera
             }
         } guard{program, poisoned};
         {
-            InstanceNesting nesting(program);
+            const InstanceNesting k_Nesting(program);
             const TypeParameters k_Scope(program, bound);
             resolveFields();
         }
@@ -794,9 +794,9 @@ auto MakeTuple(Program& program, Unit* use, std::vector<Type> elements, Span spa
         AppendParameterKey(name, elements[i]);
     }
     name += ')';
-    if (auto existing = program.m_Structures->find(name); existing != program.m_Structures->end())
+    if (const auto k_Existing = program.m_Structures->find(name); k_Existing != program.m_Structures->end())
     {
-        if (existing->second->m_Poisoned && !program.m_Navigating)
+        if (k_Existing->second->m_Poisoned && !program.m_Navigating)
         {
             RecordThreadPoisoned();
             return Type{};
@@ -807,25 +807,25 @@ auto MakeTuple(Program& program, Unit* use, std::vector<Type> elements, Span spa
         {
             if (curCheckingUnit != nullptr && curCheckingUnit != rootForUse)
             {
-                ctx->m_TouchedNonRootStructs.push_back(existing->second);
+                ctx->m_TouchedNonRootStructs.push_back(k_Existing->second);
             }
-            if (program.m_RootRechecking && !existing->second->m_RootMade && existing->second->m_Type.m_Traits &&
-                existing->second->m_Type.m_Traits->m_Parametric)
+            if (program.m_RootRechecking && !k_Existing->second->m_RootMade && k_Existing->second->m_Type.m_Traits &&
+                k_Existing->second->m_Type.m_Traits->m_Parametric)
             {
                 ctx->m_ReclaimFailed = true;
             }
-            return existing->second->m_Type;
+            return k_Existing->second->m_Type;
         }
         if (curCheckingUnit != nullptr && curCheckingUnit != rootForUse)
         {
-            existing->second->m_NonRootUsed = true;
+            k_Existing->second->m_NonRootUsed = true;
         }
-        if (program.m_RootRechecking && !existing->second->m_RootMade && existing->second->m_Type.m_Traits &&
-            existing->second->m_Type.m_Traits->m_Parametric)
+        if (program.m_RootRechecking && !k_Existing->second->m_RootMade && k_Existing->second->m_Type.m_Traits &&
+            k_Existing->second->m_Type.m_Traits->m_Parametric)
         {
             program.m_ReclaimFailed = true;
         }
-        return existing->second->m_Type;
+        return k_Existing->second->m_Type;
     }
     if (program.m_Navigating)
     {

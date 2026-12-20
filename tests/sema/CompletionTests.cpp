@@ -25,7 +25,7 @@ void TestProbeScope()
     ResolutionIndex index;
     auto program = Testing::CheckModule("");
     auto& unit = *program.m_Units.front();
-    Unit other;
+    const Unit k_Other;
     Source source;
     source.m_Text = "value";
     BindingScopes scopes;
@@ -35,7 +35,7 @@ void TestProbeScope()
     program.m_Resolutions = &index;
     Require(!OpenProbe(program, unit, k_Probe), "probe during ordinary checking");
     index.m_Probing = true;
-    Require(!OpenProbe(program, other, k_Probe) && !OpenProbe(program, unit, k_Probe + ".part") &&
+    Require(!OpenProbe(program, k_Other, k_Probe) && !OpenProbe(program, unit, k_Probe + ".part") &&
                 OpenProbe(program, unit, "prefix." + k_Probe),
             "probe admitted a non-root or non-final segment");
     symbols.Bind("module_level", Type{"u32"}, false, {});
@@ -57,7 +57,7 @@ void TestProbeKinds()
 {
     ResolutionIndex index;
     auto program = Testing::CheckModule("");
-    auto& unit = *program.m_Units.front();
+    const auto& unit = *program.m_Units.front();
     program.m_Resolutions = &index;
     index.m_Probing = true;
     const std::string k_Probe(k_ProbeIdentifier);

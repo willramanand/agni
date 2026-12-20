@@ -141,17 +141,17 @@ auto HoldsView(const Program& program, const Type& t, const GenericParam& generi
                                        return HoldsView(program, field.m_Type, generic, seen);
                                    });
     };
-    if (auto s = program.m_Structures->find(t.m_Name); s != program.m_Structures->end())
+    if (const auto k_S = program.m_Structures->find(t.m_Name); k_S != program.m_Structures->end())
     {
-        return k_AnyType(s->second->m_InstanceArgs) || k_AnyField(s->second->m_Fields);
+        return k_AnyType(k_S->second->m_InstanceArgs) || k_AnyField(k_S->second->m_Fields);
     }
-    if (auto e = program.m_Enumerations->find(t.m_Name); e != program.m_Enumerations->end())
+    if (const auto k_E = program.m_Enumerations->find(t.m_Name); k_E != program.m_Enumerations->end())
     {
-        return k_AnyType(e->second->m_InstanceArgs) || std::ranges::any_of(e->second->m_Variants,
-                                                                           [&](const auto& v)
-                                                                           {
-                                                                               return k_AnyField(v.m_Fields);
-                                                                           });
+        return k_AnyType(k_E->second->m_InstanceArgs) || std::ranges::any_of(k_E->second->m_Variants,
+                                                                             [&](const auto& v)
+                                                                             {
+                                                                                 return k_AnyField(v.m_Fields);
+                                                                             });
     }
     return false;
 }

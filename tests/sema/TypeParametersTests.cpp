@@ -21,39 +21,40 @@ using Testing::Require;
 void TestRestoration()
 {
     Program program;
-    std::vector<GenericParam> serial;
-    std::vector<GenericParam> workerParams;
-    std::vector<GenericParam> inner;
-    Function plain;
+    const std::vector<GenericParam> k_Serial;
+    const std::vector<GenericParam> k_WorkerParams;
+    const std::vector<GenericParam> k_Inner;
+    const Function k_Plain;
     {
-        const TypeParameters k_Outer(program, serial);
+        const TypeParameters k_Outer(program, k_Serial);
         ClearThreadBail();
         {
-            const TypeParameters k_Inherited(program, plain);
-            Require(ActiveTypeParameters(program) == &serial, "nongeneric function erased the outer scope");
-            const TypeParameters k_Nested(program, inner);
-            Require(ActiveTypeParameters(program) == &inner, "serial inner scope missing");
+            const TypeParameters k_Inherited(program, k_Plain);
+            Require(ActiveTypeParameters(program) == &k_Serial, "nongeneric function erased the outer scope");
+            const TypeParameters k_Nested(program, k_Inner);
+            Require(ActiveTypeParameters(program) == &k_Inner, "serial inner scope missing");
             SetThreadBail(ThreadBailKind::Stop);
         }
         const bool k_Stopped = CurrentThreadBail() == ThreadBailKind::Stop;
         ClearThreadBail();
-        Require(k_Stopped && ActiveTypeParameters(program) == &serial, "bail leaked a serial scope");
+        Require(k_Stopped && ActiveTypeParameters(program) == &k_Serial, "bail leaked a serial scope");
         BodyCheckContext worker;
-        worker.m_TypeParameters = &workerParams;
+        worker.m_TypeParameters = &k_WorkerParams;
         {
             const ScopedWorkerContext k_Current(worker);
             ClearThreadBail();
             {
-                const TypeParameters k_Nested(program, inner);
-                Require(ActiveTypeParameters(program) == &inner && program.m_TypeParameters == &serial,
+                const TypeParameters k_Nested(program, k_Inner);
+                Require(ActiveTypeParameters(program) == &k_Inner && program.m_TypeParameters == &k_Serial,
                         "worker scope touched serial state");
                 DeferNonInstanceTask();
             }
             const bool k_Deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
             ClearThreadBail();
-            Require(k_Deferred && ActiveTypeParameters(program) == &workerParams, "deferral leaked worker parameters");
+            Require(k_Deferred && ActiveTypeParameters(program) == &k_WorkerParams,
+                    "deferral leaked worker parameters");
         }
-        Require(ActiveTypeParameters(program) == &serial, "worker exit lost serial parameters");
+        Require(ActiveTypeParameters(program) == &k_Serial, "worker exit lost serial parameters");
     }
     Require(!program.m_TypeParameters, "outer scope not restored");
 }
@@ -61,23 +62,25 @@ void TestRestoration()
 void TestNestedSlot()
 {
     Program program;
-    std::vector<GenericParam> outer, inner, child;
+    const std::vector<GenericParam> k_Outer;
+    const std::vector<GenericParam> k_Inner;
+    const std::vector<GenericParam> k_Child;
     BodyCheckContext parent;
     BodyCheckContext nested;
-    parent.m_TypeParameters = &outer;
-    nested.m_TypeParameters = &child;
+    parent.m_TypeParameters = &k_Outer;
+    nested.m_TypeParameters = &k_Child;
     const ScopedWorkerContext k_Worker(parent);
     std::optional<TypeParameters> scope;
-    scope.emplace(program, inner);
-    Require(ActiveTypeParameters(program) == &inner, "wrong parent slot");
+    scope.emplace(program, k_Inner);
+    Require(ActiveTypeParameters(program) == &k_Inner, "wrong parent slot");
     {
         const ScopedWorkerContext k_Next(nested);
         scope.reset();
-        Require(ActiveTypeParameters(program) == &child && parent.m_TypeParameters == &outer,
+        Require(ActiveTypeParameters(program) == &k_Child && parent.m_TypeParameters == &k_Outer,
                 "destructor restored the currently active worker instead of the "
                 "captured slot");
     }
-    Require(ActiveTypeParameters(program) == &outer, "parent retained an expired binding");
+    Require(ActiveTypeParameters(program) == &k_Outer, "parent retained an expired binding");
 }
 } // namespace
 } // namespace Agni

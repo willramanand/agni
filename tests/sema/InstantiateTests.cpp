@@ -29,8 +29,8 @@ void TestConstruction()
 {
     auto program = Testing::CheckModule("struct Box<T: Copy>{field:T;} enum Maybe<T: Copy>{some{field:T},none}");
     auto& unit = *program.m_Units.at(0);
-    auto& box = unit.m_Module.m_Structures.at(0);
-    auto& maybe = unit.m_Module.m_Enumerations.at(0);
+    const auto& box = unit.m_Module.m_Structures.at(0);
+    const auto& maybe = unit.m_Module.m_Enumerations.at(0);
     const Type k_Arg{"u32"};
     const Type k_Record = InstantiateType(program, &box, nullptr, {k_Arg}, &unit, {});
     const Type k_Variant = InstantiateType(program, nullptr, &maybe, {k_Arg}, &unit, {});
@@ -71,24 +71,24 @@ void TestConstruction()
 void TestDeferredBounds()
 {
     Program program;
-    auto unit = Testing::ParseModule("", "test", false);
+    const auto k_Unit = Testing::ParseModule("", "test", false);
     std::vector<GenericParam> generics(2);
     generics[1].m_Name = "T";
     generics[1].m_CopyBound = true;
     Type value{"test.Later"};
     value.m_Traits = std::make_shared<TypeTraits>();
-    CheckInstanceBounds(program, generics, {Type{"u32"}, value}, "Holder", *unit, {2, 3});
+    CheckInstanceBounds(program, generics, {Type{"u32"}, value}, "Holder", *k_Unit, {2, 3});
     Require(program.m_DeferredBounds.size() == 1 && program.m_DeferredBounds[0].m_ParamIndices.size() == 1 &&
                 program.m_DeferredBounds[0].m_ParamIndices[0] == 1,
             "wrong deferred arguments");
     program.m_TraitsFinal = true;
     RecheckBounds(program, program.m_DeferredBounds[0]);
-    Require(program.m_DeferredBounds.size() == 1 && unit->m_Source->m_Diagnostics.empty(),
+    Require(program.m_DeferredBounds.size() == 1 && k_Unit->m_Source->m_Diagnostics.empty(),
             "successful retry deferred again");
 }
 void TestFailureContext()
 {
-    Program program;
+    const Program k_Program;
     Source source;
     Source caller;
     source.m_Text = "field";
@@ -100,8 +100,8 @@ void TestFailureContext()
         const DeprecatedSuppressGuard k_Suppress;
         const DeprecatedSuppressGuard k_Keep(false);
         Require(DeprecatedOwnerGuard::Owner() == &source && DeprecatedSuppressGuard::Suppressed(), "nested owner lost");
-        const VoidResultUse k_Callback(program, caller, {1, 2}, nullptr, nullptr);
-        VoidResultUse::Fail(program, source, {2, 3}, ValueRequirement::Kind::Field);
+        const VoidResultUse k_Callback(k_Program, caller, {1, 2}, nullptr, nullptr);
+        VoidResultUse::Fail(k_Program, source, {2, 3}, ValueRequirement::Kind::Field);
     }
     bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
     ClearThreadBail();
@@ -111,7 +111,7 @@ void TestFailureContext()
                 caller.m_Diagnostics[0].m_Related.size() == 1 && source.m_Diagnostics.empty(),
             "error routed to wrong site");
     ClearThreadBail();
-    VoidResultUse::Fail(program, source, {2, 3}, ValueRequirement::Kind::Field);
+    VoidResultUse::Fail(k_Program, source, {2, 3}, ValueRequirement::Kind::Field);
     stopped = CurrentThreadBail() == ThreadBailKind::Stop;
     ClearThreadBail();
     Require(stopped && source.m_Diagnostics.size() == 1 &&

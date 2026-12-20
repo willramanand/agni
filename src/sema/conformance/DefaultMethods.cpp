@@ -99,7 +99,7 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
                              const std::vector<Type>& interfaceArgs, const std::map<std::string, Type>& associatedTypes,
                              std::optional<size_t> conformanceStatement) -> Function*
 {
-    AstArenaScope arenaScope(EnsureArena(unit.m_Module).get());
+    const AstArenaScope k_ArenaScope(EnsureArena(unit.m_Module).get());
     Function* tmpl = r.m_DefaultTemplate;
     auto made = std::make_unique<Function>();
     made->m_Name = targetSpelling + '.' + r.m_Name;

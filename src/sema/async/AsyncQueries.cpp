@@ -117,9 +117,9 @@ void EachSymbol(const Expr& e, const std::function<void(int)>& visit)
     }
     for (const auto& arm : e.m_Arms)
     {
-        for (int s : arm->m_Symbols)
+        for (const int k_S : arm->m_Symbols)
         {
-            visit(s);
+            visit(k_S);
         }
         for (const E* x : {&arm->m_Guard, &arm->m_Expr})
         {
@@ -205,9 +205,9 @@ auto NotAcrossAwaitReason(const Program& program, const Type& type, std::set<con
     }
     if (program.m_Structures)
     {
-        if (auto it = program.m_Structures->find(type.m_Name); it != program.m_Structures->end())
+        if (const auto k_It = program.m_Structures->find(type.m_Name); k_It != program.m_Structures->end())
         {
-            const Structure* s = it->second;
+            const Structure* s = k_It->second;
             if (k_HasAttr(s->m_Annotations) || (s->m_InstanceOf && k_HasAttr(s->m_InstanceOf->m_Annotations)))
             {
                 return DisplayDiagnosticType(program, type);
@@ -249,9 +249,9 @@ auto NotAcrossAwaitReason(const Program& program, const Type& type, std::set<con
     }
     if (program.m_Enumerations)
     {
-        if (auto it = program.m_Enumerations->find(type.m_Name); it != program.m_Enumerations->end())
+        if (const auto k_It = program.m_Enumerations->find(type.m_Name); k_It != program.m_Enumerations->end())
         {
-            const Enumeration* en = it->second;
+            const Enumeration* en = k_It->second;
             if (k_HasAttr(en->m_Annotations) || (en->m_InstanceOf && k_HasAttr(en->m_InstanceOf->m_Annotations)))
             {
                 return DisplayDiagnosticType(program, type);

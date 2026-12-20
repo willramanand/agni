@@ -29,12 +29,12 @@ void TestBindings()
     ResolutionIndex index;
     Program program;
     program.m_Resolutions = &index;
-    auto unit = Testing::ParseModule("", "test", false);
+    const auto k_Unit = Testing::ParseModule("", "test", false);
     FunctionContext local;
     Source source;
     source.m_Path = "buffer.agni";
     source.m_Text = "var value: u32";
-    BodySymbols symbols(program, *unit, source, local.m_Scopes);
+    BodySymbols symbols(program, *k_Unit, source, local.m_Scopes);
     GlobalDeclaration foreign;
     foreign.m_Name = "imported";
     foreign.m_MutableBinding = true;
@@ -74,7 +74,7 @@ void TestBindings()
             "outer locals or module allocation cursor changed");
     BindingScopes workerScopes;
     Source workerSource;
-    BodySymbols worker(program, *unit, workerSource, workerScopes);
+    BodySymbols worker(program, *k_Unit, workerSource, workerScopes);
     worker.InitializeWorkerFrom(symbols);
     Require(worker.NextId() == 4 && worker.GlobalFor(0) == &foreign && worker.IsForeign(0) &&
                 !worker.DeclarationFor(k_Id),

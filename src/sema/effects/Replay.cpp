@@ -55,7 +55,7 @@ EffectReplay::EffectReplay(Program& program, std::vector<Calls>& unitCalls, Call
                 m_Fns.emplace(fn.m_LinkName, std::pair{&fn, ui});
             }
         }
-        for (auto& fp : u->m_Module.m_SynthesizedMethods)
+        for (const auto& fp : u->m_Module.m_SynthesizedMethods)
         {
             if (fp && !fp->m_LinkName.empty())
             {

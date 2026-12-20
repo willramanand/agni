@@ -106,14 +106,14 @@ auto BodySymbols::Bind(const std::string& name, const Type& type, bool mut, Span
                                                                  span, DuplicateBinding{name}));
         return -1;
     }
-    int id = FreshId(span);
-    if (HasThreadBail() || id < 0)
+    const int k_Id = FreshId(span);
+    if (HasThreadBail() || k_Id < 0)
     {
         return -1;
     }
-    m_Scopes.Current()[name] = {type, id, mut, std::move(constant), floatingConstant, {}};
-    IndexBinding(name, type, mut, span, id);
-    return id;
+    m_Scopes.Current()[name] = {type, k_Id, mut, std::move(constant), floatingConstant, {}};
+    IndexBinding(name, type, mut, span, k_Id);
+    return k_Id;
 }
 void BodySymbols::IndexBinding(const std::string& name, const Type& type, bool mut, Span span, int id)
 {

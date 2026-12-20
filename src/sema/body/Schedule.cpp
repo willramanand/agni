@@ -20,37 +20,37 @@ auto PlanBodyBatches(const Program& program, const std::vector<size_t>& order) -
     if (program.m_BodySummaries)
     {
         std::vector<uint8_t> inOrder(program.m_Units.size(), 0);
-        for (size_t idx : order)
+        for (const size_t k_Idx : order)
         {
-            inOrder[idx] = 1;
+            inOrder[k_Idx] = 1;
         }
         std::vector<size_t> level(program.m_Units.size(), 0);
         size_t maxLevel = 0;
-        for (size_t idx : order)
+        for (const size_t k_Idx : order)
         {
             size_t lvl = 0;
-            const auto& u = *program.m_Units[idx];
+            const auto& u = *program.m_Units[k_Idx];
             for (const auto& [k__, k_Dep] : u.m_Imports)
             {
-                if (k_Dep != idx && k_Dep < inOrder.size() && inOrder[k_Dep])
+                if (k_Dep != k_Idx && k_Dep < inOrder.size() && inOrder[k_Dep])
                 {
                     lvl = std::max(lvl, level[k_Dep] + 1);
                 }
             }
             for (const auto& [k__, k_Sym] : u.m_ImportedSymbols)
             {
-                if (k_Sym.m_Unit != idx && k_Sym.m_Unit < inOrder.size() && inOrder[k_Sym.m_Unit])
+                if (k_Sym.m_Unit != k_Idx && k_Sym.m_Unit < inOrder.size() && inOrder[k_Sym.m_Unit])
                 {
                     lvl = std::max(lvl, level[k_Sym.m_Unit] + 1);
                 }
             }
-            level[idx] = lvl;
+            level[k_Idx] = lvl;
             maxLevel = std::max(maxLevel, lvl);
         }
         batches.resize(maxLevel + 1);
-        for (size_t idx : order)
+        for (const size_t k_Idx : order)
         {
-            batches[level[idx]].push_back(idx);
+            batches[level[k_Idx]].push_back(k_Idx);
         }
     }
     else

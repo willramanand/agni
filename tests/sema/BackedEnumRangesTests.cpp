@@ -50,9 +50,9 @@ void VerifyDiagnostics(std::string_view body, const std::vector<ExpectedDiagnost
         {
             msg += " [";
             msg += diag.m_Code;
-            msg += "@";
+            msg += '@';
             msg += std::to_string(diag.m_Span.m_Start);
-            msg += "]";
+            msg += ']';
         }
         throw std::runtime_error(msg);
     }

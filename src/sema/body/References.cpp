@@ -26,7 +26,7 @@ auto FindUnitByModule(const Program& program, const std::string& moduleName) -> 
     return nullptr;
 }
 
-auto IndexLink(Program& program, const Source& s, Span use, SymbolReference target) -> std::optional<size_t>
+auto IndexLink(const Program& program, const Source& s, Span use, SymbolReference target) -> std::optional<size_t>
 {
     if (!program.m_Resolutions || use.m_End <= use.m_Start)
     {

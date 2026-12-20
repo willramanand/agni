@@ -104,9 +104,9 @@ auto ProbeTypeLayout(const Program& program, const Type& t, const std::vector<Ge
     default:
         return std::nullopt;
     }
-    if (auto bits = static_cast<uint64_t>(t.Bits()))
+    if (const auto k_Bits = static_cast<uint64_t>(t.Bits()))
     {
-        const auto k_Bytes = (bits + 7) / 8;
+        const auto k_Bytes = (k_Bits + 7) / 8;
         return StorageLayout{k_Bytes, k_Bytes};
     }
     if (t.Simd())

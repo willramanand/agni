@@ -54,13 +54,13 @@ auto ExactUnit(const Program& program, const Unit& unit, const std::string& pref
     {
         return *k_Index < program.m_Units.size() ? program.m_Units[*k_Index].get() : nullptr;
     }
-    if (auto found = unit.m_Imports.find(prefix); found != unit.m_Imports.end())
+    if (const auto k_Found = unit.m_Imports.find(prefix); k_Found != unit.m_Imports.end())
     {
-        return program.m_Units[found->second].get();
+        return program.m_Units[k_Found->second].get();
     }
-    if (auto found = unit.m_ImportPaths.find(prefix); found != unit.m_ImportPaths.end())
+    if (const auto k_Found = unit.m_ImportPaths.find(prefix); k_Found != unit.m_ImportPaths.end())
     {
-        return program.m_Units[found->second].get();
+        return program.m_Units[k_Found->second].get();
     }
     return nullptr;
 }

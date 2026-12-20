@@ -89,7 +89,7 @@ auto ModuleShadowsName(const Unit& unit, std::string_view name) -> bool
         return true;
     }
     const auto& m = unit.m_Module;
-    auto has = [&](const auto& items)
+    const auto k_Has = [&](const auto& items)
     {
         return std::ranges::any_of(items,
                                    [&](const auto& item)
@@ -97,8 +97,8 @@ auto ModuleShadowsName(const Unit& unit, std::string_view name) -> bool
                                        return item.m_Name == name;
                                    });
     };
-    return has(m.m_Functions) || has(m.m_Constants) || has(m.m_Globals) || has(m.m_Structures) ||
-           has(m.m_Enumerations) || has(m.m_Aliases) || has(m.m_Interfaces);
+    return k_Has(m.m_Functions) || k_Has(m.m_Constants) || k_Has(m.m_Globals) || k_Has(m.m_Structures) ||
+           k_Has(m.m_Enumerations) || k_Has(m.m_Aliases) || k_Has(m.m_Interfaces);
 }
 
 // D671: `size_of` / `align_of` / `offset_of` named by a call

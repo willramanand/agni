@@ -51,8 +51,10 @@ public:
     explicit Space(const Program& program) : m_Program(program)
     {
     }
+    [[nodiscard]]
     auto Lower(const MatchPattern& pattern, const Type& type) const -> Pat;
     // One rendered pattern per column, or nullopt for complete coverage.
+    [[nodiscard]]
     auto Missing(const std::vector<Row>& rows, std::span<const Type> columns) const
         -> std::optional<std::vector<std::string>>;
 
@@ -64,15 +66,19 @@ private:
     };
 
     const Program& m_Program;
+    [[nodiscard]]
     auto LookupStructure(const Type& type) const -> const Structure*;
+    [[nodiscard]]
     auto LookupEnumeration(const Type& type) const -> const Enumeration*;
     static auto Covers(const Pat& pattern, const Ctor& ctor) -> bool;
     auto Constructors(const Type& type, const std::vector<Row>& rows, std::vector<Ctor>& present,
                       std::vector<Ctor>& absent) const -> bool;
+    [[nodiscard]]
     auto Fields(const Type& type, const Ctor& ctor) const -> std::vector<Type>;
     static auto CharacterText(Wide value) -> std::string;
     static auto FieldList(const std::vector<Field>& list, const std::vector<std::string>& parts, bool rest)
         -> std::string;
+    [[nodiscard]]
     auto Render(const Type& type, const Ctor& ctor, const std::vector<std::string>& parts) const -> std::string;
 };
 } // namespace Exhaustive

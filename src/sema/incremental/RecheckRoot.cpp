@@ -96,7 +96,7 @@ void ForgetRootChecking(Program& program)
     }
     else
     {
-        auto dropRootOnly = [&](auto& vec, auto& map)
+        const auto k_DropRootOnly = [&](auto& vec, auto& map)
         {
             std::erase_if(vec,
                           [&](const auto& instance)
@@ -113,9 +113,9 @@ void ForgetRootChecking(Program& program)
                               return false;
                           });
         };
-        dropRootOnly(program.m_StructureInstances, program.m_Structures);
-        dropRootOnly(program.m_EnumerationInstances, program.m_Enumerations);
-        dropRootOnly(program.m_TupleStructures, program.m_Structures);
+        k_DropRootOnly(program.m_StructureInstances, program.m_Structures);
+        k_DropRootOnly(program.m_EnumerationInstances, program.m_Enumerations);
+        k_DropRootOnly(program.m_TupleStructures, program.m_Structures);
     }
     // Remove root const_functions entries before units[0]->module is replaced.
     if (!program.m_ConstFunctions.empty())

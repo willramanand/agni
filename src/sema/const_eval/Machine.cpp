@@ -135,12 +135,12 @@ Value Machine::ZeroValue(const Type& t, Span at)
         Value out;
         if (t.m_Length > 0)
         {
-            Value elem = ZeroValue(*t.m_Element, at);
+            const Value k_Elem = ZeroValue(*t.m_Element, at);
             if (Failed())
             {
                 return {};
             }
-            const uint64_t k_Each = Cells(elem);
+            const uint64_t k_Each = Cells(k_Elem);
             if (k_Each > step_budget / t.m_Length)
             {
                 Charge(step_budget + 1, at);
@@ -150,7 +150,7 @@ Value Machine::ZeroValue(const Type& t, Span at)
             {
                 return {};
             }
-            out.parts.assign(static_cast<size_t>(t.m_Length), elem);
+            out.parts.assign(static_cast<size_t>(t.m_Length), k_Elem);
         }
         return out;
     }

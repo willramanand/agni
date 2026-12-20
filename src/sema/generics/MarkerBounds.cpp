@@ -333,13 +333,13 @@ auto MarkerRule(const Program& program, const Type& t, MarkerKind kind, MarkerWa
     };
     if (program.m_Structures)
     {
-        if (auto found = program.m_Structures->find(name); found != program.m_Structures->end())
+        if (const auto k_Found = program.m_Structures->find(name); k_Found != program.m_Structures->end())
         {
-            if (!walk.First(found->second, kind))
+            if (!walk.First(k_Found->second, kind))
             {
                 return true;
             }
-            const auto& s = *found->second;
+            const auto& s = *k_Found->second;
             const auto* root = s.m_InstanceOf ? s.m_InstanceOf : &s;
             if (const auto* fn = root->m_AsyncFn; fn && kind != MarkerKind::ReloadSafe)
             {
@@ -424,13 +424,13 @@ auto MarkerRule(const Program& program, const Type& t, MarkerKind kind, MarkerWa
     }
     if (program.m_Enumerations)
     {
-        if (auto found = program.m_Enumerations->find(name); found != program.m_Enumerations->end())
+        if (const auto k_Found = program.m_Enumerations->find(name); k_Found != program.m_Enumerations->end())
         {
-            if (!walk.First(found->second, kind))
+            if (!walk.First(k_Found->second, kind))
             {
                 return true;
             }
-            const auto& e = *found->second;
+            const auto& e = *k_Found->second;
             const auto* root = e.m_InstanceOf ? e.m_InstanceOf : &e;
             const bool k_Negated = kind == MarkerKind::Share      ? root->m_NotShare
                                    : kind == MarkerKind::Transfer ? root->m_NotTransfer

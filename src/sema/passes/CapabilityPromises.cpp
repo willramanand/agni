@@ -658,10 +658,10 @@ auto VerifyPlainPromiseType(const Program& program, const Type& t, const std::ve
     }
     if (inst.m_InstanceOf)
     {
-        if (auto pad = GenericPlainPaddingReason(program, *root); !pad.empty())
+        if (const auto k_Pad = GenericPlainPaddingReason(program, *root); !k_Pad.empty())
         {
             k_CleanupOpen();
-            why = pad;
+            why = k_Pad;
             return false;
         }
     }

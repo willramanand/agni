@@ -25,6 +25,7 @@ struct IntegerMethod
     bool m_UnsignedOnly;
 
     void RegisterHint(const Type& receiver) const;
+    [[nodiscard]]
     auto ResultType(Type receiver) const -> Type;
 };
 
@@ -67,6 +68,7 @@ struct SimdMethod
     void RegisterHint(const Type& receiver) const;
 
     // Shuffle width and select operand types are refined after validation.
+    [[nodiscard]]
     auto ResultType(Type receiver) const -> Type;
 };
 

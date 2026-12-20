@@ -47,7 +47,7 @@ auto Checker::StatementOperatorMethods(const Type& left, const Interface* interf
     const auto* ci = m_Program.m_CheckIndex ? m_Program.m_CheckIndex->BodyDeclarations() : nullptr;
     for (auto* home : homes)
     {
-        auto visitFn = [&](Function& g)
+        const auto k_VisitFn = [&](Function& g)
         {
             // An untyped literal left operand (`2.0 * v`) takes any scalar of its kind.
             const bool k_Fits =
@@ -91,7 +91,7 @@ auto Checker::StatementOperatorMethods(const Type& left, const Interface* interf
             {
                 if (DeclarationIndex::IsDeclaredFunction(*home, g))
                 {
-                    visitFn(*g);
+                    k_VisitFn(*g);
                     if (Aborted())
                     {
                         return {};
@@ -105,7 +105,7 @@ auto Checker::StatementOperatorMethods(const Type& left, const Interface* interf
             {
                 if (g.m_ConformanceStatement && std::string_view(g.m_Name).substr(g.m_Name.rfind('.') + 1) == method)
                 {
-                    visitFn(g);
+                    k_VisitFn(g);
                     if (Aborted())
                     {
                         return {};
@@ -617,7 +617,7 @@ auto Checker::IndexOperator(E& e, const std::optional<Type>& expected) -> bool
         {
             const bool k_PrevUnsized = m_AllowUnsized;
             m_AllowUnsized = true;
-            PlaceMark operand{m_PlaceOperands, e->m_Args[0].Get()};
+            const PlaceMark k_Operand{m_PlaceOperands, e->m_Args[0].Get()};
             Expression(e->m_Args[0]);
             m_AllowUnsized = k_PrevUnsized;
         }
@@ -669,7 +669,7 @@ auto Checker::IndexOperator(E& e, const std::optional<Type>& expected) -> bool
             {
                 const bool k_PrevUnsized = m_AllowUnsized;
                 m_AllowUnsized = true;
-                PlaceMark operand{m_PlaceOperands, e->m_Args[0].Get()};
+                const PlaceMark k_Operand{m_PlaceOperands, e->m_Args[0].Get()};
                 Expression(e->m_Args[0]);
                 m_AllowUnsized = k_PrevUnsized;
             }

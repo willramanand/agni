@@ -94,12 +94,12 @@ void Transform::CheckSuspensionSite(Span span, const Type& opType, const std::st
             construct, "Drop or end the scope of `" + k_HelpName + "` before the `" + construct + "`."));
         return;
     }
-    if (auto guard = NotAcrossAwaitType(m_Program, opType); !guard.empty())
+    if (const auto k_Guard = NotAcrossAwaitType(m_Program, opType); !k_Guard.empty())
     {
         const std::string k_Shown = "temporary: " + DisplayDiagnosticType(m_Program, opType);
         RecordStop(DiagnosticRules::error(
             m_Source, DiagnosticRules::not_across_await, span,
-            "`" + k_Shown + "` cannot be held across `" + construct + "` (`" + guard +
+            "`" + k_Shown + "` cannot be held across `" + construct + "` (`" + k_Guard +
                 "` is marked `@task::not_across_await`)",
             construct,
             std::string("Do not pass `@task::not_across_await` values into a suspended `") + construct + "`."));

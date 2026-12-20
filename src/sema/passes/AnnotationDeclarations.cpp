@@ -124,9 +124,9 @@ auto AnnotationTargets(const BuiltinAnnotation& annotation) -> uint8_t
 
 void CheckAnnotationDeclarations(Program& program, const PhaseUnits& units, DeclarationRecovery& recovery)
 {
-    for (size_t index : units.DeclarationOrder())
+    for (const size_t k_Index : units.DeclarationOrder())
     {
-        auto& unit = program.m_Units[index];
+        auto& unit = program.m_Units[k_Index];
         for (auto& structure : unit->m_Module.m_Structures)
         {
             const BuiltinAnnotation* metaAnn = nullptr;

@@ -20,6 +20,7 @@ public:
     ~EffectCaptureScope();
     EffectCaptureScope(const EffectCaptureScope&) = delete;
     auto operator=(const EffectCaptureScope&) -> EffectCaptureScope& = delete;
+    [[nodiscard]]
     auto Recorder() const -> std::optional<EffectRecorder>;
 
 private:

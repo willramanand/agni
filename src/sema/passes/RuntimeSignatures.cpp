@@ -45,7 +45,7 @@ auto ResolveRuntimeSignature(const Program& program, const Unit& unit, Function&
                                "'spawn'",
                                f.m_Span);
     }
-    auto stmtHasUnsafe = [](const auto& selfRef, const Stmt* st) -> bool
+    const auto k_StmtHasUnsafe = [](const auto& selfRef, const Stmt* st) -> bool
     {
         if (!st)
         {
@@ -91,7 +91,7 @@ auto ResolveRuntimeSignature(const Program& program, const Unit& unit, Function&
                                    "for a struct declared in this module",
                                    f.m_Span);
         }
-        const bool k_HasUnsafeContract = f.m_UnsafeFunction || stmtHasUnsafe(stmtHasUnsafe, f.m_Body.Get());
+        const bool k_HasUnsafeContract = f.m_UnsafeFunction || k_StmtHasUnsafe(k_StmtHasUnsafe, f.m_Body.Get());
         if (!k_HasUnsafeContract)
         {
             return FailNonThrowing(*unit.m_Source, "E0801",

@@ -132,7 +132,8 @@ auto Space::Missing(const std::vector<Row>& rows, std::span<const Type> columns)
     }
     const Type& head = columns.front();
     const auto k_Rest = columns.subspan(1);
-    std::vector<Ctor> present, absent;
+    std::vector<Ctor> present;
+    std::vector<Ctor> absent;
     const bool k_Named = Constructors(head, rows, present, absent);
     if (!absent.empty())
     {
@@ -181,10 +182,10 @@ auto Space::Missing(const std::vector<Row>& rows, std::span<const Type> columns)
         auto witness = Missing(specialized, nextColumns);
         if (witness)
         {
-            std::vector<std::string> parts(witness->begin(),
-                                           witness->begin() + static_cast<ptrdiff_t>(k_SubTypes.size()));
+            const std::vector<std::string> k_Parts(witness->begin(),
+                                                   witness->begin() + static_cast<ptrdiff_t>(k_SubTypes.size()));
             witness->erase(witness->begin(), witness->begin() + static_cast<ptrdiff_t>(k_SubTypes.size()));
-            witness->insert(witness->begin(), Render(head, ctor, parts));
+            witness->insert(witness->begin(), Render(head, ctor, k_Parts));
             return witness;
         }
     }

@@ -188,16 +188,16 @@ auto Checker::HasMethod(Type type, const std::string& name) -> bool
     {
         type = *type.m_Element;
     }
-    auto structure = m_Program.m_Structures->find(type.m_Name);
-    if (structure == m_Program.m_Structures->end())
+    const auto k_Structure = m_Program.m_Structures->find(type.m_Name);
+    if (k_Structure == m_Program.m_Structures->end())
     {
         return false;
     }
-    const auto* named = structure->second->m_InstanceOf ? structure->second->m_InstanceOf : structure->second;
+    const auto* named = k_Structure->second->m_InstanceOf ? k_Structure->second->m_InstanceOf : k_Structure->second;
     const auto k_Qualified = named->m_Name + '.' + name;
     for (const auto& target : m_Program.m_Units)
     {
-        if (target->m_Module.m_Name != structure->second->m_ModuleName)
+        if (target->m_Module.m_Name != k_Structure->second->m_ModuleName)
         {
             continue;
         }
@@ -209,7 +209,7 @@ auto Checker::HasMethod(Type type, const std::string& name) -> bool
             }
         }
     }
-    const auto* methods = structure->second->m_InterfaceMethods.get();
+    const auto* methods = k_Structure->second->m_InterfaceMethods.get();
     return methods && methods->contains(name);
 }
 auto Checker::MethodCall(E receiver, const std::string& method, Span span) const -> E
@@ -690,13 +690,13 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
             st.m_Statements.back()->m_Body && st.m_Statements.back()->m_Body->m_Statements.size() >= 2 &&
             st.m_Statements.back()->m_Body->m_Statements[0]->m_Kind == Stmt::Kind::Binding)
         {
-            auto isNonnegUntypedLit = [](const Expr* ex)
+            const auto k_IsNonnegUntypedLit = [](const Expr* ex)
             {
                 return ex && ex->m_Kind == Expr::Kind::Integer && ex->m_Literal == Expr::Literal::Number &&
                        !ex->m_Constant;
             };
-            if (isNonnegUntypedLit(st.m_Statements[0]->m_Expr.Get()) &&
-                isNonnegUntypedLit(st.m_Statements[1]->m_Expr.Get()))
+            if (k_IsNonnegUntypedLit(st.m_Statements[0]->m_Expr.Get()) &&
+                k_IsNonnegUntypedLit(st.m_Statements[1]->m_Expr.Get()))
             {
                 const std::string& loopVar = st.m_Statements.back()->m_Body->m_Statements[0]->m_Name;
                 const auto k_ExprHasVar = [&](auto& self, const Expr* ex) -> bool
@@ -929,12 +929,12 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
             auto& child = st.m_Statements[i];
             m_ExitGuard.clear();
             const size_t k_FormMark = m_StatementForms.size();
-            bool r = Statement(*child);
+            const bool k_R = Statement(*child);
             if (Aborted())
             {
                 return false;
             }
-            returned = returned || r;
+            returned = returned || k_R;
             if (child->m_Destructure && child->m_Destructure->m_AllowRef && child->m_Type.Reference())
             {
                 const std::string k_RefOp = child->m_Type.m_Form == Type::Form::MutableReference ? "&mut" : "&";
@@ -1275,7 +1275,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
     case Stmt::Kind::Assign:
     {
         {
-            PlaceMark target{m_PlaceOperands, st.m_Place.Get()};
+            const PlaceMark k_Target{m_PlaceOperands, st.m_Place.Get()};
             Expression(st.m_Place);
         }
         if (Aborted())
@@ -1446,7 +1446,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
                 }
             }
         } fg{m_FeatureGuards, k_Guarded};
-        bool a = Statement(*st.m_Body);
+        const bool k_A = Statement(*st.m_Body);
         if (Aborted())
         {
             return false;
@@ -1456,7 +1456,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
             m_FeatureGuards.pop_back();
             fg.m_Active = false;
         }
-        bool b = st.m_Otherwise ? Statement(*st.m_Otherwise) : false;
+        const bool k_B = st.m_Otherwise ? Statement(*st.m_Otherwise) : false;
         if (Aborted())
         {
             return false;
@@ -1464,11 +1464,11 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
         // H7.4 slice 2: the then-block never falls through, so the rest of the enclosing
         // block runs only with the condition false (read by Stmt::Kind::Block).
         m_ExitGuard.clear();
-        if (a && !st.m_Otherwise)
+        if (k_A && !st.m_Otherwise)
         {
             FeatureExitNames(*st.m_Condition, m_ExitGuard);
         }
-        return a && b;
+        return k_A && k_B;
     }
     case Stmt::Kind::IfLet:
     {
@@ -1507,19 +1507,19 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
             return false;
         }
         st.m_Symbol = m_Symbols.Bind(st.m_Name, st.m_Type, false, st.m_Span);
-        bool a = Statement(*st.m_Body, false);
+        const bool k_A = Statement(*st.m_Body, false);
         if (Aborted())
         {
             return false;
         }
         m_Scopes.Pop();
         ifletScope.m_Active = false;
-        bool b = st.m_Otherwise ? Statement(*st.m_Otherwise) : false;
+        const bool k_B = st.m_Otherwise ? Statement(*st.m_Otherwise) : false;
         if (Aborted())
         {
             return false;
         }
-        return a && b;
+        return k_A && k_B;
     }
     case Stmt::Kind::While:
     case Stmt::Kind::For:

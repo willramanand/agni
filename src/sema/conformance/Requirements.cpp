@@ -190,10 +190,10 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
     {
         // Unvisited only in an editor root recheck (the interface's unit is not
         // root).
-        auto found = m_Parts.find({c.m_Interface, &want});
-        if (found != m_Parts.end())
+        const auto k_Found = m_Parts.find({c.m_Interface, &want});
+        if (k_Found != m_Parts.end())
         {
-            return found->second == got;
+            return k_Found->second == got;
         }
         const Type k_Resolved = ResolveType(m_Program, *c.m_Owner, want, span);
         if (HasThreadBail())
@@ -270,19 +270,19 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
         {
             return got == *c.m_Self;
         }
-        if (auto argument = c.m_Arguments.find(want.m_Name.Str()); argument != c.m_Arguments.end())
+        if (const auto k_Argument = c.m_Arguments.find(want.m_Name.Str()); k_Argument != c.m_Arguments.end())
         {
-            return got == argument->second;
+            return got == k_Argument->second;
         }
-        auto found = c.m_Types.find(std::string(want.m_Name).substr(5));
-        if (found == c.m_Types.end())
+        const auto k_Found = c.m_Types.find(std::string(want.m_Name).substr(5));
+        if (k_Found == c.m_Types.end())
         {
             bail =
                 FailNonThrowing(*c.m_Owner->m_Source, "E0102",
                                 "interface has no associated type '" + std::string(want.m_Name).substr(5) + "'", span);
             return false;
         }
-        return got == found->second;
+        return got == k_Found->second;
     }
     if (want.m_Form == Type::Form::Tuple && want.m_Params)
     {
@@ -398,7 +398,7 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
         return (k_Found != m_Parts.end() ? k_Found->second : ResolveType(m_Program, *c.m_Owner, t, r.m_Span))
             .ContainsBorrow();
     };
-    auto from = [&](const Function& g) -> std::optional<size_t>
+    const auto k_From = [&](const Function& g) -> std::optional<size_t>
     {
         std::optional<size_t> found;
         for (size_t i = 0; i < g.m_Parameters.size(); ++i)
@@ -416,7 +416,7 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
         return k_Borrows(g, g.m_Result) ? found : std::nullopt;
     };
     // R4-14 (D949): `from a, b` sets match in any order.
-    auto more = [](const Function& g)
+    const auto k_More = [](const Function& g)
     {
         std::vector<size_t> listed;
         for (size_t i = 0; i < g.m_Parameters.size(); ++i)
@@ -437,11 +437,11 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
     }
     if (!r.m_BorrowFromMore.empty() || !f.m_BorrowFromMore.empty())
     {
-        same = same && more(r) == more(f);
+        same = same && k_More(r) == k_More(f);
     }
     else
     {
-        same = same && from(r) == from(f);
+        same = same && k_From(r) == k_From(f);
     }
     same = same && r.m_BorrowFromFields == f.m_BorrowFromFields;
     return same;

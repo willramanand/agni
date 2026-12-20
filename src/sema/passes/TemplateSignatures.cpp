@@ -21,10 +21,10 @@ void ResolveTemplateBounds(Program& program, const PhaseUnits& units, Declaratio
 {
     // D478: every template's bounds resolve before any field / signature makes an
     // instance.
-    for (size_t index : units.DeclarationOrder())
+    for (const size_t k_Index : units.DeclarationOrder())
     {
-        const ScopedUnitVisit k_Visiting(program, program.m_Units[index].get());
-        auto& unit = program.m_Units[index];
+        const ScopedUnitVisit k_Visiting(program, program.m_Units[k_Index].get());
+        auto& unit = program.m_Units[k_Index];
         for (auto& structure : unit->m_Module.m_Structures)
         {
             if (!structure.m_Generics.empty())

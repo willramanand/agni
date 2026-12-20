@@ -114,10 +114,12 @@ public:
     Transform(Program& program, Source& source, Function& f) : m_Program(program), m_Source(source), m_F(f)
     {
     }
+    [[nodiscard]]
     auto Aborted() const noexcept -> bool
     {
         return m_Bail != BailKind::None;
     }
+    [[nodiscard]]
     auto CurrentBail() const noexcept -> BailKind
     {
         return m_Bail;

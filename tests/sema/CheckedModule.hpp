@@ -47,7 +47,7 @@ inline auto CheckModule(std::string_view body, bool expectError = false, std::st
     Program program;
     program.m_Units.push_back(ParseModule(body, moduleName, shippedStd));
     program.m_Order = {0};
-    auto& unit = *program.m_Units[0];
+    const auto& unit = *program.m_Units[0];
     ClearThreadBail();
     Check(program, false);
     const bool k_Stopped = !unit.m_Source->m_Diagnostics.empty();

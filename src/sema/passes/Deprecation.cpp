@@ -50,13 +50,13 @@ auto CommentAllowsW0937(std::string_view raw) -> bool
 {
     std::string lower;
     lower.reserve(raw.size());
-    for (char rawCh : raw)
+    for (const char k_RawCh : raw)
     {
-        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(rawCh))));
+        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(k_RawCh))));
     }
-    auto containsWord = [&](std::string_view needle)
+    const auto k_ContainsWord = [&](std::string_view needle)
     {
-        auto isWord = [](char c)
+        const auto k_IsWord = [](char c)
         {
             const auto k_U = static_cast<unsigned char>(c);
             return std::isalnum(k_U) != 0 || c == '_';
@@ -64,8 +64,8 @@ auto CommentAllowsW0937(std::string_view raw) -> bool
         size_t p = 0;
         while ((p = lower.find(needle, p)) != std::string_view::npos)
         {
-            const bool k_LeftOk = p == 0 || !isWord(lower[p - 1]);
-            const bool k_RightOk = p + needle.size() >= lower.size() || !isWord(lower[p + needle.size()]);
+            const bool k_LeftOk = p == 0 || !k_IsWord(lower[p - 1]);
+            const bool k_RightOk = p + needle.size() >= lower.size() || !k_IsWord(lower[p + needle.size()]);
             if (k_LeftOk && k_RightOk)
             {
                 return true;
@@ -74,17 +74,17 @@ auto CommentAllowsW0937(std::string_view raw) -> bool
         }
         return false;
     };
-    if (containsWord("nolint") || lower.find("lint:ignore") != std::string::npos)
+    if (k_ContainsWord("nolint") || lower.find("lint:ignore") != std::string::npos)
     {
         return true;
     }
-    for (std::string_view prefix : {"agni:allow", "crux:allow", "allow"})
+    for (const std::string_view k_Prefix : {"agni:allow", "crux:allow", "allow"})
     {
         size_t pos = 0;
-        while ((pos = lower.find(prefix, pos)) != std::string::npos)
+        while ((pos = lower.find(k_Prefix, pos)) != std::string::npos)
         {
-            const size_t k_After = pos + prefix.size();
-            if (prefix != "allow" && (k_After >= lower.size() || lower[k_After] != '('))
+            const size_t k_After = pos + k_Prefix.size();
+            if (k_Prefix != "allow" && (k_After >= lower.size() || lower[k_After] != '('))
             {
                 return true;
             }
@@ -113,7 +113,7 @@ auto IsW0937Suppressed(const Source& source, Span span) -> bool
     {
         return false;
     }
-    auto lineStartOf = [&](size_t at)
+    const auto k_LineStartOf = [&](size_t at)
     {
         while (at > 0 && k_Text[at - 1] != '\n')
         {
@@ -121,7 +121,7 @@ auto IsW0937Suppressed(const Source& source, Span span) -> bool
         }
         return at;
     };
-    auto lineEndOf = [&](size_t at)
+    const auto k_LineEndOf = [&](size_t at)
     {
         while (at < k_Text.size() && k_Text[at] != '\n')
         {
@@ -129,7 +129,7 @@ auto IsW0937Suppressed(const Source& source, Span span) -> bool
         }
         return at;
     };
-    auto checkRangeComments = [&](size_t from, size_t to, bool requirePureComment)
+    const auto k_CheckRangeComments = [&](size_t from, size_t to, bool requirePureComment)
     {
         size_t i = from;
         while (i < to)
@@ -196,9 +196,9 @@ auto IsW0937Suppressed(const Source& source, Span span) -> bool
         return false;
     };
 
-    const size_t k_Ls = lineStartOf(span.m_Start);
-    const size_t k_EndLe = lineEndOf(span.m_End);
-    if (checkRangeComments(k_Ls, k_EndLe, false))
+    const size_t k_Ls = k_LineStartOf(span.m_Start);
+    const size_t k_EndLe = k_LineEndOf(span.m_End);
+    if (k_CheckRangeComments(k_Ls, k_EndLe, false))
     {
         return true;
     }
@@ -207,7 +207,7 @@ auto IsW0937Suppressed(const Source& source, Span span) -> bool
     while (cursor > 0)
     {
         const size_t k_PrevEnd = cursor - 1;
-        const size_t k_PrevStart = lineStartOf(k_PrevEnd);
+        const size_t k_PrevStart = k_LineStartOf(k_PrevEnd);
         const std::string_view k_Line = k_Text.substr(k_PrevStart, k_PrevEnd - k_PrevStart);
         bool blank = true;
         size_t nonWs = 0;
@@ -229,7 +229,7 @@ auto IsW0937Suppressed(const Source& source, Span span) -> bool
             cursor = k_PrevStart;
             continue;
         }
-        if (checkRangeComments(k_PrevStart, k_PrevEnd, true))
+        if (k_CheckRangeComments(k_PrevStart, k_PrevEnd, true))
         {
             return true;
         }

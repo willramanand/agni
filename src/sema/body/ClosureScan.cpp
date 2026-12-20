@@ -110,7 +110,8 @@ private:
     }
     void PlaceRoot(const Expr* place)
     {
-        bool deref = false, nested = false;
+        bool deref = false;
+        bool nested = false;
         while (place &&
                (place->m_Kind == Expr::Kind::Member || place->m_Kind == Expr::Kind::Index ||
                 place->m_Kind == Expr::Kind::Dereference) &&

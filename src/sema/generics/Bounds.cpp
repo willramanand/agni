@@ -387,9 +387,9 @@ void ResolveBounds(Program& program, Unit& unit, std::vector<GenericParam>& gene
             }
             Module* home = &unit.m_Module;
             std::string name = path;
-            if (auto dot = path.rfind('.'); dot != std::string::npos)
+            if (const auto k_Dot = path.rfind('.'); k_Dot != std::string::npos)
             {
-                std::tie(home, name) = ExactMember(program, unit, path.substr(0, dot), path.substr(dot + 1));
+                std::tie(home, name) = ExactMember(program, unit, path.substr(0, k_Dot), path.substr(k_Dot + 1));
             }
             else if (Module* imported = FindImportedInterface(program, unit, name))
             {
@@ -503,7 +503,7 @@ void ResolveBounds(Program& program, Unit& unit, std::vector<GenericParam>& gene
                 }
             }
             Unit* owner = nullptr;
-            for (auto& u : program.m_Units)
+            for (const auto& u : program.m_Units)
             {
                 if (&u->m_Module == home)
                 {

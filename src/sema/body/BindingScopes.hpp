@@ -40,6 +40,7 @@ class BindingScopes
     size_t m_Active = 1;
 
 public:
+    [[nodiscard]]
     auto Size() const noexcept -> size_t
     {
         return m_Active;
@@ -48,6 +49,7 @@ public:
     {
         return m_Pool[0];
     }
+    [[nodiscard]]
     auto ModuleScope() const noexcept -> const StringUnorderedMap<Binding>&
     {
         return m_Pool[0];
@@ -56,6 +58,7 @@ public:
     {
         return m_Pool[m_Active - 1];
     }
+    [[nodiscard]]
     auto Current() const noexcept -> const StringUnorderedMap<Binding>&
     {
         return m_Pool[m_Active - 1];
@@ -92,14 +95,17 @@ public:
     {
         return m_Pool.rend();
     }
+    [[nodiscard]]
     auto ReverseBegin() const noexcept
     {
         return std::make_reverse_iterator(m_Pool.cbegin() + static_cast<std::ptrdiff_t>(m_Active));
     }
+    [[nodiscard]]
     auto ReverseEnd() const noexcept
     {
         return m_Pool.crend();
     }
+    [[nodiscard]]
     auto HasLocalRoot(std::string_view name) const -> bool
     {
         const auto k_Root = name.substr(0, name.find('.'));

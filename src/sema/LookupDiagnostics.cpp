@@ -69,7 +69,7 @@ auto ImportFacade(std::string_view name, bool type) -> std::string_view
     // zeroed<T>() call; a builtin cannot be taken as a function value.
     return !type && name == "zeroed" ? "std::memory" : "";
 }
-auto FacadeImport(Program& program, const Unit& unit, const std::string& name, std::string_view facade, Span span)
+auto FacadeImport(const Program& program, const Unit& unit, const std::string& name, std::string_view facade, Span span)
     -> std::optional<ReviewedFix>
 {
     const auto& source = *unit.m_Source;
@@ -150,7 +150,7 @@ auto StringImportName(std::string_view name) -> bool
 {
     return name == "String" || name == LangItemSpec(LangItem::StringView).Name();
 }
-void FailLookup(Program& program, Unit& unit, const std::string& name, Span span, MissingLookup lookup,
+void FailLookup(Program& program, const Unit& unit, const std::string& name, Span span, MissingLookup lookup,
                 const std::string& written)
 {
     Source* sourcePtr = ActiveUnitSource(unit);

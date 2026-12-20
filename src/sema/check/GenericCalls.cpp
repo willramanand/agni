@@ -66,21 +66,21 @@ auto Checker::InstanceParts(const Type& t) const -> std::pair<const void*, const
         return {};
     }
     static const int k_TupleSentinel = 0;
-    if (auto found = m_Program.m_Structures->find(t.m_Name); found != m_Program.m_Structures->end())
+    if (const auto k_Found = m_Program.m_Structures->find(t.m_Name); k_Found != m_Program.m_Structures->end())
     {
-        if (found->second->m_Tuple)
+        if (k_Found->second->m_Tuple)
         {
-            return {&k_TupleSentinel, &found->second->m_InstanceArgs};
+            return {&k_TupleSentinel, &k_Found->second->m_InstanceArgs};
         }
-        if (found->second->m_InstanceOf)
+        if (k_Found->second->m_InstanceOf)
         {
-            return {found->second->m_InstanceOf, &found->second->m_InstanceArgs};
+            return {k_Found->second->m_InstanceOf, &k_Found->second->m_InstanceArgs};
         }
     }
-    if (auto e = m_Program.m_Enumerations->find(t.m_Name);
-        e != m_Program.m_Enumerations->end() && e->second->m_InstanceOf)
+    if (const auto k_E = m_Program.m_Enumerations->find(t.m_Name);
+        k_E != m_Program.m_Enumerations->end() && k_E->second->m_InstanceOf)
     {
-        return {e->second->m_InstanceOf, &e->second->m_InstanceArgs};
+        return {k_E->second->m_InstanceOf, &k_E->second->m_InstanceArgs};
     }
     return {};
 }
@@ -491,7 +491,8 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
     {
         // D476: the receiver's instance binds the template's params (`p.m()` on a
         // `Pair<u8, u64>`), seen through references / owners on both sides.
-        Type pattern = f.m_Parameters[0].m_Type, told = e->m_Args[0]->m_Type;
+        Type pattern = f.m_Parameters[0].m_Type;
+        Type told = e->m_Args[0]->m_Type;
         while (pattern.Reference() || pattern.m_Form == Type::Form::Owner)
         {
             pattern = *pattern.m_Element;
@@ -573,7 +574,7 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
         };
         std::optional<Type> told;
         {
-            HintScope scope(m_InferHint);
+            const HintScope k_Scope(m_InferHint);
             told = Hint(e->m_Args[i]);
         }
         if (Aborted())
@@ -748,9 +749,9 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             return {};
         }
     }
-    for (size_t i : deferred)
+    for (const size_t k_I : deferred)
     {
-        k_InferFrom(i, false);
+        k_InferFrom(k_I, false);
         if (Aborted())
         {
             return {};
@@ -1059,20 +1060,20 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
     }
     for (size_t i = 0; i < e->m_Args.size(); ++i)
     {
-        auto want = Substitute(f, f.m_Parameters[i].m_Type, bound);
+        const auto k_Want = Substitute(f, f.m_Parameters[i].m_Type, bound);
         if (Aborted())
         {
             return {};
         }
         if (checked[i])
         {
-            Coerce(e->m_Args[i], want);
+            Coerce(e->m_Args[i], k_Want);
         }
         else if (instance && i == 0)
         {
-            Receiver(e->m_Args[i], want);
+            Receiver(e->m_Args[i], k_Want);
         }
-        else if (k_Operands && want.Reference())
+        else if (k_Operands && k_Want.Reference())
         {
             // R5c.1 slice 3: `a == b` on a generic instance (`ArrayList<i32>`) passes `b`
             // as `&b`, as the non-generic operator path does.
@@ -1087,17 +1088,17 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             }
             else
             {
-                Expression(e->m_Args[i], *want.m_Element);
+                Expression(e->m_Args[i], *k_Want.m_Element);
             }
             if (Aborted())
             {
                 return {};
             }
-            Receiver(e->m_Args[i], want);
+            Receiver(e->m_Args[i], k_Want);
         }
         else
         {
-            Expression(e->m_Args[i], want);
+            Expression(e->m_Args[i], k_Want);
         }
         if (Aborted())
         {

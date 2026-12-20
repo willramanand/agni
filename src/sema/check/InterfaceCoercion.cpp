@@ -81,14 +81,14 @@ auto Checker::BoundSignatureType(const Type& want, const Type& self, Unit& owner
     }
     if (want.m_Form == Type::Form::Named && want.m_Args && MentionsRequirementSelf(want))
     {
-        auto out = ResolveSelfArgs(m_Program, owner, bound, want, self,
-                                   span); // `Poll<Self.Output>`
-        return Aborted() ? Type{} : out;
+        const auto k_Out = ResolveSelfArgs(m_Program, owner, bound, want, self,
+                                           span); // `Poll<Self.Output>`
+        return Aborted() ? Type{} : k_Out;
     }
     if (want.m_Form == Type::Form::Named || !(want.m_Element && MentionsRequirementSelf(want)))
     {
-        auto out = ResolveType(m_Program, owner, want, span);
-        return Aborted() ? Type{} : out;
+        const auto k_Out = ResolveType(m_Program, owner, want, span);
+        return Aborted() ? Type{} : k_Out;
     }
     auto element = BoundSignatureType(*want.m_Element, self, owner, span, bound);
     if (Aborted())
@@ -110,8 +110,8 @@ auto Checker::BoundSignatureType(const Type& want, const Type& self, Unit& owner
         // bare `Self` element); the length folds in the interface's unit.
         if (want.m_Length != Type::k_Unsized && want.m_LengthExpr)
         {
-            auto out = ResolveArrayType(m_Program, owner, std::move(element), *want.m_LengthExpr, nullptr);
-            return Aborted() ? Type{} : out;
+            const auto k_Out = ResolveArrayType(m_Program, owner, std::move(element), *want.m_LengthExpr, nullptr);
+            return Aborted() ? Type{} : k_Out;
         }
         return Type::Array(std::move(element), want.m_Length);
     }
@@ -478,7 +478,7 @@ auto Checker::DynRefusal(const Function& r) -> std::string
 }
 auto Checker::InterfaceUnit(const Interface& interface) -> Unit&
 {
-    for (auto& u : m_Program.m_Units)
+    for (const auto& u : m_Program.m_Units)
     {
         if (u->m_Module.m_Name == interface.m_ModuleName)
         {
@@ -1135,10 +1135,10 @@ void Checker::InterfaceCoercion(E& e, const Type& target)
             continue;
         }
         const Function* method = nullptr;
-        if (auto met = m_Program.m_ConformanceMethods.find({interface, k_Key, "", r.m_Name});
-            met != m_Program.m_ConformanceMethods.end())
+        if (const auto k_Met = m_Program.m_ConformanceMethods.find({interface, k_Key, "", r.m_Name});
+            k_Met != m_Program.m_ConformanceMethods.end())
         {
-            method = met->second.first;
+            method = k_Met->second.first;
         }
         if (!method)
         {

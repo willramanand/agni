@@ -84,8 +84,8 @@ void TestComments()
     {
         Source src;
         src.m_Text = std::move(text);
-        auto at = src.m_Text.find("old");
-        EmitDeprecationWarning(program, unit, src, {at, at + 3}, "old", {}, nullptr);
+        const auto k_At = src.m_Text.find("old");
+        EmitDeprecationWarning(program, unit, src, {k_At, k_At + 3}, "old", {}, nullptr);
         return src.m_Warnings.size();
     };
     Require(k_Count("// agni:allow(W0937)\n@inline\nold") == 0 && k_Count("old /* allow(deprecated.use) */") == 0 &&

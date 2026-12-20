@@ -16,12 +16,12 @@ namespace Agni
 
 auto IsPoisonedNominal(const Program& program, const Type& type) -> bool
 {
-    if (auto found = program.m_Enumerations->find(type.m_Name); found != program.m_Enumerations->end())
+    if (const auto k_Found = program.m_Enumerations->find(type.m_Name); k_Found != program.m_Enumerations->end())
     {
-        return found->second->m_Poisoned;
+        return k_Found->second->m_Poisoned;
     }
-    auto found = program.m_Structures->find(type.m_Name);
-    return found != program.m_Structures->end() && found->second->m_Poisoned;
+    const auto k_Found = program.m_Structures->find(type.m_Name);
+    return k_Found != program.m_Structures->end() && k_Found->second->m_Poisoned;
 }
 
 namespace
@@ -53,7 +53,7 @@ void DeclarationRecovery::Propagate(Program& program)
     while (changed)
     {
         changed = false;
-        for (auto& unit : program.m_Units)
+        for (const auto& unit : program.m_Units)
         {
             for (auto& structure : unit->m_Module.m_Structures)
             {
@@ -75,7 +75,7 @@ void DeclarationRecovery::Propagate(Program& program)
             }
         }
     }
-    for (auto& unit : program.m_Units)
+    for (const auto& unit : program.m_Units)
     {
         for (auto& alias : unit->m_Module.m_Aliases)
         {
@@ -90,7 +90,7 @@ void DeclarationRecovery::Propagate(Program& program)
                                                   return MentionsPoisoned(program, p.m_Type);
                                               });
         }
-        for (auto& fp : unit->m_Module.m_SynthesizedMethods)
+        for (const auto& fp : unit->m_Module.m_SynthesizedMethods)
         {
             fp->m_Poisoned = fp->m_Poisoned || MentionsPoisoned(program, fp->m_Result) ||
                              std::any_of(fp->m_Parameters.begin(), fp->m_Parameters.end(),
@@ -108,13 +108,13 @@ void DeclarationRecovery::PoisonActive(Program& program, const std::set<std::str
     for (const auto& name : active)
     {
         bool* poisoned = nullptr;
-        if (auto found = program.m_Enumerations->find(name); found != program.m_Enumerations->end())
+        if (const auto k_Found = program.m_Enumerations->find(name); k_Found != program.m_Enumerations->end())
         {
-            poisoned = &found->second->m_Poisoned;
+            poisoned = &k_Found->second->m_Poisoned;
         }
-        else if (auto record = program.m_Structures->find(name); record != program.m_Structures->end())
+        else if (const auto k_Record = program.m_Structures->find(name); k_Record != program.m_Structures->end())
         {
-            poisoned = &record->second->m_Poisoned;
+            poisoned = &k_Record->second->m_Poisoned;
         }
         if (poisoned && !*poisoned)
         {

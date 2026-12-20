@@ -65,17 +65,17 @@ void TestPath()
     call.m_Text = "m.Box.make";
     call.m_Span = {0, source.m_Text.size()};
     call.m_TypeArgsOnType = true;
-    auto arguments = std::make_shared<TypeArguments>(1);
-    arguments->front().m_Span = {7, 10};
-    call.m_TypeArgs = arguments;
+    const auto k_Arguments = std::make_shared<TypeArguments>(1);
+    k_Arguments->front().m_Span = {7, 10};
+    call.m_TypeArgs = k_Arguments;
     const Span k_Name = GenericNameSpan(source, call);
     Require(GenericPath(call) == "m.Box" && k_Name.m_Start == 3 && k_Name.m_End == 6,
             "generic call diagnostic did not isolate the type identifier");
-    arguments->front().m_Resolved = true;
+    k_Arguments->front().m_Resolved = true;
     Require(GenericNameSpan(source, call).m_End == source.m_Text.size(), "synthesized argument used a written span");
     Require(!BuiltinArgumentError(call, 1, 0) && std::string(BuiltinArgumentError(call, 2)) == "E0127",
             "builtin arity changed");
-    arguments->front().m_Value = std::make_shared<Expr>();
+    k_Arguments->front().m_Value = std::make_shared<Expr>();
     Require(std::string(BuiltinArgumentError(call, 1)) == "E0102", "a value in a type slot was accepted");
 }
 void TestLayout()

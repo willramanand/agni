@@ -37,6 +37,7 @@ public:
     // references recorded for the parent checker.
     void InitializeWorkerFrom(const BodySymbols& parent);
     auto FreshId(Span span) -> int;
+    [[nodiscard]]
     auto NextId() const noexcept -> int
     {
         return m_NextId;
@@ -51,12 +52,16 @@ public:
     void BindForeign(const GlobalDeclaration& global);
     void BindStatic(const GlobalDeclaration& global, const std::string& name, Span span);
     void RecordConstant(const Constant& constant);
+    [[nodiscard]]
     auto IsForeign(int id) const -> bool
     {
         return m_ForeignSymbols.contains(id);
     }
+    [[nodiscard]]
     auto GlobalFor(int id) const -> const GlobalDeclaration*;
+    [[nodiscard]]
     auto ConstantFor(int id) const -> const Constant*;
+    [[nodiscard]]
     auto DeclarationFor(int id) const -> const SymbolReference*;
 
 private:

@@ -174,10 +174,14 @@ struct Machine
     std::vector<MetaScope> m_MetaScopes{};
     std::optional<Failure> m_Failure{};
 
+    [[nodiscard]]
     auto FindMetaScope(int sym) const -> const MetaScope*;
+    [[nodiscard]]
     auto SubstituteMeta(const Type& t) const -> Type;
+    [[nodiscard]]
     auto Concrete(const Type& t) const -> Type;
 
+    [[nodiscard]]
     auto Failed() const noexcept -> bool
     {
         return m_Failure.has_value();

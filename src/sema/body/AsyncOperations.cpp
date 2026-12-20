@@ -35,7 +35,7 @@ namespace
 // task::Poll<R>`, whose body lowering makes from f's (Function::async_body),
 // and the operation's std::task::Operation conformance with `Output = R`, so an
 // executor (`block_on`) drives it like a hand-written leaf.
-void MakePollMethod(Program& program, Unit& unit, Source& source, Function& f, Structure& op)
+void MakePollMethod(Program& program, Unit& unit, Source& source, Function& f, const Structure& op)
 {
     const auto* operation = program.LangInterface(LangItem::Operation);
     const auto* poll = program.LangEnum(LangItem::Poll);
@@ -121,18 +121,18 @@ auto EnsureAsyncOperation(Program& program, Unit& unit, Source& source, const Fu
         home = f.m_LinkName.substr(k_Prefix.size(), f.m_LinkName.size() - k_Prefix.size() - f.m_Name.size() - 1);
     }
     const std::string k_Name = home + "." + f.m_Name + "$op";
-    if (auto found = program.m_Structures->find(k_Name); found != program.m_Structures->end())
+    if (const auto k_Found = program.m_Structures->find(k_Name); k_Found != program.m_Structures->end())
     {
         if (f.m_Generics.empty() && program.m_NominalLayouts && !program.m_NominalLayouts->contains(k_Name))
         {
-            MeasureAsyncFrame(program, *found->second, source);
+            MeasureAsyncFrame(program, *k_Found->second, source);
             if (HasThreadBail())
             {
                 return {};
             }
-            settle_fields(*found->second);
+            settle_fields(*k_Found->second);
         }
-        return found->second->m_Type;
+        return k_Found->second->m_Type;
     }
     if (g_ActiveBodyCtx && g_ActiveBodyCtx->m_Speculative)
     {

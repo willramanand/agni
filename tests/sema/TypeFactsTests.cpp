@@ -30,27 +30,27 @@ void TestFacts()
     Program program;
     program.m_TypeFacts = std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
     TypeFacts scratch;
-    Type value{"i32"};
-    Require(&LookupTypeFacts(program, value, scratch) == &scratch && program.m_TypeFacts->empty(),
+    const Type k_Value{"i32"};
+    Require(&LookupTypeFacts(program, k_Value, scratch) == &scratch && program.m_TypeFacts->empty(),
             "published facts before traits settled");
     program.m_TraitsFinal = true;
     program.m_InstanceNesting = 1;
-    Require(&LookupTypeFacts(program, value, scratch) == &scratch && program.m_TypeFacts->empty(),
+    Require(&LookupTypeFacts(program, k_Value, scratch) == &scratch && program.m_TypeFacts->empty(),
             "published facts for an unfinished instance");
     program.m_InstanceNesting = 0;
-    auto& serial = LookupTypeFacts(program, value, scratch);
+    auto& serial = LookupTypeFacts(program, k_Value, scratch);
     Require(&serial != &scratch && serial.m_ParameterFree && !serial.m_Layout, "missing serial memo");
     BodyCheckContext context;
     {
         const ScopedWorkerContext k_Worker(context);
-        auto& local = LookupTypeFacts(program, value, scratch);
+        auto& local = LookupTypeFacts(program, k_Value, scratch);
         Require(&local != &serial && &local != &scratch && context.m_LocalTypeFacts.size() == 1,
                 "incomplete shared entry escaped into worker");
-        Require(MemoizedLayout(program, value).m_Size == 4 && local.m_Layout && !serial.m_Layout,
+        Require(MemoizedLayout(program, k_Value).m_Size == 4 && local.m_Layout && !serial.m_Layout,
                 "worker wrote shared layout");
-        Type nominal{"test.Named"};
-        context.m_LayoutCache.m_Layouts.emplace(nominal.m_Name, StorageLayout{16, 8});
-        Require(MemoizedLayout(program, nominal).m_Size == 16 && program.m_TypeFacts->size() == 1,
+        const Type k_Nominal{"test.Named"};
+        context.m_LayoutCache.m_Layouts.emplace(k_Nominal.m_Name, StorageLayout{16, 8});
+        Require(MemoizedLayout(program, k_Nominal).m_Size == 16 && program.m_TypeFacts->size() == 1,
                 "worker layout did not remain local");
     }
     serial.m_Layout = StorageLayout{4, 4};
@@ -59,7 +59,7 @@ void TestFacts()
     {
         BodyCheckContext reader;
         const ScopedWorkerContext k_Worker(reader);
-        Require(&LookupTypeFacts(program, value, scratch) == &serial && reader.m_LocalTypeFacts.empty(),
+        Require(&LookupTypeFacts(program, k_Value, scratch) == &serial && reader.m_LocalTypeFacts.empty(),
                 "complete shared entry was copied");
     }
 }

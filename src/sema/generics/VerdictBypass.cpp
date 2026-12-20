@@ -93,7 +93,7 @@ VerdictBypassContext::VerdictBypassContext(Program& owner) : m_Program(owner)
             m_InterfaceUnits.emplace(&iface, u);
         }
     }
-    auto addImplementation = [&](const std::string& targetName, size_t u)
+    const auto k_AddImplementation = [&](const std::string& targetName, size_t u)
     {
         if (targetName.empty() || u >= m_Program.m_Units.size())
         {
@@ -109,14 +109,14 @@ VerdictBypassContext::VerdictBypassContext(Program& owner) : m_Program(owner)
     {
         if (const auto k_Mit = m_ModuleUnits.find(k_Mod); k_Mit != m_ModuleUnits.end())
         {
-            addImplementation(std::get<1>(k_Key), k_Mit->second);
+            k_AddImplementation(std::get<1>(k_Key), k_Mit->second);
         }
     }
     for (const auto& [k_Key, k_Entry] : m_Program.m_ConformanceMethods)
     {
         if (const auto k_Mit = m_ModuleUnits.find(k_Entry.second); k_Mit != m_ModuleUnits.end())
         {
-            addImplementation(std::get<1>(k_Key), k_Mit->second);
+            k_AddImplementation(std::get<1>(k_Key), k_Mit->second);
         }
     }
     for (size_t u = 0; u < m_Program.m_Units.size(); ++u)
@@ -129,11 +129,11 @@ VerdictBypassContext::VerdictBypassContext(Program& owner) : m_Program(owner)
         {
             if (sr.m_ResolvedTarget && !sr.m_ResolvedTarget->m_Name.Empty())
             {
-                addImplementation(sr.m_ResolvedTarget->m_Name.Str(), u);
+                k_AddImplementation(sr.m_ResolvedTarget->m_Name.Str(), u);
             }
             else if (!sr.m_Target.m_Name.Empty())
             {
-                addImplementation(sr.m_Target.m_Name.Str(), u);
+                k_AddImplementation(sr.m_Target.m_Name.Str(), u);
             }
         }
     }

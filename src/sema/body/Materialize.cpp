@@ -51,19 +51,19 @@ auto InstanceMaterializer::Try(Unit& unit, const DeferredInstanceRequest& reques
         break;
     case DeferredInstanceRequest::Kind::StructureInstance:
     {
-        auto it = m_Program.m_Structures->find(request.m_TemplateName);
-        if (it != m_Program.m_Structures->end())
+        const auto k_It = m_Program.m_Structures->find(request.m_TemplateName);
+        if (k_It != m_Program.m_Structures->end())
         {
-            (void)InstantiateType(m_Program, it->second, nullptr, request.m_Args, &unit, request.m_UseSpan);
+            (void)InstantiateType(m_Program, k_It->second, nullptr, request.m_Args, &unit, request.m_UseSpan);
         }
         break;
     }
     case DeferredInstanceRequest::Kind::EnumerationInstance:
     {
-        auto it = m_Program.m_Enumerations->find(request.m_TemplateName);
-        if (it != m_Program.m_Enumerations->end())
+        const auto k_It = m_Program.m_Enumerations->find(request.m_TemplateName);
+        if (k_It != m_Program.m_Enumerations->end())
         {
-            (void)InstantiateType(m_Program, nullptr, it->second, request.m_Args, &unit, request.m_UseSpan);
+            (void)InstantiateType(m_Program, nullptr, k_It->second, request.m_Args, &unit, request.m_UseSpan);
         }
         break;
     }

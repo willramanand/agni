@@ -33,13 +33,13 @@ auto ResolvePendingSignatureBounds(Program& program) -> SemaBailKind
     {
         const Structure* s = nullptr;
         const Enumeration* e = nullptr;
-        if (auto found = program.m_Structures->find(name); found != program.m_Structures->end())
+        if (const auto k_Found = program.m_Structures->find(name); k_Found != program.m_Structures->end())
         {
-            s = found->second;
+            s = k_Found->second;
         }
-        else if (auto en = program.m_Enumerations->find(name); en != program.m_Enumerations->end())
+        else if (const auto k_En = program.m_Enumerations->find(name); k_En != program.m_Enumerations->end())
         {
-            e = en->second;
+            e = k_En->second;
         }
         const auto* generic =
             s ? static_cast<const void*>(s->m_InstanceOf) : (e ? static_cast<const void*>(e->m_InstanceOf) : nullptr);

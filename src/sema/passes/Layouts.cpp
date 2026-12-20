@@ -63,10 +63,10 @@ void CheckLayouts(Program& program, const PhaseUnits& phaseUnits, DeclarationRec
                            guard.m_Failed = false;
                        });
     };
-    for (size_t index : phaseUnits.DependencyOrder())
+    for (const size_t k_Index : phaseUnits.DependencyOrder())
     {
-        const ScopedUnitVisit k_Visiting(program, program.m_Units[index].get());
-        auto& unit = *program.m_Units[index];
+        const ScopedUnitVisit k_Visiting(program, program.m_Units[k_Index].get());
+        auto& unit = *program.m_Units[k_Index];
         for (auto& structure : unit.m_Module.m_Structures)
         {
             k_Measure(*unit.m_Source, structure);
@@ -78,10 +78,10 @@ void CheckLayouts(Program& program, const PhaseUnits& phaseUnits, DeclarationRec
     }
     // H3.4a: `@Layout::gpu` checks the measured layout (E0841,
     // src/ir/record_layout.cc gpu_check).
-    for (size_t index : phaseUnits.DependencyOrder())
+    for (const size_t k_Index : phaseUnits.DependencyOrder())
     {
-        const ScopedUnitVisit k_Visiting(program, program.m_Units[index].get());
-        auto& unit = *program.m_Units[index];
+        const ScopedUnitVisit k_Visiting(program, program.m_Units[k_Index].get());
+        auto& unit = *program.m_Units[k_Index];
         for (auto& structure : unit.m_Module.m_Structures)
         {
             if (structure.m_CLayout && !structure.m_Poisoned)

@@ -27,19 +27,19 @@ auto LookupTypeFacts(const Program& program, const Type& type, TypeFacts& epheme
         const uint64_t k_Key = type.m_Name.MemoKey();
         if (program.m_TypeFacts)
         {
-            if (auto found = program.m_TypeFacts->find(k_Key); found != program.m_TypeFacts->end())
+            if (const auto k_Found = program.m_TypeFacts->find(k_Key); k_Found != program.m_TypeFacts->end())
             {
-                if (found->second.m_Layout.has_value() && found->second.m_StorageValid &&
-                    found->second.m_NominalResults.has_value())
+                if (k_Found->second.m_Layout.has_value() && k_Found->second.m_StorageValid &&
+                    k_Found->second.m_NominalResults.has_value())
                 {
-                    return found->second;
+                    return k_Found->second;
                 }
-                return ctx->m_LocalTypeFacts.emplace(k_Key, found->second).first->second;
+                return ctx->m_LocalTypeFacts.emplace(k_Key, k_Found->second).first->second;
             }
         }
-        if (auto found = ctx->m_LocalTypeFacts.find(k_Key); found != ctx->m_LocalTypeFacts.end())
+        if (const auto k_Found = ctx->m_LocalTypeFacts.find(k_Key); k_Found != ctx->m_LocalTypeFacts.end())
         {
-            return found->second;
+            return k_Found->second;
         }
         TypeFacts elemEphemeral;
         TypeFacts errEphemeral;
@@ -63,9 +63,9 @@ auto LookupTypeFacts(const Program& program, const Type& type, TypeFacts& epheme
         return ctx->m_LocalTypeFacts.emplace(k_Key, std::move(facts)).first->second;
     }
     auto& memo = *program.m_TypeFacts;
-    if (auto found = memo.find(type.m_Name.MemoKey()); found != memo.end())
+    if (const auto k_Found = memo.find(type.m_Name.MemoKey()); k_Found != memo.end())
     {
-        return found->second;
+        return k_Found->second;
     }
     TypeFacts elemEphemeral;
     TypeFacts errEphemeral;
@@ -119,10 +119,10 @@ auto MemoizedLayout(const Program& program, const Type& type) -> StorageLayout
             {
                 if (auto* ctx = g_ActiveBodyCtx)
                 {
-                    if (auto hit = ctx->m_LayoutCache.m_Layouts.find(named.m_Name);
-                        hit != ctx->m_LayoutCache.m_Layouts.end())
+                    if (const auto k_Hit = ctx->m_LayoutCache.m_Layouts.find(named.m_Name);
+                        k_Hit != ctx->m_LayoutCache.m_Layouts.end())
                     {
-                        return hit->second;
+                        return k_Hit->second;
                     }
                 }
                 return program.m_NominalLayouts->at(named.m_Name);

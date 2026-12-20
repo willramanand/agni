@@ -22,13 +22,13 @@ auto LinearRootStructure(const Program& program, const Type& type, int depth) ->
     }
     if (type.m_Form == Type::Form::Named)
     {
-        if (auto s = program.m_Structures->find(type.m_Name); s != program.m_Structures->end())
+        if (const auto k_S = program.m_Structures->find(type.m_Name); k_S != program.m_Structures->end())
         {
             if (type.m_Traits->m_LinearRoot)
             {
-                return s->second;
+                return k_S->second;
             }
-            for (const auto& field : s->second->m_Fields)
+            for (const auto& field : k_S->second->m_Fields)
             {
                 if (const auto* found = LinearRootStructure(program, field.m_Type, depth + 1))
                 {
@@ -36,9 +36,9 @@ auto LinearRootStructure(const Program& program, const Type& type, int depth) ->
                 }
             }
         }
-        else if (auto e = program.m_Enumerations->find(type.m_Name); e != program.m_Enumerations->end())
+        else if (const auto k_E = program.m_Enumerations->find(type.m_Name); k_E != program.m_Enumerations->end())
         {
-            for (const auto& variant : e->second->m_Variants)
+            for (const auto& variant : k_E->second->m_Variants)
             {
                 for (const auto& field : variant.m_Fields)
                 {

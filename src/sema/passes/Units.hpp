@@ -27,23 +27,28 @@ class PhaseUnits
 public:
     PhaseUnits(const Program& program, CheckScope scope);
 
+    [[nodiscard]]
     auto RootOnly() const -> bool
     {
         return m_Scope == CheckScope::RootOnly;
     }
+    [[nodiscard]]
     auto HasHydrated() const -> bool
     {
         return m_HasHydrated;
     }
     // The package entry will be a dependency in the consuming program.
+    [[nodiscard]]
     auto RetainEntryChecks() const -> bool
     {
         return m_Scope == CheckScope::DependencySnapshot;
     }
+    [[nodiscard]]
     auto DeclarationOrder() const -> std::span<const size_t>
     {
         return m_Declarations;
     }
+    [[nodiscard]]
     auto DependencyOrder() const -> const std::vector<size_t>&;
 
 private:

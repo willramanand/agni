@@ -44,7 +44,7 @@ void Checker::Subslice(E& e, const std::optional<Type>& expected, int access)
 {
     m_AllowUnsized = true;
     {
-        BorrowRoot borrow(m_BorrowedRoot, e->m_Args[0].Get());
+        const BorrowRoot k_Borrow(m_BorrowedRoot, e->m_Args[0].Get());
         Expression(e->m_Args[0]);
     }
     m_AllowUnsized = false;
@@ -418,8 +418,8 @@ auto Checker::WrappingEnum(const Type& type) const -> const Enumeration*
     {
         return nullptr;
     }
-    auto found = m_Program.m_Enumerations->find(type.m_Name);
-    return found == m_Program.m_Enumerations->end() ? nullptr : found->second;
+    const auto k_Found = m_Program.m_Enumerations->find(type.m_Name);
+    return k_Found == m_Program.m_Enumerations->end() ? nullptr : k_Found->second;
 }
 // `return r;` / `=> r` with `r: Result<T, E>` in a `fails Outer` fn whose `Outer` wraps E
 // (D-C211: any such expression, not only calls) = `return ok(try r);` (void T: `try r;
@@ -548,25 +548,25 @@ void Checker::ResolveOperation(const Type& op, Span exprSpan, Span errSpan, cons
 {
     if (op.m_Form == Type::Form::Named)
     {
-        if (auto found = m_Program.m_Structures->find(op.m_Name);
-            found != m_Program.m_Structures->end() && found->second->m_AsyncFn)
+        if (const auto k_Found = m_Program.m_Structures->find(op.m_Name);
+            k_Found != m_Program.m_Structures->end() && k_Found->second->m_AsyncFn)
         {
-            outType = found->second->m_AsyncFn->m_Result;
+            outType = k_Found->second->m_AsyncFn->m_Result;
             // R9 step 4: the poll the state machine calls (lowering await_binding).
-            if (const auto* poll = found->second->m_AsyncFn->m_AsyncPoll)
+            if (const auto* poll = k_Found->second->m_AsyncFn->m_AsyncPoll)
             {
                 outLink = poll->m_LinkName;
             }
             return;
         }
-        if (auto found = m_Program.m_Structures->find(op.m_Name); found != m_Program.m_Structures->end() &&
-                                                                  found->second->m_InstanceOf &&
-                                                                  found->second->m_InstanceOf->m_AsyncFn)
+        if (const auto k_Found = m_Program.m_Structures->find(op.m_Name); k_Found != m_Program.m_Structures->end() &&
+                                                                          k_Found->second->m_InstanceOf &&
+                                                                          k_Found->second->m_InstanceOf->m_AsyncFn)
         {
             // R9 s5: an instance of a generic async fn's operation (`await run<B>(t)`):
             // its result with the instance's args bound, polled by the template's poll
             // instantiated with them (the instantiator lays that frame out per instance).
-            const auto& instance = *found->second;
+            const auto& instance = *k_Found->second;
             const Function& asyncFn = *instance.m_InstanceOf->m_AsyncFn;
             Bindings bound;
             for (const auto& argument : instance.m_InstanceArgs)
@@ -611,9 +611,9 @@ void Checker::ResolveOperation(const Type& op, Span exprSpan, Span errSpan, cons
         if (const auto* operation = m_Program.LangInterface(LangItem::Operation);
             operation && SatisfiesInterface(m_Program, op, operation))
         {
-            if (auto leaf = m_Program.m_Structures->find(op.m_Name); leaf != m_Program.m_Structures->end())
+            if (const auto k_Leaf = m_Program.m_Structures->find(op.m_Name); k_Leaf != m_Program.m_Structures->end())
             {
-                const auto& structure = *leaf->second;
+                const auto& structure = *k_Leaf->second;
                 const auto* methods = structure.m_InterfaceMethods.get();
                 outLink = methods && methods->contains("poll")
                               ? methods->at("poll").first->m_LinkName
@@ -628,10 +628,10 @@ void Checker::ResolveOperation(const Type& op, Span exprSpan, Span errSpan, cons
                 if (structure.m_InstanceOf)
                 {
                     const std::string k_Key = ConformanceKey(m_Program, op);
-                    if (auto met = m_Program.m_ConformanceMethods.find({operation, k_Key, "", "poll"});
-                        met != m_Program.m_ConformanceMethods.end())
+                    if (const auto k_Met = m_Program.m_ConformanceMethods.find({operation, k_Key, "", "poll"});
+                        k_Met != m_Program.m_ConformanceMethods.end())
                     {
-                        poll = met->second.first;
+                        poll = k_Met->second.first;
                     }
                     if (!poll)
                     {
@@ -721,9 +721,9 @@ auto Checker::MakeAsyncLetCondition(Type outType, InternedString outLink, std::s
         {
             key = "CancelScope";
         }
-        if (auto csIt = m_Program.m_Structures->find(key); csIt != m_Program.m_Structures->end())
+        if (const auto k_CsIt = m_Program.m_Structures->find(key); k_CsIt != m_Program.m_Structures->end())
         {
-            const Structure& csStruct = *csIt->second;
+            const Structure& csStruct = *k_CsIt->second;
             const Function* fnNew = nullptr;
             const Function* fnScope = nullptr;
             for (const auto& u : m_Program.m_Units)

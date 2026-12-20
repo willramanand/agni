@@ -26,7 +26,7 @@ void CheckVariantGate(Source& s, const MatchArm& arm, const Variant& variant)
     {
         return;
     }
-    auto texts = [](const std::vector<TargetPredicate>& conditions)
+    const auto k_Texts = [](const std::vector<TargetPredicate>& conditions)
     {
         std::vector<std::string> result;
         result.reserve(conditions.size());
@@ -38,8 +38,8 @@ void CheckVariantGate(Source& s, const MatchArm& arm, const Variant& variant)
         result.erase(std::unique(result.begin(), result.end()), result.end());
         return result;
     };
-    const auto k_Wanted = texts(variant.m_TargetConditions);
-    if (texts(arm.m_TargetConditions) != k_Wanted)
+    const auto k_Wanted = k_Texts(variant.m_TargetConditions);
+    if (k_Texts(arm.m_TargetConditions) != k_Wanted)
     {
         std::string needs;
         for (const auto& text : k_Wanted)

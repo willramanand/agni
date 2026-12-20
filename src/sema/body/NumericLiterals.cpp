@@ -40,11 +40,11 @@ auto CompareDecimal(std::string_view digits, double v) -> int
         {
             const auto k_Tail = text.substr(k_ExponentAt + 1);
             const bool k_Negative = !k_Tail.empty() && k_Tail[0] == '-';
-            for (char c : k_Tail)
+            for (const char k_C : k_Tail)
             {
-                if (c >= '0' && c <= '9')
+                if (k_C >= '0' && k_C <= '9')
                 {
-                    exponent = std::min<int64_t>(int64_t{1} << 40, exponent * 10 + (c - '0'));
+                    exponent = std::min<int64_t>(int64_t{1} << 40, exponent * 10 + (k_C - '0'));
                 }
             }
             exponent = k_Negative ? -exponent : exponent;
@@ -53,23 +53,24 @@ auto CompareDecimal(std::string_view digits, double v) -> int
         // value = 0.S * 10^(integer digits - leading zeros + exponent), S without
         // the leading / trailing zeros.
         std::string significant;
-        int64_t integerDigits = 0, leading = 0;
+        int64_t integerDigits = 0;
+        int64_t leading = 0;
         bool fraction = false;
-        for (char c : text)
+        for (const char k_C : text)
         {
-            if (c == '.')
+            if (k_C == '.')
             {
                 fraction = true;
                 continue;
             }
             integerDigits += fraction ? 0 : 1;
-            if (significant.empty() && c == '0')
+            if (significant.empty() && k_C == '0')
             {
                 ++leading;
             }
             else
             {
-                significant += c;
+                significant += k_C;
             }
         }
         while (!significant.empty() && significant.back() == '0')
@@ -81,10 +82,10 @@ auto CompareDecimal(std::string_view digits, double v) -> int
     std::array<char, 1100> buffer{};
     const auto k_Written =
         std::to_chars(buffer.data(), buffer.data() + buffer.size(), v, std::chars_format::scientific, 800);
-    std::string_view exact(buffer.data(), static_cast<size_t>(k_Written.ptr - buffer.data()));
+    const std::string_view k_Exact(buffer.data(), static_cast<size_t>(k_Written.ptr - buffer.data()));
     // "d.ddd..e+XX": the point sits after the first digit.
     const auto [k_LeftExp, k_Left] = k_Normal(digits);
-    auto [rightExp, right] = k_Normal(exact);
+    auto [rightExp, right] = k_Normal(k_Exact);
     if (k_Left.empty() || right.empty())
     {
         return k_Left.empty() == right.empty() ? 0 : k_Left.empty() ? -1 : 1;
@@ -125,12 +126,13 @@ auto IntegerLiteralValue(const Expr& e, const Type& t, bool negative, Source* re
     {
         return k_Invalid("E0003", "integer literal requires digits");
     }
-    Wide limit = negative ? -Minimum(t) : Maximum(t), value = 0;
+    const Wide k_Limit = negative ? -Minimum(t) : Maximum(t);
+    Wide value = 0;
     bool previousDigit = false;
     for (; i < digits.size(); ++i)
     {
-        char c = digits[i];
-        if (c == '_')
+        const char k_C = digits[i];
+        if (k_C == '_')
         {
             if (!previousDigit || i + 1 == digits.size())
             {
@@ -139,21 +141,21 @@ auto IntegerLiteralValue(const Expr& e, const Type& t, bool negative, Source* re
             previousDigit = false;
             continue;
         }
-        unsigned d = c >= '0' && c <= '9'   ? static_cast<unsigned>(c - '0')
-                     : c >= 'a' && c <= 'f' ? static_cast<unsigned>(c - 'a' + 10)
-                     : c >= 'A' && c <= 'F' ? static_cast<unsigned>(c - 'A' + 10)
-                                            : 99;
-        if (d >= base)
+        const unsigned k_D = k_C >= '0' && k_C <= '9'   ? static_cast<unsigned>(k_C - '0')
+                             : k_C >= 'a' && k_C <= 'f' ? static_cast<unsigned>(k_C - 'a' + 10)
+                             : k_C >= 'A' && k_C <= 'F' ? static_cast<unsigned>(k_C - 'A' + 10)
+                                                        : 99;
+        if (k_D >= base)
         {
             return k_Invalid("E0003", "invalid digit in integer literal");
         }
         // P2 b2: no _BitInt(256) division per digit (4% of the 100k frontend);
         // value <= limit < 2^129, so the product cannot overflow Wide.
-        if (value * base + static_cast<Wide>(d) > limit)
+        if (value * base + static_cast<Wide>(k_D) > k_Limit)
         {
             return k_Invalid("E0501", "integer literal is outside the range of " + t.m_Name);
         }
-        value = value * base + d;
+        value = value * base + k_D;
         previousDigit = true;
     }
     return negative ? -value : value;
@@ -172,13 +174,13 @@ auto FloatingLiteralValue(const Program& program, const Expr& e, const Type& tar
     };
     if (e.m_Text.starts_with("0x") || e.m_Text.starts_with("0b"))
     {
-        bool binary = e.m_Text.starts_with("0b");
+        const bool k_Binary = e.m_Text.starts_with("0b");
         std::string digits;
         bool previous = false;
         for (size_t i = 2; i < e.m_Text.size(); ++i)
         {
-            char c = e.m_Text[i];
-            if (c == '_')
+            const char k_C = e.m_Text[i];
+            if (k_C == '_')
             {
                 if (!previous || i + 1 == e.m_Text.size())
                 {
@@ -187,25 +189,26 @@ auto FloatingLiteralValue(const Program& program, const Expr& e, const Type& tar
                 previous = false;
                 continue;
             }
-            bool valid = binary ? (c == '0' || c == '1')
-                                : ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'));
-            if (!valid)
+            const bool k_Valid =
+                k_Binary ? (k_C == '0' || k_C == '1')
+                         : ((k_C >= '0' && k_C <= '9') || (k_C >= 'a' && k_C <= 'f') || (k_C >= 'A' && k_C <= 'F'));
+            if (!k_Valid)
             {
                 return k_Invalid("E0003", "invalid integer literal digit");
             }
-            digits += c;
+            digits += k_C;
             previous = true;
         }
         if (digits.empty())
         {
             return k_Invalid("E0003", "integer literal requires digits");
         }
-        if (binary)
+        if (k_Binary)
         {
             std::string hex;
             for (size_t end = digits.size(); end > 0;)
             {
-                size_t begin = end > 4 ? end - 4 : 0;
+                const size_t begin = end > 4 ? end - 4 : 0;
                 unsigned value = 0;
                 for (size_t i = begin; i < end; ++i)
                 {
@@ -221,9 +224,9 @@ auto FloatingLiteralValue(const Program& program, const Expr& e, const Type& tar
         if (target.m_Name == "f32")
         {
             float rounded = 0;
-            auto parsed =
+            const auto k_Parsed =
                 std::from_chars(digits.data(), digits.data() + digits.size(), rounded, std::chars_format::hex);
-            if (parsed.ec != std::errc{})
+            if (k_Parsed.ec != std::errc{})
             {
                 return k_Invalid("E0501", "integer literal is outside the floating destination range");
             }
@@ -234,13 +237,13 @@ auto FloatingLiteralValue(const Program& program, const Expr& e, const Type& tar
             // Exact integer, then one rounding (D900): a double parse first would
             // round twice past 53 significant bits. 2^128 and above is inf in both
             // formats.
-            size_t first = digits.find_first_not_of('0');
-            if (first != std::string::npos && digits.size() - first > 32)
+            const size_t k_First = digits.find_first_not_of('0');
+            if (k_First != std::string::npos && digits.size() - k_First > 32)
             {
                 return k_Invalid("E0501", "integer literal is outside the floating destination range");
             }
             Wide exact = 0;
-            for (size_t i = first == std::string::npos ? digits.size() : first; i < digits.size(); ++i)
+            for (size_t i = k_First == std::string::npos ? digits.size() : k_First; i < digits.size(); ++i)
             {
                 const char k_C = digits[i];
                 const int k_Nibble = k_C <= '9' ? k_C - '0' : (k_C | 0x20) - 'a' + 10;
@@ -254,8 +257,9 @@ auto FloatingLiteralValue(const Program& program, const Expr& e, const Type& tar
         }
         else
         {
-            auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), value, std::chars_format::hex);
-            if (parsed.ec != std::errc{})
+            const auto k_Parsed =
+                std::from_chars(digits.data(), digits.data() + digits.size(), value, std::chars_format::hex);
+            if (k_Parsed.ec != std::errc{})
             {
                 return k_Invalid("E0501", "integer literal is outside the floating destination range");
             }
@@ -279,36 +283,38 @@ auto FloatingLiteralValue(const Program& program, const Expr& e, const Type& tar
         }
     }
     double value = 0;
-    auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), value, std::chars_format::general);
-    if (parsed.ptr != digits.data() + digits.size() || parsed.ec == std::errc::invalid_argument)
+    const auto k_Parsed =
+        std::from_chars(digits.data(), digits.data() + digits.size(), value, std::chars_format::general);
+    if (k_Parsed.ptr != digits.data() + digits.size() || k_Parsed.ec == std::errc::invalid_argument)
     {
         return k_Invalid("E0003", "invalid floating literal");
     }
-    if (parsed.ec == std::errc::result_out_of_range)
+    if (k_Parsed.ec == std::errc::result_out_of_range)
     {
         // from_chars reports both underflow and overflow. IEEE underflow rounds to
         // zero.
-        auto exponentAt = digits.find_first_of("eE");
-        auto mantissa = digits.substr(0, exponentAt);
-        auto dot = mantissa.find('.');
-        int64_t before = static_cast<int64_t>(dot == std::string::npos ? mantissa.size() : dot), leading = 0,
-                exponent = 0;
-        for (char c : mantissa)
+        const auto k_ExponentAt = digits.find_first_of("eE");
+        const auto k_Mantissa = digits.substr(0, k_ExponentAt);
+        const auto k_Dot = k_Mantissa.find('.');
+        const int64_t k_Before = static_cast<int64_t>(k_Dot == std::string::npos ? k_Mantissa.size() : k_Dot);
+        int64_t leading = 0;
+        int64_t exponent = 0;
+        for (const char k_C : k_Mantissa)
         {
-            if (c == '.')
+            if (k_C == '.')
             {
                 continue;
             }
-            if (c != '0')
+            if (k_C != '0')
             {
                 break;
             }
             ++leading;
         }
-        if (exponentAt != std::string::npos)
+        if (k_ExponentAt != std::string::npos)
         {
-            size_t i = exponentAt + 1;
-            bool negative = digits[i] == '-';
+            size_t i = k_ExponentAt + 1;
+            const bool k_Negative = digits[i] == '-';
             if (digits[i] == '-' || digits[i] == '+')
             {
                 ++i;
@@ -317,12 +323,12 @@ auto FloatingLiteralValue(const Program& program, const Expr& e, const Type& tar
             {
                 exponent = std::min<int64_t>(int64_t{16} * 1024 * 1024, exponent * 10 + digits[i] - '0');
             }
-            if (negative)
+            if (k_Negative)
             {
                 exponent = -exponent;
             }
         }
-        if (before - leading - 1 + exponent >= 0)
+        if (k_Before - leading - 1 + exponent >= 0)
         {
             return k_Invalid("E0501", "floating literal is out of range");
         }
@@ -331,9 +337,9 @@ auto FloatingLiteralValue(const Program& program, const Expr& e, const Type& tar
     if (target.m_Name == "f32")
     {
         float rounded = 0;
-        auto conversion =
+        const auto k_Conversion =
             std::from_chars(digits.data(), digits.data() + digits.size(), rounded, std::chars_format::general);
-        if (conversion.ec == std::errc::result_out_of_range)
+        if (k_Conversion.ec == std::errc::result_out_of_range)
         {
             if (std::abs(value) > std::numeric_limits<float>::max())
             {

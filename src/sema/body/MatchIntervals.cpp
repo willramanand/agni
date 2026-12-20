@@ -64,7 +64,7 @@ void MatchIntervals::Check(const Program& program, Source& s, const Type& type, 
     std::optional<Diagnostic> overlap;
     size_t primary = 0;
     std::vector<size_t> listed;
-    auto relate = [&](const Interval& at, std::string message)
+    const auto k_Relate = [&](const Interval& at, std::string message)
     {
         if (std::find(listed.begin(), listed.end(), at.m_Span.m_Start) == listed.end())
         {
@@ -90,11 +90,11 @@ void MatchIntervals::Check(const Program& program, Source& s, const Type& type, 
             }
             if (later.m_Arm == primary)
             {
-                relate(earlier, "earlier pattern (value " + k_Value + ")");
+                k_Relate(earlier, "earlier pattern (value " + k_Value + ")");
             }
             else
             {
-                relate(later, "also overlaps (value " + k_Value + ")");
+                k_Relate(later, "also overlaps (value " + k_Value + ")");
             }
         }
         if (next.m_High > previous.m_High)
@@ -114,14 +114,14 @@ void MatchIntervals::Check(const Program& program, Source& s, const Type& type, 
         const Wide k_First = k_Character ? Wide{0} : Minimum(type);
         const Wide k_Last = k_Character ? Wide{0x10FFFF} : Maximum(type);
         Wide cursor = k_First;
-        auto skipHole = [&]
+        const auto k_SkipHole = [&]
         {
             if (k_Character && cursor >= 0xD800 && cursor <= 0xDFFF)
             {
                 cursor = 0xE000;
             }
         };
-        skipHole();
+        k_SkipHole();
         for (const auto& interval : m_Intervals)
         {
             if (cursor > k_Last || interval.m_Low > cursor)
@@ -131,7 +131,7 @@ void MatchIntervals::Check(const Program& program, Source& s, const Type& type, 
             if (interval.m_High >= cursor)
             {
                 cursor = interval.m_High + 1;
-                skipHole();
+                k_SkipHole();
             }
         }
         if (cursor <= k_Last)

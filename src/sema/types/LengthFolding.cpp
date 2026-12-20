@@ -154,7 +154,7 @@ auto EvalLengthBinary(Wide a, Wide b, std::string_view op, const FailFn& invalid
 auto SubstituteLengthNode(const Expr& e, const std::function<const Type*(std::string_view)>& lookup, Source* source)
     -> LengthFold
 {
-    auto invalid = [&](const std::string& what) -> void
+    const auto k_Invalid = [&](const std::string& what) -> void
     {
         const std::string k_Msg = "invalid array length arithmetic: " + what;
         if (source)
@@ -178,7 +178,7 @@ auto SubstituteLengthNode(const Expr& e, const std::function<const Type*(std::st
                 const Wide k_Value = ConstArgumentValue(*bound);
                 if (k_Value < 0)
                 {
-                    invalid("const parameter '" + e.m_Text + "' is negative");
+                    k_Invalid("const parameter '" + e.m_Text + "' is negative");
                     return {};
                 }
                 return {k_Value, nullptr};
@@ -202,7 +202,7 @@ auto SubstituteLengthNode(const Expr& e, const std::function<const Type*(std::st
         }
         if (inner.m_Value != 0)
         {
-            invalid("negative result");
+            k_Invalid("negative result");
             return {};
         }
         return {0, nullptr};
@@ -225,7 +225,7 @@ auto SubstituteLengthNode(const Expr& e, const std::function<const Type*(std::st
             auto rhs = b.m_Expr ? std::move(b.m_Expr) : MakeLengthInt(b.m_Value, e.m_Args[1]->m_Span);
             return {1, MakeLengthBinary(e.m_Text, std::move(lhs), std::move(rhs), e.m_Span)};
         }
-        return {EvalLengthBinary(a.m_Value, b.m_Value, e.m_Text, invalid), nullptr};
+        return {EvalLengthBinary(a.m_Value, b.m_Value, e.m_Text, k_Invalid), nullptr};
     }
     default:
         return {1, MakeLengthName(e.m_Text, e.m_Span)};
@@ -391,7 +391,7 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
         return {};
     }
     auto& source = *sourcePtr;
-    auto invalid = [&](const std::string& what)
+    const auto k_Invalid = [&](const std::string& what)
     {
         RecordThreadStop(source, "E0501", "invalid array length arithmetic: " + what, e.m_Span);
     };
@@ -454,7 +454,7 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
             value = value * base + k_Digit;
             if (value > k_Limit)
             {
-                invalid("literal exceeds 2^64 - 1");
+                k_Invalid("literal exceeds 2^64 - 1");
                 return {};
             }
             previousDigit = true;
@@ -476,7 +476,7 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
             const Wide k_Value = ConstArgumentValue(p->m_Type);
             if (k_Value < 0)
             {
-                invalid("const parameter '" + e.m_Text + "' is negative");
+                k_Invalid("const parameter '" + e.m_Text + "' is negative");
                 return {};
             }
             return {k_Value, nullptr};
@@ -489,7 +489,7 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
         const Wide k_Value = *k_Found;
         if (k_Value < 0)
         {
-            invalid("constant '" + e.m_Text + "' is negative");
+            k_Invalid("constant '" + e.m_Text + "' is negative");
             return {};
         }
         return {k_Value, nullptr};
@@ -511,7 +511,7 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
             }
             if (child.m_Value != 0 && !k_Parametric)
             {
-                invalid("negative result");
+                k_Invalid("negative result");
                 return {};
             }
             return {0, nullptr};
@@ -548,7 +548,7 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
         {
             return {1, nullptr};
         }
-        return {EvalLengthBinary(a.m_Value, b.m_Value, op, invalid), nullptr};
+        return {EvalLengthBinary(a.m_Value, b.m_Value, op, k_Invalid), nullptr};
     }
     case Expr::Kind::Call:
         if (const auto k_Query = LayoutQueryName(program, unit, e))
@@ -624,12 +624,12 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
             values.reserve(e.m_Args.size());
             for (const auto& arg : e.m_Args)
             {
-                LengthFold folded = FoldLengthNode(program, unit, *arg, locals);
+                const LengthFold k_Folded = FoldLengthNode(program, unit, *arg, locals);
                 if (HasThreadBail())
                 {
                     return {};
                 }
-                if (folded.m_Expr)
+                if (k_Folded.m_Expr)
                 {
                     RecordThreadStop(source, "E0901",
                                      "const fn calls in array lengths cannot depend on a const "
@@ -637,7 +637,7 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
                                      arg->m_Span);
                     return {};
                 }
-                values.push_back(folded.m_Value);
+                values.push_back(k_Folded.m_Value);
             }
             // L-7 slice 6 review: a generic const fn (`u8[stride_of<T>()]`) runs
             // per instance with the same template-keyed resolver and hooks as const
@@ -733,7 +733,7 @@ auto ResolveArrayType(Program& program, Unit& unit, Type element, const Expr& le
     const PlaceholderScope k_PlaceholderScope;
     LengthFold folded = [&]
     {
-        AstArenaPauseGuard pause;
+        const AstArenaPauseGuard k_Pause;
         return FoldLengthNode(program, unit, lengthExpr, locals);
     }();
     if (HasThreadBail())
@@ -823,7 +823,7 @@ auto SubstituteArrayLength(const Program& program, Type element, const Type& arr
     const Span k_UseSpan = (span.m_Start != 0 || span.m_End != 0) ? span : arrayType.m_LengthExpr->m_Span;
     LengthFold folded = [&]
     {
-        AstArenaPauseGuard pause;
+        const AstArenaPauseGuard k_Pause;
         return SubstituteLengthNode(*arrayType.m_LengthExpr, lookup, errSource);
     }();
     if (HasThreadBail())

@@ -22,8 +22,8 @@ using Testing::Require;
 void TestDraft()
 {
     std::unique_ptr<Function> draft;
-    auto shared = std::make_shared<Stmt::ConstForInfo>();
-    shared->m_ParentVariantSymbol = 103;
+    const auto k_Shared = std::make_shared<Stmt::ConstForInfo>();
+    k_Shared->m_ParentVariantSymbol = 103;
     {
         AstArena arena;
         const AstArenaScope k_Scope(&arena);
@@ -37,7 +37,7 @@ void TestDraft()
         auto& st = *original.m_Body;
         st.m_Kind = Stmt::Kind::ConstFor;
         st.m_Symbol = 102;
-        st.m_ConstFor = shared;
+        st.m_ConstFor = k_Shared;
         st.m_Expr = MakeExpr();
         st.m_Expr->m_Kind = Expr::Kind::Match;
         st.m_Expr->m_Symbol = 100;
@@ -58,7 +58,7 @@ void TestDraft()
         Require(st.m_Expr.IsArena() && !draft->m_Body.IsArena() && !draft->m_Body->m_Expr.IsArena() &&
                     !draft->m_Body->m_Expr->m_Arms[0].IsArena(),
                 "worker draft retained arena ownership");
-        Require(draft->m_Body->m_ConstFor == shared && draft->m_Name == original.m_Name &&
+        Require(draft->m_Body->m_ConstFor == k_Shared && draft->m_Name == original.m_Name &&
                     draft->m_LinkName == original.m_LinkName,
                 "draft metadata changed");
         draft->m_Body->m_Symbol = 101;
@@ -78,7 +78,7 @@ void TestDraft()
     Require(arm.m_Symbols == std::vector<int>{99, 7, 10, 104} && arm.m_Guard->m_Symbol == 9 &&
                 arm.m_Expr->m_Symbol == 10 && arm.m_Body->m_Expr->m_Symbol == 8,
             "worker symbol range changed");
-    Require(st.m_ConstFor->m_ParentVariantSymbol == 10 && shared->m_ParentVariantSymbol == 103,
+    Require(st.m_ConstFor->m_ParentVariantSymbol == 10 && k_Shared->m_ParentVariantSymbol == 103,
             "remap modified shared metadata");
     Function retry;
     retry.m_Parameters.emplace_back().m_Symbol = 100;
@@ -91,10 +91,10 @@ void TestState()
     Program program;
     Unit unit{};
     WorkerOutcome worker;
-    Structure structure{};
-    Enumeration enumeration{};
-    worker.m_TouchedNonRootStructs = {nullptr, &structure};
-    worker.m_TouchedNonRootEnums = {&enumeration, nullptr};
+    const Structure k_Structure{};
+    const Enumeration k_Enumeration{};
+    worker.m_TouchedNonRootStructs = {nullptr, &k_Structure};
+    worker.m_TouchedNonRootEnums = {&k_Enumeration, nullptr};
     worker.m_DeltaAliasResultPositions = 3;
     worker.m_DeltaRootResultPositions = 4;
     worker.m_DeltaStdResultPositions = 5;
@@ -108,7 +108,7 @@ void TestState()
                 program.m_RootResultPositions == SIZE_MAX && unit.m_PackageResultPositions == SIZE_MAX,
             "result counters did not saturate");
     Require(program.m_ReclaimFailed && program.m_SnapshotReclaimFailed && program.m_HasConstFor &&
-                structure.m_NonRootUsed && enumeration.m_NonRootUsed,
+                k_Structure.m_NonRootUsed && k_Enumeration.m_NonRootUsed,
             "lost deferred worker state");
     unit.m_ShippedStd = true;
     unit.m_PackageResultPositions = 0;

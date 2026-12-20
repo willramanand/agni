@@ -18,9 +18,9 @@ struct Program;
 struct Unit;
 auto FindDeclaringUnit(Program& program, const Module& module) -> Unit*;
 auto FindDeclaringUnit(const Program& program, const Module& module) -> const Unit*;
-auto ExactModule(Program& program, Unit& unit, const std::string& prefix) -> Module*;
+auto ExactModule(const Program& program, const Unit& unit, const std::string& prefix) -> Module*;
 // A qualified name follows a public re-export to the defining declaration.
-auto ExactMember(Program& program, Unit& unit, const std::string& prefix, const std::string& name)
+auto ExactMember(Program& program, const Unit& unit, const std::string& prefix, const std::string& name)
     -> std::pair<Module*, std::string>;
 // Try an explicit symbol binding before module paths and built-in type imports.
 auto FindModuleMember(Program& program, Unit& unit, const std::string& name)

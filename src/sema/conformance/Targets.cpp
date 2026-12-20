@@ -188,7 +188,7 @@ auto ResolveStatementTargetNonThrowing(Program& program, Unit& unit, const State
 }
 // A struct target uses its method table. An unsupported target remains
 // poisoned until the statement pass reports the primary diagnostic.
-auto ResolveStatementMethodTypeNonThrowing(Program& program, Unit& unit, Function& f, const std::string& method)
+auto ResolveStatementMethodTypeNonThrowing(const Program& program, Unit& unit, Function& f, const std::string& method)
     -> std::expected<std::optional<Type>, SemaBailKind>
 {
     auto& impl = unit.m_Module.m_StatementRecords[*f.m_ConformanceStatement];
@@ -234,12 +234,12 @@ auto RegisterStatementMethodNonThrowing(Program& program, Unit& unit, Function& 
     {
         return std::unexpected(SemaBailKind::Poisoned);
     }
-    auto found = program.m_Structures->find(impl.m_ResolvedTarget->m_Name);
-    if (found == program.m_Structures->end())
+    const auto k_Found = program.m_Structures->find(impl.m_ResolvedTarget->m_Name);
+    if (k_Found == program.m_Structures->end())
     {
         return std::unexpected(SemaBailKind::Poisoned);
     }
-    auto& structure = *found->second;
+    auto& structure = *k_Found->second;
     if (structure.m_ModuleName == unit.m_Module.m_Name)
     {
         if (unit.m_Module.m_Name + '.' + owner != ConformanceKey(program, structure.m_Type))
@@ -263,11 +263,11 @@ auto RegisterStatementMethodNonThrowing(Program& program, Unit& unit, Function& 
         // `v.m()`).
         const auto k_Key = QualifiedMemberName(f).substr(owner.size() + 1);
         auto& methods = *structure.m_InterfaceMethods;
-        if (auto plain = methods.find(method); plain != methods.end())
+        if (const auto k_Plain = methods.find(method); k_Plain != methods.end())
         {
-            if (plain->second.first && plain->second.first->m_ConformanceQualifier)
+            if (k_Plain->second.first && k_Plain->second.first->m_ConformanceQualifier)
             {
-                methods.erase(plain);
+                methods.erase(k_Plain);
             }
         }
         else if (!std::ranges::any_of(methods,

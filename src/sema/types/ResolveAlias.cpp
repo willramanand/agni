@@ -75,7 +75,7 @@ void FinishAlias(Program& program, Unit& owner, TypeAlias& alias, size_t outerLe
             owner.m_Source && Annotations::ParseLeadingDeprecation(owner.m_Source->m_Text, alias.m_Span.m_Start,
                                                                    alias.m_Span.m_End, depInfo);
         const DeprecatedSuppressGuard k_DepGuard(k_SelfDeprecated);
-        Resolving resolving{ActiveAliasTargetsResolving(program)};
+        const Resolving k_Resolving{ActiveAliasTargetsResolving(program)};
         // A generic alias's template target checks once with its parameters opaque
         // (D474); uses expand it per argument set (ExpandGenericAlias).
         const auto* outer = ActiveTypeParameters(program);

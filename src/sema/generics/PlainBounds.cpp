@@ -441,9 +441,9 @@ auto ZeroValidFailure(const Program& program, const Type& t, std::set<std::strin
         {
             return "an unsized array view";
         }
-        if (auto inner = ZeroValidFailure(program, *t.m_Element, open); !inner.empty())
+        if (const auto k_Inner = ZeroValidFailure(program, *t.m_Element, open); !k_Inner.empty())
         {
-            return "its element " + inner;
+            return "its element " + k_Inner;
         }
         return {};
     case Type::Form::Optional:
@@ -495,10 +495,10 @@ auto ZeroValidFailure(const Program& program, const Type& t, std::set<std::strin
     }
     for (const auto& field : structure.m_Fields)
     {
-        if (auto inner = ZeroValidFailure(program, field.m_Type, open); !inner.empty())
+        if (const auto k_Inner = ZeroValidFailure(program, field.m_Type, open); !k_Inner.empty())
         {
             open.erase(k_Name);
-            return "field `" + field.m_Name + ": " + DisplayDiagnosticType(program, field.m_Type) + "`: " + inner;
+            return "field `" + field.m_Name + ": " + DisplayDiagnosticType(program, field.m_Type) + "`: " + k_Inner;
         }
     }
     open.erase(k_Name);

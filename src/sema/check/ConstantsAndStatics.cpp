@@ -102,7 +102,7 @@ void Checker::Constants()
     for (bool grew = true; grew;)
     {
         grew = false;
-        for (auto& c : m_Module.m_Constants)
+        for (const auto& c : m_Module.m_Constants)
         {
             if (!c.m_Placeholder && !c.m_Poisoned && !m_CallNames.contains(c.m_Name) && HoldsConstCall(*c.m_Expr))
             {
@@ -334,9 +334,9 @@ std::vector<std::pair<Function*, Constant*>> Checker::ConstOrder(const std::vect
             Spelled(*f->m_Body, fnUses[f].m_Calls, fnUses[f].m_Names);
         }
     }
-    std::vector<Constant*> constants = std::exchange(m_CallConstants, {});
+    const std::vector<Constant*> k_Constants = std::exchange(m_CallConstants, {});
     std::unordered_map<const Constant*, Uses> constantUses;
-    for (Constant* c : constants)
+    for (Constant* c : k_Constants)
     {
         Spelled(*c->m_Expr, constantUses[c].m_Calls, constantUses[c].m_Names);
     }
@@ -385,7 +385,7 @@ std::vector<std::pair<Function*, Constant*>> Checker::ConstOrder(const std::vect
                 progress = true;
             }
         }
-        for (Constant* c : constants)
+        for (Constant* c : k_Constants)
         {
             const Uses& uses = constantUses[c];
             if (!placedConstants.contains(c) && k_NamesReady(uses) && k_CallsReady(uses))
@@ -404,7 +404,7 @@ std::vector<std::pair<Function*, Constant*>> Checker::ConstOrder(const std::vect
             out.emplace_back(f, nullptr);
         }
     }
-    for (Constant* c : constants)
+    for (Constant* c : k_Constants)
     {
         if (!placedConstants.contains(c))
         {
@@ -473,7 +473,8 @@ auto Checker::CloneParsedExpr(const Expr& src) -> E
 void Checker::BackedEnumRanges(Enumeration& en)
 {
     const Type& repr = *en.m_ReprType;
-    const Wide k_Lo = Minimum(repr), k_Hi = Maximum(repr);
+    const Wide k_Lo = Minimum(repr);
+    const Wide k_Hi = Maximum(repr);
     Wide next = 0;
     bool overflowed = false;
     std::map<Wide, size_t> seen;
@@ -885,7 +886,7 @@ auto Checker::FieldDefault(const Structure& structure, size_t index, Span span) 
         return nullptr;
     }
     const auto k_Name = DefaultConstantName(own.m_Name, own.m_Fields[index].m_Name);
-    for (auto& candidate : m_Program.m_Units)
+    for (const auto& candidate : m_Program.m_Units)
     {
         if (candidate->m_Module.m_Name != own.m_ModuleName)
         {

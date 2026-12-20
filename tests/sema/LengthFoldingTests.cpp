@@ -46,9 +46,9 @@ void TestArithmetic()
 {
     auto program = Testing::CheckModule("");
     auto& unit = *program.m_Units.front();
-    auto valid = Binary(Leaf(Expr::Kind::Integer, "0x1_0"), "*", Leaf(Expr::Kind::Integer, "0b10"));
-    Require(FoldLength(program, unit, *valid, nullptr) == 32, "binary and hex literal folding changed");
-    auto reject = [&](E expr, const char* code)
+    const auto k_Valid = Binary(Leaf(Expr::Kind::Integer, "0x1_0"), "*", Leaf(Expr::Kind::Integer, "0b10"));
+    Require(FoldLength(program, unit, *k_Valid, nullptr) == 32, "binary and hex literal folding changed");
+    const auto k_Reject = [&](E expr, const char* code)
     {
         ClearThreadBail();
         FoldLength(program, unit, *expr, nullptr);
@@ -56,12 +56,12 @@ void TestArithmetic()
         ClearThreadBail();
         Require(k_Stopped && unit.m_Source->m_Diagnostics.back().m_Code == code, "wrong length diagnostic");
     };
-    reject(Leaf(Expr::Kind::Integer, "1__2"), "E0003");
-    reject(Leaf(Expr::Kind::Integer, "18446744073709551616"), "E0501");
-    reject(Leaf(Expr::Kind::Integer, "9223372036854775808"), "E0002");
-    reject(Binary(Leaf(Expr::Kind::Integer, "3"), "/", Leaf(Expr::Kind::Integer, "0")), "E0501");
-    reject(Binary(Leaf(Expr::Kind::Integer, "1"), "-", Leaf(Expr::Kind::Integer, "2")), "E0501");
-    Require(FoldLength(program, unit, *valid, nullptr) == 32, "a failed fold poisoned subsequent work");
+    k_Reject(Leaf(Expr::Kind::Integer, "1__2"), "E0003");
+    k_Reject(Leaf(Expr::Kind::Integer, "18446744073709551616"), "E0501");
+    k_Reject(Leaf(Expr::Kind::Integer, "9223372036854775808"), "E0002");
+    k_Reject(Binary(Leaf(Expr::Kind::Integer, "3"), "/", Leaf(Expr::Kind::Integer, "0")), "E0501");
+    k_Reject(Binary(Leaf(Expr::Kind::Integer, "1"), "-", Leaf(Expr::Kind::Integer, "2")), "E0501");
+    Require(FoldLength(program, unit, *k_Valid, nullptr) == 32, "a failed fold poisoned subsequent work");
 }
 void TestSubstitution()
 {

@@ -255,6 +255,7 @@ struct ExpectedType
     {
         return m_Ptr != nullptr;
     }
+    [[nodiscard]]
     constexpr auto HasValue() const noexcept -> bool
     {
         return m_Ptr != nullptr;
@@ -267,6 +268,7 @@ struct ExpectedType
     {
         return m_Ptr;
     }
+    [[nodiscard]]
     auto ValueOr(const Type& fallback) const noexcept -> Type
     {
         return m_Ptr ? *m_Ptr : fallback;
@@ -1766,9 +1768,9 @@ public:
                         {
                             if (ua.m_SegmentSpans.size() >= 2)
                             {
-                                Span modSpan{ua.m_SegmentSpans.front().m_Start,
-                                             ua.m_SegmentSpans[ua.m_SegmentSpans.size() - 2].m_End};
-                                IndexLink(m_Program, m_S, modSpan, DescribeModule(*targetUnit));
+                                const Span k_ModSpan{ua.m_SegmentSpans.front().m_Start,
+                                                     ua.m_SegmentSpans[ua.m_SegmentSpans.size() - 2].m_End};
+                                IndexLink(m_Program, m_S, k_ModSpan, DescribeModule(*targetUnit));
                             }
                             IndexLink(m_Program, m_S, ua.m_SegmentSpans.back(), Describe(*targetUnit, *targetStruct));
                         }
@@ -1776,7 +1778,7 @@ public:
                         {
                             return;
                         }
-                        AstArenaPauseGuard pause;
+                        const AstArenaPauseGuard k_Pause;
                         auto checkedExpr = Agni::MakeExpr(std::move(*ua.m_Init));
                         InvalidateHintTree(*checkedExpr);
                         const size_t k_Before = m_S.m_Diagnostics.size();
@@ -1829,7 +1831,8 @@ public:
                                             bad->m_Span);
                             return;
                         }
-                        std::ostringstream canonOut, dispOut;
+                        std::ostringstream canonOut;
+                        std::ostringstream dispOut;
                         AnnotationValueText(*k_Outcome.full, targetStruct->m_Type, m_Program, canonOut);
                         AnnotationDisplayText(*k_Outcome.full, targetStruct->m_Type, m_Program, dispOut);
                         ua.m_ResolvedStruct = k_Canonical;

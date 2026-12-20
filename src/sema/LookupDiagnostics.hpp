@@ -32,7 +32,7 @@ enum class MissingLookup
     NullaryGenericCall,
     Function
 };
-void FailLookup(Program& program, Unit& unit, const std::string& name, Span span, MissingLookup lookup,
+void FailLookup(Program& program, const Unit& unit, const std::string& name, Span span, MissingLookup lookup,
                 const std::string& written = {});
 
 } // namespace Agni

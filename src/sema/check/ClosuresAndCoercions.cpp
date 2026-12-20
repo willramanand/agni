@@ -688,24 +688,24 @@ auto Checker::FnPointerCall(E& e, bool calleeChecked) -> bool
         return !Aborted();
     }
     // R4d d3: calling a closure value calls its fn with `&v` (Fn) / `&mut v` (FnMut).
-    if (auto found = m_Program.m_Structures->find(k_Pointer.m_Name.Str());
-        !k_Pointer.FnPointer() && k_Pointer.m_Form == Type::Form::Named && found != m_Program.m_Structures->end() &&
-        found->second->m_Closure)
+    if (const auto k_Found = m_Program.m_Structures->find(k_Pointer.m_Name.Str());
+        !k_Pointer.FnPointer() && k_Pointer.m_Form == Type::Form::Named && k_Found != m_Program.m_Structures->end() &&
+        k_Found->second->m_Closure)
     {
         auto borrow = MakeExpr();
         // d4 (D751): an FnOnce closure is passed by value: the call consumes it.
-        borrow->m_Kind = found->second->m_ClosureOnce ? Expr::Kind::Move : Expr::Kind::Borrow;
-        borrow->m_Text = found->second->m_ClosureOnce ? "move" : found->second->m_ClosureMutable ? "&mut" : "&";
+        borrow->m_Kind = k_Found->second->m_ClosureOnce ? Expr::Kind::Move : Expr::Kind::Borrow;
+        borrow->m_Text = k_Found->second->m_ClosureOnce ? "move" : k_Found->second->m_ClosureMutable ? "&mut" : "&";
         borrow->m_Span = e->m_Args[0]->m_Span;
         borrow->m_Args.push_back(std::move(e->m_Args[0]));
         e->m_Args[0] = std::move(borrow);
-        e->m_Text = found->second->m_Closure->m_Name;
+        e->m_Text = k_Found->second->m_Closure->m_Name;
         // d3 slice 7 (D755): a generic closure fn takes the env instance's args explicitly
         // (a parameter used by no capture or param could not be inferred).
-        if (found->second->m_InstanceOf && !found->second->m_Closure->m_Generics.empty())
+        if (k_Found->second->m_InstanceOf && !k_Found->second->m_Closure->m_Generics.empty())
         {
             auto args = std::make_shared<TypeArguments>();
-            for (const auto& a : found->second->m_InstanceArgs)
+            for (const auto& a : k_Found->second->m_InstanceArgs)
             {
                 args->push_back({a.m_Form == Type::Form::Parameter ? Type{a.m_Name.Str()} : a, nullptr, e->m_Span});
             }
@@ -1055,18 +1055,18 @@ auto Checker::Lookup(const std::string& name, Span span) -> Binding
     if (name.find('.') != std::string::npos)
     {
         auto dot = name.find('.');
-        auto root = name.substr(0, dot);
+        const auto k_Root = name.substr(0, dot);
         for (auto scope = m_Scopes.ReverseBegin(); scope != m_Scopes.ReverseEnd(); ++scope)
         {
-            auto found = scope->find(root);
-            if (found == scope->end())
+            const auto k_Found = scope->find(k_Root);
+            if (k_Found == scope->end())
             {
                 continue;
             }
-            auto b = found->second;
+            auto b = k_Found->second;
             while (dot != std::string::npos)
             {
-                auto begin = dot + 1;
+                const auto begin = dot + 1;
                 dot = name.find('.', begin);
                 while (b.m_Type.Reference() || b.m_Type.m_Form == Type::Form::Owner)
                 {
@@ -1080,10 +1080,10 @@ auto Checker::Lookup(const std::string& name, Span span) -> Binding
                 if (const auto k_Info = FindDeprecation(f->m_Annotations))
                 {
                     std::string label = f->m_Name;
-                    if (auto st = m_Program.m_Structures->find(b.m_Type.m_Name);
-                        st != m_Program.m_Structures->end() && !st->second->m_Tuple)
+                    if (const auto k_St = m_Program.m_Structures->find(b.m_Type.m_Name);
+                        k_St != m_Program.m_Structures->end() && !k_St->second->m_Tuple)
                     {
-                        const auto& base = st->second->m_InstanceOf ? *st->second->m_InstanceOf : *st->second;
+                        const auto& base = k_St->second->m_InstanceOf ? *k_St->second->m_InstanceOf : *k_St->second;
                         label = base.m_Name + "." + f->m_Name;
                     }
                     EmitDeprecationWarning(m_Program, m_Unit, m_S, span, label, *k_Info, f);
@@ -1909,12 +1909,12 @@ auto Checker::MutatingMethod(const Type& type, const std::string& name) -> bool
     {
         return true;
     }
-    auto found = m_Program.m_Structures->find(type.m_Name.Str());
-    if (found == m_Program.m_Structures->end())
+    const auto k_Found = m_Program.m_Structures->find(type.m_Name.Str());
+    if (k_Found == m_Program.m_Structures->end())
     {
         return true;
     }
-    const auto* named = found->second->m_InstanceOf ? found->second->m_InstanceOf : found->second;
+    const auto* named = k_Found->second->m_InstanceOf ? k_Found->second->m_InstanceOf : k_Found->second;
     for (const auto& target : m_Program.m_Units)
     {
         if (target->m_Module.m_Name != named->m_ModuleName)

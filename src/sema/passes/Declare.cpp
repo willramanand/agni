@@ -588,7 +588,7 @@ void DeclareProgram(Program& program, const PhaseUnits& phaseUnits, DeclarationR
         {
             continue;
         }
-        auto& unit = program.m_Units[index];
+        const auto& unit = program.m_Units[index];
         // Phase 8A: register hydrated `shipped_std` units' C symbols in exact
         // `0..N-1` index order so `units[0]` registers first and `E0611` first/twin
         // ordering matches full check.

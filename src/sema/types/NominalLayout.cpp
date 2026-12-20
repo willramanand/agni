@@ -79,10 +79,10 @@ auto MeasureLayout(Program& program, WorkerLayouts* worker, std::set<std::string
         {
             return {};
         }
-        auto size = inner.m_Size != 0 && type.m_Length > Layout::kSaturatedSize / inner.m_Size
-                        ? Layout::kSaturatedSize
-                        : inner.m_Size * type.m_Length;
-        return k_Check({{size, inner.m_Align}, depth + 1});
+        const auto k_Size = inner.m_Size != 0 && type.m_Length > Layout::kSaturatedSize / inner.m_Size
+                                ? Layout::kSaturatedSize
+                                : inner.m_Size * type.m_Length;
+        return k_Check({{k_Size, inner.m_Align}, depth + 1});
     }
     if (type.m_Form == Type::Form::Named && (type.m_Name == "void" || type.m_Name.Empty()))
     {
@@ -101,15 +101,15 @@ auto MeasureLayout(Program& program, WorkerLayouts* worker, std::set<std::string
         RecordThreadStop(source, "E0102", "recursive by-value struct layout involving " + type.m_Name, span);
         return {};
     }
-    if (auto found = program.m_NominalLayouts->find(type.m_Name); found != program.m_NominalLayouts->end())
+    if (const auto k_Found = program.m_NominalLayouts->find(type.m_Name); k_Found != program.m_NominalLayouts->end())
     {
-        return {found->second, program.m_NominalDepths->at(type.m_Name)};
+        return {k_Found->second, program.m_NominalDepths->at(type.m_Name)};
     }
     if (worker)
     {
-        if (auto found = worker->m_Layouts.find(type.m_Name); found != worker->m_Layouts.end())
+        if (const auto k_Found = worker->m_Layouts.find(type.m_Name); k_Found != worker->m_Layouts.end())
         {
-            return {found->second, worker->m_Depths.at(type.m_Name)};
+            return {k_Found->second, worker->m_Depths.at(type.m_Name)};
         }
     }
     if (active.size() >= k_AggregateLimit)

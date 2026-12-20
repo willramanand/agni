@@ -157,18 +157,18 @@ auto EditorLinks::IndexNominal(const std::string& name) -> std::optional<SymbolR
         return Describe(k_Alias->m_Owner, k_Alias->m_Alias);
     }
     const auto k_Key = target->m_Name + '.' + member;
-    if (auto found = m_Program.m_Structures->find(k_Key); found != m_Program.m_Structures->end())
+    if (const auto k_Found = m_Program.m_Structures->find(k_Key); k_Found != m_Program.m_Structures->end())
     {
-        if (const auto* owner = FindUnitByModule(m_Program, found->second->m_ModuleName))
+        if (const auto* owner = FindUnitByModule(m_Program, k_Found->second->m_ModuleName))
         {
-            return Describe(*owner, *found->second);
+            return Describe(*owner, *k_Found->second);
         }
     }
-    if (auto found = m_Program.m_Enumerations->find(k_Key); found != m_Program.m_Enumerations->end())
+    if (const auto k_Found = m_Program.m_Enumerations->find(k_Key); k_Found != m_Program.m_Enumerations->end())
     {
-        if (const auto* owner = FindUnitByModule(m_Program, found->second->m_ModuleName))
+        if (const auto* owner = FindUnitByModule(m_Program, k_Found->second->m_ModuleName))
         {
-            return Describe(*owner, *found->second);
+            return Describe(*owner, *k_Found->second);
         }
     }
     return {};
@@ -252,9 +252,9 @@ void EditorLinks::IndexName(const Expr& e)
     {
         for (auto scope = m_Scopes.ReverseBegin(); scope != m_Scopes.ReverseEnd(); ++scope)
         {
-            if (auto found = scope->find(e.m_Text); found != scope->end())
+            if (const auto k_Found = scope->find(e.m_Text); k_Found != scope->end())
             {
-                if (const auto* declared = m_Symbols.DeclarationFor(found->second.m_Id))
+                if (const auto* declared = m_Symbols.DeclarationFor(k_Found->second.m_Id))
                 {
                     IndexLink(m_Program, m_Source, k_Segments.back(), *declared);
                 }
@@ -301,12 +301,12 @@ void EditorLinks::IndexMember(const Expr& e, const Field& f)
         const auto k_Segments = PathSpans(m_Source.m_Text, e.m_Span.m_Start, e.m_Span.m_End);
         at = depth < k_Segments.size() ? k_Segments[depth] : Span{};
     }
-    auto found = m_Program.m_Structures->find(e.m_Args[0]->m_Type.m_Name);
-    if (found == m_Program.m_Structures->end())
+    const auto k_Found = m_Program.m_Structures->find(e.m_Args[0]->m_Type.m_Name);
+    if (k_Found == m_Program.m_Structures->end())
     {
         return;
     }
-    if (found->second->m_Tuple)
+    if (k_Found->second->m_Tuple)
     {
         if (e.m_Span.m_End >= e.m_Span.m_Start + f.m_Name.size())
         {
@@ -322,9 +322,9 @@ void EditorLinks::IndexMember(const Expr& e, const Field& f)
         }
         return;
     }
-    if (const auto* owner = FindUnitByModule(m_Program, found->second->m_ModuleName))
+    if (const auto* owner = FindUnitByModule(m_Program, k_Found->second->m_ModuleName))
     {
-        AttachDerefTrace(IndexLink(m_Program, m_Source, at, Describe(*owner, *found->second, f)), e.m_Args[0].Get());
+        AttachDerefTrace(IndexLink(m_Program, m_Source, at, Describe(*owner, *k_Found->second, f)), e.m_Args[0].Get());
     }
 }
 void EditorLinks::IndexCall(const Expr& e, const Function& f, bool instance)
@@ -499,12 +499,12 @@ void EditorLinks::IndexInitializer(const Expr& e)
     {
         return;
     }
-    auto found = m_Program.m_Structures->find(e.m_Type.m_Name);
-    if (found == m_Program.m_Structures->end())
+    const auto k_Found = m_Program.m_Structures->find(e.m_Type.m_Name);
+    if (k_Found == m_Program.m_Structures->end())
     {
         return;
     }
-    const auto* owner = FindUnitByModule(m_Program, found->second->m_ModuleName);
+    const auto* owner = FindUnitByModule(m_Program, k_Found->second->m_ModuleName);
     if (!owner)
     {
         return;
@@ -518,13 +518,13 @@ void EditorLinks::IndexInitializer(const Expr& e)
             // does.
             const auto k_Alias = FindVisibleAlias(m_Program, m_Unit, e.m_Text);
             auto target = k_Alias && k_Alias->m_Alias.m_Resolved ? Describe(k_Alias->m_Owner, k_Alias->m_Alias)
-                                                                 : Describe(*owner, *found->second);
+                                                                 : Describe(*owner, *k_Found->second);
             // c-c5g-ed (D485, D-C101): a bare generic literal `Pair { a: 1 as u8, b:
             // 2 }` hovers the instance its fields inferred (`struct Pair<u8, i32>`),
             // built from the instance's own args (c-unsafe-ed: nested
             // `Pair<Holder<u8>, i32>` too).
-            const auto& args = found->second->m_InstanceArgs;
-            if (!k_Alias && found->second->m_InstanceOf && !args.empty() && e.m_Text.find('<') == std::string::npos &&
+            const auto& args = k_Found->second->m_InstanceArgs;
+            if (!k_Alias && k_Found->second->m_InstanceOf && !args.empty() && e.m_Text.find('<') == std::string::npos &&
                 target.m_Detail.find('<') == std::string::npos)
             {
                 std::string shown = "<";
@@ -540,12 +540,12 @@ void EditorLinks::IndexInitializer(const Expr& e)
     for (size_t i = 0; i < e.m_Args.size() && i < e.m_FieldNames.size(); ++i)
     {
         const auto k_At = IdentifierBefore(m_Source.m_Text, e.m_Args[i]->m_Span.m_Start, ':');
-        for (const auto& field : found->second->m_Fields)
+        for (const auto& field : k_Found->second->m_Fields)
         {
             if (field.m_Name == e.m_FieldNames[i] && k_At.m_End - k_At.m_Start == field.m_Name.size() &&
                 m_Source.m_Text.compare(k_At.m_Start, k_At.m_End - k_At.m_Start, field.m_Name) == 0)
             {
-                IndexLink(m_Program, m_Source, k_At, Describe(*owner, *found->second, field));
+                IndexLink(m_Program, m_Source, k_At, Describe(*owner, *k_Found->second, field));
             }
         }
     }

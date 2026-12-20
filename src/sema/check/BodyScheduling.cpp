@@ -234,8 +234,8 @@ void Checker::RunSerialPrefix(bool executable)
             m_S,
             [&]
             {
-                auto it = m_Functions.find("main");
-                if (it == m_Functions.end())
+                const auto k_It = m_Functions.find("main");
+                if (k_It == m_Functions.end())
                 {
                     FailNonthrowing(m_S, "E0107",
                                     "executable requires fn main() or fn main(): <integer> (either may add "
@@ -243,7 +243,7 @@ void Checker::RunSerialPrefix(bool executable)
                                     {0, 0});
                     return;
                 }
-                auto& f = *it->second;
+                const auto& f = *k_It->second;
                 if (f.m_Poisoned)
                 {
                     RecordPoisoned();
@@ -335,7 +335,7 @@ void Checker::RunSerialPrefix(bool executable)
         }
         return false;
     };
-    auto hasMetaStmt = [&](const auto& selfStmt, const Stmt& st) -> bool
+    const auto k_HasMetaStmt = [&](const auto& selfStmt, const Stmt& st) -> bool
     {
         if (st.m_Kind == Stmt::Kind::ConstFor)
         {
@@ -381,7 +381,7 @@ void Checker::RunSerialPrefix(bool executable)
         std::unordered_set<std::string> metaConstFns;
         for (const Function* cf : constFns)
         {
-            if (cf->m_Body && hasMetaStmt(hasMetaStmt, *cf->m_Body))
+            if (cf->m_Body && k_HasMetaStmt(k_HasMetaStmt, *cf->m_Body))
             {
                 metaConstFns.insert(cf->m_Name);
             }
@@ -396,7 +396,8 @@ void Checker::RunSerialPrefix(bool executable)
                 {
                     continue;
                 }
-                std::vector<std::string> calls, names;
+                std::vector<std::string> calls;
+                std::vector<std::string> names;
                 Spelled(*cf->m_Body, calls, names);
                 for (const std::string& callee : calls)
                 {
@@ -422,7 +423,8 @@ void Checker::RunSerialPrefix(bool executable)
                 bool needsUa = hasMetaStmtOrCall(hasMetaStmtOrCall, *k_Constant->m_Expr);
                 if (!needsUa)
                 {
-                    std::vector<std::string> calls, names;
+                    std::vector<std::string> calls;
+                    std::vector<std::string> names;
                     Spelled(*k_Constant->m_Expr, calls, names);
                     for (const auto& c : calls)
                     {
@@ -433,7 +435,7 @@ void Checker::RunSerialPrefix(bool executable)
                         }
                         if (const auto k_FoundFn = m_Functions.find(c);
                             k_FoundFn != m_Functions.end() && k_FoundFn->second->m_Body &&
-                            hasMetaStmt(hasMetaStmt, *k_FoundFn->second->m_Body))
+                            k_HasMetaStmt(k_HasMetaStmt, *k_FoundFn->second->m_Body))
                         {
                             needsUa = true;
                             break;
@@ -442,7 +444,7 @@ void Checker::RunSerialPrefix(bool executable)
                         {
                             for (const auto& rf : k_Sel->first->m_Functions)
                             {
-                                if (rf.m_Name == k_Sel->second && rf.m_Body && hasMetaStmt(hasMetaStmt, *rf.m_Body))
+                                if (rf.m_Name == k_Sel->second && rf.m_Body && k_HasMetaStmt(k_HasMetaStmt, *rf.m_Body))
                                 {
                                     needsUa = true;
                                     break;
@@ -521,7 +523,7 @@ void Checker::RunSerialPrefix(bool executable)
     }
     if (anyStructUa)
     {
-        for (auto& instance : m_Program.m_StructureInstances)
+        for (const auto& instance : m_Program.m_StructureInstances)
         {
             if (instance->m_InstanceOf && instance->m_InstanceOf->m_ModuleName == m_Module.m_Name)
             {
@@ -567,7 +569,7 @@ void Checker::RunSerialPrefix(bool executable)
     }
     if (anyEnumUa)
     {
-        for (auto& instance : m_Program.m_EnumerationInstances)
+        for (const auto& instance : m_Program.m_EnumerationInstances)
         {
             if (instance->m_InstanceOf && instance->m_InstanceOf->m_ModuleName == m_Module.m_Name)
             {
@@ -630,7 +632,7 @@ void Checker::RunSerialPrefix(bool executable)
             }
         }
     };
-    auto resolveDeferredStmt = [&](const auto& selfSt, Stmt& st) -> void
+    const auto k_ResolveDeferredStmt = [&](const auto& selfSt, Stmt& st) -> void
     {
         for (E* p : {&st.m_Expr, &st.m_Condition, &st.m_Place})
         {
@@ -668,7 +670,7 @@ void Checker::RunSerialPrefix(bool executable)
     {
         if (cf->m_Body)
         {
-            resolveDeferredStmt(resolveDeferredStmt, *cf->m_Body);
+            k_ResolveDeferredStmt(k_ResolveDeferredStmt, *cf->m_Body);
         }
     }
     for (const auto& [k_Next, k_Constant] : k_Order)
@@ -753,7 +755,7 @@ void Checker::Run(bool executable)
             }
         }
     }
-    for (auto& fp : m_Module.m_SynthesizedMethods)
+    for (const auto& fp : m_Module.m_SynthesizedMethods)
     {
         if (fp->m_DefaultBodyTemplate && !fp->m_ConstFn)
         {
@@ -1200,14 +1202,15 @@ void Checker::Body(Function& f)
     const void* ownerDecl = nullptr;
     if (f.m_MethodType && f.m_MethodType->m_Form == Type::Form::Named)
     {
-        if (auto st = m_Program.m_Structures->find(f.m_MethodType->m_Name); st != m_Program.m_Structures->end())
+        if (const auto k_St = m_Program.m_Structures->find(f.m_MethodType->m_Name);
+            k_St != m_Program.m_Structures->end())
         {
-            ownerDecl = st->second->m_InstanceOf ? st->second->m_InstanceOf : st->second;
+            ownerDecl = k_St->second->m_InstanceOf ? k_St->second->m_InstanceOf : k_St->second;
         }
-        else if (auto en = m_Program.m_Enumerations->find(f.m_MethodType->m_Name);
-                 en != m_Program.m_Enumerations->end())
+        else if (const auto k_En = m_Program.m_Enumerations->find(f.m_MethodType->m_Name);
+                 k_En != m_Program.m_Enumerations->end())
         {
-            ownerDecl = en->second->m_InstanceOf ? en->second->m_InstanceOf : en->second;
+            ownerDecl = k_En->second->m_InstanceOf ? k_En->second->m_InstanceOf : k_En->second;
         }
     }
     const DeprecatedOwnerGuard k_OwnerGuard(ownerDecl);
@@ -1274,7 +1277,7 @@ void Checker::Body(Function& f)
         p.m_Symbol = m_Symbols.Bind(p.m_Name, p.m_Type, p.m_MutableBinding, p.m_Span);
     }
     const auto k_FirstEdge = m_GenericCallEdges.size();
-    bool returns = Statement(*f.m_Body, false);
+    const bool k_Returns = Statement(*f.m_Body, false);
     if (Aborted())
     {
         m_Scopes.Pop();
@@ -1298,7 +1301,7 @@ void Checker::Body(Function& f)
     {
         m_ValueRequirements.record(m_Program, m_Unit, f, std::span(m_GenericCallEdges).subspan(k_FirstEdge));
     }
-    if (f.m_NeverResult && !returns)
+    if (f.m_NeverResult && !k_Returns)
     {
         FailNonthrowing(m_S, "E0815",
                         "a `never` function can reach the end of its body; end every path in a call to "
@@ -1307,7 +1310,7 @@ void Checker::Body(Function& f)
         m_Scopes.Pop();
         return;
     }
-    if (f.m_Result.m_Name != "void" && !returns)
+    if (f.m_Result.m_Name != "void" && !k_Returns)
     {
         FailNonthrowing(m_S, "E0108",
                         "non-void function must return on every path (only a literal while "
@@ -1476,7 +1479,7 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
                              BodyCheckRunStats& totalStats, const PassReport* report, bool executable)
     -> std::expected<void, SummaryStale>
 {
-    auto prepareUnitBodies = [&](Unit& unit, size_t index) -> bool
+    const auto k_PrepareUnitBodies = [&](Unit& unit, size_t index) -> bool
     {
         CheckBodySignatures(program, unit, recovery);
         if (recovery.Stopped())
@@ -1601,9 +1604,9 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
         progress->Reset(order.size());
     }
     bool anyFocused = false;
-    for (size_t index : order)
+    for (const size_t k_Index : order)
     {
-        if (checkers[index] && checkers[index]->FocusedCursor())
+        if (checkers[k_Index] && checkers[k_Index]->FocusedCursor())
         {
             anyFocused = true;
             break;
@@ -1628,12 +1631,12 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
     }
     if (plannedWorkers <= 1)
     {
-        for (size_t index : order)
+        for (const size_t k_Index : order)
         {
-            const ScopedUnitVisit k_Visiting(program, program.m_Units[index].get());
-            auto& unit = *program.m_Units[index];
+            const ScopedUnitVisit k_Visiting(program, program.m_Units[k_Index].get());
+            auto& unit = *program.m_Units[k_Index];
             const PassStep k_Step(progress, unit.m_Module.m_Name);
-            if (!prepareUnitBodies(unit, index))
+            if (!k_PrepareUnitBodies(unit, k_Index))
             {
                 return std::unexpected(SummaryStale{});
             }
@@ -1641,15 +1644,15 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
             {
                 return {};
             }
-            checkers[index]->Run(executable && index == 0);
-            if (checkers[index]->Aborted())
+            checkers[k_Index]->Run(executable && k_Index == 0);
+            if (checkers[k_Index]->Aborted())
             {
                 recovery.Stop(SemaBailKind::Stop);
                 return {};
             }
             // The next unit's summary key reads its imports' interfaces.
-            checkers[index]->CheckVoidCalls();
-            if (checkers[index]->Aborted())
+            checkers[k_Index]->CheckVoidCalls();
+            if (checkers[k_Index]->Aborted())
             {
                 recovery.Stop(SemaBailKind::Stop);
                 return {};
@@ -1680,41 +1683,41 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
                 continue;
             }
             bool anyPrefixStopped = false;
-            for (size_t index : batch)
+            for (const size_t k_Index : batch)
             {
-                const ScopedUnitVisit k_Visiting(program, program.m_Units[index].get());
-                auto& unit = *program.m_Units[index];
+                const ScopedUnitVisit k_Visiting(program, program.m_Units[k_Index].get());
+                auto& unit = *program.m_Units[k_Index];
                 const PassStep k_Step(progress, unit.m_Module.m_Name);
                 const size_t k_DiagStart = unit.m_Source->m_Diagnostics.size();
                 const size_t k_WarnStart = unit.m_Source->m_Warnings.size();
-                if (!prepareUnitBodies(unit, index))
+                if (!k_PrepareUnitBodies(unit, k_Index))
                 {
                     return std::unexpected(SummaryStale{});
                 }
                 if (recovery.Stopped())
                 {
-                    prefixCaptures[index].m_Stopped = true;
+                    prefixCaptures[k_Index].m_Stopped = true;
                     anyPrefixStopped = true;
                 }
                 else
                 {
-                    checkers[index]->RunSerialPrefix(executable && index == 0);
-                    if (checkers[index]->Aborted())
+                    checkers[k_Index]->RunSerialPrefix(executable && k_Index == 0);
+                    if (checkers[k_Index]->Aborted())
                     {
-                        if (checkers[index]->CurrentBail() != ThreadBailKind::Cancelled)
+                        if (checkers[k_Index]->CurrentBail() != ThreadBailKind::Cancelled)
                         {
-                            checkers[index]->ClearBail();
+                            checkers[k_Index]->ClearBail();
                         }
-                        prefixCaptures[index].m_Stopped = true;
+                        prefixCaptures[k_Index].m_Stopped = true;
                         anyPrefixStopped = true;
                     }
                     else
                     {
-                        prefixCaptures[index].m_Entered = true;
-                        initialBaseSymbol = std::max(initialBaseSymbol, checkers[index]->Symbols().NextId() + 1);
+                        prefixCaptures[k_Index].m_Entered = true;
+                        initialBaseSymbol = std::max(initialBaseSymbol, checkers[k_Index]->Symbols().NextId() + 1);
                     }
                 }
-                prefixCaptures[index].Detach(*unit.m_Source, k_DiagStart, k_WarnStart);
+                prefixCaptures[k_Index].Detach(*unit.m_Source, k_DiagStart, k_WarnStart);
                 if (anyPrefixStopped)
                 {
                     break;
@@ -1723,11 +1726,11 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
 
             std::vector<size_t> activeUnits;
             activeUnits.reserve(batch.size());
-            for (size_t index : batch)
+            for (const size_t k_Index : batch)
             {
-                if (prefixCaptures[index].m_Entered && !prefixCaptures[index].m_Stopped)
+                if (prefixCaptures[k_Index].m_Entered && !prefixCaptures[k_Index].m_Stopped)
                 {
-                    activeUnits.push_back(index);
+                    activeUnits.push_back(k_Index);
                 }
             }
             auto keysRes = PlanBodyTasks(program, activeUnits, initialBaseSymbol, 1 << 16, true);
@@ -1753,7 +1756,7 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
                                            : u.m_Module.m_Functions[key.m_DeclIndex];
             };
 
-            auto runWave = [&](const std::vector<BodyTaskKey>& waveKeys, BodyCheckRunStats& statsAccum)
+            const auto k_RunWave = [&](const std::vector<BodyTaskKey>& waveKeys, BodyCheckRunStats& statsAccum)
             {
                 if (waveKeys.empty())
                 {
@@ -1780,7 +1783,7 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
                 {
                     const size_t k_Slot = slotOf(waveResults[wi].m_Key);
                     const size_t k_Ui = waveResults[wi].m_Key.m_UnitIndex;
-                    auto& out = outcomes[k_Slot];
+                    const auto& out = outcomes[k_Slot];
                     if (!out.m_Deferred && !out.m_Skipped)
                     {
                         committedResults[k_Slot] = std::move(waveResults[wi]);
@@ -1805,7 +1808,7 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
             const bool k_RunBatchSerial = k_BatchWorkers <= 1;
             if (!k_RunBatchSerial)
             {
-                runWave(keys, totalStats);
+                k_RunWave(keys, totalStats);
 
                 // Materialize unique safe DeferredInstanceRequests in topological batch + decl
                 // order across up to 4 rounds. Failed/diagnostic materializations roll back and
@@ -1854,32 +1857,32 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
                     }
                     std::stable_sort(nextKeys.begin(), nextKeys.end());
                     ++totalStats.m_DeferredWaves;
-                    runWave(nextKeys, totalStats);
+                    k_RunWave(nextKeys, totalStats);
                 }
             }
 
-            for (size_t index : batch)
+            for (const size_t k_Index : batch)
             {
-                const ScopedUnitVisit k_Visiting(program, program.m_Units[index].get());
-                auto& unit = *program.m_Units[index];
+                const ScopedUnitVisit k_Visiting(program, program.m_Units[k_Index].get());
+                auto& unit = *program.m_Units[k_Index];
                 if (program.m_BodySummaries)
                 {
-                    program.m_BodySummaries->m_Current = index;
+                    program.m_BodySummaries->m_Current = k_Index;
                 }
                 const size_t k_UnitDiagStart = unit.m_Source->m_Diagnostics.size();
-                prefixCaptures[index].Restore(*unit.m_Source);
+                prefixCaptures[k_Index].Restore(*unit.m_Source);
                 AdoptFailures(*unit.m_Source, k_UnitDiagStart);
-                if (prefixCaptures[index].m_Stopped)
+                if (prefixCaptures[k_Index].m_Stopped)
                 {
                     recovery.Stop(SemaBailKind::Stop);
                     return {};
                 }
-                if (!prefixCaptures[index].m_Entered)
+                if (!prefixCaptures[k_Index].m_Entered)
                 {
                     continue;
                 }
-                const bool k_Focused = checkers[index]->FocusedCursor();
-                for (const size_t k_Slot : unitSlots[index])
+                const bool k_Focused = checkers[k_Index]->FocusedCursor();
+                for (const size_t k_Slot : unitSlots[k_Index])
                 {
                     Function& fn = fnForKey(keys[k_Slot]);
                     if (k_RunBatchSerial)
@@ -1887,8 +1890,8 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
                         if (!fn.m_ConstFn && !fn.m_Closure &&
                             (!keys[k_Slot].m_IsSynthesized || fn.m_DefaultBodyTemplate))
                         {
-                            (void)checkers[index]->RunSingleBodySerial(fn, k_Focused);
-                            if (checkers[index]->Aborted())
+                            (void)checkers[k_Index]->RunSingleBodySerial(fn, k_Focused);
+                            if (checkers[k_Index]->Aborted())
                             {
                                 recovery.Stop(SemaBailKind::Stop);
                                 return {};
@@ -1905,8 +1908,8 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
                     if (out.m_Deferred)
                     {
                         ++totalStats.m_Fallbacks;
-                        (void)checkers[index]->RunSingleBodySerial(fn, k_Focused);
-                        if (checkers[index]->Aborted())
+                        (void)checkers[k_Index]->RunSingleBodySerial(fn, k_Focused);
+                        if (checkers[k_Index]->Aborted())
                         {
                             recovery.Stop(SemaBailKind::Stop);
                             return {};
@@ -1923,7 +1926,7 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
                         unit.m_Source->m_Warnings.push_back(std::move(w));
                     }
                     AdoptFailures(*unit.m_Source, k_D0);
-                    checkers[index]->CommitWorkerOutcome(fn, out, br, true);
+                    checkers[k_Index]->CommitWorkerOutcome(fn, out, br, true);
                     if (out.m_Stopped)
                     {
                         recovery.Stop(SemaBailKind::Stop);
@@ -1941,14 +1944,14 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
                         return {};
                     }
                 }
-                checkers[index]->RunPostBodies(k_Focused);
-                if (checkers[index]->Aborted())
+                checkers[k_Index]->RunPostBodies(k_Focused);
+                if (checkers[k_Index]->Aborted())
                 {
                     recovery.Stop(SemaBailKind::Stop);
                     return {};
                 }
-                checkers[index]->CheckVoidCalls();
-                if (checkers[index]->Aborted())
+                checkers[k_Index]->CheckVoidCalls();
+                if (checkers[k_Index]->Aborted())
                 {
                     recovery.Stop(SemaBailKind::Stop);
                     return {};
@@ -1964,7 +1967,7 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
                     }
                     return {};
                 }
-                initialBaseSymbol = std::max(initialBaseSymbol, checkers[index]->Symbols().NextId() + 1);
+                initialBaseSymbol = std::max(initialBaseSymbol, checkers[k_Index]->Symbols().NextId() + 1);
             }
             if (anyPrefixStopped)
             {
@@ -1974,19 +1977,19 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
         } // for batch : batches
     }
     std::vector<DeferredUnitChecks> deferredChecks;
-    for (size_t index : phaseUnits.DependencyOrder())
+    for (const size_t k_Index : phaseUnits.DependencyOrder())
     {
-        if (!checkers[index])
+        if (!checkers[k_Index])
         {
             continue;
         }
         deferredChecks.push_back(DeferredUnitChecks{
-            program.m_Units[index].get(),
-            checkers[index]->ConstForReqs(),
-            checkers[index]->GenericEdges(),
-            checkers[index]->StaticAssertReqs(),
-            checkers[index]->DefaultSelfHits(),
-            checkers[index]->ConcreteCalls(),
+            program.m_Units[k_Index].get(),
+            checkers[k_Index]->ConstForReqs(),
+            checkers[k_Index]->GenericEdges(),
+            checkers[k_Index]->StaticAssertReqs(),
+            checkers[k_Index]->DefaultSelfHits(),
+            checkers[k_Index]->ConcreteCalls(),
         });
     }
     CheckDeferredBodyObligations(program, phaseUnits, defaultConformanceUses, deferredChecks);

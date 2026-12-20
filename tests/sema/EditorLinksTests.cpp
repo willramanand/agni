@@ -34,8 +34,8 @@ void TestDeclarationOwner()
     program.m_Units.push_back(Testing::ParseModule("fn f(){}", "second", false));
     auto& first = *program.m_Units.front();
     auto& second = *program.m_Units.back();
-    auto& function = second.m_Module.m_Functions.front();
-    auto& constant = first.m_Module.m_Constants.emplace_back();
+    const auto& function = second.m_Module.m_Functions.front();
+    const auto& constant = first.m_Module.m_Constants.emplace_back();
     Function outside;
     outside.m_Name = function.m_Name;
     Require(FindDeclarationOwner(program, function) == &second && FindDeclarationOwner(program, constant) == &first &&
@@ -87,8 +87,8 @@ void TestDerefLink()
     source.m_Text = "x.method()";
     source.m_Path = "edit.agni";
     BindingScopes scopes;
-    BodySymbols symbols(program, unit, source, scopes);
-    EditorLinks links(program, unit, source, scopes, symbols);
+    const BodySymbols k_Symbols(program, unit, source, scopes);
+    EditorLinks links(program, unit, source, scopes, k_Symbols);
     program.m_Resolutions = &index;
     Interface read;
     read.m_Name = "Read";
@@ -109,12 +109,12 @@ void TestDerefLink()
     links.RecordSyntheticCall(hop);
     links.RecordDeref(*receiver, hop, Type{"i32"});
     use.m_Args.push_back(std::move(receiver));
-    Function bound;
+    const Function k_Bound;
     const auto& method = unit.m_Module.m_Functions.front();
-    links.RecordRequirement(&bound, &unit, &method);
+    links.RecordRequirement(&k_Bound, &unit, &method);
     links.IndexCall(*hop, method, false);
     Require(index.m_References.empty(), "synthetic dereference recorded a call");
-    links.IndexCall(use, bound, true);
+    links.IndexCall(use, k_Bound, true);
     Require(index.m_References.size() == 1 && index.m_References[0].m_Target == unit.m_Source->m_Path &&
                 index.m_References[0].m_Span.m_Start == 2 &&
                 index.m_References[0].m_DerefNote.find("Read::deref") != std::string::npos,

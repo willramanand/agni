@@ -88,7 +88,7 @@ void TestNestedVisits()
 {
     auto program = MakeProgram();
     auto& first = *program.m_Units[0];
-    auto& second = *program.m_Units[1];
+    const auto& second = *program.m_Units[1];
     const auto* initial = g_CurrentAstArena;
     Module edited;
     {

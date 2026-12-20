@@ -266,7 +266,8 @@ auto BindBuiltin(Program& program, const Unit& unit, Function& function) -> Sema
 } // namespace
 void BindLanguageItems(Program& program, DeclarationRecovery& recovery)
 {
-    size_t structCount = 0, enumCount = 0;
+    size_t structCount = 0;
+    size_t enumCount = 0;
     program.m_LangStructs.fill(nullptr);
     program.m_LangEnums.fill(nullptr);
     program.m_LangInterfaces.fill(nullptr);

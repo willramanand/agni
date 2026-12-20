@@ -452,7 +452,7 @@ auto Checker::ReexportHomes() -> const std::vector<Module*>&
     if (!m_CachedReexportHomesReady)
     {
         m_CachedReexportHomes.push_back(&m_Module);
-        auto addUnique = [&](Module* m)
+        const auto k_AddUnique = [&](Module* m)
         {
             if (std::ranges::find(m_CachedReexportHomes, m) == m_CachedReexportHomes.end())
             {
@@ -461,18 +461,18 @@ auto Checker::ReexportHomes() -> const std::vector<Module*>&
         };
         for (const auto& [k_Alias, k_Index] : m_Unit.m_Imports)
         {
-            addUnique(&m_Program.m_Units[k_Index]->m_Module);
+            k_AddUnique(&m_Program.m_Units[k_Index]->m_Module);
             for (const auto& [k_SymName, k_Sym] : m_Program.m_Units[k_Index]->m_ImportedSymbols)
             {
                 if (k_Sym.m_Reexported)
                 {
-                    addUnique(&m_Program.m_Units[k_Sym.m_Unit]->m_Module);
+                    k_AddUnique(&m_Program.m_Units[k_Sym.m_Unit]->m_Module);
                 }
             }
         }
         for (const auto& [k_SymName, k_Sym] : m_Unit.m_ImportedSymbols)
         {
-            addUnique(&m_Program.m_Units[k_Sym.m_Unit]->m_Module);
+            k_AddUnique(&m_Program.m_Units[k_Sym.m_Unit]->m_Module);
         }
         m_CachedReexportHomesReady = true;
     }
@@ -1229,10 +1229,10 @@ void Checker::RecordPartialMove(const Expr& moved)
     std::reverse(path.begin(), path.end());
     auto& moves = m_CurrentFunction->m_PartialMoves;
     std::pair<int, std::vector<size_t>> entry{at->m_Symbol, std::move(path)};
-    auto place = std::lower_bound(moves.begin(), moves.end(), entry);
-    if (place == moves.end() || *place != entry)
+    const auto k_Place = std::lower_bound(moves.begin(), moves.end(), entry);
+    if (k_Place == moves.end() || *k_Place != entry)
     {
-        moves.insert(place, std::move(entry));
+        moves.insert(k_Place, std::move(entry));
     }
 }
 auto Checker::EnumNamed(const std::string& name, Span span, const std::shared_ptr<const TypeArguments>& args)
@@ -1255,24 +1255,24 @@ auto Checker::EnumNamed(const std::string& name, Span span, const std::shared_pt
         // alias takes the path's args (`OptA<u8>.some`, D477).
         Type written{name};
         written.m_Args = std::move(args);
-        auto type = ResolveType(m_Program, m_Unit, written, span);
+        const auto k_Type = ResolveType(m_Program, m_Unit, written, span);
         if (Aborted())
         {
             return nullptr;
         }
-        auto aliased = m_Program.m_Enumerations->find(type.m_Name);
-        return aliased == m_Program.m_Enumerations->end() ? nullptr : aliased->second;
+        const auto k_Aliased = m_Program.m_Enumerations->find(k_Type.m_Name);
+        return k_Aliased == m_Program.m_Enumerations->end() ? nullptr : k_Aliased->second;
     }
-    auto found = m_Program.m_Enumerations->find(target->m_Name + '.' + member);
-    if (found == m_Program.m_Enumerations->end())
+    const auto k_Found = m_Program.m_Enumerations->find(target->m_Name + '.' + member);
+    if (k_Found == m_Program.m_Enumerations->end())
     {
         return nullptr;
     }
-    if (target != &m_Module && !found->second->m_PublicSymbol)
+    if (target != &m_Module && !k_Found->second->m_PublicSymbol)
     {
         RecordStop(m_S, DiagnosticRules::with_subject(
                             m_S, "E0111", "enum '" + name + "' is private to module " + target->m_Name, span,
-                            PrivateDeclaration{target->m_Name, found->second->m_Name, found->second->m_Span}));
+                            PrivateDeclaration{target->m_Name, k_Found->second->m_Name, k_Found->second->m_Span}));
         return nullptr;
     }
     RequireVisibleMember(m_Program, m_Unit, *target, member, name, span);
@@ -1280,23 +1280,23 @@ auto Checker::EnumNamed(const std::string& name, Span span, const std::shared_pt
     {
         return nullptr;
     }
-    if (found->second->m_Poisoned)
+    if (k_Found->second->m_Poisoned)
     {
         RecordPoisoned();
         return nullptr;
     }
-    return found->second;
+    return k_Found->second;
 }
 auto Checker::VariantNamed(const std::string& name, Span span, ExpectedType expected, const Expr* path)
     -> std::optional<std::pair<Enumeration*, size_t>>
 {
-    auto dot = name.find_last_of('.');
-    if (dot == std::string::npos)
+    const auto k_Dot = name.find_last_of('.');
+    if (k_Dot == std::string::npos)
     {
         return {};
     }
     Enumeration* enumeration = nullptr;
-    if (dot == 0)
+    if (k_Dot == 0)
     {
         if (expected && expected->m_Traits && expected->m_Traits->m_Enumeration)
         {
@@ -1310,7 +1310,8 @@ auto Checker::VariantNamed(const std::string& name, Span span, ExpectedType expe
     }
     else
     {
-        enumeration = EnumNamed(name.substr(0, dot), span, path && path->m_TypeArgsOnType ? path->m_TypeArgs : nullptr);
+        enumeration =
+            EnumNamed(name.substr(0, k_Dot), span, path && path->m_TypeArgsOnType ? path->m_TypeArgs : nullptr);
         if (Aborted())
         {
             return std::nullopt;
@@ -1326,38 +1327,39 @@ auto Checker::VariantNamed(const std::string& name, Span span, ExpectedType expe
         // expected instance of the template (a let annotation, parameter, match scrutinee).
         if (path && path->m_TypeArgs && path->m_TypeArgsOnType)
         {
-            Type written{name.substr(0, dot)};
+            Type written{name.substr(0, k_Dot)};
             written.m_Args = path->m_TypeArgs;
-            auto instance = ResolveType(m_Program, m_Unit, written, span);
+            const auto k_Instance = ResolveType(m_Program, m_Unit, written, span);
             if (Aborted())
             {
                 return std::nullopt;
             }
-            enumeration = m_Program.m_Enumerations->at(instance.m_Name);
+            enumeration = m_Program.m_Enumerations->at(k_Instance.m_Name);
         }
-        else if (auto e = expected ? m_Program.m_Enumerations->find(expected->m_Name) : m_Program.m_Enumerations->end();
-                 e != m_Program.m_Enumerations->end() && e->second->m_InstanceOf == enumeration)
+        else if (const auto k_E =
+                     expected ? m_Program.m_Enumerations->find(expected->m_Name) : m_Program.m_Enumerations->end();
+                 k_E != m_Program.m_Enumerations->end() && k_E->second->m_InstanceOf == enumeration)
         {
-            enumeration = e->second;
+            enumeration = k_E->second;
         }
         else
         {
             FailNonthrowing(m_S, "E0102",
-                            "generic enum '" + name.substr(0, dot) + "' needs type arguments here: write " +
-                                name.substr(0, dot) + "<..>." + name.substr(dot + 1) + " or give an expected type",
+                            "generic enum '" + name.substr(0, k_Dot) + "' needs type arguments here: write " +
+                                name.substr(0, k_Dot) + "<..>." + name.substr(k_Dot + 1) + " or give an expected type",
                             span);
             return std::nullopt;
         }
     }
-    auto tag = name.substr(dot + 1);
+    const auto k_Tag = name.substr(k_Dot + 1);
     for (size_t i = 0; i < enumeration->m_Variants.size(); ++i)
     {
         const auto& variant = enumeration->m_Variants[i];
-        if (variant.m_Name == tag && variant.m_Inactive)
+        if (variant.m_Name == k_Tag && variant.m_Inactive)
         {
             // H5.4b (D-H5.11): unresolved in this configuration; say what activates it.
             std::string message = "enum variant '";
-            message.append(tag).append("' is inactive in this configuration (needs");
+            message.append(k_Tag).append("' is inactive in this configuration (needs");
             for (const auto& condition : variant.m_TargetConditions)
             {
                 message.append(" ").append(TargetAnnotationText(condition));
@@ -1366,13 +1368,13 @@ auto Checker::VariantNamed(const std::string& name, Span span, ExpectedType expe
             FailNonthrowing(m_S, "E0100", message, span);
             return std::nullopt;
         }
-        if (variant.m_Name == tag)
+        if (variant.m_Name == k_Tag)
         {
             return std::pair{enumeration, i};
         }
     }
-    ProbeVariant(m_Program, m_Unit, *enumeration, tag);
-    FailNonthrowing(m_S, "E0100", "unknown enum variant '" + tag + "'", span);
+    ProbeVariant(m_Program, m_Unit, *enumeration, k_Tag);
+    FailNonthrowing(m_S, "E0100", "unknown enum variant '" + k_Tag + "'", span);
     return std::nullopt;
 }
 auto Checker::VariantField(const Enumeration& enumeration, size_t variant, const std::string& name, Span span)
@@ -1407,7 +1409,7 @@ std::vector<MatchArm::FieldTest::Range> Checker::ValidateSubpatternValues(const 
     ranges.reserve(values.size());
     for (auto& pattern : values)
     {
-        auto bound = [&](E& value) -> Wide
+        const auto k_Bound = [&](E& value) -> Wide
         {
             Expression(value, type);
             if (Aborted())
@@ -1421,12 +1423,12 @@ std::vector<MatchArm::FieldTest::Range> Checker::ValidateSubpatternValues(const 
             }
             return k_C;
         };
-        const Wide k_Low = bound(pattern.m_Low);
+        const Wide k_Low = k_Bound(pattern.m_Low);
         if (Aborted())
         {
             return {};
         }
-        const Wide k_High = pattern.m_High ? bound(pattern.m_High) : k_Low;
+        const Wide k_High = pattern.m_High ? k_Bound(pattern.m_High) : k_Low;
         if (Aborted())
         {
             return {};

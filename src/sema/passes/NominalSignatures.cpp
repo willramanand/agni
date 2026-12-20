@@ -77,10 +77,10 @@ public:
 } // namespace
 void ResolveNominalSignatures(Program& program, const PhaseUnits& units, DeclarationRecovery& recovery)
 {
-    for (size_t index : units.DeclarationOrder())
+    for (const size_t k_Index : units.DeclarationOrder())
     {
-        const ScopedUnitVisit k_Visiting(program, program.m_Units[index].get());
-        auto& unit = program.m_Units[index];
+        const ScopedUnitVisit k_Visiting(program, program.m_Units[k_Index].get());
+        auto& unit = program.m_Units[k_Index];
         for (auto& structure : unit->m_Module.m_Structures)
         {
             recovery.Check(
@@ -88,7 +88,7 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                 [&]() -> SemaBailKind
                 {
                     const DeprecatedSuppressGuard k_StructDep(FindDeprecation(structure.m_Annotations).has_value());
-                    TemplateFields scope(program, structure.m_Generics);
+                    const TemplateFields k_Scope(program, structure.m_Generics);
                     const std::string k_CKind = structure.m_CUnion ? "c union" : "c struct";
                     // H9.3d (D-C398): a generic `c struct` (COM objects: `com::Object<V,
                     // T>`) keeps C field order per instance; a bare type parameter field
@@ -144,16 +144,16 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                 {
                                     const std::string& text = unit->m_Source->m_Text;
                                     const size_t k_Limit = std::min(field.m_Span.m_Start, structure.m_Span.m_End);
-                                    auto isIdent = [](unsigned char ch)
+                                    const auto k_IsIdent = [](unsigned char ch)
                                     {
                                         return std::isalnum(ch) || ch == '_';
                                     };
                                     for (size_t pos = structure.m_Span.m_Start; pos + 6 <= k_Limit; ++pos)
                                     {
                                         if (text.compare(pos, 6, "struct") == 0 &&
-                                            (pos == 0 || !isIdent(static_cast<unsigned char>(text[pos - 1]))) &&
+                                            (pos == 0 || !k_IsIdent(static_cast<unsigned char>(text[pos - 1]))) &&
                                             (pos + 6 == text.size() ||
-                                             !isIdent(static_cast<unsigned char>(text[pos + 6]))))
+                                             !k_IsIdent(static_cast<unsigned char>(text[pos + 6]))))
                                         {
                                             const auto k_Hash = program.m_CheckIndex
                                                                     ? program.m_CheckIndex->EditHash(*unit->m_Source)
@@ -270,7 +270,7 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                 [&]() -> SemaBailKind
                 {
                     const DeprecatedSuppressGuard k_EnumDep(FindDeprecation(enumeration.m_Annotations).has_value());
-                    TemplateFields scope(program, enumeration.m_Generics);
+                    const TemplateFields k_Scope(program, enumeration.m_Generics);
                     if (enumeration.m_Variants.empty())
                     {
                         return FailNonThrowing(*unit->m_Source, "E0102", "an enum requires at least one variant",

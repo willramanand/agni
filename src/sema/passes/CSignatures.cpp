@@ -147,7 +147,7 @@ auto CheckCSignatureType(Program& program, Unit& unit, Agni::Abi abi, const Type
             *unit.m_Source, "E0609",
             "tuple type '" + DisplayType(resolved) + "' cannot be exposed in a C signature; use a `c struct`", span);
     }
-    std::string why =
+    const std::string k_Why =
         k_NativeBool                              ? "; use `c_bool`"
         : resolved.m_Form == Type::Form::Optional ? "; only a nullable raw or C fn pointer (`T*?`) crosses the C "
                                                     "boundary"
@@ -156,7 +156,7 @@ auto CheckCSignatureType(Program& program, Unit& unit, Agni::Abi abi, const Type
                                                     "pointers";
     return FailNonThrowing(*unit.m_Source, "E0609",
                            std::string("native type '") + DisplayName(resolved.m_Name.Str()) +
-                               "' cannot be exposed in a C signature" + why,
+                               "' cannot be exposed in a C signature" + k_Why,
                            span);
 }
 auto CheckCSignature(Program& program, Unit& unit, const Function& f, const std::vector<Type>& written) -> SemaBailKind

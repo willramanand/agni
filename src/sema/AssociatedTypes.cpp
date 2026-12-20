@@ -110,7 +110,7 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
                                 {
                                     continue;
                                 }
-                                auto mapAssoc = [&](const auto& self, const Type& t) -> Type
+                                const auto k_MapAssoc = [&](const auto& self, const Type& t) -> Type
                                 {
                                     if (t.m_Form == Type::Form::Named)
                                     {
@@ -176,7 +176,7 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
                                     }
                                     return Type::Compose(t.m_Form, std::move(elem));
                                 };
-                                resolved = mapAssoc(mapAssoc, r.m_Result);
+                                resolved = k_MapAssoc(k_MapAssoc, r.m_Result);
                                 foundOp = true;
                                 break;
                             }
@@ -217,19 +217,19 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
     const std::vector<GenericParam>* templateParams = nullptr;
     const std::vector<Type>* instanceArgs = nullptr;
     std::string templateKey;
-    if (auto s = program.m_Structures->find(argument.m_Name);
-        s != program.m_Structures->end() && s->second->m_InstanceOf)
+    if (const auto k_S = program.m_Structures->find(argument.m_Name);
+        k_S != program.m_Structures->end() && k_S->second->m_InstanceOf)
     {
-        templateParams = &s->second->m_InstanceOf->m_Generics;
-        instanceArgs = &s->second->m_InstanceArgs;
-        templateKey = s->second->m_InstanceOf->m_Type.m_Name.Str();
+        templateParams = &k_S->second->m_InstanceOf->m_Generics;
+        instanceArgs = &k_S->second->m_InstanceArgs;
+        templateKey = k_S->second->m_InstanceOf->m_Type.m_Name.Str();
     }
-    else if (auto e = program.m_Enumerations->find(argument.m_Name);
-             e != program.m_Enumerations->end() && e->second->m_InstanceOf)
+    else if (const auto k_E = program.m_Enumerations->find(argument.m_Name);
+             k_E != program.m_Enumerations->end() && k_E->second->m_InstanceOf)
     {
-        templateParams = &e->second->m_InstanceOf->m_Generics;
-        instanceArgs = &e->second->m_InstanceArgs;
-        templateKey = e->second->m_InstanceOf->m_Type.m_Name.Str();
+        templateParams = &k_E->second->m_InstanceOf->m_Generics;
+        instanceArgs = &k_E->second->m_InstanceArgs;
+        templateKey = k_E->second->m_InstanceOf->m_Type.m_Name.Str();
     }
     for (size_t j = 0; j < parameter.m_Interfaces.size(); ++j)
     {
@@ -257,11 +257,11 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
         {
             continue;
         }
-        if (auto type = found->second.find(k_Parts->second); type != found->second.end())
+        if (const auto k_Type = found->second.find(k_Parts->second); k_Type != found->second.end())
         {
-            if (!templateParams || !TypeMentionsParameter(type->second))
+            if (!templateParams || !TypeMentionsParameter(k_Type->second))
             {
-                return type->second;
+                return k_Type->second;
             }
             // is1-a7: a template parameter anywhere in the definition (`T`,
             // `Pair<T>`, `T*`, `Pair<T>[2]`) maps to the instance's argument. A
@@ -314,7 +314,7 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
                 }
                 return Type::Compose(t.m_Form, std::move(element));
             };
-            return map(type->second);
+            return map(k_Type->second);
         }
     }
     return projection;

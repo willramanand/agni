@@ -100,10 +100,12 @@ auto IsPoisonedNominal(const Program& program, const Type& type) -> bool;
 class DeclarationRecovery
 {
 public:
+    [[nodiscard]]
     auto Stopped() const noexcept -> bool
     {
         return m_Stopped != SemaBailKind::None;
     }
+    [[nodiscard]]
     auto StoppedBail() const noexcept -> SemaBailKind
     {
         return m_Stopped;

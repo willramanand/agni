@@ -195,7 +195,7 @@ auto CheckConcreteStaticAsserts(
                             {
                                 continue;
                             }
-                            std::vector<std::optional<Type>> bound(k_CurArgs.begin(), k_CurArgs.end());
+                            const std::vector<std::optional<Type>> k_Bound(k_CurArgs.begin(), k_CurArgs.end());
                             for (const auto& edge : k_FoundEdges->second)
                             {
                                 if (reachesAssert.count(edge.m_Callee) == 0)
@@ -206,7 +206,7 @@ auto CheckConcreteStaticAsserts(
                                 nextArgs.reserve(edge.m_Args.size());
                                 for (const auto& a : edge.m_Args)
                                 {
-                                    nextArgs.push_back(SubstituteGeneric(program, *k_Fn, a, bound));
+                                    nextArgs.push_back(SubstituteGeneric(program, *k_Fn, a, k_Bound));
                                 }
                                 worklist.emplace_back(edge.m_Callee, std::move(nextArgs));
                             }
@@ -223,9 +223,10 @@ auto CheckConcreteStaticAsserts(
     return bail;
 }
 
-void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConformanceUse>& defaultConformanceUses,
+void SpecializeDualKindDefaults(const Program& program,
+                                const std::vector<DefaultConformanceUse>& defaultConformanceUses,
                                 const std::function<bool(const Unit*)>& retainChecks,
-                                std::shared_ptr<ProgramBodyChecks>& savedNonRoot, ConstForRequirements& reqsByFn,
+                                const std::shared_ptr<ProgramBodyChecks>& savedNonRoot, ConstForRequirements& reqsByFn,
                                 GenericCallEdges& edgesByFn, StaticAssertMap& assertsByFn,
                                 std::vector<std::unique_ptr<ProgramStaticAssertReq>>& specStaticAsserts,
                                 std::vector<ProgramStaticAssertReq>& pendingSpecStaticAsserts)
@@ -440,7 +441,7 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
             }
             out->m_Statements.push_back(cloneStmt(*sub, keepRecord));
         }
-        auto cloneSub = [&](const S& child) -> S
+        const auto k_CloneSub = [&](const S& child) -> S
         {
             if (!child)
             {
@@ -457,10 +458,10 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
             }
             return cloneStmt(*child, keepRecord);
         };
-        out->m_Body = cloneSub(src.m_Body);
-        out->m_Otherwise = cloneSub(src.m_Otherwise);
-        out->m_Init = cloneSub(src.m_Init);
-        out->m_Increment = cloneSub(src.m_Increment);
+        out->m_Body = k_CloneSub(src.m_Body);
+        out->m_Otherwise = k_CloneSub(src.m_Otherwise);
+        out->m_Init = k_CloneSub(src.m_Init);
+        out->m_Increment = k_CloneSub(src.m_Increment);
         return out;
     };
     // Fix MatchArm::body cloning for MatchPattern value lists and nested expressions if
@@ -568,7 +569,7 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
                 auto& specSlot = specialized[{use.m_Unit, tmpl, k_KeepRecord}];
                 if (!specSlot)
                 {
-                    AstArenaScope arenaScope(EnsureArena(use.m_Unit->m_Module).get());
+                    const AstArenaScope k_ArenaScope(EnsureArena(use.m_Unit->m_Module).get());
                     auto spec = std::make_unique<Function>();
                     spec->m_Name = tmpl->m_Name + (k_KeepRecord ? "$rec" : "$enum");
                     spec->m_LinkName = "crux_fn_" + use.m_Unit->m_Module.m_Name + "$$spec$" +
@@ -601,8 +602,8 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
                     const bool k_SaveNr = retainChecks(use.m_Unit);
                     if (const auto k_It = reqsByFn.find(tmpl); k_It != reqsByFn.end())
                     {
-                        auto origReqs = k_It->second;
-                        for (const auto& req : origReqs)
+                        const auto k_OrigReqs = k_It->second;
+                        for (const auto& req : k_OrigReqs)
                         {
                             if (req.m_Target.m_Form == Type::Form::Parameter && req.m_Target.m_Name == "Self" &&
                                 req.m_IsEnum != !k_KeepRecord)
@@ -624,8 +625,8 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
                     }
                     if (const auto k_It = edgesByFn.find(tmpl); k_It != edgesByFn.end())
                     {
-                        auto origEdges = k_It->second;
-                        for (const auto& edge : origEdges)
+                        const auto k_OrigEdges = k_It->second;
+                        for (const auto& edge : k_OrigEdges)
                         {
                             ProgramGenericCallEdge sedge = edge;
                             sedge.m_Caller = specSlot;
@@ -638,8 +639,8 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
                     }
                     if (const auto k_It = assertsByFn.find(tmpl); k_It != assertsByFn.end())
                     {
-                        auto origAsserts = k_It->second;
-                        for (const ProgramStaticAssertReq* sa : origAsserts)
+                        const auto k_OrigAsserts = k_It->second;
+                        for (const ProgramStaticAssertReq* sa : k_OrigAsserts)
                         {
                             ProgramStaticAssertReq ssa = *sa;
                             ssa.m_Fn = specSlot;
@@ -685,7 +686,7 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
             !use.m_Synthesized->m_Body->m_Statements.empty() && use.m_Synthesized->m_Body->m_Statements[0]->m_Expr)
         {
             const auto& top = use.m_Synthesized->m_Body->m_Statements[0]->m_Expr;
-            Expr& call = top->m_Kind == Expr::Kind::Await && !top->m_Args.empty() ? *top->m_Args[0] : *top;
+            const Expr& call = top->m_Kind == Expr::Kind::Await && !top->m_Args.empty() ? *top->m_Args[0] : *top;
             if (call.m_InstanceCall && call.m_InstanceCall->m_Generic)
             {
                 ProgramGenericCallEdge edge{use.m_Synthesized, call.m_InstanceCall->m_Generic,
@@ -1222,9 +1223,9 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
     // L7.9 Part 2: validate concrete instantiations of generic `export C fn`s and reject
     // uninstantiated ones cleanly with E0609.
     std::unordered_set<const Function*> genericCExports;
-    for (size_t index : units.DependencyOrder())
+    for (const size_t k_Index : units.DependencyOrder())
     {
-        for (const auto& f : program.m_Units[index]->m_Module.m_Functions)
+        for (const auto& f : program.m_Units[k_Index]->m_Module.m_Functions)
         {
             if (f.m_CAbi == Function::CAbi::Export && !f.m_Generics.empty() && !f.m_Poisoned)
             {
@@ -1297,13 +1298,13 @@ auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
                             bool allConcrete = true;
                             for (const auto& p : k_Fn->m_Parameters)
                             {
-                                Type sub = SubstituteGeneric(program, *k_Fn, p.m_Type, bound);
-                                if (TypeMentionsParameter(sub))
+                                const Type k_Sub = SubstituteGeneric(program, *k_Fn, p.m_Type, bound);
+                                if (TypeMentionsParameter(k_Sub))
                                 {
                                     allConcrete = false;
                                 }
                                 else if (const auto k_Bail = CheckCSignatureType(program, *call.m_Unit, k_Fn->m_Abi,
-                                                                                 sub, sub, call.m_CallSpan, false);
+                                                                                 k_Sub, k_Sub, call.m_CallSpan, false);
                                          k_Bail != SemaBailKind::None)
                                 {
                                     return k_Bail;

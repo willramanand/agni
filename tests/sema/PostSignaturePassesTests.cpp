@@ -60,7 +60,7 @@ auto MakeCleanupType(const char* name) -> Type
 
 void CheckPackedFieldRejection()
 {
-    auto unit = Testing::ParseModule("", "packed_test", false);
+    const auto k_Unit = Testing::ParseModule("", "packed_test", false);
     Function dummyDrop;
 
     Structure clean;
@@ -85,34 +85,34 @@ void CheckPackedFieldRejection()
     withCleanupField.m_Annotations.push_back(MakePackedAnnotation());
     withCleanupField.m_Fields.push_back({"owned", MakeCleanupType("Owned"), {20, 25}});
 
-    unit->m_Module.m_Structures.push_back(std::move(clean));
-    unit->m_Module.m_Structures.push_back(std::move(packedUnion));
-    unit->m_Module.m_Structures.push_back(std::move(withDrop));
-    unit->m_Module.m_Structures.push_back(std::move(withCleanupField));
+    k_Unit->m_Module.m_Structures.push_back(std::move(clean));
+    k_Unit->m_Module.m_Structures.push_back(std::move(packedUnion));
+    k_Unit->m_Module.m_Structures.push_back(std::move(withDrop));
+    k_Unit->m_Module.m_Structures.push_back(std::move(withCleanupField));
 
     DeclarationRecovery recovery;
-    CheckPackedFields(*unit, recovery);
+    CheckPackedFields(*k_Unit, recovery);
 
-    const auto& diags = unit->m_Source->m_Diagnostics;
+    const auto& diags = k_Unit->m_Source->m_Diagnostics;
     Require(diags.size() == 2, "expected 2 E0833 diagnostics for packed structs");
     Require(diags[0].m_Code == "E0833" && diags[0].m_Span.m_Start == 10, "packed struct destructor was not rejected");
     Require(diags[1].m_Code == "E0833" && diags[1].m_Span.m_Start == 20, "packed cleanup field was not rejected");
-    Require(!unit->m_Module.m_Structures[0].m_Poisoned && !unit->m_Module.m_Structures[1].m_Poisoned,
+    Require(!k_Unit->m_Module.m_Structures[0].m_Poisoned && !k_Unit->m_Module.m_Structures[1].m_Poisoned,
             "clean packed struct or c union should not be poisoned");
-    Require(unit->m_Module.m_Structures[2].m_Poisoned && unit->m_Module.m_Structures[3].m_Poisoned,
+    Require(k_Unit->m_Module.m_Structures[2].m_Poisoned && k_Unit->m_Module.m_Structures[3].m_Poisoned,
             "invalid packed structs should be poisoned");
 }
 
 void CheckMarkerOverrideRejection()
 {
-    auto nonStdUnit = Testing::ParseModule("", "user_mod", false);
+    const auto k_NonStdUnit = Testing::ParseModule("", "user_mod", false);
     {
         Structure plain;
         plain.m_Name = "Plain";
         plain.m_Type = Type{"Plain"};
         plain.m_UnsafeShare = true;
         plain.m_Fields.push_back({"x", Type{"i32"}, {1, 2}});
-        nonStdUnit->m_Module.m_Structures.push_back(std::move(plain));
+        k_NonStdUnit->m_Module.m_Structures.push_back(std::move(plain));
 
         ConformanceDecl decl;
         decl.m_InterfaceType = Type{"Share"};
@@ -120,15 +120,15 @@ void CheckMarkerOverrideRejection()
         decl.m_UnsafeMarker = true;
         decl.m_Owner = 0;
         decl.m_Span = {5, 10};
-        nonStdUnit->m_Module.m_Conformances.push_back(std::move(decl));
+        k_NonStdUnit->m_Module.m_Conformances.push_back(std::move(decl));
 
         DeclarationRecovery recovery;
-        CheckRedundantMarkerOverrides(*nonStdUnit, recovery);
-        Require(nonStdUnit->m_Source->m_Diagnostics.empty(), "non-std unit should skip redundant override check");
+        CheckRedundantMarkerOverrides(*k_NonStdUnit, recovery);
+        Require(k_NonStdUnit->m_Source->m_Diagnostics.empty(), "non-std unit should skip redundant override check");
     }
 
-    auto stdUnit = Testing::ParseModule("", "std_mod", false);
-    stdUnit->m_ShippedStd = true;
+    const auto k_StdUnit = Testing::ParseModule("", "std_mod", false);
+    k_StdUnit->m_ShippedStd = true;
     {
         Structure shareStruct;
         shareStruct.m_Name = "ShareBox";
@@ -148,9 +148,9 @@ void CheckMarkerOverrideRejection()
         reloadEnum.m_Type = Type{"ReloadTag"};
         reloadEnum.m_UnsafeReloadSafe = true;
 
-        stdUnit->m_Module.m_Structures.push_back(std::move(shareStruct));
-        stdUnit->m_Module.m_Structures.push_back(std::move(hydratedStruct));
-        stdUnit->m_Module.m_Enumerations.push_back(std::move(reloadEnum));
+        k_StdUnit->m_Module.m_Structures.push_back(std::move(shareStruct));
+        k_StdUnit->m_Module.m_Structures.push_back(std::move(hydratedStruct));
+        k_StdUnit->m_Module.m_Enumerations.push_back(std::move(reloadEnum));
 
         ConformanceDecl shareDecl;
         shareDecl.m_InterfaceType = Type{"Share"};
@@ -174,28 +174,28 @@ void CheckMarkerOverrideRejection()
         reloadDecl.m_OwnerEnumeration = true;
         reloadDecl.m_Span = {31, 35};
 
-        stdUnit->m_Module.m_Conformances.push_back(std::move(shareDecl));
-        stdUnit->m_Module.m_Conformances.push_back(std::move(hydratedDecl));
-        stdUnit->m_Module.m_Conformances.push_back(std::move(reloadDecl));
+        k_StdUnit->m_Module.m_Conformances.push_back(std::move(shareDecl));
+        k_StdUnit->m_Module.m_Conformances.push_back(std::move(hydratedDecl));
+        k_StdUnit->m_Module.m_Conformances.push_back(std::move(reloadDecl));
 
         DeclarationRecovery recovery;
-        CheckRedundantMarkerOverrides(*stdUnit, recovery);
+        CheckRedundantMarkerOverrides(*k_StdUnit, recovery);
 
-        const auto& diags = stdUnit->m_Source->m_Diagnostics;
+        const auto& diags = k_StdUnit->m_Source->m_Diagnostics;
         Require(diags.size() == 2, "expected E0863 and E0864 for redundant std marker overrides");
         Require(diags[0].m_Code == "E0863" && diags[0].m_Span.m_Start == 11,
                 "redundant Share override did not emit E0863");
         Require(diags[1].m_Code == "E0864" && diags[1].m_Span.m_Start == 31,
                 "redundant ReloadSafe override did not emit E0864");
-        Require(stdUnit->m_Module.m_Conformances[0].m_Poisoned && !stdUnit->m_Module.m_Conformances[1].m_Poisoned &&
-                    stdUnit->m_Module.m_Conformances[2].m_Poisoned,
+        Require(k_StdUnit->m_Module.m_Conformances[0].m_Poisoned && !k_StdUnit->m_Module.m_Conformances[1].m_Poisoned &&
+                    k_StdUnit->m_Module.m_Conformances[2].m_Poisoned,
                 "poisoning state mismatch on marker override conformances");
     }
 }
 
 void CheckDistinctAndEnumValidation()
 {
-    auto unit = Testing::ParseModule("", "distinct_test", false);
+    const auto k_Unit = Testing::ParseModule("", "distinct_test", false);
     Function dummyDrop;
 
     Structure badReprCEnum;
@@ -236,22 +236,22 @@ void CheckDistinctAndEnumValidation()
     validCEnum.m_Fields.push_back({"repr", Type{"u8"}, {41, 43}});
     validCEnum.m_CEnumMembers.push_back({"Zero", "0", {44, 48}});
 
-    unit->m_Module.m_Structures.push_back(std::move(badReprCEnum));
-    unit->m_Module.m_Structures.push_back(std::move(dupConstCEnum));
-    unit->m_Module.m_Structures.push_back(std::move(methodCollisionDistinct));
-    unit->m_Module.m_Structures.push_back(std::move(dropDistinct));
-    unit->m_Module.m_Structures.push_back(std::move(nonCopyDistinct));
-    unit->m_Module.m_Structures.push_back(std::move(validCEnum));
+    k_Unit->m_Module.m_Structures.push_back(std::move(badReprCEnum));
+    k_Unit->m_Module.m_Structures.push_back(std::move(dupConstCEnum));
+    k_Unit->m_Module.m_Structures.push_back(std::move(methodCollisionDistinct));
+    k_Unit->m_Module.m_Structures.push_back(std::move(dropDistinct));
+    k_Unit->m_Module.m_Structures.push_back(std::move(nonCopyDistinct));
+    k_Unit->m_Module.m_Structures.push_back(std::move(validCEnum));
 
     Function collideFromRepr;
     collideFromRepr.m_Name = "Id.from_repr";
     collideFromRepr.m_Span = {18, 19};
-    unit->m_Module.m_Functions.push_back(std::move(collideFromRepr));
+    k_Unit->m_Module.m_Functions.push_back(std::move(collideFromRepr));
 
     Function collideRaw;
     collideRaw.m_Name = "Backed.raw";
     collideRaw.m_Span = {50, 53};
-    unit->m_Module.m_Functions.push_back(std::move(collideRaw));
+    k_Unit->m_Module.m_Functions.push_back(std::move(collideRaw));
 
     Enumeration unbacked;
     unbacked.m_Name = "Simple";
@@ -266,9 +266,9 @@ void CheckDistinctAndEnumValidation()
     validBacked.m_Name = "OkBacked";
     validBacked.m_ReprType = Type{"u16"};
 
-    unit->m_Module.m_Enumerations.push_back(std::move(unbacked));
-    unit->m_Module.m_Enumerations.push_back(std::move(collidingBacked));
-    unit->m_Module.m_Enumerations.push_back(std::move(validBacked));
+    k_Unit->m_Module.m_Enumerations.push_back(std::move(unbacked));
+    k_Unit->m_Module.m_Enumerations.push_back(std::move(collidingBacked));
+    k_Unit->m_Module.m_Enumerations.push_back(std::move(validBacked));
 
     std::size_t cEnumRangeCalls = 0;
     std::size_t backedEnumRangeCalls = 0;
@@ -285,9 +285,9 @@ void CheckDistinctAndEnumValidation()
     };
 
     DeclarationRecovery recovery;
-    CheckDistinctTypesAndEnums(*unit, recovery, callbacks);
+    CheckDistinctTypesAndEnums(*k_Unit, recovery, callbacks);
 
-    const auto& diags = unit->m_Source->m_Diagnostics;
+    const auto& diags = k_Unit->m_Source->m_Diagnostics;
     Require(diags.size() == 6, "expected 6 diagnostics for distinct/enum validation");
     Require(diags[0].m_Code == "E0609" && diags[0].m_Span.m_Start == 1, "i128 c enum repr was not rejected");
     Require(diags[1].m_Code == "E0101" && diags[1].m_Span.m_Start == 12, "duplicate c enum constant was not rejected");
@@ -297,7 +297,7 @@ void CheckDistinctAndEnumValidation()
     Require(diags[4].m_Code == "E0901" && diags[4].m_Span.m_Start == 35, "non-Copy distinct repr was not rejected");
     Require(diags[5].m_Code == "E0101" && diags[5].m_Span.m_Start == 50, "backed enum raw collision was not rejected");
 
-    const auto& simpleVariants = unit->m_Module.m_Enumerations[0].m_Variants;
+    const auto& simpleVariants = k_Unit->m_Module.m_Enumerations[0].m_Variants;
     Require(simpleVariants[0].m_HasDiscriminant && simpleVariants[0].m_DiscriminantValue == 0 &&
                 simpleVariants[1].m_HasDiscriminant && simpleVariants[1].m_DiscriminantValue == 1,
             "unbacked enum discriminants were not populated sequentially");
@@ -375,14 +375,14 @@ void CheckDeferredStaticAssertParity()
 {
     auto program = Testing::CheckModule("fn entry(){} fn inner<T>(){}");
     auto& unit = *program.m_Units.front();
-    auto& entry = unit.m_Module.m_Functions.at(0);
-    auto& inner = unit.m_Module.m_Functions.at(1);
+    const auto& entry = unit.m_Module.m_Functions.at(0);
+    const auto& inner = unit.m_Module.m_Functions.at(1);
 
-    auto falseCond = std::make_shared<Expr>();
-    falseCond->m_Kind = Expr::Kind::Boolean;
-    falseCond->m_Text = "false";
+    const auto k_FalseCond = std::make_shared<Expr>();
+    k_FalseCond->m_Kind = Expr::Kind::Boolean;
+    k_FalseCond->m_Text = "false";
 
-    const ProgramStaticAssertReq k_AssertReq{&inner, falseCond.get(), "boom", "test", falseCond};
+    const ProgramStaticAssertReq k_AssertReq{&inner, k_FalseCond.get(), "boom", "test", k_FalseCond};
     const ProgramGenericCallEdge k_Edge{&entry, &inner, {Type{"u32"}}};
     const std::vector<ProgramStaticAssertReq> k_AssertReqs{k_AssertReq};
     const std::vector<ProgramGenericCallEdge> k_Edges{k_Edge};

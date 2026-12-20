@@ -57,7 +57,7 @@ void TestDefaultMethodArena()
 void TestStorePlan()
 {
     auto program = Testing::CheckModule("");
-    auto& unit = *program.m_Units.front();
+    const auto& unit = *program.m_Units.front();
     Function function;
     auto& generic = function.m_Generics.emplace_back();
     generic.m_Name = "T";

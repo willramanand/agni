@@ -52,7 +52,7 @@ void TestVisibility()
     context.m_TaskSource = &workerSource;
     context.m_Program = &program;
     const ScopedWorkerContext k_Worker(context);
-    auto hidden = [&]()
+    const auto k_Hidden = [&]()
     {
         ClearThreadBail();
         RequireVisibleMember(program, caller, owner.m_Module, "item", "defs.item", {0, 4});
@@ -60,19 +60,19 @@ void TestVisibility()
         ClearThreadBail();
         return k_Stopped;
     };
-    Require(hidden() && workerSource.m_Diagnostics.back().m_Code == "E0111" &&
+    Require(k_Hidden() && workerSource.m_Diagnostics.back().m_Code == "E0111" &&
                 workerSource.m_Diagnostics.back().m_Message.find("pub(pkg)") != std::string::npos &&
                 caller.m_Source->m_Diagnostics.empty(),
             "foreign package access did not diagnose in worker buffer");
     caller.m_PackageId = owner.m_PackageId;
-    Require(!hidden() && !PackageHidden(program, caller, field, "defs"), "same package lost access");
+    Require(!k_Hidden() && !PackageHidden(program, caller, field, "defs"), "same package lost access");
     caller.m_PackageId = "client";
     owner.m_Module.AddStdOnly("item", {});
-    Require(hidden() && workerSource.m_Diagnostics.back().m_Message.find("pub(std)") != std::string::npos,
+    Require(k_Hidden() && workerSource.m_Diagnostics.back().m_Message.find("pub(std)") != std::string::npos,
             "std restriction lost priority");
     owner.m_ShippedStd = true;
     caller.m_ShippedStd = true;
-    Require(!hidden() && !PackageHidden(program, caller, field, "defs"),
+    Require(!k_Hidden() && !PackageHidden(program, caller, field, "defs"),
             "shipped modules lost shared package identity");
 }
 

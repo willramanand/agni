@@ -48,9 +48,9 @@ void TestDeclarations()
     Program program;
     auto& first = AddUnit(program, "shared");
     auto& second = AddUnit(program, "shared");
-    auto& arch = AddUnit(program, arch_modules.front().path, true);
+    const auto& arch = AddUnit(program, arch_modules.front().path, true);
     AddUnit(program, arch_modules.front().path);
-    auto& fast = AddUnit(program, k_FastMathModule, true);
+    const auto& fast = AddUnit(program, k_FastMathModule, true);
     AddUnit(program, k_FastMathModule);
     auto& module = first.m_Module;
     module.m_Functions.resize(2);

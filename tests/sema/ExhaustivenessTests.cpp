@@ -54,15 +54,15 @@ void TestProduct()
     const Space k_Space(k_Program);
     MatchPattern pattern;
     pattern.m_Kind = MatchPattern::Kind::Struct;
-    auto flag = std::make_shared<MatchPattern>();
-    flag->m_Kind = MatchPattern::Kind::Bool;
-    flag->m_BoolVal = true;
-    pattern.m_Entries.push_back({"b", {}, flag});
+    const auto k_Flag = std::make_shared<MatchPattern>();
+    k_Flag->m_Kind = MatchPattern::Kind::Bool;
+    k_Flag->m_BoolVal = true;
+    pattern.m_Entries.push_back({"b", {}, k_Flag});
     const Pat k_Yes = k_Space.Lower(pattern, type);
     const std::array k_Columns = {type};
     const auto k_Missing = k_Space.Missing({{k_Yes}}, k_Columns);
     Require(k_Missing && k_Missing->at(0) == "Pair { b: false, .. }", "missing product fields rendered incorrectly");
-    flag->m_BoolVal = false;
+    k_Flag->m_BoolVal = false;
     const Pat k_No = k_Space.Lower(pattern, type);
     Require(!k_Space.Missing({{k_Yes}, {k_No}}, k_Columns), "two disjoint product rows did not cover");
 }

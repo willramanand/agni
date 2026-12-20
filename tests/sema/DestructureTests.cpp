@@ -46,28 +46,28 @@ void TestDestructure()
     auto program = Testing::CheckModule("struct Pair{a:u32;b:u32;}");
     auto& unit = *program.m_Units.at(0);
     auto& source = *unit.m_Source;
-    auto& pair = unit.m_Module.m_Structures.at(0);
+    const auto& pair = unit.m_Module.m_Structures.at(0);
     Require(FindUnitByModule(program, "test") == &unit && !FindUnitByModule(program, "none"), "wrong module owner");
-    BindingScopes scopes;
+    const BindingScopes k_Scopes;
     Stmt stmt{};
     stmt.m_Expr = MakeExpr();
     stmt.m_Span = {1, 8};
     stmt.m_Type = pair.m_Type;
-    auto pattern = std::make_shared<Stmt::Destructure>();
-    pattern->m_Fields = {"a", "b"};
-    pattern->m_Names = {"other", "b"};
-    pattern->m_Spans = {{1, 2}, {5, 6}};
-    stmt.m_Destructure = pattern;
-    CheckDestructure(program, unit, source, scopes, stmt);
+    const auto k_Pattern = std::make_shared<Stmt::Destructure>();
+    k_Pattern->m_Fields = {"a", "b"};
+    k_Pattern->m_Names = {"other", "b"};
+    k_Pattern->m_Spans = {{1, 2}, {5, 6}};
+    stmt.m_Destructure = k_Pattern;
+    CheckDestructure(program, unit, source, k_Scopes, stmt);
     program.m_Resolutions = &index;
-    CheckDestructure(program, unit, source, scopes, stmt);
+    CheckDestructure(program, unit, source, k_Scopes, stmt);
     Require(index.m_References.size() == 1 && index.m_References[0].m_Kind == SymbolReference::Kind::Field &&
                 index.m_References[0].m_Span.m_Start == 1 && index.m_References[0].m_Target == source.m_Path,
             "renamed field reference lost");
     Require(!IndexLink(program, source, {3, 3}, {}) && index.m_References.size() == 1, "empty reference indexed");
-    pattern->m_Fields = {"a", "a"};
+    k_Pattern->m_Fields = {"a", "a"};
     ClearThreadBail();
-    CheckDestructure(program, unit, source, scopes, stmt);
+    CheckDestructure(program, unit, source, k_Scopes, stmt);
     const bool k_Failed = CurrentThreadBail() == ThreadBailKind::Stop;
     ClearThreadBail();
     Require(k_Failed && source.m_Diagnostics.back().m_Code == "E0102" &&

@@ -63,8 +63,8 @@ namespace Agni
 // (= u8[4])`.
 auto DisplayWithAlias(const Program& program, const Type& type) -> std::string
 {
-    auto shown = DisplayDiagnosticType(program, type);
-    return type.m_Spelling.Empty() ? shown : type.m_Spelling + " (= " + shown + ")";
+    const auto k_Shown = DisplayDiagnosticType(program, type);
+    return type.m_Spelling.Empty() ? k_Shown : type.m_Spelling + " (= " + k_Shown + ")";
 }
 namespace
 {
@@ -200,7 +200,7 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
             RecordThreadStop(src, "E0102", "Simd takes a lane type and a lane count: Simd<T, N>", span);
             return Type{};
         }
-        auto lane = ResolveType(program, unit, written[0].m_Type, written[0].m_Span, locals);
+        const auto k_Lane = ResolveType(program, unit, written[0].m_Type, written[0].m_Span, locals);
         if (HasThreadBail())
         {
             return Type{};
@@ -214,7 +214,7 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
         {
             return Type{};
         }
-        return SimdType(src, lane, lanes, written[1].m_Span);
+        return SimdType(src, k_Lane, lanes, written[1].m_Span);
     }
     if (type.m_Form == Type::Form::Named && !type.m_Args)
     {
@@ -268,8 +268,8 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
             VoidResultUse::Fail(program, src, span, ValueRequirement::Kind::ResultError);
             return Type{};
         }
-        auto result = Type::Result(std::move(value), std::move(error));
-        return ResolveResultShape(program, unit, result, span);
+        const auto k_Result = Type::Result(std::move(value), std::move(error));
+        return ResolveResultShape(program, unit, k_Result, span);
     }
     if (type.m_Form == Type::Form::Array)
     {
@@ -701,39 +701,40 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     {
         return Type{};
     }
-    auto found = program.m_Structures->find(target->m_Name + "." + member);
-    auto enumeration = program.m_Enumerations->find(target->m_Name + "." + member);
-    if (enumeration != program.m_Enumerations->end())
+    const auto k_Found = program.m_Structures->find(target->m_Name + "." + member);
+    const auto k_Enumeration = program.m_Enumerations->find(target->m_Name + "." + member);
+    if (k_Enumeration != program.m_Enumerations->end())
     {
-        if (target != &unit.m_Module && !enumeration->second->m_PublicSymbol)
+        if (target != &unit.m_Module && !k_Enumeration->second->m_PublicSymbol)
         {
             RecordThreadStop(
-                src, DiagnosticRules::with_subject(
-                         src, "E0111", "type '" + type.m_Name + "' is private to module " + target->m_Name, span,
-                         PrivateDeclaration{target->m_Name, enumeration->second->m_Name, enumeration->second->m_Span}));
+                src,
+                DiagnosticRules::with_subject(
+                    src, "E0111", "type '" + type.m_Name + "' is private to module " + target->m_Name, span,
+                    PrivateDeclaration{target->m_Name, k_Enumeration->second->m_Name, k_Enumeration->second->m_Span}));
             return Type{};
         }
-        if (enumeration->second->m_Poisoned && !program.m_Navigating)
+        if (k_Enumeration->second->m_Poisoned && !program.m_Navigating)
         {
             RecordThreadPoisoned();
             return Type{};
         }
-        if (!enumeration->second->m_Generics.empty() && !program.m_Navigating)
+        if (!k_Enumeration->second->m_Generics.empty() && !program.m_Navigating)
         {
             RecordThreadStop(src, "E0102", "generic enum '" + type.m_Name + "' needs type arguments", span);
             return Type{};
         }
         {
             const Enumeration& base =
-                enumeration->second->m_InstanceOf ? *enumeration->second->m_InstanceOf : *enumeration->second;
+                k_Enumeration->second->m_InstanceOf ? *k_Enumeration->second->m_InstanceOf : *k_Enumeration->second;
             if (const auto k_Info = FindDeprecation(base.m_Annotations))
             {
                 EmitDeprecationWarning(program, unit, src, span, base.m_Name, *k_Info, &base);
             }
         }
-        return enumeration->second->m_Type;
+        return k_Enumeration->second->m_Type;
     }
-    if (found == program.m_Structures->end())
+    if (k_Found == program.m_Structures->end())
     {
         if (StringImportName(member))
         {
@@ -768,32 +769,32 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
         FailLookup(program, unit, type.m_Name.Str(), span, MissingLookup::Type);
         return Type{};
     }
-    if (target != &unit.m_Module && !found->second->m_PublicSymbol)
+    if (target != &unit.m_Module && !k_Found->second->m_PublicSymbol)
     {
         RecordThreadStop(src,
                          DiagnosticRules::with_subject(
                              src, "E0111", "type '" + type.m_Name + "' is private to module " + target->m_Name, span,
-                             PrivateDeclaration{target->m_Name, found->second->m_Name, found->second->m_Span}));
+                             PrivateDeclaration{target->m_Name, k_Found->second->m_Name, k_Found->second->m_Span}));
         return Type{};
     }
-    if (found->second->m_Poisoned && !program.m_Navigating)
+    if (k_Found->second->m_Poisoned && !program.m_Navigating)
     {
         RecordThreadPoisoned();
         return Type{};
     }
-    if (!found->second->m_Generics.empty() && !program.m_Navigating)
+    if (!k_Found->second->m_Generics.empty() && !program.m_Navigating)
     {
         RecordThreadStop(src, "E0102", "generic struct '" + type.m_Name + "' needs type arguments", span);
         return Type{};
     }
     {
-        const Structure& base = found->second->m_InstanceOf ? *found->second->m_InstanceOf : *found->second;
+        const Structure& base = k_Found->second->m_InstanceOf ? *k_Found->second->m_InstanceOf : *k_Found->second;
         if (const auto k_Info = FindDeprecation(base.m_Annotations))
         {
             EmitDeprecationWarning(program, unit, src, span, base.m_Name, *k_Info, &base);
         }
     }
-    return found->second->m_Type;
+    return k_Found->second->m_Type;
 }
 
 } // namespace
@@ -837,12 +838,12 @@ auto ResolveType(Program& program, Unit& unit, const Type& type, Span span, cons
     {
         // R6a.7 slice 3 (spec 14): a `c opaque` type has no size or value; only
         // `N*`.
-        if (auto found = program.m_Structures->find(resolved.m_Name);
-            found != program.m_Structures->end() && found->second->m_COpaque)
+        if (const auto k_Found = program.m_Structures->find(resolved.m_Name);
+            k_Found != program.m_Structures->end() && k_Found->second->m_COpaque)
         {
             RecordThreadStop(src, "E0607",
-                             "c opaque type '" + found->second->m_Name +
-                                 "' has no size or value; use it behind a pointer ('" + found->second->m_Name + "*')",
+                             "c opaque type '" + k_Found->second->m_Name +
+                                 "' has no size or value; use it behind a pointer ('" + k_Found->second->m_Name + "*')",
                              span);
             return Type{};
         }

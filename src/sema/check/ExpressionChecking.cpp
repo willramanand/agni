@@ -78,16 +78,16 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             FailNonthrowing(m_S, "E0102", "ok/err constructors require an expected Result<T, E> type", e->m_Span);
             return;
         }
-        bool ok = e->m_Text == "ok";
-        size_t count = ok && constructorContext->m_Element->m_Name == "void" ? 0 : 1;
-        if (e->m_Args.size() != count)
+        const bool k_Ok = e->m_Text == "ok";
+        const size_t k_Count = k_Ok && constructorContext->m_Element->m_Name == "void" ? 0 : 1;
+        if (e->m_Args.size() != k_Count)
         {
             FailNonthrowing(m_S, "E0102", "incorrect result constructor payload count", e->m_Span);
             return;
         }
         e->m_Kind = Expr::Kind::Variant;
-        e->m_Text = ok ? ".ok" : ".err";
-        e->m_FieldNames.assign(count, "payload");
+        e->m_Text = k_Ok ? ".ok" : ".err";
+        e->m_FieldNames.assign(k_Count, "payload");
         e->m_ResultConstructor = true;
     }
     // An expected `E?` wraps below: the constant is checked against E there (HX1.5).
@@ -306,7 +306,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         const PlaceholderScope k_PlaceholderScope;
         LengthFold count = [&]
         {
-            AstArenaPauseGuard pause;
+            const AstArenaPauseGuard k_Pause;
             return FoldLengthNode(m_Program, m_Unit, *e->m_Count, &k_Locals);
         }();
         if (Aborted())
@@ -378,7 +378,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             return;
         }
         {
-            PlaceMark base{m_PlaceOperands, e->m_Args[0].Get()};
+            const PlaceMark k_Base{m_PlaceOperands, e->m_Args[0].Get()};
             ArrayBase(e->m_Args[0]);
         }
         if (Aborted())
@@ -616,8 +616,8 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         m_AllowUnsized = true;
         {
-            PlaceMark operand{m_PlaceOperands, e->m_Args[0].Get()};
-            BorrowRoot borrow(m_BorrowedRoot, e->m_Args[0].Get());
+            const PlaceMark k_Operand{m_PlaceOperands, e->m_Args[0].Get()};
+            const BorrowRoot k_Borrow(m_BorrowedRoot, e->m_Args[0].Get());
             const auto& opKind = e->m_Args[0]->m_Kind;
             std::optional<Type> operandExpected;
             if (e->m_Text == "&" && expected && expected->m_Form == Type::Form::SharedReference &&
@@ -735,7 +735,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                     }
                 }
             } unmark{m_RawOperands, projected, k_Marked};
-            PlaceMark operand{m_PlaceOperands, e->m_Args[0].Get()};
+            const PlaceMark k_Operand{m_PlaceOperands, e->m_Args[0].Get()};
             Expression(e->m_Args[0]);
         }
         if (Aborted())
@@ -784,7 +784,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
     case Expr::Kind::Dereference:
     {
         // `**p` reads through the reference stored at `*p`; no loan is copied out.
-        PlaceMark operand{m_PlaceOperands, e->m_Args[0].Get()};
+        const PlaceMark k_Operand{m_PlaceOperands, e->m_Args[0].Get()};
         Expression(e->m_Args[0]);
     }
         if (Aborted())
@@ -1336,13 +1336,13 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             FailNonthrowing(m_S, "E0102", "unnamed initializer requires an expected nominal struct type", e->m_Span);
             return;
         }
-        auto found = m_Program.m_Structures->find(e->m_Type.m_Name);
-        if (found == m_Program.m_Structures->end())
+        const auto k_Found = m_Program.m_Structures->find(e->m_Type.m_Name);
+        if (k_Found == m_Program.m_Structures->end())
         {
             FailNonthrowing(m_S, "E0102", "initializer requires a nominal struct type", e->m_Span);
             return;
         }
-        const auto& structure = *found->second;
+        const auto& structure = *k_Found->second;
         if (structure.m_Tuple)
         {
             FailNonthrowing(m_S, "E0102",
@@ -1446,7 +1446,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
     case Expr::Kind::Member:
     {
         {
-            PlaceMark base{m_PlaceOperands, e->m_Args[0].Get()};
+            const PlaceMark k_Base{m_PlaceOperands, e->m_Args[0].Get()};
             Expression(e->m_Args[0]);
         }
         if (Aborted())
@@ -1673,13 +1673,13 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         if (e->m_Kind == Expr::Kind::Call && m_Scopes.HasLocalRoot(e->m_Text) &&
             e->m_Text.find('.') != std::string::npos)
         {
-            auto dot = e->m_Text.find_last_of('.');
+            const auto k_Dot = e->m_Text.find_last_of('.');
             auto object = MakeExpr();
             object->m_Kind = Expr::Kind::Name;
-            object->m_Text = e->m_Text.substr(0, dot);
+            object->m_Text = e->m_Text.substr(0, k_Dot);
             object->m_Span = e->m_Span;
             InvalidateHint(e.Get());
-            e->m_Text = e->m_Text.substr(dot + 1);
+            e->m_Text = e->m_Text.substr(k_Dot + 1);
             e->m_Kind = Expr::Kind::MethodCall;
             e->m_Args.insert(e->m_Args.begin(), std::move(object));
         }
@@ -1731,17 +1731,17 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             return;
         }
-        bool instance = e->m_Kind == Expr::Kind::MethodCall;
+        const bool k_Instance = e->m_Kind == Expr::Kind::MethodCall;
         // A local with this name shadows the module function, but is not callable.
         for (auto i = m_Scopes.ReverseBegin(); i != m_Scopes.ReverseEnd(); ++i)
         {
-            if (!instance && i->contains(e->m_Text))
+            if (!k_Instance && i->contains(e->m_Text))
             {
                 FailNonthrowing(m_S, "E0102", "binding '" + e->m_Text + "' is not callable", e->m_Span);
                 return;
             }
         }
-        if (instance && (e->m_Text == "as_ptr" || e->m_Text == "as_mut_ptr"))
+        if (k_Instance && (e->m_Text == "as_ptr" || e->m_Text == "as_mut_ptr"))
         {
             // H2.2c (D573): a view's data pointer, safe (no access). Slices only; an
             // array's first element is `&raw a[0]`.
@@ -1774,7 +1774,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 return;
             }
         }
-        if (instance && AtomicMethod(e))
+        if (k_Instance && AtomicMethod(e))
         {
             break;
         }
@@ -1782,7 +1782,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             return;
         }
-        if (instance && LookupPointerMethodInfo(e->m_Text))
+        if (k_Instance && LookupPointerMethodInfo(e->m_Text))
         {
             auto receiverType = Hint(e->m_Args[0]);
             if (Aborted())
@@ -1796,7 +1796,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             }
         }
         Function* function = nullptr;
-        const auto k_Builtin = instance ? ArrayMethod(Hint(e->m_Args[0]).value_or(Type{}), e->m_Text) : std::nullopt;
+        const auto k_Builtin = k_Instance ? ArrayMethod(Hint(e->m_Args[0]).value_or(Type{}), e->m_Text) : std::nullopt;
         if (Aborted())
         {
             return;
@@ -1868,7 +1868,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 return;
             }
         }
-        else if (instance)
+        else if (k_Instance)
         {
             {
                 struct MetaRecvGuard
@@ -2075,7 +2075,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         if (!function)
         {
-            if (instance)
+            if (k_Instance)
             {
                 ProbeMember(m_Program, m_Unit, e->m_Args[0]->m_Type, e->m_Text);
             }
@@ -2091,7 +2091,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         const bool k_MetaVariantBuiltin = k_IsMetaStd && function->m_Name.starts_with("Variant.");
         const bool k_MetaMethodBuiltin = k_IsMetaStd && function->m_Name.starts_with("Method.");
         const bool k_MetaTypeBuiltin = k_IsMetaStd && function->m_Name.starts_with("Type.");
-        if (instance && !e->m_Args.empty() && e->m_Args[0]->m_Kind == Expr::Kind::Name &&
+        if (k_Instance && !e->m_Args.empty() && e->m_Args[0]->m_Kind == Expr::Kind::Name &&
             m_ConstForSymbols.contains(e->m_Args[0]->m_Symbol))
         {
             const ConstForHandle k_HandleKind = m_ConstForSymbols.at(e->m_Args[0]->m_Symbol);
@@ -2170,7 +2170,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         if (k_MetaFieldBuiltin)
         {
-            if (!instance || e->m_Args.empty() || e->m_Args[0]->m_Kind != Expr::Kind::Name ||
+            if (!k_Instance || e->m_Args.empty() || e->m_Args[0]->m_Kind != Expr::Kind::Name ||
                 !m_ConstForSymbols.contains(e->m_Args[0]->m_Symbol) ||
                 (m_ConstForSymbols.at(e->m_Args[0]->m_Symbol) != ConstForHandle::StructField &&
                  m_ConstForSymbols.at(e->m_Args[0]->m_Symbol) != ConstForHandle::VariantField))
@@ -2183,7 +2183,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         else if (k_MetaVariantBuiltin)
         {
-            if (!instance || e->m_Args.empty() || e->m_Args[0]->m_Kind != Expr::Kind::Name ||
+            if (!k_Instance || e->m_Args.empty() || e->m_Args[0]->m_Kind != Expr::Kind::Name ||
                 !m_ConstForSymbols.contains(e->m_Args[0]->m_Symbol) ||
                 m_ConstForSymbols.at(e->m_Args[0]->m_Symbol) != ConstForHandle::Variant)
             {
@@ -2196,7 +2196,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         else if (k_MetaMethodBuiltin)
         {
-            if (!instance || e->m_Args.empty() || e->m_Args[0]->m_Kind != Expr::Kind::Name ||
+            if (!k_Instance || e->m_Args.empty() || e->m_Args[0]->m_Kind != Expr::Kind::Name ||
                 !m_ConstForSymbols.contains(e->m_Args[0]->m_Symbol) ||
                 m_ConstForSymbols.at(e->m_Args[0]->m_Symbol) != ConstForHandle::Method)
             {
@@ -2218,12 +2218,12 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 return;
             }
         }
-        m_Links.IndexCall(*e, *function, instance);
+        m_Links.IndexCall(*e, *function, k_Instance);
         auto& f = *function;
         if (const auto k_Info = FindDeprecation(f.m_Annotations))
         {
             Span useSpan = e->m_Span;
-            if (instance && !e->m_Args.empty() && e->m_Args[0]->m_Span.m_End < e->m_Span.m_End)
+            if (k_Instance && !e->m_Args.empty() && e->m_Args[0]->m_Span.m_End < e->m_Span.m_End)
             {
                 const Span k_M = MemberAfter(m_S.m_Text, e->m_Args[0]->m_Span.m_End);
                 if (k_M.m_End > k_M.m_Start)
@@ -2231,7 +2231,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                     useSpan = k_M;
                 }
             }
-            else if (!instance && f.m_MethodType && e->m_TypeArgs && e->m_TypeArgsOnType)
+            else if (!k_Instance && f.m_MethodType && e->m_TypeArgs && e->m_TypeArgsOnType)
             {
                 const Span k_M = m_Links.OnTypeMember(e->m_Span, f.m_Name.substr(f.m_Name.rfind('.') + 1));
                 if (k_M.m_End > k_M.m_Start)
@@ -2310,7 +2310,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         if (e->m_Args.size() != f.m_Parameters.size())
         {
-            ProbeArguments(e, instance);
+            ProbeArguments(e, k_Instance);
             if (Aborted())
             {
                 return;
@@ -2335,7 +2335,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             // parameter (explicit, expected type, arguments) and checks its bounds.
             const bool k_OuterOperator = m_GenericOperator;
             m_GenericOperator = k_FromOperator;
-            resultType = GenericCall(e, f, expected, instance);
+            resultType = GenericCall(e, f, expected, k_Instance);
             m_GenericOperator = k_OuterOperator;
             if (Aborted())
             {
@@ -2437,7 +2437,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             for (size_t i = 0; i < e->m_Args.size(); ++i)
             {
-                if (instance && i == 0)
+                if (k_Instance && i == 0)
                 {
                     Receiver(e->m_Args[i], f.m_Parameters[i].m_Type);
                 }
@@ -2660,17 +2660,17 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         if (e->m_Args[0]->m_Constant)
         {
-            auto value = *e->m_Args[0]->m_Constant;
+            const auto k_Value = *e->m_Args[0]->m_Constant;
             if (e->m_Type.Floating())
             {
                 // D51: an integer that rounds to +-inf as f32 (|v| >= 2^128 - 2^103, only
                 // u128 reaches it) is out of range, as f64 -> f32 overflow is.
-                if (e->m_Type.m_Name == "f32" && (value >= F32OverflowInteger() || value <= -F32OverflowInteger()))
+                if (e->m_Type.m_Name == "f32" && (k_Value >= F32OverflowInteger() || k_Value <= -F32OverflowInteger()))
                 {
                     FailNonthrowing(m_S, "E0501", "constant integer-to-float cast is out of range", e->m_Span);
                     return;
                 }
-                e->m_FloatingConstant = IntegerToFloating(value, e->m_Type);
+                e->m_FloatingConstant = IntegerToFloating(k_Value, e->m_Type);
                 if (e->m_Type.Half() && std::isinf(*e->m_FloatingConstant))
                 {
                     FailNonthrowing(m_S, "E0501", "constant integer-to-float cast is out of range", e->m_Span);
@@ -2679,37 +2679,37 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             }
             else
             {
-                if (value < Minimum(e->m_Type) || value > Maximum(e->m_Type))
+                if (k_Value < Minimum(e->m_Type) || k_Value > Maximum(e->m_Type))
                 {
                     FailNonthrowing(m_S, "E0501", "constant checked cast is out of range", e->m_Span);
                     return;
                 }
-                e->m_Constant = value;
+                e->m_Constant = k_Value;
             }
         }
         else if (e->m_Args[0]->m_FloatingConstant)
         {
-            double value = *e->m_Args[0]->m_FloatingConstant;
+            const double k_Value = *e->m_Args[0]->m_FloatingConstant;
             if (e->m_Type.Integer())
             {
-                if (!FloatingInIntegerRange(value, e->m_Type))
+                if (!FloatingInIntegerRange(k_Value, e->m_Type))
                 {
                     FailNonthrowing(m_S, "E0501", "constant float-to-integer cast is non-finite or out of range",
                                     e->m_Span);
                     return;
                 }
-                e->m_Constant = static_cast<Wide>(value);
+                e->m_Constant = static_cast<Wide>(k_Value);
             }
             else
             {
                 const auto k_Half = HalfMax(e->m_Type);
-                if ((e->m_Type.m_Name == "f32" || k_Half) && std::isfinite(value) &&
-                    std::abs(value) > k_Half.value_or(static_cast<double>(std::numeric_limits<float>::max())))
+                if ((e->m_Type.m_Name == "f32" || k_Half) && std::isfinite(k_Value) &&
+                    std::abs(k_Value) > k_Half.value_or(static_cast<double>(std::numeric_limits<float>::max())))
                 {
                     FailNonthrowing(m_S, "E0501", "constant floating cast is out of range", e->m_Span);
                     return;
                 }
-                e->m_FloatingConstant = RoundFloating(value, e->m_Type);
+                e->m_FloatingConstant = RoundFloating(k_Value, e->m_Type);
             }
         }
         break;
@@ -2880,18 +2880,18 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         if ((op == "==" || op == "!=") &&
             (e->m_Args[0]->m_Kind == Expr::Kind::Null || e->m_Args[1]->m_Kind == Expr::Kind::Null))
         {
-            size_t valueIndex = e->m_Args[0]->m_Kind == Expr::Kind::Null ? 1 : 0;
-            Expression(e->m_Args[valueIndex]);
+            const size_t k_ValueIndex = e->m_Args[0]->m_Kind == Expr::Kind::Null ? 1 : 0;
+            Expression(e->m_Args[k_ValueIndex]);
             if (Aborted())
             {
                 return;
             }
-            if (e->m_Args[valueIndex]->m_Type.m_Form != Type::Form::Optional)
+            if (e->m_Args[k_ValueIndex]->m_Type.m_Form != Type::Form::Optional)
             {
                 FailNonthrowing(m_S, "E0102", "null comparison requires an optional value", e->m_Span);
                 return;
             }
-            auto value = std::move(e->m_Args[valueIndex]);
+            auto value = std::move(e->m_Args[k_ValueIndex]);
             InvalidateHint(e->m_Args[0].Get());
             InvalidateHint(e->m_Args[1].Get());
             e->m_Args.clear();
@@ -2947,7 +2947,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             PointerOperator(e->m_Span);
             return;
         }
-        Type fallback{IsFloatingLiteral(e->m_Args[0]) || IsFloatingLiteral(e->m_Args[1]) ? "f64" : "i32"};
+        const Type k_Fallback{IsFloatingLiteral(e->m_Args[0]) || IsFloatingLiteral(e->m_Args[1]) ? "f64" : "i32"};
         // c7 slice 5 (D738): an operand with no hint (a generic call `sum(f, f)`, result
         // `T.Output`) beside an untyped number literal is checked first and types the
         // literal (`sum(f, f) != 4.0` with f: f32 compares f32), instead of the f64 / i32
@@ -2960,7 +2960,8 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 return IsFloatingLiteral(x) ||
                        (x->m_Kind == Expr::Kind::Integer && x->m_Literal == Expr::Literal::Number);
             };
-            const bool k_First = k_Number(e->m_Args[0]), k_Second = k_Number(e->m_Args[1]);
+            const bool k_First = k_Number(e->m_Args[0]);
+            const bool k_Second = k_Number(e->m_Args[1]);
             // `1 + 2 == 3.0` and `id(2) == 2.0` have no hint only because their literals
             // default later; a pre-check would default them to i32 before the float literal
             // is seen (checkable_first).
@@ -2981,7 +2982,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         Type target = logical                                         ? Type{"bool"}
                       : (!compare && expected && expected->Numeric()) ? *expected
-                                                                      : a.value_or(b.value_or(fallback));
+                                                                      : a.value_or(b.value_or(k_Fallback));
         if (!logical && !shift && a && b && a->Integer() && b->Integer() &&
             (a->SignedInt() == b->SignedInt() || Widens(*a, *b)) && b->Bits() > target.Bits())
         {
@@ -3126,41 +3127,42 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         if (e->m_Args[0]->m_FloatingConstant && e->m_Args[1]->m_FloatingConstant)
         {
-            double left = *e->m_Args[0]->m_FloatingConstant, right = *e->m_Args[1]->m_FloatingConstant;
+            const double k_Left = *e->m_Args[0]->m_FloatingConstant;
+            const double k_Right = *e->m_Args[1]->m_FloatingConstant;
             if (compare)
             {
                 if (op == "==")
                 {
-                    e->m_Constant = left == right;
+                    e->m_Constant = k_Left == k_Right;
                 }
                 else if (op == "!=")
                 {
-                    e->m_Constant = left != right;
+                    e->m_Constant = k_Left != k_Right;
                 }
                 else if (op == "<")
                 {
-                    e->m_Constant = left < right;
+                    e->m_Constant = k_Left < k_Right;
                 }
                 else if (op == "<=")
                 {
-                    e->m_Constant = left <= right;
+                    e->m_Constant = k_Left <= k_Right;
                 }
                 else if (op == ">")
                 {
-                    e->m_Constant = left > right;
+                    e->m_Constant = k_Left > k_Right;
                 }
                 else
                 {
-                    e->m_Constant = left >= right;
+                    e->m_Constant = k_Left >= k_Right;
                 }
             }
             else
             {
-                double value = op == "+"   ? left + right
-                               : op == "-" ? left - right
-                               : op == "*" ? left * right
-                                           : left / right;
-                e->m_FloatingConstant = RoundFloating(value, target);
+                const double k_Value = op == "+"   ? k_Left + k_Right
+                                       : op == "-" ? k_Left - k_Right
+                                       : op == "*" ? k_Left * k_Right
+                                                   : k_Left / k_Right;
+                e->m_FloatingConstant = RoundFloating(k_Value, target);
             }
         }
         break;
@@ -3260,8 +3262,8 @@ void Checker::MemberOfCheckedBase(E& e)
         e->m_BitWidth = Layout::BitWidth(*f); // H3.3a: a bitfield place
     }
     m_Links.IndexMember(*e, *f);
-    if (auto found = m_Program.m_Structures->find(e->m_Args[0]->m_Type.m_Name);
-        found != m_Program.m_Structures->end() && !found->second->m_Tuple)
+    if (const auto k_Found = m_Program.m_Structures->find(e->m_Args[0]->m_Type.m_Name);
+        k_Found != m_Program.m_Structures->end() && !k_Found->second->m_Tuple)
     {
         Span at = (!e->m_Args.empty() && e->m_Args[0]->m_Span.m_End < e->m_Span.m_End)
                       ? MemberAfter(m_S.m_Text, e->m_Args[0]->m_Span.m_End)
@@ -3270,7 +3272,7 @@ void Checker::MemberOfCheckedBase(E& e)
         {
             at = e->m_Span;
         }
-        WarnFieldDeprecated(m_Program, m_Unit, m_S, *found->second, index, at);
+        WarnFieldDeprecated(m_Program, m_Unit, m_S, *k_Found->second, index, at);
     }
     // H3.1b3 (spec section 15 C unions): a member read / write / borrow is unsafe;
     // nothing tracks the active member.

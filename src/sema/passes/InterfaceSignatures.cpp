@@ -37,10 +37,10 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
     // Requirement types and default body templates resolve across every unit
     // BEFORE any unit's functions, statements, or conformances run
     // (units_in_index_order starts at unit 0).
-    for (size_t index : units.DeclarationOrder())
+    for (const size_t k_Index : units.DeclarationOrder())
     {
-        const ScopedUnitVisit k_Visiting(program, program.m_Units[index].get());
-        auto& unit = program.m_Units[index];
+        const ScopedUnitVisit k_Visiting(program, program.m_Units[k_Index].get());
+        auto& unit = program.m_Units[k_Index];
         for (size_t ifaceIdx = 0; ifaceIdx < unit->m_Module.m_Interfaces.size(); ++ifaceIdx)
         {
             auto& interface = unit->m_Module.m_Interfaces[ifaceIdx];

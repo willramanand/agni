@@ -227,14 +227,14 @@ void TestBorrowCancellation()
 
 void TestItemPaths()
 {
-    auto program = Checked(k_Plain);
+    const auto k_Program = Checked(k_Plain);
     Source report;
     auto& earlier = report.m_Diagnostics.emplace_back();
     earlier.m_Message = "util.value";
     auto& error = report.m_Diagnostics.emplace_back();
     error.m_Message = "util.value.method u.value app.main field.name /tmp/util.value";
     error.m_Related.emplace_back(Location{}, "also util.value");
-    SpellItemPaths(program, report, 1);
+    SpellItemPaths(k_Program, report, 1);
     Require(report.m_Diagnostics[0].m_Message == "util.value" &&
                 error.m_Message == "util::value.method u::value app::main field.name "
                                    "/tmp/util.value" &&

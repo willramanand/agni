@@ -38,6 +38,7 @@ public:
     }
 
 private:
+    [[nodiscard]]
     auto FindCapture(std::string_view text) const -> Function::Capture*
     {
         const auto k_Root = text.substr(0, text.find('.'));

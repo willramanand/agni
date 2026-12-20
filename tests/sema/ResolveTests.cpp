@@ -36,17 +36,17 @@ void TestTemplates()
     Require(owner == &unit.m_Module && structure == program.m_Structures->at("test.Box") && !enumeration,
             "wrong template owner");
     Type named{"Box"};
-    auto args = std::make_shared<TypeArguments>(1);
-    args->at(0).m_Type = Type{"Number"};
-    named.m_Args = args;
+    const auto k_Args = std::make_shared<TypeArguments>(1);
+    k_Args->at(0).m_Type = Type{"Number"};
+    named.m_Args = k_Args;
     const auto k_First = ResolveType(program, unit, named, {1, 2});
     const auto k_Count = program.m_Structures->size();
     const auto k_Next = ResolveTemplateType(program, unit, named, {1, 2}, nullptr);
     Require(k_First == k_Next && program.m_Structures->size() == k_Count &&
                 program.m_Structures->contains(k_First.m_Name) && named.m_Args->at(0).m_Type.m_Name == "Number",
             "repeated generic lookup changed written arguments or instance");
-    auto number = ResolveType(program, unit, Type{"Number"}, {1, 2});
-    Require(DisplayWithAlias(program, number) == "Number (= u32)", "alias spelling lost in diagnostic");
+    const auto k_Number = ResolveType(program, unit, Type{"Number"}, {1, 2});
+    Require(DisplayWithAlias(program, k_Number) == "Number (= u32)", "alias spelling lost in diagnostic");
 }
 void TestSimd()
 {

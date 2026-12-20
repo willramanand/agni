@@ -59,8 +59,8 @@ void ValidateParameter(const Unit& unit, const GenericParam& p, std::set<std::st
         RecordThreadStop(source, "E0101", std::move(message), p.m_Span);
         return;
     }
-    Type probe{p.m_Name};
-    if (probe.Bits() || p.m_Name == "void" || p.m_Name == "Self")
+    const Type k_Probe{p.m_Name};
+    if (k_Probe.Bits() || p.m_Name == "void" || p.m_Name == "Self")
     {
         RecordThreadStop(source, "E0102", "type parameter '" + p.m_Name + "' shadows a builtin type", p.m_Span);
         return;

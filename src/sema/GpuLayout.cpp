@@ -233,15 +233,15 @@ struct GpuChecker
         }
         if (t.m_Form == Type::Form::Array && t.m_Length != Type::k_Unsized)
         {
-            auto element = Describe(*t.m_Element, false, field);
+            const auto k_Element = Describe(*t.m_Element, false, field);
             if (HasThreadBail())
             {
                 return {};
             }
             GpuType out;
             out.m_Aggregate = true;
-            out.m_Align = m_Rule == "std140" ? AlignUp(element.m_Align, 16) : element.m_Align;
-            out.m_Stride = AlignUp(element.m_Size, out.m_Align);
+            out.m_Align = m_Rule == "std140" ? AlignUp(k_Element.m_Align, 16) : k_Element.m_Align;
+            out.m_Stride = AlignUp(k_Element.m_Size, out.m_Align);
             out.m_Size = out.m_Stride * t.m_Length;
             out.m_What = DisplayType(t);
             return out;
@@ -305,8 +305,12 @@ struct GpuChecker
             Fail("bitfields are not GPU-representable; use whole u32 fields", record.m_Span);
             return {};
         }
-        std::uint64_t running = 0, end = 0, floor = 0, align = 1;
-        std::string floorAfter, sizeMismatch;
+        std::uint64_t running = 0;
+        std::uint64_t end = 0;
+        std::uint64_t floor = 0;
+        std::uint64_t align = 1;
+        std::string floorAfter;
+        std::string sizeMismatch;
         Span sizeSpan{};
         for (const auto& field : record.m_Fields)
         {

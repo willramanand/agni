@@ -569,12 +569,12 @@ auto Checker::CEnumNamed(const std::string& name) -> const Structure*
     {
         return nullptr;
     }
-    auto found = m_Program.m_Structures->find(target->m_Name + '.' + member);
-    if (found == m_Program.m_Structures->end() || !found->second->m_CEnum)
+    const auto k_Found = m_Program.m_Structures->find(target->m_Name + '.' + member);
+    if (k_Found == m_Program.m_Structures->end() || !k_Found->second->m_CEnum)
     {
         return nullptr;
     }
-    return found->second;
+    return k_Found->second;
 }
 // The constant `E.member` (or `.member` against an expected E) of a c enum, else null.
 auto Checker::CEnumMember(const std::string& text, ExpectedType expected)
@@ -590,10 +590,10 @@ auto Checker::CEnumMember(const std::string& text, ExpectedType expected)
     {
         if (expected)
         {
-            if (auto found = m_Program.m_Structures->find(expected->m_Name);
-                found != m_Program.m_Structures->end() && found->second->m_CEnum)
+            if (const auto k_Found = m_Program.m_Structures->find(expected->m_Name);
+                k_Found != m_Program.m_Structures->end() && k_Found->second->m_CEnum)
             {
-                d = found->second;
+                d = k_Found->second;
             }
         }
     }
@@ -689,13 +689,15 @@ auto Checker::CEnumConstant(E& e, ExpectedType expected) -> bool
 // suffix length of a builder call `D.from_repr` / `D.from_raw`, else 0 (raw = c enum only).
 auto Checker::FromSuffix(std::string_view text, bool& raw) -> size_t
 {
-    static constexpr std::string_view k_Repr = ".from_repr", k_FromRaw = ".from_raw";
+    static constexpr std::string_view k_Repr = ".from_repr";
+    static constexpr std::string_view k_FromRaw = ".from_raw";
     raw = text.ends_with(k_FromRaw);
     return text.ends_with(k_Repr) ? k_Repr.size() : raw ? k_FromRaw.size() : 0;
 }
 auto Checker::ReadSuffix(std::string_view text, bool& raw) -> size_t
 {
-    static constexpr std::string_view k_Repr = ".repr", k_ReadRaw = ".raw";
+    static constexpr std::string_view k_Repr = ".repr";
+    static constexpr std::string_view k_ReadRaw = ".raw";
     raw = text.ends_with(k_ReadRaw);
     return text.ends_with(k_Repr) ? k_Repr.size() : raw ? k_ReadRaw.size() : 0;
 }

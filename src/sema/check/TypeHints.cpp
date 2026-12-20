@@ -104,7 +104,8 @@ auto Checker::MethodHint(const Function* f, const std::optional<Type>& receiver,
         {
             return {};
         }
-        Type pattern = f->m_Parameters[0].m_Type, told = *receiver;
+        Type pattern = f->m_Parameters[0].m_Type;
+        Type told = *receiver;
         while (pattern.Reference() || pattern.m_Form == Type::Form::Owner)
         {
             pattern = *pattern.m_Element;
@@ -176,16 +177,16 @@ auto Checker::MethodCallHint(Type cur, const std::string& method, const TypeArgu
     {
         if (cur.Pointer() && LookupPointerMethodInfo(method))
         {
-            auto out = PointerMethodType(cur, method, typeArgs);
-            return Aborted() ? std::nullopt : out;
+            const auto k_Out = PointerMethodType(cur, method, typeArgs);
+            return Aborted() ? std::nullopt : k_Out;
         }
         if (auto builtin = ArrayMethod(cur, method))
         {
             return builtin;
         }
-        if (auto atomic = AtomicMethodType(cur, method, span))
+        if (const auto k_Atomic = AtomicMethodType(cur, method, span))
         {
-            return Aborted() ? std::nullopt : atomic;
+            return Aborted() ? std::nullopt : k_Atomic;
         }
         if (Aborted())
         {
@@ -436,9 +437,9 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
     {
         return {};
     }
-    if (auto converted = DistinctConversionType(*e))
+    if (const auto k_Converted = DistinctConversionType(*e))
     {
-        return Aborted() ? std::nullopt : converted;
+        return Aborted() ? std::nullopt : k_Converted;
     }
     if (Aborted())
     {
@@ -615,15 +616,15 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
     }
     if (e->m_Kind == Expr::Kind::Call)
     {
-        auto dot = e->m_Text.find_last_of('.');
-        if (dot != std::string::npos && m_Scopes.HasLocalRoot(e->m_Text))
+        const auto k_Dot = e->m_Text.find_last_of('.');
+        if (k_Dot != std::string::npos && m_Scopes.HasLocalRoot(e->m_Text))
         {
             auto object = MakeExpr();
             object->m_Kind = Expr::Kind::Name;
-            object->m_Text = e->m_Text.substr(0, dot);
+            object->m_Text = e->m_Text.substr(0, k_Dot);
             object->m_Span = e->m_Span;
             auto type = HintUncached(object);
-            const auto k_Method = e->m_Text.substr(dot + 1);
+            const auto k_Method = e->m_Text.substr(k_Dot + 1);
             if (!Aborted() && type)
             {
                 return MethodCallHint(*type, k_Method, e->m_TypeArgs.get(), e->m_Span);
@@ -840,21 +841,21 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         {
             return Type{"bool"};
         }
-        auto operand = Hint(e->m_Args[0]);
+        const auto k_Operand = Hint(e->m_Args[0]);
         if (Aborted())
         {
             return {};
         }
-        if (auto output = OperatorHint(e->m_Text, operand, std::nullopt, nullptr))
+        if (const auto k_Output = OperatorHint(e->m_Text, k_Operand, std::nullopt, nullptr))
         {
-            return Aborted() ? std::nullopt : output;
+            return Aborted() ? std::nullopt : k_Output;
         }
-        return Aborted() ? std::nullopt : operand;
+        return Aborted() ? std::nullopt : k_Operand;
     }
     if (e->m_Kind == Expr::Kind::Binary)
     {
-        auto op = e->m_Text;
-        if (op == "??")
+        const auto k_Op = e->m_Text;
+        if (k_Op == "??")
         {
             auto left = Hint(e->m_Args[0]);
             if (Aborted())
@@ -864,7 +865,8 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
             return left && left->m_Form == Type::Form::Optional ? std::optional<Type>{*left->m_Element}
                                                                 : Hint(e->m_Args[1]);
         }
-        if (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" || op == "&&" || op == "||")
+        if (k_Op == "==" || k_Op == "!=" || k_Op == "<" || k_Op == "<=" || k_Op == ">" || k_Op == ">=" ||
+            k_Op == "&&" || k_Op == "||")
         {
             return Type{"bool"};
         }
@@ -878,9 +880,9 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         {
             return {};
         }
-        if (auto output = OperatorHint(op, a, b, &e->m_Args[1]))
+        if (const auto k_Output = OperatorHint(k_Op, a, b, &e->m_Args[1]))
         {
-            return Aborted() ? std::nullopt : output;
+            return Aborted() ? std::nullopt : k_Output;
         }
         if (Aborted())
         {
@@ -966,8 +968,10 @@ auto Checker::OperatorHint(std::string_view op, std::optional<Type> left, std::o
 }
 auto Checker::Fold(const std::string& op, Wide a, Wide b, Type t, Span span) -> Wide
 {
-    Wide v = 0, low = Minimum(t), high = Maximum(t);
-    auto invalid = [&]() -> Wide
+    Wide v = 0;
+    const Wide k_Low = Minimum(t);
+    const Wide k_High = Maximum(t);
+    const auto k_Invalid = [&]() -> Wide
     {
         FailNonthrowing(m_S, "E0501", "invalid constant arithmetic: '" + op + "' for " + t.m_Name, span);
         return Wide{0};
@@ -977,10 +981,11 @@ auto Checker::Fold(const std::string& op, Wide a, Wide b, Type t, Span span) -> 
         // D49: modulo 2^bits, then reinterpreted as signed; never E0501. Unsigned 256-bit
         // host arithmetic wraps mod 2^256, which 2^bits divides, so the low bits are exact.
         using Bits = unsigned _BitInt(256);
-        const Bits k_X = static_cast<Bits>(a), k_Y = static_cast<Bits>(b);
+        const Bits k_X = static_cast<Bits>(a);
+        const Bits k_Y = static_cast<Bits>(b);
         const Bits k_R = (op == "+%" ? k_X + k_Y : op == "-%" ? k_X - k_Y : k_X * k_Y) & ((Bits{1} << t.Bits()) - 1);
-        return t.SignedInt() && k_R > static_cast<Bits>(high) ? static_cast<Wide>(k_R) - (Wide{1} << t.Bits())
-                                                              : static_cast<Wide>(k_R);
+        return t.SignedInt() && k_R > static_cast<Bits>(k_High) ? static_cast<Wide>(k_R) - (Wide{1} << t.Bits())
+                                                                : static_cast<Wide>(k_R);
     }
     if (op == "+")
     {
@@ -994,18 +999,20 @@ auto Checker::Fold(const std::string& op, Wide a, Wide b, Type t, Span span) -> 
     {
         // Bound magnitudes before multiplication (invalid() does not return): a product that
         // passes is within the type's range, so the 256-bit host Wide never overflows (D44).
-        Wide aa = a < 0 ? -a : a, bb = b < 0 ? -b : b, limit = (a < 0) != (b < 0) ? -low : high;
-        if (bb && aa > limit / bb)
+        const Wide k_Aa = a < 0 ? -a : a;
+        const Wide k_Bb = b < 0 ? -b : b;
+        const Wide k_Limit = (a < 0) != (b < 0) ? -k_Low : k_High;
+        if (k_Bb && k_Aa > k_Limit / k_Bb)
         {
-            return invalid();
+            return k_Invalid();
         }
         v = a * b;
     }
     else if (op == "/" || op == "%")
     {
-        if (b == 0 || (a == low && b == -1 && t.SignedInt()))
+        if (b == 0 || (a == k_Low && b == -1 && t.SignedInt()))
         {
-            return invalid();
+            return k_Invalid();
         }
         v = op == "/" ? a / b : a % b;
     }
@@ -1013,13 +1020,13 @@ auto Checker::Fold(const std::string& op, Wide a, Wide b, Type t, Span span) -> 
     {
         if (b < 0 || b >= t.Bits())
         {
-            return invalid();
+            return k_Invalid();
         }
-        Wide mask = (Wide{1} << t.Bits()) - 1;
+        const Wide k_Mask = (Wide{1} << t.Bits()) - 1;
         if (op == "<<")
         {
-            v = ((a & mask) << static_cast<int>(b)) & mask;
-            if (t.SignedInt() && v > high)
+            v = ((a & k_Mask) << static_cast<int>(b)) & k_Mask;
+            if (t.SignedInt() && v > k_High)
             {
                 v -= Wide{1} << t.Bits();
             }
@@ -1073,9 +1080,9 @@ auto Checker::Fold(const std::string& op, Wide a, Wide b, Type t, Span span) -> 
     {
         return a || b;
     }
-    if (v < low || v > high)
+    if (v < k_Low || v > k_High)
     {
-        return invalid();
+        return k_Invalid();
     }
     return v;
 }

@@ -912,12 +912,12 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
                 continue;
             }
             const uint32_t k_Gid = nextOrGroup++;
-            auto alts = std::move(arm->m_Alternatives);
+            const auto k_Alts = std::move(arm->m_Alternatives);
             arm->m_Alternatives.clear();
             arm->m_OrGroup = k_Gid;
             std::vector<AstPtr<MatchArm>> clonedAlts;
-            clonedAlts.reserve(alts.size());
-            for (const auto& alt : alts)
+            clonedAlts.reserve(k_Alts.size());
+            for (const auto& alt : k_Alts)
             {
                 auto copy = MakeMatchArm();
                 copy->m_Span = alt.m_Span;
@@ -1228,17 +1228,18 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
                         return;
                     }
                     arm->m_FieldIndices.push_back(index);
-                    auto bindingType =
+                    const auto k_BindingType =
                         k_Borrowed ? Type::Compose(e.m_Args[0]->m_Type.m_Form, field->m_Type) : field->m_Type;
-                    arm->m_Types.push_back(bindingType);
-                    ChargeValueResults(m_Program, m_S, bindingType, arm->m_Span);
+                    arm->m_Types.push_back(k_BindingType);
+                    ChargeValueResults(m_Program, m_S, k_BindingType, arm->m_Span);
                     if (Aborted())
                     {
                         return;
                     }
-                    arm->m_Symbols.push_back(arm->m_Bindings[i] == "_"
-                                                 ? -1
-                                                 : m_Symbols.Bind(arm->m_Bindings[i], bindingType, false, arm->m_Span));
+                    arm->m_Symbols.push_back(
+                        arm->m_Bindings[i] == "_"
+                            ? -1
+                            : m_Symbols.Bind(arm->m_Bindings[i], k_BindingType, false, arm->m_Span));
                     if (!k_Borrowed && arm->m_Bindings[i] == "_" && field->m_Type.ContainsResult())
                     {
                         FailNonthrowing(m_S, "E0301",
@@ -1605,7 +1606,7 @@ void Checker::CheckValueMatch(Expr& e, const Type& type, const std::optional<Typ
         }
         for (auto& pattern : arm->m_Values)
         {
-            auto bound = [&](E& value) -> Wide
+            const auto k_Bound = [&](E& value) -> Wide
             {
                 Expression(value, type);
                 if (Aborted())
@@ -1619,12 +1620,12 @@ void Checker::CheckValueMatch(Expr& e, const Type& type, const std::optional<Typ
                 }
                 return k_C;
             };
-            const Wide k_Low = bound(pattern.m_Low);
+            const Wide k_Low = k_Bound(pattern.m_Low);
             if (Aborted())
             {
                 return;
             }
-            const Wide k_High = pattern.m_High ? bound(pattern.m_High) : k_Low;
+            const Wide k_High = pattern.m_High ? k_Bound(pattern.m_High) : k_Low;
             if (Aborted())
             {
                 return;

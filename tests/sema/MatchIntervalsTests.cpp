@@ -25,12 +25,12 @@ using Testing::Require;
 template <typename Check>
 auto Reject(Source& source, std::string_view code, Check check) -> const Diagnostic&
 {
-    auto before = source.m_Diagnostics.size();
+    const auto k_Before = source.m_Diagnostics.size();
     ClearThreadBail();
     check();
     const bool k_Failed = CurrentThreadBail() == ThreadBailKind::Stop;
     ClearThreadBail();
-    Require(k_Failed && source.m_Diagnostics.size() == before + 1 && source.m_Diagnostics.back().m_Code == code,
+    Require(k_Failed && source.m_Diagnostics.size() == k_Before + 1 && source.m_Diagnostics.back().m_Code == code,
             "unexpected pattern diagnostic");
     return source.m_Diagnostics.back();
 }

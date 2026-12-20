@@ -69,7 +69,7 @@ auto EffectReplay::DecodeType(std::string_view& cur, size_t depth) -> std::optio
     }
     const char k_Tag = cur.front();
     cur.remove_prefix(1);
-    auto decodeList = [&](size_t n) -> std::optional<std::vector<Type>>
+    const auto k_DecodeList = [&](size_t n) -> std::optional<std::vector<Type>>
     {
         if (n > k_SummaryEffectArgLimit)
         {
@@ -170,7 +170,7 @@ auto EffectReplay::DecodeType(std::string_view& cur, size_t depth) -> std::optio
         {
             return std::nullopt;
         }
-        auto elems = decodeList(*k_Count);
+        auto elems = k_DecodeList(*k_Count);
         if (!elems)
         {
             return std::nullopt;
@@ -184,7 +184,7 @@ auto EffectReplay::DecodeType(std::string_view& cur, size_t depth) -> std::optio
         {
             return std::nullopt;
         }
-        auto elems = decodeList(*k_Count);
+        auto elems = k_DecodeList(*k_Count);
         if (!elems || elems->size() < 2)
         {
             return std::nullopt;
@@ -205,7 +205,7 @@ auto EffectReplay::DecodeType(std::string_view& cur, size_t depth) -> std::optio
         {
             return std::nullopt;
         }
-        auto args = decodeList(*k_Count);
+        auto args = k_DecodeList(*k_Count);
         if (!args)
         {
             return std::nullopt;
@@ -292,7 +292,7 @@ auto EffectReplay::DecodeType(std::string_view& cur, size_t depth) -> std::optio
         {
             return std::nullopt;
         }
-        auto params = decodeList(*k_Count);
+        auto params = k_DecodeList(*k_Count);
         auto result = DecodeType(cur, depth + 1);
         if (!params || !result)
         {
@@ -308,7 +308,7 @@ auto EffectReplay::DecodeType(std::string_view& cur, size_t depth) -> std::optio
         {
             return std::nullopt;
         }
-        auto params = decodeList(*k_Count);
+        auto params = k_DecodeList(*k_Count);
         auto result = DecodeType(cur, depth + 1);
         if (!params || !result)
         {

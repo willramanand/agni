@@ -47,6 +47,7 @@ struct VoidCall
     std::vector<VoidCallback> m_Callbacks;
     const Source* m_Declaration;
 
+    [[nodiscard]]
     auto CallbackFor(size_t slot) const -> const VoidCallback*
     {
         const VoidCallback* match = nullptr;

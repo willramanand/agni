@@ -43,9 +43,9 @@ void TestInterfaceArguments()
                 k_Omitted.m_Arguments.at("Rhs") == k_Target && k_Omitted.m_InstanceArguments.at(0) == k_Target,
             "omitted interface parameter was not resolved as Self");
     Type written{"Pair"};
-    auto arguments = std::make_shared<TypeArguments>(1);
-    arguments->at(0).m_Type = Type{"u32"};
-    written.m_Args = arguments;
+    const auto k_Arguments = std::make_shared<TypeArguments>(1);
+    k_Arguments->at(0).m_Type = Type{"u32"};
+    written.m_Args = k_Arguments;
     const auto k_Explicit = ResolveInterface(program, unit, written, {1, 2}, k_Self);
     Require(calls == 1 && k_Explicit.m_Arguments.at("Rhs") == Type{"u32"} && !k_Explicit.m_LocalArgument,
             "explicit interface argument evaluated the default");

@@ -112,8 +112,8 @@ auto CopyReason(const Program& program, const Type& t, int depth) -> std::string
     const auto k_Shown = "`" + DisplayDiagnosticType(program, t) + "`";
     const auto k_Part = [&](const Type& inner)
     {
-        auto why = CopyReason(program, inner, depth + 1);
-        return why.empty() ? "`" + DisplayDiagnosticType(program, inner) + "` does not copy" : why;
+        const auto k_Why = CopyReason(program, inner, depth + 1);
+        return k_Why.empty() ? "`" + DisplayDiagnosticType(program, inner) + "` does not copy" : k_Why;
     };
     switch (t.m_Form)
     {
@@ -142,9 +142,9 @@ auto CopyReason(const Program& program, const Type& t, int depth) -> std::string
         return k_Shown + " is linear";
     }
     const std::vector<Field>* fields = nullptr;
-    if (auto s = program.m_Structures->find(t.m_Name); s != program.m_Structures->end())
+    if (const auto k_S = program.m_Structures->find(t.m_Name); k_S != program.m_Structures->end())
     {
-        const auto* root = s->second->m_InstanceOf ? s->second->m_InstanceOf : s->second;
+        const auto* root = k_S->second->m_InstanceOf ? k_S->second->m_InstanceOf : k_S->second;
         if (root->m_NotCopy)
         {
             const std::string k_At = LocateDeclSpan(program, root->m_ModuleName, root->m_NotCopySpan);
@@ -155,11 +155,11 @@ auto CopyReason(const Program& program, const Type& t, int depth) -> std::string
         {
             return k_Shown + " is a public type without `impl Copy`";
         }
-        if (s->second->HasDestructor())
+        if (k_S->second->HasDestructor())
         {
             return k_Shown + " has a destructor";
         }
-        fields = &s->second->m_Fields;
+        fields = &k_S->second->m_Fields;
     }
     if (fields)
     {
@@ -172,9 +172,9 @@ auto CopyReason(const Program& program, const Type& t, int depth) -> std::string
             }
         }
     }
-    if (auto e = program.m_Enumerations->find(t.m_Name); e != program.m_Enumerations->end())
+    if (const auto k_E = program.m_Enumerations->find(t.m_Name); k_E != program.m_Enumerations->end())
     {
-        const auto* root = e->second->m_InstanceOf ? e->second->m_InstanceOf : e->second;
+        const auto* root = k_E->second->m_InstanceOf ? k_E->second->m_InstanceOf : k_E->second;
         if (root->m_NotCopy)
         {
             const std::string k_At = LocateDeclSpan(program, root->m_ModuleName, root->m_NotCopySpan);
@@ -185,11 +185,11 @@ auto CopyReason(const Program& program, const Type& t, int depth) -> std::string
         {
             return k_Shown + " is a public type without `impl Copy`";
         }
-        if (e->second->HasDestructor())
+        if (k_E->second->HasDestructor())
         {
             return k_Shown + " has a destructor";
         }
-        for (const auto& variant : e->second->m_Variants)
+        for (const auto& variant : k_E->second->m_Variants)
         {
             for (const auto& field : variant.m_Fields)
             {

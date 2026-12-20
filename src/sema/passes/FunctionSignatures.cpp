@@ -51,7 +51,7 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                            return SemaBailKind::None;
                        });
     }
-    auto resolveFunction = [&](Function& f)
+    const auto k_ResolveFunction = [&](Function& f)
     {
         recovery.Check(
             *unit.m_Source, f,
@@ -63,13 +63,14 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                     k_Dot != std::string::npos && !f.m_DefaultBodyTemplate)
                 {
                     const std::string k_Key = unit.m_Module.m_Name + '.' + f.m_Name.substr(0, k_Dot);
-                    if (auto st = program.m_Structures->find(k_Key); st != program.m_Structures->end())
+                    if (const auto k_St = program.m_Structures->find(k_Key); k_St != program.m_Structures->end())
                     {
-                        sigOwner = st->second;
+                        sigOwner = k_St->second;
                     }
-                    else if (auto en = program.m_Enumerations->find(k_Key); en != program.m_Enumerations->end())
+                    else if (const auto k_En = program.m_Enumerations->find(k_Key);
+                             k_En != program.m_Enumerations->end())
                     {
-                        sigOwner = en->second;
+                        sigOwner = k_En->second;
                     }
                 }
                 const DeprecatedOwnerGuard k_OwnerGuard(sigOwner);
@@ -241,18 +242,18 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
     };
     for (auto& f : unit.m_Module.m_Functions)
     {
-        resolveFunction(f);
+        k_ResolveFunction(f);
     }
     if (const auto k_Bail = CheckScopeEntries(program, unit); k_Bail != SemaBailKind::None)
     {
         recovery.Stop(k_Bail);
         return;
     }
-    for (auto& fp : unit.m_Module.m_SynthesizedMethods)
+    for (const auto& fp : unit.m_Module.m_SynthesizedMethods)
     {
         if (fp->m_DefaultBodyTemplate)
         {
-            resolveFunction(*fp);
+            k_ResolveFunction(*fp);
             if (fp->m_AsyncFunction && prepareOperations)
             {
                 EnsureAsyncOperation(program, unit, *unit.m_Source, *fp);

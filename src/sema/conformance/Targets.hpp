@@ -28,7 +28,7 @@ auto ResolveConformanceTargetNonThrowing(Program& program, Unit& unit, const Typ
 auto ResolveStatementTargetNonThrowing(Program& program, Unit& unit, const StatementRecord& impl)
     -> std::expected<Type, SemaBailKind>;
 [[nodiscard]]
-auto ResolveStatementMethodTypeNonThrowing(Program& program, Unit& unit, Function& f, const std::string& method)
+auto ResolveStatementMethodTypeNonThrowing(const Program& program, Unit& unit, Function& f, const std::string& method)
     -> std::expected<std::optional<Type>, SemaBailKind>;
 [[nodiscard]]
 auto RegisterStatementMethodNonThrowing(Program& program, Unit& unit, Function& f, const std::string& owner,

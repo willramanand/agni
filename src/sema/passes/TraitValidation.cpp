@@ -90,9 +90,9 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
         program.m_CapFormulas = std::make_shared<CapFormulaGraph>();
     }
     graph.set_formula_graph(program.m_CapFormulas);
-    for (size_t index : units.DeclarationOrder())
+    for (const size_t k_Index : units.DeclarationOrder())
     {
-        auto& unit = program.m_Units[index];
+        const auto& unit = program.m_Units[k_Index];
         const ScopedUnitVisit k_Visiting(program, unit.get());
         for (auto& structure : unit->m_Module.m_Structures)
         {
@@ -110,28 +110,28 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
             }
         }
     }
-    for (auto& instance : program.m_StructureInstances)
+    for (const auto& instance : program.m_StructureInstances)
     {
         if (!instance->m_Poisoned && !instance->m_SnapshotHydrated)
         {
             graph.add(*instance, false, StructureHasNoPadding(program, *instance));
         }
     }
-    for (auto& instance : program.m_EnumerationInstances)
+    for (const auto& instance : program.m_EnumerationInstances)
     {
         if (!instance->m_Poisoned && !instance->m_SnapshotHydrated)
         {
             graph.add(*instance);
         }
     }
-    for (auto& tuple : program.m_TupleStructures)
+    for (const auto& tuple : program.m_TupleStructures)
     {
         if (!tuple->m_Poisoned && !tuple->m_SnapshotHydrated)
         {
             graph.add(*tuple, false, StructureHasNoPadding(program, *tuple));
         }
     }
-    for (auto& closure : program.m_ClosureEnvironments)
+    for (const auto& closure : program.m_ClosureEnvironments)
     {
         if (!closure->m_Poisoned && !closure->m_SnapshotHydrated)
         {
@@ -140,9 +140,9 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
     }
     graph.settle();
     program.m_TraitsFinal = true;
-    for (size_t index : units.DeclarationOrder())
+    for (const size_t k_Index : units.DeclarationOrder())
     {
-        auto& unit = program.m_Units[index];
+        const auto& unit = program.m_Units[k_Index];
         CheckRedundantMarkerOverrides(*unit, recovery);
         if (recovery.Stopped())
         {
@@ -179,14 +179,14 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
         }
     }
     CheckInstanceArrays(program, recovery);
-    for (size_t index : units.DeclarationOrder())
+    for (const size_t k_Index : units.DeclarationOrder())
     {
-        CheckPackedFields(*program.m_Units[index], recovery);
+        CheckPackedFields(*program.m_Units[k_Index], recovery);
     }
-    for (size_t index : units.DeclarationOrder())
+    for (const size_t k_Index : units.DeclarationOrder())
     {
-        const DistinctTypeRangeChecks k_Checks = rangeChecks ? rangeChecks(index) : DistinctTypeRangeChecks{};
-        CheckDistinctTypesAndEnums(*program.m_Units[index], recovery, k_Checks);
+        const DistinctTypeRangeChecks k_Checks = rangeChecks ? rangeChecks(k_Index) : DistinctTypeRangeChecks{};
+        CheckDistinctTypesAndEnums(*program.m_Units[k_Index], recovery, k_Checks);
     }
 }
 

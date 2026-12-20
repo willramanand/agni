@@ -104,14 +104,15 @@ auto HoldsLinearParameter(const Program& program, const Type& type,
     };
     if (program.m_Structures)
     {
-        if (auto structure = program.m_Structures->find(type.m_Name); structure != program.m_Structures->end())
+        if (const auto k_Structure = program.m_Structures->find(type.m_Name);
+            k_Structure != program.m_Structures->end())
         {
             // Only capture fields own values in a generated closure.
-            if (!structure->second->m_Closure && k_LinearArgument(*structure->second))
+            if (!k_Structure->second->m_Closure && k_LinearArgument(*k_Structure->second))
             {
                 return true;
             }
-            for (const auto& field : structure->second->m_Fields)
+            for (const auto& field : k_Structure->second->m_Fields)
             {
                 if (HoldsLinearParameter(program, field.m_Type, seen))
                 {
@@ -122,13 +123,14 @@ auto HoldsLinearParameter(const Program& program, const Type& type,
     }
     if (program.m_Enumerations)
     {
-        if (auto enumeration = program.m_Enumerations->find(type.m_Name); enumeration != program.m_Enumerations->end())
+        if (const auto k_Enumeration = program.m_Enumerations->find(type.m_Name);
+            k_Enumeration != program.m_Enumerations->end())
         {
-            if (k_LinearArgument(*enumeration->second))
+            if (k_LinearArgument(*k_Enumeration->second))
             {
                 return true;
             }
-            for (const auto& variant : enumeration->second->m_Variants)
+            for (const auto& variant : k_Enumeration->second->m_Variants)
             {
                 for (const auto& field : variant.m_Fields)
                 {

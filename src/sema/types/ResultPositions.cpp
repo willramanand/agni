@@ -46,7 +46,7 @@ auto NominalResultPositions(Program& program, const Type& type) -> size_t
         return *facts.m_NominalResults;
     }
     size_t count = 0;
-    auto addField = [&](const Type& field)
+    const auto k_AddField = [&](const Type& field)
     {
         count = SaturatingAdd(count,
                               SaturatingAdd(ResultPositions(program, field), NominalResultPositions(program, field)));
@@ -66,22 +66,23 @@ auto NominalResultPositions(Program& program, const Type& type) -> size_t
     {
         if (type.m_Traits->m_Enumeration)
         {
-            if (auto found = program.m_Enumerations->find(type.m_Name); found != program.m_Enumerations->end())
+            if (const auto k_Found = program.m_Enumerations->find(type.m_Name);
+                k_Found != program.m_Enumerations->end())
             {
-                for (const auto& variant : found->second->m_Variants)
+                for (const auto& variant : k_Found->second->m_Variants)
                 {
                     for (const auto& field : variant.m_Fields)
                     {
-                        addField(field.m_Type);
+                        k_AddField(field.m_Type);
                     }
                 }
             }
         }
-        else if (auto found = program.m_Structures->find(type.m_Name); found != program.m_Structures->end())
+        else if (const auto k_Found = program.m_Structures->find(type.m_Name); k_Found != program.m_Structures->end())
         {
-            for (const auto& field : found->second->m_Fields)
+            for (const auto& field : k_Found->second->m_Fields)
             {
-                addField(field.m_Type);
+                k_AddField(field.m_Type);
             }
         }
     }
@@ -105,27 +106,29 @@ auto ResultPositions(Program& program, const Type& type) -> size_t
         const uint64_t k_Key = type.m_Name.MemoKey();
         if (program.m_ResultPositionMemo)
         {
-            if (auto found = program.m_ResultPositionMemo->find(k_Key); found != program.m_ResultPositionMemo->end())
+            if (const auto k_Found = program.m_ResultPositionMemo->find(k_Key);
+                k_Found != program.m_ResultPositionMemo->end())
             {
-                return found->second.second;
+                return k_Found->second.second;
             }
         }
-        if (auto found = ctx->m_LocalResultPositionMemo.find(k_Key); found != ctx->m_LocalResultPositionMemo.end())
+        if (const auto k_Found = ctx->m_LocalResultPositionMemo.find(k_Key);
+            k_Found != ctx->m_LocalResultPositionMemo.end())
         {
-            return found->second.second;
+            return k_Found->second.second;
         }
         size_t count = type.m_Form == Type::Form::Result ? 1 : 0;
-        auto add = [&](size_t more)
+        const auto k_Add = [&](size_t more)
         {
             count = more > SIZE_MAX - count ? SIZE_MAX : count + more;
         };
         if (type.m_Element)
         {
-            add(ResultPositions(program, *type.m_Element));
+            k_Add(ResultPositions(program, *type.m_Element));
         }
         if (type.m_Error)
         {
-            add(ResultPositions(program, *type.m_Error));
+            k_Add(ResultPositions(program, *type.m_Error));
         }
         ctx->m_LocalResultPositionMemo.emplace(k_Key, std::pair{type.m_Name, count});
         return count;
@@ -135,22 +138,22 @@ auto ResultPositions(Program& program, const Type& type) -> size_t
         program.m_ResultPositionMemo = std::make_unique<std::unordered_map<uint64_t, std::pair<TypeName, size_t>>>();
     }
     auto& memo = *program.m_ResultPositionMemo;
-    if (auto found = memo.find(type.m_Name.MemoKey()); found != memo.end())
+    if (const auto k_Found = memo.find(type.m_Name.MemoKey()); k_Found != memo.end())
     {
-        return found->second.second;
+        return k_Found->second.second;
     }
     size_t count = type.m_Form == Type::Form::Result ? 1 : 0;
-    auto add = [&](size_t more)
+    const auto k_Add = [&](size_t more)
     {
         count = more > SIZE_MAX - count ? SIZE_MAX : count + more;
     };
     if (type.m_Element)
     {
-        add(ResultPositions(program, *type.m_Element));
+        k_Add(ResultPositions(program, *type.m_Element));
     }
     if (type.m_Error)
     {
-        add(ResultPositions(program, *type.m_Error));
+        k_Add(ResultPositions(program, *type.m_Error));
     }
     memo.emplace(type.m_Name.MemoKey(), std::pair{type.m_Name, count});
     return count;

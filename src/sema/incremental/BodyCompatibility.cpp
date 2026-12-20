@@ -94,7 +94,7 @@ auto SameTokensOutsideBodies(const Source& oldSrc, const std::vector<Token>& old
     {
         return false;
     }
-    auto checkIntervals = [](const std::vector<Span>& spans, size_t limit)
+    const auto k_CheckIntervals = [](const std::vector<Span>& spans, size_t limit)
     {
         size_t prevEnd = 0;
         for (const auto& sp : spans)
@@ -107,14 +107,14 @@ auto SameTokensOutsideBodies(const Source& oldSrc, const std::vector<Token>& old
         }
         return true;
     };
-    if (!checkIntervals(oldBodies, oldSrc.m_Text.size()) || !checkIntervals(newBodies, newSrc.m_Text.size()))
+    if (!k_CheckIntervals(oldBodies, oldSrc.m_Text.size()) || !k_CheckIntervals(newBodies, newSrc.m_Text.size()))
     {
         return false;
     }
     // Extract non-body token indices with sentinel (-1 - body_idx) where each
     // body sat.
-    auto extract = [](const std::vector<Token>& toks, const std::vector<Span>& bodies,
-                      std::vector<int64_t>& seq) -> bool
+    const auto k_Extract = [](const std::vector<Token>& toks, const std::vector<Span>& bodies,
+                              std::vector<int64_t>& seq) -> bool
     {
         seq.clear();
         seq.reserve(toks.size());
@@ -171,8 +171,9 @@ auto SameTokensOutsideBodies(const Source& oldSrc, const std::vector<Token>& old
         }
         return !inBody && bi == bodies.size() && (bodies.empty() || (sawOpen && sawClose));
     };
-    std::vector<int64_t> oldSeq, newSeq;
-    if (!extract(oldTokens, oldBodies, oldSeq) || !extract(newTokens, newBodies, newSeq))
+    std::vector<int64_t> oldSeq;
+    std::vector<int64_t> newSeq;
+    if (!k_Extract(oldTokens, oldBodies, oldSeq) || !k_Extract(newTokens, newBodies, newSeq))
     {
         return false;
     }
@@ -371,7 +372,8 @@ auto IsBodyOnlyCompatible(const Unit& oldUnit, const Source& newSource, const Mo
               {
                   return a.first.m_Start < b.first.m_Start;
               });
-    std::vector<Span> oldBodies, newBodies;
+    std::vector<Span> oldBodies;
+    std::vector<Span> newBodies;
     oldBodies.reserve(bodyPairs.size());
     newBodies.reserve(bodyPairs.size());
     for (const auto& [k_Os, k_Ns] : bodyPairs)

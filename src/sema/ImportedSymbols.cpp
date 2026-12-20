@@ -12,13 +12,13 @@ namespace Agni
 
 auto FindImportedSymbol(const Unit& unit, const std::string& name) -> const Unit::ImportedSymbol*
 {
-    if (auto found = unit.m_ImportedSymbols.find(name); found != unit.m_ImportedSymbols.end())
+    if (const auto k_Found = unit.m_ImportedSymbols.find(name); k_Found != unit.m_ImportedSymbols.end())
     {
-        return &found->second;
+        return &k_Found->second;
     }
-    if (auto found = unit.m_SymbolPaths.find(name); found != unit.m_SymbolPaths.end())
+    if (const auto k_Found = unit.m_SymbolPaths.find(name); k_Found != unit.m_SymbolPaths.end())
     {
-        return &found->second;
+        return &k_Found->second;
     }
     return nullptr;
 }

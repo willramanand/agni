@@ -55,7 +55,7 @@ auto FindDeclaringUnit(const Program& program, const Module& module) -> const Un
     return LookupUnit(program, module);
 }
 
-auto ExactModule(Program& program, Unit& unit, const std::string& prefix) -> Module*
+auto ExactModule(const Program& program, const Unit& unit, const std::string& prefix) -> Module*
 {
     // Every unit is owned mutable by `program`; exact_unit is const only to serve
     // the LSP.
@@ -66,7 +66,7 @@ auto ExactModule(Program& program, Unit& unit, const std::string& prefix) -> Mod
 // it. A member the module only re-exports (`pub import`, R5.3d) resolves to the
 // defining module and item; the module is null when `prefix` names no imported
 // module.
-auto ExactMember(Program& program, Unit& unit, const std::string& prefix, const std::string& name)
+auto ExactMember(Program& program, const Unit& unit, const std::string& prefix, const std::string& name)
     -> std::pair<Module*, std::string>
 {
     const auto* found = ExactUnit(program, unit, prefix);
@@ -74,10 +74,10 @@ auto ExactMember(Program& program, Unit& unit, const std::string& prefix, const 
     {
         return {nullptr, name};
     }
-    if (auto re = found->m_ImportedSymbols.find(name);
-        found != &unit && re != found->m_ImportedSymbols.end() && re->second.m_Reexported)
+    if (const auto k_Re = found->m_ImportedSymbols.find(name);
+        found != &unit && k_Re != found->m_ImportedSymbols.end() && k_Re->second.m_Reexported)
     {
-        return {&program.m_Units[re->second.m_Unit]->m_Module, re->second.m_Name};
+        return {&program.m_Units[k_Re->second.m_Unit]->m_Module, k_Re->second.m_Name};
     }
     return {&const_cast<Unit*>(found)->m_Module, name};
 }
@@ -101,11 +101,11 @@ auto FindModuleMember(Program& program, Unit& unit, const std::string& name)
             // R5.3d: `facade::X` names what the facade's `pub import` re-exports: the
             // defining declaration (same identity), never a copy in the facade.
             const auto k_First = rest.find('.');
-            if (auto re = found->m_ImportedSymbols.find(rest.substr(0, k_First));
-                found != &unit && re != found->m_ImportedSymbols.end() && re->second.m_Reexported)
+            if (const auto k_Re = found->m_ImportedSymbols.find(rest.substr(0, k_First));
+                found != &unit && k_Re != found->m_ImportedSymbols.end() && k_Re->second.m_Reexported)
             {
-                return std::pair{&program.m_Units[re->second.m_Unit]->m_Module,
-                                 re->second.m_Name + (k_First == std::string::npos ? "" : rest.substr(k_First))};
+                return std::pair{&program.m_Units[k_Re->second.m_Unit]->m_Module,
+                                 k_Re->second.m_Name + (k_First == std::string::npos ? "" : rest.substr(k_First))};
             }
             return std::pair{&const_cast<Unit*>(found)->m_Module, std::move(rest)};
         }
@@ -132,7 +132,7 @@ auto FindModuleMember(Program& program, Unit& unit, const std::string& name)
         }
         else
         {
-            for (auto& candidate : program.m_Units)
+            for (const auto& candidate : program.m_Units)
             {
                 if (candidate->m_Module.m_Name == k_ModName)
                 {
@@ -151,8 +151,8 @@ auto FindConstant(const Module& module, const std::string& name) -> std::expecte
     {
         return std::unexpected("constant lookup before the declare pass");
     }
-    auto found = module.m_ConstantIndex->find(name);
-    return found == module.m_ConstantIndex->end() ? nullptr : &module.m_Constants[found->second];
+    const auto k_Found = module.m_ConstantIndex->find(name);
+    return k_Found == module.m_ConstantIndex->end() ? nullptr : &module.m_Constants[k_Found->second];
 }
 
 auto LookupConstantOrAbort(const Module& module, const std::string& name) -> const Constant*
@@ -175,9 +175,9 @@ auto LookupInterface(Program& program, Unit& unit, const Type& written, Module*&
 {
     std::string name = written.m_Name;
     home = &unit.m_Module;
-    if (auto dot = name.rfind('.'); dot != std::string::npos)
+    if (const auto k_Dot = name.rfind('.'); k_Dot != std::string::npos)
     {
-        std::tie(home, name) = ExactMember(program, unit, name.substr(0, dot), name.substr(dot + 1));
+        std::tie(home, name) = ExactMember(program, unit, name.substr(0, k_Dot), name.substr(k_Dot + 1));
     }
     else if (Module* imported = FindImportedInterface(program, unit, name))
     {

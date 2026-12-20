@@ -36,7 +36,7 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
     parts.m_Decl += module.m_Name;
     parts.m_Decl.push_back('\n');
 
-    auto appendDirectives =
+    const auto k_AppendDirectives =
         [](std::string& dst, const std::vector<BuiltinAnnotation>& list, bool layoutOnly, bool skipLayout)
     {
         for (const auto& a : list)
@@ -75,7 +75,7 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
             }
         }
     };
-    auto appendUserAnns = [](std::string& dst, const std::vector<UserAnnotation>& list)
+    const auto k_AppendUserAnns = [](std::string& dst, const std::vector<UserAnnotation>& list)
     {
         for (const auto& ua : list)
         {
@@ -88,8 +88,8 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
             }
         }
     };
-    auto appendCaps = [&](const Caps& storage, const Type& t, const CapFormulas& formulas, bool isGeneric,
-                          std::string_view kindTag, std::string_view nm)
+    const auto k_AppendCaps = [&](const Caps& storage, const Type& t, const CapFormulas& formulas, bool isGeneric,
+                                  std::string_view kindTag, std::string_view nm)
     {
         parts.m_Layout += kindTag;
         parts.m_Layout += nm;
@@ -132,7 +132,7 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
             parts.m_BorrowExport += formulas.CanonicalText();
         }
     };
-    auto appendCapContracts = [&](const auto& decl)
+    const auto k_AppendCapContracts = [&](const auto& decl)
     {
         if (decl.m_NotShare)
         {
@@ -188,14 +188,14 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
         AppendGenericNames(parts.m_Decl, enumeration.m_Generics);
         parts.m_Decl += " public=";
         AppendSurfaceBool(parts.m_Decl, enumeration.m_PublicSymbol);
-        appendCaps(enumeration.m_Type.Caps(), enumeration.m_Type, enumeration.m_CapFormulas,
-                   !enumeration.m_Generics.empty(), "enum ", enumeration.m_Name);
-        appendCapContracts(enumeration);
+        k_AppendCaps(enumeration.m_Type.Caps(), enumeration.m_Type, enumeration.m_CapFormulas,
+                     !enumeration.m_Generics.empty(), "enum ", enumeration.m_Name);
+        k_AppendCapContracts(enumeration);
         parts.m_Layout += "enum ";
         parts.m_Layout += enumeration.m_Name;
         parts.m_Layout += " drop=";
         AppendSurfaceBool(parts.m_Layout, enumeration.m_Destructor != nullptr);
-        appendDirectives(parts.m_Layout, enumeration.m_Annotations, true, false);
+        k_AppendDirectives(parts.m_Layout, enumeration.m_Annotations, true, false);
         parts.m_Layout.push_back('\n');
         if (enumeration.m_Linear)
         {
@@ -205,8 +205,8 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
         {
             parts.m_Decl += " ref";
         }
-        appendDirectives(parts.m_Decl, enumeration.m_Annotations, false, true);
-        appendUserAnns(parts.m_Decl, enumeration.m_UserAnnotations);
+        k_AppendDirectives(parts.m_Decl, enumeration.m_Annotations, false, true);
+        k_AppendUserAnns(parts.m_Decl, enumeration.m_UserAnnotations);
         parts.m_Decl += " {";
         for (const auto& variant : enumeration.m_Variants)
         {
@@ -215,7 +215,7 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
             {
                 parts.m_Decl += " off";
             }
-            appendUserAnns(parts.m_Decl, variant.m_UserAnnotations);
+            k_AppendUserAnns(parts.m_Decl, variant.m_UserAnnotations);
             parts.m_Decl += variant.m_Wraps ? " wraps{" : "{";
             for (const auto& field : variant.m_Fields)
             {
@@ -224,7 +224,7 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
                 parts.m_Decl += field.m_Type.m_Name.Str();
                 parts.m_Decl += " public=";
                 AppendSurfaceBool(parts.m_Decl, field.m_PublicSymbol);
-                appendUserAnns(parts.m_Decl, field.m_UserAnnotations);
+                k_AppendUserAnns(parts.m_Decl, field.m_UserAnnotations);
                 parts.m_Decl.push_back(';');
             }
             parts.m_Decl.push_back('}');
@@ -238,9 +238,9 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
         AppendGenericNames(parts.m_Decl, structure.m_Generics);
         parts.m_Decl += " public=";
         AppendSurfaceBool(parts.m_Decl, structure.m_PublicSymbol);
-        appendCaps(structure.m_Type.Caps(), structure.m_Type, structure.m_CapFormulas, !structure.m_Generics.empty(),
-                   "struct ", structure.m_Name);
-        appendCapContracts(structure);
+        k_AppendCaps(structure.m_Type.Caps(), structure.m_Type, structure.m_CapFormulas, !structure.m_Generics.empty(),
+                     "struct ", structure.m_Name);
+        k_AppendCapContracts(structure);
         parts.m_Layout += "struct ";
         parts.m_Layout += structure.m_Name;
         parts.m_Layout += " destructor=";
@@ -249,7 +249,7 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
         AppendSurfaceBool(parts.m_Layout, structure.m_CLayout);
         parts.m_Layout += " u=";
         AppendSurfaceBool(parts.m_Layout, structure.m_CUnion);
-        appendDirectives(parts.m_Layout, structure.m_Annotations, true, false);
+        k_AppendDirectives(parts.m_Layout, structure.m_Annotations, true, false);
         if (structure.m_Linear)
         {
             parts.m_Decl += " linear";
@@ -281,8 +281,8 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
                 parts.m_Decl += member.m_Value;
             }
         }
-        appendDirectives(parts.m_Decl, structure.m_Annotations, false, true);
-        appendUserAnns(parts.m_Decl, structure.m_UserAnnotations);
+        k_AppendDirectives(parts.m_Decl, structure.m_Annotations, false, true);
+        k_AppendUserAnns(parts.m_Decl, structure.m_UserAnnotations);
         parts.m_Decl += " {";
         for (const auto& field : structure.m_Fields)
         {
@@ -320,9 +320,9 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
                     }
                 }
             }
-            appendDirectives(parts.m_Layout, field.m_Annotations, true, false);
-            appendDirectives(parts.m_Decl, field.m_Annotations, false, true);
-            appendUserAnns(parts.m_Decl, field.m_UserAnnotations);
+            k_AppendDirectives(parts.m_Layout, field.m_Annotations, true, false);
+            k_AppendDirectives(parts.m_Decl, field.m_Annotations, false, true);
+            k_AppendUserAnns(parts.m_Decl, field.m_UserAnnotations);
             parts.m_Decl.push_back(';');
         }
         parts.m_Decl += "}\n";
@@ -371,8 +371,8 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
         AppendSurfaceBool(parts.m_Decl, g.m_MutableBinding);
         parts.m_Decl += " tls=";
         AppendSurfaceBool(parts.m_Decl, g.m_PerThread);
-        appendDirectives(parts.m_Decl, g.m_Annotations, false, true);
-        appendDirectives(parts.m_Layout, g.m_Annotations, true, false);
+        k_AppendDirectives(parts.m_Decl, g.m_Annotations, false, true);
+        k_AppendDirectives(parts.m_Layout, g.m_Annotations, true, false);
         parts.m_Decl.push_back('\n');
     }
     for (const auto& [k_Name, k_Written] : module.m_StdOnly)
@@ -402,7 +402,7 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
         parts.m_Decl += "interface ";
         parts.m_Decl += interface.m_Name;
         AppendGenericNames(parts.m_Decl, interface.m_Generics);
-        appendDirectives(parts.m_Decl, interface.m_Annotations, false, false);
+        k_AppendDirectives(parts.m_Decl, interface.m_Annotations, false, false);
         parts.m_Decl += " {";
         for (const auto& a : interface.m_Types)
         {
@@ -681,9 +681,9 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
             {
                 parts.m_Decl += " link=";
                 parts.m_Decl += f.m_LinkName;
-                appendDirectives(parts.m_Decl, f.m_Annotations, false, true);
+                k_AppendDirectives(parts.m_Decl, f.m_Annotations, false, true);
             }
-            appendUserAnns(parts.m_Decl, f.m_UserAnnotations);
+            k_AppendUserAnns(parts.m_Decl, f.m_UserAnnotations);
             parts.m_Decl.push_back('\n');
 
             parts.m_BorrowExport += "fn ";

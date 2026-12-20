@@ -26,7 +26,7 @@
 namespace Agni
 {
 
-auto ResolveDestructor(Program& program, Unit& unit, Function& f) -> SemaBailKind
+auto ResolveDestructor(Program& program, const Unit& unit, Function& f) -> SemaBailKind
 {
     const auto k_Key = unit.m_Module.m_Name + '.' + f.m_DestructorTarget;
     auto found = program.m_Structures->find(k_Key);
@@ -34,9 +34,9 @@ auto ResolveDestructor(Program& program, Unit& unit, Function& f) -> SemaBailKin
     Enumeration* enumeration = nullptr;
     if (found == program.m_Structures->end())
     {
-        if (auto e = program.m_Enumerations->find(k_Key); e != program.m_Enumerations->end())
+        if (const auto k_E = program.m_Enumerations->find(k_Key); k_E != program.m_Enumerations->end())
         {
-            enumeration = e->second;
+            enumeration = k_E->second;
         }
     }
     if (f.m_DestructorTarget.find('.') != std::string::npos || (found == program.m_Structures->end() && !enumeration))
@@ -118,27 +118,28 @@ auto ResolveDestructor(Program& program, Unit& unit, Function& f) -> SemaBailKin
 }
 auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
 {
-    auto dot = f.m_ConformanceStatement ? f.m_Name.rfind('.') : f.m_Name.find('.');
-    if (dot != std::string::npos && !f.m_DefaultBodyTemplate)
+    const auto k_Dot = f.m_ConformanceStatement ? f.m_Name.rfind('.') : f.m_Name.find('.');
+    if (k_Dot != std::string::npos && !f.m_DefaultBodyTemplate)
     {
-        auto owner = f.m_Name.substr(0, dot), method = f.m_Name.substr(dot + 1);
-        auto foundIt = program.m_Structures->find(unit.m_Module.m_Name + '.' + owner);
-        Structure* structure = foundIt != program.m_Structures->end() ? foundIt->second : nullptr;
+        const auto k_Owner = f.m_Name.substr(0, k_Dot);
+        const auto k_Method = f.m_Name.substr(k_Dot + 1);
+        const auto k_FoundIt = program.m_Structures->find(unit.m_Module.m_Name + '.' + k_Owner);
+        Structure* structure = k_FoundIt != program.m_Structures->end() ? k_FoundIt->second : nullptr;
         // c5 slice 4: inherent methods on an enum (generic or not) in its module.
         const Enumeration* enumeration = nullptr;
         static const std::vector<Field> k_NoFields;
         if (!f.m_ConformanceStatement && !structure)
         {
-            if (auto e = program.m_Enumerations->find(unit.m_Module.m_Name + '.' + owner);
-                e != program.m_Enumerations->end())
+            if (const auto k_E = program.m_Enumerations->find(unit.m_Module.m_Name + '.' + k_Owner);
+                k_E != program.m_Enumerations->end())
             {
-                enumeration = e->second;
+                enumeration = k_E->second;
             }
         }
         const SealedOwner k_Sealed = f.m_ConformanceStatement || f.m_ConformanceQualifier || structure || enumeration ||
-                                             method.find('.') != std::string::npos
+                                             k_Method.find('.') != std::string::npos
                                          ? SealedOwner::None
-                                         : ClassifySealedOwner(program, unit, owner);
+                                         : ClassifySealedOwner(program, unit, k_Owner);
         if (k_Sealed != SealedOwner::None)
         {
             // R5c.1 (D-R5c.10): sealed std methods on built-in types, only
@@ -146,16 +147,16 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
             if (!unit.m_ShippedStd)
             {
                 std::string message = "methods on the built-in type ";
-                message += owner;
+                message += k_Owner;
                 message += " are sealed (only std defines them); write a free "
                            "function `fn ";
-                message += method;
+                message += k_Method;
                 message += "(..)` instead";
                 return FailNonThrowing(*unit.m_Source, "E0415", message, f.m_Span);
             }
             // The receiver is `self`'s type (references stripped): `T[]` for a
             // view owner, the scalar itself otherwise.
-            Type receiver{owner};
+            Type receiver{k_Owner};
             if (!f.m_Parameters.empty() && f.m_Parameters[0].m_Name == "self")
             {
                 receiver = f.m_Parameters[0].m_Type;
@@ -166,25 +167,25 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
             }
             const bool k_Fits = k_Sealed == SealedOwner::View
                                     ? receiver.m_Form == Type::Form::Array && receiver.m_Length == Type::k_Unsized
-                                : k_Sealed == SealedOwner::Optional   ? receiver.m_Form == Type::Form::Optional
-                                : k_Sealed == SealedOwner::Result     ? receiver.m_Form == Type::Form::Result
-                                : unit.m_BuiltinTypes.contains(owner) ? receiver.StringView()
-                                                                      : receiver == Type{owner};
+                                : k_Sealed == SealedOwner::Optional     ? receiver.m_Form == Type::Form::Optional
+                                : k_Sealed == SealedOwner::Result       ? receiver.m_Form == Type::Form::Result
+                                : unit.m_BuiltinTypes.contains(k_Owner) ? receiver.StringView()
+                                                                        : receiver == Type{k_Owner};
             if (!k_Fits)
             {
                 std::string message = "a sealed method takes self: Self (the "
                                       "built-in ";
-                message += owner;
+                message += k_Owner;
                 message += ')';
                 return FailNonThrowing(*unit.m_Source, "E0102", message, f.m_Span);
             }
             static const std::set<std::string> k_ViewBuiltins{"len", "slice", "as_ptr", "as_mut_ptr"};
-            if (k_Sealed == SealedOwner::View && k_ViewBuiltins.contains(method))
+            if (k_Sealed == SealedOwner::View && k_ViewBuiltins.contains(k_Method))
             {
                 std::string message = "'";
-                message += method;
+                message += k_Method;
                 message += "' is a built-in method of ";
-                message += owner;
+                message += k_Owner;
                 message += " and cannot be redefined";
                 return FailNonThrowing(*unit.m_Source, "E0101", message, f.m_Span);
             }
@@ -192,7 +193,7 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
             f.m_SealedBuiltin = true;
             if (unit.m_ShippedStd)
             {
-                auto& index = program.m_SealedMethods[method];
+                auto& index = program.m_SealedMethods[k_Method];
                 if (std::ranges::find(index, &f) == index.end())
                 {
                     index.push_back(&f);
@@ -201,7 +202,7 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
         }
         else if (f.m_ConformanceStatement)
         {
-            auto target = ResolveStatementMethodTypeNonThrowing(program, unit, f, method);
+            auto target = ResolveStatementMethodTypeNonThrowing(program, unit, f, k_Method);
             if (!target)
             {
                 return target.error();
@@ -212,7 +213,7 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
             }
             else
             {
-                auto reg = RegisterStatementMethodNonThrowing(program, unit, f, owner, method);
+                auto reg = RegisterStatementMethodNonThrowing(program, unit, f, k_Owner, k_Method);
                 if (!reg)
                 {
                     return reg.error();
@@ -220,7 +221,7 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
                 structure = *reg;
             }
         }
-        else if (method.find('.') != std::string::npos || (!structure && !enumeration))
+        else if (k_Method.find('.') != std::string::npos || (!structure && !enumeration))
         {
             if (f.m_ConformanceQualifier)
             {
@@ -228,7 +229,7 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
                 // like the qualifier.
                 return FailNonThrowing(*unit.m_Source, "E0413",
                                        "'" + QualifiedMemberName(f) + "' is not a requirement of a conformance of " +
-                                           owner + " (qualifier names no conformance statement here)",
+                                           k_Owner + " (qualifier names no conformance statement here)",
                                        f.m_Span);
             }
             return FailNonThrowing(*unit.m_Source, "E0111", "methods must be defined on a type in its defining module",
@@ -240,7 +241,7 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
             if (f.m_OwnerGenerics)
             {
                 // D476: the receiver type is the parametric `Pair<A, B>`.
-                Type shape{owner};
+                Type shape{k_Owner};
                 auto args = std::make_shared<std::vector<TypeArgument>>();
                 for (size_t i = 0; i < f.m_OwnerGenerics; ++i)
                 {
@@ -255,7 +256,7 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
             }
             for (const auto& field : enumeration ? k_NoFields : structure->m_Fields)
             {
-                if (field.m_Name == method)
+                if (field.m_Name == k_Method)
                 {
                     return FailNonThrowing(*unit.m_Source, "E0101", "field and method names cannot collide", f.m_Span);
                 }

@@ -70,10 +70,11 @@ void TestLocalBounds()
         Require(k_Deferred && context.m_DeferNonInstance && !associated.m_BoundResolved,
                 "worker mutated the associated bound cache");
     }
-    auto outer = Parameters(unit, {});
-    const TypeParameters k_Scope(program, outer);
+    const auto k_Outer = Parameters(unit, {});
+    const TypeParameters k_Scope(program, k_Outer);
     const auto* resolved = AssociatedTypeBound(program, unit, associated);
-    Require(resolved && resolved->m_PlainBound && associated.m_BoundResolved && ActiveTypeParameters(program) == &outer,
+    Require(resolved && resolved->m_PlainBound && associated.m_BoundResolved &&
+                ActiveTypeParameters(program) == &k_Outer,
             "serial replay lost parameter context or resolved bound");
     {
         const ScopedWorkerContext k_Worker(context);
@@ -86,7 +87,7 @@ void TestLocalBounds()
     AssociatedTypeBound(program, unit, invalid);
     const bool k_Rejected = CurrentThreadBail() == ThreadBailKind::Stop;
     ClearThreadBail();
-    Require(k_Rejected && ActiveTypeParameters(program) == &outer, "failed bound resolution leaked the active scope");
+    Require(k_Rejected && ActiveTypeParameters(program) == &k_Outer, "failed bound resolution leaked the active scope");
 }
 void TestDeclaredBounds()
 {
