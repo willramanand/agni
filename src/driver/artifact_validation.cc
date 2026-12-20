@@ -13,12 +13,13 @@
 #include <utility>
 #include <vector>
 
+#include "base/concurrency/worker_limits.h"
+#include "base/concurrency/worker_pool.h"
 #include "base/digest.h"
 #include "build_cache.hpp"
 #include "c_header.hpp"
 #include "cache/products.h"
 #include "codegen/cgu.hpp"
-#include "base/concurrency/worker_pool.h"
 #include "daemon_cache.hpp"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"
@@ -140,9 +141,9 @@ struct ValidationPass final : ArtifactValidation {
         const size_t std_workers =
             file_request.jobs
                 ? std::min(file_request.jobs, std_candidates.size())
-                : default_workers(std_candidates.size());
+                : DefaultWorkers(std_candidates.size());
         const auto std_escaped =
-            run_pool(std_workers, std_candidates.size(), [&](size_t idx) {
+            RunPool(std_workers, std_candidates.size(), [&](size_t idx) {
               const size_t i = std_candidates[idx];
               std_hits[i] = snapshots.std_cache->materialize_object(
                   artifacts.keys[i], cache_state.store.path(artifacts.keys[i]),
@@ -223,9 +224,9 @@ struct ValidationPass final : ArtifactValidation {
     // Each worker writes only its own slot. A global std lookup can follow a
     // local miss.
     std::vector<ObjectReads> reads(cgu_count);
-    const auto escaped = run_pool(
+    const auto escaped = RunPool(
         file_request.jobs ? std::min(file_request.jobs, cgu_count)
-                          : default_workers(cgu_count),
+                          : DefaultWorkers(cgu_count),
         cgu_count, [&](size_t i) {
           present[i] = entries[i] && cache_state.store.get(
                                          artifacts.keys[i], entries[i]->digest,

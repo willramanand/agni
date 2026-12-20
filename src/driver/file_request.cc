@@ -8,7 +8,7 @@
 #include <string_view>
 #include <utility>
 
-#include "base/concurrency/worker_pool.h"
+#include "base/concurrency/worker_limits.h"
 #include "diagnostic_render.hpp"
 #include "diagnostics/diagnostic.h"
 #include "driver/file_export.h"
@@ -408,7 +408,7 @@ bool FileRequest::ParseLimitOption(const Argument& option, Source& source) {
       source.fail("E0005", "-j takes a positive decimal thread count", {0, 0});
     }
     jobs = *count;
-    set_frontend_jobs(jobs);  // P2 b3: the loader's prefetch too
+    SetFrontendJobs(jobs);  // P2 b3: the loader's prefetch too
   } else {
     return false;
   }

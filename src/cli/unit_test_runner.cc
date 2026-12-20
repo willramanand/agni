@@ -15,12 +15,13 @@
 #include <utility>
 #include <vector>
 
+#include "base/concurrency/worker_limits.h"
+#include "base/concurrency/worker_pool.h"
 #include "cli/program_run.h"
 #include "cli/project_build.h"
 #include "cli/project_options.h"
 #include "cli/project_report.h"
 #include "cli/relay.h"
-#include "base/concurrency/worker_pool.h"
 #include "diagnostic_render.hpp"
 #include "platform/subprocess.h"
 #include "progress.hpp"
@@ -429,7 +430,7 @@ int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
   const size_t workers =
       test_workers > 0
           ? std::min(test_workers, std::max<size_t>(1, parallel_pending.size()))
-          : crux::default_workers(parallel_pending.size());
+          : crux::DefaultWorkers(parallel_pending.size());
   if (!parallel_pending.empty()) {
     if (workers <= 1) {
       run_slice(parallel_pending, 0, parallel_pending.size());
@@ -438,7 +439,7 @@ int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
           std::clamp<size_t>(parallel_pending.size() / (workers * 4), 1, 32);
       const size_t chunk_count = (parallel_pending.size() + chunk - 1) / chunk;
       const auto escaped =
-          crux::run_pool(workers, chunk_count, [&](size_t chunk_idx) {
+          crux::RunPool(workers, chunk_count, [&](size_t chunk_idx) {
             const size_t begin = chunk_idx * chunk;
             const size_t end = std::min(begin + chunk, parallel_pending.size());
             run_slice(parallel_pending, begin, end);

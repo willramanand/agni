@@ -10,10 +10,11 @@
 #include <system_error>
 #include <vector>
 
+#include "base/concurrency/worker_limits.h"
+#include "base/concurrency/worker_pool.h"
 #include "base/digest.h"
 #include "build_cache.hpp"
 #include "cache/products.h"
-#include "base/concurrency/worker_pool.h"
 #include "daemon_cache.hpp"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"
@@ -81,13 +82,13 @@ std::vector<Digest> InputPublication::RecordSources(
     }
   } else {
     for (const auto& error :
-         run_pool(file_request.jobs ? std::min(file_request.jobs, unit_count)
-                                    : default_workers(unit_count),
-                  unit_count, [&](size_t i) {
-                    source_digests[i] = product_digest(
-                        cache_state.secret, program.units[i]->source->text);
-                    return true;
-                  })) {
+         RunPool(file_request.jobs ? std::min(file_request.jobs, unit_count)
+                                   : DefaultWorkers(unit_count),
+                 unit_count, [&](size_t i) {
+                   source_digests[i] = product_digest(
+                       cache_state.secret, program.units[i]->source->text);
+                   return true;
+                 })) {
       if (error) {
         std::rethrow_exception(error);
       }

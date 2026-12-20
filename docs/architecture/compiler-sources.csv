@@ -80,8 +80,12 @@ src/codegen/llvm_api.def,src/backend/llvm/llvm_api.inc,backend/llvm,src/backend/
 src/codegen/llvm_api.hpp,src/backend/llvm/llvm_api.h,backend/llvm,src/backend/llvm/llvm_api.h,7,all,,relocate or retain
 src/codegen/panic_gate.cpp,src/codegen/panic_gate.cpp,partition,src/partition/panic_gate.cc,7,all,crux_codegen,relocate or retain
 src/codegen/panic_gate.hpp,src/codegen/panic_gate.hpp,partition,src/partition/panic_gate.h,7,all,,relocate or retain
-src/codegen/pool.cpp,src/base/concurrency/worker_pool.cc,base/concurrency,src/base/concurrency/worker_pool.cc,3,all,crux_frontend,relocate or retain
-src/codegen/pool.hpp,src/base/concurrency/worker_pool.h,base/concurrency,src/base/concurrency/worker_pool.h,3,all,,relocate or retain
+src/codegen/pool.cpp,src/base/concurrency/jobserver.cc,base/concurrency,src/base/concurrency/jobserver.cc,3,all,agni_concurrency,shared scheduling
+src/codegen/pool.hpp,src/base/concurrency/jobserver.h,base/concurrency,src/base/concurrency/jobserver.h,3,all,,shared scheduling
+src/codegen/pool.cpp,src/base/concurrency/worker_limits.cc,base/concurrency,src/base/concurrency/worker_limits.cc,3,all,agni_concurrency,shared scheduling
+src/codegen/pool.hpp,src/base/concurrency/worker_limits.h,base/concurrency,src/base/concurrency/worker_limits.h,3,all,,shared scheduling
+src/codegen/pool.cpp,src/base/concurrency/worker_pool.cc,base/concurrency,src/base/concurrency/worker_pool.cc,3,all,agni_concurrency,shared scheduling
+src/codegen/pool.hpp,src/base/concurrency/worker_pool.h,base/concurrency,src/base/concurrency/worker_pool.h,3,all,,shared scheduling
 src/codegen/reachability.cpp,src/codegen/reachability.cpp,partition,src/partition/reachability.cc,7,all,crux_codegen,relocate or retain
 src/codegen/reachability.hpp,src/codegen/reachability.hpp,partition,src/partition/reachability.h,7,all,,relocate or retain
 src/command_route.hpp,src/cli/command_route.h,cli,src/cli/command_route.h,5,all,,relocate or retain
@@ -377,7 +381,7 @@ src/project_main.cpp,src/cli/project_options.h,cli,src/cli/project_options.h,5,a
 src/lowering/types.cpp,src/ir/type_shape.cc,ir,src/ir/type_shape.cc,3,all,crux_frontend,share type shape queries
 src/layout.cpp,src/sema/gpu_layout.cc,sema,src/sema/gpu_layout.cc,3,all,crux_frontend,validate GPU layout constraints
 src/layout.hpp,src/sema/gpu_layout.h,sema,src/sema/gpu_layout.h,3,all,,validate GPU layout constraints
-src/source.cpp,src/support/parse_count.cc,support,src/support/parse_count.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/support/parse_count.cc,support,src/support/parse_count.cc,3,all,agni_base,shared bounded decimal parser
 src/source.cpp,src/protocol/json_string.cc,protocol,src/protocol/json_string.cc,3,all,crux-type-tests crux_frontend,split by responsibility
 src/source.cpp,src/syntax/literals.cc,syntax,src/syntax/literals.cc,3,all,crux-type-tests crux_frontend,split by responsibility
 src/source.cpp,src/support/fingerprint.cc,support,src/support/fingerprint.cc,3,all,crux-type-tests crux_frontend,split by responsibility

@@ -1,5 +1,6 @@
 #include "base/cancellation.h"
 #include "base/string_hash.h"
+#include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "config.hpp"
 #include "daemon_cache.hpp"
@@ -559,7 +560,7 @@ class Loader final {
         if (sources || partial) {
             return;
         }
-        size_t workers = frontend_workers(SIZE_MAX);
+        size_t workers = FrontendWorkers(SIZE_MAX);
         if (workers <= 1) {
             return;
         }
@@ -744,7 +745,7 @@ class Loader final {
             if (fetched.empty()) {
                 continue;
             }
-            // A task that throws (out of memory) leaves its guess unanswered, and run_pool skips
+            // A task that throws (out of memory) leaves its guess unanswered, and RunPool skips
             // the indexes after it: `answered` marks the guesses that really finished, and keep()
             // memoizes only those, so the walk asks the filesystem about the rest.
             if (fetched.size() == 1) {
@@ -755,7 +756,7 @@ class Loader final {
                                 // walk refetches on the main thread.
                 }
             } else {
-                (void)run_frontend_pool(std::min(workers, fetched.size()), fetched.size(),
+                (void)RunFrontendPool(std::min(workers, fetched.size()), fetched.size(),
                                         [&](size_t i) {
                                             fetch(fetched[i]);
                                             fetched[i].answered = true;

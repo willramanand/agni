@@ -12,10 +12,11 @@
 #include <unordered_set>
 #include <vector>
 
+#include "base/concurrency/worker_limits.h"
+#include "base/concurrency/worker_pool.h"
 #include "base/digest.h"
 #include "build_cache.hpp"
 #include "codegen/cgu.hpp"
-#include "base/concurrency/worker_pool.h"
 #include "daemon.hpp"
 #include "driver/cache_state.h"
 #include "driver/cgu_artifacts.h"
@@ -90,8 +91,8 @@ void PublishBuiltObjects(const Program& program, const Partition& cgus,
       }
       if (!std_built.empty()) {
         const size_t pub_workers = jobs ? std::min(jobs, std_built.size())
-                                        : default_workers(std_built.size());
-        (void)run_pool(pub_workers, std_built.size(), [&](size_t idx) {
+                                        : DefaultWorkers(std_built.size());
+        (void)RunPool(pub_workers, std_built.size(), [&](size_t idx) {
           const size_t cgu = std_built[idx];
           snapshots.std_cache->publish_object(artifacts.keys[cgu],
                                               artifacts.objects[cgu],

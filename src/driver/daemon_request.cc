@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/concurrency/worker_pool.h"
+#include "base/concurrency/worker_limits.h"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
 #include "diagnostic_render.hpp"
@@ -37,7 +37,7 @@ namespace {
 namespace fs = std::filesystem;
 
 void ResetCompilerGlobals() {
-  set_frontend_jobs(0);
+  SetFrontendJobs(0);
   set_error_limit(default_error_limit);
   set_borrow_work_scale(default_borrow_work_scale);
   clear_package_names();

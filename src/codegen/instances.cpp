@@ -12,6 +12,7 @@
 #include "base/string_hash.h"
 #include "borrow/check.h"
 #include "build_cache.hpp"
+#include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "const_eval.hpp"
 #include "diagnostic_render.hpp"
@@ -6103,7 +6104,7 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
             trace_mat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         size_t par_workers = 0;
         if (!parallel_jobs.empty()) {
-            const size_t max_w = std::max<size_t>(1, physical_cpus());
+            const size_t max_w = std::max<size_t>(1, PhysicalCpus());
             const size_t by_size = std::max<size_t>(1, parallel_jobs.size() / 256);
             const size_t workers = parallel_jobs.size() < 256 ? 1 : std::min(max_w, by_size);
             par_workers = workers;
@@ -6120,7 +6121,7 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
                 std::vector<uint8_t> needs_serial(parallel_jobs.size(), 0);
                 std::vector<const char*> bail_why(parallel_jobs.size(), nullptr);
                 const size_t total_jobs = parallel_jobs.size();
-                const auto escaped = run_pool(workers, workers, [&](size_t w) {
+                const auto escaped = RunPool(workers, workers, [&](size_t w) {
                     const size_t lo = (total_jobs * w) / workers;
                     const size_t hi = (total_jobs * (w + 1)) / workers;
                     auto arena = std::make_shared<AstArena>();

@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "base/concurrency/worker_limits.h"
+#include "base/concurrency/worker_pool.h"
 #include "cli/compiler_transport.h"
 #include "cli/program_run.h"
 #include "cli/project_build.h"
@@ -23,7 +25,6 @@
 #include "cli/test_bundle.h"
 #include "cli/test_inputs.h"
 #include "cli/unit_test_runner.h"
-#include "base/concurrency/worker_pool.h"
 #include "daemon.hpp"
 #include "diagnostic_render.hpp"
 #include "platform/files.h"
@@ -113,7 +114,7 @@ int RunTestCommand(ProjectReport& report, const ProjectBuild& project_build,
                                         ? *crux::parse_count(options.build.jobs)
                                         : 0);
   if (test_workers > 0) {
-    crux::set_frontend_jobs(test_workers);
+    crux::SetFrontendJobs(test_workers);
   }
   // A build failure stops the command. Failed unit tests allow the other
   // programs to run unless --fail-fast was requested.
@@ -174,7 +175,7 @@ int RunTestCommand(ProjectReport& report, const ProjectBuild& project_build,
     const size_t integration_workers =
         test_workers > 0
             ? std::min(test_workers, std::max<size_t>(1, files.size()))
-            : crux::default_workers(files.size());
+            : crux::DefaultWorkers(files.size());
     const bool parallel_integration =
         files.size() > 1 && integration_workers > 1;
     const uint32_t daemon_pool_size =
@@ -218,7 +219,7 @@ int RunTestCommand(ProjectReport& report, const ProjectBuild& project_build,
       }
     };
     const auto escaped =
-        crux::run_pool(integration_workers, files.size(), [&](size_t idx) {
+        crux::RunPool(integration_workers, files.size(), [&](size_t idx) {
           const auto& file = files[idx];
           if (tty_progress) {
             crux::progress::working_on(&labels[idx]);

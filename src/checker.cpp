@@ -11,7 +11,7 @@
 #include "body_result.hpp"
 #include "borrow/check.h"
 #include "capability_graph.hpp"
-#include "base/concurrency/worker_pool.h"
+#include "base/concurrency/worker_limits.h"
 #include "const_eval.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
@@ -35089,7 +35089,7 @@ class Phases {
         }
         const bool allow_parallel = !program.navigating && !any_focused && !program.resolutions &&
                                     !thread_scopes_bound() && parallel_bodies_enabled() &&
-                                    frontend_workers(order.size() * 8 + 16) > 1;
+                                    FrontendWorkers(order.size() * 8 + 16) > 1;
         std::vector<BodyTaskKey> planned_tasks;
         size_t planned_workers = 1;
         if (allow_parallel) {

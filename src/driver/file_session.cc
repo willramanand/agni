@@ -17,11 +17,11 @@
 #include <vector>
 
 #include "analysis/recheck.h"
+#include "base/concurrency/worker_limits.h"
 #include "base/digest.h"
 #include "build_cache.hpp"
 #include "c_header.hpp"
 #include "codegen/cgu.hpp"
-#include "base/concurrency/worker_pool.h"
 #include "codegen/reachability.hpp"
 #include "daemon.hpp"
 #include "driver/artifact_publication.h"
@@ -351,7 +351,7 @@ int FileSession::Execute(FileAttempt attempt) {
     const LinkRuntime runtime(file_request, file_plan, build_identity,
                               cache_state, link_demands, source, staged_runtime,
                               staged_int128, use_persistent_link_cache);
-    const size_t link_threads = default_codegen_workers(
+    const size_t link_threads = DefaultCodegenWorkers(
         SIZE_MAX, file_request.opt_level, file_request.jobs);
     const SharedDependencyPlan shared_plan{
         file_request, file_plan, build_identity, program,

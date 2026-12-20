@@ -829,7 +829,7 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry, const Source& root_
     };
 
     if (unit_count >= 16 && workers > 1) {
-        const auto escaped = run_pool(std::min(workers, unit_count), unit_count, check_unit);
+        const auto escaped = RunPool(std::min(workers, unit_count), unit_count, check_unit);
         for (const auto& e : escaped) {
             if (e) {
                 return false;
@@ -860,7 +860,7 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry, const Source& root_
         return true;
     };
     if (probe_count >= 32 && workers > 1) {
-        const auto escaped = run_pool(std::min(workers, probe_count), probe_count, check_probe);
+        const auto escaped = RunPool(std::min(workers, probe_count), probe_count, check_probe);
         for (const auto& e : escaped) {
             if (e) {
                 return false;

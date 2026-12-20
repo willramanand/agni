@@ -1,5 +1,6 @@
 #include "noop.hpp"
 
+#include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "config.hpp"
 #include "native_tools.hpp"
@@ -905,8 +906,8 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     std::mutex explain_mu;
     size_t first_mismatch = items;
     std::string mismatch_reason;
-    const auto escaped = run_pool(
-        request.jobs ? std::min(request.jobs, items) : default_workers(items), items,
+    const auto escaped = RunPool(
+        request.jobs ? std::min(request.jobs, items) : DefaultWorkers(items), items,
         [&](size_t item) {
             bool equal = false;
             if (item < other_files) {

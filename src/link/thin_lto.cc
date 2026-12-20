@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-#include "base/concurrency/worker_pool.h"
+#include "base/concurrency/worker_limits.h"
 #include "native_tools.hpp"
 
 namespace crux {
@@ -38,7 +38,7 @@ std::vector<std::string> ThinLtoLinkArguments(std::string_view os,
   if (os == "linux") {
     const std::size_t effective_jobs =
         jobs > 0 ? jobs
-                 : default_codegen_workers(
+                 : DefaultCodegenWorkers(
                        std::numeric_limits<std::size_t>::max(), clamped);
     // Note: LLVM-C's LLVMWriteBitcodeToMemoryBuffer writes bitcode without a
     // ModuleSummaryIndex; ld.lld links bitcode without --lto=thin (which

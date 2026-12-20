@@ -13,13 +13,13 @@ namespace {
 bool NestedTasks(bool fallback) {
   const auto caller = std::this_thread::get_id();
   std::atomic<int> completed = 0;
-  const auto outer = crux::run_frontend_pool(2, 4, [&](std::size_t) {
+  const auto outer = crux::RunFrontendPool(2, 4, [&](std::size_t) {
     const auto thread = std::this_thread::get_id();
     if ((thread == caller) != fallback) return false;
     if (!fallback && crux::current_stack_budget() != crux::frontend_stack_size)
       return false;
     std::size_t visits = 0;
-    const auto inner = crux::run_pool(2, 5, [&](std::size_t index) {
+    const auto inner = crux::RunPool(2, 5, [&](std::size_t index) {
       if (thread != std::this_thread::get_id() || index != visits++)
         return false;
       if (index == 2) throw std::logic_error("nested failure");
@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
     const crux::CrashGuard guard(envelope);
     if (mode == "worker") {
       const auto caller = std::this_thread::get_id();
-      crux::run_pool_unthrottled(2, 2, [&](std::size_t i) {
+      crux::RunPoolUnthrottled(2, 2, [&](std::size_t i) {
         if (i == 0 && std::this_thread::get_id() != caller)
           crux::RaiseCrashForTest();
         return true;

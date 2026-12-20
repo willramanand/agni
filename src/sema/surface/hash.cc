@@ -14,8 +14,8 @@
 #include <utility>
 #include <vector>
 
-#include "base/digest.h"
 #include "base/concurrency/worker_pool.h"
+#include "base/digest.h"
 #include "model/function.h"
 #include "model/interface.h"
 #include "model/module.h"
@@ -335,7 +335,7 @@ void precompute_interface_surfaces(const Program& program, size_t workers) {
     return;
   }
   std::vector<PrecomputedSurface> pre(count);
-  const auto errors = run_pool(
+  const auto errors = RunPool(
       std::min(workers, to_compute.size()), to_compute.size(), [&](size_t idx) {
         const size_t at = to_compute[idx];
         PrepareUnitSurface(program, surfaces, at, unit_imports[at], pre[at]);

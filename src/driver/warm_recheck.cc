@@ -12,10 +12,10 @@
 #include "analysis/recheck.h"
 #include "analysis_session.hpp"
 #include "backend/ir_failure.h"
+#include "base/concurrency/worker_limits.h"
 #include "borrow/check.h"
 #include "build_cache.hpp"
 #include "codegen/cgu.hpp"
-#include "base/concurrency/worker_pool.h"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
 #include "diagnostics/diagnostic.h"
@@ -212,7 +212,7 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
   auto candidate = daemon_take_warm_program(warm.key);
   if (!candidate) return warm;
   const std::size_t val_workers =
-      file_request.jobs ? file_request.jobs : default_workers(64);
+      file_request.jobs ? file_request.jobs : DefaultWorkers(64);
   WarmProgramDiff diff;
   bool blocker_clear = true;
   timings.measure("load_modules", [&] {

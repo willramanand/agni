@@ -10,9 +10,10 @@
 #include <utility>
 #include <vector>
 
+#include "base/concurrency/worker_limits.h"
+#include "base/concurrency/worker_pool.h"
 #include "build_cache.hpp"
 #include "codegen/cgu.hpp"
-#include "base/concurrency/worker_pool.h"
 #include "config.hpp"
 #include "daemon_cache.hpp"
 #include "driver/cache_state.h"
@@ -55,13 +56,13 @@ std::vector<std::string> BuildMetadata::FingerprintSources(
     }
   } else {
     for (const auto& error :
-         run_pool(file_request.jobs ? std::min(file_request.jobs, unit_count)
-                                    : default_workers(unit_count),
-                  unit_count, [&](size_t i) {
-                    source_fingerprints[i] =
-                        fingerprint(program.units[i]->source->text);
-                    return true;
-                  })) {
+         RunPool(file_request.jobs ? std::min(file_request.jobs, unit_count)
+                                   : DefaultWorkers(unit_count),
+                 unit_count, [&](size_t i) {
+                   source_fingerprints[i] =
+                       fingerprint(program.units[i]->source->text);
+                   return true;
+                 })) {
       if (error) {
         std::rethrow_exception(error);
       }
@@ -88,8 +89,8 @@ void BuildMetadata::AppendUnits(
   if (need_iface.size() >= 4) {
     const size_t w = file_request.jobs
                          ? std::min(file_request.jobs, need_iface.size())
-                         : default_workers(need_iface.size());
-    for (const auto& error : run_pool(w, need_iface.size(), [&](size_t idx) {
+                         : DefaultWorkers(need_iface.size());
+    for (const auto& error : RunPool(w, need_iface.size(), [&](size_t idx) {
            const size_t u = need_iface[idx];
            const std::string text = interface_text(program.units[u]->module);
            missing_ifaces[u] = {fingerprint(text), text.size()};

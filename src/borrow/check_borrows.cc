@@ -16,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include "base/concurrency/worker_limits.h"
+#include "base/concurrency/worker_pool.h"
 #include "borrow/check.h"
 #include "borrow/engine.h"
 #include "borrow/facts.h"
@@ -26,7 +28,6 @@
 #include "borrow/replay.h"
 #include "borrow/results.h"
 #include "borrow/work.h"
-#include "base/concurrency/worker_pool.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/item_paths.h"
 #include "diagnostics/recovery.h"
@@ -284,7 +285,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     apply_summary_bits(program);
   }
   const ReceiverViewLookup rv_lookup(program);
-  const size_t rv_workers = frontend_workers(order.size());
+  const size_t rv_workers = FrontendWorkers(order.size());
   infer_receiver_views(program, rv_lookup, order, rv_workers);
   if (!root_only && !only_units) {
     // Count package-internal cross-unit receiver-view edges deterministically.
@@ -375,7 +376,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
   // them, so the outcome is always the serial one.
   static const bool liveness_report = ReadLivenessReport();
   const progress::Scope stage(progress::Stage::borrow, order.size());
-  const size_t workers = frontend_workers(order.size());
+  const size_t workers = FrontendWorkers(order.size());
   const bool parallel = workers > 1 && !log && !borrow_facts_sink() &&
                         !engine_override() && !liveness_report &&
                         !thread_scopes_bound();
@@ -412,7 +413,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
       return a < b;
     });
     const bool trace = active_work != nullptr;
-    const auto errors = run_frontend_pool(workers, order.size(), [&](size_t k) {
+    const auto errors = RunFrontendPool(workers, order.size(), [&](size_t k) {
       const size_t i = work_order[k];
       if (trace) {
         // Only adopt a successful worker pass. A serial retry counts its own

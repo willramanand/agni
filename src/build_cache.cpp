@@ -5,6 +5,7 @@
 #include "model/body_effects.h"
 #include "model/type_encoding.h"
 #include "codegen/cgu.hpp"
+#include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "codegen/reachability.hpp"
 #include "daemon_cache.hpp"
@@ -542,7 +543,7 @@ std::vector<std::string> unit_input_digests(const Program& program, size_t worke
     precompute_interface_surfaces(program, workers);
     std::vector<std::string> digests(count);
     std::vector<uint64_t> bytes(count, 0);
-    const auto escaped = run_pool(workers, count, [&](size_t i) {
+    const auto escaped = RunPool(workers, count, [&](size_t i) {
         digests[i] = unit_input_digest(program, i, &bytes[i]);
         return true;
     });
@@ -3101,9 +3102,9 @@ PartitionMemoKeyInfo compute_partition_memo_key(const Digest& secret, const Prog
         }
     }
     if (!missing_units.empty()) {
-        precompute_interface_surfaces(program, default_workers(missing_units.size()));
+        precompute_interface_surfaces(program, DefaultWorkers(missing_units.size()));
         const auto escaped =
-            run_pool(default_workers(missing_units.size()), missing_units.size(), [&](size_t idx) {
+            RunPool(DefaultWorkers(missing_units.size()), missing_units.size(), [&](size_t idx) {
                 const size_t u = missing_units[idx];
                 info.unit_placements[u] = unit_placement_digest(secret, program, u, summary_reach);
                 return true;
@@ -3118,7 +3119,7 @@ PartitionMemoKeyInfo compute_partition_memo_key(const Digest& secret, const Prog
     if (!candidate) {
         info.unit_inputs.resize(n);
         if (n > 0) {
-            const auto raw_inputs = unit_input_digests(program, default_workers(n));
+            const auto raw_inputs = unit_input_digests(program, DefaultWorkers(n));
             for (size_t u = 0; u < n; ++u) {
                 info.unit_inputs[u] = digest_from_raw(raw_inputs[u]);
             }

@@ -11,6 +11,7 @@
 // instance deduplication, symbols, and effect logs remain byte-identical across `--jobs 1` and
 // `--jobs N`.
 
+#include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
@@ -65,7 +66,7 @@ inline size_t body_check_workers(size_t task_count, size_t explicit_jobs = 0) {
     if (explicit_jobs > 0) {
         return std::min(explicit_jobs, task_count);
     }
-    return std::max<size_t>(1, frontend_workers(task_count));
+    return std::max<size_t>(1, FrontendWorkers(task_count));
 }
 
 // Deterministic identity and reserved local symbol budget for one function body task.
@@ -402,7 +403,7 @@ merge_body_results(Program& program, std::vector<BodyResult>& results,
     return stats;
 }
 
-// Dispatches `tasks` across up to `workers` frontend worker threads (`run_frontend_pool`), writing
+// Dispatches `tasks` across up to `workers` frontend worker threads (`RunFrontendPool`), writing
 // each task into its disjoint pre-allocated `BodyResult` slot, rethrowing any non-`Stop` failure in
 // task order, and merging deterministically in `(unit_index, is_synthesized, decl_index)` order.
 template <typename TaskFn>
@@ -419,7 +420,7 @@ BodyMergeStats run_parallel_body_checks(
 
     const size_t workers = body_check_workers(keys.size(), explicit_jobs);
     const std::vector<std::exception_ptr> exceptions =
-        run_frontend_pool(workers, keys.size(), [&](size_t idx) -> bool {
+        RunFrontendPool(workers, keys.size(), [&](size_t idx) -> bool {
             try {
                 run_one(local_results[idx]);
             } catch (const Stop&) {

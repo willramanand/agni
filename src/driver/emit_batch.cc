@@ -19,6 +19,7 @@
 #include "backend/llvm/sink_check.h"
 #include "backend/llvm/targets.h"
 #include "backend/x64/emit_x64.h"
+#include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "build_cache.hpp"
 #include "c_header.hpp"
@@ -233,9 +234,9 @@ void EmissionBatch::Run(FileSession& session,
     bool slow_spin_done = false;
     timings.measure("cgu_codegen", [&] {
       if (!fast_candidates.empty()) {
-        const std::size_t fast_workers = default_codegen_workers(
+        const std::size_t fast_workers = DefaultCodegenWorkers(
             fast_candidates.size(), file_request.opt_level, file_request.jobs);
-        const auto fast_escaped = run_frontend_pool(
+        const auto fast_escaped = RunFrontendPool(
             fast_workers, fast_candidates.size(), [&](std::size_t idx) {
               const std::size_t cgu = fast_candidates[idx];
               auto& outcome = outcomes[cgu];
@@ -289,7 +290,7 @@ void EmissionBatch::Run(FileSession& session,
                          [&](std::size_t a, std::size_t b) {
                            return miss_weights[a] > miss_weights[b];
                          });
-        const std::size_t workers = default_codegen_workers(
+        const std::size_t workers = DefaultCodegenWorkers(
             llvm_misses.size(), file_request.opt_level, file_request.jobs);
         if (workers > 1) {
           WarmLlvmParallelEmit(
@@ -301,10 +302,10 @@ void EmissionBatch::Run(FileSession& session,
               DriverLlvmPool());
         }
         // Codegen lowers recursive AST/ConstEval/Borrow/Type graphs sized for
-        // the 256 MiB frontend stack (matching `-j 1`); use run_frontend_pool
+        // the 256 MiB frontend stack (matching `-j 1`); use RunFrontendPool
         // so parallel `-j N` builds never overflow an 8 MiB worker stack.
-        const auto llvm_escaped = run_frontend_pool(
-            workers, llvm_misses.size(), [&](std::size_t idx) {
+        const auto llvm_escaped =
+            RunFrontendPool(workers, llvm_misses.size(), [&](std::size_t idx) {
               const std::size_t cgu = llvm_misses[idx];
               const progress::Step step(nullptr);
               return build_cgu(cgu, !slow_spin_done && idx == 0);

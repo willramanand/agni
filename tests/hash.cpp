@@ -25,6 +25,8 @@
 #include "link/dev_partition.h"
 #include "link/link_plan.h"
 #include "link/std_bundle.h"
+#include "base/concurrency/jobserver.h"
+#include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "codegen/reachability.hpp"
 #include "compiler_identity.hpp"
@@ -1867,23 +1869,23 @@ int deep(const fs::path& entry_path) {
     require(source.diagnostics.empty(), "deep: diagnostics reported");
     return 0;
 }
-// default_workers / default_codegen_workers follow process CPU affinity (taskset / start /affinity)
+// DefaultWorkers / DefaultCodegenWorkers follow process CPU affinity (taskset / start /affinity)
 // and leave headroom on high-core hosts: pinned to one CPU, the default is one worker.
 int workers(const fs::path& /*unused*/) {
-    require(crux::available_cpus() >= 1, "workers: available_cpus() is 0");
-    require(crux::physical_cpus() >= 1, "workers: physical_cpus() is 0");
-    const size_t def = crux::default_workers(1u << 20);
-    require(def >= 1 && def <= crux::available_cpus(),
+    require(crux::AvailableCpus() >= 1, "workers: available_cpus() is 0");
+    require(crux::PhysicalCpus() >= 1, "workers: physical_cpus() is 0");
+    const size_t def = crux::DefaultWorkers(1u << 20);
+    require(def >= 1 && def <= crux::AvailableCpus(),
             "workers: default_workers(huge) out of [1, available_cpus()]");
-    const size_t cg0 = crux::default_codegen_workers(1u << 20, 0);
-    const size_t cg2 = crux::default_codegen_workers(1u << 20, 2);
-    require(cg0 >= 1 && cg0 <= crux::available_cpus(),
+    const size_t cg0 = crux::DefaultCodegenWorkers(1u << 20, 0);
+    const size_t cg2 = crux::DefaultCodegenWorkers(1u << 20, 2);
+    require(cg0 >= 1 && cg0 <= crux::AvailableCpus(),
             "workers: default_codegen_workers(O0) out of range");
-    require(cg2 >= 1 && cg2 <= crux::available_cpus(),
+    require(cg2 >= 1 && cg2 <= crux::AvailableCpus(),
             "workers: default_codegen_workers(O2) out of range");
-    require(crux::default_codegen_workers(64, 0, 5) == 5,
+    require(crux::DefaultCodegenWorkers(64, 0, 5) == 5,
             "workers: explicit_jobs override ignored");
-    require(crux::default_workers(0) == 1, "workers: default_workers(0) != 1");
+    require(crux::DefaultWorkers(0) == 1, "workers: default_workers(0) != 1");
 #ifdef _WIN32
     require(SetProcessAffinityMask(GetCurrentProcess(), 1) != 0, "workers: SetProcessAffinityMask");
 #elif defined(__linux__)
@@ -1902,9 +1904,9 @@ int workers(const fs::path& /*unused*/) {
     std::printf("ok workers (no affinity API checked)\n");
     return 0;
 #endif
-    require(crux::available_cpus() == 1, "workers: pinned to one CPU, available_cpus() != 1");
-    require(crux::default_workers(64) == 1, "workers: pinned to one CPU, default_workers(64) != 1");
-    require(crux::default_codegen_workers(64, 0) == 1,
+    require(crux::AvailableCpus() == 1, "workers: pinned to one CPU, available_cpus() != 1");
+    require(crux::DefaultWorkers(64) == 1, "workers: pinned to one CPU, default_workers(64) != 1");
+    require(crux::DefaultCodegenWorkers(64, 0) == 1,
             "workers: pinned to one CPU, default_codegen_workers(64, 0) != 1");
     std::printf("ok workers\n");
     return 0;
@@ -1916,7 +1918,7 @@ int pool(const fs::path& /*unused*/) {
         constexpr size_t count = 16;
         std::vector<size_t> values(count, 0);
         std::vector<size_t> budgets(count, 0);
-        const auto errors = crux::run_pool(4, count, [&](size_t i) {
+        const auto errors = crux::RunPool(4, count, [&](size_t i) {
             values[i] = (i + 1) * 3;
             budgets[i] = crux::current_stack_budget();
             return true;
@@ -1932,7 +1934,7 @@ int pool(const fs::path& /*unused*/) {
     {
         constexpr size_t count = 6;
         std::vector<size_t> budgets(count, 0);
-        const auto errors = crux::run_frontend_pool(4, count, [&](size_t i) {
+        const auto errors = crux::RunFrontendPool(4, count, [&](size_t i) {
             budgets[i] = crux::current_stack_budget();
             return true;
         });
@@ -1942,11 +1944,11 @@ int pool(const fs::path& /*unused*/) {
                     "pool: frontend worker did not have frontend_stack_size budget");
         }
     }
-    // 3. Re-entrant run_pool and run_frontend_pool inside a pool worker must never deadlock.
+    // 3. Re-entrant RunPool and RunFrontendPool inside a pool worker must never deadlock.
     {
         std::atomic<int> nested_sum{0};
-        const auto outer_errors = crux::run_pool(4, 4, [&](size_t i) {
-            const auto inner_errors = crux::run_pool(4, 3, [&](size_t j) {
+        const auto outer_errors = crux::RunPool(4, 4, [&](size_t i) {
+            const auto inner_errors = crux::RunPool(4, 3, [&](size_t j) {
                 nested_sum.fetch_add(static_cast<int>(i * 10 + j + 1), std::memory_order_relaxed);
                 return true;
             });
@@ -1964,7 +1966,7 @@ int pool(const fs::path& /*unused*/) {
     // 4. Exception propagation & early failure stop.
     {
         std::vector<int> ran(8, 0);
-        const auto errors = crux::run_pool(4, 8, [&](size_t i) {
+        const auto errors = crux::RunPool(4, 8, [&](size_t i) {
             ran[i] = 1;
             if (i == 2) {
                 throw std::runtime_error("boom-2");
@@ -1988,9 +1990,9 @@ int jobserver_leak(const fs::path& path) {
     // Intentionally leak held JobserverSlot locks by terminating without running destructors:
     // the OS kernel must immediately reclaim every LockFileEx / flock lock.
     auto* server = new crux::Jobserver(path, 3);
-    require(server->enabled(), "jobserver-leak: server not enabled");
+    require(server->Enabled(), "jobserver-leak: server not enabled");
     auto* slots = new crux::JobserverSlot(*server, 3);
-    require(slots->count() == 3, "jobserver-leak: failed to acquire all 3 slots");
+    require(slots->Count() == 3, "jobserver-leak: failed to acquire all 3 slots");
 #ifdef _WIN32
     TerminateProcess(GetCurrentProcess(), 0);
 #endif
@@ -2000,14 +2002,14 @@ int jobserver_leak(const fs::path& path) {
 int jobserver(const fs::path& path) {
     // 1. All 3 slots must be available immediately even after jobserver-leak terminated abruptly.
     crux::Jobserver server(path, 3);
-    require(server.enabled(), "jobserver: server not enabled");
+    require(server.Enabled(), "jobserver: server not enabled");
     {
         crux::JobserverSlot s1(server, 2);
-        require(s1.count() == 2, "jobserver: expected 2 slots for s1");
+        require(s1.Count() == 2, "jobserver: expected 2 slots for s1");
         crux::JobserverSlot s2(server, 4);
-        require(s2.count() == 1, "jobserver: expected only 1 remaining slot for s2");
+        require(s2.Count() == 1, "jobserver: expected only 1 remaining slot for s2");
         crux::JobserverSlot s3(server, 2);
-        require(s3.count() == 0, "jobserver: expected 0 remaining slots for s3");
+        require(s3.Count() == 0, "jobserver: expected 0 remaining slots for s3");
     }
     // 2. Concurrent intra-process threads must never oversubscribe total held slots > 3.
     {
@@ -2020,7 +2022,7 @@ int jobserver(const fs::path& path) {
             threads.emplace_back([&] {
                 for (int round = 0; round < 32; ++round) {
                     crux::JobserverSlot slot(server, 2);
-                    const size_t n = slot.count();
+                    const size_t n = slot.Count();
                     total_acquired.fetch_add(n, std::memory_order_relaxed);
                     const size_t cur = live.fetch_add(n, std::memory_order_acq_rel) + n;
                     size_t seen = peak.load(std::memory_order_relaxed);
@@ -2039,20 +2041,20 @@ int jobserver(const fs::path& path) {
     // 3. After all threads release, full capacity (3) is restored.
     {
         crux::JobserverSlot all(server, 3);
-        require(all.count() == 3, "jobserver: full capacity not restored after release");
+        require(all.Count() == 3, "jobserver: full capacity not restored after release");
     }
-    // 4. Dynamic try_acquire_one / release_one matches remaining capacity.
+    // 4. Dynamic TryAcquireOne / release_one matches remaining capacity.
     {
         crux::JobserverSlot held(server, 2);
-        require(held.count() == 2, "jobserver: expected 2 slots held");
-        auto s1 = server.try_acquire_one();
+        require(held.Count() == 2, "jobserver: expected 2 slots held");
+        auto s1 = server.TryAcquireOne();
         require(s1.has_value(), "jobserver: expected 1 remaining slot via try_acquire_one");
-        auto s2 = server.try_acquire_one();
+        auto s2 = server.TryAcquireOne();
         require(!s2.has_value(), "jobserver: expected no remaining slot via try_acquire_one");
-        server.release_one(*s1);
-        auto s3 = server.try_acquire_one();
+        server.ReleaseOne(*s1);
+        auto s3 = server.TryAcquireOne();
         require(s3.has_value(), "jobserver: expected released slot to be re-acquirable");
-        server.release_one(*s3);
+        server.ReleaseOne(*s3);
     }
     std::printf("ok jobserver\n");
     return 0;
@@ -2060,9 +2062,9 @@ int jobserver(const fs::path& path) {
 
 int jobserver_hold(const fs::path& path) {
     crux::Jobserver server(path, 3);
-    require(server.enabled(), "jobserver-hold: server not enabled");
+    require(server.Enabled(), "jobserver-hold: server not enabled");
     crux::JobserverSlot slots(server, 3);
-    require(slots.count() == 3, "jobserver-hold: failed to acquire all 3 slots");
+    require(slots.Count() == 3, "jobserver-hold: failed to acquire all 3 slots");
     std::printf("held\n");
     std::fflush(stdout);
     // Hold all 3 slots until the test driver closes stdin (deterministic handshake).
@@ -2081,7 +2083,7 @@ int jobserver_dynamic(const fs::path& sig_dir) {
     std::set<std::thread::id> tids;
     std::atomic<int> first{0};
     size_t tids_before_release = 0;
-    const auto errors = crux::run_pool(4, 12, [&](size_t) {
+    const auto errors = crux::RunPool(4, 12, [&](size_t) {
         {
             std::lock_guard lock(tids_mutex);
             tids.insert(std::this_thread::get_id());

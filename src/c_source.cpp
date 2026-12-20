@@ -1,5 +1,6 @@
 #include "c_source.hpp"
 
+#include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "config.hpp"
 #include "git_source.hpp"
@@ -789,7 +790,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
 
                 if (pending.size() >= 2) {
                     const auto exceptions =
-                        run_pool(default_workers(pending.size()), pending.size(), compile_tu);
+                        RunPool(DefaultWorkers(pending.size()), pending.size(), compile_tu);
                     for (const auto& ex : exceptions) {
                         if (ex) {
                             std::rethrow_exception(ex);

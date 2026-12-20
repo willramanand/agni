@@ -504,11 +504,10 @@ void infer_receiver_views(Program& program, const ReceiverViewLookup& lookup,
     }
   };
   if (workers > 1 && order.size() >= 4 && !thread_scopes_bound()) {
-    const auto errors =
-        run_frontend_pool(workers, order.size(), [&](size_t oi) {
-          scan_unit(oi);
-          return true;
-        });
+    const auto errors = RunFrontendPool(workers, order.size(), [&](size_t oi) {
+      scan_unit(oi);
+      return true;
+    });
     for (const auto& err : errors) {
       if (err) {
         std::rethrow_exception(err);

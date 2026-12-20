@@ -12,11 +12,11 @@
 #include <utility>
 #include <vector>
 
+#include "base/concurrency/worker_limits.h"
 #include "base/digest.h"
 #include "build_cache.hpp"
 #include "codegen/cgu.hpp"
 #include "codegen/instances.hpp"
-#include "base/concurrency/worker_pool.h"
 #include "codegen/reachability.hpp"
 #include "daemon_cache.hpp"
 #include "driver/file_plan.h"
@@ -102,7 +102,7 @@ void VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& file_request,
       unit_inputs = unit_input_digests(program,
                                        file_request.jobs
                                            ? std::min(file_request.jobs, units)
-                                           : default_workers(units),
+                                           : DefaultWorkers(units),
                                        &timings.counters.bytes_hashed);
       for (std::size_t u = 0; u < units; ++u) {
         if (summaries->skips(u) &&
