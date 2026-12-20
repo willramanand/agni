@@ -721,6 +721,10 @@ src/cache/snapshot/model_reader.cc,src/cache/snapshot/ModelReaderFunctions.cpp,c
 src/cache/snapshot/model_reader.cc,src/cache/snapshot/ModelReaderDecls.cpp,cache/snapshot,src/cache/snapshot/ModelReaderDecls.cpp,7,all,crux_frontend,decode fields structures cap formulas enums and associated items
 src/std_snapshot.cpp,src/cache/snapshot/model_writer.h,cache/snapshot,src/cache/snapshot/model_writer.h,7,all,,split by responsibility
 src/std_snapshot.cpp,src/cache/snapshot/model_writer.cc,cache/snapshot,src/cache/snapshot/model_writer.cc,7,all,crux_frontend,split by responsibility
+src/cache/snapshot/model_writer.cc,src/cache/snapshot/ModelWriterTypes.cpp,cache/snapshot,src/cache/snapshot/ModelWriterTypes.cpp,7,all,crux_frontend,encode target predicates annotations types generic params store plans and instance calls
+src/cache/snapshot/model_writer.cc,src/cache/snapshot/ModelWriterExprs.cpp,cache/snapshot,src/cache/snapshot/ModelWriterExprs.cpp,7,all,crux_frontend,encode expressions match patterns arms and statements
+src/cache/snapshot/model_writer.cc,src/cache/snapshot/ModelWriterFunctions.cpp,cache/snapshot,src/cache/snapshot/ModelWriterFunctions.cpp,7,all,crux_frontend,encode receiver views and functions
+src/cache/snapshot/model_writer.cc,src/cache/snapshot/ModelWriterDecls.cpp,cache/snapshot,src/cache/snapshot/ModelWriterDecls.cpp,7,all,crux_frontend,encode fields structures cap formulas enums and associated items
 src/std_snapshot.hpp,src/cache/snapshot/references.h,cache/snapshot,src/cache/snapshot/references.h,7,all,,split by responsibility
 src/checker.cpp,src/sema/passes/language_items.h,sema,src/sema/passes/language_items.h,6,all,,bind shipped declaration roles before checking units
 src/checker.cpp,src/sema/passes/language_items.cc,sema,src/sema/passes/language_items.cc,6,all,crux_frontend,bind shipped declaration roles before checking units
