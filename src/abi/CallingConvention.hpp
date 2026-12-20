@@ -4,7 +4,7 @@
 #include <optional>
 #include <string_view>
 
-namespace crux
+namespace Agni
 {
 // Stored by the model and the syntax codec. Preserve the byte values even when
 // the target-specific mapping to native calling conventions changes.
@@ -18,6 +18,6 @@ enum class Abi : std::uint8_t
 };
 
 // The source spelling (`C`, `sysv64`, ..), and back (nullopt for an unknown name).
-const char* abi_name(Abi abi);
-std::optional<Abi> parse_abi(std::string_view name);
-} // namespace crux
+const char* AbiName(Abi abi);
+std::optional<Abi> ParseAbi(std::string_view name);
+} // namespace Agni

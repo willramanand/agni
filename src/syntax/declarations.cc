@@ -969,7 +969,7 @@ Module Parser::ParseModule() {
         const auto abi_token = Take();
         f.abi = AbiWord(keyword.text, abi_token);
         c_storage = keyword.text == "extern" && (At("let") || At("var"));
-        if (c_storage && f.abi != Abi::C) {
+        if (c_storage && f.abi != Agni::Abi::C) {
           source_.fail(
               "E0610",
               "C storage takes no calling convention: write `extern C " +

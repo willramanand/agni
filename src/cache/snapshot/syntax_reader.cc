@@ -1159,11 +1159,11 @@ struct AstDecoder {
       f.borrow_field[i] = static_cast<size_t>(r.ReadVarUint());
     }
     const uint8_t abi_raw = r.ReadU8();
-    if (r.failed_ || abi_raw > static_cast<uint8_t>(Abi::VectorCall)) {
+    if (r.failed_ || abi_raw > static_cast<uint8_t>(Agni::Abi::VectorCall)) {
       r.Fail();
       return;
     }
-    f.abi = static_cast<Abi>(abi_raw);
+    f.abi = static_cast<Agni::Abi>(abi_raw);
     f.dyn_slot = static_cast<int>(r.ReadVarInt());
     if (r.ReadBool()) {
       f.borrow_source = static_cast<size_t>(r.ReadVarUint());

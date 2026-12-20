@@ -525,7 +525,7 @@ bool Parser::UserAnnotationAttachable() const {
   }
   if ((tokens_[at_token].text == "extern" ||
        tokens_[at_token].text == "export") &&
-      at_token + 2 < tokens_.size() && parse_abi(tokens_[at_token + 1].text) &&
+      at_token + 2 < tokens_.size() && Agni::ParseAbi(tokens_[at_token + 1].text) &&
       (tokens_[at_token + 2].text == "fn" ||
        (tokens_[at_token + 2].text == "unsafe" &&
         at_token + 3 < tokens_.size() && tokens_[at_token + 3].text == "fn"))) {
@@ -592,7 +592,7 @@ bool Parser::DirectiveAttachable() const {
     if ((tokens_[at_token].text == "extern" ||
          tokens_[at_token].text == "export") &&
         at_token + 2 < tokens_.size() &&
-        parse_abi(tokens_[at_token + 1].text) &&
+        Agni::ParseAbi(tokens_[at_token + 1].text) &&
         (tokens_[at_token + 2].text == "let" ||
          tokens_[at_token + 2].text == "var" ||
          tokens_[at_token + 2].text == "fn" ||
@@ -637,7 +637,7 @@ bool Parser::DirectiveAttachable() const {
   // `extern` / `export C fn` and `extern C let / var` take `@link::name`.
   if ((tokens_[at_token].text == "extern" ||
        tokens_[at_token].text == "export") &&
-      at_token + 2 < tokens_.size() && parse_abi(tokens_[at_token + 1].text) &&
+      at_token + 2 < tokens_.size() && Agni::ParseAbi(tokens_[at_token + 1].text) &&
       (tokens_[at_token + 2].text == "let" ||
        tokens_[at_token + 2].text == "var" ||
        tokens_[at_token + 2].text == "fn" ||

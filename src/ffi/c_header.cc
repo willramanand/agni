@@ -400,7 +400,7 @@ class Writer {
         return Declare(*t.element, inner + "[" + std::to_string(t.length) + "]",
                        false, constant);
       case Type::FnPointer: {
-        if (!t.c_fn_pointer() || t.fn_abi() != Abi::C) {
+        if (!t.c_fn_pointer() || t.fn_abi() != Agni::Abi::C) {
           Refuse("only `extern C fn` pointers cross into C");
         }
         std::string params;
@@ -555,7 +555,7 @@ class Writer {
   }
 
   std::string Prototype(const Unit& unit, const Function& f) {
-    if (f.abi != Abi::C) {
+    if (f.abi != Agni::Abi::C) {
       Refuse("only the C calling convention is spelled");
     }
     std::string params;

@@ -26,14 +26,14 @@ namespace crux {
 // H6.1 (spec 15): an `extern <abi>` signature names a convention the target has
 // (E0608). H6.1b: vectorcall records and `i128` pass by value (HFA / HVA rule,
 // lowering/c_abi.cpp).
-void CheckCallingConvention(const Program& program, Source& source, Abi abi,
+void CheckCallingConvention(const Program& program, Source& source, Agni::Abi abi,
                             Span span) {
-  if (!program.target || abi == Abi::C) {
+  if (!program.target || abi == Agni::Abi::C) {
     return;
   }
   if (const char* why = abi_unsupported(*program.target, abi)) {
     source.fail("E0608",
-                std::string("calling convention '") + abi_name(abi) +
+                std::string("calling convention '") + Agni::AbiName(abi) +
                     "' is not available on target " + program.target->name +
                     ": " + why,
                 span);
@@ -72,7 +72,7 @@ bool CStorageFits(Program& program, Unit& unit, const Type& resolved,
 // target C scalars, `c_bool`, raw pointers; a void (or `never`) result.
 // `written` = the parsed parameter types then the result, before resolution: a
 // written native `bool` is refused.
-void CheckCSignatureType(Program& program, Unit& unit, Abi abi,
+void CheckCSignatureType(Program& program, Unit& unit, Agni::Abi abi,
                          const Type& resolved, const Type& spelled, Span span,
                          bool result) {
   const bool native_bool = SpellsNativeBool(program, unit, spelled);

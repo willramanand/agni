@@ -486,7 +486,7 @@ class Parser {
   // H6.1 (spec 15): the ABI name after `extern` / `export` (`C`, `sysv64`,
   // `win64`, `efiapi`, `vectorcall`); whether the target supports it is the
   // checker's call (E0608 there too).
-  Abi AbiWord(const std::string& keyword, const Token& word);
+  Agni::Abi AbiWord(const std::string& keyword, const Token& word);
   Type ParseCallableResult(FailsOwner owner);
   Type ParseTypeAtom(FailsOwner owner);
   Type ParseType(FailsOwner owner = FailsOwner::kCallable);

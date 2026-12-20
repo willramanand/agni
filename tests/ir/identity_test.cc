@@ -37,12 +37,12 @@ int main() try {
         "g$gcb1fa8a27ea12f0727aa8068e0a44021");
   // A function pointer's result alone cannot distinguish its signature.
   Check(program,
-        crux::Type::function_pointer({}, i32, false, false, crux::Abi::C),
+        crux::Type::function_pointer({}, i32, false, false, Agni::Abi::C),
         {2855513171919605352ULL, 18374127352522003232ULL},
         {838849030970339037ULL, 1924281366994899876ULL},
         "g$g9ddc8e2c5b3d555e87db35d5e0aa367a");
   Check(program,
-        crux::Type::function_pointer({i32}, i32, false, false, crux::Abi::C),
+        crux::Type::function_pointer({i32}, i32, false, false, Agni::Abi::C),
         {6298787451436821283ULL, 10784211657386018713ULL},
         {11893453867683328553ULL, 11243727141899329237ULL},
         "g$g8ccdb96986861ce6a7bc0ac629059574");

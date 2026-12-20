@@ -2,8 +2,8 @@
 
 #include <initializer_list>
 
-namespace crux {
-const char* abi_name(Abi abi) {
+namespace Agni {
+const char* AbiName(Abi abi) {
     switch (abi) {
     case Abi::C:
         return "C";
@@ -18,12 +18,12 @@ const char* abi_name(Abi abi) {
     }
     return "C";
 }
-std::optional<Abi> parse_abi(std::string_view name) {
+std::optional<Abi> ParseAbi(std::string_view name) {
     for (const Abi abi : {Abi::C, Abi::SysV64, Abi::Win64, Abi::EfiApi, Abi::VectorCall}) {
-        if (name == abi_name(abi)) {
+        if (name == AbiName(abi)) {
             return abi;
         }
     }
     return std::nullopt;
 }
-} // namespace crux
+} // namespace Agni

@@ -546,7 +546,7 @@ Callee Backend::c_signature(const Function& f) {
     // H6.1b (clang WinX86_64ABIInfo, IsVectorCall): an HFA / HVA result comes back in XMM0-3
     // as its literal shape; parameters get theirs from vectorcall_params.
     const bool vectorcall =
-        f.abi == Abi::VectorCall && std::string_view(program.target->arch) == "x86_64";
+        f.abi == Agni::Abi::VectorCall && std::string_view(program.target->arch) == "x86_64";
     const auto result_hfa =
         vectorcall && memory(f.result) ? homogeneous(f.result, true) : std::nullopt;
     const auto result = result_hfa

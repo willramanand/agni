@@ -138,15 +138,15 @@ bool c_bool_zeroext(const TargetDescription& target);
 enum class CAggregateRule { Win64, SysV, Aapcs64, Unsupported };
 CAggregateRule c_aggregate_rule(const TargetDescription& target);
 // Why `abi` has no meaning on `target` (E0608 text), or null when it does.
-const char* abi_unsupported(const TargetDescription& target, Abi abi);
+const char* abi_unsupported(const TargetDescription& target, Agni::Abi abi);
 // The record rule, small-integer extension and `_Bool` extension of `abi` on `target` (the
-// target's own C rule for Abi::C).
-CAggregateRule c_aggregate_rule(const TargetDescription& target, Abi abi);
-bool c_extends_small_integers(const TargetDescription& target, Abi abi);
+// target's own C rule for Agni::Abi::C).
+CAggregateRule c_aggregate_rule(const TargetDescription& target, Agni::Abi abi);
+bool c_extends_small_integers(const TargetDescription& target, Agni::Abi abi);
 // The LLVM calling convention id of `abi` on `target`: 0 (the C default) when it is the
 // target's C convention (D-H6.1: no attribute then, as clang), else x86_64_sysvcc 78 / win64cc
 // 79 / x86_vectorcallcc 80.
-unsigned abi_call_conv(const TargetDescription& target, Abi abi);
+unsigned abi_call_conv(const TargetDescription& target, Agni::Abi abi);
 // R6a.8 (D988): a system library named by `agni.toml [target.<alias>] libraries` or Agni
 // `--link-lib=`: `[A-Za-z0-9_.+-]+`, at most `max_link_library_name` bytes, no leading `-` or
 // `.` (never a linker flag, a path or `..`). The list holds at most `max_link_libraries`.

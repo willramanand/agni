@@ -134,7 +134,7 @@ bool EncodeSummaryTypeInto(const Program& program, const Type& type,
       out.push_back('F');
       out.push_back(type.c_fn_pointer() ? '1' : '0');
       out.push_back(type.c_variadic() ? '1' : '0');
-      AppendLenPrefixed(out, abi_name(type.fn_abi()));
+      AppendLenPrefixed(out, Agni::AbiName(type.fn_abi()));
       AppendLenPrefixed(out, std::to_string(type.params->size()));
       for (const auto& p : *type.params) {
         if (!EncodeSummaryTypeInto(program, p, out, depth + 1)) {

@@ -242,7 +242,7 @@ std::optional<Type> EffectReplay::DecodeType(std::string_view& cur,
       }
       cur.remove_prefix(2);
       const auto abi_sv = TakeLenPrefixed(cur);
-      const auto abi = abi_sv ? parse_abi(*abi_sv) : std::nullopt;
+      const auto abi = abi_sv ? Agni::ParseAbi(*abi_sv) : std::nullopt;
       const auto count = TakeLenU64(cur);
       if (!abi || !count) {
         return std::nullopt;

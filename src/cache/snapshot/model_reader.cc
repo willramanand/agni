@@ -1424,11 +1424,11 @@ void AstReader::ReadFunction(Function& f, bool as_poll) {
     }
   }
   const uint8_t abi = r.ReadU8();
-  if (abi > static_cast<uint8_t>(Abi::VectorCall)) {
+  if (abi > static_cast<uint8_t>(Agni::Abi::VectorCall)) {
     r.Fail();
     return;
   }
-  f.abi = static_cast<Abi>(abi);
+  f.abi = static_cast<Agni::Abi>(abi);
   f.dyn_slot = static_cast<int>(r.ReadVarInt());
   if (r.ReadBool()) {
     f.borrow_source = static_cast<size_t>(r.ReadVarUint());

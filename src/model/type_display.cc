@@ -121,7 +121,7 @@ std::string RenderType(const Type& type, const auto& named) {
     case Type::FnPointer: {
       std::string text =
           type.c_fn_pointer()
-              ? std::string("extern ") + abi_name(type.fn_abi()) + " fn("
+              ? std::string("extern ") + Agni::AbiName(type.fn_abi()) + " fn("
               : "fn(";
       for (size_t i = 0; i < type.params->size(); ++i) {
         text += (i ? ", " : "") + nested((*type.params)[i]);

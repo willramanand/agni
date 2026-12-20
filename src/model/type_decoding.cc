@@ -240,7 +240,7 @@ std::optional<Type> DecodeMemoTypeFrom(const Program& program,
       }
       cur.remove_prefix(2);
       const auto abi_sv = TakeLengthPrefixed(cur, 64);
-      const auto abi = abi_sv ? parse_abi(*abi_sv) : std::nullopt;
+      const auto abi = abi_sv ? Agni::ParseAbi(*abi_sv) : std::nullopt;
       const auto count = TakeLengthPrefixedInteger(cur);
       if (!abi || !count) {
         return std::nullopt;

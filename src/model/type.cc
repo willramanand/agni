@@ -361,22 +361,22 @@ Type Type::make_composite(Form form, Type element) {
   result.element = std::make_shared<const Type>(std::move(element));
   return result;
 }
-Abi Type::fn_abi() const {
+Agni::Abi Type::fn_abi() const {
   if (!c_fn_pointer()) {
-    return Abi::C;
+    return Agni::Abi::C;
   }
   const std::string& spelled = name.str();
   const size_t start = std::string_view("extern ").size();
-  return parse_abi(std::string_view(spelled).substr(
+  return Agni::ParseAbi(std::string_view(spelled).substr(
                        start, spelled.find(' ', start) - start))
-      .value_or(Abi::C);
+      .value_or(Agni::Abi::C);
 }
 Type Type::function_pointer(std::vector<Type> params, Type result, bool c_abi,
-                            bool variadic, Abi abi) {
+                            bool variadic, Agni::Abi abi) {
   Type made;
   made.form = FnPointer;
   std::string name =
-      c_abi ? std::string("extern ") + abi_name(abi) + " fn(" : "fn(";
+      c_abi ? std::string("extern ") + Agni::AbiName(abi) + " fn(" : "fn(";
   for (size_t i = 0; i < params.size(); ++i) {
     name += (i ? "," : "") + params[i].name;
   }

@@ -105,7 +105,7 @@ struct Type {
   // (`extern win64 fn(..)`); pointers of two ABIs differ.
   static Type function_pointer(std::vector<Type> params, Type result,
                                bool c_abi = false, bool variadic = false,
-                               Abi abi = Abi::C);
+                               Agni::Abi abi = Agni::Abi::C);
   // L2.1 (D633): parsed `(A, B, ...)` tuple type (2+ elements).
   static Type tuple(std::vector<Type> elements);
   bool is_tuple_type() const {
@@ -131,7 +131,7 @@ struct Type {
   }
   // H6.1: the convention of an `extern <abi> fn(..)` pointer (C for any other
   // type).
-  Abi fn_abi() const;
+  Agni::Abi fn_abi() const;
   // H9.1a (D-C78): an `extern C fn(A, ...)` pointer: its own parameter list
   // ends in `...`.
   bool c_variadic() const;

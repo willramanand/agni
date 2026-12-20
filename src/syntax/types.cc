@@ -356,12 +356,12 @@ void Parser::ScanTypeArguments(size_t from) const {
       const bool type_start = before == "<" || before == "," || before == "(" ||
                               before == "&" || before == ":" ||
                               before == "fails";
-      const bool c_function = i >= 2 && parse_abi(before) &&
+      const bool c_function = i >= 2 && Agni::ParseAbi(before) &&
                               tokens_[i - 2].text == "extern";  // H6.1: any ABI
       const bool function_type =
           x == "fn" && tokens_[i + 1].text == "(" && (type_start || c_function);
       const bool extern_type =
-          x == "extern" && parse_abi(tokens_[i + 1].text) && type_start;
+          x == "extern" && Agni::ParseAbi(tokens_[i + 1].text) && type_start;
       if (ReservedWord(x) && x != "mut" && x != "own" && x != "fails" &&
           !pointee && !function_type && !extern_type) {
         fail_all();
@@ -397,9 +397,9 @@ void Parser::ScanTypeArguments(size_t from) const {
   scanned_ += tokens_.size() - from;
 }
 
-Abi Parser::AbiWord(const std::string& keyword, const Token& word) {
+Agni::Abi Parser::AbiWord(const std::string& keyword, const Token& word) {
   if (word.kind == Token::kWord) {
-    if (const auto abi = parse_abi(word.text)) {
+    if (const auto abi = Agni::ParseAbi(word.text)) {
       return *abi;
     }
     if (word.text == "stdcall" || word.text == "fastcall" ||
@@ -476,7 +476,7 @@ Type Parser::ParseTypeAtom(FailsOwner owner) {
     return first;
   }
   bool c_abi = false;
-  Abi abi = Abi::C;
+  Agni::Abi abi = Agni::Abi::C;
   if (At("extern")) {
     // R6a.7: `extern C fn(A): R`, a C-convention code pointer; H6.1: any ABI
     // name.
@@ -484,7 +484,7 @@ Type Parser::ParseTypeAtom(FailsOwner owner) {
     abi = AbiWord("extern", Take());
     if (!At("fn")) {
       source_.fail("E0003",
-                   std::string("expected 'fn' after 'extern ") + abi_name(abi) +
+                   std::string("expected 'fn' after 'extern ") + Agni::AbiName(abi) +
                        "' in a type",
                    Peek().span);
     }
@@ -504,7 +504,7 @@ Type Parser::ParseTypeAtom(FailsOwner owner) {
           // H9.1a (D-C78): `extern C fn(A, ...)`, call-only (dlsym'd
           // variadics).
           const auto dots = Take();
-          if (!c_abi || abi != Abi::C) {
+          if (!c_abi || abi != Agni::Abi::C) {
             source_.fail(
                 "E0871",
                 "`...` is only allowed in an `extern C fn(..)` pointer type",

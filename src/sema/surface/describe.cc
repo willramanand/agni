@@ -861,7 +861,7 @@ SplitInterfaceText DescribeInterface(const Program& program, size_t unit_idx) {
       AppendBool(parts.decl, f.receiver);
       parts.decl += " abi=";
       AppendInt(parts.decl, static_cast<int>(f.c_abi));
-      parts.decl += abi_name(f.abi);
+      parts.decl += Agni::AbiName(f.abi);
       parts.decl += " references=";
       if (f.borrow_source) {
         parts.decl += "from:";
@@ -1468,7 +1468,7 @@ std::string interface_text(const Module& module) {
       AppendBool(out, f.receiver);
       out += " abi=";
       AppendInt(out, static_cast<int>(f.c_abi));
-      out += abi_name(f.abi);
+      out += Agni::AbiName(f.abi);
       out += " references=";
       if (f.borrow_source) {
         out += "from:";

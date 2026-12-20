@@ -11,15 +11,15 @@ auto main() -> int
     for (std::uint8_t index = 0; index < k_Names.size(); ++index)
     {
         const auto k_Name = k_Names[index];
-        const auto k_Result = crux::parse_abi(k_Name);
-        if (!k_Result || static_cast<std::uint8_t>(*k_Result) != index || crux::abi_name(*k_Result) != k_Name)
+        const auto k_Result = Agni::ParseAbi(k_Name);
+        if (!k_Result || static_cast<std::uint8_t>(*k_Result) != index || Agni::AbiName(*k_Result) != k_Name)
         {
             return 1;
         }
 
         for (std::size_t length = 0; length < k_Name.size(); ++length)
         {
-            if (crux::parse_abi(k_Name.substr(0, length)))
+            if (Agni::ParseAbi(k_Name.substr(0, length)))
             {
                 return 2;
             }
@@ -30,7 +30,7 @@ auto main() -> int
         "", "c", "C ", "sysV64", "WIN64", "vectorcallx", std::string_view{"C\0", 2}};
     for (const auto k_Name : k_Invalid)
     {
-        if (crux::parse_abi(k_Name))
+        if (Agni::ParseAbi(k_Name))
         {
             return 3;
         }

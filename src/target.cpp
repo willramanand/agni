@@ -118,19 +118,19 @@ CAggregateRule c_aggregate_rule(const TargetDescription& target) {
     }
     return os == "windows" ? CAggregateRule::Win64 : CAggregateRule::SysV;
 }
-const char* abi_unsupported(const TargetDescription& target, Abi abi) {
+const char* abi_unsupported(const TargetDescription& target, Agni::Abi abi) {
     const std::string_view os = target.os, arch = target.arch;
     switch (abi) {
-    case Abi::C:
+    case Agni::Abi::C:
         return nullptr;
-    case Abi::SysV64:
-    case Abi::Win64:
+    case Agni::Abi::SysV64:
+    case Agni::Abi::Win64:
         return arch == "x86_64" ? nullptr : "it is an x86-64 convention";
-    case Abi::EfiApi:
+    case Agni::Abi::EfiApi:
         return arch == "x86_64" || arch == "aarch64"
                    ? nullptr
                    : "UEFI has no convention on this architecture";
-    case Abi::VectorCall:
+    case Agni::Abi::VectorCall:
         return arch == "x86_64" && os == "windows" ? nullptr : "it is a Windows x64 convention";
     }
     return nullptr;
@@ -138,50 +138,50 @@ const char* abi_unsupported(const TargetDescription& target, Abi abi) {
 namespace {
 // The x86_64 convention `abi` stands for (efiapi = win64, C = the target's own); aarch64 has
 // only C (efiapi = AAPCS64), so it maps there unchanged.
-Abi x86_convention(const TargetDescription& target, Abi abi) {
-    if (abi == Abi::EfiApi) {
-        return std::string_view(target.arch) == "x86_64" ? Abi::Win64 : Abi::C;
+Agni::Abi x86_convention(const TargetDescription& target, Agni::Abi abi) {
+    if (abi == Agni::Abi::EfiApi) {
+        return std::string_view(target.arch) == "x86_64" ? Agni::Abi::Win64 : Agni::Abi::C;
     }
-    if (abi == Abi::C && std::string_view(target.arch) == "x86_64") {
-        return std::string_view(target.os) == "windows" ? Abi::Win64 : Abi::SysV64;
+    if (abi == Agni::Abi::C && std::string_view(target.arch) == "x86_64") {
+        return std::string_view(target.os) == "windows" ? Agni::Abi::Win64 : Agni::Abi::SysV64;
     }
     return abi;
 }
 } // namespace
-CAggregateRule c_aggregate_rule(const TargetDescription& target, Abi abi) {
+CAggregateRule c_aggregate_rule(const TargetDescription& target, Agni::Abi abi) {
     switch (x86_convention(target, abi)) {
-    case Abi::SysV64:
+    case Agni::Abi::SysV64:
         return CAggregateRule::SysV;
-    case Abi::Win64:
-    case Abi::VectorCall:
+    case Agni::Abi::Win64:
+    case Agni::Abi::VectorCall:
         return CAggregateRule::Win64;
     default:
         return c_aggregate_rule(target);
     }
 }
-bool c_extends_small_integers(const TargetDescription& target, Abi abi) {
+bool c_extends_small_integers(const TargetDescription& target, Agni::Abi abi) {
     switch (x86_convention(target, abi)) {
-    case Abi::SysV64:
+    case Agni::Abi::SysV64:
         return true;
-    case Abi::Win64:
-    case Abi::VectorCall:
+    case Agni::Abi::Win64:
+    case Agni::Abi::VectorCall:
         return false;
     default:
         return c_extends_small_integers(target);
     }
 }
-unsigned abi_call_conv(const TargetDescription& target, Abi abi) {
-    const Abi own = x86_convention(target, Abi::C);
-    const Abi wanted = x86_convention(target, abi);
+unsigned abi_call_conv(const TargetDescription& target, Agni::Abi abi) {
+    const Agni::Abi own = x86_convention(target, Agni::Abi::C);
+    const Agni::Abi wanted = x86_convention(target, abi);
     if (wanted == own) {
         return 0;
     }
     switch (wanted) {
-    case Abi::SysV64:
+    case Agni::Abi::SysV64:
         return 78; // LLVMX8664SysVCallConv
-    case Abi::Win64:
+    case Agni::Abi::Win64:
         return 79; // LLVMWin64CallConv
-    case Abi::VectorCall:
+    case Agni::Abi::VectorCall:
         return 80; // LLVMX86VectorCallCallConv
     default:
         return 0;

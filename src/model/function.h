@@ -92,7 +92,7 @@ struct Function {
   // H6.1: the calling convention of an `extern` / `export` / body-form fn
   // (`c_abi` below); here, not next to `c_abi`, so it fills padding
   // (clang-analyzer Padding).
-  Abi abi = Abi::C;
+  Agni::Abi abi = Agni::Abi::C;
   // R4d d1: the slot of a `&I` call (see dyn_interface); here so it fills
   // padding.
   int dyn_slot = -1;

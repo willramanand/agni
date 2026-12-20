@@ -122,7 +122,7 @@ bool encode_memo_type_into(const Program& program, const Type& type,
       if (!type.params || !type.element) {
         return false;
       }
-      const char* abi_str = abi_name(type.fn_abi());
+      const char* abi_str = Agni::AbiName(type.fn_abi());
       if (!abi_str) {
         return false;
       }

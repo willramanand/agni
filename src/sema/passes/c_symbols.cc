@@ -54,9 +54,9 @@ void CSymbolTable::CheckLocalAbi(Unit& unit, const Function& f) {
     if (a.space == "link") {
       unit.source->fail(
           "E0603",
-          "a body-form `extern " + std::string(abi_name(f.abi)) +
+          "a body-form `extern " + std::string(Agni::AbiName(f.abi)) +
               " fn` is local to Agni and has no C symbol; use `export " +
-              abi_name(f.abi) + " fn` to name one",
+              Agni::AbiName(f.abi) + " fn` to name one",
           a.span);
     }
   }
