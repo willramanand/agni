@@ -122,13 +122,6 @@ std::expected<FeatureSets, Error> TryResolveFeatures(
   return result;
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-FeatureSets ResolveFeatures(const Graph& graph, const FeatureRequest& root) {
-  auto result = TryResolveFeatures(graph, root);
-  if (!result) throw result.error();
-  return std::move(*result);
-}
-
 std::expected<std::string, Error> TryRenderSourcePlan(const Graph& graph) {
   auto features = TryResolveFeatures(graph, {});
   if (!features) return std::unexpected(features.error());
@@ -193,14 +186,6 @@ std::expected<std::string, Error> TryRenderSourcePlan(
                        " bytes) exceeds " + MetadataSizeLimitText());
   }
   return plan;
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-std::string RenderSourcePlan(const Graph& graph, const FeatureSets& features,
-                             const std::vector<std::string>& profiles) {
-  auto result = TryRenderSourcePlan(graph, features, profiles);
-  if (!result) throw result.error();
-  return std::move(*result);
 }
 
 std::string RenderGraphJson(const Graph& graph) {

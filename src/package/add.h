@@ -26,9 +26,6 @@ struct AddSource {
     const std::filesystem::path& root, const std::string& alias,
     const AddSource& source, bool locked, bool offline = false,
     const std::filesystem::path& logical_root = {});
-void AddDependency(const std::filesystem::path& root, const std::string& alias,
-                   const AddSource& source, bool locked, bool offline = false,
-                   const std::filesystem::path& logical_root = {});
 // `agni update [ALIAS]` (D-B19): resolves from the manifests alone (the old
 // lock's selections are ignored) and rewrites agni.lock. A git package whose
 // (url, rev) the old lock already pinned must still have that checksum (else
@@ -37,8 +34,6 @@ void AddDependency(const std::filesystem::path& root, const std::string& alias,
 [[nodiscard]] std::expected<Graph, Error> TryUpdate(
     const std::filesystem::path& root, const std::string& alias, bool offline,
     const std::filesystem::path& logical_root = {});
-Graph Update(const std::filesystem::path& root, const std::string& alias,
-             bool offline, const std::filesystem::path& logical_root = {});
 
 }  // namespace crux::project
 

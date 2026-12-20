@@ -714,20 +714,6 @@ std::expected<void, Error> TryAddDependency(const fs::path& root,
       {{lock, lock_text}, {manifest_path, *manifest_text}});
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-void AddDependency(const fs::path& root, const std::string& alias,
-                   const AddSource& source, bool locked, bool offline,
-                   const fs::path& logical_root) {
-  auto result =
-      TryAddDependency(root, alias, source, locked, offline, logical_root);
-  if (!result) {
-    if (result.error().code.empty()) {
-      throw std::runtime_error(result.error().what());
-    }
-    throw result.error();
-  }
-}
-
 std::expected<Graph, Error> TryUpdate(const fs::path& root,
                                       const std::string& alias, bool offline,
                                       const fs::path& logical_root) {
@@ -915,17 +901,5 @@ std::expected<Graph, Error> TryUpdate(const fs::path& root,
   return std::move(*graph);
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-Graph Update(const fs::path& root, const std::string& alias, bool offline,
-             const fs::path& logical_root) {
-  auto result = TryUpdate(root, alias, offline, logical_root);
-  if (!result) {
-    if (result.error().code.empty()) {
-      throw std::runtime_error(result.error().what());
-    }
-    throw result.error();
-  }
-  return std::move(*result);
-}
 
 }  // namespace crux::project

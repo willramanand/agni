@@ -274,21 +274,6 @@ std::expected<void, Error> TryRecordCImportLock(
   return internal::WriteMetadata(lock, internal::FormatDocument(*data));
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-void RecordCImportLock(const fs::path& root, const Package& package,
-                       const std::string& target,
-                       const std::vector<CImportLock>& current, bool locked,
-                       const std::set<std::string>& extra_known_names) {
-  auto result = TryRecordCImportLock(root, package, target, current, locked,
-                                     extra_known_names);
-  if (!result) {
-    if (result.error().code.empty()) {
-      throw std::runtime_error(result.error().what());
-    }
-    throw result.error();
-  }
-}
-
 std::expected<void, Error> TryAttachCImports(
     Graph& graph, const std::vector<CImport>& extra,
     const std::map<std::string, std::vector<CImport>>& per_pkg_extra) {
@@ -422,17 +407,5 @@ std::expected<void, Error> TryAttachCImports(
   return {};
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-void AttachCImports(
-    Graph& graph, const std::vector<CImport>& extra,
-    const std::map<std::string, std::vector<CImport>>& per_pkg_extra) {
-  auto result = TryAttachCImports(graph, extra, per_pkg_extra);
-  if (!result) {
-    if (result.error().code.empty()) {
-      throw std::runtime_error(result.error().what());
-    }
-    throw result.error();
-  }
-}
 
 }  // namespace crux::project

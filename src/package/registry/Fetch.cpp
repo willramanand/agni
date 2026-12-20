@@ -159,16 +159,6 @@ std::expected<std::vector<RegistryIndexVersion>, Error> try_read_cached_sparse_i
     return parse_sparse_ndjson(ss.str(), pkg_name);
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::vector<RegistryIndexVersion> read_cached_sparse_index(const RegistryConfig& cfg,
-                                                           const std::string& pkg_name) {
-    auto res = try_read_cached_sparse_index(cfg, pkg_name);
-    if (!res) {
-        throw res.error();
-    }
-    return std::move(*res);
-}
-
 std::expected<std::vector<RegistryIndexVersion>, Error> try_fetch_sparse_index(
     const RegistryConfig& cfg, const std::string& pkg_name, bool offline) {
     const auto rel_res = try_sparse_index_relpath(pkg_name);
@@ -263,16 +253,6 @@ std::expected<std::vector<RegistryIndexVersion>, Error> try_fetch_sparse_index(
         fs::remove(etag_file, ec);
     }
     return parsed;
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-std::vector<RegistryIndexVersion> fetch_sparse_index(const RegistryConfig& cfg,
-                                                     const std::string& pkg_name, bool offline) {
-    auto res = try_fetch_sparse_index(cfg, pkg_name, offline);
-    if (!res) {
-        throw res.error();
-    }
-    return std::move(*res);
 }
 
 std::expected<fs::path, Error> try_registry_checkout(const RegistryConfig& cfg,
@@ -391,18 +371,6 @@ std::expected<fs::path, Error> try_registry_checkout(const RegistryConfig& cfg,
     origin_map()[out_dir] =
         RegistryOrigin{cfg.canonical_url, pkg_name, version, expected_archive_sha256, *got_tree};
     return out_dir;
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-fs::path registry_checkout(const RegistryConfig& cfg, const std::string& pkg_name,
-                           const std::string& version, const std::string& expected_archive_sha256,
-                           const std::string& expected_tree_blake3, GitFetch fetch) {
-    auto res = try_registry_checkout(cfg, pkg_name, version, expected_archive_sha256,
-                                     expected_tree_blake3, fetch);
-    if (!res) {
-        throw res.error();
-    }
-    return std::move(*res);
 }
 
 const RegistryOrigin* registry_origin(const fs::path& root) {

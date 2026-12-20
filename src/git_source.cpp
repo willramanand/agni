@@ -111,12 +111,6 @@ std::expected<void, Error> try_discard_git_checkout(const std::string& url,
     return {};
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-void discard_git_checkout(const std::string& url, const std::string& rev) {
-    auto result = try_discard_git_checkout(url, rev);
-    if (!result) throw result.error();
-}
-
 std::expected<fs::path, Error> try_git_checkout(const std::string& url, const std::string& rev,
                                                 GitFetch fetch) {
     if (auto ok = check_source(url, rev); !ok) return std::unexpected(ok.error());
@@ -169,13 +163,6 @@ std::expected<fs::path, Error> try_git_checkout(const std::string& url, const st
     return directory;
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-fs::path git_checkout(const std::string& url, const std::string& rev, GitFetch fetch) {
-    auto result = try_git_checkout(url, rev, fetch);
-    if (!result) throw result.error();
-    return std::move(*result);
-}
-
 std::expected<std::string, Error> try_git_resolve_tag(const std::string& url,
                                                       const std::string& tag, GitFetch fetch) {
     if (!valid_git_ref(tag)) {
@@ -212,13 +199,6 @@ std::expected<std::string, Error> try_git_resolve_tag(const std::string& url,
     return chosen;
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::string git_resolve_tag(const std::string& url, const std::string& tag, GitFetch fetch) {
-    auto result = try_git_resolve_tag(url, tag, fetch);
-    if (!result) throw result.error();
-    return std::move(*result);
-}
-
 std::expected<std::string, Error> try_git_resolve_branch(const std::string& url,
                                                          const std::string& branch,
                                                          GitFetch fetch) {
@@ -247,13 +227,6 @@ std::expected<std::string, Error> try_git_resolve_branch(const std::string& url,
         }
     }
     return git_error("PKG0002", "git branch '" + branch + "' not found in " + url);
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-std::string git_resolve_branch(const std::string& url, const std::string& branch, GitFetch fetch) {
-    auto result = try_git_resolve_branch(url, branch, fetch);
-    if (!result) throw result.error();
-    return std::move(*result);
 }
 
 std::expected<std::vector<GitTagRef>, Error> try_git_list_tags(const std::string& url,
@@ -301,13 +274,6 @@ std::expected<std::vector<GitTagRef>, Error> try_git_list_tags(const std::string
         }
     }
     return result;
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-std::vector<GitTagRef> git_list_tags(const std::string& url, GitFetch fetch) {
-    auto result = try_git_list_tags(url, fetch);
-    if (!result) throw result.error();
-    return std::move(*result);
 }
 
 std::expected<std::string, Error> try_git_resolve_short_rev(const std::string& url,
@@ -418,14 +384,6 @@ std::expected<std::string, Error> try_git_resolve_short_rev(const std::string& u
         registry().emplace(directory, GitSource{url, full_rev, std::move(*sum)});
     }
     return full_rev;
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-std::string git_resolve_short_rev(const std::string& url, const std::string& rev_spec,
-                                  GitFetch fetch) {
-    auto result = try_git_resolve_short_rev(url, rev_spec, fetch);
-    if (!result) throw result.error();
-    return std::move(*result);
 }
 
 const GitSource* git_origin(const fs::path& root) {

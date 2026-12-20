@@ -108,13 +108,6 @@ std::expected<std::vector<CSourceLock>, Error> TryReadCSourceLock(
   return rows;
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::vector<CSourceLock> ReadCSourceLock(const fs::path& root) {
-  auto result = TryReadCSourceLock(root);
-  if (!result) throw result.error();
-  return std::move(*result);
-}
-
 std::expected<void, Error> TryRecordCSourceLock(
     const fs::path& root, const std::vector<CSourceLock>& current,
     bool locked) {
@@ -174,16 +167,5 @@ std::expected<void, Error> TryRecordCSourceLock(
   return internal::WriteMetadata(lock, internal::FormatDocument(*data));
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-void RecordCSourceLock(const fs::path& root,
-                       const std::vector<CSourceLock>& current, bool locked) {
-  auto result = TryRecordCSourceLock(root, current, locked);
-  if (!result) {
-    if (result.error().code.empty()) {
-      throw std::runtime_error(result.error().what());
-    }
-    throw result.error();
-  }
-}
 
 }  // namespace crux::project

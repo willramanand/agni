@@ -186,16 +186,6 @@ std::expected<PublishSummary, Error> try_registry_publish(const fs::path& projec
     return summary;
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-PublishSummary registry_publish(const fs::path& project_root, const std::string& registry_opt,
-                                bool dry_run, bool allow_dirty) {
-    auto res = try_registry_publish(project_root, registry_opt, dry_run, allow_dirty);
-    if (!res) {
-        throw res.error();
-    }
-    return std::move(*res);
-}
-
 std::expected<void, Error> try_registry_yank(const RegistryConfig& cfg, const std::string& pkg_name,
                                              const std::string& version, bool undo,
                                              const std::string& reason) {
@@ -230,15 +220,6 @@ std::expected<void, Error> try_registry_yank(const RegistryConfig& cfg, const st
                                         body_error_hint(*resp));
     }
     return {};
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-void registry_yank(const RegistryConfig& cfg, const std::string& pkg_name,
-                   const std::string& version, bool undo, const std::string& reason) {
-    auto res = try_registry_yank(cfg, pkg_name, version, undo, reason);
-    if (!res) {
-        throw res.error();
-    }
 }
 
 std::expected<std::vector<std::pair<std::string, std::string>>, Error> try_registry_owners(
@@ -284,16 +265,6 @@ std::expected<std::vector<std::pair<std::string, std::string>>, Error> try_regis
         }
     }
     return out;
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-std::vector<std::pair<std::string, std::string>> registry_owners(const RegistryConfig& cfg,
-                                                                 const std::string& pkg_name) {
-    auto res = try_registry_owners(cfg, pkg_name);
-    if (!res) {
-        throw res.error();
-    }
-    return std::move(*res);
 }
 
 std::expected<void, Error> try_registry_owner_mutate(const RegistryConfig& cfg,
@@ -345,13 +316,5 @@ std::expected<void, Error> try_registry_owner_mutate(const RegistryConfig& cfg,
     return {};
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-void registry_owner_mutate(const RegistryConfig& cfg, const std::string& pkg_name,
-                           const std::string& github_login, bool add) {
-    auto res = try_registry_owner_mutate(cfg, pkg_name, github_login, add);
-    if (!res) {
-        throw res.error();
-    }
-}
 
 } // namespace crux::project

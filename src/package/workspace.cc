@@ -419,13 +419,4 @@ std::expected<bool, Error> TryVirtualWorkspaceRoot(const fs::path& root) {
          root == (*workspace)->root;
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-bool VirtualWorkspaceRoot(const fs::path& root) {
-  auto result = TryVirtualWorkspaceRoot(root);
-  if (!result) {
-    throw result.error();
-  }
-  return *result;
-}
-
 }  // namespace crux::project

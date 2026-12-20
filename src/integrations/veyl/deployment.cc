@@ -203,33 +203,9 @@ std::expected<void, Error> ProjectArtifacts::TryPreflight(
   return Deployment(*this, binary, copy_to, nullptr);
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-void ProjectArtifacts::Preflight(const fs::path& binary,
-                                 const fs::path& copy_to) const {
-  auto res = TryPreflight(binary, copy_to);
-  if (!res) {
-    if (res.error().code.empty()) {
-      throw std::runtime_error(res.error().what());
-    }
-    throw res.error();
-  }
-}
-
 std::expected<void, Error> ProjectArtifacts::TryDeploy(
     const fs::path& binary, const fs::path& copy_to,
     std::vector<std::string>& copied) const {
   return Deployment(*this, binary, copy_to, &copied);
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-void ProjectArtifacts::Deploy(const fs::path& binary, const fs::path& copy_to,
-                              std::vector<std::string>& copied) const {
-  auto res = TryDeploy(binary, copy_to, copied);
-  if (!res) {
-    if (res.error().code.empty()) {
-      throw std::runtime_error(res.error().what());
-    }
-    throw res.error();
-  }
 }
 }  // namespace crux::project

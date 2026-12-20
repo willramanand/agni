@@ -43,19 +43,12 @@ std::vector<CImportLock> ReadCImportLock(const std::filesystem::path& root);
     const std::filesystem::path& root, const Package& package,
     const std::string& target, const std::vector<CImportLock>& current,
     bool locked, const std::set<std::string>& extra_known_names = {});
-void RecordCImportLock(const std::filesystem::path& root,
-                       const Package& package, const std::string& target,
-                       const std::vector<CImportLock>& current, bool locked,
-                       const std::set<std::string>& extra_known_names = {});
 
 // R6a.9e: adds one synthetic package per distinct first module segment of the
 // entry package's c-imports (source root = its cache directory) and the alias
 // to the entry package. A missing generated module -> PKG0002 "run agni build"
 // (check / LSP never run libclang).
 [[nodiscard]] std::expected<void, Error> TryAttachCImports(
-    Graph& graph, const std::vector<CImport>& extra = {},
-    const std::map<std::string, std::vector<CImport>>& per_pkg_extra = {});
-void AttachCImports(
     Graph& graph, const std::vector<CImport>& extra = {},
     const std::map<std::string, std::vector<CImport>>& per_pkg_extra = {});
 

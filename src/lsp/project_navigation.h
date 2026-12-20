@@ -55,9 +55,6 @@ std::expected<std::optional<ProjectNavigation>, project::Error>
 TryLoadProjectNavigation(
     project::Graph& graph,
     const std::function<void(const std::filesystem::path&)>& watch);
-std::optional<ProjectNavigation> LoadProjectNavigation(
-    project::Graph& graph,
-    const std::function<void(const std::filesystem::path&)>& watch);
 }  // namespace crux::lsp
 
 #endif  // AGNI_SRC_LSP_PROJECT_NAVIGATION_H_

@@ -82,10 +82,8 @@ std::string_view default_registry_url();
 
 // Directory holding credentials.toml and user config.toml.
 [[nodiscard]] std::expected<std::filesystem::path, Error> try_registry_config_dir();
-std::filesystem::path registry_config_dir();
 // Directory holding cached registry indexes and extracted checkouts.
 [[nodiscard]] std::expected<std::filesystem::path, Error> try_registry_cache_root();
-std::filesystem::path registry_cache_root();
 
 // Strips trailing slashes and validates scheme/host safety.
 // Permits `https://...`, or `http://127.0.0.1:<port>`, `http://localhost:<port>`,
@@ -97,7 +95,6 @@ std::string canonical_registry_url(std::string_view url);
 bool valid_registry_package_name(std::string_view name);
 std::string canonical_package_name(std::string_view name);
 [[nodiscard]] std::expected<std::string, Error> try_sparse_index_relpath(std::string_view pkg_name);
-std::string sparse_index_relpath(std::string_view pkg_name);
 
 // Resolves registry alias or URL using CLI/dep override -> AGNI_REGISTRY_URL ->
 // <project>/.agni/config.toml -> <config_dir>/config.toml -> default URL, then hydrates
@@ -105,79 +102,53 @@ std::string sparse_index_relpath(std::string_view pkg_name);
 [[nodiscard]] std::expected<RegistryConfig, Error> try_resolve_registry_config(
     const std::filesystem::path& project_root, const std::string& name_or_url = {},
     bool offline = false, bool allow_remote_config = true);
-RegistryConfig resolve_registry_config(const std::filesystem::path& project_root,
-                                       const std::string& name_or_url = {}, bool offline = false,
-                                       bool allow_remote_config = true);
 
 // Credential helpers (<config_dir>/credentials.toml, overridden on read by AGNI_REGISTRY_TOKEN).
 [[nodiscard]] std::expected<std::optional<std::string>, Error> try_load_registry_token(
     const RegistryConfig& cfg);
-std::optional<std::string> load_registry_token(const RegistryConfig& cfg);
 [[nodiscard]] std::expected<void, Error> try_save_registry_token(const RegistryConfig& cfg,
                                                                  const std::string& token);
-void save_registry_token(const RegistryConfig& cfg, const std::string& token);
 [[nodiscard]] std::expected<bool, Error> try_remove_registry_token(const RegistryConfig& cfg);
-bool remove_registry_token(const RegistryConfig& cfg);
 
 // Sparse index fetch (ETag / 304 conditional cache) and cache-only read.
 [[nodiscard]] std::expected<std::vector<RegistryIndexVersion>, Error> try_fetch_sparse_index(
     const RegistryConfig& cfg, const std::string& pkg_name, bool offline);
-std::vector<RegistryIndexVersion> fetch_sparse_index(const RegistryConfig& cfg,
-                                                     const std::string& pkg_name, bool offline);
 [[nodiscard]] std::expected<std::vector<RegistryIndexVersion>, Error> try_read_cached_sparse_index(
     const RegistryConfig& cfg, const std::string& pkg_name);
-std::vector<RegistryIndexVersion> read_cached_sparse_index(const RegistryConfig& cfg,
-                                                           const std::string& pkg_name);
 
 // Zero-trust archive download + SHA-256 + strict POSIX ustar/PAX extraction + tree_checksum check.
 [[nodiscard]] std::expected<std::filesystem::path, Error> try_registry_checkout(
     const RegistryConfig& cfg, const std::string& pkg_name, const std::string& version,
     const std::string& expected_archive_sha256, const std::string& expected_tree_blake3,
     GitFetch fetch);
-std::filesystem::path registry_checkout(const RegistryConfig& cfg, const std::string& pkg_name,
-                           const std::string& version, const std::string& expected_archive_sha256,
-                           const std::string& expected_tree_blake3, GitFetch fetch);
 const RegistryOrigin* registry_origin(const std::filesystem::path& root);
 
 // Deterministic .tar.gz builder & strict bounded extractor.
 [[nodiscard]] std::expected<PackedArchive, Error> try_pack_package_tar_gz(
     const std::filesystem::path& package_root);
-PackedArchive pack_package_tar_gz(const std::filesystem::path& package_root);
 [[nodiscard]] std::expected<void, Error> try_unpack_verified_tar_gz(
     const std::vector<uint8_t>& bytes, const std::filesystem::path& staging_dir);
-void unpack_verified_tar_gz(const std::vector<uint8_t>& bytes, const std::filesystem::path& staging_dir);
 
 // CLI auth / publish / yank / owner operations.
 [[nodiscard]] std::expected<std::string, Error> try_registry_whoami(const RegistryConfig& cfg,
                                                                     const std::string& token);
-std::string registry_whoami(const RegistryConfig& cfg, const std::string& token);
 [[nodiscard]] std::expected<std::string, Error> try_registry_login_browser(
     const RegistryConfig& cfg);
-std::string registry_login_browser(const RegistryConfig& cfg);
 [[nodiscard]] std::expected<std::string, Error> try_registry_login_device(
     const RegistryConfig& cfg);
-std::string registry_login_device(const RegistryConfig& cfg);
 [[nodiscard]] std::expected<PublishSummary, Error> try_registry_publish(
     const std::filesystem::path& project_root, const std::string& registry_opt, bool dry_run,
     bool allow_dirty);
-PublishSummary registry_publish(const std::filesystem::path& project_root, const std::string& registry_opt,
-                                bool dry_run, bool allow_dirty);
 [[nodiscard]] std::expected<void, Error> try_registry_yank(const RegistryConfig& cfg,
                                                            const std::string& pkg_name,
                                                            const std::string& version, bool undo,
                                                            const std::string& reason);
-void registry_yank(const RegistryConfig& cfg, const std::string& pkg_name,
-                   const std::string& version, bool undo, const std::string& reason);
 [[nodiscard]] std::expected<std::vector<std::pair<std::string, std::string>>, Error>
 try_registry_owners(const RegistryConfig& cfg, const std::string& pkg_name);
-std::vector<std::pair<std::string, std::string>> registry_owners(const RegistryConfig& cfg,
-                                                                 const std::string& pkg_name);
 [[nodiscard]] std::expected<void, Error> try_registry_owner_mutate(const RegistryConfig& cfg,
                                                                    const std::string& pkg_name,
                                                                    const std::string& github_login,
                                                                    bool add);
-void registry_owner_mutate(const RegistryConfig& cfg, const std::string& pkg_name,
-                           const std::string& github_login, bool add);
 
 // Helpers exposed for testing or unit verification of archive/index helpers cleanly.
 } // namespace crux::project

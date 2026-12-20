@@ -413,20 +413,6 @@ std::expected<LinkInputs, Error> TryResolveLinkInputs(
   return out;
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-LinkInputs ResolveLinkInputs(const Graph& graph,
-                             const TargetDescription& target,
-                             const fs::path& cache_root) {
-  auto result = TryResolveLinkInputs(graph, target, cache_root);
-  if (!result) {
-    if (result.error().code.empty()) {
-      throw std::runtime_error(result.error().what());
-    }
-    throw result.error();
-  }
-  return std::move(*result);
-}
-
 std::expected<void, Error> TryRecordLinkLibraryLock(
     const fs::path& root, const Graph& graph, const std::string& target,
     const std::vector<ProjectLibrary>& current, bool locked) {
@@ -561,18 +547,5 @@ std::expected<void, Error> TryRecordLinkLibraryLock(
   return {};
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-void RecordLinkLibraryLock(const fs::path& root, const Graph& graph,
-                           const std::string& target,
-                           const std::vector<ProjectLibrary>& current,
-                           bool locked) {
-  auto result = TryRecordLinkLibraryLock(root, graph, target, current, locked);
-  if (!result) {
-    if (result.error().code.empty()) {
-      throw std::runtime_error(result.error().what());
-    }
-    throw result.error();
-  }
-}
 
 }  // namespace crux::project

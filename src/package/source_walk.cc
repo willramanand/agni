@@ -126,23 +126,9 @@ std::expected<std::vector<fs::path>, Error> TryModuleSources(
 namespace crux::project {
 
 // Wave R6: remove once cli/lsp switch to Try*
-std::vector<fs::path> PackageSources(const fs::path& root) {
-  auto result = internal::TryPackageSources(root);
-  if (!result) throw result.error();
-  return std::move(*result);
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
 std::vector<fs::path> ModuleSources(const Package& package) {
   auto result = internal::TryModuleSources(package);
   if (!result) throw result.error();
-  return std::move(*result);
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-std::vector<fs::path> DirectorySources(const fs::path& directory) {
-  auto result = TryDirectorySources(directory);
-  if (!result) throw Error("PKG0003", result.error());
   return std::move(*result);
 }
 

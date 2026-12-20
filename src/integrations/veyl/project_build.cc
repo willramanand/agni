@@ -706,17 +706,4 @@ std::expected<ProjectArtifacts, Error> TryPrepareProjectInputs(
   return artifacts(fresh, false);
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-ProjectArtifacts PrepareProjectInputs(Graph& graph, bool release,
-                                      const std::string& target) {
-  auto result = TryPrepareProjectInputs(graph, release, target);
-  if (!result) {
-    if (result.error().code.empty()) {
-      throw std::runtime_error(result.error().what());
-    }
-    throw result.error();
-  }
-  return std::move(*result);
-}
-
 }  // namespace crux::project

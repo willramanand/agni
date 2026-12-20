@@ -46,9 +46,6 @@ struct LinkInputs {
 [[nodiscard]] std::expected<LinkInputs, Error> TryResolveLinkInputs(
     const Graph& graph, const TargetDescription& target,
     const std::filesystem::path& cache_root = {});
-LinkInputs ResolveLinkInputs(const Graph& graph,
-                             const TargetDescription& target,
-                             const std::filesystem::path& cache_root = {});
 // `[[link_library]]` rows `{ target, package, name, digest }` of the workspace
 // lock, one per owning package (D-CI2-7). `locked`: nothing written; a missing
 // row, another digest, or a row of this target a graph package names that no
@@ -59,10 +56,6 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
     const std::filesystem::path& root, const Graph& graph,
     const std::string& target, const std::vector<ProjectLibrary>& current,
     bool locked);
-void RecordLinkLibraryLock(const std::filesystem::path& root,
-                           const Graph& graph, const std::string& target,
-                           const std::vector<ProjectLibrary>& current,
-                           bool locked);
 
 }  // namespace crux::project
 

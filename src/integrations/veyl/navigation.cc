@@ -288,17 +288,4 @@ TryLoadProjectNavigation(project::Graph& graph,
   return std::optional<ProjectNavigation>{
       ProjectNavigation{std::move(*index), Query}};
 }
-
-// Wave R6: remove once cli/lsp switch to Try*
-std::optional<ProjectNavigation> LoadProjectNavigation(
-    project::Graph& graph, const std::function<void(const fs::path&)>& watch) {
-  auto result = TryLoadProjectNavigation(graph, watch);
-  if (!result) {
-    if (result.error().code.empty()) {
-      throw std::runtime_error(result.error().what());
-    }
-    throw result.error();
-  }
-  return std::move(*result);
-}
 }  // namespace crux::lsp

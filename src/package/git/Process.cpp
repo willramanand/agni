@@ -430,13 +430,6 @@ std::expected<fs::path, Error> try_git_cache_root() {
         "PKG0002", "cannot locate the git dependency cache; set AGNI_HOME to an absolute path");
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-fs::path git_cache_root() {
-    auto result = try_git_cache_root();
-    if (!result) throw result.error();
-    return std::move(*result);
-}
-
 std::expected<std::string, Error> try_tree_checksum(const fs::path& root) {
     std::vector<std::pair<std::string, fs::path>> files;
     std::error_code error;
@@ -493,11 +486,5 @@ std::expected<std::string, Error> try_tree_checksum(const fs::path& root) {
     return hasher.GetHexDigest();
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::string tree_checksum(const fs::path& root) {
-    auto result = try_tree_checksum(root);
-    if (!result) throw result.error();
-    return std::move(*result);
-}
 
 } // namespace crux::project

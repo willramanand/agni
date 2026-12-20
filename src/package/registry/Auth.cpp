@@ -196,13 +196,6 @@ std::expected<std::string, Error> try_registry_whoami(const RegistryConfig& cfg,
     return std::string("authenticated-user");
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::string registry_whoami(const RegistryConfig& cfg, const std::string& token) {
-    auto result = try_registry_whoami(cfg, token);
-    if (!result) throw result.error();
-    return std::move(*result);
-}
-
 std::expected<std::string, Error> try_registry_login_browser(const RegistryConfig& cfg) {
     const auto verifier = base64url_nopad(random_bytes(32));
     const auto sha_hex = crux::sha256_hex(verifier);
@@ -399,13 +392,6 @@ std::expected<std::string, Error> try_registry_login_browser(const RegistryConfi
     return try_registry_whoami(cfg, *tok);
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::string registry_login_browser(const RegistryConfig& cfg) {
-    auto result = try_registry_login_browser(cfg);
-    if (!result) throw result.error();
-    return std::move(*result);
-}
-
 std::expected<std::string, Error> try_registry_login_device(const RegistryConfig& cfg) {
     const std::vector<uint8_t> empty_json{'{', '}'};
     const auto start =
@@ -479,11 +465,5 @@ std::expected<std::string, Error> try_registry_login_device(const RegistryConfig
     return reg_error("PKG0002", "device flow login timed out");
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::string registry_login_device(const RegistryConfig& cfg) {
-    auto result = try_registry_login_device(cfg);
-    if (!result) throw result.error();
-    return std::move(*result);
-}
 
 } // namespace crux::project

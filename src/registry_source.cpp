@@ -266,30 +266,12 @@ std::expected<fs::path, Error> try_registry_config_dir() {
                      "cannot locate registry config directory; set AGNI_CONFIG_DIR or AGNI_HOME");
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-fs::path registry_config_dir() {
-    auto res = try_registry_config_dir();
-    if (!res) {
-        throw res.error();
-    }
-    return std::move(*res);
-}
-
 std::expected<fs::path, Error> try_registry_cache_root() {
     auto root = try_git_cache_root();
     if (!root) {
         return std::unexpected(root.error());
     }
     return root->parent_path() / "registry";
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-fs::path registry_cache_root() {
-    auto res = try_registry_cache_root();
-    if (!res) {
-        throw res.error();
-    }
-    return std::move(*res);
 }
 
 std::string canonical_registry_url(std::string_view url) {
@@ -373,15 +355,6 @@ std::expected<std::string, Error> try_sparse_index_relpath(std::string_view pkg_
     return "index/" + name.substr(0, 2) + "/" + name.substr(2, 2) + "/" + name;
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::string sparse_index_relpath(std::string_view pkg_name) {
-    auto res = try_sparse_index_relpath(pkg_name);
-    if (!res) {
-        throw res.error();
-    }
-    return std::move(*res);
-}
-
 std::expected<RegistryConfig, Error> try_resolve_registry_config(const fs::path& project_root,
                                                                  const std::string& name_or_url,
                                                                  bool offline,
@@ -457,16 +430,6 @@ std::expected<RegistryConfig, Error> try_resolve_registry_config(const fs::path&
     return cfg;
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-RegistryConfig resolve_registry_config(const fs::path& project_root, const std::string& name_or_url,
-                                       bool offline, bool allow_remote_config) {
-    auto res = try_resolve_registry_config(project_root, name_or_url, offline, allow_remote_config);
-    if (!res) {
-        throw res.error();
-    }
-    return std::move(*res);
-}
-
 std::expected<std::optional<std::string>, Error> try_load_registry_token(
     const RegistryConfig& cfg) {
     const auto env_tok = TryAgniEnv("REGISTRY_TOKEN");
@@ -520,15 +483,6 @@ std::expected<std::optional<std::string>, Error> try_load_registry_token(
     return std::optional<std::string>{std::nullopt};
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::optional<std::string> load_registry_token(const RegistryConfig& cfg) {
-    auto res = try_load_registry_token(cfg);
-    if (!res) {
-        throw res.error();
-    }
-    return std::move(*res);
-}
-
 std::expected<void, Error> try_save_registry_token(const RegistryConfig& cfg,
                                                    const std::string& token) {
     if (!valid_bearer_token_syntax(token)) {
@@ -564,14 +518,6 @@ std::expected<void, Error> try_save_registry_token(const RegistryConfig& cfg,
     std::ostringstream out;
     out << root_tbl << '\n';
     return atomic_write_text(cred_path, out.str(), true);
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-void save_registry_token(const RegistryConfig& cfg, const std::string& token) {
-    auto res = try_save_registry_token(cfg, token);
-    if (!res) {
-        throw res.error();
-    }
 }
 
 std::expected<bool, Error> try_remove_registry_token(const RegistryConfig& cfg) {
@@ -613,39 +559,14 @@ std::expected<bool, Error> try_remove_registry_token(const RegistryConfig& cfg) 
     return true;
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-bool remove_registry_token(const RegistryConfig& cfg) {
-    auto res = try_remove_registry_token(cfg);
-    if (!res) {
-        throw res.error();
-    }
-    return *res;
-}
-
 std::expected<void, Error> try_unpack_verified_tar_gz(const std::vector<uint8_t>& bytes,
                                                       const fs::path& staging_dir) {
     return registry_internal::unpack_tar_gz_verified(bytes, staging_dir);
-}
-
-// Wave R6: remove once cli/lsp switch to Try*
-void unpack_verified_tar_gz(const std::vector<uint8_t>& bytes, const fs::path& staging_dir) {
-    auto res = try_unpack_verified_tar_gz(bytes, staging_dir);
-    if (!res) {
-        throw res.error();
-    }
 }
 
 std::expected<PackedArchive, Error> try_pack_package_tar_gz(const fs::path& package_root) {
     return registry_internal::pack_tar_gz_deterministic(package_root);
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-PackedArchive pack_package_tar_gz(const fs::path& package_root) {
-    auto res = try_pack_package_tar_gz(package_root);
-    if (!res) {
-        throw res.error();
-    }
-    return std::move(*res);
-}
 
 } // namespace crux::project

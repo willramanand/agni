@@ -188,18 +188,4 @@ std::expected<std::filesystem::path, Error> TryAttachProjectCache(
       "PKG0002", "run agni check to prepare the Veyl interface");
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::filesystem::path AttachProjectCache(
-    Graph& graph,
-    const std::function<void(const std::filesystem::path&)>& watch) {
-  auto result = TryAttachProjectCache(graph, watch);
-  if (!result) {
-    if (result.error().code.empty()) {
-      throw std::runtime_error(result.error().what());
-    }
-    throw result.error();
-  }
-  return std::move(*result);
-}
-
 }  // namespace crux::project

@@ -169,15 +169,6 @@ std::expected<fs::path, Error> TryDiscover(const fs::path& start,
   }
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-fs::path Discover(const fs::path& start, fs::path* logical_out) {
-  auto result = TryDiscover(start, logical_out);
-  if (!result) {
-    throw result.error();
-  }
-  return std::move(*result);
-}
-
 }  // namespace crux::project
 
 namespace crux::project::internal {

@@ -36,27 +36,26 @@ void CheckFeatureClosure() {
   lib.name = "lib";
   lib.features = {{"selected", {}}, {"explicit", {}}, {"other", {}}};
   lib.default_features = {"other"};
-  Check(project::ResolveFeatures(graph, {}) ==
-            project::FeatureSets{{"app", {"first", "second"}},
-                                 {"lib-id", {"explicit", "selected"}}},
+  const auto default_features = project::TryResolveFeatures(graph, {});
+  Check(default_features.has_value() &&
+            *default_features ==
+                project::FeatureSets{{"app", {"first", "second"}},
+                                     {"lib-id", {"explicit", "selected"}}},
         "cyclic features or dependency defaults");
   project::FeatureRequest options;
   options.defaults = false;
-  Check(project::ResolveFeatures(graph, options) ==
-            project::FeatureSets{{"lib-id", {"explicit"}}},
+  const auto no_defaults = project::TryResolveFeatures(graph, options);
+  Check(no_defaults.has_value() &&
+            *no_defaults == project::FeatureSets{{"lib-id", {"explicit"}}},
         "feature propagation without defaults");
   options.features = {"missing"};
-  try {
-    project::ResolveFeatures(graph, options);
-  } catch (const project::Error& error) {
-    Check(error.code == "PKG0001" &&
-              std::string(error.what()) ==
-                  "--features names a feature 'missing' that package app does "
-                  "not declare in [features]",
-          "feature diagnostic changed");
-    return;
-  }
-  throw std::runtime_error("unknown feature accepted");
+  const auto missing = project::TryResolveFeatures(graph, options);
+  Check(!missing.has_value(), "unknown feature accepted");
+  Check(missing.error().code == "PKG0001" &&
+            std::string(missing.error().what()) ==
+                "--features names a feature 'missing' that package app does "
+                "not declare in [features]",
+        "feature diagnostic changed");
 }
 
 void Write(const fs::path& file, const std::string& text) {
@@ -96,10 +95,12 @@ void CheckLocalGraph(const fs::path& root) {
             std::vector<fs::path>{app / "src/main.agni",
                                   app / "src/sub/extra.agni"},
         "module walk crossed package boundary or lost ordering");
-  Check(project::PackageSources(app) ==
-            std::vector<fs::path>{
-                app / "examples/example.agni", app / "src/main.agni",
-                app / "src/sub/extra.agni", app / "tests/test.agni"},
+  const auto walked = project::TryDiscoverPackageSources(app);
+  Check(walked.has_value() &&
+            *walked ==
+                std::vector<fs::path>{
+                    app / "examples/example.agni", app / "src/main.agni",
+                    app / "src/sub/extra.agni", app / "tests/test.agni"},
         "format walk missed tests or examples");
 }
 

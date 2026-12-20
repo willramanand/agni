@@ -14,12 +14,9 @@ namespace crux::project {
 // (format_version 3).
 [[nodiscard]] std::expected<std::vector<CSourceLock>, Error> TryReadCSourceLock(
     const std::filesystem::path& root);
-std::vector<CSourceLock> ReadCSourceLock(const std::filesystem::path& root);
 [[nodiscard]] std::expected<void, Error> TryRecordCSourceLock(
     const std::filesystem::path& root, const std::vector<CSourceLock>& current,
     bool locked);
-void RecordCSourceLock(const std::filesystem::path& root,
-                       const std::vector<CSourceLock>& current, bool locked);
 
 }  // namespace crux::project
 

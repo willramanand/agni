@@ -1288,13 +1288,6 @@ std::expected<std::string, Error> TryManifestPackageName(const fs::path& root) {
   return name;
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::string ManifestPackageName(const fs::path& root) {
-  auto result = TryManifestPackageName(root);
-  if (!result) throw result.error();
-  return std::move(*result);
-}
-
 std::expected<std::optional<fs::path>, Error> TryConfiguredBuildDir(
     const fs::path& root) {
   std::error_code ec;
@@ -1320,11 +1313,5 @@ std::expected<std::optional<fs::path>, Error> TryConfiguredBuildDir(
   return std::optional<fs::path>{package.build_dir_path};
 }
 
-// Wave R6: remove once cli/lsp switch to Try*
-std::optional<fs::path> ConfiguredBuildDir(const fs::path& root) {
-  auto result = TryConfiguredBuildDir(root);
-  if (!result) throw result.error();
-  return std::move(*result);
-}
 
 }  // namespace crux::project

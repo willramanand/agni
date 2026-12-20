@@ -36,9 +36,6 @@ bool Matches(const Agni::Protocol::Json& current, const char* field,
 TryAttachProjectCache(
     Graph& graph,
     const std::function<void(const std::filesystem::path&)>& watch);
-std::filesystem::path AttachProjectCache(
-    Graph& graph,
-    const std::function<void(const std::filesystem::path&)>& watch);
 }  // namespace crux::project
 
 #endif  // AGNI_SRC_INTEGRATIONS_VEYL_CACHE_H_
