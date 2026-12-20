@@ -28,7 +28,7 @@ add_custom_target(host-standard
     --build-dir "${CMAKE_CURRENT_BINARY_DIR}"
   COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_host_standard.py"
     --build-dir "${CMAKE_CURRENT_BINARY_DIR}" --config "$<CONFIG>"
-    --report "${CMAKE_CURRENT_BINARY_DIR}/host-standard-$<CONFIG>.json"
+    --report "${CMAKE_CURRENT_BINARY_DIR}/host-coverage-$<CONFIG>.json"
   COMMAND "$<TARGET_FILE:agni-host-profile-tests>"
   DEPENDS agni-host-profile-tests
   VERBATIM)

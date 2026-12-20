@@ -143,4 +143,3 @@ if __name__ == "__main__":
         report["passed"] = True
     finally:
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-
