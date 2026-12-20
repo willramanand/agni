@@ -202,6 +202,12 @@ target_compile_options(agni-surface-tests PRIVATE -Wall -Wextra -Wconversion -Ws
 add_test(NAME interface-surface COMMAND agni-surface-tests)
 set_tests_properties(interface-surface PROPERTIES LABELS fast)
 
+add_executable(agni-declaration-index-tests tests/sema/declaration_index_test.cc)
+target_link_libraries(agni-declaration-index-tests PRIVATE crux_frontend)
+target_compile_options(agni-declaration-index-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME declaration-index COMMAND agni-declaration-index-tests)
+set_tests_properties(declaration-index PROPERTIES LABELS fast)
+
 # BLAKE3 vectors, streaming, cache secret, deep interface hash (fast-builds P1c 14a).
 add_executable(crux-hash-tests tests/hash.cpp)
 target_link_libraries(crux-hash-tests PRIVATE crux_frontend crux_codegen crux_noop)
