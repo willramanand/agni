@@ -200,7 +200,7 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
         // Intentional canonical instance collision across workers (dedup winner
         // = earliest task).
         DeferredInstanceRequest req;
-        req.kind = DeferredInstanceRequest::Kind::ResultShape;
+        req.kind = DeferredInstanceRequest::Kind::kResultShape;
         req.canonical_key =
             "Res<shared_" +
             std::to_string((br.key.unit_index + br.key.decl_index) % 3) + ">";

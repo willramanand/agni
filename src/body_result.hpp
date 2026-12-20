@@ -88,10 +88,10 @@ struct BodyTaskKey {
 
 struct DeferredInstanceRequest {
     enum class Kind : uint8_t {
-        StructureInstance = 0,
-        EnumerationInstance = 1,
-        Tuple = 2,
-        ResultShape = 3,
+        kStructureInstance = 0,
+        kEnumerationInstance = 1,
+        kTuple = 2,
+        kResultShape = 3,
     };
     Kind kind{};
     std::string canonical_key;
