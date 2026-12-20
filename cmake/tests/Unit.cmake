@@ -423,6 +423,12 @@ target_compile_options(agni-llvm-ownership-tests PRIVATE -Wall -Wextra -Wconvers
 add_test(NAME llvm-ownership COMMAND agni-llvm-ownership-tests)
 set_tests_properties(llvm-ownership PROPERTIES LABELS fast)
 
+add_executable(agni-llvm-sink-resources-tests tests/backend/llvm/sink_resources_test.cc)
+target_link_libraries(agni-llvm-sink-resources-tests PRIVATE crux_codegen)
+target_compile_options(agni-llvm-sink-resources-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME llvm-sink-resources COMMAND agni-llvm-sink-resources-tests)
+set_tests_properties(llvm-sink-resources PROPERTIES LABELS fast)
+
 add_executable(agni-llvm-emission-tests tests/backend/llvm/emission_test.cc)
 target_link_libraries(agni-llvm-emission-tests PRIVATE crux_codegen)
 target_compile_options(agni-llvm-emission-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)

@@ -6,6 +6,7 @@
 
 #include "base/string_hash.h"
 #include "backend/llvm/llvm_api.h"
+#include "backend/llvm/sink_resources.h"
 #include "lowering/api/options.h"
 #include "lowering/sink.hpp"
 #include "model/program.h"
@@ -163,7 +164,6 @@ class LlvmSink final : public lowering::Sink {
     // (replaceable composites, replaced by the finished node).
     std::set<std::string> di_open;
     std::map<std::string, LLVMMetadataRef> di_forwards;
-    LLVMDIBuilderRef di = nullptr;
     LLVMMetadataRef di_unit = nullptr, di_file = nullptr, di_subroutine = nullptr;
     LLVMDWARFEmissionKind di_kind = LLVMDWARFEmissionLineTablesOnly;
     std::map<std::pair<std::string, std::string>, LLVMMetadataRef> di_files;
@@ -221,8 +221,7 @@ class LlvmSink final : public lowering::Sink {
 
     const LlvmApi& api;
     LLVMContextRef context;
-    LLVMModuleRef module = nullptr;
-    LLVMBuilderRef builder = nullptr, frame_builder = nullptr;
+    llvm_internal::SinkResources resources_;
     bool keep_names;
     std::deque<Record> records;
     std::unordered_map<const lowering::IrTypeNode*, LLVMTypeRef> types;

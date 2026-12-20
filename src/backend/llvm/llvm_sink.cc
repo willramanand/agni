@@ -157,18 +157,18 @@ LLVMOpcode opcode(lowering::CastOp op) {
 
 LlvmSink::LlvmSink(const LlvmApi& llvm, LLVMContextRef llvm_context, const std::string& name,
                    const TargetDescription& target, bool keep_value_names)
-    : api(llvm), context(llvm_context), keep_names(keep_value_names) {
+    : api(llvm), context(llvm_context), resources_(llvm), keep_names(keep_value_names) {
     codeview = std::string_view(target.os) == "windows";
     comdats = triple_has_comdats(target.llvm_triple);
     if (!keep_names) {
         api.LLVMContextSetDiscardValueNames(context, 1);
     }
-    module = api.LLVMModuleCreateWithNameInContext(name.c_str(), context);
+    resources_.module = api.LLVMModuleCreateWithNameInContext(name.c_str(), context);
     // Before the first instruction: alloca / load / store alignments come from it (W4).
-    api.LLVMSetDataLayout(module, target.llvm_datalayout);
-    api.LLVMSetTarget(module, target.llvm_triple);
-    builder = api.LLVMCreateBuilderInContext(context);
-    frame_builder = api.LLVMCreateBuilderInContext(context);
+    api.LLVMSetDataLayout(resources_.module, target.llvm_datalayout);
+    api.LLVMSetTarget(resources_.module, target.llvm_triple);
+    resources_.builder = api.LLVMCreateBuilderInContext(context);
+    resources_.frame_builder = api.LLVMCreateBuilderInContext(context);
     // The runtime preamble TextSink::finish prints: declared whether or not the module calls it.
     auto* ptr = api.LLVMPointerTypeInContext(context, 0);
     auto* i32 = api.LLVMIntTypeInContext(context, 32);
@@ -177,7 +177,7 @@ LlvmSink::LlvmSink(const LlvmApi& llvm, LLVMContextRef llvm_context, const std::
     const auto declare_runtime = [&](const char* function_name, LLVMTypeRef result,
                                      std::vector<LLVMTypeRef> params) {
         return api.LLVMAddFunction(
-            module, function_name,
+            resources_.module, function_name,
             api.LLVMFunctionType(result, params.data(), static_cast<unsigned>(params.size()), 0));
     };
     auto* panic = declare_runtime("crux_panic", none, {ptr, ptr, i32, i32});
@@ -190,24 +190,9 @@ LlvmSink::LlvmSink(const LlvmApi& llvm, LLVMContextRef llvm_context, const std::
 }
 LlvmSink::~LlvmSink() {
     adopt_unbegun();
-    if (di) {
-        api.LLVMDisposeDIBuilder(di);
-    }
-    api.LLVMDisposeBuilder(frame_builder);
-    api.LLVMDisposeBuilder(builder);
-    if (module) {
-        api.LLVMDisposeModule(module);
-    }
 }
 LLVMModuleRef LlvmSink::take() {
-    if (di) {
-        api.LLVMDIBuilderFinalize(di);
-        api.LLVMDisposeDIBuilder(di);
-        di = nullptr;
-    }
-    auto* built = module;
-    module = nullptr;
-    return built;
+    return resources_.TakeModule();
 }
 Ref LlvmSink::make(LLVMValueRef llvm_value, std::optional<bool> literal) {
     records.push_back({llvm_value, literal});
@@ -343,7 +328,7 @@ LLVMValueRef LlvmSink::init_value(IrType ir, const lowering::Init& init) {
         return api.LLVMConstArray2(type(init.element), elements.data(), elements.size());
     }
     case Kind::Address: {
-        if (auto* g = api.LLVMGetNamedGlobal(module, unsigiled(init.text).c_str())) {
+        if (auto* g = api.LLVMGetNamedGlobal(resources_.module, unsigiled(init.text).c_str())) {
             return g;
         }
         throw std::logic_error("internal error: unknown global in initializer: " + init.text);
@@ -366,7 +351,7 @@ LLVMValueRef LlvmSink::init_value(IrType ir, const lowering::Init& init) {
 }
 Ref LlvmSink::global(const std::string& name, const std::string& linkage, IrType ir,
                      const lowering::Init& init) {
-    auto* variable = api.LLVMAddGlobal(module, type(ir), unsigiled(name).c_str());
+    auto* variable = api.LLVMAddGlobal(resources_.module, type(ir), unsigiled(name).c_str());
     api.LLVMSetInitializer(variable, init_value(ir, init));
     std::istringstream tokens(linkage);
     std::string token;
@@ -394,7 +379,7 @@ Ref LlvmSink::global(const std::string& name, const std::string& linkage, IrType
 }
 lowering::Ref LlvmSink::external_global(const std::string& name, lowering::IrType ir,
                                         bool dllimport) {
-    auto* variable = api.LLVMAddGlobal(module, type(ir), unsigiled(name).c_str());
+    auto* variable = api.LLVMAddGlobal(resources_.module, type(ir), unsigiled(name).c_str());
     api.LLVMSetLinkage(variable, LLVMExternalLinkage);
     if (dllimport) {
         api.LLVMSetDLLStorageClass(variable, LLVMDLLImportStorageClass);
@@ -405,7 +390,7 @@ lowering::Ref LlvmSink::external_global(const std::string& name, lowering::IrTyp
 lowering::Ref LlvmSink::static_storage(const std::string& name, lowering::IrType ir,
                                        const lowering::Init* init, bool writable, uint64_t align,
                                        lowering::ThreadLocal tls) {
-    auto* variable = api.LLVMAddGlobal(module, type(ir), unsigiled(name).c_str());
+    auto* variable = api.LLVMAddGlobal(resources_.module, type(ir), unsigiled(name).c_str());
     if (init) {
         api.LLVMSetInitializer(variable, init_value(ir, *init));
         api.LLVMSetGlobalConstant(variable, writable ? 0 : 1);
@@ -542,7 +527,7 @@ LLVMValueRef LlvmSink::function(const lowering::Callee& callee) {
     if (const auto it = functions_by_name.find(sym); it != functions_by_name.end()) {
         return it->second;
     }
-    if (auto* found = api.LLVMGetNamedFunction(module, sym.c_str())) {
+    if (auto* found = api.LLVMGetNamedFunction(resources_.module, sym.c_str())) {
         functions_by_name.emplace(sym, found);
         return found;
     }
@@ -565,7 +550,7 @@ LLVMValueRef LlvmSink::function(const lowering::Callee& callee) {
     }
     auto* signature = api.LLVMFunctionType(type(callee.result), param_data,
                                            static_cast<unsigned>(total), callee.variadic ? 1 : 0);
-    auto* created = api.LLVMAddFunction(module, sym.c_str(), signature);
+    auto* created = api.LLVMAddFunction(resources_.module, sym.c_str(), signature);
     add_signature_attributes(created, nullptr, callee);
     functions_by_name.emplace(sym, created);
     return created;
@@ -588,10 +573,10 @@ void LlvmSink::enable_debug(LoweringOptions::Debug level) {
     // Lines and full share line tables until H1.2 adds types + variables (full = Full kind).
     di_kind = level == LoweringOptions::Debug::Full ? LLVMDWARFEmissionFull
                                                     : LLVMDWARFEmissionLineTablesOnly;
-    di = api.LLVMCreateDIBuilder(module);
+    resources_.di = api.LLVMCreateDIBuilder(resources_.module);
     auto* i32 = api.LLVMIntTypeInContext(context, 32);
     const auto flag = [&](const char* key, unsigned long long value) {
-        api.LLVMAddModuleFlag(module, LLVMModuleFlagBehaviorWarning, key, std::strlen(key),
+        api.LLVMAddModuleFlag(resources_.module, LLVMModuleFlagBehaviorWarning, key, std::strlen(key),
                               api.LLVMValueAsMetadata(api.LLVMConstInt(i32, value, 0)));
     };
     // D287: clang's flags, all Warning (the C enum has no Max; Agni never IR-links).
@@ -604,28 +589,28 @@ void LlvmSink::enable_debug(LoweringOptions::Debug level) {
     flag("Debug Info Version", api.LLVMDebugMetadataVersion());
 }
 void LlvmSink::debug_file(const std::string& directory, const std::string& file) {
-    if (!di) {
+    if (!resources_.di) {
         return;
     }
     auto& found = di_files[{directory, file}];
     if (!found) {
-        found = api.LLVMDIBuilderCreateFile(di, file.data(), file.size(), directory.data(),
+        found = api.LLVMDIBuilderCreateFile(resources_.di, file.data(), file.size(), directory.data(),
                                             directory.size());
     }
     di_file = found;
     if (!di_unit) {
         // One compile unit per module (CGU), named after its first file.
         static constexpr std::string_view producer = tool_name;
-        di_unit = api.LLVMDIBuilderCreateCompileUnit(di, LLVMDWARFSourceLanguageC11, di_file,
+        di_unit = api.LLVMDIBuilderCreateCompileUnit(resources_.di, LLVMDWARFSourceLanguageC11, di_file,
                                                      producer.data(), producer.size(), 0, "", 0, 0,
                                                      "", 0, di_kind, 0, 0, 0, "", 0, "", 0);
         di_subroutine =
-            api.LLVMDIBuilderCreateSubroutineType(di, di_file, nullptr, 0, LLVMDIFlagZero);
+            api.LLVMDIBuilderCreateSubroutineType(resources_.di, di_file, nullptr, 0, LLVMDIFlagZero);
     }
 }
 void LlvmSink::debug_function(const std::string& name, const std::string& link_name, size_t line,
                               const lowering::DebugSignature& signature) {
-    if (!di || !di_file || !current) {
+    if (!resources_.di || !di_file || !current) {
         return;
     }
     // H1.2c (D293): return type (null = void) then the parameters; empty (lines) = `void ()`.
@@ -637,32 +622,32 @@ void LlvmSink::debug_function(const std::string& name, const std::string& link_n
             described.push_back(type ? debug_type(*type) : nullptr);
         }
         subroutine = api.LLVMDIBuilderCreateSubroutineType(
-            di, di_file, described.data(), static_cast<unsigned>(described.size()), LLVMDIFlagZero);
+            resources_.di, di_file, described.data(), static_cast<unsigned>(described.size()), LLVMDIFlagZero);
     }
     const auto at = static_cast<unsigned>(line);
     auto* subprogram = api.LLVMDIBuilderCreateFunction(
-        di, di_file, name.data(), name.size(), link_name.data(), link_name.size(), di_file, at,
+        resources_.di, di_file, name.data(), name.size(), link_name.data(), link_name.size(), di_file, at,
         subroutine, 0, 1, at, LLVMDIFlagPrototyped, 0);
     api.LLVMSetSubprogram(current, subprogram);
     di_scopes.assign(1, subprogram);
     frame_location = api.LLVMDIBuilderCreateDebugLocation(context, at, 0, subprogram, nullptr);
-    api.LLVMSetCurrentDebugLocation2(frame_builder, frame_location);
+    api.LLVMSetCurrentDebugLocation2(resources_.frame_builder, frame_location);
     location(line, 1);
 }
 void LlvmSink::artificial_subprogram(LLVMValueRef function, const std::string& link_name) {
-    if (!di || !di_file) {
+    if (!resources_.di || !di_file) {
         return;
     }
     auto* subprogram = api.LLVMDIBuilderCreateFunction(
-        di, di_file, link_name.data(), link_name.size(), link_name.data(), link_name.size(),
+        resources_.di, di_file, link_name.data(), link_name.size(), link_name.data(), link_name.size(),
         di_file, 0, di_subroutine, 0, 1, 0,
         static_cast<LLVMDIFlags>(LLVMDIFlagArtificial | LLVMDIFlagPrototyped), 0);
     api.LLVMSetSubprogram(function, subprogram);
     di_scopes.assign(1, subprogram);
     di_line = di_column = 0;
     frame_location = api.LLVMDIBuilderCreateDebugLocation(context, 0, 0, subprogram, nullptr);
-    api.LLVMSetCurrentDebugLocation2(frame_builder, frame_location);
-    api.LLVMSetCurrentDebugLocation2(builder, frame_location);
+    api.LLVMSetCurrentDebugLocation2(resources_.frame_builder, frame_location);
+    api.LLVMSetCurrentDebugLocation2(resources_.builder, frame_location);
 }
 void LlvmSink::debug_artificial(const std::string& link_name) {
     if (current) {
@@ -677,7 +662,7 @@ LLVMMetadataRef LlvmSink::debug_type(const lowering::DebugType& type) {
     LLVMMetadataRef made = nullptr;
     // DWARF base type encodings (DW_ATE_*); u8 stays unsigned so it prints as a number.
     const auto basic = [&](unsigned encoding) {
-        return api.LLVMDIBuilderCreateBasicType(di, type.name.data(), type.name.size(),
+        return api.LLVMDIBuilderCreateBasicType(resources_.di, type.name.data(), type.name.size(),
                                                 type.size_bits, encoding, LLVMDIFlagZero);
     };
     switch (type.kind) {
@@ -701,20 +686,20 @@ LLVMMetadataRef LlvmSink::debug_type(const lowering::DebugType& type) {
             // The C API's reference type carries no size, and CodeView reads size != 64 as a
             // 32-bit near pointer (VS / cdb / WinDbg would read 4 bytes): a sized pointer named
             // `&T` / `&mut T`, as rustc does.
-            made = api.LLVMDIBuilderCreatePointerType(di, debug_type(*type.target), type.size_bits,
+            made = api.LLVMDIBuilderCreatePointerType(resources_.di, debug_type(*type.target), type.size_bits,
                                                       type.align_bits, 0, type.name.data(),
                                                       type.name.size());
         } else {
             // DW_TAG_reference_type for `&T` and `&mut T` (both non-null, auto-dereferenced).
-            made = api.LLVMDIBuilderCreateReferenceType(di, 0x10, debug_type(*type.target));
+            made = api.LLVMDIBuilderCreateReferenceType(resources_.di, 0x10, debug_type(*type.target));
         }
         break;
     case DebugType::Typedef:
-        made = api.LLVMDIBuilderCreateTypedef(di, debug_type(*type.target), type.name.data(),
+        made = api.LLVMDIBuilderCreateTypedef(resources_.di, debug_type(*type.target), type.name.data(),
                                               type.name.size(), di_file, 0, di_file, 0);
         break;
     case DebugType::Pointer:
-        made = api.LLVMDIBuilderCreatePointerType(di, debug_type(*type.target), type.size_bits,
+        made = api.LLVMDIBuilderCreatePointerType(resources_.di, debug_type(*type.target), type.size_bits,
                                                   type.align_bits, 0, type.name.data(),
                                                   type.name.size());
         break;
@@ -723,23 +708,23 @@ LLVMMetadataRef LlvmSink::debug_type(const lowering::DebugType& type) {
         enumerators.reserve(type.enumerators.size());
         const LLVMBool is_unsigned = type.enum_signed ? 0 : 1;
         for (const auto& [name, number] : type.enumerators) {
-            enumerators.push_back(api.LLVMDIBuilderCreateEnumerator(di, name.data(), name.size(),
+            enumerators.push_back(api.LLVMDIBuilderCreateEnumerator(resources_.di, name.data(), name.size(),
                                                                     number, is_unsigned));
         }
         const std::string underlying =
             std::string(type.enum_signed ? "i" : "u") + std::to_string(type.size_bits);
         made = api.LLVMDIBuilderCreateEnumerationType(
-            di, di_file, type.name.data(), type.name.size(), di_file, 0, type.size_bits,
+            resources_.di, di_file, type.name.data(), type.name.size(), di_file, 0, type.size_bits,
             type.align_bits, enumerators.data(), static_cast<unsigned>(enumerators.size()),
-            api.LLVMDIBuilderCreateBasicType(di, underlying.data(), underlying.size(),
+            api.LLVMDIBuilderCreateBasicType(resources_.di, underlying.data(), underlying.size(),
                                              type.size_bits, type.enum_signed ? 0x05 : 0x07,
                                              LLVMDIFlagZero));
         break;
     }
     case DebugType::Array: {
         auto* subrange =
-            api.LLVMDIBuilderGetOrCreateSubrange(di, 0, static_cast<int64_t>(type.count));
-        made = api.LLVMDIBuilderCreateArrayType(di, type.size_bits, type.align_bits,
+            api.LLVMDIBuilderGetOrCreateSubrange(resources_.di, 0, static_cast<int64_t>(type.count));
+        made = api.LLVMDIBuilderCreateArrayType(resources_.di, type.size_bits, type.align_bits,
                                                 debug_type(*type.target), &subrange, 1);
         break;
     }
@@ -753,7 +738,7 @@ LLVMMetadataRef LlvmSink::debug_type(const lowering::DebugType& type) {
         }
         // DW_TAG_structure_type forward declaration, replaced once the composite is built.
         auto* forward = api.LLVMDIBuilderCreateReplaceableCompositeType(
-            di, 0x13, type.name.data(), type.name.size(), di_file, di_file, 0, 0, type.size_bits,
+            resources_.di, 0x13, type.name.data(), type.name.size(), di_file, di_file, 0, 0, type.size_bits,
             type.align_bits, LLVMDIFlagZero, type.key.data(), type.key.size());
         di_forwards.emplace(type.key, forward);
         return forward;
@@ -767,18 +752,18 @@ LLVMMetadataRef LlvmSink::debug_type(const lowering::DebugType& type) {
             if (member.bit_size != 0) {
                 // H3.3a: DW_TAG_member with DW_AT_bit_size / CodeView LF_BITFIELD.
                 members.push_back(api.LLVMDIBuilderCreateBitFieldMemberType(
-                    di, di_file, member.name.data(), member.name.size(), di_file, 0,
+                    resources_.di, di_file, member.name.data(), member.name.size(), di_file, 0,
                     member.bit_size, member.offset_bits, member.storage_offset_bits, LLVMDIFlagZero,
                     debug_type(*member.type)));
                 continue;
             }
             members.push_back(api.LLVMDIBuilderCreateMemberType(
-                di, di_file, member.name.data(), member.name.size(), di_file, 0,
+                resources_.di, di_file, member.name.data(), member.name.size(), di_file, 0,
                 member.type->size_bits, member.type->align_bits, member.offset_bits, LLVMDIFlagZero,
                 debug_type(*member.type)));
         }
         made = api.LLVMDIBuilderCreateStructType(
-            di, di_file, type.name.data(), type.name.size(), di_file, 0, type.size_bits,
+            resources_.di, di_file, type.name.data(), type.name.size(), di_file, 0, type.size_bits,
             type.align_bits, LLVMDIFlagZero, nullptr, members.data(),
             static_cast<unsigned>(members.size()), 0, nullptr, type.key.data(), type.key.size());
         di_open.erase(type.key);
@@ -795,10 +780,10 @@ LLVMMetadataRef LlvmSink::debug_type(const lowering::DebugType& type) {
 void LlvmSink::debug_variable(const std::string& name, size_t line, size_t column,
                               const lowering::DebugType& type, lowering::Ref storage,
                               unsigned argument) {
-    if (!di || di_scopes.empty() || di_kind != LLVMDWARFEmissionFull) {
+    if (!resources_.di || di_scopes.empty() || di_kind != LLVMDWARFEmissionFull) {
         return;
     }
-    auto* block = api.LLVMGetInsertBlock(builder);
+    auto* block = api.LLVMGetInsertBlock(resources_.builder);
     if (!block) {
         return;
     }
@@ -816,15 +801,15 @@ void LlvmSink::debug_variable(const std::string& name, size_t line, size_t colum
         argument = 0;
     }
     auto* variable =
-        argument ? api.LLVMDIBuilderCreateParameterVariable(di, scope, name.data(), name.size(),
+        argument ? api.LLVMDIBuilderCreateParameterVariable(resources_.di, scope, name.data(), name.size(),
                                                             argument, di_file, at, described, 1,
                                                             LLVMDIFlagZero)
-                 : api.LLVMDIBuilderCreateAutoVariable(di, scope, name.data(), name.size(), di_file,
+                 : api.LLVMDIBuilderCreateAutoVariable(resources_.di, scope, name.data(), name.size(), di_file,
                                                        at, described, 1, LLVMDIFlagZero, 0);
     auto* location = api.LLVMDIBuilderCreateDebugLocation(
         context, at, static_cast<unsigned>(column), scope, nullptr);
-    api.LLVMDIBuilderInsertDeclareRecordAtEnd(di, value(storage), variable,
-                                              api.LLVMDIBuilderCreateExpression(di, nullptr, 0),
+    api.LLVMDIBuilderInsertDeclareRecordAtEnd(resources_.di, value(storage), variable,
+                                              api.LLVMDIBuilderCreateExpression(resources_.di, nullptr, 0),
                                               location, block);
 }
 void LlvmSink::apply_location() {
@@ -832,7 +817,7 @@ void LlvmSink::apply_location() {
         return;
     }
     api.LLVMSetCurrentDebugLocation2(
-        builder, api.LLVMDIBuilderCreateDebugLocation(context, di_line, di_column, di_scopes.back(),
+        resources_.builder, api.LLVMDIBuilderCreateDebugLocation(context, di_line, di_column, di_scopes.back(),
                                                       nullptr));
 }
 void LlvmSink::location(size_t line, size_t column) {
@@ -848,7 +833,7 @@ void LlvmSink::scope_open(size_t line, size_t column) {
         return;
     }
     di_scopes.push_back(api.LLVMDIBuilderCreateLexicalBlock(
-        di, di_scopes.back(), di_file, static_cast<unsigned>(line), static_cast<unsigned>(column)));
+        resources_.di, di_scopes.back(), di_file, static_cast<unsigned>(line), static_cast<unsigned>(column)));
     apply_location();
 }
 void LlvmSink::scope_close() {
@@ -859,21 +844,21 @@ void LlvmSink::scope_close() {
 }
 void LlvmSink::entry_point(const lowering::Callee& main, const lowering::Attributes& attributes,
                            const lowering::StartupHooks& hooks) {
-    if (di) {
+    if (resources_.di) {
         di_scopes.clear();
-        api.LLVMSetCurrentDebugLocation2(builder, nullptr);
+        api.LLVMSetCurrentDebugLocation2(resources_.builder, nullptr);
     }
     auto* i32 = api.LLVMIntTypeInContext(context, 32);
     auto* ptr = api.LLVMPointerTypeInContext(context, 0);
     LLVMTypeRef main_params[] = {i32, ptr};
     auto* entry_function = api.LLVMAddFunction(
-        module, "main",
+        resources_.module, "main",
         api.LLVMFunctionType(i32, hooks.takes_arguments() ? main_params : nullptr,
                              hooks.takes_arguments() ? 2 : 0, 0));
     add_attributes(entry_function, nullptr, static_cast<unsigned>(LLVMAttributeFunctionIndex),
                    attributes);
     api.LLVMPositionBuilderAtEnd(
-        builder, api.LLVMAppendBasicBlockInContext(context, entry_function, "entry"));
+        resources_.builder, api.LLVMAppendBasicBlockInContext(context, entry_function, "entry"));
     // The shim calls Agni `main` (which has a subprogram): its own artificial one gives the
     // call a location, so the call stays valid when `main` is inlined into it at O2.
     artificial_subprogram(entry_function, "main");
@@ -881,11 +866,11 @@ void LlvmSink::entry_point(const lowering::Callee& main, const lowering::Attribu
     const auto hook = [&](const char* name, LLVMValueRef* args, unsigned count) {
         auto* type =
             api.LLVMFunctionType(api.LLVMVoidTypeInContext(context), main_params, count, 0);
-        auto* target = api.LLVMGetNamedFunction(module, name);
+        auto* target = api.LLVMGetNamedFunction(resources_.module, name);
         if (!target) {
-            target = api.LLVMAddFunction(module, name, type);
+            target = api.LLVMAddFunction(resources_.module, name, type);
         }
-        api.LLVMBuildCall2(builder, type, target, args, count, "");
+        api.LLVMBuildCall2(resources_.builder, type, target, args, count, "");
     };
     if (hooks.takes_arguments()) {
         for (unsigned i = 0; i < 2; ++i) {
@@ -912,22 +897,22 @@ void LlvmSink::entry_point(const lowering::Callee& main, const lowering::Attribu
         LLVMTypeRef panic_params[] = {ptr};
         auto* void_type = api.LLVMVoidTypeInContext(context);
         auto* set_type = api.LLVMFunctionType(void_type, panic_params, 1, 0);
-        auto* set_target = api.LLVMGetNamedFunction(module, "crux_rt_set_panic_hook");
+        auto* set_target = api.LLVMGetNamedFunction(resources_.module, "crux_rt_set_panic_hook");
         if (!set_target) {
-            set_target = api.LLVMAddFunction(module, "crux_rt_set_panic_hook", set_type);
+            set_target = api.LLVMAddFunction(resources_.module, "crux_rt_set_panic_hook", set_type);
         }
-        auto* hook_target = api.LLVMGetNamedFunction(module, hooks.panic_hook.c_str());
+        auto* hook_target = api.LLVMGetNamedFunction(resources_.module, hooks.panic_hook.c_str());
         if (!hook_target) {
-            hook_target = api.LLVMAddFunction(module, hooks.panic_hook.c_str(), set_type);
+            hook_target = api.LLVMAddFunction(resources_.module, hooks.panic_hook.c_str(), set_type);
         }
         LLVMValueRef hook_arg = hook_target;
-        api.LLVMBuildCall2(builder, set_type, set_target, &hook_arg, 1, "");
+        api.LLVMBuildCall2(resources_.builder, set_type, set_target, &hook_arg, 1, "");
     }
     auto* callee = function(main);
     auto* signature = api.LLVMGlobalGetValueType(callee);
     const bool integer = main.result->kind == IrTypeNode::Int;
     const bool returns_status = integer && main.result->bits == 32;
-    auto* status = api.LLVMBuildCall2(builder, signature, callee, nullptr, 0,
+    auto* status = api.LLVMBuildCall2(resources_.builder, signature, callee, nullptr, 0,
                                       returns_status ? local_name("%status")
                                       : integer      ? local_name("%result")
                                                      : "");
@@ -937,22 +922,22 @@ void LlvmSink::entry_point(const lowering::Callee& main, const lowering::Attribu
         const auto op = main.result->bits > 32 ? LLVMTrunc
                         : hooks.signed_status  ? LLVMSExt
                                                : LLVMZExt;
-        status = api.LLVMBuildCast(builder, op, status, i32, name);
+        status = api.LLVMBuildCast(resources_.builder, op, status, i32, name);
     }
-    api.LLVMBuildRet(builder, integer ? status : api.LLVMConstInt(i32, 0, 0));
+    api.LLVMBuildRet(resources_.builder, integer ? status : api.LLVMConstInt(i32, 0, 0));
 }
 void LlvmSink::test_entry_point(const std::vector<lowering::Callee>& tests, const std::string& list,
                                 const lowering::Attributes& attributes) {
-    if (di) {
+    if (resources_.di) {
         di_scopes.clear();
-        api.LLVMSetCurrentDebugLocation2(builder, nullptr);
+        api.LLVMSetCurrentDebugLocation2(resources_.builder, nullptr);
     }
     auto* i32 = api.LLVMIntTypeInContext(context, 32);
     auto* i64 = api.LLVMIntTypeInContext(context, 64);
     auto* ptr = api.LLVMPointerTypeInContext(context, 0);
     const auto constant_global = [&](const char* name, LLVMTypeRef global_type,
                                      LLVMValueRef value) {
-        auto* variable = api.LLVMAddGlobal(module, global_type, name);
+        auto* variable = api.LLVMAddGlobal(resources_.module, global_type, name);
         api.LLVMSetInitializer(variable, value);
         api.LLVMSetLinkage(variable, LLVMPrivateLinkage);
         api.LLVMSetUnnamedAddress(variable, LLVMGlobalUnnamedAddr);
@@ -974,11 +959,11 @@ void LlvmSink::test_entry_point(const std::vector<lowering::Callee>& tests, cons
         api.LLVMConstStringInContext2(context, list.data(), list.size(), 0));
     LLVMTypeRef runner_params[] = {i32, ptr, i64, ptr, ptr};
     auto* runner_type = api.LLVMFunctionType(i32, runner_params, 5, 0);
-    auto* runner = api.LLVMAddFunction(module, "crux_test_main", runner_type);
+    auto* runner = api.LLVMAddFunction(resources_.module, "crux_test_main", runner_type);
     LLVMTypeRef main_params[] = {i32, ptr};
-    auto* shim = api.LLVMAddFunction(module, "main", api.LLVMFunctionType(i32, main_params, 2, 0));
+    auto* shim = api.LLVMAddFunction(resources_.module, "main", api.LLVMFunctionType(i32, main_params, 2, 0));
     add_attributes(shim, nullptr, static_cast<unsigned>(LLVMAttributeFunctionIndex), attributes);
-    api.LLVMPositionBuilderAtEnd(builder,
+    api.LLVMPositionBuilderAtEnd(resources_.builder,
                                  api.LLVMAppendBasicBlockInContext(context, shim, "entry"));
     artificial_subprogram(shim, "main");
     for (unsigned i = 0; i < 2; ++i) {
@@ -987,20 +972,20 @@ void LlvmSink::test_entry_point(const std::vector<lowering::Callee>& tests, cons
     }
     LLVMValueRef args[] = {api.LLVMGetParam(shim, 0), api.LLVMGetParam(shim, 1),
                            api.LLVMConstInt(i64, tests.size(), 0), table, text};
-    auto* status = api.LLVMBuildCall2(builder, runner_type, runner, args, 5, local_name("%status"));
-    api.LLVMBuildRet(builder, status);
+    auto* status = api.LLVMBuildCall2(resources_.builder, runner_type, runner, args, 5, local_name("%status"));
+    api.LLVMBuildRet(resources_.builder, status);
 }
 void LlvmSink::bench_entry_point(const std::vector<lowering::Callee>& benches,
                                  const std::string& list, const lowering::Attributes& attributes) {
-    if (di) {
+    if (resources_.di) {
         di_scopes.clear();
-        api.LLVMSetCurrentDebugLocation2(builder, nullptr);
+        api.LLVMSetCurrentDebugLocation2(resources_.builder, nullptr);
     }
     auto* i32 = api.LLVMIntTypeInContext(context, 32);
     auto* i64 = api.LLVMIntTypeInContext(context, 64);
     auto* ptr = api.LLVMPointerTypeInContext(context, 0);
     const auto constant_global = [&](const char* name, LLVMTypeRef global_type, LLVMValueRef val) {
-        auto* variable = api.LLVMAddGlobal(module, global_type, name);
+        auto* variable = api.LLVMAddGlobal(resources_.module, global_type, name);
         api.LLVMSetInitializer(variable, val);
         api.LLVMSetLinkage(variable, LLVMPrivateLinkage);
         api.LLVMSetUnnamedAddress(variable, LLVMGlobalUnnamedAddr);
@@ -1022,11 +1007,11 @@ void LlvmSink::bench_entry_point(const std::vector<lowering::Callee>& benches,
         api.LLVMConstStringInContext2(context, list.data(), list.size(), 0));
     LLVMTypeRef runner_params[] = {i32, ptr, i64, ptr, ptr};
     auto* runner_type = api.LLVMFunctionType(i32, runner_params, 5, 0);
-    auto* runner = api.LLVMAddFunction(module, "crux_bench_main", runner_type);
+    auto* runner = api.LLVMAddFunction(resources_.module, "crux_bench_main", runner_type);
     LLVMTypeRef main_params[] = {i32, ptr};
-    auto* shim = api.LLVMAddFunction(module, "main", api.LLVMFunctionType(i32, main_params, 2, 0));
+    auto* shim = api.LLVMAddFunction(resources_.module, "main", api.LLVMFunctionType(i32, main_params, 2, 0));
     add_attributes(shim, nullptr, static_cast<unsigned>(LLVMAttributeFunctionIndex), attributes);
-    api.LLVMPositionBuilderAtEnd(builder,
+    api.LLVMPositionBuilderAtEnd(resources_.builder,
                                  api.LLVMAppendBasicBlockInContext(context, shim, "entry"));
     artificial_subprogram(shim, "main");
     for (unsigned i = 0; i < 2; ++i) {
@@ -1035,22 +1020,22 @@ void LlvmSink::bench_entry_point(const std::vector<lowering::Callee>& benches,
     }
     LLVMValueRef args[] = {api.LLVMGetParam(shim, 0), api.LLVMGetParam(shim, 1),
                            api.LLVMConstInt(i64, benches.size(), 0), table, text};
-    auto* status = api.LLVMBuildCall2(builder, runner_type, runner, args, 5, local_name("%status"));
-    api.LLVMBuildRet(builder, status);
+    auto* status = api.LLVMBuildCall2(resources_.builder, runner_type, runner, args, 5, local_name("%status"));
+    api.LLVMBuildRet(resources_.builder, status);
 }
 void LlvmSink::fuzz_entry_point(const lowering::Callee& target,
                                 const lowering::Attributes& attributes) {
-    if (di) {
+    if (resources_.di) {
         di_scopes.clear();
-        api.LLVMSetCurrentDebugLocation2(builder, nullptr);
+        api.LLVMSetCurrentDebugLocation2(resources_.builder, nullptr);
     }
     auto* i32 = api.LLVMIntTypeInContext(context, 32);
     LLVMTypeRef params[] = {api.LLVMPointerTypeInContext(context, 0),
                             api.LLVMIntTypeInContext(context, 64)};
-    auto* shim = api.LLVMAddFunction(module, "LLVMFuzzerTestOneInput",
+    auto* shim = api.LLVMAddFunction(resources_.module, "LLVMFuzzerTestOneInput",
                                      api.LLVMFunctionType(i32, params, 2, 0));
     add_attributes(shim, nullptr, static_cast<unsigned>(LLVMAttributeFunctionIndex), attributes);
-    api.LLVMPositionBuilderAtEnd(builder,
+    api.LLVMPositionBuilderAtEnd(resources_.builder,
                                  api.LLVMAppendBasicBlockInContext(context, shim, "entry"));
     // As for `main`: an artificial subprogram keeps the call located when the target inlines.
     artificial_subprogram(shim, "LLVMFuzzerTestOneInput");
@@ -1061,23 +1046,23 @@ void LlvmSink::fuzz_entry_point(const lowering::Callee& target,
     auto* callee = function(target);
     LLVMValueRef args[] = {api.LLVMGetParam(shim, 0), api.LLVMGetParam(shim, 1)};
     auto* call_inst =
-        api.LLVMBuildCall2(builder, api.LLVMGlobalGetValueType(callee), callee, args, 2, "");
+        api.LLVMBuildCall2(resources_.builder, api.LLVMGlobalGetValueType(callee), callee, args, 2, "");
     add_signature_attributes(nullptr, call_inst, target);
-    api.LLVMBuildRet(builder, api.LLVMConstInt(i32, 0, 0));
+    api.LLVMBuildRet(resources_.builder, api.LLVMConstInt(i32, 0, 0));
 }
 
 void LlvmSink::define(const std::string& linkage, const lowering::Callee& callee,
                       const std::vector<lowering::Parameter>& parameter_list,
                       const lowering::Attributes& attributes) {
     current = function(callee);
-    if (di) {
+    if (resources_.di) {
         // A function without debug_function() (drop helper, fault) has no subprogram: no
         // position of another function may reach it.
         di_scopes.clear();
         frame_location = nullptr;
         di_line = di_column = 0;
-        api.LLVMSetCurrentDebugLocation2(builder, nullptr);
-        api.LLVMSetCurrentDebugLocation2(frame_builder, nullptr);
+        api.LLVMSetCurrentDebugLocation2(resources_.builder, nullptr);
+        api.LLVMSetCurrentDebugLocation2(resources_.frame_builder, nullptr);
     }
     if (linkage == "internal") {
         api.LLVMSetLinkage(current, LLVMInternalLinkage);
@@ -1097,7 +1082,7 @@ void LlvmSink::define(const std::string& linkage, const lowering::Callee& callee
         api.LLVMSetVisibility(current, LLVMHiddenVisibility);
         if (comdats) {
             api.LLVMSetComdat(
-                current, api.LLVMGetOrInsertComdat(module, lowering::symbol_of(callee).c_str()));
+                current, api.LLVMGetOrInsertComdat(resources_.module, lowering::symbol_of(callee).c_str()));
         }
     } else {
         internal("define @" + lowering::symbol_of(callee) + " linkage " + linkage);
@@ -1124,7 +1109,7 @@ void LlvmSink::open(const std::string& name, IrType) {
         internal("body of @" + name + " opened without a definition");
     }
     entry = api.LLVMAppendBasicBlockInContext(context, current, "entry");
-    api.LLVMPositionBuilderAtEnd(builder, entry);
+    api.LLVMPositionBuilderAtEnd(resources_.builder, entry);
     frame_end = nullptr;
     temporary = 0;
     labels.clear();
@@ -1172,7 +1157,7 @@ void LlvmSink::begin(const std::string& label) {
     auto* target = block(label);
     labels[label].second = true;
     api.LLVMAppendExistingBasicBlock(current, target);
-    api.LLVMPositionBuilderAtEnd(builder, target);
+    api.LLVMPositionBuilderAtEnd(resources_.builder, target);
 }
 Ref LlvmSink::parameter(const std::string& name) {
     auto found = parameters.find(name);
@@ -1185,23 +1170,23 @@ void LlvmSink::position_frame() {
     auto* next =
         frame_end ? api.LLVMGetNextInstruction(frame_end) : api.LLVMGetFirstInstruction(entry);
     if (next) {
-        api.LLVMPositionBuilderBefore(frame_builder, next);
+        api.LLVMPositionBuilderBefore(resources_.frame_builder, next);
     } else {
-        api.LLVMPositionBuilderAtEnd(frame_builder, entry);
+        api.LLVMPositionBuilderAtEnd(resources_.frame_builder, entry);
     }
-    if (di) {
+    if (resources_.di) {
         // Positioning before an instruction takes its location; slots keep the declaration's.
-        api.LLVMSetCurrentDebugLocation2(frame_builder, frame_location);
+        api.LLVMSetCurrentDebugLocation2(resources_.frame_builder, frame_location);
     }
 }
 Ref LlvmSink::frame_alloca(const std::string& slot, IrType ir) {
     position_frame();
-    frame_end = api.LLVMBuildAlloca(frame_builder, type(ir), local_name(slot));
+    frame_end = api.LLVMBuildAlloca(resources_.frame_builder, type(ir), local_name(slot));
     return make(frame_end);
 }
 void LlvmSink::frame_store(Ref stored, IrType, Ref dest) {
     position_frame();
-    frame_end = api.LLVMBuildStore(frame_builder, value(stored), value(dest));
+    frame_end = api.LLVMBuildStore(resources_.frame_builder, value(stored), value(dest));
 }
 
 Ref LlvmSink::integer(IrType ir, const std::string& digits) {
@@ -1251,16 +1236,16 @@ std::optional<bool> LlvmSink::known_bool(Ref operand) const {
 }
 
 Ref LlvmSink::load(IrType ir, Ref from) {
-    return make(api.LLVMBuildLoad2(builder, type(ir), value(from), temporary_name()));
+    return make(api.LLVMBuildLoad2(resources_.builder, type(ir), value(from), temporary_name()));
 }
 void LlvmSink::store(IrType, Ref stored, Ref dest) {
-    api.LLVMBuildStore(builder, value(stored), value(dest));
+    api.LLVMBuildStore(resources_.builder, value(stored), value(dest));
 }
 Ref LlvmSink::null_pointer() {
     return make_address(api.LLVMConstNull(api.LLVMPointerTypeInContext(context, 0)));
 }
 Ref LlvmSink::load_access(IrType ir, Ref from, unsigned align, bool is_volatile) {
-    auto* built = api.LLVMBuildLoad2(builder, type(ir), value(from), temporary_name());
+    auto* built = api.LLVMBuildLoad2(resources_.builder, type(ir), value(from), temporary_name());
     if (align != 0) {
         api.LLVMSetAlignment(built, align);
     }
@@ -1270,7 +1255,7 @@ Ref LlvmSink::load_access(IrType ir, Ref from, unsigned align, bool is_volatile)
     return make(built);
 }
 void LlvmSink::store_access(IrType, Ref stored, Ref dest, unsigned align, bool is_volatile) {
-    auto* built = api.LLVMBuildStore(builder, value(stored), value(dest));
+    auto* built = api.LLVMBuildStore(resources_.builder, value(stored), value(dest));
     if (align != 0) {
         api.LLVMSetAlignment(built, align);
     }
@@ -1330,19 +1315,19 @@ LLVMAtomicRMWBinOp llvm_rmw(AtomicRmw op) {
 }
 } // namespace
 Ref LlvmSink::atomic_load(IrType ir, Ref from, unsigned align, AtomicOrder order) {
-    auto* built = api.LLVMBuildLoad2(builder, type(ir), value(from), temporary_name());
+    auto* built = api.LLVMBuildLoad2(resources_.builder, type(ir), value(from), temporary_name());
     api.LLVMSetAlignment(built, align);
     api.LLVMSetOrdering(built, llvm_order(order));
     return make(built);
 }
 void LlvmSink::atomic_store(IrType, Ref stored, Ref dest, unsigned align, AtomicOrder order) {
-    auto* built = api.LLVMBuildStore(builder, value(stored), value(dest));
+    auto* built = api.LLVMBuildStore(resources_.builder, value(stored), value(dest));
     api.LLVMSetAlignment(built, align);
     api.LLVMSetOrdering(built, llvm_order(order));
 }
 Ref LlvmSink::atomic_rmw(AtomicRmw op, IrType, Ref dest, Ref operand, unsigned align,
                          AtomicOrder order) {
-    auto* built = api.LLVMBuildAtomicRMW(builder, llvm_rmw(op), value(dest), value(operand),
+    auto* built = api.LLVMBuildAtomicRMW(resources_.builder, llvm_rmw(op), value(dest), value(operand),
                                          llvm_order(order), 0);
     api.LLVMSetAlignment(built, align);
     named(built);
@@ -1350,7 +1335,7 @@ Ref LlvmSink::atomic_rmw(AtomicRmw op, IrType, Ref dest, Ref operand, unsigned a
 }
 Ref LlvmSink::cmpxchg(IrType, Ref dest, Ref expected, Ref desired, unsigned align,
                       AtomicOrder success, AtomicOrder failure, bool weak) {
-    auto* built = api.LLVMBuildAtomicCmpXchg(builder, value(dest), value(expected), value(desired),
+    auto* built = api.LLVMBuildAtomicCmpXchg(resources_.builder, value(dest), value(expected), value(desired),
                                              llvm_order(success), llvm_order(failure), 0);
     api.LLVMSetAlignment(built, align);
     if (weak) {
@@ -1360,7 +1345,7 @@ Ref LlvmSink::cmpxchg(IrType, Ref dest, Ref expected, Ref desired, unsigned alig
     return make(built);
 }
 void LlvmSink::fence(AtomicOrder order, bool single_thread) {
-    api.LLVMBuildFence(builder, llvm_order(order), single_thread ? 1 : 0, "");
+    api.LLVMBuildFence(resources_.builder, llvm_order(order), single_thread ? 1 : 0, "");
 }
 void LlvmSink::black_box_barrier(Ref pointer) {
     auto* void_type = api.LLVMVoidTypeInContext(context);
@@ -1368,7 +1353,7 @@ void LlvmSink::black_box_barrier(Ref pointer) {
         auto* fn_type = api.LLVMFunctionType(void_type, nullptr, 0, 0);
         auto* asm_fn =
             api.LLVMGetInlineAsm(fn_type, "", 0, "~{memory}", 9, 1, 0, LLVMInlineAsmDialectATT, 0);
-        api.LLVMBuildCall2(builder, fn_type, asm_fn, nullptr, 0, "");
+        api.LLVMBuildCall2(resources_.builder, fn_type, asm_fn, nullptr, 0, "");
         return;
     }
     auto* ptr_type = api.LLVMPointerTypeInContext(context, 0);
@@ -1376,7 +1361,7 @@ void LlvmSink::black_box_barrier(Ref pointer) {
     auto* asm_fn =
         api.LLVMGetInlineAsm(fn_type, "", 0, "r,~{memory}", 11, 1, 0, LLVMInlineAsmDialectATT, 0);
     auto* arg = value(pointer);
-    api.LLVMBuildCall2(builder, fn_type, asm_fn, &arg, 1, "");
+    api.LLVMBuildCall2(resources_.builder, fn_type, asm_fn, &arg, 1, "");
 }
 Ref LlvmSink::gep(IrType source, Ref base, const std::vector<std::pair<IrType, Ref>>& indices,
                   bool inbounds) {
@@ -1395,9 +1380,9 @@ Ref LlvmSink::gep(IrType source, Ref base, const std::vector<std::pair<IrType, R
     }
     auto* built =
         inbounds
-            ? api.LLVMBuildInBoundsGEP2(builder, type(source), value(base), op_data,
+            ? api.LLVMBuildInBoundsGEP2(resources_.builder, type(source), value(base), op_data,
                                         static_cast<unsigned>(indices.size()), temporary_name())
-            : api.LLVMBuildGEP2(builder, type(source), value(base), op_data,
+            : api.LLVMBuildGEP2(resources_.builder, type(source), value(base), op_data,
                                 static_cast<unsigned>(indices.size()), temporary_name());
     // TextSink's rule (a global or null base, or such a GEP; integer() indices), decided on what
     // each operand was made as: the IRBuilder also folds a GEP on a constant TextSink prints as
@@ -1415,41 +1400,41 @@ bool LlvmSink::folded(Ref folded_value) const {
     return static_cast<const Record*>(folded_value.p)->folded_gep;
 }
 Ref LlvmSink::icmp(lowering::Pred pred, IrType, Ref a, Ref b) {
-    return make(api.LLVMBuildICmp(builder, predicate(pred), value(a), value(b), temporary_name()));
+    return make(api.LLVMBuildICmp(resources_.builder, predicate(pred), value(a), value(b), temporary_name()));
 }
 Ref LlvmSink::fcmp(lowering::FPred pred, IrType, Ref a, Ref b) {
-    return make(api.LLVMBuildFCmp(builder, predicate(pred), value(a), value(b), temporary_name()));
+    return make(api.LLVMBuildFCmp(resources_.builder, predicate(pred), value(a), value(b), temporary_name()));
 }
 Ref LlvmSink::select(IrType, Ref condition, Ref a, Ref b) {
     return make(
-        api.LLVMBuildSelect(builder, value(condition), value(a), value(b), temporary_name()));
+        api.LLVMBuildSelect(resources_.builder, value(condition), value(a), value(b), temporary_name()));
 }
 Ref LlvmSink::binary(lowering::BinOp op, IrType, Ref a, Ref b) {
     if (op == lowering::BinOp::ExactSDiv) {
-        return make(api.LLVMBuildExactSDiv(builder, value(a), value(b), temporary_name()));
+        return make(api.LLVMBuildExactSDiv(resources_.builder, value(a), value(b), temporary_name()));
     }
-    return make(api.LLVMBuildBinOp(builder, opcode(op), value(a), value(b), temporary_name()));
+    return make(api.LLVMBuildBinOp(resources_.builder, opcode(op), value(a), value(b), temporary_name()));
 }
 Ref LlvmSink::fneg(IrType, Ref a) {
-    return make(api.LLVMBuildFNeg(builder, value(a), temporary_name()));
+    return make(api.LLVMBuildFNeg(resources_.builder, value(a), temporary_name()));
 }
 Ref LlvmSink::cast(lowering::CastOp op, IrType, Ref operand, IrType to) {
-    return make(api.LLVMBuildCast(builder, opcode(op), value(operand), type(to), temporary_name()));
+    return make(api.LLVMBuildCast(resources_.builder, opcode(op), value(operand), type(to), temporary_name()));
 }
 Ref LlvmSink::extract(IrType, Ref aggregate, size_t index) {
-    return make(api.LLVMBuildExtractValue(builder, value(aggregate), static_cast<unsigned>(index),
+    return make(api.LLVMBuildExtractValue(resources_.builder, value(aggregate), static_cast<unsigned>(index),
                                           temporary_name()));
 }
 Ref LlvmSink::insert(IrType, Ref aggregate, IrType, Ref element, size_t index) {
-    return make(api.LLVMBuildInsertValue(builder, value(aggregate), value(element),
+    return make(api.LLVMBuildInsertValue(resources_.builder, value(aggregate), value(element),
                                          static_cast<unsigned>(index), temporary_name()));
 }
 Ref LlvmSink::extract_element(IrType, Ref vector, Ref index) {
     return make(
-        api.LLVMBuildExtractElement(builder, value(vector), value(index), temporary_name()));
+        api.LLVMBuildExtractElement(resources_.builder, value(vector), value(index), temporary_name()));
 }
 Ref LlvmSink::insert_element(IrType, Ref vector, Ref element, Ref index) {
-    return make(api.LLVMBuildInsertElement(builder, value(vector), value(element), value(index),
+    return make(api.LLVMBuildInsertElement(resources_.builder, value(vector), value(element), value(index),
                                            temporary_name()));
 }
 Ref LlvmSink::shuffle(IrType, Ref a, Ref b, IrType, const std::vector<uint32_t>& mask) {
@@ -1461,10 +1446,10 @@ Ref LlvmSink::shuffle(IrType, Ref a, Ref b, IrType, const std::vector<uint32_t>&
     }
     auto* constant = api.LLVMConstVector(lanes.data(), static_cast<unsigned>(lanes.size()));
     return make(
-        api.LLVMBuildShuffleVector(builder, value(a), value(b), constant, temporary_name()));
+        api.LLVMBuildShuffleVector(resources_.builder, value(a), value(b), constant, temporary_name()));
 }
 Ref LlvmSink::phi(IrType ir, const std::vector<std::pair<Ref, std::string>>& incoming) {
-    auto* built = api.LLVMBuildPhi(builder, type(ir), temporary_name());
+    auto* built = api.LLVMBuildPhi(resources_.builder, type(ir), temporary_name());
     std::vector<LLVMValueRef> values;
     std::vector<LLVMBasicBlockRef> blocks;
     values.reserve(incoming.size());
@@ -1495,7 +1480,7 @@ Ref LlvmSink::call(const lowering::Callee& callee, const std::vector<Ref>& argum
     }
     const bool none = callee.result->kind == IrTypeNode::Void;
     // A void call takes no name (W2) and, as in TextSink, no temporary number.
-    auto* built = api.LLVMBuildCall2(builder, api.LLVMGlobalGetValueType(target), target, op_data,
+    auto* built = api.LLVMBuildCall2(resources_.builder, api.LLVMGlobalGetValueType(target), target, op_data,
                                      static_cast<unsigned>(total), none ? "" : temporary_name());
     add_signature_attributes(nullptr, built, callee);
     if (none) {
@@ -1528,7 +1513,7 @@ Ref LlvmSink::call_indirect(const lowering::Callee& callee, Ref target,
     }
     const bool none = callee.result->kind == IrTypeNode::Void;
     auto* built =
-        api.LLVMBuildCall2(builder, signature, value(target), operands.data(),
+        api.LLVMBuildCall2(resources_.builder, signature, value(target), operands.data(),
                            static_cast<unsigned>(operands.size()), none ? "" : temporary_name());
     add_signature_attributes(nullptr, built, callee);
     if (none) {
@@ -1553,7 +1538,7 @@ Ref LlvmSink::vtable(const std::string& name, bool comdat,
         entries.push_back(api.LLVMConstIntToPtr(api.LLVMConstInt(i64, word, 0), ptr));
     }
     auto* table_type = api.LLVMArrayType2(ptr, entries.size());
-    auto* variable = api.LLVMAddGlobal(module, table_type, name.c_str());
+    auto* variable = api.LLVMAddGlobal(resources_.module, table_type, name.c_str());
     api.LLVMSetInitializer(
         variable, entries.empty() ? api.LLVMConstNull(table_type)
                                   : api.LLVMConstArray2(ptr, entries.data(), entries.size()));
@@ -1562,7 +1547,7 @@ Ref LlvmSink::vtable(const std::string& name, bool comdat,
         api.LLVMSetLinkage(variable, LLVMLinkOnceODRLinkage);
         api.LLVMSetVisibility(variable, LLVMHiddenVisibility);
         if (comdats) {
-            api.LLVMSetComdat(variable, api.LLVMGetOrInsertComdat(module, name.c_str()));
+            api.LLVMSetComdat(variable, api.LLVMGetOrInsertComdat(resources_.module, name.c_str()));
         }
     } else {
         api.LLVMSetLinkage(variable, LLVMInternalLinkage);
@@ -1570,14 +1555,14 @@ Ref LlvmSink::vtable(const std::string& name, bool comdat,
     return make_address(variable);
 }
 void LlvmSink::br(const std::string& target) {
-    api.LLVMBuildBr(builder, block(target));
+    api.LLVMBuildBr(resources_.builder, block(target));
 }
 void LlvmSink::cond_br(Ref condition, const std::string& yes, const std::string& no) {
-    api.LLVMBuildCondBr(builder, value(condition), block(yes), block(no));
+    api.LLVMBuildCondBr(resources_.builder, value(condition), block(yes), block(no));
 }
 void LlvmSink::cond_br_weighted(Ref condition, const std::string& yes, const std::string& no,
                                 uint32_t yes_weight, uint32_t no_weight) {
-    auto* branch = api.LLVMBuildCondBr(builder, value(condition), block(yes), block(no));
+    auto* branch = api.LLVMBuildCondBr(resources_.builder, value(condition), block(yes), block(no));
     auto& md_value = branch_weights[{yes_weight, no_weight}];
     if (!md_value) {
         if (prof_kind == 0) {
@@ -1594,20 +1579,20 @@ void LlvmSink::cond_br_weighted(Ref condition, const std::string& yes, const std
 }
 void LlvmSink::switch_(IrType, Ref operand, const std::string& otherwise,
                        const std::vector<std::pair<Ref, std::string>>& cases) {
-    auto* built = api.LLVMBuildSwitch(builder, value(operand), block(otherwise),
+    auto* built = api.LLVMBuildSwitch(resources_.builder, value(operand), block(otherwise),
                                       static_cast<unsigned>(cases.size()));
     for (const auto& [match, target] : cases) {
         api.LLVMAddCase(built, value(match), block(target));
     }
 }
 void LlvmSink::ret(IrType, Ref returned) {
-    api.LLVMBuildRet(builder, value(returned));
+    api.LLVMBuildRet(resources_.builder, value(returned));
 }
 void LlvmSink::ret_void() {
-    api.LLVMBuildRetVoid(builder);
+    api.LLVMBuildRetVoid(resources_.builder);
 }
 void LlvmSink::unreachable() {
-    api.LLVMBuildUnreachable(builder);
+    api.LLVMBuildUnreachable(resources_.builder);
 }
 
 LLVMModuleRef lower_to_llvm(const Program& program, const Partition& partition, size_t cgu,

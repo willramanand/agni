@@ -188,7 +188,7 @@ target_link_libraries(agni_link PUBLIC crux_frontend)
 target_compile_options(agni_link PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # In-process LLVM (fast-builds P1b): headers vendored in third_party/llvm, library loaded at run time.
-add_library(crux_codegen STATIC src/backend/llvm/llvm_api.cc src/codegen/lto.cpp src/codegen/emit.cpp src/backend/llvm/llvm_sink.cc src/backend/llvm/sink_check.cc src/codegen/cgu.cpp src/codegen/instances.cpp src/codegen/reachability.cpp src/codegen/panic_gate.cpp src/stdlib_cache.cpp)
+add_library(crux_codegen STATIC src/backend/llvm/llvm_api.cc src/codegen/lto.cpp src/codegen/emit.cpp src/backend/llvm/llvm_sink.cc src/backend/llvm/sink_resources.cc src/backend/llvm/sink_check.cc src/codegen/cgu.cpp src/codegen/instances.cpp src/codegen/reachability.cpp src/codegen/panic_gate.cpp src/stdlib_cache.cpp)
 target_include_directories(crux_codegen PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(crux_codegen SYSTEM PUBLIC third_party/llvm/include)
 target_link_libraries(crux_codegen PUBLIC crux_frontend crux_noop ${CMAKE_DL_LIBS})

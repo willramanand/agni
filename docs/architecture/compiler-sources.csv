@@ -689,3 +689,5 @@ src/codegen/llvm_sink.cpp,src/backend/llvm/llvm_sink.cc,backend/llvm,src/backend
 src/codegen/llvm_sink.hpp,src/backend/llvm/llvm_sink.h,backend/llvm,src/backend/llvm/llvm_sink.h,7,all,,private LLVM backend
 src/codegen/sink_check.cpp,src/backend/llvm/sink_check.cc,backend/llvm,src/backend/llvm/sink_check.cc,7,all,crux_codegen,private LLVM backend
 src/codegen/sink_check.hpp,src/backend/llvm/sink_check.h,backend/llvm,src/backend/llvm/sink_check.h,7,all,,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/sink_resources.cc,backend/llvm,src/backend/llvm/sink_resources.cc,7,all,crux_codegen,private LLVM backend
+src/codegen/llvm_sink.hpp,src/backend/llvm/sink_resources.h,backend/llvm,src/backend/llvm/sink_resources.h,7,all,,private LLVM backend
