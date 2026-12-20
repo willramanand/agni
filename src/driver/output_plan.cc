@@ -82,8 +82,11 @@ void PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
     file_request.output =
         state_root / "build" /
         (program.units[0]->module.name + "-" + file_request.target + "-obj");
-    RequireNoLinks({}, file_request.output.parent_path(),
-                   "build output directory");
+    if (auto ok = TryRequireNoLinks({}, file_request.output.parent_path(),
+                                    "build output directory");
+        !ok) {
+      source.fail("E9000", ok.error(), {0, 0});
+    }
   }
   if (file_request.output.empty() && file_plan.library) {
     // RF2.a1: `<name>.dll` / `<name>.lib` on Windows, `lib<name>.so` /
@@ -95,8 +98,11 @@ void PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
         state_root / "build" /
         ((windows ? "" : "lib") + program.units[0]->module.name +
          (windows ? (shared ? ".dll" : ".lib") : (shared ? ".so" : ".a")));
-    RequireNoLinks({}, file_request.output.parent_path(),
-                   "build output directory");
+    if (auto ok = TryRequireNoLinks({}, file_request.output.parent_path(),
+                                    "build output directory");
+        !ok) {
+      source.fail("E9000", ok.error(), {0, 0});
+    }
   }
   if (file_request.output.empty()) {
     file_request.output = state_root / "build" /
@@ -110,8 +116,11 @@ void PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
     // The working directory may be an untrusted checkout: a planted `.agni`
     // link must not redirect the output, its lock or staged link products
     // elsewhere.
-    RequireNoLinks({}, file_request.output.parent_path(),
-                   "build output directory");
+    if (auto ok = TryRequireNoLinks({}, file_request.output.parent_path(),
+                                    "build output directory");
+        !ok) {
+      source.fail("E9000", ok.error(), {0, 0});
+    }
   }
   std::error_code out_ec;
   const auto abs_out = fs::absolute(file_request.output, out_ec);

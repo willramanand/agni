@@ -33,12 +33,16 @@ int ReportDaemonStatus(int argc, char** argv) {
       json = true;
     }
   }
-  const auto workers =
-      daemon_query_all_status(crux::kCompilerBuildId, ExecutablePath());
+  const auto exe = TryExecutablePath();
+  if (!exe) {
+    std::cerr << crux::tool_name << ": fatal error: " << exe.error() << '\n';
+    return 1;
+  }
+  const auto workers = daemon_query_all_status(crux::kCompilerBuildId, *exe);
   if (json) {
     std::cout << format_daemon_status_json(
         workers, crux::kCompilerBuildId,
-        daemon_endpoint_address(crux::kCompilerBuildId, ExecutablePath()));
+        daemon_endpoint_address(crux::kCompilerBuildId, *exe));
   } else {
     std::cout << format_daemon_status_human(workers);
   }
@@ -46,8 +50,13 @@ int ReportDaemonStatus(int argc, char** argv) {
 }
 
 int StopDaemon() {
+  const auto exe = TryExecutablePath();
+  if (!exe) {
+    std::cerr << crux::tool_name << ": fatal error: " << exe.error() << '\n';
+    return 1;
+  }
   const uint32_t stopped =
-      daemon_request_stop_all(crux::kCompilerBuildId, ExecutablePath());
+      daemon_request_stop_all(crux::kCompilerBuildId, *exe);
   if (stopped == 0) {
     std::cout << "Daemon not running\n";
   } else if (stopped == 1) {
@@ -93,9 +102,9 @@ int RunCompilerCli(int argc, char** argv, const FileExporter& exporter) {
     if (use_daemon) {
       auto req = crux::build_daemon_compile_req(argc, argv);
       crux::DaemonCompileResp resp;
-      if (crux::daemon_try_compile(crux::kCompilerBuildId,
-                                   crux::ExecutablePath(), std::move(req), resp,
-                                   true)) {
+      const auto exe = crux::TryExecutablePath();
+      if (exe && crux::daemon_try_compile(crux::kCompilerBuildId, *exe,
+                                          std::move(req), resp, true)) {
         if (!resp.stdout_bytes.empty()) {
           std::cout.write(
               resp.stdout_bytes.data(),

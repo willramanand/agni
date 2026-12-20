@@ -132,9 +132,12 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
         source.fail("E9000", fast.fallback_reason, {0, 0});
       }
       if (fast.supported) {
-        WriteWholeFile(
-            file_request.output / ("cgu-" + std::to_string(cgu) + ".o"),
-            fast.object);
+        if (auto wr = TryWriteWholeFile(
+                file_request.output / ("cgu-" + std::to_string(cgu) + ".o"),
+                fast.object);
+            !wr) {
+          source.fail("E9000", wr.error(), {0, 0});
+        }
         timings.counters.functions_lowered += fast.counts.functions;
         timings.counters.ir_instructions += fast.counts.instructions;
         ++timings.counters.cgus_built;
@@ -180,8 +183,12 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
       source.fail("E9001", "LLVM object generation failed: " + emitted.error,
                   {0, 0});
     }
-    WriteWholeFile(file_request.output / ("cgu-" + std::to_string(cgu) + ".o"),
-                   emitted.object);
+    if (auto wr = TryWriteWholeFile(
+            file_request.output / ("cgu-" + std::to_string(cgu) + ".o"),
+            emitted.object);
+        !wr) {
+      source.fail("E9000", wr.error(), {0, 0});
+    }
     ++timings.counters.cgus_built;
     ++timings.counters.llvm_cgus;
   }
@@ -196,13 +203,20 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
     timings.counters.split_surface_invalidations =
         summaries ? summaries->split_surface_invalidations : 0;
     timings.counters.summary_view_edges = program.summary_view_edges;
-    WriteWholeFile(file_request.timings_path,
-                   timings.json(native_tools::IsLlvmMapped()));
+    if (auto wr = TryWriteWholeFile(file_request.timings_path,
+                                    timings.json(native_tools::IsLlvmMapped()));
+        !wr) {
+      source.fail("E9000", wr.error(), {0, 0});
+    }
   }
   if (!file_request.emit_deps_path.empty()) {
-    WriteDepfile(file_request, file_request.output.string(),
-                 CollectDependencies(file_request, program,
-                                     session.models != nullptr, {}));
+    if (auto dep = WriteDepfile(
+            file_request, file_request.output.string(),
+            CollectDependencies(file_request, program,
+                                session.models != nullptr, {}));
+        !dep) {
+      source.fail("E9000", dep.error(), {0, 0});
+    }
   }
   progress::stop();
   source.report(file_request.json, session.checks, "build", file_request.target,

@@ -240,9 +240,13 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     const auto abs = fs::absolute(p, ec);
     return ec ? p : abs;
   };
-  output_lock.emplace(
+  auto lock = FileLock::TryAcquire(
       abs_path(file_request.output).parent_path() /
       ("." + file_request.output.filename().string() + (".agni-lock")));
+  if (!lock) {
+    source.fail("E9000", lock.error(), {0, 0});
+  }
+  output_lock.emplace(std::move(*lock));
   auto cache = abs_path(file_request.cache_root / slot);
   std::error_code dir_ec;
   fs::create_directories(cache, dir_ec);
@@ -307,7 +311,11 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   // the CGU-hit path. The output's own notices file is a product, not an input
   // (its absence relinks, D-C36).
   if (!vendor_needed.empty() && !build_identity.link_identity.empty()) {
-    const auto vendor_dir = VendorRoot();
+    const auto vendor_dir_res = TryVendorRoot();
+    if (!vendor_dir_res) {
+      source.fail("E9000", vendor_dir_res.error(), {0, 0});
+    }
+    const auto& vendor_dir = *vendor_dir_res;
     const auto link = VendorLinkInputs(vendor_needed, vendor_dir);
     build_identity.link_identity += "\nvendor-inputs";
     const auto notices = ThirdPartyNoticesPath(file_request.output);
@@ -466,9 +474,16 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   StageScope records("metadata");
   const BuildMetadata metadata{file_request, program,   cgus,
                                cache_state,  artifacts, timings};
-  auto source_fingerprints = metadata.Write(source, file_plan, warm, cache);
+  auto source_fingerprints_res = metadata.Write(source, file_plan, warm, cache);
+  if (!source_fingerprints_res) {
+    source.fail("E9000", source_fingerprints_res.error(), {0, 0});
+  }
+  auto source_fingerprints = std::move(*source_fingerprints_res);
   if (linked && cache_state.use_store) {
-    PublishObjectManifest(cgus, cache_state, artifacts, *linked);
+    if (auto pub = PublishObjectManifest(cgus, cache_state, artifacts, *linked);
+        !pub) {
+      source.fail("E9000", pub.error(), {0, 0});
+    }
   }
   // RF2.b1: the header after the library it describes (CGU-hit builds too);
   // unchanged bytes are left alone so a host build does not see a newer header.
@@ -486,23 +501,34 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
                         hdr_ec.message(),
                     {0, 0});
       }
-      ReplaceFileContents(file_request.header_path, library_header.text);
+      if (auto wr = TryReplaceFileContents(file_request.header_path,
+                                           library_header.text);
+          !wr) {
+        source.fail("E9000", wr.error(), {0, 0});
+      }
     }
   }
   if (!warm.reused) {
-    summary_plan.Publish(
-        file_request, snapshots, timings,
-        {program, cgus, artifacts.callees, inputs.unit_inputs,
-         inputs.summary_reach_file,
-         inputs.summary_reach ? &*inputs.summary_reach : nullptr,
-         inputs.std_reach ? &*inputs.std_reach : nullptr,
-         cache_state.use_store});
+    if (auto pub = summary_plan.Publish(
+            file_request, snapshots, timings,
+            {program, cgus, artifacts.callees, inputs.unit_inputs,
+             inputs.summary_reach_file,
+             inputs.summary_reach ? &*inputs.summary_reach : nullptr,
+             inputs.std_reach ? &*inputs.std_reach : nullptr,
+             cache_state.use_store});
+        !pub) {
+      source.fail("E9000", pub.error(), {0, 0});
+    }
   }
   const InputPublication publication{file_request, build_identity, program,
                                      cache_state, timings};
-  auto [saved_source_digests, vendor_files] =
+  auto recorded_inputs =
       publication.Write(input_manifest_file, request_slot, slot, vendor_needed,
                         warm, linked_product, cgu_count);
+  if (!recorded_inputs) {
+    source.fail("E9000", recorded_inputs.error(), {0, 0});
+  }
+  auto [saved_source_digests, vendor_files] = std::move(*recorded_inputs);
   cache_state.stat_index.Save();
   records.stop();
   // Scratch space belongs to the lock holder: remove it before releasing the
@@ -510,20 +536,31 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   staging_scope.reset();
   output_lock.reset();
   if (!file_request.timings_path.empty()) {
-    WriteWholeFile(file_request.timings_path,
-                   timings.json(native_tools::IsLlvmMapped()));
+    if (auto wr = TryWriteWholeFile(file_request.timings_path,
+                                    timings.json(native_tools::IsLlvmMapped()));
+        !wr) {
+      source.fail("E9000", wr.error(), {0, 0});
+    }
   }
   if (!file_request.emit_deps_path.empty()) {
-    WriteDepfile(
-        file_request, file_request.output.string(),
-        CollectDependencies(file_request, program, models != nullptr,
-                            vendor_files, cache_state.placed_dev_deps_runtime));
+    if (auto dep = WriteDepfile(
+            file_request, file_request.output.string(),
+            CollectDependencies(file_request, program, models != nullptr,
+                                vendor_files,
+                                cache_state.placed_dev_deps_runtime));
+        !dep) {
+      source.fail("E9000", dep.error(), {0, 0});
+    }
   }
   progress::stop();
   source.report(file_request.json, checks, "build", file_request.target,
                 std::cout, std::cerr, false, file_request.version);
   if (file_request.command == "run") {
-    return RunProcess({file_request.output.string()});
+    const auto run_res = TryRunProcess({file_request.output.string()});
+    if (!run_res) {
+      source.fail("E9000", run_res.error(), {0, 0});
+    }
+    return *run_res;
   }
   if (!file_request.json) {
     std::cout << "Built " << file_request.output.string()

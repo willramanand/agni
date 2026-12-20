@@ -2,6 +2,8 @@
 #define AGNI_SRC_DRIVER_ARTIFACT_PUBLICATION_H_
 
 #include <cstddef>
+#include <expected>
+#include <string>
 
 #include "base/digest.h"
 
@@ -22,8 +24,8 @@ void PublishBuiltObjects(const Program& program, const Partition& cgus,
 
 // Called only after the final output has been published. Write copy
 // records before the manifest that consumes them.
-void PublishObjectManifest(const Partition& cgus, const CacheState& cache_state,
-                           const CguArtifacts& artifacts,
-                           const Digest& executable);
+[[nodiscard]] std::expected<void, std::string> PublishObjectManifest(
+    const Partition& cgus, const CacheState& cache_state,
+    const CguArtifacts& artifacts, const Digest& executable);
 }  // namespace crux
 #endif  // AGNI_SRC_DRIVER_ARTIFACT_PUBLICATION_H_

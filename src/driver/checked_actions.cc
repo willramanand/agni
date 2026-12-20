@@ -5,7 +5,6 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -52,17 +51,16 @@ void CheckLint(FileSession& session, const FilePlan& file_plan,
   auto& active = session.active;
   auto& checks = session.checks;
   active = "lint";
-  // Wave R6: lint_with_policy (src/lint.cpp) still throws std::runtime_error.
-  try {
-    for (auto& d : lint_with_policy(program, nullptr, file_request.strict_build,
-                                    file_plan.source_plan.get(),
-                                    exporter.generated_tree)) {
+  if (auto lint_diags = try_lint_with_policy(
+          program, nullptr, file_request.strict_build,
+          file_plan.source_plan.get(), exporter.generated_tree);
+      !lint_diags) {
+    source.fail("E0005", "invalid lint policy: " + lint_diags.error(), {0, 0});
+  } else {
+    for (auto& d : *lint_diags) {
       (d.lint_level >= LintLevel::Error ? source.diagnostics : source.warnings)
           .push_back(std::move(d));
     }
-  } catch (const std::runtime_error& error) {
-    source.fail("E0005", "invalid lint policy: " + std::string(error.what()),
-                {0, 0});
   }
   if (!source.diagnostics.empty()) {
     throw Stop{};
@@ -165,8 +163,11 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
       }
     }
     for (const auto& page : site.pages) {
-      WriteWholeFile((root / fs::path(page.path)).lexically_normal(),
-                     page.html);
+      if (auto wr = TryWriteWholeFile(
+              (root / fs::path(page.path)).lexically_normal(), page.html);
+          !wr) {
+        source.fail("E9000", wr.error(), {0, 0});
+      }
     }
     return 0;
   }
@@ -181,7 +182,9 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
       source.fail("E0005", "doc output must not overwrite an input source",
                   {0, 0});
     }
-    WriteWholeFile(file_request.doc_out, text);
+    if (auto wr = TryWriteWholeFile(file_request.doc_out, text); !wr) {
+      source.fail("E9000", wr.error(), {0, 0});
+    }
   }
   return 0;
 }
@@ -217,10 +220,21 @@ void PublishModels(FileSession& session, Program& program,
   for (const auto& [name, bytes] : artifacts) {
     const auto path = file_request.file_export.output / name;
     std::error_code ec;
-    if (!fs::is_regular_file(path, ec) ||
-        fs::file_size(path, ec) != bytes.size() ||
-        ReadWholeFile(path) != bytes) {
-      ReplaceFileContents(path, bytes);
+    bool matches = false;
+    if (fs::is_regular_file(path, ec) && !ec) {
+      const auto existing_size = fs::file_size(path, ec);
+      if (!ec && existing_size == bytes.size()) {
+        auto existing = TryReadWholeFile(path);
+        if (!existing) {
+          source.fail("E9000", existing.error(), {0, 0});
+        }
+        matches = (*existing == bytes);
+      }
+    }
+    if (!matches) {
+      if (auto wr = TryReplaceFileContents(path, bytes); !wr) {
+        source.fail("E9000", wr.error(), {0, 0});
+      }
     }
   }
 }
@@ -262,13 +276,19 @@ int FinishCheck(FileSession& session, Program& program,
     timings.counters.split_surface_invalidations =
         summaries ? summaries->split_surface_invalidations : 0;
     timings.counters.summary_view_edges = program.summary_view_edges;
-    WriteWholeFile(file_request.timings_path,
-                   timings.json(native_tools::IsLlvmMapped()));
+    if (auto wr = TryWriteWholeFile(file_request.timings_path,
+                                    timings.json(native_tools::IsLlvmMapped()));
+        !wr) {
+      source.fail("E9000", wr.error(), {0, 0});
+    }
   }
   if (!file_request.emit_deps_path.empty()) {
-    WriteDepfile(
-        file_request, file_request.emit_deps_path.string(),
-        CollectDependencies(file_request, program, models != nullptr, {}));
+    if (auto dep = WriteDepfile(
+            file_request, file_request.emit_deps_path.string(),
+            CollectDependencies(file_request, program, models != nullptr, {}));
+        !dep) {
+      source.fail("E9000", dep.error(), {0, 0});
+    }
   }
   StoreWarmProgram(warm, source, program);
   return denied_warnings ? 1 : 0;
@@ -282,7 +302,11 @@ std::expected<std::optional<int>, SummaryStale> RunCheckedActions(
     const BodySummaries* summaries) {
   const auto& file_request = session.file_request;
   if (!file_request.layout_path.empty()) {
-    WriteWholeFile(file_request.layout_path, LayoutReport(program));
+    if (auto wr = TryWriteWholeFile(file_request.layout_path,
+                                    LayoutReport(program));
+        !wr) {
+      session.source.fail("E9000", wr.error(), {0, 0});
+    }
   }
   if (file_request.lint_check) {
     CheckLint(session, file_plan, program);

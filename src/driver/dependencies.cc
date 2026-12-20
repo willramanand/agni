@@ -1,5 +1,6 @@
 #include "driver/dependencies.h"
 
+#include <expected>
 #include <filesystem>
 #include <set>
 #include <string>
@@ -78,15 +79,17 @@ std::vector<std::string> CollectDependencies(
   return deps;
 }
 
-void WriteDepfile(const FileRequest& file_request, std::string_view dep_target,
-                  const std::vector<std::string>& deps) {
+std::expected<void, std::string> WriteDepfile(
+    const FileRequest& file_request, std::string_view dep_target,
+    const std::vector<std::string>& deps) {
   if (file_request.emit_deps_path.empty()) {
-    return;
+    return {};
   }
   if (!file_request.emit_deps_path.parent_path().empty()) {
     std::error_code ec;
     fs::create_directories(file_request.emit_deps_path.parent_path(), ec);
   }
-  WriteWholeFile(file_request.emit_deps_path, format_depfile(dep_target, deps));
+  return TryWriteWholeFile(file_request.emit_deps_path,
+                           format_depfile(dep_target, deps));
 }
 }  // namespace crux

@@ -118,7 +118,12 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
   opts.max_rss_mib = resolve_daemon_max_rss_mib(max_rss_override);
   opts.pool_slot = pool_slot;
   opts.build_id = crux::kCompilerBuildId;
-  opts.compiler_exe = ExecutablePath();
+  const auto exe = TryExecutablePath();
+  if (!exe) {
+    std::cerr << tool_name << ": fatal error: " << exe.error() << '\n';
+    return 1;
+  }
+  opts.compiler_exe = *exe;
 
   // Snapshot baseline forwarded environment once before serving any requests.
   ForwardedEnvironment baseline_env;

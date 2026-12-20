@@ -23,7 +23,7 @@ struct NoopProbe {
 };
 
 // A strict build must complete policy checks before it can reuse products.
-int ReuseOutput(const FileSession& session, const NoopRequest& request,
+int ReuseOutput(FileSession& session, const NoopRequest& request,
                 const NoopHit& hit);
 
 }  // namespace crux

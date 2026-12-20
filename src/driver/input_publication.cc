@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -33,7 +34,7 @@
 
 namespace crux {
 namespace fs = std::filesystem;
-bool InputPublication::RecordVendorFiles(
+std::expected<bool, std::string> InputPublication::RecordVendorFiles(
     const std::vector<std::string>& vendor_needed,
     std::vector<InputFile>& vendor_files) const {
   // H1.3a: debug / remap builds record one too (their level is a context
@@ -44,7 +45,11 @@ bool InputPublication::RecordVendorFiles(
   // manifest (CGU-hit path).
   bool vendor_recorded = true;
   if (cache_state.use_store && !vendor_needed.empty()) {
-    const auto vendor_dir = VendorRoot();
+    const auto vendor_dir_res = TryVendorRoot();
+    if (!vendor_dir_res) {
+      return std::unexpected(vendor_dir_res.error());
+    }
+    const auto& vendor_dir = *vendor_dir_res;
     const auto link = VendorLinkInputs(vendor_needed, vendor_dir);
     vendor_recorded = link.error.empty();
     const auto is_vendor_archive = [&](const fs::path& file) {
@@ -112,7 +117,7 @@ std::vector<Digest> InputPublication::RecordSources(
 
   return source_digests;
 }
-RecordedInputs InputPublication::Write(
+std::expected<RecordedInputs, std::string> InputPublication::Write(
     const fs::path& input_manifest_file, const fs::path& request_slot,
     const fs::path& slot, const std::vector<std::string>& vendor_needed,
     const WarmRecheck& warm, const std::optional<FileDigest>& linked_product,
@@ -129,8 +134,12 @@ RecordedInputs InputPublication::Write(
       linked_product ? linked_product
                      : FileProductDigest(cache_state.secret,
                                          file_request.output, UINT64_MAX);
-  const bool vendor_recorded =
+  const auto vendor_recorded_res =
       RecordVendorFiles(vendor_needed, result.vendor_files);
+  if (!vendor_recorded_res) {
+    return std::unexpected(vendor_recorded_res.error());
+  }
+  const bool vendor_recorded = *vendor_recorded_res;
   if (cache_state.use_store && vendor_recorded &&
       cgu_manifest.status == BoundedRead::kOk && executable) {
     InputManifest record;
@@ -159,7 +168,9 @@ RecordedInputs InputPublication::Write(
   if (text) {
     std::error_code ec;
     fs::create_directories(input_manifest_file.parent_path(), ec);
-    ReplaceFileContents(input_manifest_file, *text);
+    if (auto wr = TryReplaceFileContents(input_manifest_file, *text); !wr) {
+      return std::unexpected(wr.error());
+    }
   } else {
     std::error_code ignored;
     fs::remove(input_manifest_file, ignored);

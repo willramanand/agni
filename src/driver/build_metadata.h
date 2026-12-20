@@ -1,5 +1,6 @@
 #ifndef AGNI_SRC_DRIVER_BUILD_METADATA_H_
 #define AGNI_SRC_DRIVER_BUILD_METADATA_H_
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -25,10 +26,9 @@ struct BuildMetadata {
   const CacheState& cache_state;
   const CguArtifacts& artifacts;
   Timings& timings;
-  std::vector<std::string> Write(const Source& source,
-                                 const FilePlan& file_plan,
-                                 const WarmRecheck& warm,
-                                 const std::filesystem::path& cache) const;
+  [[nodiscard]] std::expected<std::vector<std::string>, std::string> Write(
+      const Source& source, const FilePlan& file_plan, const WarmRecheck& warm,
+      const std::filesystem::path& cache) const;
 
  private:
   std::vector<std::string> FingerprintSources(const WarmRecheck& warm) const;

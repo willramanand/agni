@@ -48,7 +48,8 @@ namespace {
 namespace fs = std::filesystem;
 // Test-only (R3d.5): one JSON line per borrow fact, `{"kind":"move"|"loan",
 // ...}`, byte spans.
-void WriteBorrowFacts(const std::string& path, const BorrowFacts& facts) {
+void WriteBorrowFacts(const std::string& path, const BorrowFacts& facts,
+                      Source& source) {
   const auto span = [](Span s) {
     return "[" + std::to_string(s.start) + "," + std::to_string(s.end) + "]";
   };
@@ -64,7 +65,9 @@ void WriteBorrowFacts(const std::string& path, const BorrowFacts& facts) {
             ",\"mut\":" + (loan.mut ? "true" : "false") +
             ",\"live\":" + std::to_string(loan.live.size()) + "}\n";
   }
-  WriteWholeFile(path, text);
+  if (auto wr = TryWriteWholeFile(path, text); !wr) {
+    source.fail("E9000", wr.error(), {0, 0});
+  }
 }
 
 void RestoreInstanceVerdicts(const FileRequest& file_request,
@@ -211,7 +214,7 @@ CHeader LibraryHeader(const FileRequest& file_request,
       return;
     }
     BorrowFacts facts;
-    const auto write = [&] { WriteBorrowFacts(*facts_file, facts); };
+    const auto write = [&] { WriteBorrowFacts(*facts_file, facts, source); };
     try {
       check_borrows(program, timings.counters.borrow_work, false, &facts,
                     &report);

@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_DRIVER_DEPENDENCIES_H_
 #define AGNI_SRC_DRIVER_DEPENDENCIES_H_
 
+#include <expected>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -23,7 +24,8 @@ std::vector<std::string> CollectDependencies(
     const std::vector<InputFile>& extra_files,
     const std::filesystem::path& runtime = {});
 
-void WriteDepfile(const FileRequest& request, std::string_view target,
-                  const std::vector<std::string>& deps);
+[[nodiscard]] std::expected<void, std::string> WriteDepfile(
+    const FileRequest& request, std::string_view target,
+    const std::vector<std::string>& deps);
 }  // namespace crux
 #endif  // AGNI_SRC_DRIVER_DEPENDENCIES_H_

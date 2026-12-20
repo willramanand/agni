@@ -59,22 +59,34 @@ NoopProbe::NoopProbe(const FileRequest& file_request,
   }
 }
 
-int ReuseOutput(const FileSession& session, const NoopRequest& request,
+int ReuseOutput(FileSession& session, const NoopRequest& request,
                 const NoopHit& hit) {
   const auto& file_request = session.file_request;
   // D42: nothing ran, nothing is rewritten (metadata.json untouched, LLVM never
   // loaded); every check passed when the manifest was written and its inputs
   // are equal.
   if (!file_request.timings_path.empty()) {
-    WriteWholeFile(file_request.timings_path,
-                   session.timings.json(native_tools::IsLlvmMapped()));
+    if (auto wr = TryWriteWholeFile(
+            file_request.timings_path,
+            session.timings.json(native_tools::IsLlvmMapped()));
+        !wr) {
+      session.source.fail("E9000", wr.error(), {0, 0});
+    }
   }
-  WriteDepfile(file_request, hit.output.string(), hit.dep_inputs);
+  if (auto dep = WriteDepfile(file_request, hit.output.string(),
+                              hit.dep_inputs);
+      !dep) {
+    session.source.fail("E9000", dep.error(), {0, 0});
+  }
   if (const auto record = EnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
       record && !record->empty()) {
     std::error_code ec;
     const auto abs = fs::absolute(hit.output, ec);
-    WriteWholeFile(*record, build_record_header(ec ? hit.output : abs, true));
+    if (auto wr = TryWriteWholeFile(
+            *record, build_record_header(ec ? hit.output : abs, true));
+        !wr) {
+      session.source.fail("E9000", wr.error(), {0, 0});
+    }
   }
   if (file_request.strict_build) {
     progress::stop();
@@ -89,7 +101,11 @@ int ReuseOutput(const FileSession& session, const NoopRequest& request,
   std::cout << out;
   std::cerr << err;
   if (file_request.command == "run") {
-    return RunProcess({hit.output.string()});
+    const auto run_res = TryRunProcess({hit.output.string()});
+    if (!run_res) {
+      session.source.fail("E9000", run_res.error(), {0, 0});
+    }
+    return *run_res;
   }
   return 0;
 }

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -108,9 +109,9 @@ void PublishBuiltObjects(const Program& program, const Partition& cgus,
     }
   }
 }
-void PublishObjectManifest(const Partition& cgus, const CacheState& cache_state,
-                           const CguArtifacts& artifacts,
-                           const Digest& executable) {
+std::expected<void, std::string> PublishObjectManifest(
+    const Partition& cgus, const CacheState& cache_state,
+    const CguArtifacts& artifacts, const Digest& executable) {
   const size_t cgu_count = cgus.cgus.size();
   // Written last (D40): it vouches only for objects already in the store and
   // the
@@ -138,8 +139,12 @@ void PublishObjectManifest(const Partition& cgus, const CacheState& cache_state,
         cache_state.copy_records ? &*cache_state.copy_records : nullptr,
         cgu_count);
     if (next) {
-      ReplaceFileContents(cache_state.copies_file,
-                          FormatCopies(cache_state.secret, *next));
+      if (auto wr = TryReplaceFileContents(
+              cache_state.copies_file,
+              FormatCopies(cache_state.secret, *next));
+          !wr) {
+        return std::unexpected(wr.error());
+      }
     } else {
       std::error_code ignored;
       fs::remove(cache_state.copies_file, ignored);
@@ -168,7 +173,10 @@ void PublishObjectManifest(const Partition& cgus, const CacheState& cache_state,
                     current, executable,
                     cache_state.manifest ? &*cache_state.manifest : nullptr));
   if (text) {
-    ReplaceFileContents(cache_state.manifest_file, *text);
+    if (auto wr = TryReplaceFileContents(cache_state.manifest_file, *text);
+        !wr) {
+      return std::unexpected(wr.error());
+    }
   } else {
     // Over manifest_entry_limit CGUs no manifest can be read back: the stale
     // one is removed (it can only cause misses) and every build of this program
@@ -181,5 +189,6 @@ void PublishObjectManifest(const Partition& cgus, const CacheState& cache_state,
         "manifest limit (%zu); no objects are reused for this program\n",
         std::string(tool_name).c_str(), cgu_count, kEntryLimit);
   }
+  return {};
 }
 }  // namespace crux

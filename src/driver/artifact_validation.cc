@@ -322,7 +322,11 @@ struct ValidationPass final : ArtifactValidation {
                              notices_ec);
     bool dev_deps_missing = false;
     if (file_plan.dev_shared_deps_active) {
-      RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
+      if (auto ok = TryRequireNoLinks(cache, fs::path("dev-deps-sidecar"),
+                                      "dev-deps sidecar");
+          !ok) {
+        program.units[0]->source->fail("E9000", ok.error(), {0, 0});
+      }
       dev_deps_missing =
           true;  // Fail closed unless MAC-verified sidecar & runtime match.
       if (QueryFileStat(cache_state.dev_deps_sidecar_file)) {

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <exception>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -188,10 +189,9 @@ void BuildMetadata::AppendObjects(
     }
   }
 }
-std::vector<std::string> BuildMetadata::Write(const Source& source,
-                                              const FilePlan& file_plan,
-                                              const WarmRecheck& warm,
-                                              const fs::path& cache) const {
+std::expected<std::vector<std::string>, std::string> BuildMetadata::Write(
+    const Source& source, const FilePlan& file_plan, const WarmRecheck& warm,
+    const fs::path& cache) const {
   const size_t cgu_count = cgus.cgus.size();
   // P2 b8: the build record --verify-incremental compares
   // (verify_incremental.hpp).
@@ -228,9 +228,14 @@ std::vector<std::string> BuildMetadata::Write(const Source& source,
   AppendUnits(metadata, source_fingerprints);
   AppendObjects(metadata, build_record);
   metadata += "]}\n";
-  ReplaceFileContents(cache / "metadata.json", metadata);
+  if (auto wr = TryReplaceFileContents(cache / "metadata.json", metadata);
+      !wr) {
+    return std::unexpected(wr.error());
+  }
   if (build_record) {
-    WriteWholeFile(*build_record_file, *build_record);
+    if (auto wr = TryWriteWholeFile(*build_record_file, *build_record); !wr) {
+      return std::unexpected(wr.error());
+    }
   }
 
   return source_fingerprints;

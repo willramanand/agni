@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_DRIVER_INPUT_PUBLICATION_H_
 #define AGNI_SRC_DRIVER_INPUT_PUBLICATION_H_
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -33,17 +34,17 @@ struct InputPublication {
   const Program& program;
   CacheState& cache_state;
   Timings& timings;
-  RecordedInputs Write(const std::filesystem::path& input_manifest_file,
-                       const std::filesystem::path& request_slot,
-                       const std::filesystem::path& slot,
-                       const std::vector<std::string>& vendor_needed,
-                       const WarmRecheck& warm,
-                       const std::optional<FileDigest>& linked_product,
-                       size_t cgu_count) const;
+  [[nodiscard]] std::expected<RecordedInputs, std::string> Write(
+      const std::filesystem::path& input_manifest_file,
+      const std::filesystem::path& request_slot,
+      const std::filesystem::path& slot,
+      const std::vector<std::string>& vendor_needed, const WarmRecheck& warm,
+      const std::optional<FileDigest>& linked_product, size_t cgu_count) const;
 
  private:
-  bool RecordVendorFiles(const std::vector<std::string>& vendor_needed,
-                         std::vector<InputFile>& vendor_files) const;
+  [[nodiscard]] std::expected<bool, std::string> RecordVendorFiles(
+      const std::vector<std::string>& vendor_needed,
+      std::vector<InputFile>& vendor_files) const;
   std::vector<Digest> RecordSources(InputManifest& record,
                                     const WarmRecheck& warm) const;
 };

@@ -115,7 +115,15 @@ LinkRuntime::LinkRuntime(const FileRequest& file_request,
   // the objects that call them and before the 128-bit helpers. No vendored
   // module -> nothing added and no file access, so the line is byte-identical
   // to a build without vendored C.
-  vendor_dir = vendor_needed.empty() ? fs::path{} : VendorRoot();
+  if (!vendor_needed.empty()) {
+    const auto vendor_dir_res = TryVendorRoot();
+    if (!vendor_dir_res) {
+      source.fail("E9000", vendor_dir_res.error(), {0, 0});
+    }
+    vendor_dir = *vendor_dir_res;
+  } else {
+    vendor_dir.clear();
+  }
   vendored = VendorLinkInputs(vendor_needed, vendor_dir);
   if (!vendored.error.empty()) {
     source.fail("E9002", "cannot link vendored C: " + vendored.error, {0, 0});

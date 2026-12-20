@@ -144,13 +144,14 @@ std::expected<void, std::string> SummaryPlan::Read(
   }
   return {};
 }
-void SummaryPlan::Publish(const FileRequest& file_request,
-                          SnapshotPlan& snapshots, Timings& timings,
-                          const SummaryProducts& products) {
+std::expected<void, std::string> SummaryPlan::Publish(
+    const FileRequest& file_request, SnapshotPlan& snapshots, Timings& timings,
+    const SummaryProducts& products) {
   // P2 b4: this build's summaries (every unit no plain body tainted), beside
   // the input manifest's slot; unchanged bytes are left alone.
-  if (!bodies) return;
+  if (!bodies) return {};
   auto& summaries = bodies;
+  std::expected<void, std::string> result;
   timings.measure("summary_write", [&] {
     check_cache_links(file_request.cache_root, request_slot);
     // a4b: what this build's O2 CGUs copied (built or recorded) stays checked.
@@ -174,14 +175,20 @@ void SummaryPlan::Publish(const FileRequest& file_request,
     if (current.status != BoundedRead::kOk || current.text != text) {
       std::error_code ec;
       fs::create_directories(summary_file.parent_path(), ec);
-      ReplaceFileContents(summary_file, text);
+      if (auto wr = TryReplaceFileContents(summary_file, text); !wr) {
+        result = std::unexpected(wr.error());
+        return;
+      }
     }
     DaemonStoreSummaryFile(summary_file, summaries->secret, collected_sum);
     // The size sidecar bounds the next build's pre-load read (cache/summary.h).
     const auto size_text = FormatSummarySize(summaries->secret, text.size());
     const auto sized = ReadBounded(summary_size_file, size_text.size() + 1);
     if (sized.status != BoundedRead::kOk || sized.text != size_text) {
-      ReplaceFileContents(summary_size_file, size_text);
+      if (auto wr = TryReplaceFileContents(summary_size_file, size_text); !wr) {
+        result = std::unexpected(wr.error());
+        return;
+      }
     }
     const auto reach_text =
         FormatSummaryReach(summaries->secret, products.program, *summaries,
@@ -189,7 +196,12 @@ void SummaryPlan::Publish(const FileRequest& file_request,
     const auto reached =
         ReadBounded(products.summary_reach_file, reach_text.size() + 1);
     if (reached.status != BoundedRead::kOk || reached.text != reach_text) {
-      ReplaceFileContents(products.summary_reach_file, reach_text);
+      if (auto wr =
+              TryReplaceFileContents(products.summary_reach_file, reach_text);
+          !wr) {
+        result = std::unexpected(wr.error());
+        return;
+      }
     }
     if (auto parsed_reach = ParseSummaryReach(summaries->secret, reach_text,
                                               reach_text.size() + 1)) {
@@ -209,5 +221,6 @@ void SummaryPlan::Publish(const FileRequest& file_request,
       }
     }
   });
+  return result;
 }
 }  // namespace crux

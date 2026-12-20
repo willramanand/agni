@@ -25,7 +25,11 @@ BuildIdentity::BuildIdentity(const FileRequest& file_request,
                              std::string build_id)
     : compiler_identity(std::move(build_id)) {
   // Use the same toolchain environment as the project driver (D70 / D71).
-  request.toolchain = noop_toolchain(ExecutablePath(), compiler_identity);
+  const auto exe = TryExecutablePath();
+  if (!exe) {
+    source.fail("E9000", exe.error(), {0, 0});
+  }
+  request.toolchain = noop_toolchain(*exe, compiler_identity);
   llvm_missing =
       file_request.command != "check" && request.toolchain.llvm_missing;
   linker_missing =
@@ -146,7 +150,14 @@ void BuildIdentity::ResolveLinkInputs(const FileRequest& file_request,
     if (ec || !fs::is_regular_file(abs, ec)) {
       source.fail("E9002", "missing --link-archive file: " + archive, {0, 0});
     }
-    link_identity += "\narchive=" + archive + ":" + file_fingerprint(abs);
+    const auto fp = try_file_fingerprint(abs);
+    if (!fp) {
+      source.fail("E9002",
+                  "cannot fingerprint --link-archive file: " + archive + ": " +
+                      fp.error(),
+                  {0, 0});
+    }
+    link_identity += "\narchive=" + archive + ":" + *fp;
   }
   if (file_request.link_cpp) {
     link_identity += "\ncpp=1";

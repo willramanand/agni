@@ -110,7 +110,15 @@ std::set<std::string> ReadPanicAllowlist(const Program& program, Source& report,
   const auto& aliases = symbols.aliases;
   std::set<std::string> allowed;
   if (!options.allowlist_path.empty()) {
-    const auto text = ReadWholeFile(options.allowlist_path, kMaxAllowlistBytes);
+    const auto text_res =
+        TryReadWholeFile(options.allowlist_path, kMaxAllowlistBytes);
+    if (!text_res) {
+      report.fail("E0005",
+                  "cannot read --panic-allowlist '" + options.allowlist_path +
+                      "': " + text_res.error(),
+                  {0, 0});
+    }
+    const auto& text = *text_res;
     std::set<std::string> known;
     for (const auto& [symbol, name] : display) {
       known.insert(name);

@@ -176,7 +176,9 @@ void NativeCommandPlan::AddExports(Source& source,
       if (is_reloadable) {
         def_text += "EXPORTS\n  crux_rt_bind_host\n";
       }
-      WriteWholeFile(definition, def_text);
+      if (auto wr = TryWriteWholeFile(definition, def_text); !wr) {
+        source.fail("E9000", wr.error(), {0, 0});
+      }
       link_extra.push_back("/DEF:" + definition.string());
       link_extra.push_back("/IMPLIB:" + staged_implib.path.string());
     } else {
@@ -197,7 +199,9 @@ void NativeCommandPlan::AddExports(Source& source,
       }
       script += "  local: *;\n};\n";
       const auto exports = staging.path / "exports.map";
-      WriteWholeFile(exports, script);
+      if (auto wr = TryWriteWholeFile(exports, script); !wr) {
+        source.fail("E9000", wr.error(), {0, 0});
+      }
       link_extra.push_back("-soname=" +
                            file_request.output.filename().string());
       link_extra.push_back("--version-script=" + exports.string());
@@ -325,7 +329,11 @@ void NativeCommand::Execute(Source& source, Timings& timings) const {
         }
         return res.exit_code;
       }
-      return RunProcess(arguments, 0, true);
+      const auto run_res = TryRunProcess(arguments, 0, true);
+      if (!run_res) {
+        source.fail("E9000", run_res.error(), {0, 0});
+      }
+      return *run_res;
     });
   }
   progress::advance();

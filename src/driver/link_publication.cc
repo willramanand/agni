@@ -171,8 +171,12 @@ std::expected<void, std::string> LinkPublication::PublishSanitizer() const {
         return std::unexpected(pub.error());
       }
       const auto dst_size = fs::file_size(dst_dll, ec);
-      if (ec || dst_size != src_size ||
-          file_fingerprint(dst_dll) != file_fingerprint(dll)) {
+      if (ec || dst_size != src_size) {
+        return std::unexpected(pub.error());
+      }
+      const auto dst_fp = try_file_fingerprint(dst_dll);
+      const auto src_fp = try_file_fingerprint(dll);
+      if (!dst_fp || !src_fp || *dst_fp != *src_fp) {
         return std::unexpected(pub.error());
       }
     }
@@ -239,11 +243,15 @@ std::expected<void, std::string> LinkPublication::PublishSharedDependencies(
           !ok) {
         return std::unexpected(ok.error());
       }
-      ReplaceFileContents(cache_state.dev_deps_sidecar_file,
-                          format_dev_deps_sidecar(
-                              cache_state.secret,
-                              dev_deps_result->runtime_lib.filename().string(),
-                              dev_deps_result->runtime_digest));
+      if (auto wr = TryReplaceFileContents(
+              cache_state.dev_deps_sidecar_file,
+              format_dev_deps_sidecar(
+                  cache_state.secret,
+                  dev_deps_result->runtime_lib.filename().string(),
+                  dev_deps_result->runtime_digest));
+          !wr) {
+        return std::unexpected(wr.error());
+      }
     }
   } else if (cache_state.use_store) {
     if (file_plan.dev_shared_deps_active) {
@@ -252,8 +260,12 @@ std::expected<void, std::string> LinkPublication::PublishSharedDependencies(
           !ok) {
         return std::unexpected(ok.error());
       }
-      ReplaceFileContents(cache_state.dev_deps_sidecar_file,
-                          format_dev_deps_sidecar_none(cache_state.secret));
+      if (auto wr = TryReplaceFileContents(
+              cache_state.dev_deps_sidecar_file,
+              format_dev_deps_sidecar_none(cache_state.secret));
+          !wr) {
+        return std::unexpected(wr.error());
+      }
     } else {
       fs::remove(cache_state.dev_deps_sidecar_file, ignored);
     }
