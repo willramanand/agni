@@ -20,7 +20,7 @@
 #include "codegen/cgu.hpp"
 #include "codegen/instances.hpp"
 #include "codegen/reachability.hpp"
-#include "daemon_cache.hpp"
+#include "daemon/metadata_cache.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/noop_probe.h"

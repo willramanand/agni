@@ -14,7 +14,7 @@
 #include "base/concurrency/worker_pool.h"
 #include "codegen/cgu.hpp"
 #include "config.hpp"
-#include "daemon_cache.hpp"
+#include "daemon/warm_program.h"
 #include "driver/cache_state.h"
 #include "driver/cgu_artifacts.h"
 #include "driver/file_plan.h"

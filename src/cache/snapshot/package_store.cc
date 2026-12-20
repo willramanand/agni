@@ -27,7 +27,7 @@
 #include "cache/surface_dependencies.h"
 #include "capability_graph.hpp"
 #include "daemon.hpp"
-#include "daemon_cache.hpp"
+#include "daemon/snapshot_cache.h"
 #include "hash.hpp"
 #include "model/program.h"
 #include "model/surface_hash.h"

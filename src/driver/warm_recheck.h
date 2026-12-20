@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "daemon_cache.hpp"
+#include "daemon/warm_program.h"
 
 namespace crux {
 struct BuildIdentity;

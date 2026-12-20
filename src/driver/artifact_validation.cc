@@ -23,7 +23,7 @@
 #include "cache/products.h"
 #include "cache/summary.h"
 #include "codegen/cgu.hpp"
-#include "daemon_cache.hpp"
+#include "daemon/warm_program.h"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"
 #include "driver/cgu_artifacts.h"

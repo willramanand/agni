@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "cache/summary.h"
-#include "daemon_cache.hpp"
+#include "daemon/warm_program.h"
 #include "diagnostics/diagnostic.h"
 #include "driver/dependencies.h"
 #include "driver/warm_recheck.h"

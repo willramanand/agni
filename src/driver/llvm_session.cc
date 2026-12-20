@@ -4,7 +4,7 @@
 
 #include "backend/llvm/emit.h"
 #include "daemon.hpp"
-#include "daemon_cache.hpp"
+#include "daemon/daemon_cache.h"
 
 namespace crux {
 

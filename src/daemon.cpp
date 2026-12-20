@@ -1,7 +1,7 @@
 #include "daemon.hpp"
 
 #include "compiler_identity.hpp"
-#include "daemon_cache.hpp"
+#include "daemon/snapshot_cache.h"
 #include "hash.hpp"
 #include "native_tools.hpp"
 #include "platform/environment.h"

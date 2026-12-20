@@ -9,7 +9,7 @@
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/summary.h"
-#include "daemon_cache.hpp"
+#include "daemon/warm_program.h"
 #include "driver/file_export.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"

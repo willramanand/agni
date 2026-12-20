@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <utility>
 
-#include "daemon_cache.hpp"
+#include "daemon/daemon_cache.h"
 #include "link/coff_inspection.h"
 #include "platform/files.h"
 

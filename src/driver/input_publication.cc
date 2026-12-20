@@ -16,7 +16,7 @@
 #include "cache/input_manifest.h"
 #include "cache/manifest.h"
 #include "cache/products.h"
-#include "daemon_cache.hpp"
+#include "daemon/warm_program.h"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"
 #include "driver/dependencies.h"

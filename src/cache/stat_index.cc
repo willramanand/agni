@@ -22,7 +22,7 @@
 #include "cache/product_stream.h"
 #include "cache/products.h"
 #include "cache/record_fields.h"
-#include "daemon_cache.hpp"
+#include "daemon/metadata_cache.h"
 #include "hash.hpp"
 #include "platform/environment.h"
 #include "platform/file_stat.h"

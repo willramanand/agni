@@ -12,7 +12,7 @@
 #include "cache/summary_format.h"
 #include "codegen/cgu.hpp"
 #include "codegen/reachability.hpp"
-#include "daemon_cache.hpp"
+#include "daemon/metadata_cache.h"
 #include "driver/build_identity.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"

@@ -2,7 +2,7 @@
 
 #include "base/digest.h"
 #include "codegen/cgu.hpp"
-#include "daemon_cache.hpp"
+#include "daemon/metadata_cache.h"
 #include "model/program.h"
 #include "platform/environment.h"
 #include "platform/files.h"

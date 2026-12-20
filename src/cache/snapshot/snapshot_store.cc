@@ -26,7 +26,7 @@
 #include "cache/stat_index.h"
 #include "capability_graph.hpp"
 #include "daemon.hpp"
-#include "daemon_cache.hpp"
+#include "daemon/snapshot_cache.h"
 #include "hash.hpp"
 #include "model/arena.h"
 #include "model/module.h"

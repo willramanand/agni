@@ -1,4 +1,9 @@
-#include "daemon_cache.hpp"
+#include "daemon/daemon_cache.h"
+#include "daemon/lru.h"
+#include "daemon/metadata_cache.h"
+#include "daemon/module_cache.h"
+#include "daemon/snapshot_cache.h"
+#include "daemon/warm_program.h"
 
 #include "cache/snapshot/syntax_codec.h"
 #include "base/concurrency/worker_pool.h"

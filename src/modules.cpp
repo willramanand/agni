@@ -3,7 +3,7 @@
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "config.hpp"
-#include "daemon_cache.hpp"
+#include "daemon/module_cache.h"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
@@ -42,6 +42,7 @@
 #include "syntax/parser.h"
 #include "syntax/selection.h"
 #include "target.hpp"
+#include "hash.hpp"
 #include "utf8.h"
 
 #include <algorithm>
@@ -59,6 +60,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <unordered_set>
 #include <vector>
 
 namespace crux {

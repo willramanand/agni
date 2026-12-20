@@ -15,7 +15,7 @@
 
 #include "base/concurrency/worker_limits.h"
 #include "daemon.hpp"
-#include "daemon_cache.hpp"
+#include "daemon/daemon_cache.h"
 #include "diagnostic_render.hpp"
 #include "driver/file_attempt.h"
 #include "driver/file_export.h"

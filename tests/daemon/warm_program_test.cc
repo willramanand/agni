@@ -1,10 +1,12 @@
+#include "daemon/warm_program.h"
+
 #include <iostream>
 #include <memory>
 #include <string>
 #include <utility>
 
 #include "daemon.hpp"
-#include "daemon_cache.hpp"
+#include "daemon/daemon_cache.h"
 #include "diagnostics/diagnostic.h"
 #include "model/program.h"
 
