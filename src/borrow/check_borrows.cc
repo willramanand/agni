@@ -468,7 +468,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
   }
   if (summaries && summaries->trace) {
     BodyEffects effects;
-    effects.add(SummaryEffect::BorrowDiagnostic);
+    effects.Add(SummaryEffect::kBorrowDiagnostic);
     for (auto& observation : summaries->observations) {
       for (const Function* function : observation.borrow_reports) {
         observation.record(*function, effects);

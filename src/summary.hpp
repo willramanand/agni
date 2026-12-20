@@ -148,7 +148,7 @@ struct SummaryObservation {
     std::map<std::string_view, uint64_t> excluded;
     std::unordered_map<std::string, BodyEffects> functions;
     std::string first_function;
-    SummaryEffect first = SummaryEffect::Count;
+    SummaryEffect first = SummaryEffect::kCount;
     // A borrow worker writes only its unit. Merge after the final pass, never from a failed try.
     std::vector<const Function*> borrow_reports;
     void record(const Function& function, BodyEffects effects);

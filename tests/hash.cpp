@@ -1208,19 +1208,19 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     u.functions.push_back({0, "mod::plain", {true, false}, 10, 42});
     u.deps.push_back(test_key(20));
     u.effects = {
-        {SummaryEffect::TypeInstance,
+        {SummaryEffect::kTypeInstance,
          "std::vec",
          "Vec",
          {"Result<ArrayList<Option<i32>>, io::Error>"}},
-        {SummaryEffect::Tuple, "", "", {"i32", "fn(i32, &mut StringView) -> bool"}},
-        {SummaryEffect::ResultShape, "", "", {"String", "io::Error"}},
-        {SummaryEffect::DynamicCall, "pkg::Logger", "log", {"pkg::FileSink"}},
-        {SummaryEffect::GenericCall, "mod::helper", "", {"u64", "StringView"}},
-        {SummaryEffect::Closure, "mod::caller#0", "cap:a,b", {"i32", "&u8"}},
-        {SummaryEffect::AsyncOperation, "mod::fetch", "", {"String"}},
-        {SummaryEffect::AsyncPoll, "mod::fetch#op", "", {}},
-        {SummaryEffect::OperationPoll, "mod::fetch#poll", "", {}},
-        {SummaryEffect::WriteInstance, "std::fmt::write", "", {"pkg::Buf"}},
+        {SummaryEffect::kTuple, "", "", {"i32", "fn(i32, &mut StringView) -> bool"}},
+        {SummaryEffect::kResultShape, "", "", {"String", "io::Error"}},
+        {SummaryEffect::kDynamicCall, "pkg::Logger", "log", {"pkg::FileSink"}},
+        {SummaryEffect::kGenericCall, "mod::helper", "", {"u64", "StringView"}},
+        {SummaryEffect::kClosure, "mod::caller#0", "cap:a,b", {"i32", "&u8"}},
+        {SummaryEffect::kAsyncOperation, "mod::fetch", "", {"String"}},
+        {SummaryEffect::kAsyncPoll, "mod::fetch#op", "", {}},
+        {SummaryEffect::kOperationPoll, "mod::fetch#poll", "", {}},
+        {SummaryEffect::kWriteInstance, "std::fmt::write", "", {"pkg::Buf"}},
     };
     written.units.push_back(u);
     const auto text = format_summaries(secret, written);
@@ -1314,19 +1314,19 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     });
 
     // Authenticated malformed, oversized, unbalanced, and misordered fx lines -> SummaryStale.
-    const std::string deep_ok(summary_effect_depth_limit, '<');
-    const std::string deep_ok_close(summary_effect_depth_limit, '>');
+    const std::string deep_ok(kSummaryEffectDepthLimit, '<');
+    const std::string deep_ok_close(kSummaryEffectDepthLimit, '>');
     require(
-        validate_recorded_effect({SummaryEffect::Tuple, "", "", {deep_ok + "T" + deep_ok_close}}),
+        ValidateRecordedEffect({SummaryEffect::kTuple, "", "", {deep_ok + "T" + deep_ok_close}}),
         "depth at exact limit allowed");
-    const std::string over_deep = std::string(summary_effect_depth_limit + 1, '<') + "T" +
-                                  std::string(summary_effect_depth_limit + 1, '>');
-    require(!validate_recorded_effect({SummaryEffect::Tuple, "", "", {over_deep}}),
+    const std::string over_deep = std::string(kSummaryEffectDepthLimit + 1, '<') + "T" +
+                                  std::string(kSummaryEffectDepthLimit + 1, '>');
+    require(!ValidateRecordedEffect({SummaryEffect::kTuple, "", "", {over_deep}}),
             "over-deep nesting rejected");
-    require(!validate_recorded_effect({SummaryEffect::Diagnostic, "x", "", {}}),
+    require(!ValidateRecordedEffect({SummaryEffect::kDiagnostic, "x", "", {}}),
             "non-replayable effect rejected");
-    const std::string over_str(summary_effect_str_limit + 1, 'a');
-    require(!validate_recorded_effect({SummaryEffect::GenericCall, over_str, "", {}}),
+    const std::string over_str(kSummaryEffectStrLimit + 1, 'a');
+    require(!ValidateRecordedEffect({SummaryEffect::kGenericCall, over_str, "", {}}),
             "oversized primary rejected");
 
     const std::string base_u = "unit " + p + ' ' + i + " 0\n";
@@ -1346,7 +1346,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
          base_u + "fx tuple " + std::to_string(over_str.size()) + ':' + over_str + " 0: 0\n"},
         {"embedded nul", base_u + "fx tuple 0: 0: 1 3:" + std::string("a\0b", 3) + '\n'},
         {"too many args",
-         base_u + "fx tuple 0: 0: " + std::to_string(summary_effect_arg_limit + 1) + '\n'},
+         base_u + "fx tuple 0: 0: " + std::to_string(kSummaryEffectArgLimit + 1) + '\n'},
         {"fx before fn", "unit " + p + ' ' + i + " 1\nfx tuple 0: 0: 0\nfn 0 - - 1:a\n"},
         {"dep after fx", base_u + "fx tuple 0: 0: 0\ndep " + to_hex(test_key(33)) + '\n'},
         {"fx without unit", "fx tuple 0: 0: 0\n"},
@@ -1364,16 +1364,16 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         UnitSummary bad_kind = u;
         bad_kind.predict = test_key(40);
         bad_kind.source = test_key(41);
-        bad_kind.effects.push_back({SummaryEffect::Diagnostic, "x", "", {}});
+        bad_kind.effects.push_back({SummaryEffect::kDiagnostic, "x", "", {}});
         UnitSummary bad_size = u;
         bad_size.predict = test_key(42);
         bad_size.source = test_key(43);
-        bad_size.effects = {{SummaryEffect::GenericCall, over_str, "", {}}};
+        bad_size.effects = {{SummaryEffect::kGenericCall, over_str, "", {}}};
         UnitSummary good_unit;
         good_unit.predict = test_key(44);
         good_unit.input = test_key(45);
         good_unit.source = test_key(46);
-        good_unit.effects = {{SummaryEffect::Tuple, "", "", {"bool"}}};
+        good_unit.effects = {{SummaryEffect::kTuple, "", "", {"bool"}}};
         partial.units.push_back(bad_kind);
         partial.units.push_back(bad_size);
         partial.units.push_back(good_unit);
@@ -1411,7 +1411,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         recorded.predict = pred;
         std::copy(udigest.begin(), udigest.end(), recorded.input.begin());
         recorded.source = summary_source_key(secret, ctx, *prog.units[0]->source);
-        recorded.effects = {{SummaryEffect::Tuple, "", "", {"i32"}}};
+        recorded.effects = {{SummaryEffect::kTuple, "", "", {"i32"}}};
         bs.loaded.units.push_back(recorded);
         bs.index();
 

@@ -52,17 +52,17 @@ void TestBodies() {
   CheckEffects("fn f(x:u64):u64{return x+1;}", {}, false);
   CheckEffects(
       "struct P<T:Copy>{a:T;} fn f(x:u64):u64{let p=P<u64>{a:x};return p.a;}",
-      {{SummaryEffect::TypeInstance, "S", "test.P", {"N3:u64"}}}, false);
+      {{SummaryEffect::kTypeInstance, "S", "test.P", {"N3:u64"}}}, false);
   CheckEffects("fn f(x:u64):u64{let t=(x,x+1);return t.0+t.1;}",
-               {{SummaryEffect::Tuple, "", "", {"N3:u64", "N3:u64"}}}, false);
+               {{SummaryEffect::kTuple, "", "", {"N3:u64", "N3:u64"}}}, false);
   CheckEffects("fn f(x:u64):u64{let g=fn(y:u64):u64=>y+x;return g(1)+0;}", {},
                true);
   CheckEffects(
       "fn id<T:Copy>(x:T):T{return x;} struct P<T:Copy>{a:T;} fn "
       "f(x:u64):u64{let p=P<u64>{a:x};let t=(p,x+1);return id(t).0.a;}",
-      {{SummaryEffect::TypeInstance, "S", "test.P", {"N3:u64"}},
-       {SummaryEffect::Tuple, "", "", {"GS6:test.P1:1N3:u64", "N3:u64"}},
-       {SummaryEffect::GenericCall,
+      {{SummaryEffect::kTypeInstance, "S", "test.P", {"N3:u64"}},
+       {SummaryEffect::kTuple, "", "", {"GS6:test.P1:1N3:u64", "N3:u64"}},
+       {SummaryEffect::kGenericCall,
         "crux_fn_test$id",
         "crux_fn_test$f",
         {"T1:2GS6:test.P1:1N3:u64N3:u64"}}},

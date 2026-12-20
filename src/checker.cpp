@@ -305,7 +305,7 @@ void record_body_effect(Program& program, SummaryEffect effect) {
         }
         ++ctx->non_replayable_effects;
         if (ctx->trace_effects) {
-            ctx->active_effects.add(effect);
+            ctx->active_effects.Add(effect);
         }
         return;
     }
@@ -314,7 +314,7 @@ void record_body_effect(Program& program, SummaryEffect effect) {
     }
     ++program.body_effects;
     if (auto* summaries = program.body_summaries; summaries && summaries->trace) {
-        summaries->active_effects.add(effect);
+        summaries->active_effects.Add(effect);
     }
 }
 
@@ -390,7 +390,7 @@ void append_len_prefixed(std::string& out, std::string_view text) {
 
 bool encode_summary_type_into(const Program& program, const Type& type, std::string& out,
                               size_t depth) {
-    if (depth > summary_effect_depth_limit) {
+    if (depth > kSummaryEffectDepthLimit) {
         return false;
     }
     switch (type.form) {
@@ -527,7 +527,7 @@ bool encode_summary_type_into(const Program& program, const Type& type, std::str
 std::optional<std::string> encode_summary_type(const Program& program, const Type& type) {
     std::string out;
     if (!encode_summary_type_into(program, type, out, 0) || out.empty() ||
-        out.size() > summary_effect_str_limit) {
+        out.size() > kSummaryEffectStrLimit) {
         return std::nullopt;
     }
     return out;
@@ -540,12 +540,12 @@ void push_captured_effect(Program& program, RecordedEffect fx) {
             return;
         }
         if (ctx->trace_effects) {
-            ctx->active_effects.add(fx.kind);
+            ctx->active_effects.Add(fx.kind);
         }
         if (ctx->effect_scope_depth > 1) {
             return;
         }
-        if (!validate_recorded_effect(fx) || ctx->result->effects.size() >= summary_effect_limit) {
+        if (!ValidateRecordedEffect(fx) || ctx->result->effects.size() >= kSummaryEffectLimit) {
             ctx->capture_failed = true;
             return;
         }
@@ -557,12 +557,12 @@ void push_captured_effect(Program& program, RecordedEffect fx) {
         return;
     }
     if (s->trace) {
-        s->active_effects.add(fx.kind);
+        s->active_effects.Add(fx.kind);
     }
     if (s->effect_scope_depth > 1) {
         return;
     }
-    if (!validate_recorded_effect(fx) || s->pending_effects.size() >= summary_effect_limit) {
+    if (!ValidateRecordedEffect(fx) || s->pending_effects.size() >= kSummaryEffectLimit) {
         s->capture_failed = true;
         return;
     }
@@ -597,12 +597,12 @@ void capture_type_instance_effect(Program& program, const Structure* structure,
     if (!should_capture_top_effect(program)) {
         return;
     }
-    if ((!structure && !enumeration) || args.size() > summary_effect_arg_limit) {
+    if ((!structure && !enumeration) || args.size() > kSummaryEffectArgLimit) {
         mark_effect_capture_failed(program);
         return;
     }
     RecordedEffect fx;
-    fx.kind = SummaryEffect::TypeInstance;
+    fx.kind = SummaryEffect::kTypeInstance;
     fx.primary = structure ? "S" : "E";
     fx.member = (structure ? structure->type.name : enumeration->type.name).str();
     fx.args.reserve(args.size());
@@ -621,12 +621,12 @@ void capture_tuple_effect(Program& program, const std::vector<Type>& elements) {
     if (!should_capture_top_effect(program)) {
         return;
     }
-    if (elements.size() > summary_effect_arg_limit) {
+    if (elements.size() > kSummaryEffectArgLimit) {
         mark_effect_capture_failed(program);
         return;
     }
     RecordedEffect fx;
-    fx.kind = SummaryEffect::Tuple;
+    fx.kind = SummaryEffect::kTuple;
     fx.args.reserve(elements.size());
     for (const auto& elem : elements) {
         auto enc = encode_summary_type(program, elem);
@@ -654,7 +654,7 @@ void capture_result_shape_effect(Program& program, const Type& result) {
         return;
     }
     RecordedEffect fx;
-    fx.kind = SummaryEffect::ResultShape;
+    fx.kind = SummaryEffect::kResultShape;
     fx.args.push_back(std::move(*ok));
     fx.args.push_back(std::move(*err));
     push_captured_effect(program, std::move(fx));
@@ -686,12 +686,12 @@ void capture_dynamic_call_effect(
         append_len_prefixed(slots_enc, c->generic->link_name);
         any_slot = true;
     }
-    if (!any_slot || slots_enc.size() > summary_effect_str_limit) {
+    if (!any_slot || slots_enc.size() > kSummaryEffectStrLimit) {
         mark_effect_capture_failed(program);
         return;
     }
     RecordedEffect fx;
-    fx.kind = SummaryEffect::DynamicCall;
+    fx.kind = SummaryEffect::kDynamicCall;
     fx.primary = iface.module_name + '.' + iface.name;
     fx.member = std::move(slots_enc);
     fx.args.push_back(std::move(*enc));
@@ -703,19 +703,19 @@ void capture_fn_args_effect(Program& program, SummaryEffect kind, const Function
     if (!should_capture_top_effect(program)) {
         return;
     }
-    if (kind == SummaryEffect::GenericCall && fn.builtin) {
+    if (kind == SummaryEffect::kGenericCall && fn.builtin) {
         if (auto* ctx = active_body_ctx) {
             if (ctx->trace_effects) {
-                ctx->active_effects.add(kind);
+                ctx->active_effects.Add(kind);
             }
         } else if (program.body_summaries->trace) {
-            program.body_summaries->active_effects.add(kind);
+            program.body_summaries->active_effects.Add(kind);
         }
         return;
     }
     const auto& plain_fn = active_plain_fn_name(program);
     if (!concrete || fn.link_name.empty() || plain_fn.empty() ||
-        args.size() > summary_effect_arg_limit) {
+        args.size() > kSummaryEffectArgLimit) {
         mark_effect_capture_failed(program);
         return;
     }
@@ -744,7 +744,7 @@ void capture_async_operation_effect(Program& program, const Function& fn) {
         return;
     }
     RecordedEffect fx;
-    fx.kind = SummaryEffect::AsyncOperation;
+    fx.kind = SummaryEffect::kAsyncOperation;
     fx.primary = fn.link_name;
     push_captured_effect(program, std::move(fx));
 }
@@ -14686,7 +14686,7 @@ class Checker {
         }
         {
             const EffectCaptureScope fx_scope(program);
-            capture_fn_args_effect(program, SummaryEffect::GenericCall, f, call->args, concrete);
+            capture_fn_args_effect(program, SummaryEffect::kGenericCall, f, call->args, concrete);
             e->instance_call = std::move(call);
         }
         Type made = substitute_call_result(*e, f, bound);
@@ -16609,7 +16609,7 @@ class Checker {
         const ExpectedType inferred_out =
             ctx.result ? ExpectedType(&*ctx.result)
                        : (output && !output->signature_leaf() ? output : ExpectedType{});
-        record_body_effect(program, SummaryEffect::Closure);
+        record_body_effect(program, SummaryEffect::kClosure);
         // d3 slice 4 (D749): a closure nested in a closure captures the enclosing closure's own
         // params / locals like any local. d3 slice 5 (D750): a name from beyond it is the
         // enclosing closure's own capture (its scan took the inner captures), so the inner env
@@ -20871,7 +20871,7 @@ class Checker {
                     out_call = std::move(call);
                     {
                         const EffectCaptureScope fx_scope(program);
-                        capture_fn_args_effect(program, SummaryEffect::AsyncPoll, *poll,
+                        capture_fn_args_effect(program, SummaryEffect::kAsyncPoll, *poll,
                                                out_call->args, !TypeMentionsParameter(op));
                     }
                 }
@@ -20916,7 +20916,7 @@ class Checker {
                         out_call = std::move(call);
                         {
                             const EffectCaptureScope fx_scope(program);
-                            capture_fn_args_effect(program, SummaryEffect::OperationPoll, *poll,
+                            capture_fn_args_effect(program, SummaryEffect::kOperationPoll, *poll,
                                                    out_call->args, concrete);
                         }
                     } else if (structure.instance_of || !structure.generics.empty()) {
@@ -21637,7 +21637,7 @@ class Checker {
             call.instance_call = std::move(instance);
             {
                 const EffectCaptureScope fx_scope(program);
-                capture_fn_args_effect(program, SummaryEffect::WriteInstance, *write,
+                capture_fn_args_effect(program, SummaryEffect::kWriteInstance, *write,
                                        call.instance_call->args, concrete);
             }
         }
@@ -28612,10 +28612,10 @@ class Checker {
                 if (summaries->trace) {
                     auto effects = summaries->active_effects;
                     if (report_delta != 0) {
-                        effects.add(SummaryEffect::Diagnostic);
+                        effects.Add(SummaryEffect::kDiagnostic);
                     }
                     if (untracked_registry || !effects.kinds.any()) {
-                        effects.add(SummaryEffect::Registry);
+                        effects.Add(SummaryEffect::kRegistry);
                     }
                     summaries->observations[summaries->current].record(f, effects);
                 }
@@ -29468,10 +29468,10 @@ class Checker {
                     if (summaries->trace) {
                         auto effects = out.active_effects;
                         if (report_delta != 0) {
-                            effects.add(SummaryEffect::Diagnostic);
+                            effects.Add(SummaryEffect::kDiagnostic);
                         }
                         if (!effects.kinds.any()) {
-                            effects.add(SummaryEffect::Registry);
+                            effects.Add(SummaryEffect::kRegistry);
                         }
                         summaries->observations[summaries->current].record(orig, effects);
                     }
@@ -35604,13 +35604,13 @@ class Phases {
             }
 
             std::optional<Type> decode_type(std::string_view& cur, size_t depth) {
-                if (depth > summary_effect_depth_limit || cur.empty()) {
+                if (depth > kSummaryEffectDepthLimit || cur.empty()) {
                     return std::nullopt;
                 }
                 const char tag = cur.front();
                 cur.remove_prefix(1);
                 auto decode_list = [&](size_t n) -> std::optional<std::vector<Type>> {
-                    if (n > summary_effect_arg_limit) {
+                    if (n > kSummaryEffectArgLimit) {
                         return std::nullopt;
                     }
                     std::vector<Type> items;
@@ -35882,7 +35882,7 @@ class Phases {
                 Unit* const use_unit = program.units[unit_idx].get();
                 try {
                     switch (fx.kind) {
-                    case SummaryEffect::TypeInstance: {
+                    case SummaryEffect::kTypeInstance: {
                         if ((fx.primary != "S" && fx.primary != "E") || fx.member.empty()) {
                             return false;
                         }
@@ -35915,7 +35915,7 @@ class Phases {
                                       e->second->span);
                         return true;
                     }
-                    case SummaryEffect::Tuple: {
+                    case SummaryEffect::kTuple: {
                         if (!fx.primary.empty() || !fx.member.empty() || fx.args.size() < 2) {
                             return false;
                         }
@@ -35926,7 +35926,7 @@ class Phases {
                         make_tuple(program, use_unit, std::move(*elems), Span{});
                         return true;
                     }
-                    case SummaryEffect::ResultShape: {
+                    case SummaryEffect::kResultShape: {
                         if (!fx.primary.empty() || !fx.member.empty() || fx.args.size() != 2) {
                             return false;
                         }
@@ -35938,7 +35938,7 @@ class Phases {
                         result_shape(program, *use_unit, res, Span{});
                         return true;
                     }
-                    case SummaryEffect::DynamicCall: {
+                    case SummaryEffect::kDynamicCall: {
                         if (fx.primary.empty() || fx.member.empty() || fx.args.size() != 1 ||
                             !ifaces.contains(fx.primary)) {
                             return false;
@@ -35987,7 +35987,7 @@ class Phases {
                         }
                         return true;
                     }
-                    case SummaryEffect::GenericCall: {
+                    case SummaryEffect::kGenericCall: {
                         if (fx.primary.empty() || fx.member.empty()) {
                             return false;
                         }
@@ -36008,7 +36008,7 @@ class Phases {
                         }
                         return true;
                     }
-                    case SummaryEffect::AsyncOperation: {
+                    case SummaryEffect::kAsyncOperation: {
                         if (fx.primary.empty() || !fx.member.empty() || !fx.args.empty()) {
                             return false;
                         }
@@ -36020,9 +36020,9 @@ class Phases {
                         checkers[owner_idx]->replay_async_operation(*target);
                         return true;
                     }
-                    case SummaryEffect::AsyncPoll:
-                    case SummaryEffect::OperationPoll:
-                    case SummaryEffect::WriteInstance: {
+                    case SummaryEffect::kAsyncPoll:
+                    case SummaryEffect::kOperationPoll:
+                    case SummaryEffect::kWriteInstance: {
                         if (fx.primary.empty() || fx.member.empty()) {
                             return false;
                         }
@@ -36039,11 +36039,11 @@ class Phases {
                         push_replayed_call(unit_idx, caller, target, *args);
                         return true;
                     }
-                    case SummaryEffect::Closure:
-                    case SummaryEffect::Diagnostic:
-                    case SummaryEffect::Registry:
-                    case SummaryEffect::BorrowDiagnostic:
-                    case SummaryEffect::Count:
+                    case SummaryEffect::kClosure:
+                    case SummaryEffect::kDiagnostic:
+                    case SummaryEffect::kRegistry:
+                    case SummaryEffect::kBorrowDiagnostic:
+                    case SummaryEffect::kCount:
                         return false;
                     }
                     return false;

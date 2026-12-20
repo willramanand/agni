@@ -1582,8 +1582,8 @@ SummaryFile collect_std_summaries(const Program& program, const Partition& cgus,
         }
         if (index < summaries->recorded.size()) {
             const auto& fx = summaries->recorded[index];
-            if (fx.size() > summary_effect_limit ||
-                !std::all_of(fx.begin(), fx.end(), validate_recorded_effect)) {
+            if (fx.size() > kSummaryEffectLimit ||
+                !std::all_of(fx.begin(), fx.end(), ValidateRecordedEffect)) {
                 fits = false;
             } else {
                 unit.effects = fx;

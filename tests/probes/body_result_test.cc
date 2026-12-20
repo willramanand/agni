@@ -217,7 +217,7 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
         br.loans = std::move(loans);
 
         br.record_effect(RecordedEffect{
-            SummaryEffect::Tuple,
+            SummaryEffect::kTuple,
             "u" + std::to_string(br.key.unit_index),
             "m" + std::to_string(br.key.decl_index),
             {"a"},

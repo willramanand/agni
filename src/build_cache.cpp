@@ -2549,7 +2549,7 @@ bool valid_canonical_const_arg(std::string_view sv) {
 
 bool encode_memo_type_into(const Program& program, const Type& type, std::string& out,
                            size_t depth) {
-    if (depth > summary_effect_depth_limit) {
+    if (depth > kSummaryEffectDepthLimit) {
         return false;
     }
     switch (type.form) {
@@ -2701,13 +2701,13 @@ bool encode_memo_type_into(const Program& program, const Type& type, std::string
 
 std::optional<Type> decode_memo_type_from(const Program& program, std::string_view& cur,
                                           size_t depth) {
-    if (depth > summary_effect_depth_limit || cur.empty()) {
+    if (depth > kSummaryEffectDepthLimit || cur.empty()) {
         return std::nullopt;
     }
     const char tag = cur.front();
     cur.remove_prefix(1);
     auto decode_list = [&](size_t n) -> std::optional<std::vector<Type>> {
-        if (n > summary_effect_arg_limit) {
+        if (n > kSummaryEffectArgLimit) {
             return std::nullopt;
         }
         std::vector<Type> items;
@@ -2723,7 +2723,7 @@ std::optional<Type> decode_memo_type_from(const Program& program, std::string_vi
     };
     switch (tag) {
     case 'N': {
-        const auto sv = take_len_prefixed_sv(cur, summary_effect_str_limit);
+        const auto sv = take_len_prefixed_sv(cur, kSummaryEffectStrLimit);
         if (!sv || sv->empty()) {
             return std::nullopt;
         }
@@ -2761,7 +2761,7 @@ std::optional<Type> decode_memo_type_from(const Program& program, std::string_vi
         return Type::simd_of(*lane, *lanes);
     }
     case 'T': {
-        const auto name = take_len_prefixed_sv(cur, summary_effect_str_limit);
+        const auto name = take_len_prefixed_sv(cur, kSummaryEffectStrLimit);
         const auto count = take_len_u64_sv(cur);
         if (!name || !count) {
             return std::nullopt;
@@ -2794,8 +2794,8 @@ std::optional<Type> decode_memo_type_from(const Program& program, std::string_vi
         }
         const char kind = cur.front();
         cur.remove_prefix(1);
-        const auto concrete = take_len_prefixed_sv(cur, summary_effect_str_limit);
-        const auto tpl_name = take_len_prefixed_sv(cur, summary_effect_str_limit);
+        const auto concrete = take_len_prefixed_sv(cur, kSummaryEffectStrLimit);
+        const auto tpl_name = take_len_prefixed_sv(cur, kSummaryEffectStrLimit);
         const auto count = take_len_u64_sv(cur);
         if (!concrete || !tpl_name || !count) {
             return std::nullopt;
@@ -2897,7 +2897,7 @@ std::optional<Type> decode_memo_type_from(const Program& program, std::string_vi
         return Type::fn_interface_type(std::string(*kind_sv), std::move(*params), std::move(*res));
     }
     case 'I': {
-        const auto iface_name = take_len_prefixed_sv(cur, summary_effect_str_limit);
+        const auto iface_name = take_len_prefixed_sv(cur, kSummaryEffectStrLimit);
         if (!iface_name || iface_name->empty()) {
             return std::nullopt;
         }
@@ -3587,7 +3587,7 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret, std::str
         while (!line.empty() && line.front() == ' ') {
             line.remove_prefix(1);
         }
-        const auto sv = take_len_prefixed_sv(line, summary_effect_str_limit);
+        const auto sv = take_len_prefixed_sv(line, kSummaryEffectStrLimit);
         if (!sv) {
             return false;
         }
@@ -3726,7 +3726,7 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret, std::str
         }
         auto ac_tok = next_token(sv);
         uint64_t argc = 0;
-        if (!ac_tok || !parse_u64_decimal(*ac_tok, argc) || argc > summary_effect_arg_limit) {
+        if (!ac_tok || !parse_u64_decimal(*ac_tok, argc) || argc > kSummaryEffectArgLimit) {
             return std::nullopt;
         }
         spec.encoded_args.resize(static_cast<size_t>(argc));
@@ -4025,7 +4025,7 @@ std::optional<std::string> format_instance_verdict_cache(const Digest& secret,
     body += "entries " + std::to_string(cache.entries.size()) + '\n';
     for (const auto& entry : cache.entries) {
         if (entry.dep_keys.size() > instance_verdict_dep_limit ||
-            entry.instance_id.size() > summary_effect_str_limit) {
+            entry.instance_id.size() > kSummaryEffectStrLimit) {
             return std::nullopt;
         }
         body += "e ";
@@ -4148,7 +4148,7 @@ parse_instance_verdict_cache(const Digest& secret, std::string_view bytes, size_
             return std::nullopt;
         }
         line.remove_prefix(2);
-        const auto id_sv = take_len_prefixed_sv(line, summary_effect_str_limit);
+        const auto id_sv = take_len_prefixed_sv(line, kSummaryEffectStrLimit);
         if (!id_sv || line.empty() || line.front() != ' ') {
             return std::nullopt;
         }

@@ -11,25 +11,25 @@ namespace crux {
 // L4.1 observations are per build. They never enter the wire format or decide
 // eligibility.
 enum class SummaryEffect {
-  TypeInstance,
-  Tuple,
-  ResultShape,
-  DynamicCall,
-  GenericCall,
-  Closure,
-  AsyncOperation,
-  AsyncPoll,
-  OperationPoll,
-  WriteInstance,
-  Diagnostic,
-  Registry,
-  BorrowDiagnostic,
-  Count
+  kTypeInstance,
+  kTuple,
+  kResultShape,
+  kDynamicCall,
+  kGenericCall,
+  kClosure,
+  kAsyncOperation,
+  kAsyncPoll,
+  kOperationPoll,
+  kWriteInstance,
+  kDiagnostic,
+  kRegistry,
+  kBorrowDiagnostic,
+  kCount
 };
 struct BodyEffects {
-  std::bitset<static_cast<size_t>(SummaryEffect::Count)> kinds;
-  SummaryEffect first = SummaryEffect::Count;
-  void add(SummaryEffect kind) {
+  std::bitset<static_cast<size_t>(SummaryEffect::kCount)> kinds;
+  SummaryEffect first = SummaryEffect::kCount;
+  void Add(SummaryEffect kind) {
     if (kinds.none()) {
       first = kind;
     }
@@ -37,13 +37,13 @@ struct BodyEffects {
   }
 };
 
-constexpr size_t summary_effect_limit = size_t{1}
-                                        << 20;  // L4.2: max fx records per unit
-constexpr size_t summary_effect_arg_limit =
+constexpr size_t kSummaryEffectLimit = size_t{1}
+                                       << 20;  // L4.2: max fx records per unit
+constexpr size_t kSummaryEffectArgLimit =
     size_t{1} << 12;  // L4.2: max args per fx record
-constexpr size_t summary_effect_str_limit =
+constexpr size_t kSummaryEffectStrLimit =
     size_t{1} << 16;  // L4.2: max string/key bytes per field
-constexpr size_t summary_effect_depth_limit =
+constexpr size_t kSummaryEffectDepthLimit =
     32;  // L4.2: max bracket nesting depth
 struct RecordedEffect {
   SummaryEffect kind{};
@@ -53,7 +53,7 @@ struct RecordedEffect {
   bool operator==(const RecordedEffect&) const = default;
 };
 
-bool validate_recorded_effect(const RecordedEffect& effect);
+bool ValidateRecordedEffect(const RecordedEffect& effect);
 
 }  // namespace crux
 

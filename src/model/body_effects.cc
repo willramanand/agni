@@ -8,13 +8,13 @@
 namespace crux {
 
 namespace {
-bool replayable_effect_kind(SummaryEffect kind) {
+bool ReplayableEffectKind(SummaryEffect kind) {
   return static_cast<size_t>(kind) <=
-         static_cast<size_t>(SummaryEffect::WriteInstance);
+         static_cast<size_t>(SummaryEffect::kWriteInstance);
 }
 
-bool valid_effect_string(std::string_view value) {
-  if (value.size() > summary_effect_str_limit) {
+bool ValidEffectString(std::string_view value) {
+  if (value.size() > kSummaryEffectStrLimit) {
     return false;
   }
   size_t depth = 0;
@@ -24,7 +24,7 @@ bool valid_effect_string(std::string_view value) {
       return false;
     }
     if (c == '(' || c == '[' || c == '{' || c == '<') {
-      if (++depth > summary_effect_depth_limit) {
+      if (++depth > kSummaryEffectDepthLimit) {
         return false;
       }
     } else if (c == ')' || c == ']' || c == '}' ||
@@ -39,16 +39,15 @@ bool valid_effect_string(std::string_view value) {
 }
 
 }  // namespace
-bool validate_recorded_effect(const RecordedEffect& effect) {
-  if (!replayable_effect_kind(effect.kind) ||
-      effect.args.size() > summary_effect_arg_limit ||
-      !valid_effect_string(effect.primary) ||
-      !valid_effect_string(effect.member)) {
+bool ValidateRecordedEffect(const RecordedEffect& effect) {
+  if (!ReplayableEffectKind(effect.kind) ||
+      effect.args.size() > kSummaryEffectArgLimit ||
+      !ValidEffectString(effect.primary) || !ValidEffectString(effect.member)) {
     return false;
   }
   return std::all_of(
       effect.args.begin(), effect.args.end(),
-      [](const std::string& arg) { return valid_effect_string(arg); });
+      [](const std::string& arg) { return ValidEffectString(arg); });
 }
 
 }  // namespace crux

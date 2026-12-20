@@ -50,10 +50,10 @@ constexpr std::array<std::string_view, 13> summary_effect_wire_names{
     "type_instance", "tuple",           "result_shape",     "dynamic_call",   "generic_call",
     "closure",       "async_operation", "async_poll",       "operation_poll", "write_instance",
     "diagnostic",    "registry",        "borrow_diagnostic"};
-static_assert(summary_effect_wire_names.size() == static_cast<size_t>(SummaryEffect::Count));
+static_assert(summary_effect_wire_names.size() == static_cast<size_t>(SummaryEffect::kCount));
 
 std::optional<SummaryEffect> parse_effect_kind(std::string_view name) {
-    for (size_t i = 0; i <= static_cast<size_t>(SummaryEffect::WriteInstance); ++i) {
+    for (size_t i = 0; i <= static_cast<size_t>(SummaryEffect::kWriteInstance); ++i) {
         if (summary_effect_wire_names[i] == name) {
             return static_cast<SummaryEffect>(i);
         }
@@ -233,10 +233,10 @@ std::string format_summaries(const Digest& secret, const SummaryFile& file) {
     std::string body;
     bool has_surface_deps = false;
     for (const auto& unit : file.units) {
-        if (unit.effects.size() > summary_effect_limit ||
+        if (unit.effects.size() > kSummaryEffectLimit ||
             unit.surface_deps.size() > summary_unit_limit ||
             unit.inferred_views.size() > summary_function_limit ||
-            !std::all_of(unit.effects.begin(), unit.effects.end(), validate_recorded_effect)) {
+            !std::all_of(unit.effects.begin(), unit.effects.end(), ValidateRecordedEffect)) {
             continue;
         }
         bool sdeps_ok = true;
@@ -444,7 +444,7 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
                 return std::nullopt;
             }
             auto fx = next_line(bytes);
-            if (!fx || unit.effects.size() >= summary_effect_limit) {
+            if (!fx || unit.effects.size() >= kSummaryEffectLimit) {
                 return std::nullopt;
             }
             fx->remove_prefix(fx_tag.size());
@@ -456,18 +456,18 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
             if (!kind) {
                 return std::nullopt;
             }
-            const auto primary = parse_sized_field(*fx, summary_effect_str_limit, true);
-            const auto member = parse_sized_field(*fx, summary_effect_str_limit, true);
+            const auto primary = parse_sized_field(*fx, kSummaryEffectStrLimit, true);
+            const auto member = parse_sized_field(*fx, kSummaryEffectStrLimit, true);
             if (!primary || !member) {
                 return std::nullopt;
             }
             std::optional<size_t> arg_count;
             const auto space = fx->find(' ');
             if (space == std::string_view::npos) {
-                arg_count = parse_count(*fx, summary_effect_arg_limit);
+                arg_count = parse_count(*fx, kSummaryEffectArgLimit);
                 fx->remove_prefix(fx->size());
             } else {
-                arg_count = parse_count(fx->substr(0, space), summary_effect_arg_limit);
+                arg_count = parse_count(fx->substr(0, space), kSummaryEffectArgLimit);
                 if (!arg_count || *arg_count == 0) {
                     return std::nullopt;
                 }
@@ -486,13 +486,13 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
             effect.args.reserve(*arg_count);
             for (size_t a = 0; a < *arg_count; ++a) {
                 const bool need_space = (a + 1 < *arg_count);
-                const auto arg = parse_sized_field(*fx, summary_effect_str_limit, need_space);
+                const auto arg = parse_sized_field(*fx, kSummaryEffectStrLimit, need_space);
                 if (!arg) {
                     return std::nullopt;
                 }
                 effect.args.emplace_back(*arg);
             }
-            if (!fx->empty() || !validate_recorded_effect(effect)) {
+            if (!fx->empty() || !ValidateRecordedEffect(effect)) {
                 return std::nullopt;
             }
             unit.effects.push_back(std::move(effect));
@@ -724,7 +724,7 @@ Digest summary_source_key(const Digest& secret, std::string_view context, const 
 }
 
 void SummaryObservation::record(const Function& function, BodyEffects effects) {
-    if (first == SummaryEffect::Count) {
+    if (first == SummaryEffect::kCount) {
         first = effects.first;
         first_function = function.name;
     }
@@ -740,7 +740,7 @@ constexpr std::array effect_names{
     "type_instance", "tuple",           "result_shape",     "dynamic_call",   "generic_call",
     "closure",       "async_operation", "async_poll",       "operation_poll", "write_instance",
     "diagnostic",    "registry",        "borrow_diagnostic"};
-static_assert(effect_names.size() == static_cast<size_t>(SummaryEffect::Count));
+static_assert(effect_names.size() == static_cast<size_t>(SummaryEffect::kCount));
 
 using Histogram = std::map<std::string_view, uint64_t>;
 void count_effects(Histogram& counts, const BodyEffects& effects) {
@@ -807,7 +807,7 @@ SummaryReport BodySummaries::report(const Program& program, bool explain) const 
             line += observed.lookup;
             line += " collection=";
             line += observed.collection;
-            if (observed.first != SummaryEffect::Count) {
+            if (observed.first != SummaryEffect::kCount) {
                 line += " first_effect=";
                 line += effect_names[static_cast<size_t>(observed.first)];
                 line += " function=" + observed.first_function;
@@ -1035,7 +1035,7 @@ bool BodySummaries::commit_pending_effects(std::size_t index) {
     auto& out = recorded[index];
     auto& keys = recorded_keys[index];
     for (auto& fx : pending_effects) {
-        if (!validate_recorded_effect(fx)) {
+        if (!ValidateRecordedEffect(fx)) {
             pending_effects.clear();
             return false;
         }
@@ -1052,7 +1052,7 @@ bool BodySummaries::commit_pending_effects(std::size_t index) {
         if (!keys.insert(std::move(key)).second) {
             continue;
         }
-        if (out.size() >= summary_effect_limit) {
+        if (out.size() >= kSummaryEffectLimit) {
             pending_effects.clear();
             return false;
         }
@@ -1152,14 +1152,14 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
             }
             return false;
         }
-        if (candidate->effects.size() > summary_effect_limit ||
+        if (candidate->effects.size() > kSummaryEffectLimit ||
             (!candidate->effects.empty() && !replay_effect)) {
             throw SummaryStale{};
         }
         replaying_effects = true;
         try {
             for (const auto& fx : candidate->effects) {
-                if (!validate_recorded_effect(fx) || !replay_effect(fx)) {
+                if (!ValidateRecordedEffect(fx) || !replay_effect(fx)) {
                     throw SummaryStale{};
                 }
             }
@@ -1552,8 +1552,8 @@ SummaryFile collect_summaries(const Program& program, const std::vector<std::str
         }
         if (index < summaries->recorded.size()) {
             const auto& fx = summaries->recorded[index];
-            if (fx.size() > summary_effect_limit ||
-                !std::all_of(fx.begin(), fx.end(), validate_recorded_effect)) {
+            if (fx.size() > kSummaryEffectLimit ||
+                !std::all_of(fx.begin(), fx.end(), ValidateRecordedEffect)) {
                 fits = false;
                 reject("limit");
             } else {
