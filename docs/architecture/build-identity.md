@@ -128,9 +128,10 @@ user builds is independent.
 
 ## Enforce the boundary
 
-The package driver in `src/project_main.cpp` uses the resolved path of the running `agni`.
-Before a no-op hit or direct daemon call it checks the marker on that path against
-the running build ID. If the marker is missing or different, it skips those shortcuts.
+The project planner in `src/cli/project_plan.cc` resolves the running `agni` path.
+`src/cli/project_build.cc` and `src/cli/compiler_transport.cc` check its marker
+against the running build ID before a no-op hit or direct daemon call. A missing or
+different marker disables those shortcuts.
 A compile fallback invokes the same executable path with `--no-daemon` and drops the
 `AGNI_INTERNAL_NOOP_CHECKED` hint so the child checks its inputs. Management commands
 also use the executable's own command line when the identity cannot be verified.

@@ -5,7 +5,7 @@
 Implements **L5.4** ([roadmap](language-simplification-roadmap.md#8-phase-5--standard-library-consolidation),
 [language-simplification-design.md](language-simplification-design.md#d5-standard-library-consolidation),
 [LD-040](language-decision-ledger.md#user-decisions-on-2026-12-12)) across `src/doc/*`,
-`src/lsp/features_navigation.cpp`, and `src/project_main.cpp`.
+`src/lsp/features_navigation.cpp`, and `src/cli/doc_command.cc`.
 
 ## 1. Derived contract cards (`alloc`, `panics`, `blocks`, `thread`)
 
@@ -44,7 +44,7 @@ Outputs:
 - `T.new()` and sibling constructors (`default`, `empty`, `create`, `make`, `build`, `init`, `from*`
   without an `AllocRef`/`Allocator` parameter or `_in` suffix) must not hide heap allocation
   (`contract.alloc != no`).
-- `agni doc --check-conventions` (and `agni check --check-conventions` in `src/project_main.cpp`
+- `agni doc --check-conventions` (and `agni check --check-conventions` in `src/cli/doc_command.cc`
   calling `doc::check_conventions` in `src/doc/check.cpp`) flags hidden-allocation constructors
   with `[LD040]` and accepts allocation-free constructors (`ArrayList.new`, `String.new`, value
   `Point.new`) and explicit-allocator constructors (`using(alloc)` / `*_in(alloc)` / `new T`).
