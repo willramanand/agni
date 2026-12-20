@@ -967,3 +967,5 @@ src/build_cache.hpp,src/partition/memo.h,partition,src/partition/memo.h,7,all,,r
 src/codegen/instances.cpp,src/partition/instance_counters.h,partition,src/partition/instance_counters.h,7,all,,request counters for placement and replay
 src/checker.cpp,src/sema/body/exhaustiveness.h,sema,src/sema/body/exhaustiveness.h,6,all,,decide pattern matrix coverage and render missing witnesses
 src/checker.cpp,src/sema/body/exhaustiveness.cc,sema,src/sema/body/exhaustiveness.cc,6,all,crux_frontend,decide pattern matrix coverage and render missing witnesses
+src/checker.cpp,src/diagnostics/semantic_options.cc,diagnostics,src/diagnostics/semantic_options.cc,6,all,crux_frontend,Per-check semantic diagnostic settings
+src/checker.cpp,src/diagnostics/semantic_options.h,diagnostics,src/diagnostics/semantic_options.h,6,all,,Per-check semantic diagnostic settings

@@ -1,3 +1,9 @@
+add_executable(agni-semantic-options-tests tests/diagnostics/semantic_options_test.cc)
+target_link_libraries(agni-semantic-options-tests PRIVATE crux_frontend)
+target_compile_options(agni-semantic-options-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME semantic-options COMMAND agni-semantic-options-tests)
+set_tests_properties(semantic-options PROPERTIES LABELS fast)
+
 add_executable(agni-input-limits-tests tests/platform/input_limits_test.cc)
 target_link_libraries(agni-input-limits-tests PRIVATE agni_platform)
 target_compile_options(agni-input-limits-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)

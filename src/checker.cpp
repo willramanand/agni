@@ -61,7 +61,7 @@
 #include "model/unit.h"
 #include "model/wide_constant.h"
 #include "owned_string.hpp"
-#include "platform/environment.h"
+#include "diagnostics/semantic_options.h"
 #include "source/source_origin.h"
 #include "progress.hpp"
 #include "protocol/json_string.h"
@@ -180,9 +180,6 @@
 
 namespace crux {
 namespace {
-bool verify_incremental_mode() {
-    return EnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL").value_or("") == "1";
-}
 
 // Non-replayable body effect (e.g. Closure) that still taints plain functions conservatively.
 void record_body_effect(Program& program, SummaryEffect effect) {
@@ -4978,6 +4975,7 @@ struct ExpectedType {
     }
 };
 class Checker {
+    const SemanticOptions options_;
     Source& s;
     Module& module;
     Unit& unit;
@@ -11985,7 +11983,7 @@ class Checker {
 
       public:
         explicit ClosureScope(Checker& owner)
-            : checker(owner), saved(std::make_unique<Checker>(owner.program, owner.unit)) {
+            : checker(owner), saved(std::make_unique<Checker>(owner.program, owner.unit, owner.options_)) {
             exchange();
         }
         ~ClosureScope() {
@@ -22777,10 +22775,10 @@ class Checker {
     }
 
   public:
-    Checker(Program& program, Unit& unit)
-        : s(*unit.source), module(unit.module), unit(unit), program(program) {}
-    Checker(Program& program, Unit& unit, Source& source_override)
-        : s(source_override), module(unit.module), unit(unit), program(program) {}
+    Checker(Program& program, Unit& unit, SemanticOptions options)
+        : Checker(program, unit, options, *unit.source) {}
+    Checker(Program& program, Unit& unit, SemanticOptions options, Source& source_override)
+        : options_(options), s(source_override), module(unit.module), unit(unit), program(program) {}
     void init_worker_from(Checker& parent) {
         functions = parent.functions;
         scopes.front() = parent.scopes.front();
@@ -24039,7 +24037,7 @@ class Checker {
             const bool untracked_registry = (reg_delta != summaries->scope_reg_delta) &&
                                             non_replayable == 0 && report_delta == 0 && checked &&
                                             !summaries->capture_failed;
-            if (untracked_registry && verify_incremental_mode()) {
+            if (untracked_registry && options_.verify_summary_effects) {
                 throw std::logic_error("internal error: untracked body effect in plain function '" +
                                        f.link_name + "'");
             }
@@ -24457,7 +24455,7 @@ class Checker {
         worker_source.line_starts = parent.s.line_starts;
         worker_source.indexed_size = parent.s.indexed_size;
 
-        Checker worker(parent.program, parent.unit, worker_source);
+        Checker worker(parent.program, parent.unit, parent.options_, worker_source);
         worker.init_worker_from(parent);
 
         auto draft = CloneFunctionForBody(orig);
@@ -26001,9 +25999,6 @@ std::string verify_plain_promise(const Program& program, const Structure& decl) 
 }
 
 void preview_capability_promises(Program& program) {
-    if (!preview_capability_promises_enabled()) {
-        return;
-    }
     for (const auto& unit : program.units) {
         if (!unit || unit->shipped_std) {
             continue;
@@ -26635,6 +26630,7 @@ static void check_concrete_calls_deferred_ref_results(
 // dependency order) before the next starts.
 class Phases {
     Program& program;
+    const SemanticOptions options_;
     bool executable;
     const PhaseUnits phase_units;
     LexicalBinders lexical_binders;
@@ -26692,8 +26688,8 @@ class Phases {
     }
   public:
     void propagate() { recovery_.Propagate(program); }
-    Phases(Program& program, bool executable, CheckScope scope)
-        : program(program), executable(executable), phase_units(program, scope),
+    Phases(Program& program, bool executable, CheckScope scope, SemanticOptions options)
+        : program(program), options_(options), executable(executable), phase_units(program, scope),
           checkers(program.units.size()) {
         program.executable_build = executable;
     }
@@ -26708,7 +26704,7 @@ class Phases {
         for (size_t index : phase_units.DependencyOrder()) {
             const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = *program.units[index];
-            checkers[index] = std::make_unique<Checker>(program, unit);
+            checkers[index] = std::make_unique<Checker>(program, unit, options_);
             checkers[index]->register_functions();
             checkers[index]->constants();
         }
@@ -30531,7 +30527,9 @@ class Phases {
                 }
             }
         }
-        preview_capability_promises(program);
+        if (options_.preview_capability_promises) {
+            preview_capability_promises(program);
+        }
         if (program.type_facts) {
             program.type_facts->clear();
         }
@@ -32175,7 +32173,7 @@ void run_phases(Program& program, bool executable, CheckScope scope,
     }
     program.phases_complete = false;
     CheckIndex check_scope(program);
-    Phases phases(program, executable, scope);
+    Phases phases(program, executable, scope, ReadSemanticOptions(program.body_summaries != nullptr));
     // Whatever stops the check, the type names it spelled count (a full check's for every
     // recheck after it, D243),
     // and later resolutions (navigation, borrows) belong to no phase (D242).
@@ -32666,12 +32664,13 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
 
         std::vector<std::unique_ptr<Checker>> dirty_checkers;
         dirty_checkers.reserve(ordered_dirty.size());
+        const auto options = ReadSemanticOptions(program.body_summaries != nullptr);
         try {
             for (const size_t u : ordered_dirty) {
                 auto& unit = *program.units[u];
                 auto& parsed_dirty = parsed[parsed_pos.at(u)];
                 const ScopedUnitVisit visiting(program, &unit, ensure_arena(parsed_dirty.module).get());
-                auto checker = std::make_unique<Checker>(program, unit);
+                auto checker = std::make_unique<Checker>(program, unit, options);
                 checker->prepare_for_body_recheck();
                 const auto& repl = parsed_dirty.replaceable_fns;
                 for (const size_t fi : repl) {

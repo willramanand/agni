@@ -6,7 +6,6 @@
 #include "model/generic_param.h"
 #include "model/traits.h"
 #include "model/type.h"
-#include "platform/environment.h"
 
 #include <algorithm>
 #include <array>
@@ -2470,10 +2469,6 @@ bool marker_override_is_redundant(const Enumeration& item, CapProp prop) {
     return marker_override_is_redundant_impl(item, prop);
 }
 
-bool preview_capability_promises_enabled() {
-    const auto val = AgniEnv("PREVIEW_CAPABILITY_PROMISES");
-    return val && (*val == "1" || *val == "on" || *val == "true");
-}
 
 void CapabilityGraph::add(Structure& structure, bool interior, bool no_padding) {
     entries.push_back({&structure, interior, no_padding});

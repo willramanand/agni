@@ -149,7 +149,8 @@ target_sources(crux_frontend PRIVATE src/sema/passes/conformance_declarations.cc
 target_sources(crux_frontend PRIVATE src/model/body_effects.cc src/model/statement_queries.cc)
 target_sources(crux_frontend PRIVATE src/sema/effects/record.cc)
 target_sources(crux_frontend PRIVATE src/sema/effects/replay.cc src/sema/effects/decode.cc)
-target_sources(crux_frontend PRIVATE src/sema/body/schedule.cc
+target_sources(crux_frontend PRIVATE src/diagnostics/semantic_options.cc
+  src/sema/body/schedule.cc
   src/sema/body/merge.cc src/sema/body/task_plan.cc)
 target_sources(crux_frontend PRIVATE src/sema/body/materialize.cc)
 target_sources(crux_frontend PRIVATE src/sema/body/worker_outcome.cc)
