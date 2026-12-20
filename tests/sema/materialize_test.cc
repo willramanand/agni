@@ -49,10 +49,32 @@ void TestMaterialization() {
               program.structures->at("(i32, i32)") ==
                   program.tuple_structures[0].get(),
           "retry did not reuse instance");
+  // Only retained instances count. With nine bytes remaining, a ten-byte
+  // name must fail every time while a nine-byte name still fits exactly.
+  Require(program.instance_name_bytes == 10,
+          "retry charged a discarded or duplicate tuple");
+  program.type_name_budget = 19;
+  tuple.args[1] = Type{"u64"};
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    Require(!materializer.Try(unit, tuple), "accepted an over-budget name");
+    Require(program.instance_name_bytes == 10 &&
+                program.tuple_structures.size() == 1 &&
+                unit.source->diagnostics.size() == 1 &&
+                unit.source->warnings.size() == 1,
+            "discard changed retained name bytes or diagnostics");
+  }
+  tuple.args[1] = Type{"u8"};
+  Require(materializer.Try(unit, tuple) &&
+              program.instance_name_bytes == program.type_name_budget &&
+              program.tuple_structures.size() == 2,
+          "discarded charges prevented an exact-budget tuple");
+  Require(materializer.Try(unit, tuple) && program.instance_name_bytes == 19,
+          "duplicate tuple was charged twice");
+  program.type_name_budget = Program::minimum_type_name_budget;
   program.navigating = true;
   tuple.args[1] = Type{"u64"};
   Require(
-      !materializer.Try(unit, tuple) && program.tuple_structures.size() == 1,
+      !materializer.Try(unit, tuple) && program.tuple_structures.size() == 2,
       "non-diagnostic failure escaped speculation");
 }
 }  // namespace
