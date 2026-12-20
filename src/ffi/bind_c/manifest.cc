@@ -687,9 +687,9 @@ std::optional<ResolvedPkgConfig> ResolvePkgConfig(
   std::vector<std::string> args;
   if (!pkg_config_bin.empty()) {
     args.emplace_back(pkg_config_bin);
-  } else if (const auto env_bin = AgniEnv("PKG_CONFIG");
-             env_bin && !env_bin->empty()) {
-    args.push_back(*env_bin);
+  } else if (const auto env_bin = TryAgniEnv("PKG_CONFIG");
+             env_bin && *env_bin && !(*env_bin)->empty()) {
+    args.push_back(**env_bin);
   } else {
     args.emplace_back("pkg-config");
   }

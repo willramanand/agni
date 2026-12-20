@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include <exception>
 #include <expected>
 #include <filesystem>
 #include <map>
@@ -148,17 +147,14 @@ std::expected<std::shared_ptr<const CachedGraph>, cp::Error> ResolvedGraph(
   if (auto attached = cp::TryAttachCImports(entry->graph); !attached) {
     return std::unexpected(attached.error());
   }
-  // Wave R6b: switch to TryLoadProjectNavigation
-  try {
-    entry->navigation =
-        LoadProjectNavigation(entry->graph, [&](const fs::path& pointer) {
-          entry->stamps.push_back(ReadStamp(pointer));
-        });
-  } catch (const cp::Error& error) {
-    return std::unexpected(error);
-  } catch (const std::exception& error) {
-    return std::unexpected(cp::Error{"", error.what()});
+  auto navigation =
+      TryLoadProjectNavigation(entry->graph, [&](const fs::path& pointer) {
+        entry->stamps.push_back(ReadStamp(pointer));
+      });
+  if (!navigation) {
+    return std::unexpected(navigation.error());
   }
+  entry->navigation = std::move(*navigation);
   std::lock_guard guard(cache.lock);
   cache.graphs[root] = entry;
   return entry;

@@ -29,9 +29,10 @@ const LibClang* Libclang(std::string& error) {
     Loaded& s = State();
     const std::filesystem::path library = ConfiguredPath();
     if (library.empty()) {
-      if (const auto chosen = EnvironmentValue("AGNI_LIBCLANG")) {
-        s.error = std::filesystem::path(*chosen).is_absolute()
-                      ? "cannot load libclang " + *chosen + ": file not found"
+      if (const auto chosen = TryEnvironmentValue("AGNI_LIBCLANG");
+          chosen && *chosen) {
+        s.error = std::filesystem::path(**chosen).is_absolute()
+                      ? "cannot load libclang " + **chosen + ": file not found"
                       : "AGNI_LIBCLANG must be an absolute path";
         return true;
       }

@@ -2,6 +2,7 @@
 #define AGNI_SRC_LSP_PROJECT_NAVIGATION_H_
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -11,6 +12,7 @@
 #include "protocol/Json.hpp"
 
 namespace crux::project {
+struct Error;
 struct Graph;
 }
 
@@ -49,6 +51,10 @@ struct ProjectNavigation {
                                                  const NavigationQuery&);
 };
 
+std::expected<std::optional<ProjectNavigation>, project::Error>
+TryLoadProjectNavigation(
+    project::Graph& graph,
+    const std::function<void(const std::filesystem::path&)>& watch);
 std::optional<ProjectNavigation> LoadProjectNavigation(
     project::Graph& graph,
     const std::function<void(const std::filesystem::path&)>& watch);

@@ -64,9 +64,13 @@ struct StallSpec {
 
 std::optional<StallSpec> ReadStallSpec(const fs::path& path, bool probing) {
   static const std::string kAnalysis =
-      EnvironmentValue("AGNI_INTERNAL_ANALYSIS_STALL").value_or(std::string());
+      TryEnvironmentValue("AGNI_INTERNAL_ANALYSIS_STALL")
+          .value_or(std::nullopt)
+          .value_or(std::string());
   static const std::string kProbe =
-      EnvironmentValue("AGNI_INTERNAL_PROBE_STALL").value_or(std::string());
+      TryEnvironmentValue("AGNI_INTERNAL_PROBE_STALL")
+          .value_or(std::nullopt)
+          .value_or(std::string());
   const std::string& spec = probing ? kProbe : kAnalysis;
   const auto first = spec.find(':');
   const auto last = spec.rfind(':');
@@ -315,7 +319,8 @@ std::shared_ptr<Analysis> AnalyzeOnce(
     // Tests turn the body scope off to compare a scoped recheck with an
     // unscoped one.
     static const bool kAllBodies =
-        EnvironmentValue("AGNI_INTERNAL_PROBE_ALL_BODIES").value_or("") == "1";
+        TryEnvironmentValue("AGNI_INTERNAL_PROBE_ALL_BODIES")
+            .value_or(std::nullopt) == "1";
     if (base && probing && !kAllBodies) {
       result->index.probe_focus = focus;
     }
