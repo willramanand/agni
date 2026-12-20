@@ -643,3 +643,5 @@ src/checker.cpp,src/sema/passes/c_signatures.cc,sema,src/sema/passes/c_signature
 src/main.cpp,src/driver/emit_unit.cc,driver,src/driver/emit_unit.cc,5,all,,emit one LLVM unit with isolated results and fault gates
 src/main.cpp,src/driver/emit_unit.h,driver,src/driver/emit_unit.h,5,all,,emit one LLVM unit with isolated results and fault gates
 src/main.cpp,src/driver/cgu_artifacts.h,driver,src/driver/cgu_artifacts.h,5,all,,own per-unit products from cache validation through publication
+src/main.cpp,src/driver/emit_batch.cc,driver,src/driver/emit_batch.cc,5,all,,schedule backend fallback and publish joined results in order
+src/main.cpp,src/driver/emit_batch.h,driver,src/driver/emit_batch.h,5,all,,schedule backend fallback and publish joined results in order
