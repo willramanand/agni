@@ -99,11 +99,11 @@ void SummaryPlan::Read(const FileRequest& file_request,
       timings.measure("summary_read", [&] {
         check_cache_links(file_request.cache_root, request_slot);
         if (auto cached_sum =
-                daemon_lookup_summary_file(summary_file, summaries->secret)) {
+                DaemonLookupSummaryFile(summary_file, summaries->secret)) {
           summaries->loaded = std::move(*cached_sum);
         } else if (auto file = read_summaries(summaries->secret, summary_file,
                                               summary_size_file)) {
-          daemon_store_summary_file(summary_file, summaries->secret, *file);
+          DaemonStoreSummaryFile(summary_file, summaries->secret, *file);
           summaries->loaded = std::move(*file);
         } else if (summaries->trace) {
           std::error_code ec;
@@ -158,7 +158,7 @@ void SummaryPlan::Publish(const FileRequest& file_request,
       fs::create_directories(summary_file.parent_path());
       ReplaceFileContents(summary_file, text);
     }
-    daemon_store_summary_file(summary_file, summaries->secret, collected_sum);
+    DaemonStoreSummaryFile(summary_file, summaries->secret, collected_sum);
     // The size sidecar bounds the next build's pre-load read (cache/summary.h).
     const auto size_text = format_summary_size(summaries->secret, text.size());
     const auto sized = ReadBounded(summary_size_file, size_text.size() + 1);
@@ -175,8 +175,8 @@ void SummaryPlan::Publish(const FileRequest& file_request,
     }
     if (auto parsed_reach = ParseSummaryReach(summaries->secret, reach_text,
                                               reach_text.size() + 1)) {
-      daemon_store_summary_reach(products.summary_reach_file, summaries->secret,
-                                 *parsed_reach);
+      DaemonStoreSummaryReach(products.summary_reach_file, summaries->secret,
+                              *parsed_reach);
     }
     if (products.use_store && snapshots.std_cache &&
         snapshots.std_cache->enabled()) {

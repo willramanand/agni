@@ -43,46 +43,43 @@ bool MatchesWarnings(const crux::WarmProgramEntry& entry,
 }
 
 bool CheckRequests() {
-  using crux::daemon_cache_total_entries;
-  using crux::daemon_consume_cache_hit;
-  using crux::daemon_store_warm_program;
-  using crux::daemon_take_warm_program;
-  daemon_store_warm_program(Entry("disabled"));
-  if (daemon_cache_total_entries() != 0 || daemon_consume_cache_hit())
-    return false;
+  using crux::DaemonCacheTotalEntries;
+  using crux::DaemonConsumeCacheHit;
+  using crux::DaemonStoreWarmProgram;
+  using crux::DaemonTakeWarmProgram;
+  DaemonStoreWarmProgram(Entry("disabled"));
+  if (DaemonCacheTotalEntries() != 0 || DaemonConsumeCacheHit()) return false;
   crux::daemon_set_server_process(true);
-  daemon_store_warm_program(Entry("first", "a"));
-  daemon_store_warm_program(Entry("second", "b"));
-  auto program = daemon_take_warm_program("first");
+  DaemonStoreWarmProgram(Entry("first", "a"));
+  DaemonStoreWarmProgram(Entry("second", "b"));
+  auto program = DaemonTakeWarmProgram("first");
   if (!program || !MatchesWarnings(*program, "a") ||
-      daemon_take_warm_program("first") || daemon_cache_total_entries() != 1)
+      DaemonTakeWarmProgram("first") || DaemonCacheTotalEntries() != 1)
     return false;
-  crux::daemon_note_cache_hit();
-  crux::daemon_note_cache_hit();
-  if (!daemon_consume_cache_hit() || daemon_consume_cache_hit()) return false;
-  daemon_store_warm_program(std::move(program));
-  daemon_store_warm_program(Entry("first"));
-  if (daemon_cache_total_entries() != 2) return false;
-  program = daemon_take_warm_program("first");
+  crux::DaemonNoteCacheHit();
+  crux::DaemonNoteCacheHit();
+  if (!DaemonConsumeCacheHit() || DaemonConsumeCacheHit()) return false;
+  DaemonStoreWarmProgram(std::move(program));
+  DaemonStoreWarmProgram(Entry("first"));
+  if (DaemonCacheTotalEntries() != 2) return false;
+  program = DaemonTakeWarmProgram("first");
   if (!program || program->unit_warnings.size() != 2 ||
       !program->unit_warnings[0].empty() ||
       !program->unit_warnings[1].empty() ||
-      !program->extra_non_root_warnings.empty() || daemon_consume_cache_hit())
+      !program->extra_non_root_warnings.empty() || DaemonConsumeCacheHit())
     return false;
-  auto other = daemon_take_warm_program("second");
-  if (!other || !MatchesWarnings(*other, "b") ||
-      daemon_cache_total_entries() != 0)
+  auto other = DaemonTakeWarmProgram("second");
+  if (!other || !MatchesWarnings(*other, "b") || DaemonCacheTotalEntries() != 0)
     return false;
-  daemon_store_warm_program(std::move(other));
-  crux::daemon_cache_evict_all();
-  return daemon_cache_total_entries() == 0 &&
-         !daemon_take_warm_program("second");
+  DaemonStoreWarmProgram(std::move(other));
+  crux::DaemonCacheEvictAll();
+  return DaemonCacheTotalEntries() == 0 && !DaemonTakeWarmProgram("second");
 }
 }  // namespace
 
 int main() {
   const bool ok = CheckRequests();
-  crux::daemon_cache_evict_all();
+  crux::DaemonCacheEvictAll();
   crux::daemon_set_server_process(false);
   if (!ok)
     std::cerr << "warm program ownership, warning order or request hit "

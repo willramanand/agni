@@ -3265,36 +3265,36 @@ int daemon_tests(const fs::path& scratch) {
     // 6. DaemonLru entry-count & byte-budget eviction + MRU promotion.
     {
         DaemonLru<std::string, std::string> lru(3, 100);
-        lru.put("a", "111", 30);
-        lru.put("b", "222", 30);
-        lru.put("c", "333", 30);
-        require(lru.size() == 3 && lru.total_bytes() == 90, "daemon-lru: initial 3 entries");
+        lru.Put("a", "111", 30);
+        lru.Put("b", "222", 30);
+        lru.Put("c", "333", 30);
+        require(lru.size() == 3 && lru.TotalBytes() == 90, "daemon-lru: initial 3 entries");
         // Promote "a" to MRU so "b" is LRU.
-        auto* got_a = lru.get("a");
+        auto* got_a = lru.Get("a");
         require(got_a != nullptr && *got_a == "111", "daemon-lru: get(a) promotes MRU");
         // Insert "d" (30 bytes) -> exceeds entry cap (3) and byte cap (100), evicts "b" (and "c"
         // for bytes).
-        lru.put("d", "444", 30);
-        require(lru.get("b") == nullptr, "daemon-lru: LRU entry b must be evicted");
-        require(lru.get("a") != nullptr && lru.get("d") != nullptr,
+        lru.Put("d", "444", 30);
+        require(lru.Get("b") == nullptr, "daemon-lru: LRU entry b must be evicted");
+        require(lru.Get("a") != nullptr && lru.Get("d") != nullptr,
                 "daemon-lru: MRU entries a and d must survive");
-        require(lru.size() <= 3 && lru.total_bytes() <= 100, "daemon-lru: caps respected");
+        require(lru.size() <= 3 && lru.TotalBytes() <= 100, "daemon-lru: caps respected");
         // Oversized single item (> max_bytes) must not be inserted.
-        lru.put("huge", "xxx", 101);
-        require(lru.get("huge") == nullptr, "daemon-lru: item > max_bytes rejected");
+        lru.Put("huge", "xxx", 101);
+        require(lru.Get("huge") == nullptr, "daemon-lru: item > max_bytes rejected");
         // Update existing key adjusts byte budget.
-        const size_t before_bytes = lru.total_bytes();
-        lru.put("d", "4444", 40);
-        require(lru.total_bytes() == before_bytes + 10, "daemon-lru: replace updates byte count");
+        const size_t before_bytes = lru.TotalBytes();
+        lru.Put("d", "4444", 40);
+        require(lru.TotalBytes() == before_bytes + 10, "daemon-lru: replace updates byte count");
         // take() removes and adjusts byte count.
-        auto taken = lru.take("d");
-        require(taken.has_value() && *taken == "4444" && lru.get("d") == nullptr,
+        auto taken = lru.Take("d");
+        require(taken.has_value() && *taken == "4444" && lru.Get("d") == nullptr,
                 "daemon-lru: take removes entry");
         lru.clear();
-        require(lru.size() == 0 && lru.total_bytes() == 0, "daemon-lru: clear empties cache");
+        require(lru.size() == 0 && lru.TotalBytes() == 0, "daemon-lru: clear empties cache");
     }
 
-    // 7. Mid-build edit race guard (B1): daemon_capture_warm_non_root_stamps must refuse to store
+    // 7. Mid-build edit race guard (B1): DaemonCaptureWarmNonRootStamps must refuse to store
     //    if a non-root file changed on disk between read and store, even when mtime is backdated
     //    outside the racy window with identical byte length.
     {
@@ -3328,7 +3328,7 @@ int daemon_tests(const fs::path& scratch) {
 
         std::vector<WarmUnitStamp> stamps;
         // Before any mid-build edit: capture AND warm-program validation must both succeed.
-        require(daemon_capture_warm_non_root_stamps(prog, size_t{1024} * 1024, stamps),
+        require(DaemonCaptureWarmNonRootStamps(prog, size_t{1024} * 1024, stamps),
                 "daemon-b1: clean capture must succeed");
         require(stamps.size() == 1 &&
                     DigestEqual(stamps[0].compiled_raw_digest, hash_bytes(orig_text)),
@@ -3337,7 +3337,7 @@ int daemon_tests(const fs::path& scratch) {
         WarmProgramEntry entry;
         entry.program = std::make_unique<Program>(std::move(prog));
         entry.non_root_stamps = stamps;
-        require(daemon_validate_warm_program(entry, size_t{1024} * 1024, 1),
+        require(DaemonValidateWarmProgram(entry, size_t{1024} * 1024, 1),
                 "daemon-b1: daemon_validate_warm_program must accept unchanged non-root file");
 
         // Simulate mid-build edit + backdate mtime > 10s into the past.
@@ -3345,16 +3345,16 @@ int daemon_tests(const fs::path& scratch) {
         fs::last_write_time(dep_path, old_time);
         std::vector<WarmUnitStamp> stamps_after;
         require(
-            !daemon_capture_warm_non_root_stamps(*entry.program, size_t{1024} * 1024, stamps_after),
+            !DaemonCaptureWarmNonRootStamps(*entry.program, size_t{1024} * 1024, stamps_after),
             "daemon-b1: mid-build edit (even backdated with same size) must refuse warm cache "
             "store");
 
-        // Also verify daemon_validate_warm_program rejects the populated entry now that
+        // Also verify DaemonValidateWarmProgram rejects the populated entry now that
         // dep.agni has changed on disk (ctime/digest drift).
-        require(!daemon_validate_warm_program(entry, size_t{1024} * 1024, 1),
+        require(!DaemonValidateWarmProgram(entry, size_t{1024} * 1024, 1),
                 "daemon-b1: daemon_validate_warm_program must reject drifted non-root file");
 
-        // Phase 7A: daemon_diff_warm_program classifies edited user non-root units as dirty
+        // Phase 7A: DaemonDiffWarmProgram classifies edited user non-root units as dirty
         // while keeping usable=true, and forces full miss (usable=false) on shipped_std drift.
         {
             Source root_check;
@@ -3362,7 +3362,7 @@ int daemon_tests(const fs::path& scratch) {
             root_check.text = "module app;\nimport dep;\nfn main(): i32 { return dep::val(); }\n";
             entry.root_source = std::make_unique<Source>(root_check);
             WarmProgramDiff diff;
-            require(daemon_diff_warm_program(entry, root_check, size_t{1024} * 1024, 1, diff),
+            require(DaemonDiffWarmProgram(entry, root_check, size_t{1024} * 1024, 1, diff),
                     "daemon-p7a: user non-root edit must stay usable");
             require(diff.usable && !diff.root_dirty && diff.dirty_non_root.size() == 1 &&
                         diff.dirty_non_root[0].unit_index == 1 &&
@@ -3373,7 +3373,7 @@ int daemon_tests(const fs::path& scratch) {
             entry.program->units[1]->shipped_std = true;
             WarmProgramDiff std_diff;
             require(
-                !daemon_diff_warm_program(entry, root_check, size_t{1024} * 1024, 1, std_diff) &&
+                !DaemonDiffWarmProgram(entry, root_check, size_t{1024} * 1024, 1, std_diff) &&
                     !std_diff.usable,
                 "daemon-p7a: shipped_std edit must force full miss");
             entry.program->units[1]->shipped_std = false;
@@ -3382,7 +3382,7 @@ int daemon_tests(const fs::path& scratch) {
             entry.root_stubbed = true;
             WarmProgramDiff stub_diff;
             require(
-                daemon_diff_warm_program(entry, root_check, size_t{1024} * 1024, 1, stub_diff) &&
+                DaemonDiffWarmProgram(entry, root_check, size_t{1024} * 1024, 1, stub_diff) &&
                     stub_diff.root_dirty,
                 "daemon-p7a: root_stubbed must force root_dirty=true");
         }

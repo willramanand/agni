@@ -15,26 +15,25 @@ namespace crux {
 
 // --- 2. In-memory StatIndex Cache ---
 
-bool daemon_lookup_stat_index(
+bool DaemonLookupStatIndex(
     const std::filesystem::path& file, const Digest& secret,
     std::unordered_map<std::string, StatIndexEntry>& out);
-void daemon_store_stat_index(
+void DaemonStoreStatIndex(
     const std::filesystem::path& file, const Digest& secret,
     const std::unordered_map<std::string, StatIndexEntry>& entries);
 
 // --- 3. In-memory SummaryFile & SummaryReachMap Cache ---
 
-std::optional<SummaryFile> daemon_lookup_summary_file(
+std::optional<SummaryFile> DaemonLookupSummaryFile(
     const std::filesystem::path& file, const Digest& secret);
-void daemon_store_summary_file(const std::filesystem::path& file,
-                               const Digest& secret,
-                               const SummaryFile& summary);
+void DaemonStoreSummaryFile(const std::filesystem::path& file,
+                            const Digest& secret, const SummaryFile& summary);
 
-std::optional<SummaryReachMap> daemon_lookup_summary_reach(
+std::optional<SummaryReachMap> DaemonLookupSummaryReach(
     const std::filesystem::path& file, const Digest& secret);
-void daemon_store_summary_reach(const std::filesystem::path& file,
-                                const Digest& secret,
-                                const SummaryReachMap& reach);
+void DaemonStoreSummaryReach(const std::filesystem::path& file,
+                             const Digest& secret,
+                             const SummaryReachMap& reach);
 
 }  // namespace crux
 

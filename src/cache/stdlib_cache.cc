@@ -383,7 +383,7 @@ std::optional<SummaryFile> StdlibCache::load_summaries(
       return std::nullopt;
     }
     const fs::path file = summary_path(ctx_key);
-    if (auto cached = daemon_lookup_summary_file(file, secret_)) {
+    if (auto cached = DaemonLookupSummaryFile(file, secret_)) {
       return cached;
     }
     std::error_code ec;
@@ -398,7 +398,7 @@ std::optional<SummaryFile> StdlibCache::load_summaries(
         parse_summaries(secret_, read.text, std_cache_max_summary_bytes);
     if (parsed) {
       touch_mtime_best_effort(file);
-      daemon_store_summary_file(file, secret_, *parsed);
+      DaemonStoreSummaryFile(file, secret_, *parsed);
     }
     return parsed;
   } catch (const std::exception&) {
@@ -416,7 +416,7 @@ std::optional<SummaryReachMap> StdlibCache::load_reach(
       return std::nullopt;
     }
     const fs::path file = reach_path(ctx_key);
-    if (auto cached = daemon_lookup_summary_reach(file, secret_)) {
+    if (auto cached = DaemonLookupSummaryReach(file, secret_)) {
       return cached;
     }
     std::error_code ec;
@@ -431,7 +431,7 @@ std::optional<SummaryReachMap> StdlibCache::load_reach(
         ParseSummaryReach(secret_, read.text, std_cache_max_summary_bytes);
     if (parsed) {
       touch_mtime_best_effort(file);
-      daemon_store_summary_reach(file, secret_, *parsed);
+      DaemonStoreSummaryReach(file, secret_, *parsed);
     }
     return parsed;
   } catch (const std::exception&) {
@@ -532,8 +532,8 @@ void StdlibCache::publish_summaries(
       if (!sum_same) {
         updated = write_and_publish_best_effort(spath, sum_text) || updated;
       }
-      daemon_store_summary_reach(rpath, secret_, merged_reach);
-      daemon_store_summary_file(spath, secret_, merged);
+      DaemonStoreSummaryReach(rpath, secret_, merged_reach);
+      DaemonStoreSummaryFile(spath, secret_, merged);
     }
     // Run GC trim outside `merge_lock` so sibling processes' summary merges do
     // not stall on a cache directory scan.

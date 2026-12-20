@@ -10,9 +10,9 @@ namespace crux {
 
 LlvmPoolPolicy DriverLlvmPool() {
   static std::once_flag once;
-  std::call_once(
-      once, [] { daemon_register_extra_evict_hook(&EvictTargetMachinePool); });
-  return {daemon_is_server_process(), &daemon_note_cache_hit};
+  std::call_once(once,
+                 [] { DaemonRegisterExtraEvictHook(&EvictTargetMachinePool); });
+  return {daemon_is_server_process(), &DaemonNoteCacheHit};
 }
 
 }  // namespace crux

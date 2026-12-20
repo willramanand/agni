@@ -389,9 +389,9 @@ std::optional<PackageSnapshot> read_package_snapshot(
   max_bytes = std::min(max_bytes, std_snapshot_max_bytes);
   if (daemon_is_server_process()) {
     PackageSnapshotLookup lookup;
-    if (daemon_lookup_package_snapshot(file, secret, expected_package_id,
-                                       expected_context_digest, max_bytes,
-                                       lookup)) {
+    if (DaemonLookupPackageSnapshot(file, secret, expected_package_id,
+                                    expected_context_digest, max_bytes,
+                                    lookup)) {
       return std::move(lookup.snapshot);
     }
     std::optional<FileStatMeta> pre_stat = lookup.stat;
@@ -414,9 +414,9 @@ std::optional<PackageSnapshot> read_package_snapshot(
                                          std::move(*raw), max_bytes);
     if (parsed && pre_stat && post_stat && *pre_stat == *post_stat &&
         disk_digest) {
-      daemon_store_package_snapshot(file, secret, expected_package_id,
-                                    expected_context_digest, *post_stat,
-                                    *disk_digest, *parsed);
+      DaemonStorePackageSnapshot(file, secret, expected_package_id,
+                                 expected_context_digest, *post_stat,
+                                 *disk_digest, *parsed);
     }
     return parsed;
   }

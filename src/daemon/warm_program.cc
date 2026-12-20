@@ -11,6 +11,7 @@
 
 #include "base/concurrency/worker_pool.h"
 #include "base/digest.h"
+#include "base/file_metadata.h"
 #include "daemon/file_clock.h"
 #include "hash.hpp"
 #include "model/program.h"
@@ -26,15 +27,15 @@ namespace crux {
 
 namespace fs = std::filesystem;
 
-using daemon_internal::stat_outside_racy_window;
-using daemon_internal::wall_now_ns;
-bool daemon_capture_single_warm_stamp(const Unit& u, size_t source_limit,
-                                      WarmUnitStamp& stamp) {
+using daemon_internal::StatOutsideRacyWindow;
+using daemon_internal::WallNowNs;
+bool DaemonCaptureSingleWarmStamp(const Unit& u, size_t source_limit,
+                                  WarmUnitStamp& stamp) {
   stamp = WarmUnitStamp{};
   if (!u.source) {
     return false;
   }
-  const int64_t now_ns = wall_now_ns();
+  const int64_t now_ns = WallNowNs();
   const fs::path upath(u.source->path);
   const auto st = QueryFileStat(upath);
   if (!st || st->size != u.source->text.size()) {
@@ -46,7 +47,7 @@ bool daemon_capture_single_warm_stamp(const Unit& u, size_t source_limit,
   // racy window, re-read disk bytes right now and confirm both content digest
   // and post-read stat match!
   const bool fast_verified = u.origin.read_stat && *u.origin.read_stat == *st &&
-                             stat_outside_racy_window(*st, now_ns);
+                             StatOutsideRacyWindow(*st, now_ns);
   if (!fast_verified) {
     const auto disk = ReadBounded(upath, source_limit);
     const auto st_after = QueryFileStat(upath);
@@ -77,9 +78,8 @@ bool daemon_capture_single_warm_stamp(const Unit& u, size_t source_limit,
   return true;
 }
 
-bool daemon_capture_warm_non_root_stamps(const Program& program,
-                                         size_t source_limit,
-                                         std::vector<WarmUnitStamp>& out) {
+bool DaemonCaptureWarmNonRootStamps(const Program& program, size_t source_limit,
+                                    std::vector<WarmUnitStamp>& out) {
   out.clear();
   if (program.units.size() < 2) {
     return false;
@@ -87,8 +87,7 @@ bool daemon_capture_warm_non_root_stamps(const Program& program,
   out.reserve(program.units.size() - 1);
   for (size_t i = 1; i < program.units.size(); ++i) {
     WarmUnitStamp stamp;
-    if (!daemon_capture_single_warm_stamp(*program.units[i], source_limit,
-                                          stamp)) {
+    if (!DaemonCaptureSingleWarmStamp(*program.units[i], source_limit, stamp)) {
       out.clear();
       return false;
     }
@@ -97,9 +96,9 @@ bool daemon_capture_warm_non_root_stamps(const Program& program,
   return true;
 }
 
-bool daemon_diff_warm_program(const WarmProgramEntry& entry,
-                              const Source& root_source, size_t source_limit,
-                              size_t workers, WarmProgramDiff& diff) {
+bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
+                           const Source& root_source, size_t source_limit,
+                           size_t workers, WarmProgramDiff& diff) {
   diff = WarmProgramDiff{};
   if (!entry.program || entry.program->units.size() < 2 ||
       entry.non_root_stamps.size() + 1 != entry.program->units.size()) {
@@ -128,7 +127,7 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry,
                     entry.root_source->path != root_source.path ||
                     entry.root_source->text != root_source.text;
 
-  const int64_t now_ns = wall_now_ns();
+  const int64_t now_ns = WallNowNs();
   const size_t unit_count = entry.non_root_stamps.size();
   std::atomic<bool> ok{true};
   std::vector<std::optional<DirtyNonRootUnit>> dirty_slots(unit_count);
@@ -161,8 +160,8 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry,
         ok.store(false, std::memory_order_relaxed);
         return false;
       }
-      if (!stat_outside_racy_window(*cur_estat, stamp.stored_at_ns) ||
-          !stat_outside_racy_window(*cur_estat, now_ns)) {
+      if (!StatOutsideRacyWindow(*cur_estat, stamp.stored_at_ns) ||
+          !StatOutsideRacyWindow(*cur_estat, now_ns)) {
         const auto read = ReadBounded(fs::path(epath), embed_size_limit());
         if (read.status != BoundedRead::kOk ||
             hash_bytes(read.text) != edigest ||
@@ -180,14 +179,14 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry,
       return false;
     }
     if (*cur_stat == stamp.stat &&
-        stat_outside_racy_window(*cur_stat, stamp.stored_at_ns) &&
-        stat_outside_racy_window(*cur_stat, now_ns)) {
+        StatOutsideRacyWindow(*cur_stat, stamp.stored_at_ns) &&
+        StatOutsideRacyWindow(*cur_stat, now_ns)) {
       return true;  // clean with zero file reads!
     }
 
     // Either stat drifted (edit or touch) or inside 2s racily-clean window:
     // read once.
-    const int64_t read_start_ns = wall_now_ns();
+    const int64_t read_start_ns = WallNowNs();
     auto read = ReadBounded(upath, source_limit);
     const auto post_stat = QueryFileStat(upath);
     if (read.status != BoundedRead::kOk) {
@@ -202,7 +201,7 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry,
       // path once outside the 2s window.
       if (post_stat && *post_stat == *cur_stat &&
           (*cur_stat != stamp.stat ||
-           !stat_outside_racy_window(*cur_stat, stamp.stored_at_ns))) {
+           !StatOutsideRacyWindow(*cur_stat, stamp.stored_at_ns))) {
         refreshed_slots[idx] =
             std::pair<FileStatMeta, int64_t>{*cur_stat, read_start_ns};
       }
@@ -287,16 +286,16 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry,
   return true;
 }
 
-bool daemon_validate_warm_program(const WarmProgramEntry& entry,
-                                  size_t source_limit, size_t workers) {
+bool DaemonValidateWarmProgram(const WarmProgramEntry& entry,
+                               size_t source_limit, size_t workers) {
   Source dummy_root;
   if (entry.root_source) {
     dummy_root.path = entry.root_source->path;
     dummy_root.text = entry.root_source->text;
   }
   WarmProgramDiff diff;
-  return daemon_diff_warm_program(entry, dummy_root, source_limit, workers,
-                                  diff) &&
+  return DaemonDiffWarmProgram(entry, dummy_root, source_limit, workers,
+                               diff) &&
          diff.dirty_non_root.empty();
 }
 

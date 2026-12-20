@@ -4,17 +4,17 @@
 #include <chrono>
 #include <cstdint>
 
+#include "base/file_metadata.h"
 #include "cache/stat_index.h"
-#include "platform/file_stat.h"
 
 namespace crux::daemon_internal {
 
-inline int64_t wall_now_ns() {
+inline int64_t WallNowNs() {
   const auto now = std::chrono::system_clock::now().time_since_epoch();
   return std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
 }
 
-inline bool stat_outside_racy_window(const FileStatMeta& st, int64_t ref_ns) {
+inline bool StatOutsideRacyWindow(const FileStatMeta& st, int64_t ref_ns) {
   if (st.file_id_lo == 0 && st.file_id_hi == 0) {
     return false;
   }

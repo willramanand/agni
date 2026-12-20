@@ -2126,7 +2126,7 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
         s.requests_served = requests_served.load(std::memory_order_acquire);
         s.rss_mib = daemon_current_rss_mib();
         s.cache_entries = cache_count ? cache_count() : 0;
-        s.daemon_snapshot_mem_hit = daemon_snapshot_mem_hit_count();
+        s.daemon_snapshot_mem_hit = DaemonSnapshotMemHitCount();
         s.build_id = options.build_id;
         s.endpoint = endpoint_addr;
         return s;

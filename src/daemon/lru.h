@@ -17,7 +17,7 @@ class DaemonLru {
   DaemonLru(size_t max_entries, size_t max_bytes)
       : max_entries_(max_entries), max_bytes_(max_bytes) {}
 
-  void put(const Key& key, Value value, size_t bytes) {
+  void Put(const Key& key, Value value, size_t bytes) {
     if (max_entries_ == 0 || (max_bytes_ > 0 && bytes > max_bytes_)) {
       return;
     }
@@ -39,7 +39,7 @@ class DaemonLru {
     total_bytes_ += bytes;
   }
 
-  Value* get(const Key& key) {
+  Value* Get(const Key& key) {
     const auto it = map_.find(key);
     if (it == map_.end()) {
       return nullptr;
@@ -48,7 +48,7 @@ class DaemonLru {
     return &it->second->value;
   }
 
-  std::optional<Value> take(const Key& key) {
+  std::optional<Value> Take(const Key& key) {
     const auto it = map_.find(key);
     if (it == map_.end()) {
       return std::nullopt;
@@ -60,7 +60,7 @@ class DaemonLru {
     return out;
   }
 
-  bool erase(const Key& key) {
+  bool Erase(const Key& key) {
     const auto it = map_.find(key);
     if (it == map_.end()) {
       return false;
@@ -78,7 +78,7 @@ class DaemonLru {
   }
 
   [[nodiscard]] size_t size() const noexcept { return order_.size(); }
-  [[nodiscard]] size_t total_bytes() const noexcept { return total_bytes_; }
+  [[nodiscard]] size_t TotalBytes() const noexcept { return total_bytes_; }
 
  private:
   // NOLINTNEXTLINE(bugprone-exception-escape): Value move may allocate on MSVC

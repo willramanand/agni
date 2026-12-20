@@ -140,9 +140,8 @@ bool RefreshDirtyUnits(WarmProgramEntry& entry, const Program& program,
                        const WarmRecheck& warm, const WarmBuildData* build) {
   for (const std::size_t u : warm.dirty_units) {
     if (u >= 1 && u - 1 < entry.non_root_stamps.size()) {
-      if (!daemon_capture_single_warm_stamp(*program.units[u],
-                                            source_size_limit(),
-                                            entry.non_root_stamps[u - 1])) {
+      if (!DaemonCaptureSingleWarmStamp(*program.units[u], source_size_limit(),
+                                        entry.non_root_stamps[u - 1])) {
         return false;
       }
       if (u < entry.unit_had_skipped_bodies.size() &&
@@ -170,8 +169,8 @@ void StoreWarmProgram(WarmRecheck& warm, Source& source, Program& program,
   if (warm.reused) {
     if (!RefreshDirtyUnits(*entry, program, warm, build)) return;
   } else {
-    if (!daemon_capture_warm_non_root_stamps(program, source_size_limit(),
-                                             entry->non_root_stamps))
+    if (!DaemonCaptureWarmNonRootStamps(program, source_size_limit(),
+                                        entry->non_root_stamps))
       return;
     entry->unique_probes = UniqueInputProbes(program);
     entry->unit_had_skipped_bodies.assign(program.units.size(), 0);
@@ -184,6 +183,6 @@ void StoreWarmProgram(WarmRecheck& warm, Source& source, Program& program,
   entry->root_source = std::make_unique<Source>(std::move(source));
   entry->program = std::make_unique<Program>(std::move(program));
   entry->program->units[0]->source = entry->root_source.get();
-  daemon_store_warm_program(std::move(entry));
+  DaemonStoreWarmProgram(std::move(entry));
 }
 }  // namespace crux

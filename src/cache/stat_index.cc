@@ -264,7 +264,7 @@ StatIndex::StatIndex(const Digest& secret, fs::path file, bool bypass)
   if (bypass_ || file_.empty()) {
     return;
   }
-  if (daemon_lookup_stat_index(file_, secret_, entries_)) {
+  if (DaemonLookupStatIndex(file_, secret_, entries_)) {
     return;
   }
   try {
@@ -283,7 +283,7 @@ StatIndex::StatIndex(const Digest& secret, fs::path file, bool bypass)
         std::string key = entry.path;
         entries_.emplace(std::move(key), std::move(entry));
       }
-      daemon_store_stat_index(file_, secret_, entries_);
+      DaemonStoreStatIndex(file_, secret_, entries_);
     }
   } catch (const std::exception&) {
     entries_.clear();
@@ -505,7 +505,7 @@ void StatIndex::save() const {
         }
         if (published) {
           const std::shared_lock<std::shared_mutex> lock(mu_);
-          daemon_store_stat_index(file_, secret_, entries_);
+          DaemonStoreStatIndex(file_, secret_, entries_);
         }
       }
     }

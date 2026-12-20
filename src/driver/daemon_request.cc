@@ -70,7 +70,7 @@ class DaemonRequestGuard {
     ResetCompilerGlobals();
     SetStderrIsTerminalOverride(terminal);
     progress::set_capture_stderr(true);
-    (void)daemon_consume_cache_hit();
+    (void)DaemonConsumeCacheHit();
   }
 
   ~DaemonRequestGuard() {
@@ -214,15 +214,15 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
           resp.exit_code = 1;
         }
       }
-      resp.daemon_hit = daemon_consume_cache_hit();
+      resp.daemon_hit = DaemonConsumeCacheHit();
     }
     resp.stdout_bytes = out_buf.str();
     resp.stderr_bytes = err_buf.str();
     return resp;
   };
 
-  return daemon_serve(opts, handle_compile, &daemon_cache_evict_all,
-                      &daemon_cache_total_entries);
+  return daemon_serve(opts, handle_compile, &DaemonCacheEvictAll,
+                      &DaemonCacheTotalEntries);
 }
 
 }  // namespace crux

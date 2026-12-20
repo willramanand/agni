@@ -209,8 +209,8 @@ std::optional<StdSnapshot> parse_std_snapshot(
   }
 
   if (daemon_is_server_process()) {
-    if (auto cached = daemon_lookup_std_snapshot(
-            secret, expected_context_digest, computed_mac, bytes.size())) {
+    if (auto cached = DaemonLookupStdSnapshot(secret, expected_context_digest,
+                                              computed_mac, bytes.size())) {
       return cached;
     }
   }
@@ -333,8 +333,8 @@ std::optional<StdSnapshot> parse_std_snapshot(
     const size_t raw_size = bytes.size();
     snap.shared_raw_bytes =
         std::make_shared<const std::string>(std::move(bytes));
-    daemon_store_std_snapshot(secret, expected_context_digest, computed_mac,
-                              raw_size, snap);
+    DaemonStoreStdSnapshot(secret, expected_context_digest, computed_mac,
+                           raw_size, snap);
   } else {
     snap.raw_bytes = std::move(bytes);
   }

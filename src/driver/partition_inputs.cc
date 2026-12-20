@@ -131,15 +131,15 @@ void LoadReachability(PartitionInputs& inputs, const FileRequest& file_request,
     for (const auto& u : program.units) {
       total_source_bytes += u->source->text.size();
     }
-    if (auto cached_reach = daemon_lookup_summary_reach(summary_reach_file,
-                                                        summaries->secret)) {
+    if (auto cached_reach =
+            DaemonLookupSummaryReach(summary_reach_file, summaries->secret)) {
       summary_reach = std::move(*cached_reach);
     } else {
       summary_reach = ReadSummaryReach(summaries->secret, summary_reach_file,
                                        summary_size_bound(total_source_bytes));
       if (summary_reach) {
-        daemon_store_summary_reach(summary_reach_file, summaries->secret,
-                                   *summary_reach);
+        DaemonStoreSummaryReach(summary_reach_file, summaries->secret,
+                                *summary_reach);
       }
     }
     if (summaries->std_skipped_units > 0 && snapshots.std_cache &&

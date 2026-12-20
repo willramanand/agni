@@ -450,8 +450,8 @@ bool test_daemon_ast_cache_lifecycle() {
   }
 
   crux::daemon_set_server_process(true);
-  crux::daemon_cache_evict_all();
-  crux::daemon_reset_ast_reuse_count();
+  crux::DaemonCacheEvictAll();
+  crux::DaemonResetAstReuseCount();
 
   crux::Source s1{mod_path.string(), v1, {}};
   s1.validate();
@@ -464,10 +464,10 @@ bool test_daemon_ast_cache_lifecycle() {
     return false;
   }
 
-  crux::daemon_store_module_ast(mod_path, *st1, s1, {}, m1);
+  crux::DaemonStoreModuleAst(mod_path, *st1, s1, {}, m1);
 
   crux::ModuleAstLookup hit;
-  if (!crux::daemon_lookup_module_ast(mod_path, 1U << 20, hit) ||
+  if (!crux::DaemonLookupModuleAst(mod_path, 1U << 20, hit) ||
       !hit.source_hit || !hit.ast_hit || !hit.ast_bytes) {
     std::cerr << "FAIL: warm daemon AST lookup missed\n";
     fs::remove_all(work, ec);
@@ -475,13 +475,13 @@ bool test_daemon_ast_cache_lifecycle() {
   }
 
   crux::Module m1_dec;
-  if (!crux::daemon_decode_module_ast(mod_path, *hit.ast_bytes,
-                                      hit.source_text.size(), m1_dec)) {
+  if (!crux::DaemonDecodeModuleAst(mod_path, *hit.ast_bytes,
+                                   hit.source_text.size(), m1_dec)) {
     std::cerr << "FAIL: daemon_decode_module_ast failed\n";
     fs::remove_all(work, ec);
     return false;
   }
-  if (crux::daemon_ast_reuse_count() != 1) {
+  if (crux::DaemonAstReuseCount() != 1) {
     std::cerr << "FAIL: expected ast reuse count == 1\n";
     fs::remove_all(work, ec);
     return false;
@@ -498,13 +498,13 @@ bool test_daemon_ast_cache_lifecycle() {
   std::string bad_blob = *hit.ast_bytes;
   bad_blob[bad_blob.size() / 2] ^= 0x55;
   crux::Module m_bad;
-  if (crux::daemon_decode_module_ast(mod_path, bad_blob, hit.source_text.size(),
-                                     m_bad)) {
+  if (crux::DaemonDecodeModuleAst(mod_path, bad_blob, hit.source_text.size(),
+                                  m_bad)) {
     std::cerr << "FAIL: corrupted daemon AST blob decoded cleanly\n";
     fs::remove_all(work, ec);
     return false;
   }
-  if (crux::daemon_ast_reuse_count() != 1) {
+  if (crux::DaemonAstReuseCount() != 1) {
     std::cerr << "FAIL: corrupt decode incremented reuse count\n";
     fs::remove_all(work, ec);
     return false;
@@ -519,14 +519,14 @@ bool test_daemon_ast_cache_lifecycle() {
     f << v2;
   }
   crux::ModuleAstLookup miss;
-  if (crux::daemon_lookup_module_ast(mod_path, 1U << 20, miss) ||
-      miss.ast_hit || miss.ast_bytes) {
+  if (crux::DaemonLookupModuleAst(mod_path, 1U << 20, miss) || miss.ast_hit ||
+      miss.ast_bytes) {
     std::cerr << "FAIL: mutated file still hit stale AST cache\n";
     fs::remove_all(work, ec);
     return false;
   }
 
-  crux::daemon_cache_evict_all();
+  crux::DaemonCacheEvictAll();
   crux::daemon_set_server_process(false);
   fs::remove_all(work, ec);
   return true;

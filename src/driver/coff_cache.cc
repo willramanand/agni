@@ -45,7 +45,7 @@ CoffSummaryCache& SummaryCache() {
   static CoffSummaryCache cache;
   static std::once_flag once;
   std::call_once(once, [] {
-    daemon_register_extra_evict_hook([] { SummaryCache().Evict(); });
+    DaemonRegisterExtraEvictHook([] { SummaryCache().Evict(); });
   });
   return cache;
 }

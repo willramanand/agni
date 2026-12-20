@@ -202,10 +202,10 @@ class Loader final {
         const std::vector<Span> wanted_skips =
             body_skips ? body_skips->SkippedBodies(source) : std::vector<Span>{};
         if (!same_skip_spans(cached.skip_spans, wanted_skips)) {
-            daemon_note_ast_skip_mismatch(canonical_path);
+            DaemonNoteAstSkipMismatch(canonical_path);
             return false;
         }
-        return daemon_decode_module_ast(canonical_path, *cached.ast_bytes, source.text.size(),
+        return DaemonDecodeModuleAst(canonical_path, *cached.ast_bytes, source.text.size(),
                                         module);
     }
     // load_program_partial (D245): an import that stops in the module it loads (a syntax error
@@ -471,7 +471,7 @@ class Loader final {
         }
         ModuleAstLookup cached;
         const bool source_cached =
-            daemon_lookup_module_ast(fetched.canonical, source_size_limit(), cached);
+            DaemonLookupModuleAst(fetched.canonical, source_size_limit(), cached);
         fetched.read_stat = cached.stat;
         if (source_cached) {
             fetched.source = std::make_unique<Source>(
@@ -505,8 +505,8 @@ class Loader final {
             fetched.stopped = true;
         }
         if (!decl_only && !ast_reused && !fetched.stopped && cached.stat &&
-            !daemon_ast_fault_injection_active()) {
-            daemon_store_module_ast(fetched.canonical, *cached.stat, *fetched.source, used_skips,
+            !DaemonAstFaultInjectionActive()) {
+            DaemonStoreModuleAst(fetched.canonical, *cached.stat, *fetched.source, used_skips,
                                     fetched.module);
         }
         fetched.parsed = true;
@@ -1508,7 +1508,7 @@ class Loader final {
                 read = open->size() > source_size_limit() ? BoundedRead{BoundedRead::kTooLarge, {}}
                                                           : BoundedRead{BoundedRead::kOk, *open};
             } else {
-                source_cached = daemon_lookup_module_ast(path, source_size_limit(), cached);
+                source_cached = DaemonLookupModuleAst(path, source_size_limit(), cached);
                 if (source_cached || !cached.source_text.empty()) {
                     read = BoundedRead{BoundedRead::kOk, std::move(cached.source_text)};
                 } else {
@@ -1580,8 +1580,8 @@ class Loader final {
                 const bool decl_only = decl_only_std && shipped_std;
                 std::vector<Span> used_skips;
                 lex_and_parse(*target.source, target.module, &used_skips, decl_only);
-                if (!decl_only && !open && cached.stat && !daemon_ast_fault_injection_active()) {
-                    daemon_store_module_ast(path, *cached.stat, *target.source, used_skips,
+                if (!decl_only && !open && cached.stat && !DaemonAstFaultInjectionActive()) {
+                    DaemonStoreModuleAst(path, *cached.stat, *target.source, used_skips,
                                             target.module);
                 }
             }
@@ -1946,7 +1946,7 @@ class Loader final {
                 if (!fresh) {
                     ModuleAstLookup cached;
                     const bool source_cached =
-                        daemon_lookup_module_ast(path, source_size_limit(), cached);
+                        DaemonLookupModuleAst(path, source_size_limit(), cached);
                     BoundedRead read{BoundedRead::kOk, {}};
                     if (source_cached || !cached.source_text.empty()) {
                         read = BoundedRead{BoundedRead::kOk, std::move(cached.source_text)};
@@ -1973,8 +1973,8 @@ class Loader final {
                             }
                             std::vector<Span> used_skips;
                             lex_and_parse(*src, mod, &used_skips, decl_only);
-                            if (!decl_only && cached.stat && !daemon_ast_fault_injection_active()) {
-                                daemon_store_module_ast(path, *cached.stat, *src, used_skips, mod);
+                            if (!decl_only && cached.stat && !DaemonAstFaultInjectionActive()) {
+                                DaemonStoreModuleAst(path, *cached.stat, *src, used_skips, mod);
                             }
                         }
                     } catch (const Stop&) {

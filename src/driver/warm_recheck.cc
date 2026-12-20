@@ -179,7 +179,7 @@ void ReturnWarmCandidate(std::unique_ptr<WarmProgramEntry>& cand,
       cand->program->units[0]->source = cand->root_source.get();
     }
     cand->program->body_summaries = nullptr;
-    daemon_store_warm_program(std::move(cand));
+    DaemonStoreWarmProgram(std::move(cand));
   } catch (...) {
     cand.reset();
   }
@@ -211,15 +211,15 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
   warm.eligible = Eligible(file_request, file_plan, module, options);
   if (!warm.eligible) return warm;
   warm.key = BuildWarmKey(file_request, file_plan, build_identity, source);
-  auto candidate = daemon_take_warm_program(warm.key);
+  auto candidate = DaemonTakeWarmProgram(warm.key);
   if (!candidate) return warm;
   const std::size_t val_workers =
       file_request.jobs ? file_request.jobs : DefaultWorkers(64);
   WarmProgramDiff diff;
   bool blocker_clear = true;
   timings.measure("load_modules", [&] {
-    if (daemon_diff_warm_program(*candidate, source, source_size_limit(),
-                                 val_workers, diff) &&
+    if (DaemonDiffWarmProgram(*candidate, source, source_size_limit(),
+                              val_workers, diff) &&
         diff.root_dirty) {
       blocker_clear =
           root_blocker(*candidate->program, module, file_plan.source_plan.get(),
@@ -254,7 +254,7 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
       AppendNonRootWarnings(source, *candidate);
       warm.cached = std::move(candidate);
       warm.reused = true;
-      daemon_note_cache_hit();
+      DaemonNoteCacheHit();
     } else {
       // Phase 7A: If any non-root user units changed, attempt isolated
       // plain-body recheck first (preserves clean baseline on
@@ -333,14 +333,14 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
         warm.dirty_units = std::move(checked_non_root);
         warm.cached = std::move(candidate);
         warm.reused = true;
-        daemon_note_cache_hit();
+        DaemonNoteCacheHit();
       } else if (non_root_ok && diff.root_dirty) {
         // If non-root units were also updated, refresh their stamps & caches so
         // `ReturnWarmCandidate` remains consistent if root recheck fails.
         bool stamps_ok = true;
         for (const std::size_t u : checked_non_root) {
           if (u >= 1 && u - 1 < candidate->non_root_stamps.size()) {
-            if (!daemon_capture_single_warm_stamp(
+            if (!DaemonCaptureSingleWarmStamp(
                     *candidate->program->units[u], source_size_limit(),
                     candidate->non_root_stamps[u - 1])) {
               stamps_ok = false;
@@ -431,7 +431,7 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
           warm.cached = std::move(candidate);
           warm.reused = true;
           module = Module{};
-          daemon_note_cache_hit();
+          DaemonNoteCacheHit();
         } else {
           // Fall back cleanly to a full load + check from the freshly parsed
           // root.

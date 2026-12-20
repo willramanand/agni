@@ -11,13 +11,13 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/file_metadata.h"
 #include "base/string_hash.h"
 #include "cache/summary.h"
 #include "diagnostics/diagnostic.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "partition/reachability.h"
-#include "platform/file_stat.h"
 #include "source/input_probe.h"
 #include "source/source_file.h"
 
@@ -84,37 +84,36 @@ struct WarmProgramEntry {
 };
 
 // Takes ownership of a cached warm Program matching `context_key` (if present).
-std::unique_ptr<WarmProgramEntry> daemon_take_warm_program(
+std::unique_ptr<WarmProgramEntry> DaemonTakeWarmProgram(
     const std::string& context_key);
 
 // Captures & verifies a single unit's file stamp (and embedded file stamps)
 // against its compiled bytes to reject mid-build edits before storing into
 // WarmProgramCache.
-bool daemon_capture_single_warm_stamp(const Unit& unit, size_t source_limit,
-                                      WarmUnitStamp& out);
+bool DaemonCaptureSingleWarmStamp(const Unit& unit, size_t source_limit,
+                                  WarmUnitStamp& out);
 
 // Captures & verifies non-root file stamps against the exact compiled Program
 // bytes to reject mid-build edits before storing into WarmProgramCache.
-bool daemon_capture_warm_non_root_stamps(const Program& program,
-                                         size_t source_limit,
-                                         std::vector<WarmUnitStamp>& out);
+bool DaemonCaptureWarmNonRootStamps(const Program& program, size_t source_limit,
+                                    std::vector<WarmUnitStamp>& out);
 
 // Phase 7A: Validates all embedded files, shipped_std units, and filesystem
 // probes, and classifies unit 0 (`root_dirty`) and every user non-root unit
 // (`dirty_non_root`) as clean or dirty (respecting the 2s racily-clean guard
 // with content byte verification fallback).
-bool daemon_diff_warm_program(const WarmProgramEntry& entry,
-                              const Source& root_source, size_t source_limit,
-                              size_t workers, WarmProgramDiff& diff);
+bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
+                           const Source& root_source, size_t source_limit,
+                           size_t workers, WarmProgramDiff& diff);
 
 // Validates that all non-root files, embedded files, and deduplicated
 // filesystem probes still match the disk with zero dirty non-root units (legacy
-// wrapper over `daemon_diff_warm_program`).
-bool daemon_validate_warm_program(const WarmProgramEntry& entry,
-                                  size_t source_limit, size_t workers);
+// wrapper over `DaemonDiffWarmProgram`).
+bool DaemonValidateWarmProgram(const WarmProgramEntry& entry,
+                               size_t source_limit, size_t workers);
 
 // Stores (or returns) a clean WarmProgramEntry into the bounded LRU cache.
-void daemon_store_warm_program(std::unique_ptr<WarmProgramEntry> entry);
+void DaemonStoreWarmProgram(std::unique_ptr<WarmProgramEntry> entry);
 
 }  // namespace crux
 
