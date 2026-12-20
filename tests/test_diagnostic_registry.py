@@ -182,13 +182,13 @@ class Registry(unittest.TestCase):
     def check_typed_sites(self, root):
         # Keep every matching implementation on the typed path throughout a move.
         implementations = {".cpp", ".cc"}
-        borrowing = rule_files(root, ("borrowing", "check_borrows"), implementations)
+        borrowing = rule_files(root, ("borrowing", "check_borrows", "borrow_pass"), implementations)
         checker = rule_files(root, ("checker", "check_program"), implementations)
         parser = rule_files(root, ("parser",), implementations)
         parser.extend(root / name for name in parser_sources(root))
         # A split pass can emit diagnostics without going through the driver.
         passes = [path for path in source_paths(root)
-                  if path.relative_to(root).parts[0] in {"sema", "borrow"}]
+                  if path.relative_to(root).parts[0] in {"sema", "borrow", "analysis"}]
         results = [root / "borrow/results.h"]
         self.assertTrue(results[0].is_file(), str(results[0]))
         for path in sorted(set(borrowing + checker + passes + parser)):
@@ -206,7 +206,12 @@ class Registry(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
             self.check_typed_sites(root)
+            coordinator = root / "analysis/borrow_pass.cc"
+            coordinator.parent.mkdir()
+            (root / "borrow/check_borrows.cc").rename(coordinator)
+            self.check_typed_sites(root)
             for name, code in (("other/checker.cc", 'fail("E0203");'),
+                               ("analysis/borrow_pass.cc", '"E0902"'),
                                ("borrow/results.h", '"E0902"'),
                                ("sema/passes/signatures.cc", '"E0202"'),
                                ("syntax/declarations.cc", 'fail("E0204");'),
