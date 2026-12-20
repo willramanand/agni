@@ -290,6 +290,42 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         with self.assertRaisesRegex(ValueError, "frontend missing"):
             gate.check_snapshot_libraries(graph, owners)
 
+    def test_ir_builder_boundary(self):
+        archive = "agni_ir"
+        probe = "crux-ir-builder-tests"
+        units = ["src/ir/builder.cc", "src/ir/text_sink.cc", "src/ir/operand_text.cc",
+                 "src/ir/record_layout.cc"]
+        owners = {unit: [archive] for unit in units}
+
+        def fixture():
+            return {
+                archive: dict(type="STATIC_LIBRARY", sources=list(units), dependencies=[]),
+                "crux_frontend": dict(dependencies=[archive]),
+                probe: dict(sources=["tests/ir_builder.cpp"], dependencies=[archive],
+                            libraries=['"path with spaces/libagni_ir.a"']),
+            }
+
+        gate.check_ir_builder(fixture(), owners)
+        for target, field, value in (
+            (archive, "dependencies", "crux_frontend"),
+            (archive, "sources", "src/lowering/module.cpp"),
+            (probe, "dependencies", "crux_frontend"),
+            (probe, "sources", "src/ir/text_sink.cc"),
+            (probe, "libraries", "crux_frontend.lib"),
+            (probe, "libraries", "/usr/lib/libLLVMCore.a"),
+        ):
+            with self.subTest(target=target, field=field, value=value), self.assertRaises(ValueError):
+                graph = fixture()
+                graph[target][field].append(value)
+                gate.check_ir_builder(graph, owners)
+        for target, field in (("crux_frontend", "dependencies"), (probe, "libraries")):
+            with self.subTest(missing=target), self.assertRaises(ValueError):
+                graph = fixture()
+                graph[target][field].clear()
+                gate.check_ir_builder(graph, owners)
+        with self.assertRaisesRegex(ValueError, "must belong only"):
+            gate.check_ir_builder(fixture(), {**owners, units[0]: [archive, "crux_frontend"]})
+
     def test_partition_policy_boundary(self):
         archive = "agni_partition_policy"
         probe = "agni-cross-unit-tests"
