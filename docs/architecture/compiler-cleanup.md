@@ -1,6 +1,6 @@
 # Compiler architecture and migration
 
-> Status — accepted. Reviewed at `b78340bdf`.
+> Status — accepted. Reviewed at `9e9aa4b95`.
 
 Baseline revision `431577532c19de3199a405c5878f7e0c41b99ccd`.
 
@@ -29,15 +29,16 @@ directory gates continue to check those directories during the transition.
 Keep their negative controls until the new checks cover the same consumers.
 Do not use a style rewrite to change C exports or persisted field values.
 
-The first production target is `agni_abi`. Its test originally linked the
-front end. Now it links only this target and exercises all five byte values,
-accepted spellings, truncated names, wrong case, extra bytes and embedded NUL.
-An unknown name returns an empty optional. Target-specific calling convention
-selection remains in the target implementation. The shared header remains
-usable by C++20 consumers. Only qualified targets use C++23 without exceptions
-or RTTI. `host-standard` checks actual target flags, file roles, two formatter
-passes, naming and result-handling fixtures, header isolation and repeated
-inclusion. Run it with the toolchain selected by
+The first production targets qualified under `agni_host_core` are `agni_abi`,
+`agni_count` and `agni_json_escape`. Their standalone tests link only the
+owning leaf archive (`CallingConventionTests`, `ParseCountTests`,
+`JsonEscapeTests`). Shared headers remain usable by C++20 consumers. All 38
+first-party C++ compiler and tool targets now compile per target under C++23
+with extensions disabled, while `-fno-exceptions -fno-rtti` remains limited to
+independently qualified `agni_host_core` leaves. `host-standard` currently
+verifies 10 files and 290 enabled `clang-tidy` checks across actual target
+flags, file roles, two formatter passes, naming and result-handling fixtures,
+header isolation and repeated inclusion. Run it with the toolchain selected by
 [the host manifest](../../cmake/HostToolchains.json). The C++23 library probe
 requires `__cpp_lib_expected >= 202211L` and exercises all four monadic
 operations, including a void result. No source-language changes are involved.
@@ -216,6 +217,8 @@ These are intermediate results. Repeat the affected checks after integration.
 | Linux C import checkpoint | `c7967a62e` plus the async instance caller from `21bf1c6d0`, formatter callback from `348f7610e` and POSIX reader from `2d948e3f0`. The graph reconciled 557 compiler objects. | 90 of 91 selected tests passed on the first run. The missing editor dependencies matched the baseline lockfiles. Direct editor checks and the skipped grammar test then passed. Three daemon parity tests passed. All three identity records matched. |
 | Host pilot at `64ad9c7e1` | Windows 23.1.1 and Linux 23.1.8 both passed nine fixtures, four checked files and the same 290 enabled tidy checks. | Linux syntax checks covered all 44 changed translation units since `21bf1c6d0`. This is separate from full link verification. |
 | Include boundaries at `bd3f67c8f` | 1,133 inputs, 43 owners and 6,921 include edges. No temporary exemptions remain. | The gate rejects per-file exceptions. Reconcile Ninja dependencies after every full build. |
+| Monolith breakup and C++23 targets at `c0fd8c8c4` | Split `checker.cpp` (21,938 to 756 lines, isolating worker scheduling last), `bind_c.cc` (5,080 to 704), `lint.cpp` (4,100 to 594), `lowering/expressions.cpp` (3,098 to 482), `capability_graph.cpp` (2,788 to 366), `lsp` navigation/completion/actions/documents, `borrow/{pinning,evaluate}`, `cache/snapshot` codecs, `ir/builder`, `const_eval`, `syntax/declarations`, `git_source`. Converted `agni_markdown` and `agni_protocol` internal parsing to explicit outcomes and fixed `backed_enum_ranges` `constant_initializer` state restoration under serial vs parallel threads. Qualified all 38 first-party C++ targets per target for C++23. | Windows Release built 945/945 actions (687 objects reconciled) and passed 140 of 142 selections (`editor-grammars` skipped for missing local `tree-sitter.exe`; `ir-sink-equivalence-3` passed 187/188 subtests with `test_http_shutdown_latency` at 7.2 ms vs 5 ms under active host load; `ir-sink-equivalence-5` passed). Linux Release built 966/966 actions (686 objects reconciled), matched 73-byte `.cruxid` across `agni`, `agni_bootstrap` and installed `agni`, passed 107/107 selections and 3/3 daemon parity tests. |
+| Host-core expansion and final monolith splits at `9e9aa4b95` | Promoted `agni_json_escape` into `agni_host_core` (10 files, 290 tidy checks, 10/10 `test_host_standard` guards, 25/25 `test_compiler_graph`, 11/11 `test_lang_item_inventory`, 1,328/1,328 valid CSV rows). Finished subdividing `daemon.cpp` (537 lines), `registry_source.cpp` (512), `async_transform.cpp` (166), `syntax/expressions.cc` (461), `borrow/cfg.cc` (217), `cache/snapshot/hydrate.cc` (492), `cache/cgu_keys.cc` (648) and large `sema/check` units. Zero `crux.hpp` includes remain in `src/`. | Windows Release (`1,363` files, `232` targets, `884` commands, `1,674` identity inputs, `711` reconciled objects, `296` installed files, staged install verified, 73-byte `.cruxid` matched across `agni.exe`, `agni_bootstrap.exe` and installed `bin/agni.exe`) passed 43/43 executed Wave E suites (`veyl-project` skipped without SDK). Linux Release (`1,363` files, `232` targets, `883` commands, `1,672` identity inputs, `710` reconciled objects, 73-byte `.cruxid` matched across all three binaries) passed 113/113 executed suites (`veyl-project` skipped without SDK) and 3/3 daemon parity tests. |
 
 The archived Windows baseline also timed out on vendor curl, ngtcp2,
 bindings and project shard 2. Conformance shard 2 found the stale architecture table described
