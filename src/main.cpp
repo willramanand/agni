@@ -1,6 +1,5 @@
 #include "analysis/recheck.h"
 #include "analysis_session.hpp"
-#include "annotations.hpp"
 #include "backend/ir_failure.h"
 #include "base/digest.h"
 #include "body_result.hpp"
@@ -9,7 +8,6 @@
 #include "build_cache.hpp"
 #include "build_id.hpp"
 #include "c_header.hpp"
-#include "cli_help.hpp"
 #include "codegen/cgu.hpp"
 #include "codegen/emit.hpp"
 #include "codegen/fast_x64.hpp"
@@ -36,10 +34,10 @@
 #include "driver/file_export.h"
 #include "driver/file_invocation.h"
 #include "driver/file_request.h"
+#include "driver/information.h"
 #include "driver/link_demands.h"
 #include "driver/link_staging.h"
 #include "driver/summary_retry.h"
-#include "feature_inventory.inc"
 #include "ir/data_layout.h"
 #include "lint_policy.hpp"
 #include "lowering/api/emit.h"
@@ -231,65 +229,6 @@ bool inspect_coff_cached(const std::string& cache_key, const fs::path& path, uin
     return ok;
 }
 
-const char* const host = host_target().name;
-std::string target_capabilities() {
-    std::string result = "[";
-    std::vector<const TargetDescription*> ordered{&host_target()};
-    for (const auto& target : target_descriptions()) {
-        if (std::string_view(target.name) != host) {
-            ordered.push_back(&target);
-        }
-    }
-    for (size_t i = 0; i < ordered.size(); ++i) {
-        auto description = target_description_json(*ordered[i]);
-        description.pop_back();
-        if (i) {
-            result += ',';
-        }
-        result +=
-            description + ",\"triple\":" + json_string(ordered[i]->llvm_triple) +
-            ",\"code_generation\":" +
-            json_string(native_target_available(*ordered[i]) ? "host_only" : "codegen_only") +
-            ",\"native_execution\":" +
-            json_string(native_target_available(*ordered[i]) ? "available_requires_host_C_toolchain"
-                                                             : "unavailable") +
-            ",\"standard_library\":\"source_modules\"}";
-    }
-    return result + ']';
-}
-void capabilities(const TargetDescription& selected) {
-    std::cout << '{';
-    inventory::write(std::cout);
-    std::cout
-        << ",\"component\":\"agni\",\"compiler\":\"agni\""
-           ",\"tool_version\":\"" CRUX_COMPILER_VERSION
-           "\",\"compiler_version\":\"" CRUX_COMPILER_VERSION
-           "\",\"language_version\":\"" CRUX_LANGUAGE_VERSION
-           "\",\"syntax_addendum_version\":\"" CRUX_SYNTAX_ADDENDUM_VERSION
-           "\",\"llvm_version\":\"" CRUX_LLVM_VERSION "\",\"host\":"
-        << json_string(host)
-        << ",\"formatter\":{\"command\":\"agni fmt\",\"engine\":\"shared_frontend\","
-           "\"syntax\":\"implemented_parser_subset\",\"semantic_checking\":false},"
-           "\"cross_target_checking\":true,\"cross_compilation\":\"native_builds_unsupported\","
-           "\"target_model\":"
-        << target_description_json(selected)
-        << ",\"builtin_annotations\":" << annotations::capabilities_json() << ",\"targets\":"
-        << target_capabilities()
-        // H1.5 slice 5c: the --sanitize= sets this compiler builds for the selected target.
-        << ",\"sanitizers\":"
-        << sanitizers_json(selected)
-        // H1.7: the --debug= levels (H1.1-H1.3; DWARF on ELF, CodeView + PDB on Windows).
-        << ",\"debug_info\":[\"none\",\"lines\",\"full\"],"
-           // H2.4a (D581): --unsafe-checks settings and which P0008 checks they cover.
-           "\"unsafe_checks\":{\"settings\":[\"on\",\"off\"],\"default\":{\"O0\":\"on\",\"O2\":"
-           "\"off\"},\"checks\":[\"alignment\",\"zero_address\",\"address_overflow\","
-           "\"overlap\",\"slice_length\"]},"
-           "\"diagnostics_versions\":[\"1.1\",\"1.2\"],"
-           "\"ownership_analysis\":\"intraprocedural_loans_resource_moves_and_cleanup\","
-           "\"conservative_analysis_diagnostic\":\"E0902\",\"parser_recovery\":\"statements_and_"
-           "declarations\",\"semantic_recovery\":\"declarations\",\"cache_scope\":\"whole_local_"
-           "module_graph\"}\n";
-}
 // One LLVM context and the module built in it (in-process codegen, P1b 11a): the module is
 // disposed before its context, on every path.
 struct LlvmModule {
@@ -507,23 +446,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
     const progress::Session progress_session; // every exit clears the progress line
     try {
         file_request.ParseOptions(argc, argv, source);
-        if (file_request.command == "help" || file_request.command == "--help" || file_request.command == "-h") {
-            crux::print_cli_help(file_request.json ? "never" : file_request.color_flag);
-            return 0;
-        }
-        if (file_request.command == "--version") {
-            std::cout << "agni " CRUX_COMPILER_VERSION "\n";
-            return 0;
-        }
-        if (file_request.command == "capabilities") {
-            if (!file_request.input.empty()) {
-                source.fail("E0005", "capabilities takes no source input", {0, 0});
-            }
-            const auto* selected = find_target(file_request.target);
-            if (!selected) {
-                source.fail("E0901", "unknown target profile '" + file_request.target + "'", {0, 0});
-            }
-            capabilities(*selected);
+        if (HandleInformationRequest(file_request, source)) {
             return 0;
         }
         SetProcessPriority(ResolveProcessPriority(file_request.priority_flag));
