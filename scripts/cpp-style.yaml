@@ -8,7 +8,7 @@ Checks: >-
   google-build-using-namespace,
   misc-include-cleaner
 WarningsAsErrors: '*'
-HeaderFilterRegex: '(^|[/\\])((src|tests)[/\\](base|platform|partition|syntax|driver|cli|link|backend[/\\](llvm|x64))|src[/\\](package|integrations[/\\]veyl))[/\\]'
+HeaderFilterRegex: '(^|[/\\])((src|tests)[/\\](base|platform|partition|syntax|driver|cli|link|package|backend[/\\](llvm|x64))|src[/\\]integrations[/\\]veyl)[/\\]'
 CheckOptions:
   # Windows SDK 10 public headers provide these symbols through implementation
   # headers. LLVM 23 suggests including the implementation headers directly.
