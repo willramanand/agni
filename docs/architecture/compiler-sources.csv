@@ -83,8 +83,6 @@ src/codegen/link.hpp,src/link/windows_ctor.h,link,src/link/windows_ctor.h,7,all,
 src/codegen/llvm_api.cpp,src/backend/llvm/llvm_api.cc,backend/llvm,src/backend/llvm/llvm_api.cc,7,all,crux_codegen,relocate or retain
 src/codegen/llvm_api.def,src/backend/llvm/llvm_api.inc,backend/llvm,src/backend/llvm/llvm_api.inc,7,all,,change input and consumers together
 src/codegen/llvm_api.hpp,src/backend/llvm/llvm_api.h,backend/llvm,src/backend/llvm/llvm_api.h,7,all,,relocate or retain
-src/codegen/llvm_sink.cpp,src/codegen/llvm_sink.cpp,backend/llvm,src/backend/llvm/llvm_sink.cc,7,all,crux_codegen,relocate or retain
-src/codegen/llvm_sink.hpp,src/codegen/llvm_sink.hpp,backend/llvm,src/backend/llvm/llvm_sink.h,7,all,,relocate or retain
 src/codegen/lto.cpp,src/codegen/lto.cpp,backend/llvm,src/backend/llvm/lto.cc,7,all,crux_codegen,relocate or retain
 src/codegen/lto.hpp,src/codegen/lto.hpp,backend/llvm,src/backend/llvm/lto.h,7,all,,relocate or retain
 src/codegen/panic_gate.cpp,src/codegen/panic_gate.cpp,partition,src/partition/panic_gate.cc,7,all,crux_codegen,relocate or retain
@@ -93,8 +91,6 @@ src/codegen/pool.cpp,src/codegen/pool.cpp,base/concurrency,src/base/concurrency/
 src/codegen/pool.hpp,src/codegen/pool.hpp,base/concurrency,src/base/concurrency/worker_pool.h,3,all,,relocate or retain
 src/codegen/reachability.cpp,src/codegen/reachability.cpp,partition,src/partition/reachability.cc,7,all,crux_codegen,relocate or retain
 src/codegen/reachability.hpp,src/codegen/reachability.hpp,partition,src/partition/reachability.h,7,all,,relocate or retain
-src/codegen/sink_check.cpp,src/codegen/sink_check.cpp,backend,src/backend/sink_check.cc,7,all,crux_codegen,relocate or retain
-src/codegen/sink_check.hpp,src/codegen/sink_check.hpp,backend,src/backend/sink_check.h,7,all,,relocate or retain
 src/command_route.hpp,src/cli/command_route.h,cli,src/cli/command_route.h,5,all,,relocate or retain
 src/compiler_identity.cpp,src/compiler_identity.cpp,driver,src/driver/compiler_identity.cc,5,all,crux_noop,relocate or retain
 src/compiler_identity.hpp,src/compiler_identity.hpp,driver,src/driver/compiler_identity.h,5,all,,relocate or retain
@@ -689,3 +685,7 @@ src/summary.hpp,src/model/body_effects.h,model,src/model/body_effects.h,6,all,,s
 src/summary.cpp,src/model/body_effects.cc,model,src/model/body_effects.cc,6,all,crux_frontend,validate bounded effect records
 src/noop.hpp,src/platform/o1_pipeline.h,platform,src/platform/o1_pipeline.h,7,all,,O1 override contract shared with cache identity
 src/noop.cpp,src/platform/o1_pipeline.cc,platform,src/platform/o1_pipeline.cc,7,all,agni_platform,O1 override validation shared with cache identity
+src/codegen/llvm_sink.cpp,src/backend/llvm/llvm_sink.cc,backend/llvm,src/backend/llvm/llvm_sink.cc,7,all,crux_codegen,private LLVM backend
+src/codegen/llvm_sink.hpp,src/backend/llvm/llvm_sink.h,backend/llvm,src/backend/llvm/llvm_sink.h,7,all,,private LLVM backend
+src/codegen/sink_check.cpp,src/backend/llvm/sink_check.cc,backend/llvm,src/backend/llvm/sink_check.cc,7,all,crux_codegen,private LLVM backend
+src/codegen/sink_check.hpp,src/backend/llvm/sink_check.h,backend/llvm,src/backend/llvm/sink_check.h,7,all,,private LLVM backend

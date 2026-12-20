@@ -1,7 +1,7 @@
-#include "codegen/sink_check.hpp"
+#include "backend/llvm/sink_check.h"
 
 #include "backend/llvm/ownership.h"
-#include "codegen/llvm_sink.hpp"
+#include "backend/llvm/llvm_sink.h"
 
 #include <algorithm>
 #include <cctype>

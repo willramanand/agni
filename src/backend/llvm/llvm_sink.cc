@@ -1,4 +1,4 @@
-#include "codegen/llvm_sink.hpp"
+#include "backend/llvm/llvm_sink.h"
 
 #include "lowering/api/options.h"
 #include "model/program.h"

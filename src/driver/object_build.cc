@@ -14,7 +14,7 @@
 #include "build_cache.hpp"
 #include "codegen/cgu.hpp"
 #include "codegen/emit.hpp"
-#include "codegen/llvm_sink.hpp"
+#include "backend/llvm/llvm_sink.h"
 #include "driver/dependencies.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"

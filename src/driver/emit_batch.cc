@@ -22,7 +22,7 @@
 #include "codegen/cgu.hpp"
 #include "codegen/emit.hpp"
 #include "codegen/pool.hpp"
-#include "codegen/sink_check.hpp"
+#include "backend/llvm/sink_check.h"
 #include "crash.hpp"
 #include "driver/cgu_artifacts.h"
 #include "driver/emit_unit.h"
