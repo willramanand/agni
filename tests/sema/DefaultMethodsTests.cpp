@@ -87,10 +87,10 @@ void TestMarkerDeferral()
     AssociatedChecks checks;
     checks.Enqueue(
         {&unit, &unit, &unit.module.interfaces.front(), "Item", program.structures->at("test.Padded")->type, {1, 2}});
-    checks.CheckBounds(program);
+    Require(checks.CheckBounds(program) == SemaBailKind::kNone, "marker check stopped unexpectedly");
     Require(unit.source->diagnostics.empty(), "marker checked before traits were final");
     checks.CheckMarkers(program);
-    checks.CheckBounds(program);
+    Require(checks.CheckBounds(program) == SemaBailKind::kNone, "marker recheck stopped unexpectedly");
     checks.CheckMarkers(program);
     const auto& diagnostics = unit.source->diagnostics;
     Require(diagnostics.size() == 1 && diagnostics.front().code == "E0414" && diagnostics.front().span.start == 1,

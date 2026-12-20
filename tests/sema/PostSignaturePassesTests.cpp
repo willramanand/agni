@@ -401,7 +401,8 @@ void CheckDeferredStaticAssertParity()
     const auto fullMsg = fullDiags[0].message;
     unit.source->diagnostics.clear();
     const std::vector<std::span<const ConcreteGenericCall>> dirtyCallLists{calls};
-    CheckDirtyDeferredObligations(program, dirtyCallLists);
+    Require(CheckDirtyDeferredObligations(program, dirtyCallLists) == SemaBailKind::kNone,
+            "dirty deferred static_assert check stopped unexpectedly");
 
     const auto& dirtyDiags = unit.source->diagnostics;
     Require(dirtyDiags.size() == 1 && dirtyDiags[0].code == "E0835" && dirtyDiags[0].span.start == 7 &&
