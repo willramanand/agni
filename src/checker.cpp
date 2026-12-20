@@ -68,6 +68,7 @@
 #include "sema/associated_types.h"
 #include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
+#include "sema/body/binding_scopes.h"
 #include "sema/body/exhaustiveness.h"
 #include "sema/body/closure_borrows.h"
 #include "sema/body/closure_context.h"
@@ -3616,19 +3617,6 @@ void append_async_op_projections(Program& program, GenericParam& owner_param, co
         owner_param.projections.push_back(std::move(q));
     }
 }
-struct Binding {
-    Type type;
-    int id;
-    bool mut;
-    WideConstant constant;
-    std::optional<double> floating_constant = {};
-    std::string link_name;
-    bool poisoned = false;
-    bool foreign = false; // R6a.7 slice 4: an `extern C let / var` (link_name = the C symbol)
-    const Constant* view = nullptr; // RF1.c (D1029): a static view constant (uses = its literal)
-    // PF1.c (P-007): a composite constant (array / struct literal); each use = a copy of it.
-    const Constant* composite = nullptr;
-};
 } // namespace
 // R8.1: a generic instance's clone forms `T fails E` shapes nothing spelled (`JoinHandle<bool>
 // fails i32` from `R fails i32`); lowering matches on them, so make the enum on demand.
@@ -4992,56 +4980,7 @@ class Checker {
     StringUnorderedMap<Function*> functions;
     std::unordered_set<std::string> checked_closures;
     bool owning_closure_context = false;
-    struct ScopeStack {
-        std::vector<StringUnorderedMap<Binding>> pool{1};
-        size_t active = 1;
-        size_t size() const noexcept {
-            return active;
-        }
-        StringUnorderedMap<Binding>& front() noexcept {
-            return pool[0];
-        }
-        const StringUnorderedMap<Binding>& front() const noexcept {
-            return pool[0];
-        }
-        StringUnorderedMap<Binding>& back() noexcept {
-            return pool[active - 1];
-        }
-        const StringUnorderedMap<Binding>& back() const noexcept {
-            return pool[active - 1];
-        }
-        StringUnorderedMap<Binding>& operator[](size_t i) noexcept {
-            return pool[i];
-        }
-        const StringUnorderedMap<Binding>& operator[](size_t i) const noexcept {
-            return pool[i];
-        }
-        void emplace_back() {
-            if (active == pool.size()) {
-                pool.emplace_back();
-            }
-            ++active;
-        }
-        void pop_back() {
-            --active;
-            if (!pool[active].empty()) {
-                pool[active].clear();
-            }
-        }
-        auto rbegin() noexcept {
-            return std::make_reverse_iterator(pool.begin() + static_cast<std::ptrdiff_t>(active));
-        }
-        auto rend() noexcept {
-            return pool.rend();
-        }
-        auto rbegin() const noexcept {
-            return std::make_reverse_iterator(pool.cbegin() + static_cast<std::ptrdiff_t>(active));
-        }
-        auto rend() const noexcept {
-            return pool.crend();
-        }
-    };
-    ScopeStack scopes;
+    BindingScopes scopes;
     std::vector<Module*> cached_reexport_homes_;
     bool cached_reexport_homes_ready_ = false;
     const std::vector<Module*>& reexport_homes() {
@@ -5114,7 +5053,7 @@ class Checker {
     // R6a.7 slice 4: an `extern C let / var` binds at module scope beside the constants; a
     // Name naming it carries the C symbol as link_name (lowering: an external global).
     void bind_foreign(const GlobalDeclaration& g) {
-        auto& scope = scopes.front();
+        auto& scope = scopes.ModuleScope();
         if (scope.contains(g.name)) {
             s.fail("E0101", "duplicate module item '" + g.name + "'", g.span);
         }
@@ -5127,7 +5066,7 @@ class Checker {
     // global as link_name (lowering: the defining CGU's global, else a hidden declaration).
     // `name` = the local spelling: the declaration's own, or an `import m::NAME` (HX1.4).
     void bind_static(const GlobalDeclaration& g, const std::string& name, Span span) {
-        auto& scope = scopes.front();
+        auto& scope = scopes.ModuleScope();
         if (scope.contains(name)) {
             s.fail("E0101", "duplicate module item '" + name + "'", span);
         }
@@ -5384,14 +5323,14 @@ class Checker {
 
       public:
         explicit Unwind(Checker& owner)
-            : checker(owner), depth(owner.scopes.size()), loops(owner.loop_breaks.size()),
+            : checker(owner), depth(owner.scopes.Size()), loops(owner.loop_breaks.size()),
               constant(owner.constant_initializer), unsized(owner.allow_unsized) {}
         Unwind(const Unwind&) = delete;
         Unwind& operator=(const Unwind&) = delete;
         ~Unwind() {
             // pop_back, not resize: shrinking never allocates, and a destructor must not throw.
-            while (checker.scopes.size() > depth) {
-                checker.scopes.pop_back();
+            while (checker.scopes.Size() > depth) {
+                checker.scopes.Pop();
             }
             while (checker.loop_breaks.size() > loops) {
                 checker.loop_breaks.pop_back();
@@ -6393,7 +6332,7 @@ class Checker {
                 s.fail("E0311", "a match arm after an exhaustive pattern is unreachable",
                        arm->span);
             }
-            scopes.emplace_back();
+            scopes.Push();
             arm->field_paths.clear();
             arm->field_tests.clear();
             arm->drop_paths.clear();
@@ -6431,7 +6370,7 @@ class Checker {
             }
             match_guard(*arm);
             match_arm_body(*arm, common, statement_context, all_return, e.text == "if let");
-            scopes.pop_back();
+            scopes.Pop();
         }
         if (!covered) {
             if (const auto witness = space.Missing(rows, std::span(&type, 1))) {
@@ -6474,9 +6413,9 @@ class Checker {
         const bool outer_form = std::exchange(if_statement_form_needed, false);
         const size_t forms = statement_forms.size();
         for (auto& arm : e.arms) {
-            scopes.emplace_back();
+            scopes.Push();
             match_arm_body(*arm, common, false, all_return, true);
-            scopes.pop_back();
+            scopes.Pop();
         }
         // An arm whose value is a statement-form `if` (`else if ..`), or an `if` whose arms all
         // leave (`else if b { return 1; } else { return 2; }`), makes this one take it too.
@@ -6535,14 +6474,14 @@ class Checker {
         std::optional<Type> common = std::move(expected);
         const bool outer_form = std::exchange(if_statement_form_needed, false);
         auto& then = *e.arms[0];
-        scopes.emplace_back();
+        scopes.Push();
         then.symbols = {bind(then.bindings[0], payload, false, then.span)};
         then.types = {payload};
         match_arm_body(then, common, false, all_return, true);
-        scopes.pop_back();
-        scopes.emplace_back();
+        scopes.Pop();
+        scopes.Push();
         match_arm_body(*e.arms[1], common, false, all_return, true);
-        scopes.pop_back();
+        scopes.Pop();
         if_statement_form_needed = outer_form;
         if_arms_done(e, common, all_return, true);
     }
@@ -6994,7 +6933,7 @@ class Checker {
             if (wildcard) {
                 s.fail("E0311", "a match arm after the catch-all is unreachable", arm->span);
             }
-            scopes.emplace_back();
+            scopes.Push();
             // A borrowed scrutinee leaves nested results with their owner (R4a.7, D148): an
             // ignored or omitted payload discards nothing.
             if (arm->wildcard) {
@@ -7188,7 +7127,7 @@ class Checker {
             }
             match_guard(*arm);
             match_arm_body(*arm, common, statement_context, all_return, e.text == "if let");
-            scopes.pop_back();
+            scopes.Pop();
         }
         // H5.4b: exhaustive per configuration: inactive variants need no arm. Payload
         // sub-patterns cover a variant together (`.f { on: true }` + `.f { on: false }`).
@@ -7424,10 +7363,10 @@ class Checker {
                     intervals.push_back({low, high, pattern.span, arm_index});
                 }
             }
-            scopes.emplace_back();
+            scopes.Push();
             match_guard(*arm);
             match_arm_body(*arm, common, statement_context, all_return, e.text == "if let");
-            scopes.pop_back();
+            scopes.Pop();
         }
         std::sort(intervals.begin(), intervals.end(),
                   [](const Interval& a, const Interval& b) { return a.low < b.low; });
@@ -7512,7 +7451,7 @@ class Checker {
     // Function-local bindings (scopes above the module globals) never name constant lengths.
     LocalNames local_names() const {
         return [this](const std::string& name) {
-            for (size_t i = 1; i < scopes.size(); ++i) {
+            for (size_t i = 1; i < scopes.Size(); ++i) {
                 if (scopes[i].contains(name)) {
                     return true;
                 }
@@ -7559,7 +7498,7 @@ class Checker {
     }
     bool local_root(std::string_view name) const {
         const auto root = name.substr(0, name.find('.'));
-        for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope) {
+        for (auto scope = scopes.ReverseBegin(); scope != scopes.ReverseEnd(); ++scope) {
             if (!scope->empty() && scope->contains(root)) {
                 return true;
             }
@@ -7813,7 +7752,7 @@ class Checker {
             return;
         }
         const auto head = e->text.substr(0, e->text.find('.'));
-        for (auto i = scopes.rbegin(); i != scopes.rend(); ++i) {
+        for (auto i = scopes.ReverseBegin(); i != scopes.ReverseEnd(); ++i) {
             if (i->contains(head)) {
                 return; // a local value, not a type
             }
@@ -8353,7 +8292,7 @@ class Checker {
     std::pair<Module*, std::string> qualified(const std::string& name, Span span) {
         auto dot = name.find('.');
         auto alias = name.substr(0, dot);
-        for (auto i = scopes.rbegin(); i != scopes.rend(); ++i) {
+        for (auto i = scopes.ReverseBegin(); i != scopes.ReverseEnd(); ++i) {
             if (i->contains(alias)) {
                 s.fail("E0102", "binding '" + alias + "' is not a module", span);
             }
@@ -11777,7 +11716,7 @@ class Checker {
         if (name.find('.') != std::string::npos) {
             auto dot = name.find('.');
             auto root = name.substr(0, dot);
-            for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope) {
+            for (auto scope = scopes.ReverseBegin(); scope != scopes.ReverseEnd(); ++scope) {
                 auto found = scope->find(root);
                 if (found == scope->end()) {
                     continue;
@@ -11845,7 +11784,7 @@ class Checker {
             s.fail(missing_name(s, diagnostic_rules::unknown_constant, name, span,
                                 "unknown constant '" + name + "'", "resolve-constant"));
         }
-        for (auto i = scopes.rbegin(); i != scopes.rend(); ++i) {
+        for (auto i = scopes.ReverseBegin(); i != scopes.ReverseEnd(); ++i) {
             if (i->contains(name)) {
                 const auto& found_binding = i->at(name);
                 if (found_binding.poisoned) {
@@ -11897,7 +11836,7 @@ class Checker {
                 current_function->closure_outer.end()) {
                 return;
             }
-            for (size_t i = scope_floor; i < scopes.size(); ++i) {
+            for (size_t i = scope_floor; i < scopes.Size(); ++i) {
                 if (scopes[i].contains(root)) {
                     return;
                 }
@@ -11953,7 +11892,7 @@ class Checker {
         void exchange() {
             using std::swap;
             swap(checker.scopes, saved->scopes);
-            swap(checker.scopes.front(), saved->scopes.front());
+            swap(checker.scopes.ModuleScope(), saved->scopes.ModuleScope());
             swap(checker.current_function, saved->current_function);
             swap(checker.result, saved->result);
             swap(checker.inferred_return, saved->inferred_return);
@@ -12055,7 +11994,7 @@ class Checker {
         const auto source_of = [&](const std::string& name) -> Source {
             if (current_function && current_function->closure) {
                 bool local = false;
-                for (size_t i = scope_floor; i < scopes.size() && !local; ++i) {
+                for (size_t i = scope_floor; i < scopes.Size() && !local; ++i) {
                     local = scopes[i].contains(name);
                 }
                 const auto& outer = *current_function;
@@ -12544,13 +12483,13 @@ class Checker {
         if (type.name == "void") {
             s.fail("E0102", "void cannot be used as a value type", span);
         }
-        if (scopes.back().contains(name)) {
+        if (scopes.Current().contains(name)) {
             s.fail(diagnostic_rules::with_subject(
                 s, "E0101", "duplicate name in the same block: '" + name + "'", span,
                 DuplicateBinding{name}));
         }
         int id = fresh_id(span);
-        scopes.back()[name] = {type, id, mut, std::move(constant), floating_constant, {}};
+        scopes.Current()[name] = {type, id, mut, std::move(constant), floating_constant, {}};
         index_binding(name, type, mut, span, id);
         return id;
     }
@@ -12624,7 +12563,7 @@ class Checker {
                    accepts(fn->second->result);
         }
         if (value.kind == Expr::Name) {
-            for (auto it = scopes.rbegin(); it != scopes.rend(); ++it) {
+            for (auto it = scopes.ReverseBegin(); it != scopes.ReverseEnd(); ++it) {
                 if (const auto found = it->find(value.text); found != it->end()) {
                     const auto& actual = found->second.type;
                     return actual.copyable() && accepts(actual);
@@ -19574,7 +19513,7 @@ class Checker {
             }
             bool instance = e->kind == Expr::MethodCall;
             // A local with this name shadows the module function, but is not callable.
-            for (auto i = scopes.rbegin(); i != scopes.rend(); ++i) {
+            for (auto i = scopes.ReverseBegin(); i != scopes.ReverseEnd(); ++i) {
                 if (!instance && i->contains(e->text)) {
                     s.fail("E0102", "binding '" + e->text + "' is not callable", e->span);
                 }
@@ -21040,7 +20979,7 @@ class Checker {
         switch (st.kind) {
         case Stmt::Block: {
             if (own_scope) {
-                scopes.emplace_back();
+                scopes.Push();
             }
             // Restored on every exit, a failed check (Stop) included (R2.5 debt row).
             const DepthRestore depth(unsafe_depth, unsafe_depth + (st.unsafe_block ? 1 : 0));
@@ -21290,7 +21229,7 @@ class Checker {
                 }
             }
             if (own_scope) {
-                scopes.pop_back();
+                scopes.Pop();
             }
             return returned;
         }
@@ -21605,19 +21544,19 @@ class Checker {
             if (scrutinee.form != Type::Optional && !borrowed) {
                 s.fail("E0102", "if let requires an optional scrutinee", st.condition->span);
             }
-            scopes.emplace_back();
+            scopes.Push();
             st.type = borrowed ? Type::compose(scrutinee.form, *scrutinee.element->element)
                                : *scrutinee.element;
             ChargeValueResults(program, s, st.type, st.span);
             st.symbol = bind(st.name, st.type, false, st.span);
             bool a = statement(*st.body, false);
-            scopes.pop_back();
+            scopes.Pop();
             bool b = st.otherwise ? statement(*st.otherwise) : false;
             return a && b;
         }
         case Stmt::While:
         case Stmt::For: {
-            scopes.emplace_back();
+            scopes.Push();
             if (st.init) {
                 statement(*st.init);
             }
@@ -21647,7 +21586,7 @@ class Checker {
                            "' is never used; remove it or name it in a 'break' / 'continue'",
                        st.span);
             }
-            scopes.pop_back();
+            scopes.Pop();
             // Only a literal `while (true)` (parentheses allowed) without a break targeting it
             // never completes normally; other constant conditions are not inferred.
             return st.kind == Stmt::While && st.condition && st.condition->kind == Expr::Boolean &&
@@ -21691,7 +21630,7 @@ class Checker {
                     match_fn_arity = mname == "match_fn0" ? 0 : (mname == "match_fn1" ? 1 : 2);
                 }
                 if (is_variant_fields || match_fn_arity >= 0) {
-                    for (auto i = scopes.rbegin(); i != scopes.rend(); ++i) {
+                    for (auto i = scopes.ReverseBegin(); i != scopes.ReverseEnd(); ++i) {
                         if (const auto it = i->find(recv_name); it != i->end()) {
                             found_var = it->second;
                             break;
@@ -21783,7 +21722,7 @@ class Checker {
                         }
                     }
                 }
-                scopes.emplace_back();
+                scopes.Push();
                 st.name = st.const_for->var_name;
                 st.type = fn_type;
                 st.symbol = bind(st.name, st.type, false, st.const_for->var_span);
@@ -21804,7 +21743,7 @@ class Checker {
                     statement(*st.body);
                 } catch (...) {
                     loop_breaks.pop_back();
-                    scopes.pop_back();
+                    scopes.Pop();
                     throw;
                 }
                 const bool used = loop_breaks.back().label_used;
@@ -21815,7 +21754,7 @@ class Checker {
                                "' is never used; remove it or name it in a 'break' / 'continue'",
                            st.span);
                 }
-                scopes.pop_back();
+                scopes.Pop();
                 return false;
             }
             bool is_variants = false;
@@ -21931,7 +21870,7 @@ class Checker {
                 const Type meth_type =
                     InstantiateType(program, method_template, nullptr, {target}, &unit, st.span);
                 st.const_for->field_type = meth_type;
-                scopes.emplace_back();
+                scopes.Push();
                 st.name = st.const_for->var_name;
                 st.type = meth_type;
                 st.symbol = bind(st.name, st.type, false, st.const_for->var_span);
@@ -21951,7 +21890,7 @@ class Checker {
                     statement(*st.body);
                 } catch (...) {
                     loop_breaks.pop_back();
-                    scopes.pop_back();
+                    scopes.Pop();
                     throw;
                 }
                 const bool used = loop_breaks.back().label_used;
@@ -21962,7 +21901,7 @@ class Checker {
                                "' is never used; remove it or name it in a 'break' / 'continue'",
                            st.span);
                 }
-                scopes.pop_back();
+                scopes.Pop();
                 return false;
             }
             if (is_variants) {
@@ -21971,7 +21910,7 @@ class Checker {
                 const Type var_type =
                     InstantiateType(program, variant_template, nullptr, {target}, &unit, st.span);
                 st.const_for->field_type = var_type;
-                scopes.emplace_back();
+                scopes.Push();
                 st.name = st.const_for->var_name;
                 st.type = var_type;
                 st.symbol = bind(st.name, st.type, false, st.const_for->var_span);
@@ -21991,7 +21930,7 @@ class Checker {
                     statement(*st.body);
                 } catch (...) {
                     loop_breaks.pop_back();
-                    scopes.pop_back();
+                    scopes.Pop();
                     throw;
                 }
                 const bool used = loop_breaks.back().label_used;
@@ -22002,7 +21941,7 @@ class Checker {
                                "' is never used; remove it or name it in a 'break' / 'continue'",
                            st.span);
                 }
-                scopes.pop_back();
+                scopes.Pop();
                 return false;
             }
             if (!st.const_for->bounds.empty()) {
@@ -22097,7 +22036,7 @@ class Checker {
             const Type field_type = InstantiateType(program, field_template, nullptr,
                                                   {target, field_param.type}, &unit, st.span);
             st.const_for->field_type = field_type;
-            scopes.emplace_back();
+            scopes.Push();
             st.name = st.const_for->var_name;
             st.type = field_type;
             st.symbol = bind(st.name, st.type, false, st.const_for->var_span);
@@ -22124,7 +22063,7 @@ class Checker {
                 statement(*st.body);
             } catch (...) {
                 loop_breaks.pop_back();
-                scopes.pop_back();
+                scopes.Pop();
                 throw;
             }
             const bool used = loop_breaks.back().label_used;
@@ -22135,7 +22074,7 @@ class Checker {
                            "' is never used; remove it or name it in a 'break' / 'continue'",
                        st.span);
             }
-            scopes.pop_back();
+            scopes.Pop();
             return false;
         }
         case Stmt::Break:
@@ -22304,7 +22243,7 @@ class Checker {
         if (!program.resolutions) {
             return;
         }
-        if (scopes.size() == 1) {
+        if (scopes.Size() == 1) {
             for (const auto& constant : module.constants) {
                 if (constant.name == name) {
                     binding_declarations[id] = describe(unit, constant);
@@ -22333,7 +22272,7 @@ class Checker {
             return;
         }
         if (e.text.find('.') == std::string::npos) {
-            for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope) {
+            for (auto scope = scopes.ReverseBegin(); scope != scopes.ReverseEnd(); ++scope) {
                 if (auto found = scope->find(e.text); found != scope->end()) {
                     if (auto declared = binding_declarations.find(found->second.id);
                         declared != binding_declarations.end()) {
@@ -22605,7 +22544,7 @@ class Checker {
             probe->kind = CompletionProbe::Scope;
             std::set<std::string> seen;
             // scopes[0] holds module constants; the editor lists module items itself.
-            for (size_t i = scopes.size(); i-- > 1;) {
+            for (size_t i = scopes.Size(); i-- > 1;) {
                 std::vector<std::pair<std::string, std::string>> level;
                 for (const auto& [local, binding] : scopes[i]) {
                     if (!seen.insert(local).second) {
@@ -22781,7 +22720,7 @@ class Checker {
         : options_(options), s(source_override), module(unit.module), unit(unit), program(program) {}
     void init_worker_from(Checker& parent) {
         functions = parent.functions;
-        scopes.front() = parent.scopes.front();
+        scopes.ModuleScope() = parent.scopes.ModuleScope();
         cached_reexport_homes_ = parent.reexport_homes();
         cached_reexport_homes_ready_ = true;
         user_annotations_checked = parent.user_annotations_checked;
@@ -22889,8 +22828,8 @@ class Checker {
         // Still bound, so uses abort silently instead of reporting an unknown name.
         c.poisoned = true;
         constant_initializer = false;
-        if (!scopes.back().contains(c.name)) {
-            scopes.back()[c.name] = {c.type, -1, false, {}, {}, c.link_name, true};
+        if (!scopes.Current().contains(c.name)) {
+            scopes.Current()[c.name] = {c.type, -1, false, {}, {}, c.link_name, true};
         }
     }
     // L-7 slice 3: const items calling a `const fn` (or naming such an item), checked in the
@@ -23820,8 +23759,8 @@ class Checker {
             }
             c.symbol = bind(c.name, c.type, false, c.span);
             constant_decls_by_symbol[c.symbol] = &c;
-            scopes.back()[c.name].link_name = c.link_name;
-            scopes.back()[c.name].view = &c;
+            scopes.Current()[c.name].link_name = c.link_name;
+            scopes.Current()[c.name].view = &c;
             return;
         }
         if (c.type.contains_ref_struct()) {
@@ -23859,8 +23798,8 @@ class Checker {
             }
             c.symbol = bind(c.name, c.type, false, c.span);
             constant_decls_by_symbol[c.symbol] = &c;
-            scopes.back()[c.name].link_name = c.link_name;
-            scopes.back()[c.name].composite = &c;
+            scopes.Current()[c.name].link_name = c.link_name;
+            scopes.Current()[c.name].composite = &c;
             return;
         }
         // L-7 slice 4b: a struct / array constant a const fn computes becomes the same checked
@@ -23886,8 +23825,8 @@ class Checker {
             }
             c.symbol = bind(c.name, c.type, false, c.span);
             constant_decls_by_symbol[c.symbol] = &c;
-            scopes.back()[c.name].link_name = c.link_name;
-            scopes.back()[c.name].composite = &c;
+            scopes.Current()[c.name].link_name = c.link_name;
+            scopes.Current()[c.name].composite = &c;
             return;
         }
         // Other composite values (a heap `new`, a literal inside a scalar expression) stay
@@ -23917,7 +23856,7 @@ class Checker {
         }
         c.symbol = bind(c.name, c.type, false, c.span, c.expr->constant, c.expr->floating_constant);
         constant_decls_by_symbol[c.symbol] = &c;
-        scopes.back()[c.name].link_name = c.link_name;
+        scopes.Current()[c.name].link_name = c.link_name;
     }
     const std::vector<ConstForReq>& const_for_reqs() const {
         return fn_const_for_reqs;
@@ -24964,8 +24903,8 @@ class Checker {
             ++active_work->for_unit(unit.shipped_std).bodies_checked;
         }
         const TypeParameters generic_scope(program, f);
-        scope_floor = scopes.size();
-        scopes.emplace_back();
+        scope_floor = scopes.Size();
+        scopes.Push();
         result = f.result;
         current_function = &f;
         struct SelfEqGuard {
@@ -25017,7 +24956,7 @@ class Checker {
                    "(true) without break never completes)",
                    f.span);
         }
-        scopes.pop_back();
+        scopes.Pop();
     }
 
   public:
@@ -25025,7 +24964,7 @@ class Checker {
     // globals, and annotations are unchanged, so only its plain function bodies need rechecking.
     void prepare_for_body_recheck() {
         register_functions();
-        auto& scope = scopes.front();
+        auto& scope = scopes.ModuleScope();
         for (const auto& c : module.constants) {
             if (c.symbol >= 0 && c.symbol >= next_id) {
                 next_id = c.symbol + 1;

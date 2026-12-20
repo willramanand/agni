@@ -971,3 +971,4 @@ src/checker.cpp,src/diagnostics/semantic_options.cc,diagnostics,src/diagnostics/
 src/checker.cpp,src/diagnostics/semantic_options.h,diagnostics,src/diagnostics/semantic_options.h,6,all,,Per-check semantic diagnostic settings
 src/lowering/module.cpp,src/partition/cross_unit.cc,partition,src/partition/cross_unit.cc,7,all,agni_partition_policy,copy and visibility decisions for lowering and cache keys
 src/lowering/module.cpp,src/partition/cross_unit.h,partition,src/partition/cross_unit.h,7,all,,copy and visibility decisions for lowering and cache keys
+src/checker.cpp,src/sema/body/binding_scopes.h,sema,src/sema/body/binding_scopes.h,6,all,,own pooled local bindings and preserve the module scope
