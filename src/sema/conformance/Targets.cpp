@@ -318,30 +318,12 @@ auto RegisterStatementMethodNonThrowing(Program& program, Unit& unit, Function& 
     (*structure.interface_methods)[method] = {&f, &unit.module};
     return &structure;
 }
-namespace
-{
-// Commit 2 bridge for unmigrated passes/test callers.
-[[noreturn]] void ThrowBail(SemaBailKind bail)
-{
-#if defined(__cpp_exceptions)
-    if (bail == SemaBailKind::kPoisoned)
-    {
-        throw Poisoned{};
-    }
-    throw Stop{};
-#else
-    static_cast<void>(bail);
-    std::abort();
-#endif
-}
-} // namespace
 auto ResolveConformanceTarget(Program& program, Unit& unit, const Type& written, Span writtenSpan) -> Type
 {
     auto res = ResolveConformanceTargetNonThrowing(program, unit, written, writtenSpan);
     if (!res)
     {
-        // Wave R6e: remove once tests/sema/RequirementsTests.cpp uses non-throwing API
-        ThrowBail(res.error());
+        return Type{};
     }
     return std::move(*res);
 }

@@ -378,6 +378,7 @@ class Phases {
 
 void run_phases(Program& program, bool executable, CheckScope scope,
                 BodyCheckRunStats* stats, const PassReport* report) {
+    ClearThreadBail();
     if (stats) {
         *stats = {};
     }
@@ -414,85 +415,81 @@ void run_phases(Program& program, bool executable, CheckScope scope,
         }
     } spent{program, false, root_only};
     bool stopped = false;
-    // Wave R6e: remove catch once inner sema stops throwing
-    try {
-        // P2 a0: --timings splits resolve_and_typecheck per phase (no-op without a report).
-        const auto* progress = report ? report->m_Progress : nullptr;
-        auto* stages = report ? report->m_Stages : nullptr;
-        const auto timed = [progress, stages](const char* name, auto&& phase) {
-            // No clock, timer object or key allocation for an unobserved check.
-            std::optional<StageTimer> timer;
-            if (stages) {
-                timer.emplace(stages, std::string("resolve_and_typecheck.") + name);
+    // P2 a0: --timings splits resolve_and_typecheck per phase (no-op without a report).
+    const auto* progress = report ? report->m_Progress : nullptr;
+    auto* stages = report ? report->m_Stages : nullptr;
+    const auto timed = [progress, stages](const char* name, auto&& phase) {
+        // No clock, timer object or key allocation for an unobserved check.
+        std::optional<StageTimer> timer;
+        if (stages) {
+            timer.emplace(stages, std::string("resolve_and_typecheck.") + name);
+        }
+        if (progress) {
+            progress->Phase(name);
+        }
+        phase();
+    };
+    const PassScope stage(progress, AnalysisPass::Check, program.units.size());
+    timed("prepare", [&] { phases.prepare(); });
+    spent.counting = true;
+    timed("declare", [&] { phases.declare(); });
+    stopped = phases.aborted();
+    if (!stopped) {
+        timed("constants", [&] { phases.constants(); });
+        stopped = phases.aborted();
+    }
+    if (!stopped) {
+        timed("signatures", [&] { phases.signatures(); });
+        stopped = phases.aborted();
+    }
+    if (!stopped) {
+        timed("layout_constants", [&] { phases.layout_constants(); });
+        stopped = phases.aborted();
+    }
+    if (!stopped) {
+        timed("layouts", [&] { phases.layouts(); });
+        stopped = phases.aborted();
+    }
+    if (!stopped) {
+        timed("propagate", [&] { phases.propagate(); });
+        stopped = phases.aborted();
+    }
+    if (!stopped) {
+        timed("traits", [&] { phases.traits(); });
+        stopped = phases.aborted();
+    }
+    if (!stopped) {
+        timed("annotations_declare", [&] { phases.annotations_declare(); });
+        stopped = phases.aborted();
+    }
+    if (!stopped) {
+        std::expected<void, SummaryStale> bodies_res;
+        timed("bodies", [&] {
+            BodyCheckRunStats local;
+            bodies_res = phases.bodies(check_scope, stats ? *stats : local);
+        });
+        if (!bodies_res) {
+            if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+                ClearThreadBail();
             }
-            if (progress) {
-                progress->Phase(name);
-            }
-            phase();
-        };
-        const PassScope stage(progress, AnalysisPass::Check, program.units.size());
-        timed("prepare", [&] { phases.prepare(); });
-        spent.counting = true;
-        timed("declare", [&] { phases.declare(); });
+            return;
+        }
         stopped = phases.aborted();
         if (!stopped) {
-            timed("constants", [&] { phases.constants(); });
-            stopped = phases.aborted();
-        }
-        if (!stopped) {
-            timed("signatures", [&] { phases.signatures(); });
-            stopped = phases.aborted();
-        }
-        if (!stopped) {
-            timed("layout_constants", [&] { phases.layout_constants(); });
-            stopped = phases.aborted();
-        }
-        if (!stopped) {
-            timed("layouts", [&] { phases.layouts(); });
-            stopped = phases.aborted();
-        }
-        if (!stopped) {
-            timed("propagate", [&] { phases.propagate(); });
-            stopped = phases.aborted();
-        }
-        if (!stopped) {
-            timed("traits", [&] { phases.traits(); });
-            stopped = phases.aborted();
-        }
-        if (!stopped) {
-            timed("annotations_declare", [&] { phases.annotations_declare(); });
-            stopped = phases.aborted();
-        }
-        if (!stopped) {
-            std::expected<void, SummaryStale> bodies_res;
-            timed("bodies", [&] {
-                BodyCheckRunStats local;
-                bodies_res = phases.bodies(check_scope, stats ? *stats : local);
-            });
-            if (!bodies_res) {
-                return;
+            if (const auto collected = collect_consumed_surfaces(program); !collected) {
+                std::fprintf(stderr, "internal error: %s\n", collected.error().c_str());
+                std::fflush(stderr);
+                std::abort();
             }
-            stopped = phases.aborted();
-            if (!stopped) {
-                if (const auto collected = collect_consumed_surfaces(program); !collected) {
-                    std::fprintf(stderr, "internal error: %s\n", collected.error().c_str());
-                    std::fflush(stderr);
-                    std::abort();
-                }
-                program.phases_complete = true;
-            }
+            program.phases_complete = true;
         }
-    } catch (const Stop&) {
-        stopped = true;
     }
     merge_diagnostics(root, root_start, starts);
     spell_item_paths(program, root, root_start);
-    if (stopped || root.diagnostics.size() > root_start) {
-#if defined(__cpp_exceptions)
-        // Wave R6e: remove once callers migrate to non-throwing check()
-        throw Stop{};
-#endif
+    if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+        ClearThreadBail();
     }
+    (void)stopped;
 }
 } // namespace
 void check(Program& program, bool executable, BodyCheckRunStats* stats, const PassReport* report) {
@@ -513,19 +510,14 @@ void recheck_root(Program& program, bool executable, bool& needs_full, const Pas
                             [](const auto& shape) { return shape->reclaim; });
     };
     const bool forgot = std::exchange(program.instances_forgotten, false);
-    // Wave R6e: remove catch once run_phases and callers migrate to non-throwing
-    try {
-        run_phases(program, executable, CheckScope::kRootOnly, nullptr, report);
-    } catch (const Stop&) {
-        needs_full = forgot || !reclaimed();
-        throw;
-    }
+    run_phases(program, executable, CheckScope::kRootOnly, nullptr, report);
     needs_full = forgot || !reclaimed();
 }
 
 auto CheckDirtyBodies(Program& program, StagedBodies& edits,
                       const std::vector<std::size_t>& orderedDirty, bool executable,
                       const PassReport* report) -> BodyCheckStatus {
+    ClearThreadBail();
     const CheckIndex check_scope(program, CheckIndex::Start::kBodies);
 
     reset_type_interning();
@@ -575,42 +567,46 @@ auto CheckDirtyBodies(Program& program, StagedBodies& edits,
     std::vector<std::unique_ptr<Checker>> dirty_checkers;
     dirty_checkers.reserve(orderedDirty.size());
     const auto options = ReadSemanticOptions(program.body_summaries != nullptr);
-    // Wave R6e: remove catch once inner sema stops throwing
-    try {
-        for (const size_t u : orderedDirty) {
-            auto& unit = *program.units[u];
-            auto& parsed_dirty = edits.parsed[edits.parsed_pos.at(u)];
-            const ScopedUnitVisit visiting(program, &unit, ensure_arena(parsed_dirty.module).get());
-            auto checker = std::make_unique<Checker>(program, unit, options, report);
-            checker->prepare_for_body_recheck();
-            const auto& repl = parsed_dirty.replaceable_fns;
-            for (const size_t fi : repl) {
-                checker->check_plain_body(unit.module.functions[fi]);
-                if (checker->aborted()) {
-                    return BodyCheckStatus::Stopped;
-                }
-            }
-            dirty_checkers.push_back(std::move(checker));
+    const auto clear_non_cancelled = []() noexcept {
+        if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+            ClearThreadBail();
         }
-        for (const auto& checker : dirty_checkers) {
-            checker->check_void_calls();
+    };
+    for (const size_t u : orderedDirty) {
+        auto& unit = *program.units[u];
+        auto& parsed_dirty = edits.parsed[edits.parsed_pos.at(u)];
+        const ScopedUnitVisit visiting(program, &unit, ensure_arena(parsed_dirty.module).get());
+        auto checker = std::make_unique<Checker>(program, unit, options, report);
+        checker->prepare_for_body_recheck();
+        const auto& repl = parsed_dirty.replaceable_fns;
+        for (const size_t fi : repl) {
+            checker->check_plain_body(unit.module.functions[fi]);
             if (checker->aborted()) {
+                clear_non_cancelled();
                 return BodyCheckStatus::Stopped;
             }
         }
-        std::vector<std::span<const ConcreteGenericCall>> dirty_calls;
-        dirty_calls.reserve(dirty_checkers.size());
-        for (const auto& ch : dirty_checkers) {
-            if (ch) {
-                dirty_calls.push_back(ch->concrete_calls());
-            }
-        }
-        if (CheckDirtyDeferredObligations(program, dirty_calls) != SemaBailKind::kNone) {
+        dirty_checkers.push_back(std::move(checker));
+    }
+    for (const auto& checker : dirty_checkers) {
+        checker->check_void_calls();
+        if (checker->aborted()) {
+            clear_non_cancelled();
             return BodyCheckStatus::Stopped;
         }
-    } catch (const Stop&) {
+    }
+    std::vector<std::span<const ConcreteGenericCall>> dirty_calls;
+    dirty_calls.reserve(dirty_checkers.size());
+    for (const auto& ch : dirty_checkers) {
+        if (ch) {
+            dirty_calls.push_back(ch->concrete_calls());
+        }
+    }
+    if (CheckDirtyDeferredObligations(program, dirty_calls) != SemaBailKind::kNone) {
+        clear_non_cancelled();
         return BodyCheckStatus::Stopped;
     }
+    clear_non_cancelled();
     return BodyCheckStatus::Completed;
 }
 
@@ -757,12 +753,7 @@ SemaBailKind resolve_receiver_view_nonthrowing(Source& source, const Program& pr
 }
 } // namespace
 void resolve_receiver_view(Source& source, const Program& program, Function& f) {
-    if (resolve_receiver_view_nonthrowing(source, program, f) != SemaBailKind::kNone) {
-#if defined(__cpp_exceptions)
-        // Wave R6e: remove once partition/* and ResultBorrows migrate
-        throw Stop{};
-#endif
-    }
+    (void)resolve_receiver_view_nonthrowing(source, program, f);
 }
 std::string format_receiver_view(const Program& program, const Function& f,
                                  const ReceiverView& view) {
@@ -840,43 +831,50 @@ std::optional<SymbolReference> resolve_type_reference(Program& program, size_t u
         }
     } restore{program, program.alias_result_positions, program.root_result_positions};
     program.navigating = true;
-    // Wave R6e: remove catch once ResolveType stops throwing
-    try {
-        // A name that spells a type alias navigates to the alias, not through it to its target
-        // (R3b.4). Only an alias checking resolved: this never resolves one (see above).
-        if (const auto found = FindVisibleAlias(program, unit, name); found && found->alias.resolved) {
-            return describe(found->owner, found->alias);
-        }
-        const auto type = ResolveType(program, unit, Type{name}, {0, 0});
-        if (type.form != Type::Named) {
-            return {};
-        }
-        auto owner = [&](const std::string& module_name) -> const Unit* {
-            for (const auto& candidate : program.units) {
-                if (candidate->module.name == module_name) {
-                    return candidate.get();
-                }
-            }
-            return nullptr;
-        };
-        if (auto found = program.structures->find(type.name); found != program.structures->end()) {
-            if (const auto* defining = owner(found->second->module_name)) {
-                return describe(*defining, *found->second);
+    const ThreadBailKind saved_bail = CurrentThreadBail();
+    ClearThreadBail();
+    struct BailRestore {
+        ThreadBailKind saved;
+        ~BailRestore() {
+            if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+                SetThreadBail(saved);
             }
         }
-        if (auto found = program.enumerations->find(type.name);
-            found != program.enumerations->end() && found->second->type.form == Type::Named) {
-            if (const auto* defining = owner(found->second->module_name)) {
-                return describe(*defining, *found->second);
-            }
+    } bail_restore{saved_bail};
+    // A name that spells a type alias navigates to the alias, not through it to its target
+    // (R3b.4). Only an alias checking resolved: this never resolves one (see above).
+    if (const auto found = FindVisibleAlias(program, unit, name); found && found->alias.resolved) {
+        return describe(found->owner, found->alias);
+    }
+    const auto type = ResolveType(program, unit, Type{name}, {0, 0});
+    if (const ThreadBailKind bail = CurrentThreadBail(); bail != ThreadBailKind::kNone) {
+        if (bail == ThreadBailKind::kStop) {
+            diagnostics.erase(diagnostics.begin() + static_cast<std::ptrdiff_t>(preserved),
+                              diagnostics.end());
         }
-    } catch (const Stop&) {
-        diagnostics.erase(diagnostics.begin() + static_cast<std::ptrdiff_t>(preserved),
-                          diagnostics.end());
-    } catch (const Poisoned&) {
-        // An alias that failed, or never ran, before it resolved has no target to describe
-        // (D201).
         return {};
+    }
+    if (type.form != Type::Named) {
+        return {};
+    }
+    auto owner = [&](const std::string& module_name) -> const Unit* {
+        for (const auto& candidate : program.units) {
+            if (candidate->module.name == module_name) {
+                return candidate.get();
+            }
+        }
+        return nullptr;
+    };
+    if (auto found = program.structures->find(type.name); found != program.structures->end()) {
+        if (const auto* defining = owner(found->second->module_name)) {
+            return describe(*defining, *found->second);
+        }
+    }
+    if (auto found = program.enumerations->find(type.name);
+        found != program.enumerations->end() && found->second->type.form == Type::Named) {
+        if (const auto* defining = owner(found->second->module_name)) {
+            return describe(*defining, *found->second);
+        }
     }
     return {};
 }

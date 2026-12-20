@@ -66,11 +66,15 @@ Type substitute_instance_type(Program& program, const Type& parametric,
         {
             if (program.navigating)
             {
-                // Wave R6e: remove once unmigrated callers check non-throwing bailout
-                throw Poisoned{};
+                RecordThreadPoisoned();
+                return mapped;
             }
             const auto* unit = ActiveCheckingUnit(program);
             ResolveResultShape(program, unit ? *unit : *program.units.front(), *inner, {});
+            if (HasThreadBail())
+            {
+                return mapped;
+            }
         }
         return mapped;
     };
@@ -86,6 +90,10 @@ Type substitute_instance_type(Program& program, const Type& parametric,
             for (const auto& arg : s->second->instance_args)
             {
                 concrete.push_back(argument(arg));
+                if (HasThreadBail())
+                {
+                    return Type{};
+                }
             }
             return MakeTuple(program, s->second->generic_unit, std::move(concrete), s->second->span);
         }
@@ -105,6 +113,10 @@ Type substitute_instance_type(Program& program, const Type& parametric,
     for (const auto& arg : *args)
     {
         concrete.push_back(argument(arg));
+        if (HasThreadBail())
+        {
+            return Type{};
+        }
     }
     return InstantiateType(program, structure, enumeration, std::move(concrete));
 }

@@ -90,6 +90,10 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                 if (!parent)
                 {
                     ResolveBounds(program, unit, f.generics, BoundSite::kFunction);
+                    if (HasThreadBail())
+                    {
+                        return CurrentThreadBail();
+                    }
                 }
                 if (binding != lexicalBinders.end())
                 {
@@ -111,6 +115,10 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                         continue;
                     }
                     parameter.type = ResolveType(program, unit, parameter.type, parameter.span);
+                    if (HasThreadBail())
+                    {
+                        return CurrentThreadBail();
+                    }
                     if (parameter.type.name == "void")
                     {
                         return FailNonThrowing(*unit.source, "E0102", "parameters cannot have type void",
@@ -150,6 +158,10 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                 else
                 {
                     f.result = ResolveType(program, unit, f.result, f.span);
+                    if (HasThreadBail())
+                    {
+                        return CurrentThreadBail();
+                    }
                 }
                 // LC5 (D1032 / D1034): sealed FreshLoan / CarriedView results carry the
                 // referent's loans without needing a named-module special case.

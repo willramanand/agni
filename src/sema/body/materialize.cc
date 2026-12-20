@@ -3,7 +3,6 @@
 #include <cstddef>
 
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "model/declarations.h"
 #include "model/program.h"
 #include "model/type.h"
@@ -36,39 +35,33 @@ bool InstanceMaterializer::Try(Unit& unit,
   const ThreadBailKind saved_bail = CurrentThreadBail();
   ClearThreadBail();
   bool mat_failed = false;
-  try {
-    switch (request.kind) {
-      case DeferredInstanceRequest::Kind::kTuple:
-        (void)MakeTuple(program_, &unit, request.args, request.use_span);
-        break;
-      case DeferredInstanceRequest::Kind::kResultShape:
-        if (request.args.size() == 2) {
-          (void)ResolveResultShape(
-              program_, unit, Type::result(request.args[0], request.args[1]),
-              request.use_span);
-        }
-        break;
-      case DeferredInstanceRequest::Kind::kStructureInstance: {
-        auto it = program_.structures->find(request.template_name);
-        if (it != program_.structures->end()) {
-          (void)InstantiateType(program_, it->second, nullptr, request.args,
-                                &unit, request.use_span);
-        }
-        break;
+  switch (request.kind) {
+    case DeferredInstanceRequest::Kind::kTuple:
+      (void)MakeTuple(program_, &unit, request.args, request.use_span);
+      break;
+    case DeferredInstanceRequest::Kind::kResultShape:
+      if (request.args.size() == 2) {
+        (void)ResolveResultShape(
+            program_, unit, Type::result(request.args[0], request.args[1]),
+            request.use_span);
       }
-      case DeferredInstanceRequest::Kind::kEnumerationInstance: {
-        auto it = program_.enumerations->find(request.template_name);
-        if (it != program_.enumerations->end()) {
-          (void)InstantiateType(program_, nullptr, it->second, request.args,
-                                &unit, request.use_span);
-        }
-        break;
+      break;
+    case DeferredInstanceRequest::Kind::kStructureInstance: {
+      auto it = program_.structures->find(request.template_name);
+      if (it != program_.structures->end()) {
+        (void)InstantiateType(program_, it->second, nullptr, request.args,
+                              &unit, request.use_span);
       }
+      break;
     }
-  } catch (const Stop&) {
-    mat_failed = true;
-  } catch (const Poisoned&) {
-    mat_failed = true;
+    case DeferredInstanceRequest::Kind::kEnumerationInstance: {
+      auto it = program_.enumerations->find(request.template_name);
+      if (it != program_.enumerations->end()) {
+        (void)InstantiateType(program_, nullptr, it->second, request.args,
+                              &unit, request.use_span);
+      }
+      break;
+    }
   }
   if (HasThreadBail()) {
     mat_failed = true;

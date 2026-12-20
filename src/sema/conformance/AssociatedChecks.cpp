@@ -119,10 +119,7 @@ void AssociatedChecks::CheckMarkers(const Program& program)
     m_Markers.clear();
     if (bail != SemaBailKind::kNone)
     {
-#if defined(__cpp_exceptions)
-        // Wave R6e: remove once BodyScheduling.cpp checks SemaBailKind
-        throw Stop{};
-#endif
+        SetThreadBail(bail);
     }
 }
 

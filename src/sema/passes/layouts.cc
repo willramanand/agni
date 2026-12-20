@@ -129,10 +129,7 @@ void CheckResultLayouts(Program& program, Unit& unit, WorkerLayouts* worker) {
       }
     });
     if (outcome.bail != SemaBailKind::kNone) {
-#if defined(__cpp_exceptions)
-      // Wave R6e: remove once BodyScheduling.cpp checks SemaBailKind
-      throw Stop{};
-#endif
+      SetThreadBail(outcome.bail);
       return;
     }
   }

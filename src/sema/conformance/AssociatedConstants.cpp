@@ -52,7 +52,12 @@ auto AssociatedConstType(Program& program, Unit& owner, const Interface& interfa
                             r.span);
             return nullptr;
         }
-        r.resolved = ResolveType(program, owner, r.type, r.span);
+        auto resolved = ResolveType(program, owner, r.type, r.span);
+        if (HasThreadBail())
+        {
+            return nullptr;
+        }
+        r.resolved = std::move(resolved);
     }
     return &*r.resolved;
 }
@@ -125,14 +130,7 @@ auto AssociatedConstants::CheckNonThrowing(Program& program, Unit& unit, Unit* i
 void AssociatedConstants::Check(Program& program, Unit& unit, Unit* interfaceUnit, Interface& interface,
                                 const std::string& written, const std::string& key, const std::string& what, Span span)
 {
-    if (CheckNonThrowing(program, unit, interfaceUnit, interface, written, key, what, span) != SemaBailKind::kNone)
-    {
-        ClearThreadBail();
-#if defined(__cpp_exceptions)
-        // Wave R6g: remove once tests/sema/RegistrationTests.cpp checks SemaBailKind
-        throw Stop{};
-#endif
-    }
+    (void)CheckNonThrowing(program, unit, interfaceUnit, interface, written, key, what, span);
 }
 // R4-11: a `const X.NAME` no conformance of the module claimed names no
 // requirement.

@@ -97,7 +97,12 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
 {
     if (!MentionsRequirementSelf(interface, t))
     {
-        m_Parts.insert_or_assign({&interface, &t}, ResolveType(m_Program, unit, t, span));
+        auto resolved = ResolveType(m_Program, unit, t, span);
+        if (HasThreadBail())
+        {
+            return CurrentThreadBail();
+        }
+        m_Parts.insert_or_assign({&interface, &t}, std::move(resolved));
         return SemaBailKind::kNone;
     }
     if (t.form == Type::Named)
@@ -175,13 +180,7 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
 }
 void RequirementMatcher::Resolve(Unit& unit, const Interface& interface, const Type& t, Span span)
 {
-    if (ResolveNonThrowing(unit, interface, t, span) != SemaBailKind::kNone)
-    {
-#if defined(__cpp_exceptions)
-        // Wave R6e: remove once tests/sema/RequirementsTests.cpp uses ResolveNonThrowing
-        throw Stop{};
-#endif
-    }
+    (void)ResolveNonThrowing(unit, interface, t, span);
 }
 // Whether requirement type `want` (unresolved, in the interface's unit) is
 // `got` (resolved impl type) once Self / Self.Name are the impl's.
@@ -193,7 +192,17 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
         // Unvisited only in an editor root recheck (the interface's unit is not
         // root).
         auto found = m_Parts.find({c.m_Interface, &want});
-        return (found != m_Parts.end() ? found->second : ResolveType(m_Program, *c.m_Owner, want, span)) == got;
+        if (found != m_Parts.end())
+        {
+            return found->second == got;
+        }
+        const Type resolved = ResolveType(m_Program, *c.m_Owner, want, span);
+        if (HasThreadBail())
+        {
+            bail = CurrentThreadBail();
+            return false;
+        }
+        return resolved == got;
     }
     if (want.form == Type::Named && want.args)
     {
@@ -295,10 +304,7 @@ auto RequirementMatcher::Matches(const Function& r, const Function& f, const Req
     const bool ok = MatchesNonThrowing(r, f, c, bail);
     if (bail != SemaBailKind::kNone)
     {
-#if defined(__cpp_exceptions)
-        // Wave R6e: remove once any external caller uses MatchesNonThrowing
-        throw Stop{};
-#endif
+        SetThreadBail(bail);
     }
     return ok;
 }

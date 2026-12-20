@@ -636,51 +636,48 @@ WorkerOutcome Checker::run_speculative_worker(Checker& parent, Function& orig,
 
     const ScopedWorkerContext ctx_guard(ctx);
 
-    try {
-        if (orig.builtin && !parent.unit.shipped_std) {
-            worker.fail_nonthrowing(
-                worker_source, "E0801",
-                "@runtime::builtin attaches to fn declarations in shipped std", orig.span);
-        }
-        if (!worker.aborted() && !parent.unit.shipped_std) {
-            for (const auto& a : orig.annotations) {
-                if (a.space == "runtime" && a.name == "print") {
-                    worker.fail_nonthrowing(
-                        worker_source, "E0801",
-                        "@runtime::print attaches to fn declarations in shipped std", a.span);
-                    break;
-                }
+    if (orig.builtin && !parent.unit.shipped_std) {
+        worker.fail_nonthrowing(
+            worker_source, "E0801",
+            "@runtime::builtin attaches to fn declarations in shipped std", orig.span);
+    }
+    if (!worker.aborted() && !parent.unit.shipped_std) {
+        for (const auto& a : orig.annotations) {
+            if (a.space == "runtime" && a.name == "print") {
+                worker.fail_nonthrowing(
+                    worker_source, "E0801",
+                    "@runtime::print attaches to fn declarations in shipped std", a.span);
+                break;
             }
         }
-        if (!worker.aborted() && !orig.target_features.empty()) {
-            worker.recover_nonthrowing(worker_source,
-                                       [&] { worker.target_feature_declaration(orig); });
+    }
+    if (!worker.aborted() && !orig.target_features.empty()) {
+        worker.recover_nonthrowing(worker_source,
+                                   [&] { worker.target_feature_declaration(orig); });
+    }
+    if (!worker.aborted() && orig.bench && !orig.poisoned) {
+        worker.check_bench_signature(orig);
+    }
+    if (!worker.aborted()) {
+        const Unwind restore(worker);
+        out.checked =
+            worker.recover_nonthrowing(worker_source, [&] { worker.body(*draft); });
+    }
+    if (worker.bail_kind() == BailKind::kDeferred) {
+        br.diagnostics.clear();
+        br.warnings.clear();
+        br.effects.clear();
+        br.instance_requests.clear();
+        out.deferred = true;
+        out.defer_non_instance = ctx.defer_non_instance;
+        out.miss_request = std::move(ctx.miss_request);
+        if (out.miss_request) {
+            br.RecordInstance(*out.miss_request);
         }
-        if (!worker.aborted() && orig.bench && !orig.poisoned) {
-            worker.check_bench_signature(orig);
-        }
-        if (!worker.aborted()) {
-            const Unwind restore(worker);
-            out.checked =
-                worker.recover_nonthrowing(worker_source, [&] { worker.body(*draft); });
-        }
-        if (worker.bail_kind() == BailKind::kDeferred) {
-            br.diagnostics.clear();
-            br.warnings.clear();
-            br.effects.clear();
-            br.instance_requests.clear();
-            out.deferred = true;
-            out.defer_non_instance = ctx.defer_non_instance;
-            out.miss_request = std::move(ctx.miss_request);
-            if (out.miss_request) {
-                br.RecordInstance(*out.miss_request);
-            }
-            return out;
-        }
-        if (worker.bail_kind() == BailKind::kStop) {
-            out.stopped = true;
-        }
-    } catch (const Stop&) {
+        return out;
+    }
+    if (worker.bail_kind() == BailKind::kStop ||
+        worker.bail_kind() == BailKind::kCancelled) {
         out.stopped = true;
     }
 
@@ -1169,6 +1166,11 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                                                 program.enumerations->size());
     }
     associated_checks.CheckMarkers(program);
+    if (HasThreadBail()) {
+        recovery.Stop(CurrentThreadBail());
+        ClearThreadBail();
+        return {};
+    }
     struct ReplaySession {
         Program& owner_;
         BodySummaries* summaries;
@@ -1187,36 +1189,38 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
 
         bool Apply(const RecordedEffect& fx) {
             const size_t unit_idx = summaries->current;
-            try {
-                auto action = replay->Apply(fx, unit_idx);
-                if (auto* call = std::get_if<ReplayGenericCall>(&action)) {
-                    if (unit_idx < checkers.size() && checkers[unit_idx]) {
-                        checkers[unit_idx]->replay_concrete_generic_call(
-                            call->callee, std::move(call->args), call->use, call->callee->span);
-                        if (checkers[unit_idx]->aborted()) {
-                            checkers[unit_idx]->clear_bail();
-                            return false;
-                        }
-                    }
-                    return true;
-                }
-                if (auto* op = std::get_if<ReplayAsyncOperation>(&action)) {
-                    if (op->owner >= checkers.size() || !checkers[op->owner]) {
-                        return false;
-                    }
-                    auto& owner = *owner_.units[op->owner];
-                    EnsureAsyncOperation(owner_, owner, *owner.source, *op->target);
-                    return true;
-                }
-                if (const auto* ok = std::get_if<bool>(&action)) {
-                    return *ok;
-                }
-                return false;
-            } catch (const Stop&) {
-                return false;
-            } catch (const Poisoned&) {
+            auto action = replay->Apply(fx, unit_idx);
+            if (HasThreadBail()) {
+                ClearThreadBail();
                 return false;
             }
+            if (auto* call = std::get_if<ReplayGenericCall>(&action)) {
+                if (unit_idx < checkers.size() && checkers[unit_idx]) {
+                    checkers[unit_idx]->replay_concrete_generic_call(
+                        call->callee, std::move(call->args), call->use, call->callee->span);
+                    if (checkers[unit_idx]->aborted()) {
+                        checkers[unit_idx]->clear_bail();
+                        return false;
+                    }
+                }
+                return true;
+            }
+            if (auto* op = std::get_if<ReplayAsyncOperation>(&action)) {
+                if (op->owner >= checkers.size() || !checkers[op->owner]) {
+                    return false;
+                }
+                auto& owner = *owner_.units[op->owner];
+                EnsureAsyncOperation(owner_, owner, *owner.source, *op->target);
+                if (HasThreadBail()) {
+                    ClearThreadBail();
+                    return false;
+                }
+                return true;
+            }
+            if (const auto* ok = std::get_if<bool>(&action)) {
+                return *ok;
+            }
+            return false;
         }
     } session(program, checkers);
     if (auto* summaries = program.body_summaries) {
@@ -1277,6 +1281,11 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                 return {};
             }
             CheckResultLayouts(program, unit, ActiveWorkerLayouts());
+            if (HasThreadBail()) {
+                recovery.Stop(CurrentThreadBail());
+                ClearThreadBail();
+                return {};
+            }
         }
     } else {
         std::vector<UnitPrefixCapture> prefix_captures(program.units.size());
@@ -1294,27 +1303,22 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                 const PassStep step(progress, unit.module.name);
                 const size_t diag_start = unit.source->diagnostics.size();
                 const size_t warn_start = unit.source->warnings.size();
-                try {
-                    if (!prepare_unit_bodies(unit, index)) {
-                        return std::unexpected(SummaryStale{});
-                    }
-                    if (recovery.stopped()) {
+                if (!prepare_unit_bodies(unit, index)) {
+                    return std::unexpected(SummaryStale{});
+                }
+                if (recovery.stopped()) {
+                    prefix_captures[index].stopped = true;
+                    any_prefix_stopped = true;
+                } else {
+                    checkers[index]->run_serial_prefix(executable && index == 0);
+                    if (checkers[index]->aborted()) {
                         prefix_captures[index].stopped = true;
                         any_prefix_stopped = true;
                     } else {
-                        checkers[index]->run_serial_prefix(executable && index == 0);
-                        if (checkers[index]->aborted()) {
-                            prefix_captures[index].stopped = true;
-                            any_prefix_stopped = true;
-                        } else {
-                            prefix_captures[index].entered = true;
-                            initial_base_symbol = std::max(
-                                initial_base_symbol, checkers[index]->Symbols().NextId() + 1);
-                        }
+                        prefix_captures[index].entered = true;
+                        initial_base_symbol = std::max(
+                            initial_base_symbol, checkers[index]->Symbols().NextId() + 1);
                     }
-                } catch (const Stop&) {
-                    prefix_captures[index].stopped = true;
-                    any_prefix_stopped = true;
                 }
                 prefix_captures[index].Detach(*unit.source, diag_start, warn_start);
                 if (any_prefix_stopped) {
@@ -1519,6 +1523,11 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                     return {};
                 }
                 CheckResultLayouts(program, unit, ActiveWorkerLayouts());
+                if (HasThreadBail()) {
+                    recovery.Stop(CurrentThreadBail());
+                    ClearThreadBail();
+                    return {};
+                }
                 initial_base_symbol =
                     std::max(initial_base_symbol, checkers[index]->Symbols().NextId() + 1);
             }
@@ -1544,6 +1553,11 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
     }
     CheckDeferredBodyObligations(program, phase_units, default_conformance_uses,
                                  deferred_checks);
+    if (HasThreadBail()) {
+        recovery.Stop(CurrentThreadBail());
+        ClearThreadBail();
+        return {};
+    }
     return {};
 }
 

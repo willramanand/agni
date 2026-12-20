@@ -44,13 +44,7 @@ SemaBailKind CheckCallingConventionNonThrowing(const Program& program,
 }
 void CheckCallingConvention(const Program& program, Source& source, Agni::Abi abi,
                             Span span) {
-  if (CheckCallingConventionNonThrowing(program, source, abi, span) !=
-      SemaBailKind::kNone) {
-#if defined(__cpp_exceptions)
-    // Wave R6e: remove once sema/types/resolve.cc migrates to non-throwing
-    throw Stop{};
-#endif
-  }
+  (void)CheckCallingConventionNonThrowing(program, source, abi, span);
 }
 
 bool CStorageFits(Program& program, Unit& unit, const Type& resolved,

@@ -1471,19 +1471,16 @@ void CheckDeferredBodyObligations(Program& program, const PhaseUnits& units,
     {
         program.non_root_body_checks = savedNonRoot;
     }
-    const auto bridge_bail = [](SemaBailKind bail)
+    const auto check_bail = [](SemaBailKind bail)
     {
         if (bail != SemaBailKind::kNone)
         {
-#if defined(__cpp_exceptions)
-            // Wave R6e: remove once BodyScheduling.cpp checks SemaBailKind
-            throw Stop{};
-#endif
+            SetThreadBail(bail);
             return true;
         }
         return false;
     };
-    if (bridge_bail(CheckDefaultConformanceUses(program, defaultConformanceUses, unitChecks, reqsByFn, edgesByFn,
+    if (check_bail(CheckDefaultConformanceUses(program, defaultConformanceUses, unitChecks, reqsByFn, edgesByFn,
                                                 assertsByFn)))
     {
         return;
@@ -1491,7 +1488,7 @@ void CheckDeferredBodyObligations(Program& program, const PhaseUnits& units,
     if (!assertsByFn.empty())
     {
         const VerdictBypassContext assertBypassCtx(program);
-        if (bridge_bail(CheckConcreteStaticAsserts(program, assertsByFn, edgesByFn, &assertBypassCtx,
+        if (check_bail(CheckConcreteStaticAsserts(program, assertsByFn, edgesByFn, &assertBypassCtx,
                                                    [&](const auto& checkCalls)
                                                    {
                                                        for (const auto& entry : unitChecks)
@@ -1515,11 +1512,11 @@ void CheckDeferredBodyObligations(Program& program, const PhaseUnits& units,
                                }
                            }
                        });
-    if (bridge_bail(CurrentThreadBail()))
+    if (check_bail(CurrentThreadBail()))
     {
         return;
     }
-    if (bridge_bail(CheckGenericCExports(program, units, unitChecks, edgesByFn)))
+    if (check_bail(CheckGenericCExports(program, units, unitChecks, edgesByFn)))
     {
         return;
     }

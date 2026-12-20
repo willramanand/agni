@@ -32,6 +32,10 @@ auto ResolveStatic(Program& program, Unit& unit, GlobalDeclaration& g, size_t in
     const DeprecatedSuppressGuard dep_guard(FindDeprecation(g.annotations).has_value());
     g.unit = index;
     g.type = ResolveType(program, unit, *g.annotation, g.span);
+    if (HasThreadBail())
+    {
+        return CurrentThreadBail();
+    }
     if (g.type.contains_ref_struct())
     {
         auto d = diagnostic_rules::error(*unit.source, diagnostic_rules::storage_static_ref_struct, g.span,
@@ -66,6 +70,10 @@ auto ResolveForeignStorage(Program& program, CSymbolTable& cSymbols, Unit& unit,
     }
     const Type& spelled = *g.annotation;
     g.type = ResolveType(program, unit, spelled, g.span);
+    if (HasThreadBail())
+    {
+        return CurrentThreadBail();
+    }
     if (!CStorageFits(program, unit, g.type, spelled))
     {
         if (g.type.is_tuple_type())

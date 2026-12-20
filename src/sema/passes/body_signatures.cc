@@ -143,13 +143,6 @@ void CheckBodySignatures(Program& program, Unit& unit,
     });
   }
   recovery.Propagate(program);
-#if defined(__cpp_exceptions)
-  // Wave R6e: remove once BodyScheduling.cpp checks recovery.stopped()
-  if (recovery.stopped()) {
-    recovery.clear_stopped();
-    throw Stop{};
-  }
-#endif
 }
 
 }  // namespace crux

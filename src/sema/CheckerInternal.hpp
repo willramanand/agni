@@ -320,22 +320,14 @@ class Checker : private FunctionContext {
     // deferred task, or cancellation leaves thread bail set for callers to check aborted().
     template <typename Body>
     bool recover_nonthrowing(Source& source, Body&& body) {
-        PollCancellation();
+        if (PollCancellationNonThrowing()) {
+            RecordThreadCancelled();
+            return false;
+        }
         const auto before = last_failure().count;
         const BailKind saved = CurrentThreadBail();
         ClearThreadBail();
-#if defined(__cpp_exceptions)
-        // Wave R6g: remove catch once inner sema stops throwing
-        try {
-            body();
-        } catch (const Poisoned&) {
-            RecordThreadPoisoned();
-        } catch (const Stop&) {
-            SetThreadBail(BailKind::kStop);
-        }
-#else
         body();
-#endif
         const BailKind bail = CurrentThreadBail();
         if (bail == BailKind::kNone) {
             SetThreadBail(saved);
@@ -1604,15 +1596,6 @@ class Checker : private FunctionContext {
     static void annotation_display_text(const const_eval::Value& v, const Type& type,
                                         const Program& program, std::ostringstream& out);
     template <typename MaskText> void check_user_annotations(const MaskText& mask_text) {
-        const auto bridge_bail = [&]() {
-#if defined(__cpp_exceptions)
-            // Wave R6g: remove once Stop is eliminated globally
-            if (bail_kind() == BailKind::kStop) {
-                clear_bail();
-                throw Stop{};
-            }
-#endif
-        };
         const auto check_list = [&](std::vector<UserAnnotation>& list, uint8_t target_bit,
                                     std::string_view site_kind) {
             std::unordered_set<std::string> seen;
@@ -1758,7 +1741,6 @@ class Checker : private FunctionContext {
             if (!structure.user_annotations.empty()) {
                 check_list(structure.user_annotations, 1U << 0, "struct");
                 if (aborted()) {
-                    bridge_bail();
                     return;
                 }
             }
@@ -1766,7 +1748,6 @@ class Checker : private FunctionContext {
                 if (!f.user_annotations.empty()) {
                     check_list(f.user_annotations, 1U << 2, "field");
                     if (aborted()) {
-                        bridge_bail();
                         return;
                     }
                 }
@@ -1776,7 +1757,6 @@ class Checker : private FunctionContext {
             if (!enumeration.user_annotations.empty()) {
                 check_list(enumeration.user_annotations, 1U << 1, "enum");
                 if (aborted()) {
-                    bridge_bail();
                     return;
                 }
             }
@@ -1787,7 +1767,6 @@ class Checker : private FunctionContext {
                 if (!variant.user_annotations.empty()) {
                     check_list(variant.user_annotations, 1U << 3, "variant");
                     if (aborted()) {
-                        bridge_bail();
                         return;
                     }
                 }
@@ -1795,7 +1774,6 @@ class Checker : private FunctionContext {
                     if (!f.user_annotations.empty()) {
                         check_list(f.user_annotations, 1U << 2, "field");
                         if (aborted()) {
-                            bridge_bail();
                             return;
                         }
                     }
@@ -1806,7 +1784,6 @@ class Checker : private FunctionContext {
             if (!f.poisoned && f.destructor_target.empty() && !f.user_annotations.empty()) {
                 check_list(f.user_annotations, 1U << 4, "fn");
                 if (aborted()) {
-                    bridge_bail();
                     return;
                 }
             }

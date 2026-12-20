@@ -10,7 +10,6 @@
 
 #include "analysis/module_admission.h"
 #include "analysis/recheck.h"
-#include "diagnostics/stop.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/incremental/body_compatibility.h"
@@ -51,33 +50,30 @@ std::optional<StagedBodies> StageBodyChanges(
     item.source = std::make_unique<Source>(
         Source{old_unit.source->path, d.source_text, {}});
     std::vector<Token> new_tokens;
-    // Wave R6e: remove catch once syntax/source stop throwing
-    try {
-      item.source->validate();
-      new_tokens = Lex(*item.source);
-      item.module = Parse(*item.source, new_tokens);
-      if (!item.source->diagnostics.empty()) {
-        return std::nullopt;
-      }
-      Unit tmp_unit;
-      tmp_unit.source = item.source.get();
-      tmp_unit.shipped_std = old_unit.shipped_std;
-      tmp_unit.package_id = old_unit.package_id;
-      tmp_unit.module = std::move(item.module);
-      if (!RefuseStdOnly(tmp_unit)) {
-        return std::nullopt;
-      }
-      std::optional<BuildConfig> pkg_build;
-      SelectTarget(*tmp_unit.source, tmp_unit.module,
-                   program.build.for_package(old_unit.package_id, pkg_build),
-                   item.inactive);
-      if (!old_unit.package_id.empty()) {
-        tmp_unit.module.name = old_unit.package_id + '.' + tmp_unit.module.name;
-      }
-      item.module = std::move(tmp_unit.module);
-    } catch (const Stop&) {
+    if (!item.source->try_validate() || !TryLex(*item.source, new_tokens) ||
+        !TryParse(*item.source, new_tokens, item.module) ||
+        !item.source->diagnostics.empty()) {
       return std::nullopt;
     }
+    Unit tmp_unit;
+    tmp_unit.source = item.source.get();
+    tmp_unit.shipped_std = old_unit.shipped_std;
+    tmp_unit.package_id = old_unit.package_id;
+    tmp_unit.module = std::move(item.module);
+    if (!RefuseStdOnly(tmp_unit)) {
+      return std::nullopt;
+    }
+    std::optional<BuildConfig> pkg_build;
+    if (!TrySelectTarget(
+            *tmp_unit.source, tmp_unit.module,
+            program.build.for_package(old_unit.package_id, pkg_build),
+            item.inactive)) {
+      return std::nullopt;
+    }
+    if (!old_unit.package_id.empty()) {
+      tmp_unit.module.name = old_unit.package_id + '.' + tmp_unit.module.name;
+    }
+    item.module = std::move(tmp_unit.module);
     if (!item.source->diagnostics.empty() ||
         !IsBodyOnlyCompatible(old_unit, *item.source, item.module, new_tokens,
                               item.replaceable_fns)) {

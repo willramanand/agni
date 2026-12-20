@@ -37,25 +37,25 @@ struct AsyncRecoverOutcome {
 
 template <typename Body>
 AsyncRecoverOutcome recover_async_nonthrowing(Source& source, Body&& body) {
-    PollCancellation();
-    const auto before = last_failure().count;
-    bool stopped = false;
-    bool poisoned = false;
-#if defined(__cpp_exceptions)
-    // Wave R6e: remove catch once inner sema/borrow stop throwing
-    try {
-        stopped = !body();
-    } catch (const Poisoned&) {
-        poisoned = true;
-    } catch (const Stop&) {
-        stopped = true;
+    if (PollCancellationNonThrowing()) {
+        RecordThreadCancelled();
+        return {false, true};
     }
-#else
-    stopped = !body();
-#endif
+    const auto before = last_failure().count;
+    const ThreadBailKind saved = CurrentThreadBail();
+    ClearThreadBail();
+    const bool body_ok = body();
+    const ThreadBailKind bail = CurrentThreadBail();
+    if (bail == ThreadBailKind::kCancelled) {
+        return {false, true};
+    }
+    const bool poisoned = bail == ThreadBailKind::kPoisoned;
+    const bool stopped = !body_ok || bail == ThreadBailKind::kStop;
     if (!stopped && !poisoned) {
+        SetThreadBail(saved);
         return {true, false};
     }
+    ClearThreadBail();
     if (poisoned) {
         return {false, false};
     }
@@ -109,7 +109,10 @@ void check_editor_suspensions(Program& program) {
                     function.body = std::move(original);
                 }
             } restore{f, std::exchange(f.body, clone_editor_body(*f.body))};
-            PollCancellation();
+            if (PollCancellationNonThrowing()) {
+                RecordThreadCancelled();
+                return false;
+            }
             async_internal::Transform transform(program, *root.source, f);
             transform.check_suspensions({});
             return !transform.aborted();
@@ -121,12 +124,7 @@ void check_editor_suspensions(Program& program) {
             }
         }
     }
-    if (failed) {
-#if defined(__cpp_exceptions)
-        // Wave R6e: remove once callers migrate to non-throwing
-        throw Stop{};
-#endif
-    }
+    (void)failed;
 }
 
 static void fail_recursive_async(Source& source, const Function& f) {
@@ -216,22 +214,13 @@ void async_transform(Program& program, bool root_only, OriginCounters counters) 
         with_merged_diagnostics(*program.units.front()->source, program.units,
                                 [&] { ok = transform_bodies_nonthrowing(program, false, counters); });
     }
-    if (!ok) {
-#if defined(__cpp_exceptions)
-        // Wave R6e: remove once callers migrate to non-throwing
-        throw Stop{};
-#endif
-    }
+    (void)ok;
 }
 void async_transform_instance(Program& program, Source& source, Function& f,
                               OriginCounters counters) {
     async_internal::Transform transform(program, source, f);
     transform.run(counters);
     if (transform.aborted()) {
-#if defined(__cpp_exceptions)
-        // Wave R6e: remove once callers migrate to non-throwing
-        throw Stop{};
-#endif
         return;
     }
     std::set<const Structure*> open;
@@ -239,10 +228,6 @@ void async_transform_instance(Program& program, Source& source, Function& f,
     for (const auto& field : f.async_op->fields) {
         if (async_internal::frame_holds_self(field.type, *f.async_op, open, program)) {
             fail_recursive_async(source, f);
-#if defined(__cpp_exceptions)
-            // Wave R6e: remove once callers migrate to non-throwing
-            throw Stop{};
-#endif
             return;
         }
     }

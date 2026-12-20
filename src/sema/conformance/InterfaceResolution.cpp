@@ -163,6 +163,10 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
             return bail_out(FailNonThrowing(source, "E0102", "interface type arguments are types", span));
         }
         auto resolved = ResolveType(program, unit, argument.type, span);
+        if (HasThreadBail())
+        {
+            return bail_out(CurrentThreadBail());
+        }
         instanceArguments.push_back(resolved);
         if (auto s = program.structures->find(resolved.name); s != program.structures->end())
         {
@@ -205,6 +209,10 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
                 }
             }
             resolved = ResolveType(program, *declaring, fallback, span);
+            if (HasThreadBail())
+            {
+                return bail_out(CurrentThreadBail());
+            }
         }
         instanceArguments.push_back(resolved);
         arguments.emplace(interface->generics[i].name, std::move(resolved));

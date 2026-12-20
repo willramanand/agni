@@ -118,12 +118,7 @@ void ValidateFnBoundLending(Source& source, const GenericParam& p,
         "'from' requires a borrowed result", "declare-source",
         "Remove `from self` when the callable result owns its data.", "self");
   }
-  if (bail != SemaBailKind::kNone) {
-#if defined(__cpp_exceptions)
-    // Wave R6e: remove once sema/generics/bounds.cc migrates to non-throwing
-    throw Stop{};
-#endif
-  }
+  (void)bail;
 }
 
 // R4d d3 slice 2 (D747): a closure type argument holds the closure's loans, so

@@ -38,31 +38,19 @@ struct RecoverOutcome {
 
 template <typename Body>
 RecoverOutcome RecoverNonThrowing(Source& source, Body&& body) {
-  PollCancellation();
+  if (PollCancellationNonThrowing()) {
+    RecordThreadCancelled();
+    return {false, SemaBailKind::kCancelled};
+  }
   const auto before = last_failure().count;
   const ThreadBailKind saved = CurrentThreadBail();
   ClearThreadBail();
   SemaBailKind bail = SemaBailKind::kNone;
-#if defined(__cpp_exceptions)
-  // Wave R6g: remove catch once inner sema stops throwing
-  try {
-    if constexpr (std::is_same_v<std::invoke_result_t<Body&>, SemaBailKind>) {
-      bail = body();
-    } else {
-      body();
-    }
-  } catch (const Poisoned&) {
-    bail = SemaBailKind::kPoisoned;
-  } catch (const Stop&) {
-    bail = SemaBailKind::kStop;
-  }
-#else
   if constexpr (std::is_same_v<std::invoke_result_t<Body&>, SemaBailKind>) {
     bail = body();
   } else {
     body();
   }
-#endif
   if (bail == SemaBailKind::kNone) {
     bail = CurrentThreadBail();
   }

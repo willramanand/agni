@@ -246,6 +246,10 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
                 }
                 shape.args = std::move(args);
                 f.method_type = ResolveType(program, unit, shape, f.span);
+                if (HasThreadBail())
+                {
+                    return CurrentThreadBail();
+                }
             }
             for (const auto& field : enumeration ? no_fields : structure->fields)
             {

@@ -122,6 +122,10 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                                    field.span);
                         }
                         field.type = ResolveType(program, *unit, field.type, field.span);
+                        if (HasThreadBail())
+                        {
+                            return CurrentThreadBail();
+                        }
                         // R4b b6 (spec 6): borrowed fields only in a `ref struct`; a ref
                         // struct value only in another ref struct (E0207).
                         const auto fail_ref_struct_field =
@@ -283,6 +287,10 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                     {
                         *enumeration.repr_type =
                             ResolveType(program, *unit, *enumeration.repr_type, enumeration.repr_span);
+                        if (HasThreadBail())
+                        {
+                            return CurrentThreadBail();
+                        }
                         if (!IsBackingInteger(*enumeration.repr_type))
                         {
                             return FailNonThrowing(*unit->source, "E0102",
@@ -346,6 +354,10 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                                        field.span);
                             }
                             field.type = ResolveType(program, *unit, field.type, field.span);
+                            if (HasThreadBail())
+                            {
+                                return CurrentThreadBail();
+                            }
                             if (variant.wraps)
                             {
                                 if (const auto bail = CheckWrapTarget(*unit->source, field);

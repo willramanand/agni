@@ -343,13 +343,7 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
   // old_unit.source state.
   Source old_lex_src{old_unit.source->path, old_unit.source->text, {}};
   std::vector<Token> old_tokens;
-  // Wave R6e: remove catch once Lex stops throwing
-  try {
-    old_tokens = Lex(old_lex_src);
-  } catch (const Stop&) {
-    return false;
-  }
-  if (!old_lex_src.diagnostics.empty()) {
+  if (!TryLex(old_lex_src, old_tokens) || !old_lex_src.diagnostics.empty()) {
     return false;
   }
   return SameTokensOutsideBodies(*old_unit.source, old_tokens, old_bodies,

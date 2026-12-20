@@ -1829,7 +1829,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         } else {
             const int field_id = symbols_.FreshId(st.span);
             if (aborted() || field_id < 0) {
-                return;
+                return false;
             }
             field_param.name = "$field$" + std::to_string(field_id);
             field_param.span = st.span;

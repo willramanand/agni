@@ -228,6 +228,10 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                                                a.span);
                     }
                     auto assoc_type = ResolveType(program, unit, *a.type, a.span);
+                    if (HasThreadBail())
+                    {
+                        return CurrentThreadBail();
+                    }
                     a.resolved = assoc_type;
                     if (!c.m_Types.emplace(a.name, assoc_type).second)
                     {
@@ -691,6 +695,10 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                     structure ? structure->generics : (enumeration ? enumeration->generics : none);
                 const TypeParameters scope(program, scope_generics);
                 d.resolved = ResolveType(program, unit, d.type, d.span);
+                if (HasThreadBail())
+                {
+                    return CurrentThreadBail();
+                }
                 // A bound's `T.Name` maps the template's parameters (bare `T` or compound
                 // `Pair<T>`) to the instance's arguments (project_associated, is1-a7).
                 if (!entry.m_Bindings.m_Types.emplace(d.name, *d.resolved).second ||

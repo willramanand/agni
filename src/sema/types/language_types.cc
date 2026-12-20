@@ -30,7 +30,7 @@ Type LangItemType(const Program& program, LangItem id, Source& source,
                   Span span) {
   const auto* declaration = RequireLangStruct(program, id, source, span);
   if (HasThreadBail() || !declaration) {
-    return Type{};
+    return {};
   }
   return declaration->type;
 }
