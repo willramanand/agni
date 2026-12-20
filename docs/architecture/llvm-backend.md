@@ -1,7 +1,9 @@
 # LLVM emission and ownership
 
-`agni_llvm` compiles modules to native objects or ThinLTO bitcode. Its only
-compiler library dependency is `crux_frontend`. The application, backend and
+> Status — implemented. Reviewed at `c81977860`.
+
+`agni_llvm` compiles modules to native objects or ThinLTO bitcode. It links the
+front end and the independent `agni_lowering` library. The application, backend and
 focused LLVM tests use the vendored C headers privately. `GetLlvmApi()` resolves
 the selected LLVM library on demand through the table in
 `src/backend/llvm/llvm_api.inc`. The native linker and fast x64 emitter have no

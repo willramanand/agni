@@ -39,12 +39,12 @@ G0.3 recommends **`import c "<header>" [as <alias>];`** as the primary source sy
 **Why `import c "<header>" as <alias>;` is preferred:**
 - Matches Agni's existing module import grammar (`src/parser.cpp` `import std::io as io;`), avoiding ad-hoc nested macro syntax.
 - Makes all C symbols visible through an explicit namespace (`zlib::zng_deflate`, `sqlite::sqlite3_open_v2`) so multiple C headers never pollute the calling module scope.
-- Fits cleanly into `agni lsp` hover, completion, and go-to-definition (`banner_from` source origin metadata in `src/bind_c/bind_c.hpp`).
+- Fits cleanly into `agni lsp` hover, completion, and go-to-definition (`kBannerFrom` source origin metadata in `src/ffi/bind_c/bind_c.h`).
 
 Every imported `extern C fn` call, imported C function-pointer invocation, `c union` field read, and raw pointer dereference stays `unsafe` (`E0830`), enforcing the core safety invariant: raw C header bindings are ergonomic to consume, while safe Agni facades encapsulate lifetimes, null checks, and error translation.
 
 Header paths are untrusted input:
-- Local header specifiers (`import c "include/foo.h"`) MUST satisfy `safe_relative_path` (`src/bind_c/manifest.hpp`: normalized `/`-separated path; no `..`, leading `/`, backslash, drive colon, or UNC path).
+- Local header specifiers (`import c "include/foo.h"`) MUST satisfy `SafeRelativePath` (`src/ffi/bind_c/manifest.h`: normalized `/`-separated path; no `..`, leading `/`, backslash, drive colon, or UNC path).
 - System-rooted specifiers (`import c "<vulkan/vulkan_core.h>"`) resolve strictly inside declared `system_includes`, `pkg_config` roots, or `clang_builtins`.
 - Every transitively `#include`d file opened during parsing is canonicalized (`fs::canonical`) and confined to the allowed roots for that import; any file outside confinement aborts translation without writing output.
 
@@ -160,7 +160,7 @@ All manifest values remain untrusted input governed by strict bounds (extending 
 When a package (or `stdlib`) declares `[c-source.<name>]` entries or stages built C artifacts in `<build_root>/vendor-stage/<lib>/include` (already established by `CMakeLists.txt` `AGNI_VENDOR_STAGE` for `argon2`, `aws-lc`, `blake3`, `c-ares`, `llhttp`, `lz4`, `nghttp2`, `ngtcp2`, `sqlite`, `zlib-ng`, `zstd`):
 - Any package-local `[c-source.<name>]` `headers` / `includes` directories and `<dep>/include` directories from `vendor-stage` are automatically appended to the effective `include_dirs` list in deterministic dependency order.
 - Libraries produced by `[c-source.<name>]` are automatically linked without duplicating `libs` entries.
-- Header resolution runs in a deterministic fixed search order: calling file's directory -> `[c-interop].include_dirs` -> auto-discovered `[c-source]` / `vendor-stage` dirs -> `[c-interop].system_includes` -> root `pkg_config` dirs -> `clang_builtins`, with transitive inclusion confined to these canonical roots (`safe_relative_path` enforced on every entry header).
+- Header resolution runs in a deterministic fixed search order: calling file's directory -> `[c-interop].include_dirs` -> auto-discovered `[c-source]` / `vendor-stage` dirs -> `[c-interop].system_includes` -> root `pkg_config` dirs -> `clang_builtins`, with transitive inclusion confined to these canonical roots (`SafeRelativePath` enforced on every entry header).
 
 ---
 
@@ -175,7 +175,7 @@ CMake configures the Clang driver with `AGNI_CLANG` and the shared library with 
 
 ### 4.2 Tier 1 Type, Layout, and Constant Mapping
 
-Tier 1 covers the portable C ABI subset verified against clang codegen (`docs/manual/17-c-interop.md`, `src/bind_c/bind_c.cpp`):
+Tier 1 covers the portable C ABI subset verified against clang codegen (`docs/manual/17-c-interop.md`, `src/ffi/bind_c/bind_c.cc`):
 
 | C Construct | Target-Aware Agni Emission | Notes |
 |---|---|---|
@@ -214,7 +214,7 @@ Constructs outside Tier 1 **never silently miscompile**:
    - `long double`, bit-fields in unions, and packed unions.
 2. **Escape hatches (always supported):**
    - **Tiny C shim via `[c-source.<name>]`:** Wrap complex C macros or `static inline` helpers into plain C functions in 10 lines of C compiled alongside the package.
-   - **Overlay annotations (`src/bind_c/overlay.hpp`):** Supply explicit SAL/nonnull/COM/type overrides when headers lack annotations.
+   - **Overlay annotations (`src/ffi/bind_c/overlay.h`):** Supply explicit SAL/nonnull/COM/type overrides when headers lack annotations.
    - **Manual `extern C fn`:** Always remains valid for single symbols, inline assembly shims, or esoteric ABIs.
 
 ---
@@ -233,7 +233,7 @@ Generated modules are stored under `.agni/cimport/` (project root state director
 ```
 
 The 64-hex BLAKE3 request `<hash>` determines the cache filename **without** needing transitive `#include` discovery upfront, hashing:
-1. `generator_version` (`src/bind_c/manifest.hpp`).
+1. `kGeneratorVersion` (`src/ffi/bind_c/manifest.h`).
 2. Canonical target triple (e.g., `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`).
 3. Validated `<header>` specifier + canonical calling directory (for relative header resolution).
 4. Canonical `[c-interop]` options digest (`defines`, confined `include_dirs`/`system_includes` roots, `clang_builtins`, `strip_prefix`, `dylib_table`, resolved `pkg_config` flags) + optional overlay file `text_digest()`.
