@@ -49,8 +49,8 @@ set_tests_properties(cache-records PROPERTIES LABELS fast)
 
 # Replay stored input probes independently of the compiler and build cache.
 add_executable(agni-filesystem-probe-tests
-  tests/source/filesystem_probe_test.cc src/source/filesystem_probe.cc src/hash.cpp)
-target_link_libraries(agni-filesystem-probe-tests PRIVATE agni_platform crux_blake3)
+  tests/source/filesystem_probe_test.cc src/source/filesystem_probe.cc)
+target_link_libraries(agni-filesystem-probe-tests PRIVATE agni_platform agni_cache_hash)
 target_compile_options(agni-filesystem-probe-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME filesystem-probes COMMAND agni-filesystem-probe-tests
   "${CMAKE_CURRENT_BINARY_DIR}/filesystem-probes")
@@ -87,12 +87,13 @@ target_compile_options(agni-interner-tests PRIVATE -Wall -Wextra -Wconversion -W
 add_test(NAME interner COMMAND agni-interner-tests)
 set_tests_properties(interner PROPERTIES LABELS fast)
 
-add_executable(crux-type-tests tests/syntax/type_parser_test.cc src/model/arena.cc src/source/source_file.cc src/support/parse_count.cc src/protocol/json_string.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/source/source_limits.cc src/diagnostic_render.cpp src/diagnostic_index.cpp src/progress.cpp src/hash.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/types.cc src/syntax/expressions.cc src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/target.cpp src/syntax/selection.cc src/stack.cpp)
+add_executable(crux-type-tests tests/syntax/type_parser_test.cc src/source/source_file.cc src/support/parse_count.cc src/protocol/json_string.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/diagnostic_render.cpp src/diagnostic_index.cpp src/progress.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/types.cc src/syntax/expressions.cc src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/target.cpp src/syntax/selection.cc)
 target_sources(crux-type-tests PRIVATE tests/syntax/parser_test.cc
   src/syntax/path_spans.cc tests/syntax/path_spans_test.cc
   tests/syntax/annotations_test.cc tests/base/depth_limits_test.cc)
 target_include_directories(crux-type-tests PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(crux-type-tests PRIVATE agni_base agni_platform Threads::Threads crux_blake3)
+target_link_libraries(crux-type-tests PRIVATE agni_base agni_platform Threads::Threads
+  agni_ast_arena agni_stack agni_cache_hash)
 target_compile_options(crux-type-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 if(WIN32)
   target_link_options(crux-type-tests PRIVATE "LINKER:/STACK:8388608")
@@ -323,7 +324,12 @@ target_compile_options(agni-snapshot-format-tests PRIVATE -Wall -Wextra -Wconver
 add_test(NAME snapshot-format COMMAND agni-snapshot-format-tests)
 
 add_executable(agni-syntax-codec-wire-tests tests/cache/syntax_codec_wire_test.cc)
-target_link_libraries(agni-syntax-codec-wire-tests PRIVATE crux_frontend)
+target_link_libraries(agni-syntax-codec-wire-tests PRIVATE agni_syntax_codec)
+if(WIN32)
+  target_link_options(agni-program-tables-tests PRIVATE "LINKER:/STACK:8388608")
+  target_link_options(agni-syntax-codec-wire-tests PRIVATE "LINKER:/STACK:8388608")
+  target_link_libraries(agni-syntax-codec-wire-tests PRIVATE "${CRUX_BUILTINS}")
+endif()
 target_compile_options(agni-syntax-codec-wire-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME syntax-codec-wire COMMAND agni-syntax-codec-wire-tests)
 

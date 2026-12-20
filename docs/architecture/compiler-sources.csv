@@ -3,7 +3,6 @@ src/analysis_session.cpp,src/analysis_session.cpp,analysis,src/analysis/analysis
 src/analysis_session.hpp,src/analysis_session.hpp,analysis,src/analysis/analysis_session.h,6,all,,relocate or retain
 src/arch_intrinsics.cpp,src/arch_intrinsics.cpp,target,src/target/arch_intrinsics.cc,3,all,crux_frontend,relocate or retain
 src/arch_intrinsics.hpp,src/arch_intrinsics.hpp,target,src/target/arch_intrinsics.h,3,all,,relocate or retain
-src/arena.cpp,src/model/arena.cc,model,src/model/arena.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/arena.hpp,src/model/arena.h,model,src/model/arena.h,3,all,,relocate or retain
 src/associated_projection.hpp,src/associated_projection.hpp,sema,src/sema/associated_projection.h,6,all,,relocate or retain
 src/async_checks.hpp,src/async_checks.hpp,sema,src/sema/async_checks.h,6,all,,relocate or retain
@@ -140,7 +139,6 @@ src/formatter.hpp,src/formatter.hpp,format,src/format/formatter.h,5,all,,relocat
 src/formatter_config.cpp,src/formatter_config.cpp,format,src/format/formatter_config.cc,5,all,crux_frontend,relocate or retain
 src/git_source.cpp,src/git_source.cpp,package,src/package/git_source.cc,5,all,crux_tool,relocate or retain
 src/git_source.hpp,src/git_source.hpp,package,src/package/git_source.h,5,all,,relocate or retain
-src/hash.cpp,src/hash.cpp,base,src/base/hash.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/hash.hpp,src/hash.hpp,base,src/base/hash.h,3,all,,relocate or retain
 src/import_insertion.hpp,src/import_insertion.hpp,analysis,src/analysis/import_insertion.h,6,all,,relocate or retain
 src/interner.cpp,src/base/interner.cc,base,src/base/interner.cc,2,all,crux-type-tests crux_frontend,relocate or retain
@@ -243,7 +241,6 @@ src/runtime_embed.cpp,src/runtime_embed.cpp,runtime,src/runtime/runtime_embed.cc
 src/runtime_embed.hpp,src/runtime_embed.hpp,runtime,src/runtime/runtime_embed.h,3,all,,relocate or retain
 src/source.cpp,src/source/source_file.cc,source,src/source/source_file.cc,3,all,crux-type-tests crux_frontend,split by responsibility
 src/source_plan.cpp,src/source_plan.cpp,modules,src/modules/source_plan.cc,5,all,crux_frontend,relocate or retain
-src/stack.cpp,src/stack.cpp,base/concurrency,src/base/concurrency/stack.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/stack.hpp,src/stack.hpp,base/concurrency,src/base/concurrency/stack.h,3,all,,relocate or retain
 src/stage_timer.hpp,src/stage_timer.hpp,driver,src/driver/stage_timer.h,5,all,,relocate or retain
 src/stdlib_cache.cpp,src/stdlib_cache.cpp,cache,src/cache/stdlib_cache.cc,7,all,crux_codegen,relocate or retain
@@ -318,7 +315,6 @@ src/crux.hpp,src/syntax/trivia.h,syntax,src/syntax/trivia.h,3,all,,extract synta
 src/crux.hpp,src/syntax/lexer.h,syntax,src/syntax/lexer.h,3,all,,extract syntax contracts
 src/crux.hpp,src/syntax/layout.h,syntax,src/syntax/layout.h,3,all,,extract syntax contracts
 src/source.cpp,src/base/cancellation.cc,base,src/base/cancellation.cc,3,all,,extract base contracts
-src/source.cpp,src/source/source_limits.cc,source,src/source/source_limits.cc,3,all,,extract source contracts
 src/crux.hpp,src/model/traits.h,model,src/model/traits.h,3,all,,extract model contracts
 src/crux.hpp,src/model/type_name.h,model,src/model/type_name.h,3,all,,extract model contracts
 src/crux.hpp,src/model/type.h,model,src/model/type.h,3,all,,extract model contracts
@@ -677,11 +673,15 @@ src/std_snapshot.cpp,src/cache/snapshot/snapshot_store.cc,cache/snapshot,src/cac
 src/main.cpp,src/driver/artifact_validation.cc,driver,src/driver/artifact_validation.cc,5,all,,Object reuse and link product validation
 src/main.cpp,src/driver/artifact_validation.h,driver,src/driver/artifact_validation.h,5,all,,Object reuse and link product validation
 src/ast_codec.hpp,src/cache/snapshot/syntax_traits.h,cache/snapshot,src/cache/snapshot/syntax_traits.h,7,all,,split by responsibility
-src/ast_codec.cpp,src/cache/snapshot/syntax_codec.cc,cache/snapshot,src/cache/snapshot/syntax_codec.cc,7,all,crux_frontend,split by responsibility
-src/ast_codec.cpp,src/cache/snapshot/syntax_writer.cc,cache/snapshot,src/cache/snapshot/syntax_writer.cc,7,all,crux_frontend,split by responsibility
-src/ast_codec.cpp,src/cache/snapshot/syntax_reader.cc,cache/snapshot,src/cache/snapshot/syntax_reader.cc,7,all,crux_frontend,split by responsibility
 src/ast_codec.hpp,src/cache/snapshot/syntax_codec.h,cache/snapshot,src/cache/snapshot/syntax_codec.h,7,all,,split by responsibility
 src/main.cpp,src/driver/artifact_publication.cc,driver,src/driver/artifact_publication.cc,5,all,,Object store and manifest publication
 src/main.cpp,src/driver/artifact_publication.h,driver,src/driver/artifact_publication.h,5,all,,Object store and manifest publication
 src/main.cpp,src/driver/build_metadata.cc,driver,src/driver/build_metadata.cc,5,all,,Module fingerprints and build records
 src/main.cpp,src/driver/build_metadata.h,driver,src/driver/build_metadata.h,5,all,,Module fingerprints and build records
+src/arena.cpp,src/model/arena.cc,model,src/model/arena.cc,3,all,agni_ast_arena,relocate or retain
+src/ast_codec.cpp,src/cache/snapshot/syntax_codec.cc,cache/snapshot,src/cache/snapshot/syntax_codec.cc,7,all,agni_syntax_codec,split by responsibility
+src/ast_codec.cpp,src/cache/snapshot/syntax_writer.cc,cache/snapshot,src/cache/snapshot/syntax_writer.cc,7,all,agni_syntax_codec,split by responsibility
+src/ast_codec.cpp,src/cache/snapshot/syntax_reader.cc,cache/snapshot,src/cache/snapshot/syntax_reader.cc,7,all,agni_syntax_codec,split by responsibility
+src/hash.cpp,src/hash.cpp,base,src/base/hash.cc,3,all,agni_cache_hash,relocate or retain
+src/stack.cpp,src/stack.cpp,base/concurrency,src/base/concurrency/stack.cc,3,all,agni_stack,relocate or retain
+src/source.cpp,src/source/source_limits.cc,source,src/source/source_limits.cc,3,all,agni_stack,extract source contracts
