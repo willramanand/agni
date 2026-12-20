@@ -9,7 +9,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -140,7 +139,7 @@ int FileSession::Execute(FileAttempt attempt) {
     source.fail("E0005", "source input must be a regular file", {0, 0});
   }
   if (entry.status != BoundedRead::kOk) {
-    throw std::runtime_error("cannot read " + file_request.input.string());
+    source.fail("E9000", "cannot read " + file_request.input.string(), {0, 0});
   }
   source.text = std::move(entry.text);
   active = "syntax";
@@ -228,14 +227,31 @@ int FileSession::Execute(FileAttempt attempt) {
   // per slot) are orphaned by the new name.
   const auto slot = slot_for(file_request.output);
   check_cache_links(file_request.cache_root, slot);
+  auto abs_path = [](const fs::path& p) {
+    std::error_code ec;
+    const auto abs = fs::absolute(p, ec);
+    return ec ? p : abs;
+  };
   output_lock.emplace(
-      fs::absolute(file_request.output).parent_path() /
+      abs_path(file_request.output).parent_path() /
       ("." + file_request.output.filename().string() + (".agni-lock")));
-  auto cache = fs::absolute(file_request.cache_root / slot);
-  fs::create_directories(cache);
-  const auto object_directory =
-      fs::absolute(file_request.cache_root / "objects");
-  fs::create_directories(object_directory);
+  auto cache = abs_path(file_request.cache_root / slot);
+  std::error_code dir_ec;
+  fs::create_directories(cache, dir_ec);
+  if (dir_ec) {
+    source.fail("E9000",
+                "cannot create cache directory " + cache.string() + ": " +
+                    dir_ec.message(),
+                {0, 0});
+  }
+  const auto object_directory = abs_path(file_request.cache_root / "objects");
+  fs::create_directories(object_directory, dir_ec);
+  if (dir_ec) {
+    source.fail("E9000",
+                "cannot create object cache directory " +
+                    object_directory.string() + ": " + dir_ec.message(),
+                {0, 0});
+  }
   PartitionInputs inputs;
   auto prepared_cgus =
       inputs.Prepare(file_request, file_plan, program, input_probe, warm,
@@ -338,7 +354,14 @@ int FileSession::Execute(FileAttempt attempt) {
                staged_runtime = staging.path / "panic.o",
                staged_int128 = staging.path / "builtins.a";
     if (file_request.emit_llvm) {
-      fs::create_directories(staged_irs);
+      std::error_code ir_ec;
+      fs::create_directories(staged_irs, ir_ec);
+      if (ir_ec) {
+        source.fail("E9000",
+                    "cannot create staged IR directory " + staged_irs.string() +
+                        ": " + ir_ec.message(),
+                    {0, 0});
+      }
     }
     // Linked beside the output so the final rename stays on one volume, at a
     // fixed name (reproducible debug PDB + exe, D507) unless a foreign entry
@@ -434,7 +457,15 @@ int FileSession::Execute(FileAttempt attempt) {
         ReadBounded(file_request.header_path, library_header.text.size() + 1);
     if (current.status != BoundedRead::kOk ||
         current.text != library_header.text) {
-      fs::create_directories(file_request.header_path.parent_path());
+      std::error_code hdr_ec;
+      fs::create_directories(file_request.header_path.parent_path(), hdr_ec);
+      if (hdr_ec) {
+        source.fail("E9000",
+                    "cannot create header directory " +
+                        file_request.header_path.parent_path().string() + ": " +
+                        hdr_ec.message(),
+                    {0, 0});
+      }
       ReplaceFileContents(file_request.header_path, library_header.text);
     }
   }

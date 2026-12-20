@@ -61,8 +61,7 @@ std::string CanonicalEnvKey(std::string_view key) {
 // environment. Stop any progress writer before detaching its output.
 class DaemonRequestGuard {
  public:
-  DaemonRequestGuard(ProcessPriority priority, bool& reusable)
-      : priority_(priority), reusable_(reusable) {}
+  explicit DaemonRequestGuard(ProcessPriority priority) : priority_(priority) {}
   DaemonRequestGuard(const DaemonRequestGuard&) = delete;
   DaemonRequestGuard& operator=(const DaemonRequestGuard&) = delete;
 
@@ -77,21 +76,12 @@ class DaemonRequestGuard {
     progress::stop();
     progress::set_capture_stderr(false);
     SetStderrIsTerminalOverride(std::nullopt);
-    try {
-      SetProcessPriority(priority_);
-    } catch (...) {
-      reusable_ = false;
-    }
-    try {
-      ResetCompilerGlobals();
-    } catch (...) {
-      reusable_ = false;
-    }
+    SetProcessPriority(priority_);
+    ResetCompilerGlobals();
   }
 
  private:
   ProcessPriority priority_;
-  bool& reusable_;
 };
 
 }  // namespace
@@ -168,13 +158,16 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
       RequestScope scope(reusable);
       scope.Capture(out_buf, err_buf);
       auto cwd_error = scope.EnterDirectory(std::filesystem::path(req.cwd));
-      scope.ApplyEnvironment(baseline_env, forwarded);
-      DaemonRequestGuard guard(daemon_priority, reusable);
+      auto env_result = scope.ApplyEnvironment(baseline_env, forwarded);
+      DaemonRequestGuard guard(daemon_priority);
       guard.Begin(req.stderr_tty);
       if (cwd_error) {
         std::cerr << tool_name
                   << ": error: cannot change working directory to '" << req.cwd
                   << "': " << cwd_error.message() << '\n';
+        resp.exit_code = 1;
+      } else if (!env_result) {
+        std::cerr << tool_name << ": error: " << env_result.error() << '\n';
         resp.exit_code = 1;
       } else if (native_tools::loaded_identity() != native_identity) {
         // A user-provided socket bypasses the computed endpoint key.
@@ -193,6 +186,7 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
           cargv.push_back(a.data());
         }
         cargv.push_back(nullptr);
+        // Wave R6: boundary catch for exceptions from out-of-scope layers.
         try {
           resp.exit_code = crux::run_on_frontend_stack([&] {
             return RunWithSummaryRetry(

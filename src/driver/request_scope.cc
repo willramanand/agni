@@ -1,10 +1,11 @@
 #include "driver/request_scope.h"
 
+#include <expected>
 #include <filesystem>
 #include <ios>
 #include <iostream>
 #include <sstream>
-#include <stdexcept>
+#include <string>
 #include <system_error>
 
 #include "platform/environment.h"
@@ -47,8 +48,8 @@ std::error_code RequestScope::EnterDirectory(
   return error;
 }
 
-void RequestScope::ApplyEnvironment(const ForwardedEnvironment& baseline,
-                                    const ForwardedEnvironment& request) {
+std::expected<void, std::string> RequestScope::ApplyEnvironment(
+    const ForwardedEnvironment& baseline, const ForwardedEnvironment& request) {
   // Complete every allocation for the undo log before mutating the process.
   // Windows conversion is done here too, never during stack unwinding.
   restore_.reserve(baseline.size() + request.size());
@@ -62,14 +63,15 @@ void RequestScope::ApplyEnvironment(const ForwardedEnvironment& baseline,
   }
   for (const auto& [key, variable] : baseline) {
     if (!request.contains(key) && !ProcessVariable(variable.first).Apply()) {
-      throw std::runtime_error("cannot clear forwarded process variable");
+      return std::unexpected("cannot clear forwarded process variable");
     }
   }
   for (const auto& [key, variable] : request) {
     if (!ProcessVariable(variable.first, variable.second).Apply()) {
-      throw std::runtime_error("cannot set forwarded process variable");
+      return std::unexpected("cannot set forwarded process variable");
     }
   }
+  return {};
 }
 
 void RequestScope::DiscardOutput() {
@@ -97,12 +99,8 @@ RequestScope::~RequestScope() {
   }
   if (!directory_.empty()) {
     std::error_code error;
-    try {
-      std::filesystem::current_path(directory_, error);
-      if (error) {
-        reusable_ = false;
-      }
-    } catch (...) {
+    std::filesystem::current_path(directory_, error);
+    if (error) {
       reusable_ = false;
     }
   }

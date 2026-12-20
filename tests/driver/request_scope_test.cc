@@ -67,12 +67,15 @@ void CheckRollback(const fs::path& child) {
         throw Interrupted{};
       }
       if (stage == 2) {
-        scope.ApplyEnvironment(baseline, {});
+        Require(static_cast<bool>(scope.ApplyEnvironment(baseline, {})),
+                "apply empty");
         Require(!crux::EnvironmentValue(kVariable), "unset");
         throw Interrupted{};
       }
-      scope.ApplyEnvironment(baseline, {{kVariable, {kVariable, "new"}},
-                                        {kExtra, {kExtra, "temporary"}}});
+      Require(static_cast<bool>(scope.ApplyEnvironment(
+                  baseline, {{kVariable, {kVariable, "new"}},
+                             {kExtra, {kExtra, "temporary"}}})),
+              "apply updated");
       Require(crux::EnvironmentValue(kVariable) == "new", "replace");
       Require(crux::EnvironmentValue(kExtra) == "temporary", "add");
       if (stage == 3) {

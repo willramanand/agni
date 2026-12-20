@@ -61,6 +61,7 @@ int StopDaemon() {
 }  // namespace
 
 int RunCompilerCli(int argc, char** argv, const FileExporter& exporter) {
+  // Wave R6: top-level CLI boundary catch for out-of-scope throws.
   try {
     crux::TuneProcess();
     if (argc >= 2) {

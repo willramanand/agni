@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_DRIVER_REQUEST_SCOPE_H_
 #define AGNI_SRC_DRIVER_REQUEST_SCOPE_H_
 
+#include <expected>
 #include <filesystem>
 #include <iosfwd>
 #include <string>
@@ -32,8 +33,9 @@ class RequestScope {
 
   void Capture(std::ostringstream& output, std::ostringstream& errors);
   std::error_code EnterDirectory(const std::filesystem::path& directory);
-  void ApplyEnvironment(const ForwardedEnvironment& baseline,
-                        const ForwardedEnvironment& request);
+  [[nodiscard]] std::expected<void, std::string> ApplyEnvironment(
+      const ForwardedEnvironment& baseline,
+      const ForwardedEnvironment& request);
   void DiscardOutput();
 
  private:

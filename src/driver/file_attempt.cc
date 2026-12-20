@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
+#include <system_error>
 
 #include "diagnostic_render.hpp"
 #include "diagnostics/stop.h"
@@ -70,7 +71,10 @@ bool FileSession::Prepare(int argc, char** argv) {
   set_diagnostic_style(
       resolve_diagnostic_style(file_request.diagnostic_style_flag,
                                file_request.color_flag, file_request.json));
-  source.path = fs::absolute(file_request.input).lexically_normal().string();
+  std::error_code input_ec;
+  const auto abs_input = fs::absolute(file_request.input, input_ec);
+  source.path =
+      (input_ec ? file_request.input : abs_input).lexically_normal().string();
 
   return true;
 }
@@ -100,6 +104,7 @@ int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
   FileSession session(argc, argv, exporter);
   const ActiveStages stages(session.timings.stages);
   const progress::Session progress_session;
+  // Wave R6: Stop/SummaryStale boundary plus fallback for out-of-scope throws.
   try {
     if (!session.Prepare(argc, argv)) {
       return 0;
