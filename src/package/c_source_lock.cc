@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -21,63 +23,82 @@
 namespace crux::project {
 namespace fs = std::filesystem;
 
-std::vector<CSourceLock> ReadCSourceLock(const fs::path& root) {
-  const auto lock = LockPath(internal::FindLockScope(root).root);
+std::expected<std::vector<CSourceLock>, Error> TryReadCSourceLock(
+    const fs::path& root) {
+  const auto scope = internal::FindLockScope(root);
+  if (!scope) return std::unexpected(scope.error());
+  const auto lock = LockPath(scope->root);
   std::vector<CSourceLock> rows;
-  if (!fs::is_regular_file(lock)) {
+  std::error_code ec;
+  if (!fs::is_regular_file(lock, ec) || ec) {
     return rows;
   }
   const auto data = internal::ReadDocument(lock);
-  const auto* node = data.get("c_source");
+  if (!data) return std::unexpected(data.error());
+  const auto* node = data->get("c_source");
   if (!node) {
     return rows;
   }
   const auto* list = node->as_array();
   if (!list || list->size() > kMaxCSourceLockEntries) {
-    internal::FailPackage(
+    return internal::PackageError(
         "PKG0007", "lockfile c_source must be a bounded array of tables");
   }
   for (size_t i = 0; i < list->size(); ++i) {
     const auto* row = list->get(i)->as_table();
     if (!row) {
-      internal::FailPackage("PKG0007",
-                            "lockfile c_source entry must be a table");
+      return internal::PackageError("PKG0007",
+                                    "lockfile c_source entry must be a table");
     }
-    const auto str_field = [&](const char* k,
-                               bool required_nonempty) -> std::string {
+    const auto str_field = [&](const char* k, bool required_nonempty)
+        -> std::expected<std::string, Error> {
       const auto* v = row->get(k);
       if (!v) {
         if (required_nonempty) {
-          internal::FailPackage("PKG0007",
-                                "lockfile c_source missing required field");
+          return internal::PackageError(
+              "PKG0007", "lockfile c_source missing required field");
         }
-        return {};
+        return std::string{};
       }
       const auto* s = v->as_string();
       if (!s || s->get().size() > 2048 ||
           (required_nonempty && s->get().empty())) {
-        internal::FailPackage(
+        return internal::PackageError(
             "PKG0007", "lockfile c_source field must be a bounded string");
       }
       return s->get();
     };
     CSourceLock entry;
-    entry.name = str_field("name", true);
-    entry.source = str_field("source", true);
-    entry.git = str_field("git", false);
-    entry.rev = str_field("rev", false);
-    entry.checksum = str_field("checksum", false);
-    entry.license = str_field("license", false);
-    entry.notice = str_field("notice", false);
+    auto f_name = str_field("name", true);
+    if (!f_name) return std::unexpected(f_name.error());
+    auto f_source = str_field("source", true);
+    if (!f_source) return std::unexpected(f_source.error());
+    auto f_git = str_field("git", false);
+    if (!f_git) return std::unexpected(f_git.error());
+    auto f_rev = str_field("rev", false);
+    if (!f_rev) return std::unexpected(f_rev.error());
+    auto f_checksum = str_field("checksum", false);
+    if (!f_checksum) return std::unexpected(f_checksum.error());
+    auto f_license = str_field("license", false);
+    if (!f_license) return std::unexpected(f_license.error());
+    auto f_notice = str_field("notice", false);
+    if (!f_notice) return std::unexpected(f_notice.error());
+    entry.name = std::move(*f_name);
+    entry.source = std::move(*f_source);
+    entry.git = std::move(*f_git);
+    entry.rev = std::move(*f_rev);
+    entry.checksum = std::move(*f_checksum);
+    entry.license = std::move(*f_license);
+    entry.notice = std::move(*f_notice);
     if (!internal::CImportIdentifier(entry.name) ||
         (entry.source != "git" && entry.source != "path")) {
-      internal::FailPackage(
+      return internal::PackageError(
           "PKG0007", "lockfile c_source entry has invalid name or source");
     }
     if (entry.source == "git" &&
         (!internal::LowerHex64(entry.checksum) || !valid_git_url(entry.git) ||
          !valid_git_rev(entry.rev))) {
-      internal::FailPackage(
+      return internal::PackageError(
           "PKG0007",
           "lockfile c_source git entry has invalid checksum, url, or rev");
     }
@@ -86,36 +107,50 @@ std::vector<CSourceLock> ReadCSourceLock(const fs::path& root) {
   return rows;
 }
 
-void RecordCSourceLock(const fs::path& root,
-                       const std::vector<CSourceLock>& current, bool locked) {
-  const auto lock = LockPath(internal::FindLockScope(root).root);
-  if (!fs::is_regular_file(lock)) {
+// Wave R6: remove once cli/lsp switch to Try*
+std::vector<CSourceLock> ReadCSourceLock(const fs::path& root) {
+  auto result = TryReadCSourceLock(root);
+  if (!result) throw result.error();
+  return std::move(*result);
+}
+
+std::expected<void, Error> TryRecordCSourceLock(
+    const fs::path& root, const std::vector<CSourceLock>& current,
+    bool locked) {
+  const auto scope = internal::FindLockScope(root);
+  if (!scope) return std::unexpected(scope.error());
+  const auto lock = LockPath(scope->root);
+  std::error_code ec;
+  if (!fs::is_regular_file(lock, ec) || ec) {
     if (locked && !current.empty()) {
-      internal::FailPackage("PKG0007", "missing " + lock.filename().string() +
-                                           "; run " + std::string(tool_name) +
-                                           " fetch before using --locked");
+      return internal::PackageError(
+          "PKG0007", "missing " + lock.filename().string() + "; run " +
+                         std::string(tool_name) +
+                         " fetch before using --locked");
     }
-    return;
+    return {};
   }
-  const auto old = ReadCSourceLock(root);
+  const auto old = TryReadCSourceLock(root);
+  if (!old) return std::unexpected(old.error());
   if (locked) {
     for (const auto& row : current) {
       const auto found = std::find_if(
-          old.begin(), old.end(),
+          old->begin(), old->end(),
           [&](const CSourceLock& o) { return o.name == row.name; });
-      if (found == old.end() || found->source != row.source ||
+      if (found == old->end() || found->source != row.source ||
           found->git != row.git || found->rev != row.rev ||
           found->checksum != row.checksum) {
-        internal::FailPackage("PKG0007",
-                              "[c-source." + row.name + "] drifted from " +
-                                  lock.filename().string() +
-                                  "; run without --locked to update");
+        return internal::PackageError(
+            "PKG0007", "[c-source." + row.name + "] drifted from " +
+                           lock.filename().string() +
+                           "; run without --locked to update");
       }
     }
-    return;
+    return {};
   }
   auto data = internal::ReadDocument(lock);
-  data.erase("c_source");
+  if (!data) return std::unexpected(data.error());
+  data->erase("c_source");
   if (!current.empty()) {
     toml::array list;
     for (const auto& row : current) {
@@ -133,9 +168,16 @@ void RecordCSourceLock(const fs::path& root,
       }
       list.push_back(std::move(t));
     }
-    data.insert("c_source", std::move(list));
+    data->insert("c_source", std::move(list));
   }
-  internal::WriteMetadata(lock, internal::FormatDocument(data));
+  return internal::WriteMetadata(lock, internal::FormatDocument(*data));
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
+void RecordCSourceLock(const fs::path& root,
+                       const std::vector<CSourceLock>& current, bool locked) {
+  auto result = TryRecordCSourceLock(root, current, locked);
+  if (!result) throw result.error();
 }
 
 }  // namespace crux::project

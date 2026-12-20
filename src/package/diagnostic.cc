@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <expected>
 #include <set>
 #include <string>
 #include <string_view>
@@ -12,9 +13,9 @@
 
 namespace crux::project::internal {
 
-[[noreturn]] void FailPackage(const std::string& code,
-                              const std::string& message) {
-  throw Error(code, message);
+std::unexpected<Error> PackageError(const std::string& code,
+                                     const std::string& message) {
+  return std::unexpected<Error>(Error(code, message));
 }
 
 // H5.5 security review: a manifest / lock key echoed in a diagnostic is
@@ -31,17 +32,19 @@ std::string ShownKey(std::string_view key) {
   return std::string(key);
 }
 
-void RequireDependencyAlias(const std::string& alias) {
+std::expected<void, Error> RequireDependencyAlias(const std::string& alias) {
   if (!ValidAlias(alias)) {
     if (alias == "std") {
-      FailPackage(
+      return PackageError(
           "PKG0004",
           "dependency alias 'std' is reserved for the standard library");
     }
-    FailPackage("PKG0004",
-                "dependency alias must be an explicit source identifier: " +
-                    ShownKey(alias));
+    return PackageError(
+        "PKG0004",
+        "dependency alias must be an explicit source identifier: " +
+            ShownKey(alias));
   }
+  return {};
 }
 
 // CI.2: a `library-dirs` entry (untrusted): `/`-separated segments of

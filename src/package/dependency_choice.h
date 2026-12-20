@@ -1,10 +1,12 @@
 #ifndef AGNI_SRC_PACKAGE_DEPENDENCY_CHOICE_H_
 #define AGNI_SRC_PACKAGE_DEPENDENCY_CHOICE_H_
 
+#include <expected>
 #include <functional>
 #include <optional>
 #include <string>
 
+#include "package/error.h"
 #include "registry_source.hpp"
 
 namespace crux::project::internal {
@@ -20,9 +22,10 @@ struct GitResolvedChoice {
   std::string resolved_tag;
 };
 
-using GitResolverFn = std::function<std::optional<GitResolvedChoice>(
-    const std::string& requirer_name, const std::string& alias,
-    const GitDepSpec& spec)>;
+using GitResolverFn =
+    std::function<std::expected<std::optional<GitResolvedChoice>, Error>(
+        const std::string& requirer_name, const std::string& alias,
+        const GitDepSpec& spec)>;
 
 struct RegistryDepSpec {
   std::string registry;
@@ -37,9 +40,10 @@ struct RegistryResolvedChoice {
   RegistryConfig cfg;
 };
 
-using RegistryResolverFn = std::function<std::optional<RegistryResolvedChoice>(
-    const std::string& requirer_name, const std::string& alias,
-    const RegistryDepSpec& spec)>;
+using RegistryResolverFn =
+    std::function<std::expected<std::optional<RegistryResolvedChoice>, Error>(
+        const std::string& requirer_name, const std::string& alias,
+        const RegistryDepSpec& spec)>;
 
 }  // namespace crux::project::internal
 

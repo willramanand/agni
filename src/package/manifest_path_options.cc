@@ -1,6 +1,7 @@
 #include "package/manifest_path_options.h"
 
 #include <algorithm>
+#include <expected>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -15,22 +16,20 @@
 namespace crux::project::internal {
 namespace fs = std::filesystem;
 
-fs::path ResolveRelativeManifestPath(const fs::path& root,
-                                     const std::string& relative,
-                                     const std::string& where,
-                                     bool require_exists, bool directory,
-                                     const std::string& abs_hint) {
+std::expected<fs::path, Error> ResolveRelativeManifestPath(
+    const fs::path& root, const std::string& relative, const std::string& where,
+    bool require_exists, bool directory, const std::string& abs_hint) {
   const fs::path given(relative);
   const bool has_root = given.is_absolute() || given.has_root_name() ||
                         given.has_root_directory();
   if (!relative.empty() && has_root && !abs_hint.empty()) {
-    FailPackage("PKG0001", abs_hint);
+    return PackageError("PKG0001", abs_hint);
   }
   const bool parent =
       std::any_of(given.begin(), given.end(),
                   [](const fs::path& part) { return part == ".."; });
   if (relative.empty() || has_root || parent) {
-    FailPackage(
+    return PackageError(
         "PKG0001",
         where + " paths must be relative to the package root, without '..'");
   }
@@ -39,11 +38,12 @@ fs::path ResolveRelativeManifestPath(const fs::path& root,
   const auto inside = path.lexically_relative(root);
   if (error || inside.empty() || *inside.begin() == ".." ||
       inside.is_absolute()) {
-    FailPackage("PKG0001", where + " path resolves outside the package root");
+    return PackageError("PKG0001",
+                        where + " path resolves outside the package root");
   }
   if (require_exists && (directory ? !fs::is_directory(path, error)
                                    : !fs::is_regular_file(path, error))) {
-    FailPackage(
+    return PackageError(
         "PKG0002",
         where + (directory ? " include is not a directory inside the package"
                            : " header is not a file inside the package"));
@@ -57,9 +57,10 @@ fs::path ResolveRelativeManifestPath(const fs::path& root,
 // literal absolute path; NAME is a C identifier, its value an absolute path,
 // `rel` has no `..` / root, and the canonical result (links resolved) stays
 // under the canonical value. Values are never echoed.
-fs::path ResolveEnvManifestPath(const std::string& text,
-                                const std::string& where, fs::path& base_out,
-                                bool require_exists) {
+std::expected<fs::path, Error> ResolveEnvManifestPath(const std::string& text,
+                                                      const std::string& where,
+                                                      fs::path& base_out,
+                                                      bool require_exists) {
   const auto close = text.find('}');
   const auto name =
       close == std::string::npos ? std::string{} : text.substr(2, close - 2);
@@ -73,7 +74,7 @@ fs::path ResolveEnvManifestPath(const std::string& text,
   const auto rest =
       close == std::string::npos ? std::string{} : text.substr(close + 1);
   if (!identifier || (!rest.empty() && rest[0] != '/')) {
-    FailPackage(
+    return PackageError(
         "PKG0001",
         where +
             " environment roots are ${NAME} or ${NAME}/relative/dir with an "
@@ -83,19 +84,20 @@ fs::path ResolveEnvManifestPath(const std::string& text,
   if (relative.has_root_name() || relative.has_root_directory() ||
       std::any_of(relative.begin(), relative.end(),
                   [](const fs::path& part) { return part == ".."; })) {
-    FailPackage("PKG0001", where + " ${" + name +
-                               "} sub-path must be relative, without '..'");
+    return PackageError("PKG0001", where + " ${" + name +
+                                       "} sub-path must be relative, without "
+                                       "'..'");
   }
   const auto value = crux::EnvironmentValue(name.c_str());
   if (!value || value->empty()) {
-    FailPackage("PKG0002",
-                where + " environment variable " + name + " is not set");
+    return PackageError("PKG0002",
+                        where + " environment variable " + name + " is not set");
   }
   std::error_code error;
   const fs::path base_given(*value);
   if (!base_given.is_absolute()) {
-    FailPackage("PKG0001", where + " environment variable " + name +
-                               " must hold an absolute path");
+    return PackageError("PKG0001", where + " environment variable " + name +
+                                       " must hold an absolute path");
   }
   const auto base = fs::weakly_canonical(base_given, error);
   const auto path =
@@ -107,12 +109,13 @@ fs::path ResolveEnvManifestPath(const std::string& text,
   const auto inside = path.lexically_relative(base);
   if (error || path.empty() || inside.empty() || *inside.begin() == ".." ||
       inside.is_absolute()) {
-    FailPackage("PKG0001",
-                where + " ${" + name + "} sub-path resolves outside " + name);
+    return PackageError("PKG0001",
+                        where + " ${" + name +
+                            "} sub-path resolves outside " + name);
   }
   if (require_exists && !fs::is_directory(path, error)) {
-    FailPackage("PKG0002",
-                where + " ${" + name + "} include is not a directory");
+    return PackageError("PKG0002",
+                        where + " ${" + name + "} include is not a directory");
   }
   base_out = base;
   return path;
@@ -123,9 +126,9 @@ fs::path ResolveEnvManifestPath(const std::string& text,
 namespace crux::project::internal {
 namespace {
 
-fs::path ResolveBuildPath(const fs::path& root, const std::string& raw,
-                          const std::string& where,
-                          std::vector<fs::path>& env_bases) {
+std::expected<fs::path, Error> ResolveBuildPath(
+    const fs::path& root, const std::string& raw, const std::string& where,
+    std::vector<fs::path>& env_bases) {
   if (!raw.starts_with("${")) {
     return ResolveRelativeManifestPath(
         root, raw, where, false, true,
@@ -135,6 +138,9 @@ fs::path ResolveBuildPath(const fs::path& root, const std::string& raw,
   }
   fs::path base;
   auto path = ResolveEnvManifestPath(raw, where, base, false);
+  if (!path) {
+    return path;
+  }
   if (std::find(env_bases.begin(), env_bases.end(), base) == env_bases.end()) {
     env_bases.push_back(std::move(base));
   }
@@ -146,36 +152,44 @@ fs::path ResolveBuildPath(const fs::path& root, const std::string& raw,
 
 namespace crux::project::internal {
 
-void ParseBuildTable(const toml::table& data, const fs::path& canonical_root,
-                     Package& package) {
+std::expected<void, Error> ParseBuildTable(const toml::table& data,
+                                           const fs::path& canonical_root,
+                                           Package& package) {
   if (!data.contains("build")) {
-    return;
+    return {};
   }
   const auto* build = data["build"].as_table();
   if (!build) {
-    FailPackage("PKG0001", "[build] must be a table");
+    return PackageError("PKG0001", "[build] must be a table");
   }
   for (const auto& [field, value] : *build) {
     if (field.str() != "dir" && field.str() != "copy_to") {
-      FailPackage("PKG0001", "[build] supports only the dir and copy_to keys");
+      return PackageError("PKG0001",
+                          "[build] supports only the dir and copy_to keys");
     }
     const std::string where = "[build] " + std::string(field.str());
     const auto* text = value.as_string();
     if (!text || text->get().empty() || text->get().size() > 4096) {
-      FailPackage("PKG0001",
-                  where + " must be a non-empty string (at most 4096 bytes)");
+      return PackageError("PKG0001",
+                          where +
+                              " must be a non-empty string (at most 4096 "
+                              "bytes)");
     }
     const std::string& raw = text->get();
     auto resolved =
         ResolveBuildPath(canonical_root, raw, where, package.build_env_bases);
+    if (!resolved) {
+      return std::unexpected(resolved.error());
+    }
     if (field.str() == "dir") {
       package.build_dir = raw;
-      package.build_dir_path = std::move(resolved);
+      package.build_dir_path = std::move(*resolved);
     } else {
       package.copy_to = raw;
-      package.copy_to_path = std::move(resolved);
+      package.copy_to_path = std::move(*resolved);
     }
   }
+  return {};
 }
 
 }  // namespace crux::project::internal

@@ -2,9 +2,11 @@
 #define AGNI_SRC_PACKAGE_LOCK_FORMAT_H_
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <string_view>
 
+#include "package/error.h"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
@@ -17,8 +19,8 @@ inline constexpr int64_t kLockFormatVersion = 3;
 
 inline constexpr int64_t kLockRegistryFormatVersion = 4;
 
-void CheckLockFormat(const toml::table& data,
-                     const std::filesystem::path& lock_file);
+[[nodiscard]] std::expected<void, Error> CheckLockFormat(
+    const toml::table& data, const std::filesystem::path& lock_file);
 
 bool ValidLockChecksum(std::string_view text);
 

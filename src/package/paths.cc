@@ -1,5 +1,6 @@
 #include "package/paths.h"
 
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <set>
@@ -21,15 +22,15 @@ namespace {
 // symlinks, so a dangling one counts. A status that cannot be read (say, a
 // directory without search permission) is an error, never an answer: either
 // answer would let a source walk skip a package boundary.
-bool PathOccupied(const fs::path& path) {
+std::expected<bool, Error> PathOccupied(const fs::path& path) {
   std::error_code error;
   const auto status = fs::symlink_status(path, error);
   if (status.type() == fs::file_type::not_found) {
     return false;
   }
   if (error) {
-    FailPackage("PKG0003",
-                "cannot inspect " + path.string() + "; check its permissions");
+    return PackageError(
+        "PKG0003", "cannot inspect " + path.string() + "; check its permissions");
   }
   return true;
 }
@@ -50,7 +51,7 @@ std::optional<fs::path> ManifestIn(const fs::path& directory) {
 
 // A directory holding a manifest entry, a dangling symlink included, is its own
 // package.
-bool HasManifest(const fs::path& directory) {
+std::expected<bool, Error> HasManifest(const fs::path& directory) {
   return PathOccupied(directory / "agni.toml");
 }
 
@@ -67,7 +68,9 @@ std::string PortablePath(const fs::path& path, const fs::path& root) {
 }
 
 fs::path NormalizeLogical(const fs::path& p) {
-  auto norm = fs::absolute(p).lexically_normal();
+  std::error_code ec;
+  auto abs = fs::absolute(p, ec);
+  auto norm = (ec ? p : abs).lexically_normal();
   while (norm.has_relative_path()) {
     const auto last = norm.filename();
     if (!last.empty() && last != ".") {
@@ -82,24 +85,25 @@ fs::path NormalizeLogical(const fs::path& p) {
   return norm;
 }
 
-fs::path ContainedPath(const fs::path& root, const std::string& relative) {
+std::expected<fs::path, Error> ContainedPath(const fs::path& root,
+                                              const std::string& relative) {
   if (fs::path(relative).is_absolute()) {
-    FailPackage("PKG0001",
-                "package source paths must be relative: " + relative);
+    return PackageError("PKG0001",
+                        "package source paths must be relative: " + relative);
   }
   // A name the OS cannot inspect (a segment over NAME_MAX, say) is refused,
   // never thrown.
   std::error_code error;
   auto path = fs::weakly_canonical(root / relative, error);
   if (error) {
-    FailPackage("PKG0001",
-                "package source path cannot be resolved: " + relative);
+    return PackageError("PKG0001",
+                        "package source path cannot be resolved: " + relative);
   }
   auto at = path.begin();
   for (const auto& part : root) {
     if (at == path.end() || *at++ != part) {
-      FailPackage("PKG0001",
-                  "package source escapes its declared root: " + relative);
+      return PackageError(
+          "PKG0001", "package source escapes its declared root: " + relative);
     }
   }
   return path;
@@ -117,17 +121,19 @@ fs::path LockPath(const fs::path& scope_root) {
   return scope_root / "agni.lock";
 }
 
-fs::path Discover(const fs::path& start, fs::path* logical_out) {
+std::expected<fs::path, Error> TryDiscover(const fs::path& start,
+                                            fs::path* logical_out) {
   auto root = internal::NormalizeLogical(start);
-  if (!fs::exists(root)) {
-    internal::FailPackage(
+  std::error_code ec;
+  if (!fs::exists(root, ec) || ec) {
+    return internal::PackageError(
         "PKG0002",
         "requested manifest/directory does not exist: " + root.string());
   }
-  if (fs::is_regular_file(root)) {
+  if (fs::is_regular_file(root, ec) && !ec) {
     const auto name = root.filename().string();
     if (name != "agni.toml") {
-      internal::FailPackage(
+      return internal::PackageError(
           "PKG0001",
           "--manifest-path must name agni.toml or its containing directory");
     }
@@ -138,20 +144,38 @@ fs::path Discover(const fs::path& start, fs::path* logical_out) {
       if (logical_out) {
         *logical_out = root;
       }
-      return fs::canonical(root);
+      auto canonical = fs::canonical(root, ec);
+      if (ec) {
+        return internal::PackageError(
+            "PKG0002", "cannot resolve directory: " + root.string());
+      }
+      return canonical;
     }
-    if (internal::PathOccupied(root / "crux.toml")) {
-      internal::FailPackage(
+    const auto legacy = internal::PathOccupied(root / "crux.toml");
+    if (!legacy) {
+      return std::unexpected(legacy.error());
+    }
+    if (*legacy) {
+      return internal::PackageError(
           "PKG0002",
           "legacy project found. Convert it to agni.toml before using Agni");
     }
     if (root == root.parent_path()) {
-      internal::FailPackage("PKG0002",
-                            "no agni.toml found; create a project with " +
-                                std::string(tool_name) + " new NAME");
+      return internal::PackageError("PKG0002",
+                                    "no agni.toml found; create a project with " +
+                                        std::string(tool_name) + " new NAME");
     }
     root = root.parent_path();
   }
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
+fs::path Discover(const fs::path& start, fs::path* logical_out) {
+  auto result = TryDiscover(start, logical_out);
+  if (!result) {
+    throw result.error();
+  }
+  return std::move(*result);
 }
 
 }  // namespace crux::project

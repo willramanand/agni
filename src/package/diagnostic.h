@@ -1,17 +1,21 @@
 #ifndef AGNI_SRC_PACKAGE_DIAGNOSTIC_H_
 #define AGNI_SRC_PACKAGE_DIAGNOSTIC_H_
 
+#include <expected>
 #include <string>
 #include <string_view>
 
+#include "package/error.h"
+
 namespace crux::project::internal {
 
-[[noreturn]] void FailPackage(const std::string& code,
-                              const std::string& message);
+[[nodiscard]] std::unexpected<Error> PackageError(const std::string& code,
+                                                  const std::string& message);
 
 std::string ShownKey(std::string_view key);
 
-void RequireDependencyAlias(const std::string& alias);
+[[nodiscard]] std::expected<void, Error> RequireDependencyAlias(
+    const std::string& alias);
 
 bool ValidLibraryDir(std::string_view text);
 

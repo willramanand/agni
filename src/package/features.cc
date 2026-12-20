@@ -1,5 +1,6 @@
 #include "package/features.h"
 
+#include <expected>
 #include <map>
 #include <set>
 #include <string>
@@ -17,7 +18,8 @@
 
 namespace crux::project {
 
-FeatureSets ResolveFeatures(const Graph& graph, const FeatureRequest& root) {
+std::expected<FeatureSets, Error> TryResolveFeatures(
+    const Graph& graph, const FeatureRequest& root) {
   // H5.3a slice 2 (spec 16 rule 4): per package the union of what every
   // dependent asks for (its requirement's `features`, plus `default` unless
   // that requirement sets `default_features = false`) and the root request,
@@ -29,7 +31,7 @@ FeatureSets ResolveFeatures(const Graph& graph, const FeatureRequest& root) {
   std::set<std::string> defaults;
   std::vector<std::pair<std::string, std::string>> work;
   const auto enable = [&](const std::string& id, const std::string& name,
-                          const char* asked) {
+                          const char* asked) -> std::expected<void, Error> {
     const auto& package = graph.packages.at(id);
     if (!package.features.contains(name)) {
       std::string message = asked;
@@ -38,11 +40,12 @@ FeatureSets ResolveFeatures(const Graph& graph, const FeatureRequest& root) {
       message += "' that package ";
       message += package.name;
       message += " does not declare in [features]";
-      internal::FailPackage("PKG0001", message);
+      return internal::PackageError("PKG0001", message);
     }
     if (enabled[id].insert(name).second) {
       work.emplace_back(id, name);
     }
+    return {};
   };
   const auto request_defaults = [&](const std::string& id) {
     if (defaults.insert(id).second) {
@@ -53,11 +56,15 @@ FeatureSets ResolveFeatures(const Graph& graph, const FeatureRequest& root) {
   };
   const auto& entry = graph.packages.at(graph.entry);
   for (const auto& name : root.features) {
-    enable(graph.entry, name, "--features names a");
+    if (auto ok = enable(graph.entry, name, "--features names a"); !ok) {
+      return std::unexpected(ok.error());
+    }
   }
   if (root.all) {
     for (const auto& [name, unused] : entry.features) {
-      enable(graph.entry, name, "--all-features names a");
+      if (auto ok = enable(graph.entry, name, "--all-features names a"); !ok) {
+        return std::unexpected(ok.error());
+      }
     }
   }
   if (root.defaults) {
@@ -70,7 +77,11 @@ FeatureSets ResolveFeatures(const Graph& graph, const FeatureRequest& root) {
         continue;
       }
       for (const auto& name : requirement.features) {
-        enable(target->second, name, "a [dependencies] entry requests a");
+        if (auto ok = enable(target->second, name,
+                             "a [dependencies] entry requests a");
+            !ok) {
+          return std::unexpected(ok.error());
+        }
       }
       if (requirement.default_features) {
         request_defaults(target->second);
@@ -79,24 +90,29 @@ FeatureSets ResolveFeatures(const Graph& graph, const FeatureRequest& root) {
   }
   // An entry of a feature (or of `default`, marked \x01) of package `id`: a
   // local feature or `dep/feature` through the package's dependency key.
-  const auto entry_of = [&](const std::string& id, const std::string& text) {
+  const auto entry_of = [&](const std::string& id,
+                            const std::string& text) -> std::expected<void, Error> {
     const auto& package = graph.packages.at(id);
     if (const auto slash = text.find('/'); slash != std::string::npos) {
       const auto dependency = package.dependencies.at(text.substr(0, slash));
-      enable(dependency, text.substr(slash + 1), "a [features] entry names a");
-    } else {
-      enable(id, text, "a [features] entry names a");
+      return enable(dependency, text.substr(slash + 1),
+                    "a [features] entry names a");
     }
+    return enable(id, text, "a [features] entry names a");
   };
   while (!work.empty()) {
     auto [id, name] = std::move(work.back());
     work.pop_back();
     if (name.starts_with('\x01')) {
-      entry_of(id, name.substr(1));
+      if (auto ok = entry_of(id, name.substr(1)); !ok) {
+        return std::unexpected(ok.error());
+      }
       continue;
     }
     for (const auto& text : graph.packages.at(id).features.at(name)) {
-      entry_of(id, text);
+      if (auto ok = entry_of(id, text); !ok) {
+        return std::unexpected(ok.error());
+      }
     }
   }
   FeatureSets result;
@@ -106,12 +122,29 @@ FeatureSets ResolveFeatures(const Graph& graph, const FeatureRequest& root) {
   return result;
 }
 
-std::string RenderSourcePlan(const Graph& graph) {
-  return RenderSourcePlan(graph, ResolveFeatures(graph, {}), {});
+// Wave R6: remove once cli/lsp switch to Try*
+FeatureSets ResolveFeatures(const Graph& graph, const FeatureRequest& root) {
+  auto result = TryResolveFeatures(graph, root);
+  if (!result) throw result.error();
+  return std::move(*result);
 }
 
-std::string RenderSourcePlan(const Graph& graph, const FeatureSets& features,
-                             const std::vector<std::string>& profiles) {
+std::expected<std::string, Error> TryRenderSourcePlan(const Graph& graph) {
+  auto features = TryResolveFeatures(graph, {});
+  if (!features) return std::unexpected(features.error());
+  return TryRenderSourcePlan(graph, *features, {});
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
+std::string RenderSourcePlan(const Graph& graph) {
+  auto result = TryRenderSourcePlan(graph);
+  if (!result) throw result.error();
+  return std::move(*result);
+}
+
+std::expected<std::string, Error> TryRenderSourcePlan(
+    const Graph& graph, const FeatureSets& features,
+    const std::vector<std::string>& profiles) {
   toml::array nodes;
   for (const auto& [id, package] : graph.packages) {
     toml::table dependencies;
@@ -155,11 +188,19 @@ std::string RenderSourcePlan(const Graph& graph, const FeatureSets& features,
   // Agni reads the plan under the same bound: refuse here rather than hand it
   // an unreadable one.
   if (plan.size() > MetadataSizeLimit()) {
-    internal::FailPackage(
+    return internal::PackageError(
         "PKG0001", "compiler source plan (" + std::to_string(plan.size()) +
                        " bytes) exceeds " + MetadataSizeLimitText());
   }
   return plan;
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
+std::string RenderSourcePlan(const Graph& graph, const FeatureSets& features,
+                             const std::vector<std::string>& profiles) {
+  auto result = TryRenderSourcePlan(graph, features, profiles);
+  if (!result) throw result.error();
+  return std::move(*result);
 }
 
 std::string RenderGraphJson(const Graph& graph) {

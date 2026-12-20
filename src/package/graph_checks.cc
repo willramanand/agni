@@ -1,6 +1,7 @@
 #include "package/graph_checks.h"
 
 #include <algorithm>
+#include <expected>
 #include <map>
 #include <set>
 #include <string>
@@ -16,16 +17,16 @@ namespace crux::project::internal {
 
 // Depth-first with an explicit stack (no native recursion), so a dependency
 // chain may be as long as the graph.
-void ValidateCycle(const Graph& graph) {
+std::expected<void, Error> ValidateCycle(const Graph& graph) {
   std::set<std::string> active, complete;
   struct Frame {
     std::string id;
     std::map<std::string, std::string>::const_iterator next;
   };
   std::vector<Frame> chain;
-  auto enter = [&](const std::string& id) {
+  auto enter = [&](const std::string& id) -> std::expected<void, Error> {
     if (complete.contains(id)) {
-      return;
+      return {};
     }
     const auto& package = graph.packages.at(id);
     if (active.contains(id)) {
@@ -33,18 +34,21 @@ void ValidateCycle(const Graph& graph) {
       for (const auto& frame : chain) {
         paths += graph.packages.at(frame.id).root.string() + " -> ";
       }
-      FailPackage("PKG0005",
-                  "dependency cycle: " + paths + package.root.string());
+      return PackageError("PKG0005",
+                          "dependency cycle: " + paths + package.root.string());
     }
     active.insert(id);
     chain.push_back({id, package.dependencies.begin()});
+    return {};
   };
   // D-B20: a workspace graph is walked from every member.
   for (const auto& start : graph.members.empty()
                                ? std::vector<std::string>{graph.entry}
                                : graph.members) {
     if (!complete.contains(start)) {
-      enter(start);
+      if (auto ok = enter(start); !ok) {
+        return ok;
+      }
     }
     while (!chain.empty()) {
       auto& frame = chain.back();
@@ -57,16 +61,21 @@ void ValidateCycle(const Graph& graph) {
       }
       const auto target = (frame.next++)->second;
       if (!graph.packages.contains(target)) {
-        FailPackage(
+        return PackageError(
             "PKG0001",
             "lock refers to an unavailable package identity: " + target);
       }
-      enter(target);  // may invalidate `frame`; the loop re-reads it
+      if (auto ok = enter(target);
+          !ok) {  // may invalidate `frame`; the loop re-reads it
+        return ok;
+      }
     }
   }
   if (complete.size() != graph.packages.size()) {
-    FailPackage("PKG0001", "lock contains packages unreachable from its root");
+    return PackageError("PKG0001",
+                        "lock contains packages unreachable from its root");
   }
+  return {};
 }
 
 }  // namespace crux::project::internal
@@ -90,36 +99,35 @@ void InsertUniqueSorted(std::vector<std::string>& items,
 
 namespace crux::project::internal {
 
-std::vector<std::string> ReadLockGitRefs(const toml::table& row,
-                                         const char* single_key,
-                                         const char* multi_key,
-                                         const char* fail_message) {
+std::expected<std::vector<std::string>, Error> ReadLockGitRefs(
+    const toml::table& row, const char* single_key, const char* multi_key,
+    const char* fail_message) {
   std::vector<std::string> out;
   const bool has_single = row.contains(single_key);
   const bool has_multi = row.contains(multi_key);
   if (has_single && has_multi) {
-    FailPackage("PKG0007", fail_message);
+    return PackageError("PKG0007", fail_message);
   }
   if (has_single) {
     const auto* text = row[single_key].as_string();
     if (!text || !valid_git_ref(text->get())) {
-      FailPackage("PKG0007", fail_message);
+      return PackageError("PKG0007", fail_message);
     }
     out.push_back(text->get());
   } else if (has_multi) {
     const auto* list = row[multi_key].as_array();
     if (!list || list->empty() || list->size() > 1024) {
-      FailPackage("PKG0007", fail_message);
+      return PackageError("PKG0007", fail_message);
     }
     for (const auto& item : *list) {
       const auto* text = item.as_string();
       if (!text || !valid_git_ref(text->get())) {
-        FailPackage("PKG0007", fail_message);
+        return PackageError("PKG0007", fail_message);
       }
       InsertUniqueSorted(out, text->get());
     }
     if (out.size() != list->size()) {
-      FailPackage("PKG0007", fail_message);
+      return PackageError("PKG0007", fail_message);
     }
   }
   return out;

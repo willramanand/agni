@@ -122,16 +122,13 @@ std::map<std::pair<std::string, std::string>, GitKeepPin> ExtractLockPins(
     if (excluded_source && *excluded_source == std::pair{*git, subdir}) {
       continue;
     }
-    std::vector<std::string> tags;
-    std::vector<std::string> branches;
-    try {
-      tags = ReadLockGitRefs(*row, "tag", "tags", "invalid locked git tag");
-      branches = ReadLockGitRefs(*row, "branch", "branches",
-                                 "invalid locked git branch");
-    } catch (const Error&) {
+    auto tags = ReadLockGitRefs(*row, "tag", "tags", "invalid locked git tag");
+    auto branches = ReadLockGitRefs(*row, "branch", "branches",
+                                    "invalid locked git branch");
+    if (!tags || !branches) {
       continue;
     }
-    GitKeepPin pin{*rev, name, std::move(tags), std::move(branches)};
+    GitKeepPin pin{*rev, name, std::move(*tags), std::move(*branches)};
     pins[{*git, subdir.empty() ? std::string{} : "subdir:" + subdir}] = pin;
     if (!name.empty()) {
       const auto pk = std::pair{*git, "pkg:" + name};

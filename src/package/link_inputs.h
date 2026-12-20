@@ -3,10 +3,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <string>
 #include <vector>
 
+#include "package/error.h"
 #include "package/package_graph.h"
 #include "target.hpp"
 
@@ -41,6 +43,9 @@ struct LinkInputs {
 // only the selected target's lists. `cache_root` (optional, a tool-managed
 // directory): digests and CRT scans of unchanged libraries are cached there by
 // file metadata, so a no-op build reads no library bytes.
+[[nodiscard]] std::expected<LinkInputs, Error> TryResolveLinkInputs(
+    const Graph& graph, const TargetDescription& target,
+    const std::filesystem::path& cache_root = {});
 LinkInputs ResolveLinkInputs(const Graph& graph,
                              const TargetDescription& target,
                              const std::filesystem::path& cache_root = {});
@@ -50,6 +55,10 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
 // library-dirs file matches now -> PKG0007. Else the graph's packages' rows of
 // this target are replaced, their other targets' rows kept while still named,
 // and rows of packages outside the graph (other workspace members) untouched.
+[[nodiscard]] std::expected<void, Error> TryRecordLinkLibraryLock(
+    const std::filesystem::path& root, const Graph& graph,
+    const std::string& target, const std::vector<ProjectLibrary>& current,
+    bool locked);
 void RecordLinkLibraryLock(const std::filesystem::path& root,
                            const Graph& graph, const std::string& target,
                            const std::vector<ProjectLibrary>& current,

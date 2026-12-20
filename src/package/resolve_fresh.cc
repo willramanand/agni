@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -92,7 +94,7 @@ namespace crux::project::internal {
 // `entries` (D-B20 workspaces): the member roots, walked in order into one
 // graph (default: just `root`); `replaced` is the package whose manifest
 // `replacement` stands for (default `root`).
-Graph ResolveFreshGraph(
+std::expected<Graph, Error> ResolveFreshGraph(
     GitFetch git_fetch, const fs::path& root, const toml::table* replacement,
     const std::vector<fs::path>& entries, const fs::path& replaced,
     const fs::path& logical_root, const std::vector<fs::path>& logical_entries,
@@ -177,8 +179,9 @@ Graph ResolveFreshGraph(
     rg.chosen_tree_blake3 = rg.kept_pin->checksum;
     return true;
   };
-  const auto resolve_reg_group = [&](const std::string& pkg_name,
-                                     RegGroupState& rg) {
+  const auto resolve_reg_group =
+      [&](const std::string& pkg_name,
+          RegGroupState& rg) -> std::expected<void, Error> {
     const auto& versions = list_reg_versions(rg.cfg, pkg_name);
     const RegistryIndexVersion* best = nullptr;
     std::optional<SemVer> best_sv;
@@ -204,11 +207,11 @@ Graph ResolveFreshGraph(
     }
     if (!best) {
       if (rg.constraints.size() == 1) {
-        FailPackage("PKG0002", "no version of registry package '" + pkg_name +
-                                   "' matches '" +
-                                   rg.constraints[0].spec.version +
-                                   "' (requested by '" +
-                                   rg.constraints[0].requirer + "')");
+        return PackageError("PKG0002", "no version of registry package '" +
+                                           pkg_name + "' matches '" +
+                                           rg.constraints[0].spec.version +
+                                           "' (requested by '" +
+                                           rg.constraints[0].requirer + "')");
       }
       for (size_t i = 1; i < rg.constraints.size(); ++i) {
         for (size_t j = 0; j < i; ++j) {
@@ -224,7 +227,7 @@ Graph ResolveFreshGraph(
                        semver_req_matches(*sv, rg.constraints[i].spec.version);
               });
           if (!pair_ok) {
-            FailPackage(
+            return PackageError(
                 "PKG0001",
                 "conflicting version requirements for registry package '" +
                     pkg_name + "': package '" + rg.constraints[j].requirer +
@@ -234,13 +237,15 @@ Graph ResolveFreshGraph(
           }
         }
       }
-      FailPackage("PKG0001",
-                  "conflicting version requirements for registry package '" +
-                      pkg_name + "'");
+      return PackageError(
+          "PKG0001",
+          "conflicting version requirements for registry package '" + pkg_name +
+              "'");
     }
     rg.chosen_version = best->vers;
     rg.chosen_archive_sha256 = best->cksum;
     rg.chosen_tree_blake3 = best->tree_blake3;
+    return {};
   };
   GitRepoCache repo_cache(git_fetch);
   std::map<std::pair<std::string, std::string>, GroupState> groups;
@@ -267,7 +272,8 @@ Graph ResolveFreshGraph(
     }
     return {spec.url, ""};
   };
-  const auto resolve_group = [&](const std::string& url, GroupState& group) {
+  const auto resolve_group = [&](const std::string& url,
+                                 GroupState& group) -> std::expected<void, Error> {
     const RecordedConstraint* pinned_by = nullptr;
     std::string fixed_rev;
     std::string fixed_tag;
@@ -305,7 +311,7 @@ Graph ResolveFreshGraph(
         msg += " vs ";
         msg += rev;
         msg += ')';
-        FailPackage("PKG0001", msg);
+        return PackageError("PKG0001", msg);
       } else if (fixed_tag.empty() && !tag.empty()) {
         fixed_tag = tag;
       }
@@ -388,20 +394,21 @@ Graph ResolveFreshGraph(
                 }
               }
             }
-            FailPackage("PKG0001", "conflicting git dependency for " + url +
-                                       ": package '" + pinned_by->requirer +
-                                       "' (requires " +
-                                       DescribeGitConstraint(pinned_by->spec) +
-                                       ") and package '" + bad->requirer +
-                                       "' (requires " +
-                                       DescribeGitConstraint(bad->spec) +
-                                       ") cannot resolve to a single commit");
+            return PackageError(
+                "PKG0001", "conflicting git dependency for " + url +
+                               ": package '" + pinned_by->requirer +
+                               "' (requires " +
+                               DescribeGitConstraint(pinned_by->spec) +
+                               ") and package '" + bad->requirer +
+                               "' (requires " +
+                               DescribeGitConstraint(bad->spec) +
+                               ") cannot resolve to a single commit");
           }
         }
       }
       group.chosen_rev = fixed_rev;
       group.chosen_tag = version_tag;
-      return;
+      return {};
     }
     // Only version constraints in this group.
     std::vector<std::string> reqs;
@@ -420,10 +427,10 @@ Graph ResolveFreshGraph(
     const auto picked = select_semver_tag(tags, reqs, pkg_name, subdir_hint);
     if (!picked) {
       if (group.constraints.size() == 1) {
-        FailPackage("PKG0002", "no tag in " + url +
-                                   " matches version requirement '" + reqs[0] +
-                                   "' (requested by package '" +
-                                   group.constraints[0].requirer + "')");
+        return PackageError("PKG0002", "no tag in " + url +
+                                           " matches version requirement '" +
+                                           reqs[0] + "' (requested by package '" +
+                                           group.constraints[0].requirer + "')");
       }
       for (size_t i = 1; i < group.constraints.size(); ++i) {
         std::vector<std::string> prefix(
@@ -446,7 +453,7 @@ Graph ResolveFreshGraph(
               break;
             }
           }
-          FailPackage(
+          return PackageError(
               "PKG0001",
               "conflicting version requirements for git dependency " + url +
                   ": package '" + group.constraints[conflict_idx].requirer +
@@ -456,7 +463,7 @@ Graph ResolveFreshGraph(
                   DescribeGitConstraint(group.constraints[i].spec) + ")");
         }
       }
-      FailPackage(
+      return PackageError(
           "PKG0001",
           "conflicting version requirements for git dependency " + url +
               ": package '" + group.constraints.front().requirer + "' (" +
@@ -466,6 +473,7 @@ Graph ResolveFreshGraph(
     }
     group.chosen_rev = picked->rev;
     group.chosen_tag = picked->tag;
+    return {};
   };
   const auto matches_kept_pin = [](const GitKeepPin& pin,
                                    const GitDepSpec& spec) {
@@ -573,7 +581,8 @@ Graph ResolveFreshGraph(
   };
   const auto prune_inactive_constraints =
       [&](const Graph& graph, const std::string& partial_parent_id,
-          const Dependency* partial_edge, const fs::path& partial_child_root) {
+          const Dependency* partial_edge, const fs::path& partial_child_root)
+      -> std::expected<void, Error> {
         for (;;) {
           std::set<fs::path> active_roots;
           std::set<std::string> visited;
@@ -671,7 +680,7 @@ Graph ResolveFreshGraph(
               }
             }
             if (!try_kept_pin(group)) {
-              resolve_group(url, group);
+              if (auto ok = resolve_group(url, group); !ok) return ok;
             }
             if (group.chosen_rev != prev_rev || group.chosen_tag != prev_tag) {
               changed_choice = true;
@@ -709,7 +718,9 @@ Graph ResolveFreshGraph(
                 }
               }
               if (!try_kept_reg_pin(rg)) {
-                resolve_reg_group(rit->first.second, rg);
+                if (auto ok = resolve_reg_group(rit->first.second, rg); !ok) {
+                  return ok;
+                }
               }
               if (rg.chosen_archive_sha256 != prev_sha) {
                 changed_choice = true;
@@ -721,6 +732,7 @@ Graph ResolveFreshGraph(
             break;
           }
         }
+        return {};
       };
 
   const auto& replaced_root = replaced.empty() ? root : replaced;
@@ -746,9 +758,10 @@ Graph ResolveFreshGraph(
 
     const GitResolverFn resolver =
         [&](const std::string& requirer_name, const std::string& alias,
-            const GitDepSpec& spec) -> std::optional<GitResolvedChoice> {
+            const GitDepSpec& spec)
+        -> std::expected<std::optional<GitResolvedChoice>, Error> {
       if (need_restart) {
-        return std::nullopt;
+        return std::optional<GitResolvedChoice>{std::nullopt};
       }
       const auto raw = raw_key_of(spec);
       const auto key = canonical_key(raw.first, raw.second);
@@ -765,21 +778,23 @@ Graph ResolveFreshGraph(
           if (pin != kept_pins->end()) {
             group.kept_pin = pin->second;
             if (try_kept_pin(group)) {
-              return GitResolvedChoice{
+              return std::optional<GitResolvedChoice>{GitResolvedChoice{
                   group.chosen_rev,
                   {},
                   false,
-                  spec.version.empty() ? std::string{} : group.chosen_tag};
+                  spec.version.empty() ? std::string{} : group.chosen_tag}};
             }
           }
         }
         group.kept_pin.reset();
-        resolve_group(spec.url, group);
-        return GitResolvedChoice{
+        if (auto ok = resolve_group(spec.url, group); !ok) {
+          return std::unexpected(ok.error());
+        }
+        return std::optional<GitResolvedChoice>{GitResolvedChoice{
             group.chosen_rev,
             {},
             false,
-            spec.version.empty() ? std::string{} : group.chosen_tag};
+            spec.version.empty() ? std::string{} : group.chosen_tag}};
       }
       if (std::find(group.constraints.begin(), group.constraints.end(), rc) ==
           group.constraints.end()) {
@@ -787,26 +802,28 @@ Graph ResolveFreshGraph(
         const std::string prev_rev = group.chosen_rev;
         const std::string prev_tag = group.chosen_tag;
         if (!try_kept_pin(group)) {
-          resolve_group(spec.url, group);
+          if (auto ok = resolve_group(spec.url, group); !ok) {
+            return std::unexpected(ok.error());
+          }
         }
         if (group.chosen_rev != prev_rev || group.chosen_tag != prev_tag) {
           need_restart = true;
-          return std::nullopt;
+          return std::optional<GitResolvedChoice>{std::nullopt};
         }
       }
-      return GitResolvedChoice{
+      return std::optional<GitResolvedChoice>{GitResolvedChoice{
           group.chosen_rev,
           {},
           false,
-          spec.version.empty() ? std::string{} : group.chosen_tag};
+          spec.version.empty() ? std::string{} : group.chosen_tag}};
     };
 
     const RegistryResolverFn reg_resolver =
         [&](const std::string& requirer_name, const std::string& alias,
             const RegistryDepSpec& spec)
-        -> std::optional<RegistryResolvedChoice> {
+        -> std::expected<std::optional<RegistryResolvedChoice>, Error> {
       if (need_restart) {
-        return std::nullopt;
+        return std::optional<RegistryResolvedChoice>{std::nullopt};
       }
       const auto key = std::pair{spec.registry, spec.package};
       auto& rg = reg_groups[key];
@@ -823,40 +840,50 @@ Graph ResolveFreshGraph(
               pin != kept_reg_pins->end()) {
             rg.kept_pin = pin->second;
             if (try_kept_reg_pin(rg)) {
-              return RegistryResolvedChoice{rg.chosen_version,
-                                            rg.chosen_archive_sha256,
-                                            rg.chosen_tree_blake3, rg.cfg};
+              return std::optional<RegistryResolvedChoice>{
+                  RegistryResolvedChoice{rg.chosen_version,
+                                         rg.chosen_archive_sha256,
+                                         rg.chosen_tree_blake3, rg.cfg}};
             }
           }
         }
         rg.kept_pin.reset();
-        resolve_reg_group(spec.package, rg);
-        return RegistryResolvedChoice{rg.chosen_version,
-                                      rg.chosen_archive_sha256,
-                                      rg.chosen_tree_blake3, rg.cfg};
+        if (auto ok = resolve_reg_group(spec.package, rg); !ok) {
+          return std::unexpected(ok.error());
+        }
+        return std::optional<RegistryResolvedChoice>{
+            RegistryResolvedChoice{rg.chosen_version, rg.chosen_archive_sha256,
+                                   rg.chosen_tree_blake3, rg.cfg}};
       }
       if (std::find(rg.constraints.begin(), rg.constraints.end(), rc) ==
           rg.constraints.end()) {
         rg.constraints.push_back(rc);
         const std::string prev_sha = rg.chosen_archive_sha256;
         if (!try_kept_reg_pin(rg)) {
-          resolve_reg_group(spec.package, rg);
+          if (auto ok = resolve_reg_group(spec.package, rg); !ok) {
+            return std::unexpected(ok.error());
+          }
         }
         if (rg.chosen_archive_sha256 != prev_sha) {
           need_restart = true;
-          return std::nullopt;
+          return std::optional<RegistryResolvedChoice>{std::nullopt};
         }
       }
-      return RegistryResolvedChoice{rg.chosen_version, rg.chosen_archive_sha256,
-                                    rg.chosen_tree_blake3, rg.cfg};
+      return std::optional<RegistryResolvedChoice>{
+          RegistryResolvedChoice{rg.chosen_version, rg.chosen_archive_sha256,
+                                 rg.chosen_tree_blake3, rg.cfg}};
     };
 
-    auto load =
-        [&](const fs::path& path,
-            const fs::path& pkg_logical) -> std::pair<std::string, bool> {
-      const auto canonical = fs::canonical(path);
+    auto load = [&](const fs::path& path, const fs::path& pkg_logical)
+        -> std::expected<std::pair<std::string, bool>, Error> {
+      std::error_code ec;
+      const auto canonical = fs::canonical(path, ec);
+      if (ec) {
+        return PackageError("PKG0002",
+                            "cannot resolve directory: " + path.string());
+      }
       if (loaded.contains(canonical)) {
-        return {loaded.at(canonical), false};
+        return std::pair{loaded.at(canonical), false};
       }
       const auto eff_logical = pkg_logical.empty()
                                    ? NormalizeLogical(canonical)
@@ -867,34 +894,37 @@ Graph ResolveFreshGraph(
           git_fetch, canonical, root, eff_logical, graph.logical_root,
           canonical == replaced_root ? replacement : nullptr, &resolver, true,
           &reg_resolver, &extension);
+      if (!package) return std::unexpected(package.error());
       if (need_restart) {
         partial_child_root = canonical;
-        return {{}, false};
+        return std::pair{std::string{}, false};
       }
       if (const auto* reg = registry_origin(canonical)) {
-        if (package.name != reg->package || package.version != reg->version) {
-          FailPackage("PKG0007",
-                      "registry archive manifest identity mismatch: expected " +
-                          reg->package + " " + reg->version + ", found " +
-                          package.name + " " + package.version);
+        if (package->name != reg->package || package->version != reg->version) {
+          return PackageError(
+              "PKG0007",
+              "registry archive manifest identity mismatch: expected " +
+                  reg->package + " " + reg->version + ", found " +
+                  package->name + " " + package->version);
         }
       }
-      const auto id = package.id;
+      const auto id = package->id;
       loaded[canonical] = id;
-      if (!graph.packages.emplace(id, package).second) {
-        FailPackage("PKG0001",
-                    "distinct package sources produced a colliding identity; "
-                    "no aliasing is "
-                    "permitted");
+      if (!graph.packages.emplace(id, *package).second) {
+        return PackageError(
+            "PKG0001",
+            "distinct package sources produced a colliding identity; "
+            "no aliasing is "
+            "permitted");
       }
       if (extension) {
         graph.project_inputs.emplace(id, std::move(extension));
       }
-      return {id, true};
+      return std::pair{id, true};
     };
     using Requirement = std::pair<const std::string, Dependency>;
     auto link = [&](const std::string& id, const Requirement& edge,
-                    const std::string& target) {
+                    const std::string& target) -> std::expected<void, Error> {
       const auto& [alias, requirement] = edge;
       if (requirement.is_registry_source) {
         const auto& rg =
@@ -902,21 +932,23 @@ Graph ResolveFreshGraph(
         const auto& target_pkg = graph.packages.at(target);
         if (target_pkg.name != requirement.registry_package ||
             target_pkg.version != rg.chosen_version) {
-          FailPackage("PKG0007",
-                      "registry archive manifest identity mismatch: expected " +
-                          requirement.registry_package + " " +
-                          rg.chosen_version + ", found " + target_pkg.name +
-                          " " + target_pkg.version);
+          return PackageError(
+              "PKG0007",
+              "registry archive manifest identity mismatch: expected " +
+                  requirement.registry_package + " " + rg.chosen_version +
+                  ", found " + target_pkg.name + " " + target_pkg.version);
         }
       }
       if (requirement.git.empty() && !requirement.is_registry_source &&
           !requirement.version.empty() &&
           graph.packages.at(target).version != requirement.version) {
-        FailPackage("PKG0006", "local dependency requires exact version " +
-                                   requirement.version + ": " +
-                                   requirement.path.string());
+        return PackageError("PKG0006",
+                            "local dependency requires exact version " +
+                                requirement.version + ": " +
+                                requirement.path.string());
       }
       graph.packages.at(id).dependencies.emplace(alias, target);
+      return {};
     };
     struct Frame {
       std::string id;
@@ -928,7 +960,9 @@ Graph ResolveFreshGraph(
       const auto member_logical = i < entry_logicals.size()
                                       ? entry_logicals[i]
                                       : NormalizeLogical(member);
-      const auto [id, member_fresh] = load(member, member_logical);
+      const auto loaded_member = load(member, member_logical);
+      if (!loaded_member) return std::unexpected(loaded_member.error());
+      const auto& [id, member_fresh] = *loaded_member;
       if (need_restart) {
         break;
       }
@@ -948,14 +982,18 @@ Graph ResolveFreshGraph(
           continue;
         }
         const auto& edge = *frame.next++;
-        const auto [target, fresh] =
+        const auto loaded_target =
             load(edge.second.path, edge.second.logical_path);
+        if (!loaded_target) return std::unexpected(loaded_target.error());
+        const auto& [target, fresh] = *loaded_target;
         if (need_restart) {
           partial_parent_id = frame.id;
           partial_edge = &edge.second;
           break;
         }
-        link(frame.id, edge, target);
+        if (auto ok = link(frame.id, edge, target); !ok) {
+          return std::unexpected(ok.error());
+        }
         if (fresh) {
           stack.push_back(
               {target, graph.packages.at(target).requirements.begin()});
@@ -966,8 +1004,12 @@ Graph ResolveFreshGraph(
       }
     }
     if (need_restart) {
-      prune_inactive_constraints(graph, partial_parent_id, partial_edge,
-                                 partial_child_root);
+      if (auto ok = prune_inactive_constraints(graph, partial_parent_id,
+                                               partial_edge,
+                                               partial_child_root);
+          !ok) {
+        return std::unexpected(ok.error());
+      }
       continue;
     }
     // Phase 1: unify distinct selector forms (e.g., `subdir = "packages/weft"`
@@ -1025,7 +1067,9 @@ Graph ResolveFreshGraph(
         groups.erase(key);
         const std::string prev_dst_tag = dst.chosen_tag;
         if (!try_kept_pin(dst)) {
-          resolve_group(dep.git, dst);
+          if (auto ok = resolve_group(dep.git, dst); !ok) {
+            return std::unexpected(ok.error());
+          }
         }
         if (dst.chosen_rev != it->second.rev || dst.chosen_rev != dep.rev ||
             dst.chosen_tag != prev_dst_tag ||
@@ -1071,7 +1115,9 @@ Graph ResolveFreshGraph(
       }
     }
     if (need_restart) {
-      prune_inactive_constraints(graph, {}, nullptr, {});
+      if (auto ok = prune_inactive_constraints(graph, {}, nullptr, {}); !ok) {
+        return std::unexpected(ok.error());
+      }
       continue;
     }
     // Phase 2: all non-nested edges sharing `(git, actual_subdir)` have
@@ -1129,7 +1175,7 @@ Graph ResolveFreshGraph(
           msg += " vs ";
           msg += dep.rev;
           msg += ')';
-          FailPackage("PKG0001", msg);
+          return PackageError("PKG0001", msg);
         }
         if (is_nested_path) {
           if (it->second.nested_requirer.empty()) {
@@ -1144,11 +1190,13 @@ Graph ResolveFreshGraph(
       }
     }
     PopulateGitPackageSelectors(graph);
-    ValidateCycle(graph);
+    if (auto ok = ValidateCycle(graph); !ok) {
+      return std::unexpected(ok.error());
+    }
     return graph;
   }
-  FailPackage("PKG0001",
-              "git dependency constraint resolution did not converge");
+  return PackageError("PKG0001",
+                      "git dependency constraint resolution did not converge");
 }
 
 }  // namespace crux::project::internal

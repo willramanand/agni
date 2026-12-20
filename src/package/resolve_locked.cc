@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -90,34 +91,30 @@ bool SameRootName(const fs::path& left, const fs::path& right) {
 // (lexically_relative has no spelling for it, so `portable` writes it
 // absolute). No NUL bytes, never empty. Returns the selected directory; a path
 // the OS cannot represent or resolve is PKG0007, never a throw.
-fs::path LockedPath(const fs::path& root, const std::string& path) {
+std::expected<fs::path, Error> LockedPath(const fs::path& root,
+                                           const std::string& path) {
   if (path.empty() || path.find('\0') != std::string::npos) {
-    FailPackage("PKG0007", "invalid locked package path");
+    return PackageError("PKG0007", "invalid locked package path");
   }
-  bool allowed = false;
-  std::optional<fs::path> selected;
-  try {
-    const fs::path recorded(path);
-    allowed = !recorded.has_root_path() ||
-              (recorded.is_absolute() &&
-               !SameRootName(recorded.root_name(), root.root_name()));
-    if (allowed) {
-      const fs::path target = recorded.has_root_path()
-                                  ? recorded
-                                  : NormalizeLogical(root / recorded);
-      selected = fs::weakly_canonical(target);
-    }
-  } catch (const std::system_error&) {
-    // fs::filesystem_error (invalid name characters, too long) and path
-    // conversion errors.
-    FailPackage("PKG0007", "invalid locked package path");
-  }
+  const fs::path recorded(path);
+  const bool allowed =
+      !recorded.has_root_path() ||
+      (recorded.is_absolute() &&
+       !SameRootName(recorded.root_name(), root.root_name()));
   if (!allowed) {
-    FailPackage(
+    return PackageError(
         "PKG0007",
         "locked package paths must be relative to the project: " + path);
   }
-  return *selected;
+  const fs::path target = recorded.has_root_path()
+                              ? recorded
+                              : NormalizeLogical(root / recorded);
+  std::error_code ec;
+  auto selected = fs::weakly_canonical(target, ec);
+  if (ec) {
+    return PackageError("PKG0007", "invalid locked package path");
+  }
+  return selected;
 }
 
 }  // namespace
@@ -133,11 +130,10 @@ namespace crux::project::internal {
 // canonical member roots of the workspace at `root`, in manifest order (empty:
 // a single package at `root`). A lock of the other shape, or naming other
 // members, is stale.
-std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
-                                     const toml::table& data,
-                                     const std::vector<fs::path>& members,
-                                     const fs::path& logical_root, bool locked,
-                                     bool offline) {
+std::expected<std::optional<Graph>, Error> ReadLockedGraph(
+    GitFetch git_fetch, const fs::path& root, const toml::table& data,
+    const std::vector<fs::path>& members, const fs::path& logical_root,
+    bool locked, bool offline) {
   const fs::path eff_logical_root = logical_root.empty()
                                         ? NormalizeLogical(root)
                                         : NormalizeLogical(logical_root);
@@ -146,7 +142,8 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
   // bytes (on read and write), and the package graph it records has no size
   // limit.
   if (!nodes || nodes->empty()) {
-    FailPackage("PKG0007", "lock requires at least one package selection");
+    return PackageError("PKG0007",
+                        "lock requires at least one package selection");
   }
   for (const auto& [key, unused] : data) {
     (void)unused;
@@ -154,35 +151,37 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
         key.str() != "members" && key.str() != "packages" &&
         key.str() != "c_import" && key.str() != "c_source" &&
         key.str() != "link_library") {
-      FailPackage("PKG0007",
-                  "unsupported lock metadata: " + ShownKey(key.str()));
+      return PackageError("PKG0007",
+                          "unsupported lock metadata: " + ShownKey(key.str()));
     }
   }
   std::vector<std::string> roots;
   if (members.empty()) {
     if (data.contains("members")) {
-      return {};
+      return std::optional<Graph>{};
     }
-    roots.push_back(RequireString(data, "root"));
+    auto root_id = RequireString(data, "root");
+    if (!root_id) return std::unexpected(root_id.error());
+    roots.push_back(std::move(*root_id));
   } else {
     if (data.contains("root")) {
-      return {};
+      return std::optional<Graph>{};
     }
     const auto* listed = data["members"].as_array();
     if (!listed) {
-      FailPackage("PKG0007",
-                  "lock members must be an array of package identities");
+      return PackageError(
+          "PKG0007", "lock members must be an array of package identities");
     }
     for (const auto& node : *listed) {
       const auto id = node.value<std::string>();
       if (!id) {
-        FailPackage("PKG0007",
-                    "lock members must be an array of package identities");
+        return PackageError(
+            "PKG0007", "lock members must be an array of package identities");
       }
       roots.push_back(*id);
     }
     if (roots.size() != members.size()) {
-      return {};
+      return std::optional<Graph>{};
     }
   }
   const int64_t fmt_ver = data["format_version"].value_or(int64_t{0});
@@ -197,15 +196,16 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
                             ? (*selection)["source"].value_or(std::string{})
                             : std::string{};
     if (source != "path" && source != "git" && source != "registry") {
-      FailPackage(
+      return PackageError(
           "PKG0901",
           "only locked path, git, and registry sources are implemented");
     }
     const bool from_git = source == "git";
     const bool from_registry = source == "registry";
     if (from_registry && fmt_ver != kLockRegistryFormatVersion) {
-      FailPackage("PKG0007",
-                  "locked registry dependencies require format_version = 4");
+      return PackageError(
+          "PKG0007",
+          "locked registry dependencies require format_version = 4");
     }
     static const std::set<std::string_view> kPathFields = {
         "id",   "name",        "version",      "source",
@@ -224,7 +224,7 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
     for (const auto& [key, unused] : *selection) {
       (void)unused;
       if (!allowed_fields.contains(key.str())) {
-        FailPackage("PKG0007", "unsupported locked package metadata");
+        return PackageError("PKG0007", "unsupported locked package metadata");
       }
     }
     // H5.3a slice 2 trust boundary (a checked-in lock may be hostile):
@@ -239,111 +239,138 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
                          const auto* text = name.as_string();
                          return text && crux::valid_build_name(text->get());
                        })) {
-        FailPackage("PKG0007",
-                    "locked package features must be an array of at most " +
-                        std::to_string(crux::max_build_features) +
-                        " feature names");
+        return PackageError("PKG0007",
+                            "locked package features must be an array of at "
+                            "most " +
+                                std::to_string(crux::max_build_features) +
+                                " feature names");
       }
     }
     // Filled in place: a moved LockedEntry would instantiate its implicit move
     // constructor, which can throw under MSVC (std::map's move constructor
     // allocates a head node).
     const auto id = RequireString(*selection, "id");
-    const auto [slot, inserted] = entries.try_emplace(id);
+    if (!id) return std::unexpected(id.error());
+    const auto [slot, inserted] = entries.try_emplace(*id);
     if (!inserted) {
-      FailPackage("PKG0007", "duplicate locked package identity");
+      return PackageError("PKG0007", "duplicate locked package identity");
     }
     auto& row = slot->second;
-    row.id = id;
-    row.name = RequireString(*selection, "name");
-    row.version = RequireString(*selection, "version");
-    row.declaration = RequireString(*selection, "declaration");
+    row.id = *id;
+    auto f_name = RequireString(*selection, "name");
+    if (!f_name) return std::unexpected(f_name.error());
+    auto f_version = RequireString(*selection, "version");
+    if (!f_version) return std::unexpected(f_version.error());
+    auto f_decl = RequireString(*selection, "declaration");
+    if (!f_decl) return std::unexpected(f_decl.error());
+    row.name = std::move(*f_name);
+    row.version = std::move(*f_version);
+    row.declaration = std::move(*f_decl);
     if (from_git) {
       // RF2.c PK.1 trust boundary: a checked-in lock may be hostile. The URL /
       // rev pass the manifest's checks and the checksum is a BLAKE3 hex digest;
       // nothing is fetched until a loaded manifest declares this (url, rev)
       // (the load walk below).
-      row.git = RequireString(*selection, "git");
-      row.rev = RequireString(*selection, "rev");
-      row.checksum = RequireString(*selection, "checksum");
+      auto f_git = RequireString(*selection, "git");
+      if (!f_git) return std::unexpected(f_git.error());
+      auto f_rev = RequireString(*selection, "rev");
+      if (!f_rev) return std::unexpected(f_rev.error());
+      auto f_sum = RequireString(*selection, "checksum");
+      if (!f_sum) return std::unexpected(f_sum.error());
+      row.git = std::move(*f_git);
+      row.rev = std::move(*f_rev);
+      row.checksum = std::move(*f_sum);
       if (!valid_git_url(row.git) || !valid_git_rev(row.rev) ||
           !ValidLockChecksum(row.checksum)) {
-        FailPackage("PKG0007",
-                    "invalid locked git source: " + ShownKey(row.id));
+        return PackageError("PKG0007",
+                            "invalid locked git source: " + ShownKey(row.id));
       }
       // `subdir`: a package nested in a multi-package repository (absent at its
       // root).
       if (selection->contains("subdir")) {
-        row.subdir = RequireString(*selection, "subdir");
+        auto f_sub = RequireString(*selection, "subdir");
+        if (!f_sub) return std::unexpected(f_sub.error());
+        row.subdir = std::move(*f_sub);
         if (!LockedSubdir(row.subdir)) {
-          FailPackage("PKG0007",
-                      "invalid locked git subdirectory: " + ShownKey(row.id));
+          return PackageError("PKG0007",
+                              "invalid locked git subdirectory: " +
+                                  ShownKey(row.id));
         }
       }
       const std::string tag_err = "invalid locked git tag: " + ShownKey(row.id);
-      row.git_tags =
-          ReadLockGitRefs(*selection, "tag", "tags", tag_err.c_str());
+      auto tags = ReadLockGitRefs(*selection, "tag", "tags", tag_err.c_str());
+      if (!tags) return std::unexpected(tags.error());
+      row.git_tags = std::move(*tags);
       const std::string branch_err =
           "invalid locked git branch: " + ShownKey(row.id);
-      row.git_branches =
+      auto branches =
           ReadLockGitRefs(*selection, "branch", "branches", branch_err.c_str());
+      if (!branches) return std::unexpected(branches.error());
+      row.git_branches = std::move(*branches);
       if (!git_sources.insert({row.git, row.rev, row.subdir}).second) {
-        FailPackage("PKG0007", "the lock duplicates one git package source");
+        return PackageError("PKG0007",
+                            "the lock duplicates one git package source");
       }
     } else if (from_registry) {
-      row.registry = RequireString(*selection, "registry");
-      row.archive_sha256 = RequireString(*selection, "archive_sha256");
-      row.checksum = RequireString(*selection, "checksum");
+      auto f_reg = RequireString(*selection, "registry");
+      if (!f_reg) return std::unexpected(f_reg.error());
+      auto f_sha = RequireString(*selection, "archive_sha256");
+      if (!f_sha) return std::unexpected(f_sha.error());
+      auto f_sum = RequireString(*selection, "checksum");
+      if (!f_sum) return std::unexpected(f_sum.error());
+      row.registry = std::move(*f_reg);
+      row.archive_sha256 = std::move(*f_sha);
+      row.checksum = std::move(*f_sum);
       if (!valid_registry_url(row.registry) ||
           !ValidLockChecksum(row.archive_sha256) ||
           !ValidLockChecksum(row.checksum) || !parse_semver(row.version)) {
-        FailPackage("PKG0007",
-                    "invalid locked registry source: " + ShownKey(row.id));
+        return PackageError("PKG0007", "invalid locked registry source: " +
+                                           ShownKey(row.id));
       }
       if (!reg_sources.insert({row.registry, row.name}).second) {
-        FailPackage("PKG0007",
-                    "the lock duplicates one registry package source");
+        return PackageError("PKG0007",
+                            "the lock duplicates one registry package source");
       }
     } else {
-      row.path = RequireString(*selection, "path");
+      auto f_path = RequireString(*selection, "path");
+      if (!f_path) return std::unexpected(f_path.error());
+      row.path = std::move(*f_path);
     }
     if (!row.id.starts_with("p_") ||
         !LockDigest(std::string_view(row.id).substr(2))) {
-      FailPackage("PKG0007",
-                  "invalid locked package identity: " + ShownKey(row.id));
+      return PackageError("PKG0007", "invalid locked package identity: " +
+                                         ShownKey(row.id));
     }
     if (!LockDigest(row.declaration)) {
-      FailPackage("PKG0007",
-                  "invalid locked declaration digest: " + ShownKey(row.id));
+      return PackageError("PKG0007", "invalid locked declaration digest: " +
+                                         ShownKey(row.id));
     }
     if (!from_git && !from_registry) {
-      row.selected = LockedPath(eff_logical_root, row.path);
+      auto selected = LockedPath(eff_logical_root, row.path);
+      if (!selected) return std::unexpected(selected.error());
+      row.selected = std::move(*selected);
       if (!paths.insert(row.selected).second) {
-        FailPackage("PKG0007", "the lock duplicates one local package source");
+        return PackageError("PKG0007",
+                            "the lock duplicates one local package source");
       }
-      try {
-        const fs::path recorded(row.path);
-        if (recorded.has_root_path()) {
+      const fs::path recorded(row.path);
+      if (recorded.has_root_path()) {
+        row.logical_selected = row.selected;
+      } else {
+        row.logical_selected = NormalizeLogical(eff_logical_root / recorded);
+        if (row.logical_selected.lexically_relative(eff_logical_root).empty()) {
           row.logical_selected = row.selected;
-        } else {
-          row.logical_selected = NormalizeLogical(eff_logical_root / recorded);
-          if (row.logical_selected.lexically_relative(eff_logical_root)
-                  .empty()) {
-            row.logical_selected = row.selected;
-          }
         }
-      } catch (const std::system_error&) {
-        FailPackage("PKG0007", "invalid locked package path");
       }
     }
     const auto* dependencies = (*selection)["dependencies"].as_table();
     if (!dependencies) {
-      FailPackage("PKG0007", "locked dependency edges must be a table");
+      return PackageError("PKG0007", "locked dependency edges must be a table");
     }
     for (const auto& [alias, target] : *dependencies) {
       auto selected = target.value<std::string>();
       if (!ValidAlias(std::string(alias.str())) || !selected) {
-        FailPackage("PKG0007", "invalid locked dependency edge");
+        return PackageError("PKG0007", "invalid locked dependency edge");
       }
       row.edges.emplace(alias.str(), *selected);
     }
@@ -354,10 +381,11 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
         !entries.at(roots[k]).registry.empty() ||
         entries.at(roots[k]).selected != selects) {
       if (!members.empty()) {
-        return {};  // the workspace's member list changed since the lock was
-                    // written
+        return std::optional<Graph>{};  // the workspace's member list changed
+                                        // since the lock was written
       }
-      FailPackage("PKG0007", "lock root does not select the current project");
+      return PackageError("PKG0007",
+                          "lock root does not select the current project");
     }
   }
   // Reachability over the lock alone (no package loaded yet).
@@ -368,7 +396,7 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
     for (const auto& [alias, target] : entries.at(id).edges) {
       (void)alias;
       if (!entries.contains(target)) {
-        FailPackage(
+        return PackageError(
             "PKG0007",
             "lock refers to an unavailable package identity: " + target);
       }
@@ -381,8 +409,9 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
     for (const auto& [id, unused] : entries) {
       (void)unused;
       if (!reached.contains(id)) {
-        FailPackage("PKG0007",
-                    "lock contains a package unreachable from its root: " + id);
+        return PackageError(
+            "PKG0007",
+            "lock contains a package unreachable from its root: " + id);
       }
     }
   }
@@ -403,19 +432,24 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
       // before any file of it (its manifest included) is read.
       const auto checkout = git_checkout(row.git, row.rev, git_fetch);
       if (git_origin(checkout)->checksum != row.checksum) {
-        FailPackage(
+        return PackageError(
             "PKG0007",
             "git dependency content does not match its lockfile checksum: " +
                 row.git + " " + row.rev);
       }
-      row.selected =
-          row.subdir.empty() ? checkout : ContainedPath(checkout, row.subdir);
+      if (row.subdir.empty()) {
+        row.selected = checkout;
+      } else {
+        auto contained = ContainedPath(checkout, row.subdir);
+        if (!contained) return std::unexpected(contained.error());
+        row.selected = std::move(*contained);
+      }
       row.logical_selected = row.selected;
       std::error_code missing;
       if (!fs::is_directory(row.selected, missing)) {
-        FailPackage("PKG0007",
-                    "locked git subdirectory is not in the checkout: " +
-                        ShownKey(row.id));
+        return PackageError("PKG0007",
+                            "locked git subdirectory is not in the checkout: " +
+                                ShownKey(row.id));
       }
     } else if (!row.registry.empty()) {
       const auto cfg = resolve_registry_config(root, row.registry,
@@ -425,10 +459,11 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
           registry_checkout(cfg, row.name, row.version, row.archive_sha256,
                             row.checksum, git_fetch);
       if (registry_origin(checkout)->checksum != row.checksum) {
-        FailPackage("PKG0007",
-                    "registry dependency content does not match its lockfile "
-                    "checksum: " +
-                        row.name + " " + row.version);
+        return PackageError(
+            "PKG0007",
+            "registry dependency content does not match its lockfile "
+            "checksum: " +
+                row.name + " " + row.version);
       }
       row.selected = checkout;
       row.logical_selected = checkout;
@@ -443,11 +478,12 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
     bool stale = false;
     const GitResolverFn resolver =
         [&](const std::string&, const std::string& alias,
-            const GitDepSpec& spec) -> std::optional<GitResolvedChoice> {
+            const GitDepSpec& spec)
+        -> std::expected<std::optional<GitResolvedChoice>, Error> {
       const auto edge = row.edges.find(alias);
       if (edge == row.edges.end()) {
         stale = true;
-        return std::nullopt;
+        return std::optional<GitResolvedChoice>{std::nullopt};
       }
       const auto& target = entries.at(edge->second);
       const auto has_tag = [&](const std::string& t) {
@@ -509,19 +545,20 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
           (!spec.version.empty() && matched_version_tag.empty()) ||
           (!spec.package.empty() && target.name != spec.package)) {
         stale = true;
-        return std::nullopt;
+        return std::optional<GitResolvedChoice>{std::nullopt};
       }
-      return GitResolvedChoice{target.rev, target.subdir, true,
-                               matched_version_tag};
+      return std::optional<GitResolvedChoice>{
+          GitResolvedChoice{target.rev, target.subdir, true,
+                            matched_version_tag}};
     };
     const RegistryResolverFn reg_resolver = [&](const std::string&,
                                                 const std::string& alias,
                                                 const RegistryDepSpec& spec)
-        -> std::optional<RegistryResolvedChoice> {
+        -> std::expected<std::optional<RegistryResolvedChoice>, Error> {
       const auto edge = row.edges.find(alias);
       if (edge == row.edges.end()) {
         stale = true;
-        return std::nullopt;
+        return std::optional<RegistryResolvedChoice>{std::nullopt};
       }
       const auto& target = entries.at(edge->second);
       const auto sv = parse_semver(target.version);
@@ -529,21 +566,24 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
           target.name != spec.package || !sv ||
           !semver_req_matches(*sv, spec.version)) {
         stale = true;
-        return std::nullopt;
+        return std::optional<RegistryResolvedChoice>{std::nullopt};
       }
       const auto cfg = resolve_registry_config(root, target.registry,
                                                git_fetch == GitFetch::offline,
                                                git_fetch == GitFetch::allowed);
-      return RegistryResolvedChoice{target.version, target.archive_sha256,
-                                    target.checksum, cfg};
+      return std::optional<RegistryResolvedChoice>{RegistryResolvedChoice{
+          target.version, target.archive_sha256, target.checksum, cfg}};
     };
     std::shared_ptr<const ProjectInputs> extension;
-    auto package = ReadPackage(git_fetch, row.selected, root,
-                               row.logical_selected, eff_logical_root, nullptr,
-                               &resolver, true, &reg_resolver, &extension);
+    auto package_res = ReadPackage(git_fetch, row.selected, root,
+                                   row.logical_selected, eff_logical_root,
+                                   nullptr, &resolver, true, &reg_resolver,
+                                   &extension);
+    if (!package_res) return std::unexpected(package_res.error());
+    auto& package = *package_res;
     if (!row.registry.empty() && !stale &&
         (package.name != row.name || package.version != row.version)) {
-      FailPackage(
+      return PackageError(
           "PKG0007",
           "locked registry archive manifest identity mismatch: expected " +
               row.name + " " + row.version + ", found " + package.name + " " +
@@ -553,12 +593,12 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
         package.version != row.version ||
         package.declaration != row.declaration ||
         package.requirements.size() != row.edges.size()) {
-      return {};
+      return std::optional<Graph>{};
     }
     for (const auto& [alias, requirement] : package.requirements) {
       const auto edge = row.edges.find(alias);
       if (edge == row.edges.end()) {
-        return {};
+        return std::optional<Graph>{};
       }
       const auto& target = entries.at(edge->second);
       // Checked before the target loads: only declared paths are ever opened.
@@ -577,7 +617,7 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
           (requirement.git.empty() && !requirement.is_registry_source &&
            !requirement.version.empty() &&
            target.version != requirement.version)) {
-        return {};
+        return std::optional<Graph>{};
       }
       if (queued.insert(edge->second).second) {
         work.push_back(edge->second);
@@ -642,13 +682,15 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
         }
       }
       if (matched_tag.empty()) {
-        return {};
+        return std::optional<Graph>{};
       }
       dep.resolved_tag = std::move(matched_tag);
     }
   }
   PopulateGitPackageSelectors(graph);
-  ValidateCycle(graph);
+  if (auto ok = ValidateCycle(graph); !ok) {
+    return std::unexpected(ok.error());
+  }
   // D791 / VG G3a: `[[c_import]]` and `[[c_source]]` rows are build outputs,
   // not selections.
   auto selections = data;
@@ -656,8 +698,9 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
   selections.erase("c_source");
   selections.erase("link_library");  // CI.2
   if (selections != EncodeLock(graph)) {
-    FailPackage("PKG0007",
-                "locked metadata is inconsistent with its declared selections");
+    return PackageError(
+        "PKG0007",
+        "locked metadata is inconsistent with its declared selections");
   }
   if (locked && !offline) {
     std::map<std::pair<std::string, std::string>, std::string> checked_tags;
@@ -679,32 +722,34 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root,
         if (it == checked_tags.end()) {
           std::string remote_rev;
           try {
+            // Commit 2: replace with try_git_resolve_tag.
             remote_rev = git_resolve_tag(req.git, tag_name, GitFetch::allowed);
           } catch (const Error& err) {
             if (err.code == "PKG0002") {
-              FailPackage("PKG0007", "git tag '" + tag_name + "' for " +
-                                         req.git +
-                                         " no longer resolves to locked rev " +
-                                         target.rev + "; run " +
-                                         std::string(tool_name) + " update");
+              return PackageError("PKG0007",
+                                  "git tag '" + tag_name + "' for " + req.git +
+                                      " no longer resolves to locked rev " +
+                                      target.rev + "; run " +
+                                      std::string(tool_name) + " update");
             }
-            throw;
+            return std::unexpected(err);
           }
           it = checked_tags.emplace(key, std::move(remote_rev)).first;
         }
         if (it->second != target.rev) {
-          FailPackage("PKG0007", "git tag '" + tag_name + "' for " + req.git +
-                                     " moved from " + target.rev + " to " +
-                                     it->second + "; run " +
-                                     std::string(tool_name) +
-                                     " update to refresh " +
-                                     LockPath(graph.root).filename().string());
+          return PackageError("PKG0007",
+                              "git tag '" + tag_name + "' for " + req.git +
+                                  " moved from " + target.rev + " to " +
+                                  it->second + "; run " +
+                                  std::string(tool_name) +
+                                  " update to refresh " +
+                                  LockPath(graph.root).filename().string());
         }
       }
     }
   }
   graph.reused_lock = true;
-  return graph;
+  return std::optional<Graph>{std::move(graph)};
 }
 
 }  // namespace crux::project::internal

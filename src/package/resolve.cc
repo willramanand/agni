@@ -1,9 +1,12 @@
 #include "package/resolve.h"
 
 #include <algorithm>
+#include <expected>
 #include <filesystem>
 #include <map>
+#include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 
 #include "git_source.hpp"
@@ -25,31 +28,43 @@
 namespace crux::project {
 namespace fs = std::filesystem;
 
-Graph Resolve(const fs::path& root, bool locked, bool prepare, bool offline,
-              const fs::path& logical_root) {
+std::expected<Graph, Error> TryResolve(const fs::path& root, bool locked,
+                                       bool prepare, bool offline,
+                                       const fs::path& logical_root) {
   const auto git_fetch = !prepare  ? GitFetch::unprepared
                          : offline ? GitFetch::offline
                                    : GitFetch::allowed;
   const auto scope = internal::FindLockScope(root, logical_root);
-  const auto lock = LockPath(scope.root);
-  if (fs::is_regular_file(lock)) {
+  if (!scope) return std::unexpected(scope.error());
+  const auto lock = LockPath(scope->root);
+  std::error_code ec;
+  if (fs::is_regular_file(lock, ec) && !ec) {
     auto data = internal::ReadDocument(lock);
-    internal::CheckLockFormat(data, lock);
-    if (auto graph = internal::ReadLockedGraph(
-            git_fetch, scope.root, data, scope.members, scope.logical_root,
-            locked, offline)) {
+    if (!data) return std::unexpected(data.error());
+    if (auto ok = internal::CheckLockFormat(*data, lock); !ok) {
+      return std::unexpected(ok.error());
+    }
+    auto maybe_graph = internal::ReadLockedGraph(
+        git_fetch, scope->root, *data, scope->members, scope->logical_root,
+        locked, offline);
+    if (!maybe_graph) return std::unexpected(maybe_graph.error());
+    if (*maybe_graph) {
       if (prepare && !locked) {
         const auto raw = ReadBounded(lock, MetadataSizeLimit());
         if (raw.status == BoundedRead::kOk &&
             raw.text.find('\r') != std::string::npos) {
-          internal::WriteMetadata(lock, internal::NormalizeLf(raw.text));
+          if (auto ok =
+                  internal::WriteMetadata(lock, internal::NormalizeLf(raw.text));
+              !ok) {
+            return std::unexpected(ok.error());
+          }
         }
       }
-      internal::MemberView(*graph, root, scope);
-      return *graph;
+      internal::MemberView(**maybe_graph, root, *scope);
+      return std::move(**maybe_graph);
     }
     if (locked || !prepare) {
-      internal::FailPackage(
+      return internal::PackageError(
           "PKG0007",
           "lockfile is stale; run " + std::string(tool_name) +
               " fetch without --locked to resolve the declaration change");
@@ -57,41 +72,62 @@ Graph Resolve(const fs::path& root, bool locked, bool prepare, bool offline,
     std::map<std::pair<std::string, std::string>, internal::RegistryKeepPin>
         kept_reg_pins;
     const auto kept_pins =
-        internal::ExtractLockPins(data, scope.root, scope.logical_root, root,
+        internal::ExtractLockPins(*data, scope->root, scope->logical_root, root,
                                   {}, nullptr, &kept_reg_pins);
     auto graph = internal::ResolveFreshGraph(
-        git_fetch, scope.root, nullptr, scope.members, {}, scope.logical_root,
-        scope.logical_members, &kept_pins, &kept_reg_pins);
-    internal::WriteMetadata(lock,
-                            internal::FormatDocument(internal::WithCImportRows(
-                                internal::EncodeLock(graph), data)));
-    internal::MemberView(graph, root, scope);
-    return graph;
+        git_fetch, scope->root, nullptr, scope->members, {},
+        scope->logical_root, scope->logical_members, &kept_pins,
+        &kept_reg_pins);
+    if (!graph) return std::unexpected(graph.error());
+    if (auto ok = internal::WriteMetadata(
+            lock, internal::FormatDocument(internal::WithCImportRows(
+                      internal::EncodeLock(*graph), *data)));
+        !ok) {
+      return std::unexpected(ok.error());
+    }
+    internal::MemberView(*graph, root, *scope);
+    return std::move(*graph);
   }
   if (locked) {
-    internal::FailPackage("PKG0007", "missing " + lock.filename().string() +
-                                         "; run " + std::string(tool_name) +
-                                         " fetch before using --locked");
+    return internal::PackageError(
+        "PKG0007", "missing " + lock.filename().string() + "; run " +
+                       std::string(tool_name) +
+                       " fetch before using --locked");
   }
   auto graph = internal::ResolveFreshGraph(
-      git_fetch, scope.root, nullptr, scope.members, {}, scope.logical_root,
-      scope.logical_members);
-  if (!prepare && graph.packages.size() > 1) {
-    internal::FailPackage("PKG0007", "dependencies are not prepared; run " +
-                                         std::string(tool_name) +
-                                         " fetch explicitly before checking");
+      git_fetch, scope->root, nullptr, scope->members, {}, scope->logical_root,
+      scope->logical_members);
+  if (!graph) return std::unexpected(graph.error());
+  if (!prepare && graph->packages.size() > 1) {
+    return internal::PackageError(
+        "PKG0007", "dependencies are not prepared; run " +
+                       std::string(tool_name) +
+                       " fetch explicitly before checking");
   }
   if (prepare) {
-    internal::WriteMetadata(
-        lock, internal::FormatDocument(internal::EncodeLock(graph)));
+    if (auto ok = internal::WriteMetadata(
+            lock, internal::FormatDocument(internal::EncodeLock(*graph)));
+        !ok) {
+      return std::unexpected(ok.error());
+    }
   }
-  internal::MemberView(graph, root, scope);
-  return graph;
+  internal::MemberView(*graph, root, *scope);
+  return std::move(*graph);
 }
 
-void CreateProject(const fs::path& destination, bool library) {
-  if (fs::exists(destination)) {
-    internal::FailPackage(
+// Wave R6: remove once cli/lsp switch to Try*
+Graph Resolve(const fs::path& root, bool locked, bool prepare, bool offline,
+              const fs::path& logical_root) {
+  auto result = TryResolve(root, locked, prepare, offline, logical_root);
+  if (!result) throw result.error();
+  return std::move(*result);
+}
+
+std::expected<void, Error> TryCreateProject(const fs::path& destination,
+                                            bool library) {
+  std::error_code ec;
+  if (fs::exists(destination, ec) && !ec) {
+    return internal::PackageError(
         "PKG0003",
         "new project destination already exists: " + destination.string());
   }
@@ -100,18 +136,46 @@ void CreateProject(const fs::path& destination, bool library) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
                (c >= '0' && c <= '9') || c == '_' || c == '-';
       })) {
-    internal::FailPackage("PKG0001", "new project requires a directory name");
+    return internal::PackageError("PKG0001",
+                                  "new project requires a directory name");
   }
   const auto entry = library ? "src/lib.agni" : "src/main.agni";
   const auto manifest = internal::FormatDocument(toml::table{
       {"package",
        toml::table{{"name", name}, {"version", "0.1.0"}, {"entry", entry}}}});
-  WriteWholeFile(destination / "agni.toml", manifest);
-  WriteWholeFile(destination / entry,
-                 library ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
-                         : "module main;\n\nfn main(): i32 { return 0; }\n");
-  WriteWholeFile(destination / ".gitignore", "/.agni/\n");
-  Resolve(fs::canonical(destination), false, true);
+  if (auto ok = TryWriteWholeFile(destination / "agni.toml", manifest); !ok) {
+    return internal::PackageError("", ok.error());
+  }
+  if (auto ok = TryWriteWholeFile(
+          destination / entry,
+          library ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
+                  : "module main;\n\nfn main(): i32 { return 0; }\n");
+      !ok) {
+    return internal::PackageError("", ok.error());
+  }
+  if (auto ok = TryWriteWholeFile(destination / ".gitignore", "/.agni/\n");
+      !ok) {
+    return internal::PackageError("", ok.error());
+  }
+  auto canonical = fs::canonical(destination, ec);
+  if (ec) {
+    return internal::PackageError(
+        "PKG0003", "cannot resolve directory: " + destination.string());
+  }
+  auto resolved = TryResolve(canonical, false, true);
+  if (!resolved) return std::unexpected(resolved.error());
+  return {};
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
+void CreateProject(const fs::path& destination, bool library) {
+  auto result = TryCreateProject(destination, library);
+  if (!result) {
+    if (result.error().code.empty()) {
+      throw std::runtime_error(result.error().what());
+    }
+    throw result.error();
+  }
 }
 
 }  // namespace crux::project

@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_PACKAGE_RESOLVE_FRESH_H_
 #define AGNI_SRC_PACKAGE_RESOLVE_FRESH_H_
 
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -8,13 +9,14 @@
 #include <vector>
 
 #include "git_source.hpp"
+#include "package/error.h"
 #include "package/package_graph.h"
 #include "package/pins.h"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
 
-Graph ResolveFreshGraph(
+[[nodiscard]] std::expected<Graph, Error> ResolveFreshGraph(
     GitFetch git_fetch, const std::filesystem::path& root,
     const toml::table* replacement = nullptr,
     const std::vector<std::filesystem::path>& entries = {},

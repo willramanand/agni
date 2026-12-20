@@ -1,11 +1,13 @@
 #ifndef AGNI_SRC_PACKAGE_WORKSPACE_H_
 #define AGNI_SRC_PACKAGE_WORKSPACE_H_
 
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "package/error.h"
 #include "package/package_graph.h"
 
 namespace crux::project::internal {
@@ -20,9 +22,9 @@ struct Workspace {
   bool virtual_root = false;  // no `[package]` at the root
 };
 
-std::filesystem::path LocateGitPackage(const std::filesystem::path& checkout,
-                                       const std::string& package_name,
-                                       const std::string& url);
+[[nodiscard]] std::expected<std::filesystem::path, Error> LocateGitPackage(
+    const std::filesystem::path& checkout, const std::string& package_name,
+    const std::string& url);
 
 // Where the lock lives and which member roots it covers (none outside a
 // workspace).
@@ -34,14 +36,16 @@ struct LockScope {
   std::vector<std::filesystem::path> logical_members;
 };
 
-LockScope FindLockScope(const std::filesystem::path& root,
-                        const std::filesystem::path& logical_root = {});
+[[nodiscard]] std::expected<LockScope, Error> FindLockScope(
+    const std::filesystem::path& root,
+    const std::filesystem::path& logical_root = {});
 
 void MemberView(Graph& graph, const std::filesystem::path& root,
                 const LockScope& scope);
 
-void RefuseVirtualRoot(const LockScope& scope,
-                       const std::filesystem::path& root, const char* command);
+[[nodiscard]] std::expected<void, Error> RefuseVirtualRoot(
+    const LockScope& scope, const std::filesystem::path& root,
+    const char* command);
 
 }  // namespace crux::project::internal
 

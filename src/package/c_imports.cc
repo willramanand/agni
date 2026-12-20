@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -71,7 +72,8 @@ constexpr std::string_view kCImportLockKey = "c_import";
 
 // D791 trust boundary: agni.lock is checked in and may be hand edited or
 // hostile.
-std::vector<CImportLock> CImportRows(const toml::table& data) {
+std::expected<std::vector<CImportLock>, Error> CImportRows(
+    const toml::table& data) {
   std::vector<CImportLock> rows;
   const auto* node = data.get(kCImportLockKey);
   if (!node) {
@@ -79,12 +81,13 @@ std::vector<CImportLock> CImportRows(const toml::table& data) {
   }
   const auto* list = node->as_array();
   if (!list) {
-    FailPackage("PKG0007", "lockfile c_import must be an array of tables");
+    return PackageError("PKG0007",
+                        "lockfile c_import must be an array of tables");
   }
   if (list->size() > kMaxCImportLockEntries) {
-    FailPackage("PKG0007", "lockfile holds at most " +
-                               std::to_string(kMaxCImportLockEntries) +
-                               " c_import rows");
+    return PackageError("PKG0007", "lockfile holds at most " +
+                                       std::to_string(kMaxCImportLockEntries) +
+                                       " c_import rows");
   }
   std::set<std::pair<std::string, std::string>> seen;
   for (size_t i = 0; i < list->size(); ++i) {
@@ -93,47 +96,56 @@ std::vector<CImportLock> CImportRows(const toml::table& data) {
       message += std::to_string(i + 1);
       message += ": ";
       message += what;
-      FailPackage("PKG0007", message);
+      return PackageError("PKG0007", message);
     };
     const auto* row = list->get(i)->as_table();
     if (!row || row->size() != 5) {
-      bad("must be a table of name, target, generator, headers and output");
+      return bad("must be a table of name, target, generator, headers and "
+                 "output");
     }
     CImportLock entry;
-    const auto text = [&](const char* key) {
+    const auto text = [&](const char* key) -> std::expected<std::string, Error> {
       const auto* value = row->get(key);
       const auto* string = value ? value->as_string() : nullptr;
       if (!string) {
-        bad("name, target, headers and output must be strings");
+        return bad("name, target, headers and output must be strings");
       }
       return string->get();
     };
-    entry.name = text("name");
-    entry.target = text("target");
-    entry.headers = text("headers");
-    entry.output = text("output");
+    auto name = text("name");
+    if (!name) return std::unexpected(name.error());
+    auto target = text("target");
+    if (!target) return std::unexpected(target.error());
+    auto headers = text("headers");
+    if (!headers) return std::unexpected(headers.error());
+    auto output = text("output");
+    if (!output) return std::unexpected(output.error());
+    entry.name = std::move(*name);
+    entry.target = std::move(*target);
+    entry.headers = std::move(*headers);
+    entry.output = std::move(*output);
     const auto* generator = row->get("generator");
     if (!generator || !generator->as_integer() ||
         generator->as_integer()->get() < 1 ||
         generator->as_integer()->get() > (int64_t{1} << 31)) {
-      bad("generator must be a positive integer");
+      return bad("generator must be a positive integer");
     }
     entry.generator = generator->as_integer()->get();
     if (!CImportIdentifier(entry.name)) {
-      bad("name must be a c-import table name");
+      return bad("name must be a c-import table name");
     }
     if (entry.target.empty() || entry.target.size() > kMaxCImportTargetBytes ||
         !std::all_of(entry.target.begin(), entry.target.end(), [](char c) {
           return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' ||
                  c == '_';
         })) {
-      bad("target must be a target name");
+      return bad("target must be a target name");
     }
     if (!LowerHex64(entry.headers) || !LowerHex64(entry.output)) {
-      bad("headers and output must be 64 lower-case hex digits");
+      return bad("headers and output must be 64 lower-case hex digits");
     }
     if (!seen.emplace(entry.name, entry.target).second) {
-      bad("repeats a name and target");
+      return bad("repeats a name and target");
     }
     rows.push_back(std::move(entry));
   }
@@ -145,40 +157,57 @@ std::vector<CImportLock> CImportRows(const toml::table& data) {
 
 namespace crux::project {
 
-std::vector<CImportLock> ReadCImportLock(const fs::path& root) {
-  const auto lock = LockPath(
-      internal::FindLockScope(root).root);  // D-B20: the workspace lock
-  if (!fs::is_regular_file(lock)) {
-    return {};
-  }
-  return internal::CImportRows(internal::ReadDocument(lock));
-}
-
-void RecordCImportLock(const fs::path& root, const Package& package,
-                       const std::string& target,
-                       const std::vector<CImportLock>& current, bool locked,
-                       const std::set<std::string>& extra_known_names) {
-  const auto lock = LockPath(
-      internal::FindLockScope(root).root);  // D-B20: the workspace lock
-  if (!fs::is_regular_file(lock)) {
-    if (locked) {
-      internal::FailPackage("PKG0007", "missing " + lock.filename().string() +
-                                           "; run " + std::string(tool_name) +
-                                           " fetch before using --locked");
-    }
-    return;  // resolve writes the lock first; nothing to record into
+std::expected<std::vector<CImportLock>, Error> TryReadCImportLock(
+    const fs::path& root) {
+  const auto scope = internal::FindLockScope(root);  // D-B20: workspace lock
+  if (!scope) return std::unexpected(scope.error());
+  const auto lock = LockPath(scope->root);
+  std::error_code ec;
+  if (!fs::is_regular_file(lock, ec) || ec) {
+    return std::vector<CImportLock>{};
   }
   auto data = internal::ReadDocument(lock);
-  const auto old = internal::CImportRows(data);
+  if (!data) return std::unexpected(data.error());
+  return internal::CImportRows(*data);
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
+std::vector<CImportLock> ReadCImportLock(const fs::path& root) {
+  auto result = TryReadCImportLock(root);
+  if (!result) throw result.error();
+  return std::move(*result);
+}
+
+std::expected<void, Error> TryRecordCImportLock(
+    const fs::path& root, const Package& package, const std::string& target,
+    const std::vector<CImportLock>& current, bool locked,
+    const std::set<std::string>& extra_known_names) {
+  const auto scope = internal::FindLockScope(root);  // D-B20: workspace lock
+  if (!scope) return std::unexpected(scope.error());
+  const auto lock = LockPath(scope->root);
+  std::error_code ec;
+  if (!fs::is_regular_file(lock, ec) || ec) {
+    if (locked) {
+      return internal::PackageError(
+          "PKG0007", "missing " + lock.filename().string() + "; run " +
+                         std::string(tool_name) +
+                         " fetch before using --locked");
+    }
+    return {};  // resolve writes the lock first; nothing to record into
+  }
+  auto data = internal::ReadDocument(lock);
+  if (!data) return std::unexpected(data.error());
+  const auto old = internal::CImportRows(*data);
+  if (!old) return std::unexpected(old.error());
   if (locked) {
     for (const auto& row : current) {
       const auto found =
-          std::find_if(old.begin(), old.end(), [&](const CImportLock& o) {
+          std::find_if(old->begin(), old->end(), [&](const CImportLock& o) {
             return o.name == row.name && o.target == row.target;
           });
       std::string message = "[c-import.";
       message += row.name;
-      if (found == old.end()) {
+      if (found == old->end()) {
         message += "] has no " + lock.filename().string() + " row for target ";
         message += target;
       } else if (!row.stale.empty() && !row.vendored) {
@@ -189,7 +218,7 @@ void RecordCImportLock(const fs::path& root, const Package& package,
             "] drifted from " + lock.filename().string() + " (" + row.stale +
             "): its [c-import] options changed since the last build; run " +
             std::string(tool_name) + " build";
-        internal::FailPackage("PKG0007", message);
+        return internal::PackageError("PKG0007", message);
       } else if (!row.stale.empty()) {
         // CI.1: the vendored output was bound from other header bytes or other
         // options; only re-vendoring makes the output, its manifest and the
@@ -200,7 +229,7 @@ void RecordCImportLock(const fs::path& root, const Package& package,
                  ? "): its [c-import] options changed since it was vendored"
                  : "): a header changed since it was vendored") +
             "; run " + std::string(tool_name) + " bind-c --vendor";
-        internal::FailPackage("PKG0007", message);
+        return internal::PackageError("PKG0007", message);
       } else if (found->generator != row.generator ||
                  found->headers != row.headers || found->output != row.output) {
         message += "] drifted from " + lock.filename().string() + " (";
@@ -213,12 +242,12 @@ void RecordCImportLock(const fs::path& root, const Package& package,
       }
       message += "; run " + std::string(tool_name) +
                  " build without --locked to update the lock";
-      internal::FailPackage("PKG0007", message);
+      return internal::PackageError("PKG0007", message);
     }
-    return;
+    return {};
   }
   std::vector<CImportLock> rows;
-  for (const auto& row : old) {
+  for (const auto& row : *old) {
     if (row.target != target && (package.c_imports.contains(row.name) ||
                                  extra_known_names.contains(row.name))) {
       rows.push_back(row);
@@ -229,7 +258,7 @@ void RecordCImportLock(const fs::path& root, const Package& package,
             [](const CImportLock& a, const CImportLock& b) {
               return std::tie(a.name, a.target) < std::tie(b.name, b.target);
             });
-  data.erase(internal::kCImportLockKey);
+  data->erase(internal::kCImportLockKey);
   if (!rows.empty()) {
     toml::array list;
     for (const auto& row : rows) {
@@ -239,18 +268,28 @@ void RecordCImportLock(const fs::path& root, const Package& package,
                                  {"headers", row.headers},
                                  {"output", row.output}});
     }
-    data.insert(internal::kCImportLockKey, std::move(list));
+    data->insert(internal::kCImportLockKey, std::move(list));
   }
-  internal::WriteMetadata(lock, internal::FormatDocument(data));
+  return internal::WriteMetadata(lock, internal::FormatDocument(*data));
 }
 
-void AttachCImports(
+// Wave R6: remove once cli/lsp switch to Try*
+void RecordCImportLock(const fs::path& root, const Package& package,
+                       const std::string& target,
+                       const std::vector<CImportLock>& current, bool locked,
+                       const std::set<std::string>& extra_known_names) {
+  auto result = TryRecordCImportLock(root, package, target, current, locked,
+                                     extra_known_names);
+  if (!result) throw result.error();
+}
+
+std::expected<void, Error> TryAttachCImports(
     Graph& graph, const std::vector<CImport>& extra,
     const std::map<std::string, std::vector<CImport>>& per_pkg_extra) {
   auto& entry = graph.packages.at(graph.entry);
-  const auto attach_for_pkg = [&](Package& owner,
-                                  const std::vector<const CImport*>& list,
-                                  const fs::path& dep_subdir) {
+  const auto attach_for_pkg =
+      [&](Package& owner, const std::vector<const CImport*>& list,
+          const fs::path& dep_subdir) -> std::expected<void, Error> {
     for (const auto* import_ptr : list) {
       const auto& import = *import_ptr;
       const auto& name = import.name;
@@ -269,7 +308,7 @@ void AttachCImports(
         message += alias;
         message += "' is also the alias of [dependencies] ";
         message += alias;
-        internal::FailPackage("PKG0001", message);
+        return internal::PackageError("PKG0001", message);
       }
       const bool vendored =
           dep_subdir.empty() && CImportIsVendored(owner.root, import);
@@ -289,7 +328,7 @@ void AttachCImports(
       }
       std::error_code error;
       if (!fs::is_regular_file(output, error)) {
-        internal::FailPackage(
+        return internal::PackageError(
             "PKG0002",
             "[c-import." + name +
                 (vendored ? "] is not vendored; run " + std::string(tool_name) +
@@ -308,18 +347,36 @@ void AttachCImports(
                 ? (owner.root / (vendored ? std::string("vendor") : state_dir) /
                    "c-import" / alias)
                 : (entry.root / state_dir / "c-import" / dep_subdir / alias);
-        synthetic.root = fs::canonical(mod_root);
+        auto canonical_mod = fs::canonical(mod_root, error);
+        if (error) {
+          return internal::PackageError(
+              "PKG0002", "cannot resolve c-import directory: " +
+                             mod_root.string());
+        }
+        synthetic.root = std::move(canonical_mod);
         synthetic.logical_root = synthetic.root;
         synthetic.source_root = synthetic.root;
         if (segments.size() == 1) {
-          synthetic.entry = fs::canonical(output);
+          auto canonical_out = fs::canonical(output, error);
+          if (error) {
+            return internal::PackageError(
+                "PKG0002",
+                "cannot resolve c-import output: " + output.string());
+          }
+          synthetic.entry = std::move(canonical_out);
         }
         graph.packages.emplace(id, std::move(synthetic));
       } else if (segments.size() == 1) {
-        graph.packages.at(id).entry = fs::canonical(output);
+        auto canonical_out = fs::canonical(output, error);
+        if (error) {
+          return internal::PackageError(
+              "PKG0002", "cannot resolve c-import output: " + output.string());
+        }
+        graph.packages.at(id).entry = std::move(canonical_out);
       }
       owner.dependencies.emplace(alias, id);
     }
+    return {};
   };
   std::vector<const CImport*> entry_all;
   for (const auto& [unused_name, import] : entry.c_imports) {
@@ -329,7 +386,9 @@ void AttachCImports(
   for (const auto& import : extra) {
     entry_all.push_back(&import);
   }
-  attach_for_pkg(entry, entry_all, {});
+  if (auto ok = attach_for_pkg(entry, entry_all, {}); !ok) {
+    return ok;
+  }
   for (const auto& [pkg_id, dep_imports] : per_pkg_extra) {
     if (pkg_id == graph.entry || dep_imports.empty() ||
         !graph.packages.contains(pkg_id)) {
@@ -348,8 +407,21 @@ void AttachCImports(
                             ? c
                             : '_');
     }
-    attach_for_pkg(graph.packages.at(pkg_id), ptrs, fs::path("deps") / safe_id);
+    if (auto ok = attach_for_pkg(graph.packages.at(pkg_id), ptrs,
+                                 fs::path("deps") / safe_id);
+        !ok) {
+      return ok;
+    }
   }
+  return {};
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
+void AttachCImports(
+    Graph& graph, const std::vector<CImport>& extra,
+    const std::map<std::string, std::vector<CImport>>& per_pkg_extra) {
+  auto result = TryAttachCImports(graph, extra, per_pkg_extra);
+  if (!result) throw result.error();
 }
 
 }  // namespace crux::project

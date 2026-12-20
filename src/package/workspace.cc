@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <set>
@@ -31,35 +32,44 @@ namespace {
 // each a relative directory inside the root (`contained`: no absolute path, no
 // escape through `..` or links) holding a agni.toml without its own
 // `[workspace]`, no repeats. Values are never echoed.
-std::optional<Workspace> WorkspaceAt(const fs::path& directory) {
+std::expected<std::optional<Workspace>, Error> WorkspaceAt(
+    const fs::path& directory) {
   const auto manifest = ManifestIn(directory);
   if (!manifest) {
-    return std::nullopt;
+    return std::optional<Workspace>{std::nullopt};
   }
   const auto data = ReadDocument(*manifest);
-  if (!data.contains("workspace")) {
-    return std::nullopt;
+  if (!data) {
+    return std::unexpected(data.error());
   }
-  const auto* table = data["workspace"].as_table();
+  if (!data->contains("workspace")) {
+    return std::optional<Workspace>{std::nullopt};
+  }
+  const auto* table = (*data)["workspace"].as_table();
   if (!table) {
-    FailPackage("PKG0001", "[workspace] must be a table");
+    return PackageError("PKG0001", "[workspace] must be a table");
   }
   for (const auto& [key, unused] : *table) {
     (void)unused;
     if (key.str() != "members") {
-      FailPackage("PKG0001",
-                  "unsupported [workspace] key: " + ShownKey(key.str()));
+      return PackageError(
+          "PKG0001", "unsupported [workspace] key: " + ShownKey(key.str()));
     }
   }
   const auto* listed = (*table)["members"].as_array();
   if (!listed) {
-    FailPackage(
+    return PackageError(
         "PKG0001",
         "[workspace] members must be an array of relative package directories");
   }
   Workspace workspace;
-  workspace.root = fs::canonical(directory);
-  workspace.virtual_root = !data.contains("package");
+  std::error_code ec;
+  workspace.root = fs::canonical(directory, ec);
+  if (ec) {
+    return PackageError("PKG0002",
+                        "cannot resolve directory: " + directory.string());
+  }
+  workspace.virtual_root = !data->contains("package");
   if (!workspace.virtual_root) {
     workspace.members.push_back(workspace.root);
   }
@@ -68,31 +78,43 @@ std::optional<Workspace> WorkspaceAt(const fs::path& directory) {
     const auto relative = (*listed)[k].value<std::string>();
     const auto where = "[workspace] member " + std::to_string(k + 1);
     if (!relative || relative->empty()) {
-      FailPackage("PKG0001", where + " must be a relative package directory");
+      return PackageError("PKG0001",
+                          where + " must be a relative package directory");
     }
     auto member = ContainedPath(workspace.root, *relative);
-    const auto member_manifest = ManifestIn(member);
+    if (!member) {
+      return std::unexpected(member.error());
+    }
+    const auto member_manifest = ManifestIn(*member);
     if (!member_manifest) {
-      FailPackage("PKG0002", where + " has no agni.toml");
+      return PackageError("PKG0002", where + " has no agni.toml");
     }
-    member = fs::canonical(member);
-    if (!seen.insert(member).second) {
-      FailPackage("PKG0001",
-                  where + " repeats a member or names the workspace root");
+    auto canonical_member = fs::canonical(*member, ec);
+    if (ec) {
+      return PackageError("PKG0002",
+                          "cannot resolve directory: " + member->string());
     }
-    if (ReadDocument(*member_manifest).contains("workspace")) {
-      FailPackage(
+    if (!seen.insert(canonical_member).second) {
+      return PackageError(
+          "PKG0001", where + " repeats a member or names the workspace root");
+    }
+    const auto member_doc = ReadDocument(*member_manifest);
+    if (!member_doc) {
+      return std::unexpected(member_doc.error());
+    }
+    if (member_doc->contains("workspace")) {
+      return PackageError(
           "PKG0001",
           where + " declares its own [workspace]; workspaces do not nest");
     }
-    workspace.members.push_back(member);
+    workspace.members.push_back(std::move(canonical_member));
   }
   if (workspace.members.empty()) {
-    FailPackage(
+    return PackageError(
         "PKG0001",
         "a [workspace] without its own [package] needs at least one member");
   }
-  return workspace;
+  return std::optional<Workspace>{std::move(workspace)};
 }
 
 }  // namespace
@@ -100,26 +122,50 @@ std::optional<Workspace> WorkspaceAt(const fs::path& directory) {
 
 namespace crux::project::internal {
 
-fs::path LocateGitPackage(const fs::path& checkout,
-                          const std::string& package_name,
-                          const std::string& url) {
+std::expected<fs::path, Error> LocateGitPackage(
+    const fs::path& checkout, const std::string& package_name,
+    const std::string& url) {
   std::vector<fs::path> matches;
-  const auto check_manifest = [&](const fs::path& dir,
-                                  const fs::path& manifest) {
+  const auto check_manifest =
+      [&](const fs::path& dir,
+          const fs::path& manifest) -> std::expected<void, Error> {
     const auto data = ReadDocument(manifest);
-    if (const auto* pkg = data["package"].as_table()) {
+    if (!data) {
+      return std::unexpected(data.error());
+    }
+    if (const auto* pkg = (*data)["package"].as_table()) {
       const auto name = (*pkg)["name"].value<std::string>();
       if (name && *name == package_name) {
-        matches.push_back(fs::canonical(dir));
+        std::error_code ec;
+        auto canonical = fs::canonical(dir, ec);
+        if (ec) {
+          return PackageError("PKG0002",
+                              "cannot resolve directory: " + dir.string());
+        }
+        matches.push_back(std::move(canonical));
       }
     }
+    return {};
   };
   const auto root_manifest = ManifestIn(checkout);
-  if (root_manifest && ReadDocument(*root_manifest).contains("workspace")) {
+  std::optional<toml::table> root_data;
+  if (root_manifest) {
+    auto doc = ReadDocument(*root_manifest);
+    if (!doc) {
+      return std::unexpected(doc.error());
+    }
+    root_data = std::move(*doc);
+  }
+  if (root_data && root_data->contains("workspace")) {
     const auto ws = WorkspaceAt(checkout);
-    for (const auto& member : ws->members) {
+    if (!ws) {
+      return std::unexpected(ws.error());
+    }
+    for (const auto& member : (*ws)->members) {
       if (const auto m = ManifestIn(member)) {
-        check_manifest(member, *m);
+        if (auto ok = check_manifest(member, *m); !ok) {
+          return std::unexpected(ok.error());
+        }
       }
     }
   } else {
@@ -139,9 +185,11 @@ fs::path LocateGitPackage(const fs::path& checkout,
           msg += " exceeds 256 package manifests while searching for '";
           msg += package_name;
           msg += '\'';
-          FailPackage("PKG0001", msg);
+          return PackageError("PKG0001", msg);
         }
-        check_manifest(dir, *m);
+        if (auto ok = check_manifest(dir, *m); !ok) {
+          return std::unexpected(ok.error());
+        }
       }
       if (depth >= 8) {
         continue;
@@ -168,14 +216,14 @@ fs::path LocateGitPackage(const fs::path& checkout,
     }
   }
   if (matches.empty()) {
-    FailPackage("PKG0001", "git repository " + url +
-                               " contains no package named '" + package_name +
-                               "'");
+    return PackageError("PKG0001", "git repository " + url +
+                                       " contains no package named '" +
+                                       package_name + "'");
   }
   if (matches.size() > 1) {
-    FailPackage("PKG0001", "git repository " + url +
-                               " contains multiple packages named '" +
-                               package_name + "'");
+    return PackageError("PKG0001", "git repository " + url +
+                                       " contains multiple packages named '" +
+                                       package_name + "'");
   }
   return matches.front();
 }
@@ -198,10 +246,8 @@ BrokenAncestor BrokenAncestor(const fs::path& ancestor, const fs::path& root) {
   if (!manifest) {
     return BrokenAncestor::kNotAWorkspace;
   }
-  toml::table data;
-  try {
-    data = ReadDocument(*manifest);
-  } catch (const Error&) {
+  auto data = ReadDocument(*manifest);
+  if (!data) {
     // Unparsable: only a file that mentions a workspace could have been meant
     // as one.
     const auto input = ReadBounded(*manifest, MetadataSizeLimit());
@@ -210,7 +256,7 @@ BrokenAncestor BrokenAncestor(const fs::path& ancestor, const fs::path& root) {
                ? BrokenAncestor::kNotAWorkspace
                : BrokenAncestor::kMayList;
   }
-  const auto* listed = data["workspace"]["members"].as_array();
+  const auto* listed = (*data)["workspace"]["members"].as_array();
   if (!listed) {
     return BrokenAncestor::kMayList;  // no member list to read
   }
@@ -226,34 +272,37 @@ BrokenAncestor BrokenAncestor(const fs::path& ancestor, const fs::path& root) {
   return BrokenAncestor::kListsOthers;
 }
 
-std::optional<Workspace> WorkspaceOf(const fs::path& root) {
-  if (auto own = WorkspaceAt(root)) {
+std::expected<std::optional<Workspace>, Error> WorkspaceOf(
+    const fs::path& root) {
+  auto own = WorkspaceAt(root);
+  if (!own) {
+    return std::unexpected(own.error());
+  }
+  if (*own) {
     return own;
   }
   for (auto at = root.parent_path();; at = at.parent_path()) {
-    std::optional<Workspace> found;
-    try {
-      found = WorkspaceAt(at);
-    } catch (const Error&) {
+    auto found = WorkspaceAt(at);
+    if (!found) {
       switch (BrokenAncestor(at, root)) {
         case BrokenAncestor::kMayList:
-          throw;
+          return std::unexpected(found.error());
         case BrokenAncestor::kListsOthers:
-          return std::nullopt;  // the nearest workspace decides, as for a valid
-                                // one
+          return std::optional<Workspace>{
+              std::nullopt};  // the nearest workspace decides, as for a valid
+                              // one
         case BrokenAncestor::kNotAWorkspace:
           break;
       }
-    }
-    if (found) {
-      const auto& members = found->members;
+    } else if (*found) {
+      const auto& members = (*found)->members;
       if (std::find(members.begin(), members.end(), root) != members.end()) {
         return found;
       }
-      return std::nullopt;
+      return std::optional<Workspace>{std::nullopt};
     }
     if (!at.has_relative_path() || at == at.parent_path()) {
-      return std::nullopt;
+      return std::optional<Workspace>{std::nullopt};
     }
   }
 }
@@ -263,8 +312,13 @@ std::optional<Workspace> WorkspaceOf(const fs::path& root) {
 
 namespace crux::project::internal {
 
-LockScope FindLockScope(const fs::path& root, const fs::path& logical_root) {
-  LockScope scope{WorkspaceOf(root), root, {}, {}, {}};
+std::expected<LockScope, Error> FindLockScope(const fs::path& root,
+                                               const fs::path& logical_root) {
+  auto workspace = WorkspaceOf(root);
+  if (!workspace) {
+    return std::unexpected(workspace.error());
+  }
+  LockScope scope{std::move(*workspace), root, {}, {}, {}};
   const fs::path eff_logical = logical_root.empty()
                                    ? NormalizeLogical(root)
                                    : NormalizeLogical(logical_root);
@@ -334,29 +388,44 @@ void MemberView(Graph& graph, const fs::path& root, const LockScope& scope) {
   std::erase_if(graph.project_inputs, unreachable);
 }
 
-void RefuseVirtualRoot(const LockScope& scope, const fs::path& root,
-                       const char* command) {
+std::expected<void, Error> RefuseVirtualRoot(const LockScope& scope,
+                                             const fs::path& root,
+                                             const char* command) {
   if (scope.workspace && scope.workspace->virtual_root &&
       root == scope.workspace->root) {
     const std::string mname = ManifestIn(root)
                                   ? ManifestIn(root)->filename().string()
                                   : std::string("agni.toml");
-    FailPackage(
+    return PackageError(
         "PKG0001",
         std::string(command) +
             " needs a package; run it in a workspace member (--manifest-path "
             "MEMBER/" +
             mname + ")");
   }
+  return {};
 }
 
 }  // namespace crux::project::internal
 
 namespace crux::project {
 
-bool VirtualWorkspaceRoot(const fs::path& root) {
+std::expected<bool, Error> TryVirtualWorkspaceRoot(const fs::path& root) {
   const auto workspace = internal::WorkspaceOf(root);
-  return workspace && workspace->virtual_root && root == workspace->root;
+  if (!workspace) {
+    return std::unexpected(workspace.error());
+  }
+  return *workspace && (*workspace)->virtual_root &&
+         root == (*workspace)->root;
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
+bool VirtualWorkspaceRoot(const fs::path& root) {
+  auto result = TryVirtualWorkspaceRoot(root);
+  if (!result) {
+    throw result.error();
+  }
+  return *result;
 }
 
 }  // namespace crux::project

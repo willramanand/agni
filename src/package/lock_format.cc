@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -13,17 +14,18 @@
 
 namespace crux::project::internal {
 
-void CheckLockFormat(const toml::table& data,
-                     const std::filesystem::path& lock_file) {
+std::expected<void, Error> CheckLockFormat(
+    const toml::table& data, const std::filesystem::path& lock_file) {
   const int64_t ver = data["format_version"].value_or(int64_t{0});
   if (ver != kLockFormatVersion && ver != kLockRegistryFormatVersion) {
     const std::string name = lock_file.filename().string();
-    FailPackage("PKG0007", name +
-                               " is not format 3 or 4 (earlier locks are no "
-                               "longer read); delete " +
-                               name + " and run " + std::string(tool_name) +
-                               " fetch");
+    return PackageError("PKG0007", name +
+                                       " is not format 3 or 4 (earlier locks are "
+                                       "no longer read); delete " +
+                                       name + " and run " +
+                                       std::string(tool_name) + " fetch");
   }
+  return {};
 }
 
 bool ValidLockChecksum(std::string_view text) {

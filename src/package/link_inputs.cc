@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <exception>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -88,7 +88,7 @@ void WriteLinkCrt(const fs::path& file,
     text += rows[i].first + (rows[i].second ? " 1\n" : " 0\n");
   }
   try {
-    ReplaceFileContents(file, text);
+    ReplaceFileContents(file, text);  // Wave R6: replace when platform callers use Try*
   } catch (
       const std::exception&) {  // NOLINT(bugprone-empty-catch): advisory cache
   }
@@ -104,7 +104,8 @@ struct LinkLibraryLock {
 // Untrusted lock rows: bounded count, exactly four keys, validated spellings,
 // `package` one of the lock's own package ids; PKG0007 names the row index,
 // never its bytes.
-std::vector<LinkLibraryLock> LinkLibraryRows(const toml::table& data) {
+std::expected<std::vector<LinkLibraryLock>, Error> LinkLibraryRows(
+    const toml::table& data) {
   std::vector<LinkLibraryLock> rows;
   const auto* node = data.get(kLinkLibraryLockKey);
   if (!node) {
@@ -112,47 +113,56 @@ std::vector<LinkLibraryLock> LinkLibraryRows(const toml::table& data) {
   }
   const auto* list = node->as_array();
   if (!list || list->size() > kMaxLinkLibraryLockEntries) {
-    FailPackage("PKG0007",
-                "lockfile link_library must be an array of at most " +
-                    std::to_string(kMaxLinkLibraryLockEntries) + " tables");
+    return PackageError("PKG0007",
+                        "lockfile link_library must be an array of at most " +
+                            std::to_string(kMaxLinkLibraryLockEntries) +
+                            " tables");
   }
   const auto packages = LockPackageIds(data);
   std::set<std::tuple<std::string, std::string, std::string>> seen;
   for (size_t i = 0; i < list->size(); ++i) {
     const auto bad = [&](const char* what) {
-      FailPackage("PKG0007", "lockfile link_library row " +
-                                 std::to_string(i + 1) + ": " + what);
+      return PackageError("PKG0007", "lockfile link_library row " +
+                                         std::to_string(i + 1) + ": " + what);
     };
     const auto* row = list->get(i)->as_table();
     if (!row || row->size() != 4) {
-      bad("must be a table of target, package, name and digest");
+      return bad("must be a table of target, package, name and digest");
     }
-    const auto text = [&](const char* key) {
+    const auto text = [&](const char* key) -> std::expected<std::string, Error> {
       const auto* value = row->get(key);
       const auto* string = value ? value->as_string() : nullptr;
       if (!string) {
-        bad("target, package, name and digest must be strings");
+        return bad("target, package, name and digest must be strings");
       }
       return string->get();
     };
-    LinkLibraryLock entry{text("target"), text("package"), text("name"),
-                          text("digest")};
+    auto t_target = text("target");
+    if (!t_target) return std::unexpected(t_target.error());
+    auto t_package = text("package");
+    if (!t_package) return std::unexpected(t_package.error());
+    auto t_name = text("name");
+    if (!t_name) return std::unexpected(t_name.error());
+    auto t_digest = text("digest");
+    if (!t_digest) return std::unexpected(t_digest.error());
+    LinkLibraryLock entry{std::move(*t_target), std::move(*t_package),
+                          std::move(*t_name), std::move(*t_digest)};
     if (!find_target(entry.target)) {
-      bad("target must be a known target name");
+      return bad("target must be a known target name");
     }
     // Package ids are `p_` + hex (lock_fingerprint); the bound comes before the
     // lookup.
     if (entry.package.size() > 64 || !packages.contains(entry.package)) {
-      bad("package must be the id of a package in the lock");
+      return bad("package must be the id of a package in the lock");
     }
     if (!valid_link_library(entry.name)) {
-      bad("name must be a bare library name");
+      return bad("name must be a bare library name");
     }
     if (!LowerHex64(entry.digest)) {
-      bad("digest must be 64 lower-case hex digits");
+      return bad("digest must be 64 lower-case hex digits");
     }
     if (!seen.emplace(entry.target, entry.package, entry.name).second) {
-      bad("repeats a target, package and name");
+      return bad("repeats a target, package and name");
     }
     rows.push_back(std::move(entry));
   }
@@ -164,9 +174,9 @@ std::vector<LinkLibraryLock> LinkLibraryRows(const toml::table& data) {
 
 namespace crux::project {
 
-LinkInputs ResolveLinkInputs(const Graph& graph,
-                             const TargetDescription& target,
-                             const fs::path& cache_root) {
+std::expected<LinkInputs, Error> TryResolveLinkInputs(
+    const Graph& graph, const TargetDescription& target,
+    const fs::path& cache_root) {
   LinkInputs out;
   const bool windows = std::string_view(target.os) == "windows";
   const std::string target_name(target.name);
@@ -183,7 +193,7 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
   if (!cache_root.empty()) {
     auto loaded_secret = LoadOrCreateCacheSecret();
     if (!loaded_secret) {
-      throw std::runtime_error(loaded_secret.error());
+      return internal::PackageError("", loaded_secret.error());
     }
     index.emplace(*loaded_secret,
                   cache_root / "link-libraries.stat-index.v1");
@@ -221,11 +231,12 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
   // A library-dirs candidate: false when absent; an error other than "not
   // found" (EACCES, a dangling parent) is PKG0001, never a silent fall back to
   // a system library.
-  const auto present = [](const fs::path& candidate, const std::string& at) {
+  const auto present = [](const fs::path& candidate,
+                          const std::string& at) -> std::expected<bool, Error> {
     std::error_code error;
     const auto status = fs::symlink_status(candidate, error);
     if (error && status.type() != fs::file_type::not_found) {
-      internal::FailPackage(
+      return internal::PackageError(
           "PKG0001",
           at + " cannot be resolved (a library-dirs entry cannot be queried)");
     }
@@ -243,14 +254,15 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
   // True: `name` already resolved the same way (skip); fails on a different
   // resolution.
   const auto seen = [&](const std::string& name, const std::string& at,
-                        const std::optional<fs::path>& file) {
+                        const std::optional<fs::path>& file)
+      -> std::expected<bool, Error> {
     const auto found = uses.find(name);
     if (found == uses.end()) {
       uses.emplace(name, Use{at, file});
       return false;
     }
     if (found->second.file != file) {
-      internal::FailPackage(
+      return internal::PackageError(
           "PKG0001",
           at + " and " + found->second.at +
               " name the same library but resolve it differently (" +
@@ -277,8 +289,8 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
       std::error_code error;
       const auto root = fs::canonical(package.root, error);
       if (error) {
-        internal::FailPackage("PKG0001",
-                              where + " package root cannot be resolved");
+        return internal::PackageError(
+            "PKG0001", where + " package root cannot be resolved");
       }
       for (size_t i = 0; i < listed->second.size(); ++i) {
         const std::string at =
@@ -286,18 +298,18 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
         const auto& relative = listed->second[i];
         if (!internal::ValidLibraryDir(
                 relative)) {  // re-checked: the parse is the only producer
-          internal::FailPackage("PKG0001",
-                                at + " is not a package-relative directory");
+          return internal::PackageError(
+              "PKG0001", at + " is not a package-relative directory");
         }
         const auto dir = fs::canonical(root / fs::path(relative), error);
         if (error || !fs::is_directory(dir, error)) {
-          internal::FailPackage(
+          return internal::PackageError(
               "PKG0001", at +
                              " is not an existing directory (build the library "
                              "first, or fix the path)");
         }
         if (!internal::InsideRoot(root, dir)) {
-          internal::FailPackage(
+          return internal::PackageError(
               "PKG0001", at + " resolves outside the package root (a link or "
                               "junction leaves it)");
         }
@@ -310,7 +322,9 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
         for (const auto& dir : dirs) {
           const auto candidate =
               dir / (windows ? name + ".lib" : "lib" + name + ".a");
-          if (present(candidate, at)) {
+          const auto exists = present(candidate, at);
+          if (!exists) return std::unexpected(exists.error());
+          if (*exists) {
             found = candidate;
             break;
           }
@@ -318,8 +332,10 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
             // D-CI2-2: a shared library linked by path records that path as its
             // run-time name; only static archives come from library-dirs here.
             for (const char* suffix : {".so", ".dylib"}) {
-              if (present(dir / ("lib" + name + suffix), at)) {
-                internal::FailPackage(
+              const auto sh = present(dir / ("lib" + name + suffix), at);
+              if (!sh) return std::unexpected(sh.error());
+              if (*sh) {
+                return internal::PackageError(
                     "PKG0001", at + " finds only a shared library in "
                                     "library-dirs; link a static archive "
                                     "(lib<name>.a) or load it with std::dylib");
@@ -328,33 +344,37 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
           }
         }
         if (!found) {
-          if (!seen(name, at, std::nullopt)) {
+          const auto dup = seen(name, at, std::nullopt);
+          if (!dup) return std::unexpected(dup.error());
+          if (!*dup) {
             out.system.push_back(name);
           }
           continue;
         }
         const auto file = fs::canonical(*found, error);
         if (error) {
-          internal::FailPackage(
+          return internal::PackageError(
               "PKG0001",
               at + " cannot be resolved (a dangling link or unreadable "
                    "path)");
         }
         if (!internal::InsideRoot(root, file)) {
-          internal::FailPackage(
+          return internal::PackageError(
               "PKG0001", at + " resolves outside the package root (a link or "
                               "junction leaves it)");
         }
-        if (seen(name, at, file)) {
+        const auto dup = seen(name, at, file);
+        if (!dup) return std::unexpected(dup.error());
+        if (*dup) {
           continue;  // the same file, already digested
         }
         const auto status = fs::status(file, error);
         if (error || !fs::is_regular_file(status)) {
-          internal::FailPackage("PKG0001", at + " is not a regular file");
+          return internal::PackageError("PKG0001", at + " is not a regular file");
         }
         const auto size = fs::file_size(file, error);
         if (error || size > kMaxProjectLibraryBytes) {
-          internal::FailPackage(
+          return internal::PackageError(
               "PKG0001", at + " exceeds " +
                              std::to_string(kMaxProjectLibraryBytes >> 20) +
                              " MiB or cannot be read");
@@ -362,7 +382,7 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
         bool dynamic_crt = false;
         const auto digest = digest_of(file, dynamic_crt);
         if (!digest) {
-          internal::FailPackage(
+          return internal::PackageError(
               "PKG0001", at + " exceeds " +
                              std::to_string(kMaxProjectLibraryBytes >> 20) +
                              " MiB or cannot be read");
@@ -373,17 +393,20 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
     }
     for (size_t n = 0; n < names->second.size(); ++n) {
       const auto& name = names->second[n];
-      if (!seen(name, where + " libraries[" + std::to_string(n) + "]",
-                std::nullopt)) {
+      const auto dup =
+          seen(name, where + " libraries[" + std::to_string(n) + "]",
+               std::nullopt);
+      if (!dup) return std::unexpected(dup.error());
+      if (!*dup) {
         out.system.push_back(name);
       }
     }
   }
   if (out.system.size() + out.files.size() > max_link_libraries) {
-    internal::FailPackage("PKG0001", "the package graph names more than " +
-                                         std::to_string(max_link_libraries) +
-                                         " libraries for target " +
-                                         target_name);
+    return internal::PackageError(
+        "PKG0001", "the package graph names more than " +
+                       std::to_string(max_link_libraries) +
+                       " libraries for target " + target_name);
   }
   if (index) {
     index->Save();  // best effort
@@ -394,22 +417,40 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
   return out;
 }
 
-void RecordLinkLibraryLock(const fs::path& root, const Graph& graph,
-                           const std::string& target,
-                           const std::vector<ProjectLibrary>& current,
-                           bool locked) {
-  const auto scope = internal::FindLockScope(root);
-  const auto lock = LockPath(scope.root);  // D-B20: the workspace lock
-  if (!fs::is_regular_file(lock)) {
-    if (locked && !current.empty()) {
-      internal::FailPackage("PKG0007", "missing " + lock.filename().string() +
-                                           "; run " + std::string(tool_name) +
-                                           " fetch before using --locked");
+// Wave R6: remove once cli/lsp switch to Try*
+LinkInputs ResolveLinkInputs(const Graph& graph,
+                             const TargetDescription& target,
+                             const fs::path& cache_root) {
+  auto result = TryResolveLinkInputs(graph, target, cache_root);
+  if (!result) {
+    if (result.error().code.empty()) {
+      throw std::runtime_error(result.error().what());
     }
-    return;
+    throw result.error();
+  }
+  return std::move(*result);
+}
+
+std::expected<void, Error> TryRecordLinkLibraryLock(
+    const fs::path& root, const Graph& graph, const std::string& target,
+    const std::vector<ProjectLibrary>& current, bool locked) {
+  const auto scope = internal::FindLockScope(root);
+  if (!scope) return std::unexpected(scope.error());
+  const auto lock = LockPath(scope->root);  // D-B20: the workspace lock
+  std::error_code ec;
+  if (!fs::is_regular_file(lock, ec) || ec) {
+    if (locked && !current.empty()) {
+      return internal::PackageError(
+          "PKG0007", "missing " + lock.filename().string() + "; run " +
+                         std::string(tool_name) +
+                         " fetch before using --locked");
+    }
+    return {};
   }
   auto data = internal::ReadDocument(lock);
-  const auto old = internal::LinkLibraryRows(data);
+  if (!data) return std::unexpected(data.error());
+  const auto old = internal::LinkLibraryRows(*data);
+  if (!old) return std::unexpected(old.error());
   // D-CI2-7: rows are keyed by owning package. `package` of the graph names
   // `name` in
   // `[target.<t>] libraries`.
@@ -447,10 +488,10 @@ void RecordLinkLibraryLock(const fs::path& root, const Graph& graph,
     // holds now: the file vanished and the name would silently link a system
     // library (or fail at the linker). An unlocked build drops such a row (the
     // package now links a system library).
-    for (const auto& row : old) {
+    for (const auto& row : *old) {
       if (row.target == target && names(row.package, target, row.name) &&
           !resolved_to_file(row)) {
-        internal::FailPackage(
+        return internal::PackageError(
             "PKG0007",
             "[target." + target + "] libraries " + row.name +
                 " is locked to a library-dirs file (" +
@@ -463,14 +504,14 @@ void RecordLinkLibraryLock(const fs::path& root, const Graph& graph,
     }
     for (const auto& row : fresh) {
       const auto found = std::find_if(
-          old.begin(), old.end(), [&](const internal::LinkLibraryLock& o) {
+          old->begin(), old->end(), [&](const internal::LinkLibraryLock& o) {
             return o.target == target && o.package == row.package &&
                    o.name == row.name;
           });
-      if (found == old.end() || found->digest != row.digest) {
-        internal::FailPackage(
+      if (found == old->end() || found->digest != row.digest) {
+        return internal::PackageError(
             "PKG0007", "[target." + target + "] libraries " + row.name +
-                           (found == old.end()
+                           (found == old->end()
                                 ? " has no " + lock.filename().string() + " row"
                                 : " drifted from " + lock.filename().string() +
                                       " (digest): the library file changed") +
@@ -478,7 +519,7 @@ void RecordLinkLibraryLock(const fs::path& root, const Graph& graph,
                            " build without --locked to update the lock");
       }
     }
-    return;
+    return {};
   }
   // The build owns exactly the rows of its graph's packages: those of this
   // target are replaced by `fresh`; those of other targets stay while the
@@ -486,7 +527,7 @@ void RecordLinkLibraryLock(const fs::path& root, const Graph& graph,
   // (another workspace member's, D-B20; the reader already refused ids the lock
   // does not hold, and a lock rewrite prunes them) stay untouched.
   std::vector<internal::LinkLibraryLock> rows;
-  for (const auto& row : old) {
+  for (const auto& row : *old) {
     if (!graph.packages.contains(row.package) ||
         (row.target != target && names(row.package, row.target, row.name))) {
       rows.push_back(row);
@@ -500,7 +541,7 @@ void RecordLinkLibraryLock(const fs::path& root, const Graph& graph,
                      std::tie(b.target, b.package, b.name);
             });
   if (rows.size() > kMaxLinkLibraryLockEntries) {
-    internal::FailPackage(
+    return internal::PackageError(
         "PKG0001", "more than " + std::to_string(kMaxLinkLibraryLockEntries) +
                        " project libraries to lock");
   }
@@ -511,16 +552,26 @@ void RecordLinkLibraryLock(const fs::path& root, const Graph& graph,
                                {"name", row.name},
                                {"digest", row.digest}});
   }
-  auto updated = data;
+  auto updated = *data;
   updated.erase(internal::kLinkLibraryLockKey);
   if (!list.empty()) {
     updated.insert(internal::kLinkLibraryLockKey, std::move(list));
   }
-  if (updated != data) {
-    internal::WriteMetadata(
+  if (updated != *data) {
+    return internal::WriteMetadata(
         lock, internal::FormatDocument(
                   updated));  // unchanged rows: the lock file is not rewritten
   }
+  return {};
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
+void RecordLinkLibraryLock(const fs::path& root, const Graph& graph,
+                           const std::string& target,
+                           const std::vector<ProjectLibrary>& current,
+                           bool locked) {
+  auto result = TryRecordLinkLibraryLock(root, graph, target, current, locked);
+  if (!result) throw result.error();
 }
 
 }  // namespace crux::project

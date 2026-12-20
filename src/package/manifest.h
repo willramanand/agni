@@ -1,17 +1,19 @@
 #ifndef AGNI_SRC_PACKAGE_MANIFEST_H_
 #define AGNI_SRC_PACKAGE_MANIFEST_H_
 
+#include <expected>
 #include <filesystem>
 #include <memory>
 
 #include "git_source.hpp"
 #include "package/dependency_choice.h"
+#include "package/error.h"
 #include "package/package_graph.h"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
 
-Package ReadPackage(
+[[nodiscard]] std::expected<Package, Error> ReadPackage(
     GitFetch git_fetch, const std::filesystem::path& root,
     const std::filesystem::path& workspace,
     const std::filesystem::path& logical_root = {},

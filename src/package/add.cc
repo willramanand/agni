@@ -1,11 +1,14 @@
 #include "package/add.h"
 
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -103,13 +106,13 @@ std::string FormatInlineDependency(const toml::table& entry) {
   return out;
 }
 
-std::string UpdateManifestDependency(const fs::path& manifest_path,
-                                     const std::string& alias,
-                                     const toml::table& entry) {
+std::expected<std::string, Error> UpdateManifestDependency(
+    const fs::path& manifest_path, const std::string& alias,
+    const toml::table& entry) {
   const auto raw_read = ReadBounded(manifest_path, MetadataSizeLimit());
   if (raw_read.status != BoundedRead::kOk) {
-    FailPackage("PKG0002",
-                "cannot read package manifest: " + manifest_path.string());
+    return PackageError(
+        "PKG0002", "cannot read package manifest: " + manifest_path.string());
   }
   const std::string& raw = raw_read.text;
   const auto skip_inline_ws = [&](size_t pos) {
@@ -291,7 +294,7 @@ std::string UpdateManifestDependency(const fs::path& manifest_path,
       } else {
         if (parts && parts->size() >= 2 && (*parts)[0] == "dependencies" &&
             (*parts)[1] == alias) {
-          FailPackage(
+          return PackageError(
               "PKG0001",
               "cannot update [dependencies." + alias +
                   "] subtable; use an inline table under [dependencies]");
@@ -368,16 +371,18 @@ std::string UpdateManifestDependency(const fs::path& manifest_path,
     const size_t after_nl = skip_line_break(line_end);
     if (at_root && parts->size() >= 2 && (*parts)[0] == "dependencies" &&
         (*parts)[1] == alias) {
-      FailPackage("PKG0001", "cannot update dotted key dependencies." + alias +
-                                 "; use an inline table under [dependencies]");
+      return PackageError("PKG0001",
+                          "cannot update dotted key dependencies." + alias +
+                              "; use an inline table under [dependencies]");
     }
     if (in_deps) {
       last_dep_line_end = line_end;
       if ((*parts)[0] == alias) {
         if (parts->size() > 1) {
-          FailPackage("PKG0001",
-                      "cannot update dotted dependency key " + alias +
-                          ".*; use an inline table under [dependencies]");
+          return PackageError("PKG0001",
+                              "cannot update dotted dependency key " + alias +
+                                  ".*; use an inline table under "
+                                  "[dependencies]");
         }
         matched_span = {stmt_start, value_end};
       }
@@ -405,12 +410,11 @@ std::string UpdateManifestDependency(const fs::path& manifest_path,
     }
     updated += "[dependencies]" + nl + formatted + nl;
   }
-  try {
-    (void)toml::parse(updated);
-  } catch (const toml::parse_error&) {
-    FailPackage("PKG0001",
-                "cannot update manifest dependencies without corrupting TOML "
-                "structure");
+  if (auto parsed = TryParseToml(updated); !parsed) {
+    return PackageError(
+        "PKG0001",
+        "cannot update manifest dependencies without corrupting TOML "
+        "structure");
   }
   return updated;
 }
@@ -420,16 +424,23 @@ std::string UpdateManifestDependency(const fs::path& manifest_path,
 
 namespace crux::project {
 
-void AddDependency(const fs::path& root, const std::string& alias,
-                   const AddSource& source, bool locked, bool offline,
-                   const fs::path& logical_root) {
-  internal::RequireDependencyAlias(alias);
+std::expected<void, Error> TryAddDependency(const fs::path& root,
+                                            const std::string& alias,
+                                            const AddSource& source,
+                                            bool locked, bool offline,
+                                            const fs::path& logical_root) {
+  if (auto ok = internal::RequireDependencyAlias(alias); !ok) {
+    return ok;
+  }
   const fs::path eff_logical_root =
       logical_root.empty() ? internal::NormalizeLogical(root)
                            : internal::NormalizeLogical(logical_root);
   const auto scope = internal::FindLockScope(root, eff_logical_root);
-  internal::RefuseVirtualRoot(scope, root, "add");
-  const auto lock = LockPath(scope.root);
+  if (!scope) return std::unexpected(scope.error());
+  if (auto ok = internal::RefuseVirtualRoot(*scope, root, "add"); !ok) {
+    return ok;
+  }
+  const auto lock = LockPath(scope->root);
   const auto manifest_path = internal::RequiredManifestIn(root);
   const bool from_git = !source.git.empty();
   const bool from_registry = source.is_registry;
@@ -437,32 +448,34 @@ void AddDependency(const fs::path& root, const std::string& alias,
       (!source.rev.empty() ? 1 : 0) + (!source.tag.empty() ? 1 : 0) +
       (!source.branch.empty() ? 1 : 0) + (!source.version.empty() ? 1 : 0);
   if (!from_registry && from_git == !source.path.empty()) {
-    internal::FailPackage(
+    return internal::PackageError(
         "PKG0001",
         "add requires an alias and either --path DIRECTORY, --git URL "
         "[--rev H | --tag T | --branch B | --version V], or a registry "
         "package");
   }
   if (from_registry && (from_git || !source.path.empty())) {
-    internal::FailPackage(
+    return internal::PackageError(
         "PKG0001", "add cannot combine registry package with --path or --git");
   }
   if (from_git && git_selectors != 1) {
-    internal::FailPackage("PKG0001",
-                          "add --git requires exactly one of --rev, --tag, "
-                          "--branch, or --version");
+    return internal::PackageError(
+        "PKG0001",
+        "add --git requires exactly one of --rev, --tag, "
+        "--branch, or --version");
   }
   if (from_git && !source.subdir.empty() && !source.package.empty()) {
-    internal::FailPackage("PKG0001",
-                          "add --git cannot combine --subdir and --package");
+    return internal::PackageError(
+        "PKG0001", "add --git cannot combine --subdir and --package");
   }
   if (!from_git && !from_registry &&
       (git_selectors != 0 || !source.subdir.empty() ||
        !source.package.empty())) {
-    internal::FailPackage("PKG0001",
-                          "add --rev, --tag, --branch, --version, --subdir, "
-                          "and --package require "
-                          "--git");
+    return internal::PackageError(
+        "PKG0001",
+        "add --rev, --tag, --branch, --version, --subdir, "
+        "and --package require "
+        "--git");
   }
   fs::path selected;
   toml::table entry;
@@ -470,12 +483,12 @@ void AddDependency(const fs::path& root, const std::string& alias,
     const std::string pkg_name =
         source.package.empty() ? alias : source.package;
     if (!valid_registry_package_name(pkg_name)) {
-      internal::FailPackage("PKG0001",
-                            "add registry package name is invalid: " +
-                                internal::ShownKey(pkg_name));
+      return internal::PackageError("PKG0001",
+                                    "add registry package name is invalid: " +
+                                        internal::ShownKey(pkg_name));
     }
-    const RegistryConfig reg_cfg =
-        resolve_registry_config(scope.root, source.registry, offline, !offline);
+    const RegistryConfig reg_cfg = resolve_registry_config(
+        scope->root, source.registry, offline, !offline);
     std::string req_ver = source.version;
     if (req_ver.empty()) {
       const auto versions = fetch_sparse_index(reg_cfg, pkg_name, offline);
@@ -492,14 +505,14 @@ void AddDependency(const fs::path& root, const std::string& alias,
         }
       }
       if (!best_sv) {
-        internal::FailPackage(
+        return internal::PackageError(
             "PKG0002",
             "no non-yanked versions available for registry package '" +
                 pkg_name + "' in " + reg_cfg.canonical_url);
       }
       req_ver = "^" + best_str;
     } else if (!valid_semver_req(req_ver)) {
-      internal::FailPackage(
+      return internal::PackageError(
           "PKG0001", "add registry version must be a valid semver requirement");
     }
     entry.insert("version", req_ver);
@@ -513,7 +526,7 @@ void AddDependency(const fs::path& root, const std::string& alias,
     // Untrusted URL / selectors: the same checks as a manifest row, before
     // anything is written.
     if (!valid_git_url(source.git)) {
-      internal::FailPackage(
+      return internal::PackageError(
           "PKG0001",
           "add --git takes an https://, ssh://, file://, or user@host:path "
           "URL (<= 2048 bytes)");
@@ -521,14 +534,14 @@ void AddDependency(const fs::path& root, const std::string& alias,
     entry = toml::table{{"git", source.git}};
     if (!source.rev.empty()) {
       if (!valid_git_rev_spec(source.rev)) {
-        internal::FailPackage(
+        return internal::PackageError(
             "PKG0001",
             "add --rev takes a 7- to 64-digit lower-case hex commit hash");
       }
       entry.insert("rev", source.rev);
     } else if (!source.tag.empty()) {
       if (!valid_git_ref(source.tag)) {
-        internal::FailPackage(
+        return internal::PackageError(
             "PKG0001",
             "add --tag takes 1..256 bytes of safe printable ASCII without "
             "whitespace, '..', or leading '-'");
@@ -536,7 +549,7 @@ void AddDependency(const fs::path& root, const std::string& alias,
       entry.insert("tag", source.tag);
     } else if (!source.branch.empty()) {
       if (!valid_git_ref(source.branch)) {
-        internal::FailPackage(
+        return internal::PackageError(
             "PKG0001",
             "add --branch takes 1..256 bytes of safe printable ASCII without "
             "whitespace, '..', or leading '-'");
@@ -544,7 +557,7 @@ void AddDependency(const fs::path& root, const std::string& alias,
       entry.insert("branch", source.branch);
     } else {
       if (!valid_semver_req(source.version)) {
-        internal::FailPackage(
+        return internal::PackageError(
             "PKG0001",
             "add --version takes a valid semver requirement (1..256 bytes)");
       }
@@ -552,14 +565,14 @@ void AddDependency(const fs::path& root, const std::string& alias,
     }
     if (!source.subdir.empty()) {
       if (!valid_git_subdir(source.subdir)) {
-        internal::FailPackage(
+        return internal::PackageError(
             "PKG0001",
             "add --subdir takes a safe relative path (1..256 bytes)");
       }
       entry.insert("subdir", source.subdir);
     } else if (!source.package.empty()) {
       if (!valid_git_package_name(source.package)) {
-        internal::FailPackage(
+        return internal::PackageError(
             "PKG0001",
             "add --package takes a valid package name (1..256 bytes)");
       }
@@ -567,10 +580,12 @@ void AddDependency(const fs::path& root, const std::string& alias,
     }
   } else {
     const fs::path logical_selected = internal::NormalizeLogical(source.path);
-    selected = fs::weakly_canonical(logical_selected);
-    if (!fs::is_directory(selected)) {
-      internal::FailPackage(
-          "PKG0002", "local dependency is unavailable: " + selected.string());
+    std::error_code ec;
+    selected = fs::weakly_canonical(logical_selected, ec);
+    if (ec || !fs::is_directory(selected, ec) || ec) {
+      return internal::PackageError(
+          "PKG0002", "local dependency is unavailable: " +
+                         (ec ? logical_selected.string() : selected.string()));
     }
     const std::string dep_path =
         logical_selected.lexically_relative(eff_logical_root).empty()
@@ -579,10 +594,11 @@ void AddDependency(const fs::path& root, const std::string& alias,
     entry = toml::table{{"path", dep_path}};
   }
   auto manifest = internal::ReadDocument(manifest_path);
-  auto* dependencies = manifest["dependencies"].as_table();
+  if (!manifest) return std::unexpected(manifest.error());
+  auto* dependencies = (*manifest)["dependencies"].as_table();
   if (!dependencies) {
-    manifest.insert("dependencies", toml::table{});
-    dependencies = manifest["dependencies"].as_table();
+    manifest->insert("dependencies", toml::table{});
+    dependencies = (*manifest)["dependencies"].as_table();
   }
   if (const auto* existing_node = dependencies->get(alias)) {
     bool same = false;
@@ -616,11 +632,13 @@ void AddDependency(const fs::path& root, const std::string& alias,
           return {};
         }
         const fs::path given(*old_path);
+        std::error_code ec;
         return fs::weakly_canonical(
             given.is_absolute() || given.has_root_name() ||
                     given.has_root_directory()
                 ? given
-                : internal::NormalizeLogical(eff_logical_root / given));
+                : internal::NormalizeLogical(eff_logical_root / given),
+            ec);
       };
       same = from_git ? !old_path && old_git == source.git &&
                             old_rev == source.rev && old_tag == source.tag &&
@@ -631,58 +649,88 @@ void AddDependency(const fs::path& root, const std::string& alias,
                       : !old_git && old_path && old_resolved() == selected;
     }
     if (same) {
-      Resolve(root, locked, true, offline, eff_logical_root);
-      return;
+      auto resolved = TryResolve(root, locked, true, offline, eff_logical_root);
+      if (!resolved) return std::unexpected(resolved.error());
+      return {};
     }
   }
   if (locked) {
-    internal::FailPackage("PKG0007",
-                          "add would change dependency resolution under "
-                          "--locked; no files were modified");
+    return internal::PackageError(
+        "PKG0007",
+        "add would change dependency resolution under "
+        "--locked; no files were modified");
   }
   std::optional<toml::table> existing_lock;
-  if (fs::is_regular_file(lock)) {
-    existing_lock = internal::ReadDocument(lock);
-    internal::CheckLockFormat(*existing_lock, lock);
+  std::error_code ec;
+  if (fs::is_regular_file(lock, ec) && !ec) {
+    auto doc = internal::ReadDocument(lock);
+    if (!doc) return std::unexpected(doc.error());
+    if (auto ok = internal::CheckLockFormat(*doc, lock); !ok) {
+      return std::unexpected(ok.error());
+    }
+    existing_lock = std::move(*doc);
   }
   std::map<std::pair<std::string, std::string>, internal::GitKeepPin> kept_pins;
   std::map<std::pair<std::string, std::string>, internal::RegistryKeepPin>
       kept_reg_pins;
   if (existing_lock) {
-    kept_pins = internal::ExtractLockPins(*existing_lock, scope.root,
-                                          scope.logical_root, root, alias,
+    kept_pins = internal::ExtractLockPins(*existing_lock, scope->root,
+                                          scope->logical_root, root, alias,
                                           nullptr, &kept_reg_pins);
   }
   const auto manifest_text =
       internal::UpdateManifestDependency(manifest_path, alias, entry);
+  if (!manifest_text) return std::unexpected(manifest_text.error());
   dependencies->insert_or_assign(alias, entry);
   const auto git_fetch = offline ? GitFetch::offline : GitFetch::allowed;
   auto candidate = internal::ResolveFreshGraph(
-      git_fetch, scope.root, &manifest, scope.members, root, scope.logical_root,
-      scope.logical_members, existing_lock ? &kept_pins : nullptr,
+      git_fetch, scope->root, &*manifest, scope->members, root,
+      scope->logical_root, scope->logical_members,
+      existing_lock ? &kept_pins : nullptr,
       existing_lock ? &kept_reg_pins : nullptr);
-  internal::WritableMetadata(manifest_path);
-  internal::WritableMetadata(lock);
+  if (!candidate) return std::unexpected(candidate.error());
+  if (auto ok = internal::WritableMetadata(manifest_path); !ok) return ok;
+  if (auto ok = internal::WritableMetadata(lock); !ok) return ok;
   // Check both sizes before writing either, so a refusal leaves the pair
   // consistent.
-  auto fresh_lock = internal::EncodeLock(candidate);
+  auto fresh_lock = internal::EncodeLock(*candidate);
   if (existing_lock) {
     fresh_lock =
         internal::WithCImportRows(std::move(fresh_lock), *existing_lock);
   }
   const auto lock_text = internal::FormatDocument(fresh_lock);
-  internal::CheckMetadataSize(manifest_path, manifest_text);
-  internal::CheckMetadataSize(lock, lock_text);
+  if (auto ok = internal::CheckMetadataSize(manifest_path, *manifest_text);
+      !ok) {
+    return ok;
+  }
+  if (auto ok = internal::CheckMetadataSize(lock, lock_text); !ok) return ok;
   // Both are staged before either is published; lock first, so a failed second
   // rename leaves the user-authored manifest exactly as it was.
-  internal::WriteIfChanged({{lock, lock_text}, {manifest_path, manifest_text}});
+  return internal::WriteIfChanged(
+      {{lock, lock_text}, {manifest_path, *manifest_text}});
 }
 
-Graph Update(const fs::path& root, const std::string& alias, bool offline,
-             const fs::path& logical_root) {
+// Wave R6: remove once cli/lsp switch to Try*
+void AddDependency(const fs::path& root, const std::string& alias,
+                   const AddSource& source, bool locked, bool offline,
+                   const fs::path& logical_root) {
+  auto result =
+      TryAddDependency(root, alias, source, locked, offline, logical_root);
+  if (!result) {
+    if (result.error().code.empty()) {
+      throw std::runtime_error(result.error().what());
+    }
+    throw result.error();
+  }
+}
+
+std::expected<Graph, Error> TryUpdate(const fs::path& root,
+                                      const std::string& alias, bool offline,
+                                      const fs::path& logical_root) {
   const auto git_fetch = offline ? GitFetch::offline : GitFetch::allowed;
   const auto scope = internal::FindLockScope(root, logical_root);
-  const auto lock = LockPath(scope.root);
+  if (!scope) return std::unexpected(scope.error());
+  const auto lock = LockPath(scope->root);
   std::optional<toml::table> old;
   std::map<std::pair<std::string, std::string>, std::string> pinned;
   std::map<std::tuple<std::string, std::string, std::string>,
@@ -690,25 +738,33 @@ Graph Update(const fs::path& root, const std::string& alias, bool offline,
       pinned_reg;
   std::map<std::tuple<std::string, std::string, std::string>, std::string>
       old_tags;
-  if (fs::is_regular_file(lock)) {
-    old = internal::ReadDocument(lock);
-    internal::CheckLockFormat(*old, lock);
+  std::error_code ec;
+  if (fs::is_regular_file(lock, ec) && !ec) {
+    auto doc = internal::ReadDocument(lock);
+    if (!doc) return std::unexpected(doc.error());
+    if (auto ok = internal::CheckLockFormat(*doc, lock); !ok) {
+      return std::unexpected(ok.error());
+    }
+    old = std::move(*doc);
     // The old lock is untrusted: validate every row strictly before using any
     // pin or warning text, and never echo untrusted values or open paths from
     // it.
     const auto* rows = (*old)["packages"].as_array();
     if (!rows) {
-      internal::FailPackage("PKG0007", "invalid locked packages metadata");
+      return internal::PackageError("PKG0007",
+                                    "invalid locked packages metadata");
     }
     for (const auto& node : *rows) {
       const auto* row = node.as_table();
       if (!row) {
-        internal::FailPackage("PKG0007", "invalid locked package entry");
+        return internal::PackageError("PKG0007",
+                                      "invalid locked package entry");
       }
       const auto source = (*row)["source"].value<std::string>();
       if (!source ||
           (*source != "path" && *source != "git" && *source != "registry")) {
-        internal::FailPackage("PKG0007", "invalid locked package source");
+        return internal::PackageError("PKG0007",
+                                      "invalid locked package source");
       }
       if (*source == "registry") {
         const auto reg = (*row)["registry"].value<std::string>();
@@ -720,7 +776,8 @@ Graph Update(const fs::path& root, const std::string& alias, bool offline,
             !valid_registry_package_name(*nm) || !parse_semver(*ver) ||
             !internal::ValidLockChecksum(*sha) ||
             !internal::ValidLockChecksum(*sum)) {
-          internal::FailPackage("PKG0007", "invalid locked registry source");
+          return internal::PackageError("PKG0007",
+                                        "invalid locked registry source");
         }
         pinned_reg.emplace(std::tuple{*reg, *nm, *ver}, std::pair{*sha, *sum});
         continue;
@@ -733,22 +790,25 @@ Graph Update(const fs::path& root, const std::string& alias, bool offline,
       const auto sum = (*row)["checksum"].value<std::string>();
       if (!git || !rev || !sum || !valid_git_url(*git) ||
           !valid_git_rev(*rev) || !internal::ValidLockChecksum(*sum)) {
-        internal::FailPackage("PKG0007", "invalid locked git source");
+        return internal::PackageError("PKG0007", "invalid locked git source");
       }
       std::string sub;
       if (row->contains("subdir")) {
         const auto parsed_sub = (*row)["subdir"].value<std::string>();
         if (!parsed_sub || !internal::LockedSubdir(*parsed_sub)) {
-          internal::FailPackage("PKG0007", "invalid locked git subdirectory");
+          return internal::PackageError("PKG0007",
+                                        "invalid locked git subdirectory");
         }
         sub = *parsed_sub;
       }
       const auto tags = internal::ReadLockGitRefs(*row, "tag", "tags",
                                                   "invalid locked git tag");
-      (void)internal::ReadLockGitRefs(*row, "branch", "branches",
-                                      "invalid locked git branch");
+      if (!tags) return std::unexpected(tags.error());
+      const auto branches = internal::ReadLockGitRefs(
+          *row, "branch", "branches", "invalid locked git branch");
+      if (!branches) return std::unexpected(branches.error());
       pinned.emplace(std::pair{*git, *rev}, *sum);
-      for (const auto& t : tags) {
+      for (const auto& t : *tags) {
         old_tags.emplace(std::tuple{*git, sub, t}, *rev);
       }
     }
@@ -757,21 +817,25 @@ Graph Update(const fs::path& root, const std::string& alias, bool offline,
   std::map<std::pair<std::string, std::string>, internal::RegistryKeepPin>
       kept_reg_pins;
   if (!alias.empty()) {
-    internal::RefuseVirtualRoot(scope, root, "update ALIAS");
+    if (auto ok = internal::RefuseVirtualRoot(*scope, root, "update ALIAS");
+        !ok) {
+      return std::unexpected(ok.error());
+    }
     const auto manifest =
         internal::ReadDocument(internal::RequiredManifestIn(root));
-    const auto* deps_tbl = manifest["dependencies"].as_table();
+    if (!manifest) return std::unexpected(manifest.error());
+    const auto* deps_tbl = (*manifest)["dependencies"].as_table();
     const auto* dep_node = deps_tbl ? deps_tbl->get(alias) : nullptr;
     if (!ValidAlias(alias) || !dep_node) {
-      internal::FailPackage("PKG0001",
-                            "update names no dependency of the root package: " +
-                                internal::ShownKey(alias));
+      return internal::PackageError(
+          "PKG0001", "update names no dependency of the root package: " +
+                         internal::ShownKey(alias));
     }
     std::string locked_rev;
     if (old) {
       kept_pins =
-          internal::ExtractLockPins(*old, scope.root, scope.logical_root, root,
-                                    alias, &locked_rev, &kept_reg_pins);
+          internal::ExtractLockPins(*old, scope->root, scope->logical_root,
+                                    root, alias, &locked_rev, &kept_reg_pins);
     }
     if (const auto* entry = dep_node->as_table()) {
       const auto url = (*entry)["git"].value<std::string>();
@@ -787,11 +851,12 @@ Graph Update(const fs::path& root, const std::string& alias, bool offline,
     }
   }
   auto graph = internal::ResolveFreshGraph(
-      git_fetch, scope.root, nullptr, scope.members, {}, scope.logical_root,
-      scope.logical_members, (!alias.empty() && old) ? &kept_pins : nullptr,
+      git_fetch, scope->root, nullptr, scope->members, {}, scope->logical_root,
+      scope->logical_members, (!alias.empty() && old) ? &kept_pins : nullptr,
       (!alias.empty() && old) ? &kept_reg_pins : nullptr);
+  if (!graph) return std::unexpected(graph.error());
   if (old) {
-    for (const auto& [id, package] : graph.packages) {
+    for (const auto& [id, package] : graph->packages) {
       (void)id;
       if (!package.registry.empty()) {
         const auto found_reg =
@@ -799,7 +864,7 @@ Graph Update(const fs::path& root, const std::string& alias, bool offline,
         if (found_reg != pinned_reg.end() &&
             (found_reg->second.first != package.archive_sha256 ||
              found_reg->second.second != package.checksum)) {
-          internal::FailPackage(
+          return internal::PackageError(
               "PKG0007",
               "registry package content changed under locked version " +
                   package.name + "@" + package.version);
@@ -808,7 +873,7 @@ Graph Update(const fs::path& root, const std::string& alias, bool offline,
       const auto found = pinned.find({package.git, package.rev});
       if (!package.git.empty() && found != pinned.end() &&
           found->second != package.checksum) {
-        internal::FailPackage(
+        return internal::PackageError(
             "PKG0007",
             "git dependency content changed under its locked rev (history "
             "rewritten or cache tampered); " +
@@ -820,23 +885,39 @@ Graph Update(const fs::path& root, const std::string& alias, bool offline,
           if (const auto prev =
                   old_tags.find({package.git, package.subdir, tag});
               prev != old_tags.end() && prev->second != package.rev) {
-            graph.warnings.push_back("git tag '" + tag + "' for " +
-                                     package.git + " moved from " +
-                                     prev->second + " to " + package.rev);
+            graph->warnings.push_back("git tag '" + tag + "' for " +
+                                      package.git + " moved from " +
+                                      prev->second + " to " + package.rev);
           }
         }
       }
     }
   }
-  auto fresh = internal::EncodeLock(graph);
+  auto fresh = internal::EncodeLock(*graph);
   if (old) {
     fresh = internal::WithCImportRows(std::move(fresh), *old);
   }
-  internal::WriteMetadata(lock, internal::FormatDocument(fresh));
-  auto warnings = std::move(graph.warnings);
-  internal::MemberView(graph, root, scope);
-  graph.warnings = std::move(warnings);
-  return graph;
+  if (auto ok = internal::WriteMetadata(lock, internal::FormatDocument(fresh));
+      !ok) {
+    return std::unexpected(ok.error());
+  }
+  auto warnings = std::move(graph->warnings);
+  internal::MemberView(*graph, root, *scope);
+  graph->warnings = std::move(warnings);
+  return std::move(*graph);
+}
+
+// Wave R6: remove once cli/lsp switch to Try*
+Graph Update(const fs::path& root, const std::string& alias, bool offline,
+             const fs::path& logical_root) {
+  auto result = TryUpdate(root, alias, offline, logical_root);
+  if (!result) {
+    if (result.error().code.empty()) {
+      throw std::runtime_error(result.error().what());
+    }
+    throw result.error();
+  }
+  return std::move(*result);
 }
 
 }  // namespace crux::project
