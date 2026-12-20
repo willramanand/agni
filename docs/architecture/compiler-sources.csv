@@ -17,6 +17,7 @@ src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Cache.cpp,ffi/bind_c,src/ffi/bind_c/Cach
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Generator.hpp,ffi/bind_c,src/ffi/bind_c/Generator.hpp,3,all,,bind-c libclang binding generator class
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Generator.cpp,ffi/bind_c,src/ffi/bind_c/Generator.cpp,3,all,agni,bind-c libclang binding generator class
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/GeneratorMacros.cpp,ffi/bind_c,src/ffi/bind_c/GeneratorMacros.cpp,3,all,agni,bind-c macro evaluation and SAL annotation handling
+src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/GeneratorTypes.cpp,ffi/bind_c,src/ffi/bind_c/GeneratorTypes.cpp,3,all,agni,bind-c C-to-Agni type mapping and function pointers
 src/bind_c/bind_c.hpp,src/ffi/bind_c/bind_c.h,ffi/bind_c,src/ffi/bind_c/bind_c.h,3,all,,relocated
 src/bind_c/c_import_cache.hpp,src/ffi/bind_c/c_import_cache.h,ffi/bind_c,src/ffi/bind_c/c_import_cache.h,3,all,,relocated
 src/bind_c/c_interop_config.hpp,src/ffi/c_interop_config.h,ffi,src/ffi/c_interop_config.h,3,all,,relocated
