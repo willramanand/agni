@@ -15,6 +15,7 @@
 #include "model/module.h"
 #include "model/type.h"
 #include "source/source_file.h"
+#include "source/source_limits.h"
 #include "source/span.h"
 #include "syntax/layout.h"
 #include "syntax/lexer.h"
@@ -166,6 +167,110 @@ void CheckRecovery() {
   }
 }
 
+void CheckRecoverySites() {
+  crux::Source members{"members.agni",
+                       "module demo; interface I { fn bad(:i32); fn "
+                       "other(:i32); fn good(); } fn next() {}",
+                       {}};
+  const auto module = crux::parse(members, crux::lex(members));
+  const auto& interface = module.interfaces.at(0);
+  Require(interface.poisoned && interface.placeholder &&
+              interface.requirements.size() == 1 &&
+              interface.requirements.front().name == "good" &&
+              module.functions.size() == 1 &&
+              module.functions.front().name == "next",
+          "resume inside a poisoned interface");
+  Require(members.diagnostics.size() == 2 &&
+              members.diagnostics[0].code == "E0003" &&
+              At(members.diagnostics[0].span, 34, 35) &&
+              members.diagnostics[1].code == "E0003" &&
+              At(members.diagnostics[1].span, 50, 51),
+          "member diagnostic order");
+
+  crux::Source declarations{
+      "declarations.agni", "module demo; fn broken(:i32) {} fn next() {}", {}};
+  const auto partial = crux::parse(declarations, crux::lex(declarations));
+  Require(partial.functions.size() == 2 && partial.functions[0].poisoned &&
+              partial.functions[0].name == "broken" &&
+              partial.functions[1].name == "next" &&
+              declarations.diagnostics.size() == 1 &&
+              At(declarations.diagnostics.front().span, 23, 24),
+          "retain failed declaration");
+
+  crux::Source statements{"statements.agni",
+                          "module demo; fn first() { let x = 1 < 2 < 3; 1 = 2; "
+                          "return; } fn next() {}",
+                          {}};
+  const auto body = crux::parse(statements, crux::lex(statements));
+  Require(body.functions.at(0).partial_body && body.functions[0].body &&
+              body.functions[0].body->statements.size() == 1 &&
+              body.functions[0].body->statements.front()->kind ==
+                  crux::Stmt::Return &&
+              statements.diagnostics.size() == 2 &&
+              statements.diagnostics[0].code == "E0004" &&
+              At(statements.diagnostics[0].span, 40, 41) &&
+              statements.diagnostics[1].code == "E0106" &&
+              At(statements.diagnostics[1].span, 45, 46),
+          "continue after comparison and assignment errors");
+
+  crux::Source nested{"nested.agni",
+                      "module demo; fn first() { return if a { let x = ; 1 } "
+                      "else { 2 }; } fn next() {}",
+                      {}};
+  const auto arms = crux::parse(nested, crux::lex(nested));
+  const auto& statement = arms.functions.at(0).body->statements.at(0);
+  Require(statement->expr && At(statement->expr->span, 33, 64) &&
+              arms.functions.at(1).name == "next" &&
+              nested.diagnostics.size() == 1 &&
+              At(nested.diagnostics.front().span, 48, 49),
+          "retain tail expression after if-arm recovery");
+}
+
+void CheckRecoveryLimit() {
+  struct RestoreLimit {
+    std::size_t saved = crux::error_limit();
+    ~RestoreLimit() { crux::set_error_limit(saved); }
+  } restore;
+  crux::set_error_limit(1);
+  auto stopped = [](crux::Source& source) {
+    try {
+      crux::parse(source, crux::lex(source));
+    } catch (const crux::Stop&) {
+      return;
+    }
+    throw std::runtime_error("fatal parse resumed");
+  };
+  crux::Source statement{
+      "limit.agni", "module demo; fn broken() { let x = ; } fn next() {}", {}};
+  stopped(statement);
+  Require(statement.diagnostics.size() == 2 &&
+              statement.diagnostics[0].code == "E0003" &&
+              At(statement.diagnostics[0].span, 35, 36) &&
+              statement.diagnostics[1].code == "E0002" &&
+              At(statement.diagnostics[1].span, 37, 38),
+          "statement cutoff reports at next token");
+  crux::Source member{
+      "limit.agni",
+      "module demo; interface I { fn bad(:i32); fn good(); } fn next() {}",
+      {}};
+  stopped(member);
+  Require(member.diagnostics.size() == 2 &&
+              member.diagnostics[0].code == "E0003" &&
+              At(member.diagnostics[0].span, 34, 35) &&
+              member.diagnostics[1].code == "E0002" &&
+              At(member.diagnostics[1].span, 34, 35),
+          "member cutoff precedes resynchronization");
+  crux::Source fatal{
+      "fatal.agni",
+      R"(module demo; bench "probe"(b: &mut test::Bencher) { yield 1; } fn next() {})",
+      {}};
+  stopped(fatal);
+  Require(fatal.diagnostics.size() == 1 &&
+              fatal.diagnostics[0].code == "E0901" &&
+              At(fatal.diagnostics[0].span, 52, 57),
+          "fatal diagnostics take precedence over the cutoff");
+}
+
 void CheckNesting() {
   const auto limit = crux::GetDepthLimits().nesting;
   crux::Source source{
@@ -192,5 +297,7 @@ void CheckParserContracts() {
   CheckLazyBodies();
   CheckEntry();
   CheckRecovery();
+  CheckRecoverySites();
+  CheckRecoveryLimit();
   CheckNesting();
 }
