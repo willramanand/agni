@@ -61,6 +61,49 @@ void Require(bool value, const char* message) {
   }
 }
 
+void TestBatch() {
+  Program program;
+  AddUnit(program,
+          "module app; import util as u; import extra as e; fn main(){}");
+  AddUnit(program, kPlain);
+  AddUnit(program, "module extra; pub fn other():i32{return 2;}");
+  program.units[0]->imports.emplace("u", 1);
+  program.units[0]->imports.emplace("e", 2);
+  program.order = {2, 1, 0};
+  check(program, false);
+  uint64_t work = 0;
+  check_borrows(program, work);
+  DirtyUnitInput first{1, "module util; pub fn value():i32{return 3;}", {}};
+  DirtyUnitInput second{2, "module extra; pub fn other():i32{return 4;}", {}};
+  first.read_stat.emplace().size = 100;
+  second.read_stat.emplace().size = 200;
+  const auto* old_first = program.units[1]->source;
+  const auto* old_second = program.units[2]->source;
+  const auto reject = [&](const DirtyUnitInput& invalid) {
+    const auto outcome =
+        recheck_non_root_bodies(program, {first, invalid}, false, work);
+    Require(outcome.fallback_full && !outcome.applied &&
+                outcome.checked_units.empty() &&
+                program.units[1]->source == old_first &&
+                program.units[2]->source == old_second &&
+                !program.units[1]->read_stat && !program.units[2]->read_stat,
+            "rejected batch installed a partial edit");
+  };
+  reject(first);
+  reject({0, first.source_text, {}});
+  reject({3, second.source_text, {}});
+  reject({2, "module extra; pub fn other():i32{", {}});
+  const auto outcome =
+      recheck_non_root_bodies(program, {first, second}, false, work);
+  Require(outcome.applied &&
+              outcome.checked_units == std::vector<size_t>{2, 1} &&
+              program.units[1]->source->text == first.source_text &&
+              program.units[2]->source->text == second.source_text &&
+              program.units[1]->read_stat == first.read_stat &&
+              program.units[2]->read_stat == second.read_stat,
+          "batch did not retain edit metadata or follow dependency order");
+}
+
 void TestBodyEdit() {
   auto program = Checked(kPlain);
   constexpr std::string_view kEdit =
@@ -134,6 +177,7 @@ void TestItemPaths() {
 int main() {
   try {
     crux::TestBodyEdit();
+    crux::TestBatch();
     crux::TestRollback();
     crux::TestFallback(crux::kPlain,
                        "module util; pub fn value():u32{return 2;}");
