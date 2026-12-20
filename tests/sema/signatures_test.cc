@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
@@ -40,13 +41,9 @@ void Require(bool value, const char* message) {
   }
 }
 
-void Reject(std::string_view text, std::string_view code, size_t begin,
-            size_t end, std::string_view message, std::string_view other = {}) {
-  Program program;
-  AddUnit(program, text);
-  if (!other.empty()) {
-    AddUnit(program, other);
-  }
+void ExpectFailure(Program& program, std::string_view code, size_t begin,
+                   size_t end, std::string_view message,
+                   std::string_view rule = {}) {
   try {
     check(program, false);
   } catch (const Stop&) {
@@ -56,22 +53,84 @@ void Reject(std::string_view text, std::string_view code, size_t begin,
     Require(error.code == code && error.span.start == begin &&
                 error.span.end == end && error.message == message,
             "signature diagnostic or declaration span changed");
+    Require(rule.empty() || (error.facts && error.facts->rule == rule),
+            "signature diagnostic rule changed");
     return;
   }
   throw std::runtime_error("invalid declaration accepted");
 }
 
+void Reject(std::string_view text, std::string_view code, size_t begin,
+            size_t end, std::string_view message, std::string_view rule = {}) {
+  Program program;
+  AddUnit(program, text);
+  ExpectFailure(program, code, begin, end, message, rule);
+}
+
+void AddHydratedUnit(Program& program, std::string_view text) {
+  // Check the dependency first, then install its resolved declarations as
+  // the snapshot loader does. Registration must keep the same source order.
+  Program frozen;
+  AddUnit(frozen, text);
+  check(frozen, false);
+  auto api = std::move(frozen.units.front());
+  api->shipped_std = true;
+  api->snapshot_hydrated = true;
+  program.order.push_back(program.units.size());
+  program.units.push_back(std::move(api));
+}
+
+void TestBorrowSignatures() {
+  Program accepted;
+  AddUnit(accepted,
+          "module one; fn f<F:Fn():i32>(v:F):i32{return v();}"
+          "interface Get{ref type Item;fn get(self:&mut "
+          "Self,key:&u32):Self.Item from self;}");
+  check(accepted, false);
+  Reject("module one; fn f<F:Fn():i32>(v:F):F{return move v;}", "E0204", 12, 51,
+         "closure type parameter 'F' cannot escape through the result "
+         "(a closure borrows its captures for the call only)",
+         "borrow.escaping-closure");
+  Reject("module one; fn f<F:Fn():i32>(v:F?){}", "E0204", 29, 30,
+         "closure type parameter 'F' may only be a whole parameter type "
+         "(F, &F or &mut F)",
+         "borrow.nested-closure");
+  Reject(
+      "module one; interface Get{ref type Item;fn get(self:&mut "
+      "Self,key:&u32):Self.Item from key;}",
+      "E0204", 40, 91,
+      "a requirement whose result names a `ref type` borrows the receiver: "
+      "take `self` and write no `from` (or `from self`)",
+      "borrow.lending-requirement");
+  Reject("module one; interface I{fn f(a:&i32,b:i32):&i32 from b;}", "E0204",
+         24, 55, "'from' must name a borrowed input", "borrow.invalid-input");
+  Reject("module one; interface I{fn f(a:&i32):&i32 from a,a;}", "E0204", 24,
+         51, "'from' names an input more than once", "borrow.duplicate-input");
+  Reject("module one; fn bad<F: Fn(): i32 from self>(f: F): i32 => f();",
+         "E0204", 19, 20, "'from' requires a borrowed result",
+         "borrow.source-without-borrow");
+  Reject(
+      "module one; fn bad<F: FnOnce(): &i32 from self>(f: F): i32 { discard f; "
+      "return 0; }",
+      "E0204", 19, 20, "'from self' is not valid on an `FnOnce` bound",
+      "borrow.invalid-input");
+}
+
 void TestCSymbols() {
   constexpr std::string_view kFirst = "module one; extern C fn shared(p: u8*);";
-  Program pointers;
-  AddUnit(pointers, kFirst);
-  AddUnit(pointers, "module two; extern C fn shared(p: void*?);");
-  check(pointers, false);
-  Reject(
-      kFirst, "E0611", 12, 39,
-      "C symbol 'shared' is declared with a different signature in module one "
-      "(identical `extern C fn` declarations share one symbol)",
-      "module two; extern C fn shared(p: i32);");
+  for (const auto add_dependency : {AddUnit, AddHydratedUnit}) {
+    Program pointers;
+    AddUnit(pointers, kFirst);
+    add_dependency(pointers, "module two; extern C fn shared(p: void*?);");
+    check(pointers, false);
+    Program conflict;
+    AddUnit(conflict, kFirst);
+    add_dependency(conflict, "module two; extern C fn shared(p: i32);");
+    ExpectFailure(conflict, "E0611", 12, 39,
+                  "C symbol 'shared' is declared with a different signature in "
+                  "module one "
+                  "(identical `extern C fn` declarations share one symbol)");
+  }
 
   Program aliases;
   AddUnit(aliases, R"(module one; @link::name("same") extern C fn first();)");
@@ -182,6 +241,7 @@ void TestLookupOrder() {
 int main() {
   try {
     crux::TestCSymbols();
+    crux::TestBorrowSignatures();
     crux::TestBinders();
     crux::TestOwners();
     crux::TestLookupOrder();
