@@ -139,14 +139,14 @@ target_include_directories(agni_syntax_codec PUBLIC src)
 target_link_libraries(agni_syntax_codec PUBLIC agni_ast_arena PRIVATE agni_cache_hash)
 target_compile_features(agni_syntax_codec PRIVATE cxx_std_23)
 set_target_properties(agni_syntax_codec PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_syntax_codec PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni_syntax_codec PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 # Raw program tables and scalar encoding have no checker or driver dependency.
 add_library(agni_snapshot_format STATIC src/cache/snapshot/program_tables.cc)
 target_include_directories(agni_snapshot_format PUBLIC src)
 target_compile_features(agni_snapshot_format PRIVATE cxx_std_23)
 set_target_properties(agni_snapshot_format PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_snapshot_format PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni_snapshot_format PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 # The shared spelling and builder layer has no driver or backend dependency.
 add_library(agni_ir STATIC src/ir/operand_text.cc src/ir/record_layout.cc

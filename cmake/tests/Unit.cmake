@@ -731,7 +731,8 @@ set_tests_properties(daemon-cache-requests PROPERTIES LABELS fast)
 
 add_executable(agni-program-tables-tests tests/cache/program_tables_test.cc)
 target_link_libraries(agni-program-tables-tests PRIVATE agni_snapshot_format)
-target_compile_options(agni-program-tables-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+set_target_properties(agni-program-tables-tests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(agni-program-tables-tests PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME snapshot-program-tables COMMAND agni-program-tables-tests)
 
 add_executable(agni-module-load-tests tests/modules/load_test.cc)
@@ -751,7 +752,8 @@ add_test(NAME import-candidates COMMAND agni-import-candidates-tests)
 
 add_executable(agni-snapshot-format-tests tests/cache/snapshot_format_test.cc)
 target_link_libraries(agni-snapshot-format-tests PRIVATE crux_frontend crux_noop)
-target_compile_options(agni-snapshot-format-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+set_target_properties(agni-snapshot-format-tests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(agni-snapshot-format-tests PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME snapshot-format COMMAND agni-snapshot-format-tests)
 
 add_executable(agni-syntax-codec-wire-tests tests/cache/syntax_codec_wire_test.cc)
@@ -766,7 +768,7 @@ if(WIN32)
   target_link_options(agni-syntax-codec-wire-tests PRIVATE "LINKER:/STACK:8388608")
   target_link_libraries(agni-syntax-codec-wire-tests PRIVATE "${CRUX_BUILTINS}")
 endif()
-target_compile_options(agni-syntax-codec-wire-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni-syntax-codec-wire-tests PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME syntax-codec-wire COMMAND agni-syntax-codec-wire-tests)
 
 add_executable(crux-ast-codec-tests tests/cache/ast_codec_test.cc

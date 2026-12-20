@@ -2,17 +2,19 @@
 
 #include <cstddef>
 #include <cstdio>
-#include <exception>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 
 namespace {
-void Require(bool ok, const char* message) {
-  if (!ok) throw std::runtime_error(message);
+bool Require(bool ok, const char* message) {
+  if (!ok) {
+    std::fprintf(stderr, "%s\n", message);
+    return false;
+  }
+  return true;
 }
 
-void CheckWireBytes() {
+bool CheckWireBytes() {
   using crux::snapshot_internal::DecodeProgramTables;
   using crux::snapshot_internal::EncodeProgramTables;
   using crux::snapshot_internal::ProgramTablesBlob;
@@ -48,37 +50,44 @@ void CheckWireBytes() {
   layout.align = 4;
   tables.nominal_depths["S"] = 2;
   tables.static_assert_reqs.push_back({"a", {}, "b"});
-  Require(EncodeProgramTables(tables) == wire, "program tables field order");
+  if (!Require(EncodeProgramTables(tables) == wire,
+               "program tables field order")) {
+    return false;
+  }
   ProgramTablesBlob decoded;
-  Require(DecodeProgramTables(wire, decoded), "read existing bytes");
-  Require(decoded.alias_result_positions == 128 &&
-              decoded.struct_instances.size() == 1 &&
-              decoded.struct_instances[0].payload ==
-                  tables.struct_instances[0].payload &&
-              decoded.nominal_layouts.at("S").align == 4 &&
-              decoded.static_assert_reqs.size() == 1 &&
-              EncodeProgramTables(decoded) == wire,
-          "re-encode existing bytes");
+  if (!Require(DecodeProgramTables(wire, decoded), "read existing bytes")) {
+    return false;
+  }
+  const auto layout_it = decoded.nominal_layouts.find("S");
+  if (!Require(decoded.alias_result_positions == 128 &&
+                   decoded.struct_instances.size() == 1 &&
+                   decoded.struct_instances[0].payload ==
+                       tables.struct_instances[0].payload &&
+                   layout_it != decoded.nominal_layouts.end() &&
+                   layout_it->second.align == 4 &&
+                   decoded.static_assert_reqs.size() == 1 &&
+                   EncodeProgramTables(decoded) == wire,
+               "re-encode existing bytes")) {
+    return false;
+  }
 
   for (size_t end = 0; end < wire.size(); ++end) {
     ProgramTablesBlob truncated;
-    Require(!DecodeProgramTables(wire.substr(0, end), truncated),
-            "truncated tables");
+    if (!Require(!DecodeProgramTables(wire.substr(0, end), truncated),
+                 "truncated tables")) {
+      return false;
+    }
   }
   ProgramTablesBlob extra;
-  Require(!DecodeProgramTables(std::string(wire) + "!", extra),
-          "unexpected trailing data");
+  if (!Require(!DecodeProgramTables(std::string(wire) + "!", extra),
+               "unexpected trailing data")) {
+    return false;
+  }
   auto invalid = std::string(wire);
   invalid.front() = 2;
   ProgramTablesBlob bad_flag;
-  Require(!DecodeProgramTables(invalid, bad_flag), "invalid boolean");
+  return Require(!DecodeProgramTables(invalid, bad_flag), "invalid boolean");
 }
 }  // namespace
 
-int main() try {
-  CheckWireBytes();
-  return 0;
-} catch (const std::exception& error) {
-  std::fprintf(stderr, "%s\n", error.what());
-  return 1;
-}
+int main() { return CheckWireBytes() ? 0 : 1; }
