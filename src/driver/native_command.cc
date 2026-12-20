@@ -2,12 +2,13 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -42,7 +43,7 @@
 namespace crux {
 namespace fs = std::filesystem;
 
-void NativeCommandPlan::AddCommonOptions(
+std::expected<void, std::string> NativeCommandPlan::AddCommonOptions(
     std::vector<std::string>& link_extra) const {
   if (file_request.debug_level != LoweringOptions::Debug::None &&
       std::string_view(file_plan.selected->os) == "windows") {
@@ -58,7 +59,10 @@ void NativeCommandPlan::AddCommonOptions(
     // enums) go into the PDB; they change the PDB only, never the objects or
     // the exe code.
     const auto natvis = staging.path / "crux.natvis";
-    WriteWholeFile(natvis, natvis_for(program, embedded_natvis()));
+    if (auto wr = TryWriteWholeFile(natvis, natvis_for(program, embedded_natvis()));
+        !wr) {
+      return std::unexpected(wr.error());
+    }
     link_extra = {"/DEBUG:GHASH", "/PDB:" + staged_pdb.path.string(),
                   "/PDBALTPATH:" + pdb_name.string(),
                   "/NATVIS:" + natvis.string(),
@@ -81,7 +85,7 @@ void NativeCommandPlan::AddCommonOptions(
     // add.
     const auto extra = SanitizerLinkArguments(file_request.sanitize);
     if (!extra) {
-      throw std::runtime_error(extra.error());
+      return std::unexpected(extra.error());
     }
     link_extra.insert(link_extra.end(), extra->begin(), extra->end());
   }
@@ -101,6 +105,7 @@ void NativeCommandPlan::AddCommonOptions(
   }
   link_extra.insert(link_extra.end(), runtime.system_link_args.begin(),
                     runtime.system_link_args.end());
+  return {};
 }
 void NativeCommandPlan::AddSharedDependencies(
     const SharedDependencies& shared,
@@ -199,7 +204,7 @@ void NativeCommandPlan::AddExports(Source& source,
     }
   }
 }
-size_t NativeCommandPlan::AddTuning(
+std::expected<size_t, std::string> NativeCommandPlan::AddTuning(
     size_t link_threads, std::vector<std::string>& link_extra) const {
   size_t linker_cpu_budget = 0;
   if (file_request.library_kind != "static") {
@@ -230,7 +235,13 @@ size_t NativeCommandPlan::AddTuning(
     link_extra.insert(link_extra.end(), thread_args.begin(), thread_args.end());
     if (file_plan.thin_lto) {
       const auto thinlto_cache = cache / "thinlto-cache";
-      fs::create_directories(thinlto_cache);
+      std::error_code dir_ec;
+      fs::create_directories(thinlto_cache, dir_ec);
+      if (dir_ec) {
+        return std::unexpected("cannot create ThinLTO cache directory " +
+                               thinlto_cache.string() + ": " +
+                               dir_ec.message());
+      }
       const auto lto_args =
           ThinLtoLinkArguments(file_plan.selected->os, thinlto_cache,
                                file_request.opt_level, final_link_threads);
@@ -240,14 +251,19 @@ size_t NativeCommandPlan::AddTuning(
 
   return linker_cpu_budget;
 }
-NativeCommand NativeCommandPlan::Prepare(
+std::expected<NativeCommand, std::string> NativeCommandPlan::Prepare(
     Source& source, const SharedDependencies& shared,
     const std::vector<std::string>& link_inputs, size_t link_threads) const {
   std::vector<std::string> link_extra;
-  AddCommonOptions(link_extra);
+  if (auto common = AddCommonOptions(link_extra); !common) {
+    return std::unexpected(common.error());
+  }
   AddSharedDependencies(shared, link_extra);
   AddExports(source, link_extra);
-  const size_t linker_cpu_budget = AddTuning(link_threads, link_extra);
+  auto linker_cpu_budget = AddTuning(link_threads, link_extra);
+  if (!linker_cpu_budget) {
+    return std::unexpected(linker_cpu_budget.error());
+  }
   // Over ~300 objects the line can pass Windows' 32767-character limit:
   // LinkCommand
   // then moves it to a response file in staging (link-checked, under the output
@@ -265,7 +281,7 @@ NativeCommand NativeCommandPlan::Prepare(
           : LinkCommand(link_inputs, staged_output.path,
                         staging.path / "link.rsp", link_extra);
   if (!link_cmd) {
-    throw std::runtime_error(link_cmd.error());
+    return std::unexpected(link_cmd.error());
   }
   auto link_args = std::move(*link_cmd);
   // Test-only (vendor-cruxc-link ctest): AGNI_INTERNAL_LINK_LINE=<file> records
@@ -275,7 +291,9 @@ NativeCommand NativeCommandPlan::Prepare(
     for (const auto& argument : link_args) {
       line += argument + "\n";
     }
-    WriteWholeFile(*line_file, line);
+    if (auto wr = TryWriteWholeFile(*line_file, line); !wr) {
+      return std::unexpected(wr.error());
+    }
   }
   if (file_request.verbose && !file_request.json) {
     const progress::Hold quiet;
@@ -286,7 +304,7 @@ NativeCommand NativeCommandPlan::Prepare(
     std::cerr << '\n';
   }
 
-  return {std::move(link_args), linker_cpu_budget};
+  return NativeCommand{std::move(link_args), *linker_cpu_budget};
 }
 void NativeCommand::Execute(Source& source, Timings& timings) const {
   int status = 0;

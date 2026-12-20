@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -75,13 +74,20 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
   {
     const auto api_res = TryGetLlvmApi();
     if (!api_res) {
-      throw std::runtime_error(api_res.error());
+      outcome.internal_error = api_res.error();
+      return false;
     }
     built.emplace(**api_res);
     const auto& api = built->api;
     if (fault == IrFault::Text && cgu == 0) {
-      fault_plan.ParseText(cgu, program, cgus, options, staged_ir, *built,
-                           outcome.faulted_text, outcome.parse_error);
+      if (auto parsed = fault_plan.ParseText(cgu, program, cgus, options,
+                                             staged_ir, *built,
+                                             outcome.faulted_text,
+                                             outcome.parse_error);
+          !parsed) {
+        outcome.internal_error = parsed.error();
+        return false;
+      }
     } else {
       lowering::LowerFailureKind failure = lowering::LowerFailureKind::None;
       auto lowered = LowerToLlvm(program, cgus, cgu, options, built->context,
@@ -90,7 +96,8 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
         if (failure == lowering::LowerFailureKind::SummaryStale) {
           throw SummaryStale{};
         }
-        throw std::logic_error(lowered.error());
+        outcome.internal_error = lowered.error();
+        return false;
       }
       built->module = *lowered;
     }
@@ -115,16 +122,26 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
         // too, D689); sanitize off keeps the TextSink text (G5 snapshots).
         const OwnedLlvm printed(api.LLVMPrintModuleToString(built->module),
                                 api.LLVMDisposeMessage);
-        WriteWholeFile(staged_irs / IrName(cgu), printed.handle);
+        if (auto wr =
+                TryWriteWholeFile(staged_irs / IrName(cgu), printed.handle);
+            !wr) {
+          outcome.internal_error = wr.error();
+          return false;
+        }
       } else {
         auto text = llvm_ir(program, cgus, cgu, options);
         if (!text.ok()) {
           if (text.summary_stale()) {
             throw SummaryStale{};
           }
-          throw std::logic_error(text.message);
+          outcome.internal_error = text.message;
+          return false;
         }
-        WriteWholeFile(staged_irs / IrName(cgu), text.text);
+        if (auto wr = TryWriteWholeFile(staged_irs / IrName(cgu), text.text);
+            !wr) {
+          outcome.internal_error = wr.error();
+          return false;
+        }
       }
     }
   }
@@ -141,7 +158,8 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
       if (text_out.summary_stale()) {
         throw SummaryStale{};
       }
-      throw std::logic_error(text_out.message);
+      outcome.internal_error = text_out.message;
+      return false;
     }
     auto text = std::move(text_out.text);
     Counters printed;
@@ -182,7 +200,12 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
   outcome.llvm_passes_ms = emitted.llvm_passes_ms;
   outcome.llvm_mc_emit_ms = emitted.llvm_mc_emit_ms;
   if (emitted.error.empty()) {
-    WriteWholeFile(staging / ObjectName(cgu), emitted.object);
+    if (auto wr =
+            TryWriteWholeFile(staging / ObjectName(cgu), emitted.object);
+        !wr) {
+      outcome.internal_error = wr.error();
+      return false;
+    }
     outcome.digest = ProductDigest(secret, emitted.object);
     outcome.size = emitted.object.size();
   }

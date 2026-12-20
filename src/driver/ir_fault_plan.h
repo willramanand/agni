@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_DRIVER_IR_FAULT_PLAN_H_
 #define AGNI_SRC_DRIVER_IR_FAULT_PLAN_H_
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <string>
 
@@ -18,10 +19,11 @@ class IrFaultPlan final {
  public:
   IrFaultPlan();
   IrFault Mode() const { return fault_; }
-  void ParseText(std::size_t cgu, const Program& program, const Partition& cgus,
-                 const LoweringOptions& options,
-                 const std::filesystem::path& staged_ir, LlvmModule& built,
-                 std::string& faulted_text, std::string& parse_error) const;
+  [[nodiscard]] std::expected<void, std::string> ParseText(
+      std::size_t cgu, const Program& program, const Partition& cgus,
+      const LoweringOptions& options, const std::filesystem::path& staged_ir,
+      LlvmModule& built, std::string& faulted_text,
+      std::string& parse_error) const;
 
  private:
   const IrFault fault_;

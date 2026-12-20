@@ -389,17 +389,25 @@ int FileSession::Execute(FileAttempt attempt) {
         file_request, file_plan,     program,       library_header, runtime,
         staging,      staged_output, staged_implib, staged_pdb,     cache,
         reload_nonce, windows_os,    is_reloadable};
-    const auto invocation =
+    auto invocation =
         command.Prepare(source, shared, link_inputs, link_threads);
+    if (!invocation) {
+      source.fail("E9000", invocation.error(), {0, 0});
+    }
     ++timings.counters.processes_spawned;
     const progress::Scope link_stage(progress::Stage::link, 1);
-    invocation.Execute(source, timings);
+    invocation->Execute(source, timings);
     const LinkPublication publication{
         file_request,  file_plan,    build_identity, runtime,
         artifacts,     cache_state,  staging,        staged_output,
         staged_implib, staged_pdb,   staged_runtime, staged_irs,
         cache,         reload_nonce, is_reloadable};
-    linked = publication.Publish(source, timings, shared, linked_product);
+    auto published =
+        publication.Publish(source, timings, shared, linked_product);
+    if (!published) {
+      source.fail("E9000", published.error(), {0, 0});
+    }
+    linked = *published;
   } else {
     timings.hit = true;
     timings.counters.cgus_reused += cgu_count;

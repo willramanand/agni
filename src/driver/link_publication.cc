@@ -2,9 +2,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -36,7 +36,7 @@
 
 namespace crux {
 namespace fs = std::filesystem;
-void LinkPublication::PublishIr() const {
+std::expected<void, std::string> LinkPublication::PublishIr() const {
   std::error_code ignored;
   const auto cgu_count = artifacts.keys.size();
   // Files of a CGU index this build does not have (an earlier build of the slot
@@ -65,22 +65,36 @@ void LinkPublication::PublishIr() const {
     }
   };
   if (file_request.emit_llvm) {
-    fs::create_directories(cache_state.ir_directory);
+    std::error_code dir_ec;
+    fs::create_directories(cache_state.ir_directory, dir_ec);
+    if (dir_ec) {
+      return std::unexpected("cannot create IR directory " +
+                             cache_state.ir_directory.string() + ": " +
+                             dir_ec.message());
+    }
     for (size_t i = 0; i < cgu_count; ++i) {
-      PublishFile(staged_irs / IrName(i), cache_state.ir_directory / IrName(i));
+      if (auto pub = TryPublishFile(staged_irs / IrName(i),
+                                    cache_state.ir_directory / IrName(i));
+          !pub) {
+        return std::unexpected(pub.error());
+      }
     }
     remove_stale(cache_state.ir_directory, "", ".ll");
   } else {
     // No ir/ unless asked for: an older one would describe another build.
     fs::remove_all(cache_state.ir_directory, ignored);
   }
+  return {};
 }
-void LinkPublication::PublishRuntime() const {
+std::expected<void, std::string> LinkPublication::PublishRuntime() const {
   std::error_code ignored;
   // Kept in the slot (unrecorded: the executable record covers its content) for
   // link-only experiments (`panic.o` contract).
   if (fs::exists(staged_runtime, ignored)) {
-    PublishFile(staged_runtime, cache_state.runtime_object);
+    if (auto pub = TryPublishFile(staged_runtime, cache_state.runtime_object);
+        !pub) {
+      return std::unexpected(pub.error());
+    }
   } else {
     const auto existing_rt = QueryFileStat(cache_state.runtime_object)
                                  ? cache_state.stat_index.RawFingerprintOf(
@@ -88,12 +102,19 @@ void LinkPublication::PublishRuntime() const {
                                        file_plan.runtime_bytes.size() + 1)
                                  : std::nullopt;
     if (!existing_rt || *existing_rt != build_identity.runtime_fp) {
-      WriteWholeFile(staged_runtime, file_plan.runtime_bytes);
-      PublishFile(staged_runtime, cache_state.runtime_object);
+      if (auto wr = TryWriteWholeFile(staged_runtime, file_plan.runtime_bytes);
+          !wr) {
+        return std::unexpected(wr.error());
+      }
+      if (auto pub = TryPublishFile(staged_runtime, cache_state.runtime_object);
+          !pub) {
+        return std::unexpected(pub.error());
+      }
     }
   }
+  return {};
 }
-void LinkPublication::PublishPdb() const {
+std::expected<void, std::string> LinkPublication::PublishPdb() const {
   std::error_code ignored;
 
   auto pdb = is_reloadable ? file_request.output.parent_path() /
@@ -104,14 +125,17 @@ void LinkPublication::PublishPdb() const {
     pdb.replace_extension(".pdb");
   }
   if (fs::exists(staged_pdb.path, ignored)) {
-    PublishFile(staged_pdb.path, pdb);
+    if (auto pub = TryPublishFile(staged_pdb.path, pdb); !pub) {
+      return std::unexpected(pub.error());
+    }
   } else if (!is_reloadable &&
              std::string_view(file_plan.selected->os) == "windows") {
     // A debug-off build retires the PDB an earlier debug build left.
     fs::remove(pdb, ignored);
   }
+  return {};
 }
-void LinkPublication::PublishSanitizer() const {
+std::expected<void, std::string> LinkPublication::PublishSanitizer() const {
   if (sanitizer_runtime_missing(*file_plan.selected, file_request.sanitize,
                                 file_request.output)) {
     // H1.5 (D510): the ASan DLL beside the executable (the loader's first
@@ -122,41 +146,49 @@ void LinkPublication::PublishSanitizer() const {
     const RemoveOnExit staged_dll(file_request.output.parent_path() /
                                   ("." + dll.filename().string() +
                                    (".agni-staged-") + UniqueStagingSuffix()));
-    fs::copy_file(dll, staged_dll.path, fs::copy_options::overwrite_existing);
+    std::error_code copy_ec;
+    fs::copy_file(dll, staged_dll.path, fs::copy_options::overwrite_existing,
+                  copy_ec);
+    if (copy_ec) {
+      return std::unexpected("cannot copy sanitizer runtime " + dll.string() +
+                             ": " + copy_ec.message());
+    }
     const auto dst_dll = file_request.output.parent_path() / dll.filename();
-    try {
-      PublishFile(staged_dll.path, dst_dll);
-    } catch (const std::runtime_error&) {
+    if (auto pub = TryPublishFile(staged_dll.path, dst_dll); !pub) {
       // A concurrent sibling build (e.g. parallel `tests/*.agni`) may have
       // already published the identical DLL and started a test process holding
       // it open. Verify exact BLAKE3 content match before accepting the
       // existing DLL.
       if (sanitizer_runtime_missing(*file_plan.selected, file_request.sanitize,
                                     file_request.output)) {
-        throw;
+        return std::unexpected(pub.error());
       }
       std::error_code ec;
       const auto src_size = fs::file_size(dll, ec);
       if (ec) {
-        throw;
+        return std::unexpected(pub.error());
       }
       const auto dst_size = fs::file_size(dst_dll, ec);
       if (ec || dst_size != src_size ||
           file_fingerprint(dst_dll) != file_fingerprint(dll)) {
-        throw;
+        return std::unexpected(pub.error());
       }
     }
   }
+  return {};
 }
-void LinkPublication::PublishImportLibrary() const {
+std::expected<void, std::string> LinkPublication::PublishImportLibrary() const {
   std::error_code ignored;
   if (fs::exists(staged_implib.path, ignored)) {
     auto implib = file_request.output;
     implib.replace_extension(".lib");
-    PublishFile(staged_implib.path, implib);
+    if (auto pub = TryPublishFile(staged_implib.path, implib); !pub) {
+      return std::unexpected(pub.error());
+    }
   }
+  return {};
 }
-void LinkPublication::PublishSharedDependencies(
+std::expected<void, std::string> LinkPublication::PublishSharedDependencies(
     const SharedDependencies& shared) const {
   const auto& dev_deps_result = shared.result;
   std::error_code ignored;
@@ -178,25 +210,33 @@ void LinkPublication::PublishSharedDependencies(
                                        ("." + dst_rt.filename().string() +
                                         (".agni-staged-") +
                                         UniqueStagingSuffix()));
+      std::error_code copy_ec;
       fs::copy_file(dev_deps_result->runtime_lib, staged_rt_lib.path,
-                    fs::copy_options::overwrite_existing);
-      try {
-        PublishFile(staged_rt_lib.path, dst_rt);
-      } catch (const std::runtime_error&) {
+                    fs::copy_options::overwrite_existing, copy_ec);
+      if (copy_ec) {
+        return std::unexpected("cannot copy dev-deps runtime " +
+                               dev_deps_result->runtime_lib.string() + ": " +
+                               copy_ec.message());
+      }
+      if (auto pub = TryPublishFile(staged_rt_lib.path, dst_rt); !pub) {
         const auto existing =
             FileProductDigest(cache_state.secret, dst_rt, kDevDepsMaxBytes);
         if (!existing ||
             existing->size != dev_deps_result->runtime_digest.size ||
             !DigestEqual(existing->digest,
                          dev_deps_result->runtime_digest.digest)) {
-          throw;
+          return std::unexpected(pub.error());
         }
       }
     }
     cache_state.placed_dev_deps_runtime = dst_rt;
     cache_state.placed_dev_deps_digest = dev_deps_result->runtime_digest;
     if (cache_state.use_store) {
-      RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
+      if (auto ok = TryRequireNoLinks(cache, fs::path("dev-deps-sidecar"),
+                                      "dev-deps sidecar");
+          !ok) {
+        return std::unexpected(ok.error());
+      }
       ReplaceFileContents(cache_state.dev_deps_sidecar_file,
                           format_dev_deps_sidecar(
                               cache_state.secret,
@@ -205,15 +245,20 @@ void LinkPublication::PublishSharedDependencies(
     }
   } else if (cache_state.use_store) {
     if (file_plan.dev_shared_deps_active) {
-      RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
+      if (auto ok = TryRequireNoLinks(cache, fs::path("dev-deps-sidecar"),
+                                      "dev-deps sidecar");
+          !ok) {
+        return std::unexpected(ok.error());
+      }
       ReplaceFileContents(cache_state.dev_deps_sidecar_file,
                           format_dev_deps_sidecar_none(cache_state.secret));
     } else {
       fs::remove(cache_state.dev_deps_sidecar_file, ignored);
     }
   }
+  return {};
 }
-Digest LinkPublication::Publish(
+std::expected<Digest, std::string> LinkPublication::Publish(
     Source& source, Timings& timings, const SharedDependencies& shared,
     std::optional<FileDigest>& linked_product) const {
   // The executable record, taken before publication: re-reading the published
@@ -230,25 +275,36 @@ Digest LinkPublication::Publish(
     return record;
   });
   if (!linked) {
-    throw std::runtime_error("cannot read the linked executable " +
-                             staged_output.path.string());
+    return std::unexpected("cannot read the linked executable " +
+                           staged_output.path.string());
   }
   StageScope publish("publish");
   std::error_code ignored;
-  PublishIr();
-  PublishRuntime();
-  PublishPdb();
-  PublishSanitizer();
-  PublishImportLibrary();
-  PublishSharedDependencies(shared);
-  PublishFile(staged_output.path, file_request.output);
+  if (auto r = PublishIr(); !r) return std::unexpected(r.error());
+  if (auto r = PublishRuntime(); !r) return std::unexpected(r.error());
+  if (auto r = PublishPdb(); !r) return std::unexpected(r.error());
+  if (auto r = PublishSanitizer(); !r) return std::unexpected(r.error());
+  if (auto r = PublishImportLibrary(); !r) return std::unexpected(r.error());
+  if (auto r = PublishSharedDependencies(shared); !r) {
+    return std::unexpected(r.error());
+  }
+  if (auto pub = TryPublishFile(staged_output.path, file_request.output);
+      !pub) {
+    return std::unexpected(pub.error());
+  }
   if (is_reloadable) {
     const auto staged_stamp = staging.path / "reload.stamp";
-    WriteWholeFile(
-        staged_stamp,
-        reload_nonce + "\n" + file_request.output.filename().string() + "\n");
-    PublishFile(staged_stamp,
-                fs::path(file_request.output.string() + ".reload"));
+    if (auto wr = TryWriteWholeFile(
+            staged_stamp, reload_nonce + "\n" +
+                              file_request.output.filename().string() + "\n");
+        !wr) {
+      return std::unexpected(wr.error());
+    }
+    if (auto pub = TryPublishFile(
+            staged_stamp, fs::path(file_request.output.string() + ".reload"));
+        !pub) {
+      return std::unexpected(pub.error());
+    }
   }
   // D-C8 / D-C34: `<output>.THIRD_PARTY_NOTICES.txt` when vendored C linked; a
   // build without it retires the one an earlier build wrote.

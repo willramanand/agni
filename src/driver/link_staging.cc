@@ -17,24 +17,22 @@ namespace fs = std::filesystem;
 
 ScratchDirectory::ScratchDirectory(fs::path directory)
     : path(std::move(directory)) {
-  fs::remove_all(path);
-  fs::create_directories(path);
+  std::error_code ec;
+  if (fs::exists(path, ec) && !ec) {
+    (void)RemoveTreeOrWarn(path);
+  }
+  ec.clear();
+  fs::create_directories(path, ec);
 }
 
 ScratchDirectory::~ScratchDirectory() {
-  try {
-    (void)RemoveTreeOrWarn(path);
-  } catch (...) {
-    // Best-effort cleanup; the next lock holder empties the directory again.
-    const std::string_view brand = tool_name;
-    std::fprintf(
-        stderr, "%.*s: warning: could not remove cache staging directory\n",
-        static_cast<int>(brand.size()), brand.empty() ? "" : brand.data());
-  }
+  // RemoveTreeOrWarn uses error_code and never throws.
+  (void)RemoveTreeOrWarn(path);
 }
 
 RemoveOnExit::RemoveOnExit(fs::path file) : path(std::move(file)) {
-  fs::remove(path);
+  std::error_code ignored;
+  fs::remove(path, ignored);
 }
 RemoveOnExit::~RemoveOnExit() {
   std::error_code ignored;

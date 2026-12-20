@@ -1,8 +1,8 @@
 #include "driver/ir_fault_plan.h"
 
 #include <cstddef>
+#include <expected>
 #include <filesystem>
-#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -17,12 +17,11 @@ namespace crux {
 IrFaultPlan::IrFaultPlan()
     : fault_(ir_fault(EnvironmentValue("AGNI_INTERNAL_IR_FAULT"))) {}
 
-void IrFaultPlan::ParseText(std::size_t cgu, const Program& program,
-                            const Partition& cgus,
-                            const LoweringOptions& options,
-                            const std::filesystem::path& staged_ir,
-                            LlvmModule& built, std::string& faulted_text,
-                            std::string& parse_error) const {
+std::expected<void, std::string> IrFaultPlan::ParseText(
+    std::size_t cgu, const Program& program, const Partition& cgus,
+    const LoweringOptions& options, const std::filesystem::path& staged_ir,
+    LlvmModule& built, std::string& faulted_text,
+    std::string& parse_error) const {
   if (this->fault_ == IrFault::Text && cgu == 0) {
     // The parser requires a context that keeps names. ParseIRInContext2
     // borrows the buffer, so keep it alive through the call.
@@ -31,7 +30,7 @@ void IrFaultPlan::ParseText(std::size_t cgu, const Program& program,
       if (lowered.summary_stale()) {
         throw SummaryStale{};
       }
-      throw std::logic_error(lowered.message);
+      return std::unexpected(lowered.message);
     }
     faulted_text = std::move(lowered.text);
     inject_ir_fault(faulted_text, fault_);
@@ -43,5 +42,6 @@ void IrFaultPlan::ParseText(std::size_t cgu, const Program& program,
       parse_error = TakeLlvmMessage(api, message, "no diagnostic");
     }
   }
+  return {};
 }
 }  // namespace crux

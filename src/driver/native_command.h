@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_DRIVER_NATIVE_COMMAND_H_
 #define AGNI_SRC_DRIVER_NATIVE_COMMAND_H_
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -40,17 +41,18 @@ struct NativeCommandPlan {
   const std::string& reload_nonce;
   bool windows_os;
   bool is_reloadable;
-  NativeCommand Prepare(Source& source, const SharedDependencies& shared,
-                        const std::vector<std::string>& link_inputs,
-                        size_t link_threads) const;
+  [[nodiscard]] std::expected<NativeCommand, std::string> Prepare(
+      Source& source, const SharedDependencies& shared,
+      const std::vector<std::string>& link_inputs, size_t link_threads) const;
 
  private:
-  void AddCommonOptions(std::vector<std::string>& link_extra) const;
+  [[nodiscard]] std::expected<void, std::string> AddCommonOptions(
+      std::vector<std::string>& link_extra) const;
   void AddSharedDependencies(const SharedDependencies& shared,
                              std::vector<std::string>& link_extra) const;
   void AddExports(Source& source, std::vector<std::string>& link_extra) const;
-  size_t AddTuning(size_t link_threads,
-                   std::vector<std::string>& link_extra) const;
+  [[nodiscard]] std::expected<size_t, std::string> AddTuning(
+      size_t link_threads, std::vector<std::string>& link_extra) const;
 };
 }  // namespace crux
 #endif  // AGNI_SRC_DRIVER_NATIVE_COMMAND_H_

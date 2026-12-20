@@ -8,7 +8,6 @@
 #include <iostream>
 #include <optional>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -146,12 +145,12 @@ void EmissionBatch::Run(FileSession& session,
                           const std::string& text) {
     const auto dump = failed_ir_path(cache);
     std::string saved;
-    try {
-      WriteWholeFile(staged_ir, text);
-      save_failed_ir(staged_ir, dump);
+    if (auto wr = TryWriteWholeFile(staged_ir, text); !wr) {
+      saved = "; IR not saved: " + wr.error();
+    } else if (auto pub = TryPublishFile(staged_ir, dump); !pub) {
+      saved = "; IR not saved: " + pub.error();
+    } else {
       saved = "; IR saved to " + dump.string();
-    } catch (const std::exception& error) {
-      saved = std::string("; IR not saved: ") + error.what();
     }
     const auto excerpt = ir_error_excerpt(diagnostic, staged_ir.string(),
                                           dump.filename().string());
@@ -249,7 +248,8 @@ void EmissionBatch::Run(FileSession& session,
                 if (res.failure == lowering::LowerFailureKind::SummaryStale) {
                   throw SummaryStale{};
                 }
-                throw std::logic_error(res.fallback_reason);
+                outcome.internal_error = std::move(res.fallback_reason);
+                return false;
               }
               if (res.supported) {
                 double spin_ms = 0.0;
@@ -259,7 +259,12 @@ void EmissionBatch::Run(FileSession& session,
                   spin_ms = ElapsedMs(spin_started);
                 }
                 const progress::Step step(nullptr);
-                WriteWholeFile(staging / ObjectName(cgu), res.object);
+                if (auto wr = TryWriteWholeFile(staging / ObjectName(cgu),
+                                                res.object);
+                    !wr) {
+                  outcome.internal_error = wr.error();
+                  return false;
+                }
                 outcome.digest = ProductDigest(secret, res.object);
                 outcome.size = res.object.size();
                 outcome.counts = std::move(res.counts);
@@ -277,6 +282,8 @@ void EmissionBatch::Run(FileSession& session,
           const std::size_t cgu = fast_candidates[idx];
           if (fast_escaped[idx]) {
             escaped_by_cgu[cgu] = fast_escaped[idx];
+          } else if (!outcomes[cgu].internal_error.empty()) {
+            // Do not fall back to LLVM on an internal lowering error.
           } else if (!outcomes[cgu].fast_used) {
             llvm_misses.push_back(cgu);
           } else if (cgu == artifacts.misses.front()) {
@@ -290,7 +297,7 @@ void EmissionBatch::Run(FileSession& session,
           StageScope llvm_setup("cgu_codegen.llvm_setup");
           const auto api_res = TryGetLlvmApi();
           if (!api_res) {
-            throw std::runtime_error(api_res.error());
+            source.fail("E9000", api_res.error(), {0, 0});
           }
           fatal_scope.emplace(**api_res);
           InitializeLlvmTarget(file_plan.triple);
@@ -346,6 +353,9 @@ void EmissionBatch::Run(FileSession& session,
       if (escaped_by_cgu[cgu]) {
         std::rethrow_exception(escaped_by_cgu[cgu]);
       }
+      if (!outcome.internal_error.empty()) {
+        source.fail("E9000", outcome.internal_error, {0, 0});
+      }
       timings.counters.functions_lowered += outcome.counts.functions;
       timings.counters.ir_instructions += outcome.counts.instructions;
       if (!outcome.parse_error.empty()) {
@@ -357,7 +367,7 @@ void EmissionBatch::Run(FileSession& session,
           if (text.summary_stale()) {
             throw SummaryStale{};
           }
-          throw std::logic_error(text.message);
+          source.fail("E9000", text.message, {0, 0});
         }
         reject("error: " + outcome.verify_error, text.text);
       }
