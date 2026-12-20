@@ -107,13 +107,17 @@ inline const std::vector<GenericParam>* ActiveTypeParameters(
                          : program.type_parameters;
 }
 
+// A scope guard pins this slot on entry. Its worker or program must outlive
+// the guard, even if another worker becomes active before restoration.
+inline const std::vector<GenericParam>*& ActiveTypeParameterSlot(
+    Program& program) noexcept {
+  return active_body_ctx ? active_body_ctx->type_parameters
+                         : program.type_parameters;
+}
+
 inline void SetActiveTypeParameters(
     Program& program, const std::vector<GenericParam>* params) noexcept {
-  if (active_body_ctx) {
-    active_body_ctx->type_parameters = params;
-  } else {
-    program.type_parameters = params;
-  }
+  ActiveTypeParameterSlot(program) = params;
 }
 
 inline bool& ActiveOpaquePointee(Program& program) noexcept {

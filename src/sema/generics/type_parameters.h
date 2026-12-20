@@ -15,23 +15,23 @@ struct GenericParam;
 // parameter names resolve to their opaque types (resolve_type_shape). Restores
 // the outer scope on exit / Stop.
 class TypeParameters {
-  Program& program_;
+  const std::vector<GenericParam>*& slot_;
   const std::vector<GenericParam>* outer_;
 
  public:
   TypeParameters(Program& owner, const Function& f)
-      : program_(owner), outer_(ActiveTypeParameters(owner)) {
+      : slot_(ActiveTypeParameterSlot(owner)), outer_(slot_) {
     if (!f.generics.empty()) {
-      SetActiveTypeParameters(program_, &f.generics);
+      slot_ = &f.generics;
     }
   }
   TypeParameters(Program& owner, const std::vector<GenericParam>& generics)
-      : program_(owner), outer_(ActiveTypeParameters(owner)) {
-    SetActiveTypeParameters(program_, &generics);
+      : slot_(ActiveTypeParameterSlot(owner)), outer_(slot_) {
+    slot_ = &generics;
   }
   TypeParameters(const TypeParameters&) = delete;
   TypeParameters& operator=(const TypeParameters&) = delete;
-  ~TypeParameters() { SetActiveTypeParameters(program_, outer_); }
+  ~TypeParameters() { slot_ = outer_; }
 };
 
 }  // namespace crux
