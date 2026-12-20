@@ -109,6 +109,7 @@ class GraphTest(unittest.TestCase):
                 (probe, "libraries", "-l:libcrux_codegen.a"),
                 (probe, "libraries", "/lib/libLLVM-23.so.1"),
                 (probe, "libraries", r"C:\bin\LLVM-C.lib"),
+                (probe, "libraries", "-lagni_link"),
                 (probe, "libraries", "-lagni_veyl_project")):
             graph, owners, rows = fixture()
             graph[name][field].append(addition)
@@ -127,6 +128,55 @@ class GraphTest(unittest.TestCase):
         del graph[archive]
         with self.assertRaisesRegex(ValueError, "missing fast x64 static library"):
             gate.check_fast_x64(graph, owners, rows)
+
+    def test_native_link_boundary(self):
+        unit = "src/link/archive.cc"
+        archive = "agni_link"
+        probe = "agni-link-tests"
+        vendor = "crux-vendor-link-tests"
+        consumers = ("agni", "agni_bootstrap", probe, vendor, "crux-hash-tests", "crux-llvm-smoke")
+
+        def fixture():
+            graph = graph_fixture()
+            for node in graph.values():
+                node["sources"] = []
+            graph[archive] = dict(type="STATIC_LIBRARY", sources=[unit],
+                                  dependencies=["crux_frontend"], libraries=[])
+            graph["crux_frontend"] = dict(dependencies=[], sources=[], libraries=[])
+            graph["crux_codegen"] = dict(dependencies=[], sources=[], libraries=[])
+            graph["agni_compiler"]["dependencies"].append(archive)
+            for name in consumers[2:]:
+                graph[name] = dict(dependencies=[archive], sources=[], libraries=[])
+            for name in consumers:
+                graph[name]["libraries"].append("Release/agni_link.lib")
+            graph["agni"]["libraries"][-1] = '"path with spaces/libagni_link.a"'
+            return graph, {unit: [archive]}, [dict(owner="backend/x64", current="src/elf.cc")]
+
+        gate.check_native_link(*fixture())
+        for name, field, addition in (
+                (archive, "dependencies", "crux_codegen"),
+                (vendor, "dependencies", "crux_codegen"),
+                ("crux_frontend", "dependencies", archive),
+                (archive, "sources", "tests/extra.cc"),
+                ("crux_frontend", "sources", "src/elf.cc"),
+                (probe, "libraries", "-l:libcrux_codegen.a"),
+                (probe, "libraries", "/lib/libLLVM-23.so.1"),
+                (vendor, "libraries", r"C:\bin\LLVM-C.lib"),
+                (vendor, "libraries", "-lagni_fast_x64"),
+                (probe, "libraries", "-lagni_veyl_project")):
+            graph, owners, rows = fixture()
+            graph[name][field].append(addition)
+            with self.subTest(name=name, addition=addition), self.assertRaises(ValueError):
+                gate.check_native_link(graph, owners, rows)
+        for name in consumers:
+            graph, owners, rows = fixture()
+            graph[name]["libraries"].clear()
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "missing native link archive"):
+                gate.check_native_link(graph, owners, rows)
+        graph, owners, rows = fixture()
+        owners[unit].append("crux_codegen")
+        with self.assertRaisesRegex(ValueError, "must belong only"):
+            gate.check_native_link(graph, owners, rows)
 
     def test_platform_boundary(self):
         def fixture():

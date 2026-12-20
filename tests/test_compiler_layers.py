@@ -14,7 +14,9 @@ class LayersTest(unittest.TestCase):
     def test_forbidden_includes_through_textual_inputs(self):
         for source, target in (("model", "integrations/veyl"), ("syntax", "backend/llvm"),
                                ("lsp", "link"), ("model", "cache"),
-                               ("backend/x64", "backend/llvm"), ("backend/x64", "link")):
+                               ("backend/x64", "backend/llvm"), ("backend/x64", "link"),
+                               ("link", "backend/x64"), ("link", "backend/llvm"), ("link", "driver"),
+                               ("link", "cache"), ("cache/products", "cache")):
             with self.subTest(source=source, target=target):
                 with tempfile.TemporaryDirectory() as directory:
                     root = Path(directory).resolve()

@@ -210,9 +210,45 @@ def check_fast_x64(graph, owners, rows):
         require(not blocked.intersection(graph[node]["sources"]), f"{node} mixes backend sources")
         for lib in graph[node]["libraries"]:
             name = lib.replace("\\", "/").strip('"').split("/")[-1]
-            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|crux_codegen|agni_veyl_\w+)"
+            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|crux_codegen|agni_link|agni_veyl_\w+)"
                                      r"(?:\.(?:lib|a|so))?", name, re.I),
                     f"{node} links {name} in fast x64 oracle")
+
+
+def check_native_link(graph, owners, rows):
+    target = "agni_link"
+    archive = graph.get(target)
+    require(archive and archive["type"] == "STATIC_LIBRARY", "missing native link static library")
+    units = {path for path in owners if path.startswith("src/link/")}
+    require(units, "empty native link implementation inventory")
+    compare(set(archive["sources"]), units, "native link sources")
+    for path in units:
+        require(owners[path] == [target], f"{path} must belong only to {target}")
+    require(target in graph["agni_compiler"]["dependencies"], "compiler missing native link")
+    probes = {"agni-link-tests", "crux-vendor-link-tests"}
+    for name in ("agni", "agni_bootstrap", "crux-hash-tests", "crux-llvm-smoke", *sorted(probes)):
+        libraries = {lib.replace("\\", "/").strip('"').split("/")[-1].lower()
+                     for lib in graph[name]["libraries"]}
+        require(target in closure(graph, name) and libraries.intersection({"agni_link.lib", "libagni_link.a"}),
+                f"{name} missing native link archive")
+
+    # Verify the probes can link independently of LLVM, the encoder, the
+    # driver and the editor. Inspect actual libraries as well as CMake edges.
+    frontend = closure(graph, "crux_frontend")
+    require(target not in frontend, "frontend reaches native linker")
+    compare(closure(graph, target), frontend | {target}, "native link dependencies")
+    blocked = {r["current"] for r in rows if r["owner"] in
+               {"backend/llvm", "backend/x64", "integrations/veyl", "cli", "package"}}
+    for probe in sorted(probes):
+        reachable = closure(graph, probe)
+        compare(reachable, frontend | {target, probe}, f"{probe} dependencies")
+        for node in reachable:
+            require(not blocked.intersection(graph[node]["sources"]), f"{node} mixes native link sources")
+            for lib in graph[node]["libraries"]:
+                name = lib.replace("\\", "/").strip('"').split("/")[-1]
+                require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|crux_codegen|agni_fast_x64|"
+                                         r"agni_veyl_\w+|crux_tool)(?:\.(?:lib|a|so))?", name, re.I),
+                        f"{node} links {name} in native link oracle")
 
 
 def check_veyl(graph, owners, rows):
@@ -257,7 +293,7 @@ def check_veyl(graph, owners, rows):
         frontend_only = consumer in {"crux_frontend", "crux-cancel-tests", "agni_veyl_navigation",
                                      "veyl-symbol-tests"}
         if frontend_only:
-            require(not reachable.intersection({"crux_codegen", "agni_fast_x64", "agni_compiler", "crux_tool"}),
+            require(not reachable.intersection({"crux_codegen", "agni_fast_x64", "agni_link", "agni_compiler", "crux_tool"}),
                     f"{consumer} reaches a backend or driver")
         for target in reachable:
             if frontend_only:
@@ -265,7 +301,7 @@ def check_veyl(graph, owners, rows):
                         f"{consumer} reaches LLVM via {target}")
             for library in graph[target]["libraries"]:
                 name = library.replace("\\", "/").strip('"').split("/")[-1]
-                match = re.fullmatch(r"(?:-l:?)?(?:lib)?(agni_veyl_\w+|crux_codegen|agni_fast_x64|llvm\w*)"
+                match = re.fullmatch(r"(?:-l:?)?(?:lib)?(agni_veyl_\w+|crux_codegen|agni_fast_x64|agni_link|llvm\w*)"
                                      r"(?:\.(?:lib|a|so))?", name, re.I)
                 if match:
                     key = match[1].lower()
@@ -304,6 +340,7 @@ def audit(build, config, src, tests, rows, windows):
     check_boundaries(graph, paths["build"], config, windows)
     check_platform(graph, owners)
     check_fast_x64(graph, owners, rows)
+    check_native_link(graph, owners, rows)
     check_veyl(graph, owners, rows)
     check_generated(graph, paths, config, multi, windows)
     manifest = build / "generated/identity-inputs.txt"
