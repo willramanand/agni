@@ -449,3 +449,5 @@ src/checker.cpp,src/sema/passes/units.h,sema,src/sema/passes/units.h,6,all,,sele
 src/checker.cpp,src/sema/passes/units.cc,sema,src/sema/passes/units.cc,6,all,crux_frontend,select pass units and prepare check budgets
 src/checker.cpp,src/sema/passes/prepare.h,sema,src/sema/passes/prepare.h,6,all,,select pass units and prepare check budgets
 src/checker.cpp,src/sema/passes/prepare.cc,sema,src/sema/passes/prepare.cc,6,all,crux_frontend,select pass units and prepare check budgets
+src/project_main.cpp,src/cli/package_command.cc,cli,src/cli/package_command.cc,5,all,,extract package command
+src/project_main.cpp,src/cli/package_command.h,cli,src/cli/package_command.h,5,all,,extract package command
