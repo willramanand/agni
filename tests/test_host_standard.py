@@ -12,6 +12,13 @@ import check_host_standard as policy
 
 
 class HostFixtures(unittest.TestCase):
+    def test_header_protection(self):
+        policy.check_pragma("// licence\n#pragma once\n#ifdef _WIN32\n#endif")
+        for source in ("// #pragma once", "#define BEFORE\n#pragma once",
+                       "#pragma once\n#pragma once", "#pragma once\n#ifndef FILE\n#define FILE\n#endif"):
+            with self.assertRaises(RuntimeError):
+                policy.check_pragma(source)
+
     def test_role_inventory(self):
         with tempfile.TemporaryDirectory() as raw:
             folder = Path(raw)

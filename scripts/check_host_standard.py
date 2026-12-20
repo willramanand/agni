@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -13,7 +14,10 @@ import check_cpp
 import check_cpp_style as style
 
 STANDARD = ROOT / "tests/host"
-FILES = {"HostProfileTests.cpp": "cpp_test"}
+FILES = {"HostProfileTests.cpp": "cpp_test", "CallingConventionTests.cpp": "cpp_test"}
+MODULES = {
+    "src/abi": {"CallingConvention.cpp": "cpp_source", "CallingConvention.hpp": "cpp_header"},
+}
 NAMES = {
     "cpp_header": r"[A-Z][A-Za-z0-9]*\.hpp",
     "cpp_source": r"[A-Z][A-Za-z0-9]*\.cpp",
@@ -37,7 +41,8 @@ RULES = {"readability-identifier-naming", "readability-inconsistent-declaration-
 
 
 def inventory(folder, roles):
-    names = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()} - POLICY.keys()
+    configs = POLICY.keys() if folder == STANDARD else {".clang-format"}
+    names = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()} - configs
     if not names or names != roles.keys():
         raise RuntimeError(f"missing or unclassified host inputs: {sorted(names ^ roles.keys())}")
     if len(set(map(str.casefold, names))) != len(names):
@@ -95,8 +100,33 @@ def commands_for(path, commands):
     return rows
 
 
+def check_pragma(source):
+    text = style.cpp_source.without_comments(source).strip()
+    once = r"(?m)^[ \t]*#[ \t]*pragma[ \t]+once[ \t]*$"
+    if not re.match(once, text) or len(re.findall(once, text)) != 1:
+        raise RuntimeError("expected one leading #pragma once")
+    first = text.split("\n", 1)[-1].lstrip()
+    if re.match(r"#\s*ifndef\s+(\w+)\s*\n\s*#\s*define\s+\1\b", first):
+        raise RuntimeError("duplicate header protection")
+
+
+def check_header(programs, path, rows):
+    check_pragma(path.read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory(prefix="agni-header-") as temporary:
+        probe = Path(temporary) / "Include.cpp"
+        probe.write_text(f'#include "{path.as_posix()}"\n' * 2, encoding="utf-8")
+        for row in rows:
+            flags = style.header_flags(path, row)
+            style.run([programs["compiler"], *flags, "-fsyntax-only", probe], cwd=row["directory"])
+
+
 def check(build, config, report):
     files = inventory(STANDARD, FILES)
+    for folder, roles in MODULES.items():
+        directory = ROOT / folder
+        if (directory / ".clang-format").read_bytes() != (STANDARD / ".clang-format").read_bytes():
+            raise RuntimeError(f"{folder}: unexpected formatter policy")
+        files.extend(inventory(directory, roles))
     for name, digest in POLICY.items():
         if hashlib.sha256((STANDARD / name).read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"{name}: changed frozen host standard")
@@ -114,7 +144,8 @@ def check(build, config, report):
                   config=config, checks=sorted(enabled), units=[])
     with check_cpp.compile_database(build, cache, config) as (database, commands):
         for path in files:
-            rows = commands_for(path, commands)
+            unit = path.with_suffix(".cpp") if path.suffix == ".hpp" else path
+            rows = commands_for(unit, commands)
             for row in rows:
                 args = style.arguments(row)
                 if Path(args[0]).resolve() != programs["compiler"].resolve():
@@ -126,7 +157,13 @@ def check(build, config, report):
                     raise RuntimeError(f"{path}: disabled host formatting")
             if format_twice(programs["clang-format"], path, source) != source:
                 raise RuntimeError(f"{path}: expected the Agni 1.1 layout")
-            style.run([*tidy, "-p", database, path])
+            if path != unit:
+                check_header(programs, path, rows)
+                first = style.cpp_source.without_comments(unit.read_text(encoding="utf-8")).lstrip()
+                if not first.startswith(f'#include "{path.relative_to(ROOT / "src").as_posix()}"'):
+                    raise RuntimeError(f"{unit}: expected the matching header first")
+            else:
+                style.run([*tidy, "-p", database, path])
             report["units"].append({"file": path.relative_to(ROOT).as_posix(), "commands": len(rows)})
     print(f"Agni 1.1 host profile: {len(files)} files, {len(enabled)} checks")
 

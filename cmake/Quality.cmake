@@ -30,7 +30,8 @@ add_custom_target(host-standard
     --build-dir "${CMAKE_CURRENT_BINARY_DIR}" --config "$<CONFIG>"
     --report "${CMAKE_CURRENT_BINARY_DIR}/host-coverage-$<CONFIG>.json"
   COMMAND "$<TARGET_FILE:agni-host-profile-tests>"
-  DEPENDS agni-host-profile-tests
+  COMMAND "$<TARGET_FILE:agni-calling-convention-tests>"
+  DEPENDS agni-host-profile-tests agni-calling-convention-tests
   VERBATIM)
 add_custom_target(cpp-style
   COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cpp_style.py"
