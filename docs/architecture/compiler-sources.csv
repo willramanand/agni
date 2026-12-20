@@ -762,3 +762,11 @@ src/checker.cpp,src/sema/body/schedule.h,sema,src/sema/body/schedule.h,6,all,,pl
 src/checker.cpp,src/sema/body/schedule.cc,sema,src/sema/body/schedule.cc,6,all,crux_frontend,plan body dependency levels and capture unit prefix diagnostics
 src/checker.cpp,src/sema/body/materialize.h,sema,src/sema/body/materialize.h,6,all,,materialize deferred body instances between ordered waves
 src/checker.cpp,src/sema/body/materialize.cc,sema,src/sema/body/materialize.cc,6,all,crux_frontend,materialize deferred body instances between ordered waves
+src/build_cache.cpp,src/cache/record_fields.h,cache,src/cache/record_fields.h,7,all,,split by responsibility
+src/build_cache.cpp,src/cache/product_stream.h,cache,src/cache/product_stream.h,7,all,,split by responsibility
+src/build_cache.cpp,src/cache/products.cc,cache,src/cache/products.cc,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/stat_index.cc,cache,src/cache/stat_index.cc,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/object_store.cc,cache,src/cache/object_store.cc,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/files.cc,cache,src/cache/files.cc,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/manifest.cc,cache,src/cache/manifest.cc,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/input_manifest.cc,cache,src/cache/input_manifest.cc,7,all,crux_frontend,split by responsibility

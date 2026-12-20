@@ -1,0 +1,123 @@
+#include "cache/object_store.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "base/digest.h"
+#include "cache/product_stream.h"
+#include "cache/products.h"
+#include "cache/record_fields.h"
+#include "cache/stat_index.h"
+#include "hash.hpp"
+
+#ifdef _WIN32
+#include <chrono>
+#include <thread>
+#endif
+
+namespace crux {
+
+namespace fs = std::filesystem;
+
+using cache_internal::field;
+using cache_internal::stream_file;
+
+bool matches_dev_runtime(const Digest& secret, const fs::path& file,
+                         const FileDigest& expected) {
+  constexpr uint64_t max_bytes = uint64_t{512} << 20;
+  const auto actual = file_product_digest(secret, file, max_bytes);
+  return actual && actual->size == expected.size &&
+         DigestEqual(actual->digest, expected.digest);
+}
+std::optional<Digest> executable_record(const Digest& secret,
+                                        std::string_view link_identity,
+                                        const std::vector<Digest>& keys,
+                                        const fs::path& executable,
+                                        FileDigest* product) {
+  Hasher hasher(secret);
+  hasher.update("crux-exe-1\n");
+  field(hasher, link_identity);
+  field(hasher, std::to_string(keys.size()));
+  for (const auto& key : keys) {
+    field(hasher, key);
+  }
+  Hasher file(secret);
+  file.update("crux-file-1\n");
+  // No size limit: a large executable must not fail every build.
+  const auto streamed =
+      stream_file(hasher, executable, UINT64_MAX, product ? &file : nullptr);
+  if (!streamed) {
+    return std::nullopt;
+  }
+  if (product) {
+    *product = FileDigest{file.digest(), streamed->size};
+  }
+  return hasher.digest();
+}
+
+ObjectStore::ObjectStore(fs::path directory, const Digest& secret)
+    : directory_(std::move(directory)), secret_(secret) {}
+fs::path ObjectStore::path(const Digest& key) const {
+  return directory_ / (to_hex(key) + ".o");
+}
+bool ObjectStore::get(const Digest& key, const Digest& digest, uint64_t size,
+                      StatIndex* stat_index, ObjectReads* reads) const {
+  const auto file = path(key);
+  auto* bytes = reads ? &reads->bytes_streamed : nullptr;
+  // Stat-index fast path (Phase 3A): when `stat_index` is active (disabled
+  // under
+  // `--verify-incremental` unless `AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES=1`, or
+  // under `AGNI_INTERNAL_NO_STAT_CACHE=1`), unchanged objects whose `(dev,
+  // file_id, size, mtime, ctime)` matches a MAC'd entry outside the 2-second
+  // racily-clean window skip re-reading the file.
+  if (stat_index && !stat_index->bypassed()) {
+    const auto got = stat_index->product_digest_of(
+        file, size, reads ? &reads->digest_hit : nullptr, bytes);
+    return got && got->size == size && DigestEqual(got->digest, digest);
+  }
+  // Full streaming verification (used when `stat_index` is null or bypassed,
+  // e.g. under
+  // `--verify-incremental` or `ObjectStore::put`): reads at most `size + 1`
+  // bytes of a regular non-link file and compares the keyed BLAKE3
+  // `product_digest` against the MAC'd manifest.
+  Hasher hasher(secret_);
+  hasher.update("crux-file-1\n");
+  const auto streamed = stream_file(hasher, file, size, nullptr, bytes);
+  if (!streamed || streamed->size != size || streamed->more) {
+    return false;
+  }
+  return DigestEqual(hasher.digest(), digest);
+}
+fs::path ObjectStore::put(const Digest& key, const fs::path& staged,
+                          const Digest& digest, uint64_t size) const {
+  if (get(key, digest, size)) {
+    return staged;
+  }
+  std::error_code error;
+  const auto destination = path(key);
+  // Windows: replacing a file another process holds open (an on-access scanner
+  // reading a just written entry, or a concurrent build linking from it) fails
+  // with ERROR_ACCESS_DENIED for as long as the handle lives. Scanner handles
+  // are short-lived, so a few short retries replace a damaged entry; a lasting
+  // holder still leaves the object in staging (best effort, no error).
+  for (int attempt = 0;; ++attempt) {
+    fs::rename(staged, destination, error);
+    if (!error || attempt == 7) {
+      break;
+    }
+#ifdef _WIN32
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+#else
+    break;
+#endif
+  }
+  return error ? staged : destination;
+}
+
+}  // namespace crux

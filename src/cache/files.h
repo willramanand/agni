@@ -18,6 +18,12 @@ std::optional<std::string> read_regular_cache_file(
     const std::filesystem::path& file, std::string_view label,
     size_t max_bytes);
 
+namespace cache_internal {
+bool atomic_write_file(const std::filesystem::path& dir,
+                       const std::string& name, std::string_view label,
+                       const std::string& content);
+}  // namespace cache_internal
+
 }  // namespace crux
 
 #endif  // AGNI_SRC_CACHE_FILES_H_
