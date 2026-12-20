@@ -1,54 +1,26 @@
 #include <cstddef>
 #include <exception>
 #include <iostream>
-#include <memory>
-#include <stdexcept>
-#include <string>
 #include <string_view>
 
-#include "diagnostics/stop.h"
+#include "checked_module.h"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "sema/check_program.h"
 #include "source/source_file.h"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
 
 namespace crux {
 namespace {
-void Require(bool value, const char* message) {
-  if (!value) {
-    throw std::runtime_error(message);
-  }
-}
+using testing::Require;
 Program CheckClosure(std::string_view body, std::string_view code = {},
                      std::string_view message = {}, size_t start = 0,
                      size_t end = 0) {
-  Program program;
-  auto& unit = *program.units.emplace_back(std::make_unique<Unit>());
-  unit.storage = std::make_unique<Source>();
-  unit.source = unit.storage.get();
-  unit.source->path = "closures.agni";
-  unit.source->text = "module closures; " + std::string(body);
-  program.order = {0};
-  const auto tokens = lex(*unit.source);
-  unit.module = parse(*unit.source, tokens);
-  Require(unit.source->diagnostics.empty(), "fixture failed to parse");
-  bool stopped = false;
-  try {
-    check(program, false);
-  } catch (const Stop&) {
-    stopped = true;
-  }
-  const auto& errors = unit.source->diagnostics;
-  if (code.empty()) {
-    Require(!stopped && errors.empty(), "valid closure rejected");
-  } else {
-    Require(stopped && errors.size() == 1 && errors[0].code == code &&
-                errors[0].message == message && errors[0].span.start == start &&
-                errors[0].span.end == end,
+  auto program = testing::CheckModule(body, !code.empty(), "closures");
+  if (!code.empty()) {
+    const auto& error = program.units[0]->source->diagnostics.at(0);
+    Require(error.code == code && error.message == message &&
+                error.span.start == start && error.span.end == end,
             "closure diagnostic changed");
   }
   return program;

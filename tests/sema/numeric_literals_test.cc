@@ -2,67 +2,31 @@
 #include <exception>
 #include <initializer_list>
 #include <iostream>
-#include <memory>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 
+#include "checked_module.h"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
-#include "model/ast.h"
-#include "model/program.h"
 #include "model/unit.h"
 #include "model/wide_constant.h"
-#include "sema/check_program.h"
 #include "source/source_file.h"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
 
 namespace crux {
 namespace {
 
-void Require(bool value, const char* message) {
-  if (!value) {
-    throw std::runtime_error(message);
-  }
-}
-
-Program CheckLiteral(std::string_view body, bool expect_error = false) {
-  Program program;
-  auto& unit = *program.units.emplace_back(std::make_unique<Unit>());
-  unit.storage = std::make_unique<Source>();
-  unit.source = unit.storage.get();
-  unit.source->path = "test.agni";
-  unit.source->text = "module test; " + std::string(body);
-  program.order = {0};
-  const auto tokens = lex(*unit.source);
-  unit.module = parse(*unit.source, tokens);
-  Require(unit.source->diagnostics.empty(), "fixture failed to parse");
-  bool stopped = false;
-  try {
-    check(program, false);
-  } catch (const Stop&) {
-    stopped = true;
-  }
-  Require(stopped == expect_error &&
-              unit.source->diagnostics.size() == (expect_error ? 1u : 0u),
-          "unexpected literal diagnostic count");
-  return program;
-}
-
-const Expr& Returned(const Program& program) {
-  return *program.units[0]->module.functions.at(0).body->statements.at(0)->expr;
-}
+using testing::CheckModule;
+using testing::Require;
+using testing::Returned;
 
 void Integer(std::string_view body, Wide value) {
-  const auto program = CheckLiteral(body);
+  const auto program = CheckModule(body);
   const auto& returned = Returned(program);
   Require(returned.constant && *returned.constant == value,
           "integer value changed");
 }
 
 void Floating(std::string_view body, double value) {
-  const auto program = CheckLiteral(body);
+  const auto program = CheckModule(body);
   const auto& returned = Returned(program);
   Require(returned.floating_constant == value,
           "literal was not rounded to its destination format");
@@ -70,7 +34,7 @@ void Floating(std::string_view body, double value) {
 
 void OutOfRange(std::string_view body, std::string_view message, size_t start,
                 size_t end) {
-  const auto program = CheckLiteral(body, true);
+  const auto program = CheckModule(body, true);
   const auto& error = program.units[0]->source->diagnostics.at(0);
   Require(error.code == "E0501" && error.message == message &&
               error.span.start == start && error.span.end == end,
@@ -79,7 +43,7 @@ void OutOfRange(std::string_view body, std::string_view message, size_t start,
 
 void Alternatives(std::string_view literal,
                   std::initializer_list<std::string_view> expected) {
-  const auto program = CheckLiteral(
+  const auto program = CheckModule(
       "enum A {t{v:f16}} enum B {t{v:f64}} fn f():A fails B{return .t{v:" +
           std::string(literal) + "};} fn main(){}",
       true);
