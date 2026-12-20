@@ -1,0 +1,98 @@
+#include "sema/body/exhaustiveness.h"
+
+#include <array>
+#include <exception>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "checked_module.h"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "model/wide_constant.h"
+#include "sema/body/numeric_literals.h"
+namespace crux {
+namespace {
+using exhaustive::Pat;
+using exhaustive::Row;
+using exhaustive::Space;
+using testing::Require;
+Pat Range(Wide first, Wide last) {
+  return Pat{Pat::Kind::kRange, 0, {{first, last}}, {}};
+}
+void TestScalarBoundaries() {
+  const Program program;
+  const Space space(program);
+  const std::array byte = {Type{"u8"}};
+  const std::vector<Row> hole = {{Range(0, 126)}, {Range(128, 255)}};
+  const auto missing = space.Missing(hole, byte);
+  Require(missing && missing->at(0) == "127", "range gap lost");
+  Require(!space.Missing({{Range(0, 127)}, {Range(127, 255)}}, byte),
+          "overlapping ranges lost coverage");
+  const std::array character = {Type{"char"}};
+  Require(!space.Missing({{Range(0, 0xd7ff)}, {Range(0xe000, 0x10ffff)}},
+                         character),
+          "surrogate gap treated as valid");
+  const auto after = space.Missing({{Range(0, 0xd7ff)}}, character);
+  Require(after && after->at(0) == "'\\u{e000}'",
+          "wrong scalar after surrogate gap");
+  const std::array wide = {Type{"u64"}};
+  const Wide max = (Wide{1} << 64) - 1;
+  const auto edge = space.Missing({{Range(0, max - 1)}}, wide);
+  Require(edge && edge->at(0) == "18446744073709551615" &&
+              WideDecimal(-max) == "-18446744073709551615",
+          "wide bound narrowed");
+}
+void TestProduct() {
+  const auto program = testing::CheckModule("struct Pair{a:bool;b:bool;}");
+  const auto& type = program.units[0]->module.structures[0].type;
+  const Space space(program);
+  MatchPattern pattern;
+  pattern.kind = MatchPattern::Kind::Struct;
+  auto flag = std::make_shared<MatchPattern>();
+  flag->kind = MatchPattern::Kind::Bool;
+  flag->bool_val = true;
+  pattern.entries.push_back({"b", {}, flag});
+  const Pat yes = space.Lower(pattern, type);
+  const std::array columns = {type};
+  const auto missing = space.Missing({{yes}}, columns);
+  Require(missing && missing->at(0) == "Pair { b: false, .. }",
+          "missing product fields rendered incorrectly");
+  flag->bool_val = false;
+  const Pat no = space.Lower(pattern, type);
+  Require(!space.Missing({{yes}, {no}}, columns),
+          "two disjoint product rows did not cover");
+}
+void TestVariants() {
+  auto program = testing::CheckModule("enum Mode{off,on,gone}");
+  auto& sum = program.units[0]->module.enumerations[0];
+  sum.variants[2].inactive = true;
+  const Space space(program);
+  const std::array columns = {sum.type};
+  MatchPattern pat;
+  pat.kind = MatchPattern::Kind::Variant;
+  pat.name = ".off";
+  const Pat off = space.Lower(pat, sum.type);
+  const auto missing = space.Missing({{off}}, columns);
+  Require(missing && missing->at(0) == ".on", "wrong missing variant");
+  pat.name = ".on";
+  Require(!space.Missing({{off}, {space.Lower(pat, sum.type)}}, columns),
+          "inactive variant required");
+  Require(!space.Missing({{Pat{}}}, columns), "wildcard did not cover");
+}
+}  // namespace
+}  // namespace crux
+int main() {
+  try {
+    crux::TestScalarBoundaries();
+    crux::TestProduct();
+    crux::TestVariants();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}
