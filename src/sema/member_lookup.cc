@@ -3,11 +3,14 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 #include "language/lang_items.h"
+#include "model/declarations.h"
 #include "model/module.h"
 #include "model/program.h"
+#include "model/type.h"
 #include "model/unit.h"
 #include "sema/context.h"
 #include "sema/declaration_index.h"
@@ -99,6 +102,29 @@ std::optional<std::pair<Module*, std::string>> FindModuleMember(
     }
   }
   return {};
+}
+
+// Resolve a statement's interface in its declaring unit. Both method
+// registration and operator lookup need the same declaration through aliases.
+const Interface* FindWrittenInterface(Program& program, Unit& unit,
+                                      const Type& written) {
+  const std::string path = written.name;
+  Module* home = &unit.module;
+  std::string name = path;
+  if (auto dot = path.rfind('.'); dot != std::string::npos) {
+    std::tie(home, name) =
+        ExactMember(program, unit, path.substr(0, dot), path.substr(dot + 1));
+  } else if (Module* imported = FindImportedInterface(program, unit, name)) {
+    home = imported;
+  }
+  if (home) {
+    for (const auto& candidate : home->interfaces) {
+      if (candidate.name == name) {
+        return &candidate;
+      }
+    }
+  }
+  return nullptr;
 }
 
 }  // namespace crux

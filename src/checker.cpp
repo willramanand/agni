@@ -1109,27 +1109,6 @@ const Interface* interface_of(const Program& program, const Type& referent) {
     }
     return nullptr;
 }
-// Resolve a statement's interface in its declaring unit. Both method
-// registration and operator lookup need the same declaration through aliases.
-const Interface* written_interface(Program& program, Unit& unit, const Type& written) {
-    const std::string path = written.name;
-    Module* home = &unit.module;
-    std::string name = path;
-    if (auto dot = path.rfind('.'); dot != std::string::npos) {
-        std::tie(home, name) =
-            ExactMember(program, unit, path.substr(0, dot), path.substr(dot + 1));
-    } else if (Module* imported = FindImportedInterface(program, unit, name)) {
-        home = imported;
-    }
-    if (home) {
-        for (const auto& candidate : home->interfaces) {
-            if (candidate.name == name) {
-                return &candidate;
-            }
-        }
-    }
-    return nullptr;
-}
 Unit* unit_of(Program& program, const Module& module) {
     if (program.check_index) {
         return program.check_index->Declarations().UnitFor(module);
@@ -21195,7 +21174,7 @@ class Checker {
                         return false;
                     }
                     const auto& written = home->statement_records[index].interface_type;
-                    return written_interface(program, *owner, written) == interface;
+                    return FindWrittenInterface(program, *owner, written) == interface;
                 };
                 if ((implements(*g.conformance_statement) ||
                      std::ranges::any_of(g.also_implements, implements)) &&
@@ -31861,7 +31840,7 @@ class Phases {
                     // IS1 A6 (D701): `fn Vec3.Mul<f32>.mul` on a local type declares under
                     // name + qualifier; check_conformances links it to the conformance.
                     recovery_.Enter(source, f, [&] {
-                        if (!written_interface(program, *unit, *f.conformance_qualifier)) {
+                        if (!FindWrittenInterface(program, *unit, *f.conformance_qualifier)) {
                             source.fail("E0003",
                                         "'" + display_type(*f.conformance_qualifier) +
                                             "' is not an interface; a member is 'fn Type.member' "
@@ -34941,7 +34920,7 @@ class Phases {
                 if (decl.negated || marker_override(unit, decl)) {
                     return; // H4.1 / LC3 / LC6: capability override or opt-out
                 }
-                if (path == "Plain" && !written_interface(program, unit, decl.interface_type)) {
+                if (path == "Plain" && !FindWrittenInterface(program, unit, decl.interface_type)) {
                     // D575: the same refusal as the list form, before placement rules.
                     source.fail("E0832",
                                 "'Plain' is inferred from the type's layout and cannot be "
@@ -35056,7 +35035,7 @@ class Phases {
                     continue;
                 }
                 first = first ? first : index;
-                const auto* interface = written_interface(
+                const auto* interface = FindWrittenInterface(
                     program, unit, module.statement_records[index].interface_type);
                 if (interface &&
                     (type ? std::ranges::any_of(interface->types,
@@ -35090,7 +35069,7 @@ class Phases {
                 f.poisoned = true;
                 continue;
             }
-            const auto* wanted = written_interface(program, unit, *f.conformance_qualifier);
+            const auto* wanted = FindWrittenInterface(program, unit, *f.conformance_qualifier);
             const auto text = qualifier_text(*f.conformance_qualifier);
             // D726: else the same type + interface + args read through any alias / path.
             const auto canonical_target = spelling_key(program, unit, Type{target});
@@ -35102,7 +35081,7 @@ class Phases {
                     (canonical_target &&
                      spelling_key(program, unit, Type{spelled}) == canonical_target);
                 const bool same_qualifier =
-                    (wanted && written_interface(program, unit, written) == wanted &&
+                    (wanted && FindWrittenInterface(program, unit, written) == wanted &&
                      qualifier_text(written) == text) ||
                     (canonical_qualifier &&
                      spelling_key(program, unit, written) == canonical_qualifier);

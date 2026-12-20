@@ -7,6 +7,8 @@
 
 namespace crux {
 
+struct Interface;
+struct Type;
 struct Module;
 struct Program;
 struct Unit;
@@ -18,6 +20,11 @@ std::pair<Module*, std::string> ExactMember(Program& program, Unit& unit,
 // Try an explicit symbol binding before module paths and built-in type imports.
 std::optional<std::pair<Module*, std::string>> FindModuleMember(
     Program& program, Unit& unit, const std::string& name);
+
+// Resolve a statement's interface in its declaring unit. Both method
+// registration and operator lookup need the same declaration through aliases.
+const Interface* FindWrittenInterface(Program& program, Unit& unit,
+                                      const Type& written);
 
 }  // namespace crux
 
