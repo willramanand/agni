@@ -1,4 +1,4 @@
-#include "doc/model.hpp"
+#include "doc/model.h"
 
 #include "model/qualified_member.h"
 #include "model/type.h"

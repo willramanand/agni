@@ -2,7 +2,7 @@
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
 #include "bind_c/bind_c.hpp"
-#include "doc/model.hpp"
+#include "doc/model.h"
 #include "docs.hpp"
 #include "model/display.h"
 #include "model/type.h"

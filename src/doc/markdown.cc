@@ -1,4 +1,4 @@
-#include "doc/markdown.hpp"
+#include "doc/markdown.h"
 
 #include "utf8.h"
 

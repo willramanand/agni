@@ -22,7 +22,7 @@
 #include "cli/project_build.h"
 #include "cli/project_options.h"
 #include "cli/project_report.h"
-#include "doc/check.hpp"
+#include "doc/check.h"
 #include "modules/load.h"
 #include "modules/source_plan.h"
 #include "package/features.h"

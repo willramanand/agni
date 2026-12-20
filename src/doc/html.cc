@@ -1,9 +1,9 @@
 // Static API doc site (docs/history.md#crux-doc "HTML site", step 6; D323-D326).
 
-#include "doc/html.hpp"
+#include "doc/html.h"
 
-#include "doc/editor.hpp"
-#include "doc/markdown.hpp"
+#include "doc/editor.h"
+#include "doc/markdown.h"
 #include "lsp_json.hpp"
 #include "protocol/json_string.h"
 

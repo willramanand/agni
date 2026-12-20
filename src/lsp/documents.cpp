@@ -10,7 +10,7 @@
 #include "base/cancellation.h"
 #include "borrow/check.h"
 #include "diagnostics/stop.h"
-#include "doc/check.hpp"
+#include "doc/check.h"
 #include "lint/lint.h"
 #include "lint_policy.hpp"
 #include "model/display.h"

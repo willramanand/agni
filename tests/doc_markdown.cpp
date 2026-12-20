@@ -1,8 +1,8 @@
-// crux doc step 5 (docs/history.md#crux-doc "Steps", D307): src/doc/markdown.cpp renders every
+// crux doc step 5 (docs/history.md#crux-doc "Steps", D307): src/doc/markdown.cc renders every
 // shared vector exactly like scripts/build_manual.py (tests/test_manual_site.py runs the same
 // file). Usage: crux-doc-markdown-tests <tests/doc/markdown_cases.json>
-#include "doc/html.hpp"
-#include "doc/markdown.hpp"
+#include "doc/html.h"
+#include "doc/markdown.h"
 #include "lsp_json.hpp"
 
 #include <algorithm>

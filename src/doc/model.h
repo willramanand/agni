@@ -2,7 +2,7 @@
 // Doc links + JSON model (docs/history.md#crux-doc "Tags", "Model + JSON"): `{@link}` /
 // `@see` resolution in module scope and `agni doc --format json` (schema 1.1).
 
-#include "doc/source_texts.hpp"
+#include "doc/source_texts.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"

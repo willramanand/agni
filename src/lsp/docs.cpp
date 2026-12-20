@@ -1,6 +1,6 @@
 #include "docs.hpp"
 
-#include "doc/editor.hpp"
+#include "doc/editor.h"
 
 #include <algorithm>
 #include <string_view>

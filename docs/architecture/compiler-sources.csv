@@ -127,21 +127,21 @@ src/diagnostic_related.hpp,src/diagnostic_related.hpp,diagnostics,src/diagnostic
 src/diagnostic_render.cpp,src/diagnostic_render.cpp,diagnostics,src/diagnostics/diagnostic_render.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/diagnostic_render.hpp,src/diagnostic_render.hpp,diagnostics,src/diagnostics/diagnostic_render.h,3,all,,relocate or retain
 src/diagnostic_rules.hpp,src/diagnostic_rules.hpp,diagnostics,src/diagnostics/diagnostic_rules.h,3,all,,relocate or retain
-src/doc/check.cpp,src/doc/check.cpp,doc,src/doc/check.cc,3,all,crux_frontend,relocate or retain
-src/doc/check.hpp,src/doc/check.hpp,doc,src/doc/check.h,3,all,,relocate or retain
-src/doc/doc_comment.cpp,src/doc/doc_comment.cpp,doc,src/doc/doc_comment.cc,3,all,crux_frontend,relocate or retain
-src/doc/doc_comment.hpp,src/doc/doc_comment.hpp,doc,src/doc/doc_comment.h,3,all,,relocate or retain
-src/doc/editor.cpp,src/doc/editor.cpp,doc,src/doc/editor.cc,3,all,crux_frontend,relocate or retain
-src/doc/editor.hpp,src/doc/editor.hpp,doc,src/doc/editor.h,3,all,,relocate or retain
-src/doc/html.cpp,src/doc/html.cpp,doc,src/doc/html.cc,3,all,crux_frontend,relocate or retain
-src/doc/html.hpp,src/doc/html.hpp,doc,src/doc/html.h,3,all,,relocate or retain
-src/doc/json.cpp,src/doc/json.cpp,doc,src/doc/json.cc,3,all,crux_frontend,relocate or retain
-src/doc/markdown.cpp,src/doc/markdown.cpp,doc,src/doc/markdown.cc,3,all,crux_frontend,relocate or retain
-src/doc/markdown.hpp,src/doc/markdown.hpp,doc,src/doc/markdown.h,3,all,,relocate or retain
-src/doc/model.cpp,src/doc/model.cpp,doc,src/doc/model.cc,3,all,crux_frontend,relocate or retain
-src/doc/model.hpp,src/doc/model.hpp,doc,src/doc/model.h,3,all,,relocate or retain
+src/doc/check.cpp,src/doc/check.cc,doc,src/doc/check.cc,3,all,crux_frontend,relocated
+src/doc/check.hpp,src/doc/check.h,doc,src/doc/check.h,3,all,,relocated
+src/doc/doc_comment.cpp,src/doc/doc_comment.cc,doc,src/doc/doc_comment.cc,3,all,crux_frontend,relocated
+src/doc/doc_comment.hpp,src/doc/doc_comment.h,doc,src/doc/doc_comment.h,3,all,,relocated
+src/doc/editor.cpp,src/doc/editor.cc,doc,src/doc/editor.cc,3,all,crux_frontend,relocated
+src/doc/editor.hpp,src/doc/editor.h,doc,src/doc/editor.h,3,all,,relocated
+src/doc/html.cpp,src/doc/html.cc,doc,src/doc/html.cc,3,all,crux_frontend,relocated
+src/doc/html.hpp,src/doc/html.h,doc,src/doc/html.h,3,all,,relocated
+src/doc/json.cpp,src/doc/json.cc,doc,src/doc/json.cc,3,all,crux_frontend,relocated
+src/doc/markdown.cpp,src/doc/markdown.cc,doc,src/doc/markdown.cc,3,all,crux_frontend,relocated
+src/doc/markdown.hpp,src/doc/markdown.h,doc,src/doc/markdown.h,3,all,,relocated
+src/doc/model.cpp,src/doc/model.cc,doc,src/doc/model.cc,3,all,crux_frontend,relocated
+src/doc/model.hpp,src/doc/model.h,doc,src/doc/model.h,3,all,,relocated
 src/doc/nonprintable.inc,src/doc/nonprintable.inc,doc,src/doc/nonprintable.inc,3,all,,move generator output and regenerate
-src/doc/source_texts.hpp,src/doc/source_texts.hpp,doc,src/doc/source_texts.h,3,all,,relocate or retain
+src/doc/source_texts.hpp,src/doc/source_texts.h,doc,src/doc/source_texts.h,3,all,,relocated
 src/feature_inventory.inc,src/language/feature_inventory.inc,language,src/language/feature_inventory.inc,3,all,,move generator output and regenerate
 src/file_system.cpp,src/platform/files.cc,platform,src/platform/files.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/format_main.cpp,src/format_main.cpp,format,src/format/format_command.cc,5,all,crux_tool,relocate or retain

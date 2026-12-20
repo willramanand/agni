@@ -3,7 +3,7 @@
 // block is found by a live line scan of the (possibly unsaved) text and formatted through
 // src/doc/ (D310: body + tag sections, the same parse as `agni doc`).
 #include "bounds.hpp"
-#include "doc/doc_comment.hpp"
+#include "doc/doc_comment.h"
 #include "source/span.h"
 
 #include <map>

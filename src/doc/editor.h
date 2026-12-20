@@ -3,7 +3,7 @@
 // signatureHelp text of a `///` block, built from the same parse as `agni doc` (doc_comment.hpp)
 // so an editor shows what the JSON / HTML docs show.
 
-#include "doc/doc_comment.hpp"
+#include "doc/doc_comment.h"
 
 #include <string>
 #include <string_view>

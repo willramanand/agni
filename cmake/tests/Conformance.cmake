@@ -65,7 +65,7 @@ set_tests_properties(diagnostic-index-links PROPERTIES LABELS fast)
 # Static manual site (scripts/build_manual.py): builds to a temp dir, every chapter page exists, no dangling links.
 add_test(NAME manual-site COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_manual_site.py")
 set_tests_properties(manual-site PROPERTIES LABELS fast)
-# Differential fuzz of src/doc/markdown.cpp vs scripts/build_manual.py (seeded, D334): a short
+# Differential fuzz of src/doc/markdown.cc vs scripts/build_manual.py (seeded, D334): a short
 # fixed-count smoke in the fast tier, a time-capped run (different seed) in the slow tier. The smoke
 # fails when a loaded host lets fewer than 100 cases run before its deadline; the slow run prints its count.
 add_test(NAME doc-markdown-diff-smoke COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/doc_markdown_diff.py" "$<TARGET_FILE:crux-doc-markdown-tests>" --cases 500 --seconds 30 --min-cases 100)

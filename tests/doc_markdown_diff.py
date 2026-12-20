@@ -1,4 +1,4 @@
-"""Differential fuzz: src/doc/markdown.cpp render_markdown vs scripts/build_manual.py Converter.
+"""Differential fuzz: src/doc/markdown.cc render_markdown vs scripts/build_manual.py Converter.
 
 Seeded generator over the supported Markdown subset plus nasty inputs (nested / unclosed emphasis,
 bracket and backtick runs, fences, tables, lists, non-ASCII letters). Each case's expected result is

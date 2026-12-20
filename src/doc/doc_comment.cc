@@ -1,4 +1,4 @@
-#include "doc/doc_comment.hpp"
+#include "doc/doc_comment.h"
 
 #include "diagnostics/diagnostic.h"
 #include "model/declarations.h"

@@ -1,7 +1,7 @@
-#include "doc/check.hpp"
+#include "doc/check.h"
 
-#include "doc/doc_comment.hpp"
-#include "doc/model.hpp"
+#include "doc/doc_comment.h"
+#include "doc/model.h"
 #include "syntax/lexer.h"
 
 #include <algorithm>

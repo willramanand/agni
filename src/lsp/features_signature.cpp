@@ -3,7 +3,7 @@
 // the document's own analysis, else from one probe analysis of the text with the call's
 // arguments cut away (the call is closed there, so mid-edit text still resolves).
 #include "analysis/resolution_index.h"
-#include "doc/editor.hpp"
+#include "doc/editor.h"
 #include "docs.hpp"
 #include "model/display.h"
 #include "server.hpp"

@@ -1,4 +1,4 @@
-#include "doc/editor.hpp"
+#include "doc/editor.h"
 
 #include <algorithm>
 #include <cctype>
