@@ -55,6 +55,7 @@ target_link_libraries(crux_frontend PUBLIC agni_base agni_platform Threads::Thre
 if(WIN32)
   target_sources(crux_frontend PRIVATE src/windows_sdk.cpp)
 endif()
+target_sources(crux_frontend PRIVATE src/sema/surface/describe.cc)
 target_include_directories(crux_frontend PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(crux_frontend SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(crux_frontend PRIVATE -Wall -Wextra -Wconversion -Wshadow)
