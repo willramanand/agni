@@ -5,6 +5,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/string_hash.h"
@@ -75,6 +76,15 @@ class BindingScopes {
                                       static_cast<std::ptrdiff_t>(active_));
   }
   auto ReverseEnd() const noexcept { return pool_.crend(); }
+  bool HasLocalRoot(std::string_view name) const {
+    const auto root = name.substr(0, name.find('.'));
+    for (auto scope = ReverseBegin(); scope != ReverseEnd(); ++scope) {
+      if (!scope->empty() && scope->contains(root)) {
+        return true;
+      }
+    }
+    return false;
+  }
 };
 
 }  // namespace crux

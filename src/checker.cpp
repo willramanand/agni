@@ -68,6 +68,7 @@
 #include "sema/associated_types.h"
 #include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
+#include "sema/body/declaration_owner.h"
 #include "sema/body/completion.h"
 #include "sema/body/symbols.h"
 #include "sema/body/destructure.h"
@@ -5346,7 +5347,7 @@ class Checker : private FunctionContext {
         const ArchIntrinsic& row;
     };
     std::optional<VendorRow> vendor_row(const Expr& e) {
-        if (!program.check_index || e.kind != Expr::Call || e.type_args || local_root(e.text) ||
+        if (!program.check_index || e.kind != Expr::Call || e.type_args || scopes.HasLocalRoot(e.text) ||
             functions.contains(e.text)) {
             return {};
         }
@@ -5480,7 +5481,7 @@ class Checker : private FunctionContext {
         const auto* fast_owner = program.check_index
                                      ? program.check_index->Declarations().FastMathOwner()
                                      : nullptr;
-        if (!fast_owner || e.kind != Expr::Call || e.type_args || local_root(e.text) ||
+        if (!fast_owner || e.kind != Expr::Call || e.type_args || scopes.HasLocalRoot(e.text) ||
             functions.contains(e.text)) {
             return nullptr;
         }
@@ -7122,7 +7123,7 @@ class Checker : private FunctionContext {
         return e.kind == Expr::Call && e.module_segments == 0;
     }
     bool char_from_u32(const Expr& e) const {
-        return simple_type_member_call(e) && e.text == "char.from_u32" && !local_root(e.text);
+        return simple_type_member_call(e) && e.text == "char.from_u32" && !scopes.HasLocalRoot(e.text);
     }
     // D687 (H2.5, was D556 std-only): `StringView.from_utf8_unchecked(bytes)` is an ordinary
     // unsafe operation (history.md#raw-memory list item 9) wherever `StringView` names the std
@@ -7130,7 +7131,7 @@ class Checker : private FunctionContext {
     bool retype_primitive(const Expr& e) const {
         constexpr std::string_view member = ".from_utf8_unchecked";
         if (!simple_type_member_call(e) || e.type_args || !e.text.ends_with(member) ||
-            local_root(e.text)) {
+            scopes.HasLocalRoot(e.text)) {
             return false;
         }
         const auto root = e.text.substr(0, e.text.size() - member.size());
@@ -7147,20 +7148,11 @@ class Checker : private FunctionContext {
         return simple_type_member_call(e) && (!e.type_args || e.type_args_on_type) &&
                (e.text == "Slice.from_raw_parts" || e.text == "SliceMut.from_raw_parts_mut" ||
                 e.text == "SliceMut.from_raw_parts_split") &&
-               !local_root(e.text);
-    }
-    bool local_root(std::string_view name) const {
-        const auto root = name.substr(0, name.find('.'));
-        for (auto scope = scopes.ReverseBegin(); scope != scopes.ReverseEnd(); ++scope) {
-            if (!scope->empty() && scope->contains(root)) {
-                return true;
-            }
-        }
-        return false;
+               !scopes.HasLocalRoot(e.text);
     }
     void expand_name(E& e) {
         if (e->kind != Expr::Name || e->text.find('.') == std::string::npos ||
-            !local_root(e->text)) {
+            !scopes.HasLocalRoot(e->text)) {
             return;
         }
         auto text = e->text;
@@ -7709,7 +7701,7 @@ class Checker : private FunctionContext {
         // D-C369: `f<A>` / `Type<A>.m` as a value binds its args where the Name resolves
         // (generic_function_value).
         const auto fn_value = [&] {
-            return e->kind == Expr::Name && !local_root(e->text) &&
+            return e->kind == Expr::Name && !scopes.HasLocalRoot(e->text) &&
                    (e->type_args_on_type ? owner_args()
                                          : find_function(e->text, e->span) != nullptr);
         };
@@ -7720,7 +7712,7 @@ class Checker : private FunctionContext {
             if (e->type_args_on_type && !owner_args()) {
                 return false;
             }
-            if (local_root(e->text)) {
+            if (scopes.HasLocalRoot(e->text)) {
                 // A binding shadows any function of the same name. Only a
                 // method on the bound value can take its own type arguments.
                 return e->text.find('.') != std::string::npos;
@@ -7731,7 +7723,7 @@ class Checker : private FunctionContext {
             !raw_view_call(*e) && !call()) {
             const auto path = generic_path(*e);
             const auto at = generic_name_span(s, path, *e->type_args, e->span);
-            if (local_root(path)) {
+            if (scopes.HasLocalRoot(path)) {
                 s.fail("E0102", "binding '" + path + "' is not generic; drop the type arguments",
                        at);
             }
@@ -7766,7 +7758,7 @@ class Checker : private FunctionContext {
             return;
         }
         const auto root = e->text.substr(0, dot);
-        const bool local = local_root(e->text);
+        const bool local = scopes.HasLocalRoot(e->text);
         if (e->module_segments) {
             size_t boundary = dot;
             for (size_t i = 1; i < e->module_segments; ++i) {
@@ -7923,7 +7915,7 @@ class Checker : private FunctionContext {
     // `m.C.x.y` (as `m::C.x.y` folds): where `m.C` ends when `m` is a module and `C` one of its
     // constants or statics while `C.x.y` is no member of it; else npos.
     size_t qualified_value_end(const std::string& name) {
-        if (name.find('.') == std::string::npos || local_root(name)) {
+        if (name.find('.') == std::string::npos || scopes.HasLocalRoot(name)) {
             return std::string::npos;
         }
         const auto imported = FindModuleMember(program, unit, name);
@@ -7976,7 +7968,7 @@ class Checker : private FunctionContext {
     // (owner params included): its bound param, else nullptr (a local `T` wins).
     const GenericParam* static_bound_param(const std::string& name) const {
         const auto dot = name.find('.');
-        if (dot == std::string::npos || local_root(name)) {
+        if (dot == std::string::npos || scopes.HasLocalRoot(name)) {
             return nullptr;
         }
         auto match_in = [&](const GenericParam& p) -> const GenericParam* {
@@ -8015,7 +8007,7 @@ class Checker : private FunctionContext {
     bool associated_constant(Expr& e, bool index = true) {
         const auto dot = e.text.find('.');
         if (dot == std::string::npos || e.text.find('.', dot + 1) != std::string::npos ||
-            e.text.find("::") != std::string::npos || local_root(e.text)) {
+            e.text.find("::") != std::string::npos || scopes.HasLocalRoot(e.text)) {
             return false;
         }
         const auto name = e.text.substr(dot + 1);
@@ -8108,7 +8100,7 @@ class Checker : private FunctionContext {
     Function* scalar_static(const std::string& name, Span span) {
         const auto dot = name.find('.');
         if (dot == std::string::npos || name.find('.', dot + 1) != std::string::npos ||
-            local_root(name)) {
+            scopes.HasLocalRoot(name)) {
             return nullptr;
         }
         const Type root{name.substr(0, dot)};
@@ -9400,7 +9392,7 @@ class Checker : private FunctionContext {
                 callbacks.push_back({*i, use.value_or(call.span), use ? &p : nullptr});
             }
         }
-        const auto* owner = callbacks.empty() ? nullptr : unit_owning(f, &Module::functions);
+        const auto* owner = callbacks.empty() ? nullptr : FindDeclarationOwner(program, f);
         // A failure inside result substitution has no slot identity. Only
         // name a callback when it is the sole possible source of void.
         const auto* callback =
@@ -9729,7 +9721,7 @@ class Checker : private FunctionContext {
                 message += '\'';
                 if (std::string_view(code) == "E0863" || std::string_view(code) == "E0864") {
                     RejectMarkerBound(program, s, e->span, argument, p,
-                                        unit_owning(f, &Module::functions), bound_name, "call",
+                                        FindDeclarationOwner(program, f), bound_name, "call",
                                         std::move(message), hint + DeclaredBoundHelp(program, f));
                 }
                 message += BoundFailureTail(program, bound_name, argument);
@@ -9743,14 +9735,14 @@ class Checker : private FunctionContext {
                 const Span use = callable_argument_span(*e, f, p).value_or(e->span);
                 Diagnostic diagnostic{code, std::move(message), use, s.locate(use)};
                 if (const auto* literal = callback->literal) {
-                    const auto* owner = unit_owning(*literal, &Module::functions);
+                    const auto* owner = FindDeclarationOwner(program, *literal);
                     if (owner && (owner != &unit || literal->span.start < use.start ||
                                   literal->span.end > use.end)) {
                         diagnostic.related.push_back(
                             {owner->source->locate(literal->span), "closure defined here"});
                     }
                 }
-                if (const auto* owner = unit_owning(f, &Module::functions)) {
+                if (const auto* owner = FindDeclarationOwner(program, f)) {
                     diagnostic.related.push_back(
                         {owner->source->locate(p.span), "callable bound declared here"});
                 }
@@ -9866,7 +9858,7 @@ class Checker : private FunctionContext {
             // checks (D762): an argument that meets no bound reports that first (E0414).
             if (!p.ref && !p.owned_bound && !p.fn_signature && stores_borrow(argument)) {
                 RejectBorrowedArgument(program, s, e->span, p, argument, e->text,
-                                         unit_owning(f, &Module::functions), true,
+                                         FindDeclarationOwner(program, f), true,
                                          callable_argument_span(*e, f, p));
             } else if (!p.ref && p.fn_signature && p.transfer_bound && stores_borrow(argument)) {
                 // D861: a Transfer closure bound takes owned closures only.
@@ -10755,7 +10747,7 @@ class Checker : private FunctionContext {
     // R4d d2 (spec 11 Function pointers): a non-local name that names a function (not a
     // constant) in a value position, else nullptr. Leaves every other name to lookup().
     Function* named_function_value(const std::string& name, Span span) {
-        if (local_root(name)) {
+        if (scopes.HasLocalRoot(name)) {
             return nullptr;
         }
         if (name.find('.') == std::string::npos) {
@@ -10833,7 +10825,7 @@ class Checker : private FunctionContext {
                     "pointer cannot track yet; call it directly",
                 "take-function-pointer",
                 "Use a direct call so the checker can track where borrowed arguments are stored.");
-            const auto* owner = unit_owning(f, &Module::functions);
+            const auto* owner = FindDeclarationOwner(program, f);
             const auto at = diagnostic_rules::signature(f);
             if (owner && owner->source && at.start < at.end &&
                 at.end <= owner->source->text.size()) {
@@ -10944,7 +10936,7 @@ class Checker : private FunctionContext {
             return false;
         }
         if (!e->text.empty()) {
-            if (e->text.find('.') != std::string::npos || !local_root(e->text)) {
+            if (e->text.find('.') != std::string::npos || !scopes.HasLocalRoot(e->text)) {
                 return false;
             }
             auto callee = make_expr();
@@ -12146,7 +12138,7 @@ class Checker : private FunctionContext {
         const auto accepts = [&](const Type& actual) {
             return actual == field || actual == expected || widens(actual, expected);
         };
-        if (value.kind == Expr::Call && !local_root(value.text)) {
+        if (value.kind == Expr::Call && !scopes.HasLocalRoot(value.text)) {
             const auto fn = functions.find(value.text);
             return fn != functions.end() && fn->second->generics.empty() &&
                    accepts(fn->second->result);
@@ -12511,7 +12503,7 @@ class Checker : private FunctionContext {
                !base->args.empty()) {
             base = base->args[0].get();
         }
-        if (base->kind != Expr::Call || local_root(base->text)) {
+        if (base->kind != Expr::Call || scopes.HasLocalRoot(base->text)) {
             return false;
         }
         const auto* f = find_function(base->text, base->span);
@@ -12695,7 +12687,7 @@ class Checker : private FunctionContext {
     // `atomic::fence(.acquire)` / `atomic::compiler_fence(.seq_cst)`; false for any other call.
     // H4.2b (D867): also the bare `fence(..)` after `import std::atomic::fence;`.
     bool atomic_fence(E& e) {
-        if (local_root(e->text)) {
+        if (scopes.HasLocalRoot(e->text)) {
             return false;
         }
         std::string name;
@@ -12928,7 +12920,7 @@ class Checker : private FunctionContext {
     // R6a.7 slice 3: the `c enum` a path prefix names (`Status`, `m::Status`), else null. No
     // failure on a non-type prefix (`local.field`), so Name checking may ask first.
     const Structure* c_enum_named(const std::string& name) {
-        if (name.empty() || local_root(name)) {
+        if (name.empty() || scopes.HasLocalRoot(name)) {
             return nullptr;
         }
         const Module* target = &module;
@@ -13047,7 +13039,7 @@ class Checker : private FunctionContext {
     // RF1.j (F-013): a Call `E.v.m` / `q::E.v.m` whose `E.v` is a payload-less variant of a
     // (non-generic) enum or a `c enum` member, and no function has that name.
     bool payloadless_variant_receiver(const Expr& e) {
-        if (e.type_args || local_root(e.text) || functions.contains(e.text)) {
+        if (e.type_args || scopes.HasLocalRoot(e.text) || functions.contains(e.text)) {
             return false;
         }
         const auto last = e.text.find_last_of('.');
@@ -13090,7 +13082,7 @@ class Checker : private FunctionContext {
         if (!e.module_segments) {
             const auto item = unit.imported_symbols.find(receiver);
             return item != unit.imported_symbols.end() &&
-                   item->second.kind == Unit::ImportedSymbol::Constant && !local_root(e.text) &&
+                   item->second.kind == Unit::ImportedSymbol::Constant && !scopes.HasLocalRoot(e.text) &&
                    !static_bound_param(e.text);
         }
         if (static_cast<size_t>(std::ranges::count(receiver, '.')) != e.module_segments) {
@@ -13104,13 +13096,13 @@ class Checker : private FunctionContext {
     bool constant_receiver(const std::string& text) {
         bool raw = false;
         const auto suffix = read_suffix(text, raw);
-        return suffix && text.size() > suffix && !local_root(text) &&
+        return suffix && text.size() > suffix && !scopes.HasLocalRoot(text) &&
                c_enum_member(text.substr(0, text.size() - suffix), {}).first;
     }
     std::optional<Type> distinct_conversion_type(const Expr& e) {
         bool raw = false;
         if (const auto from = from_suffix(e.text, raw); e.kind == Expr::Call && !e.type_args &&
-                                                        from && !local_root(e.text) &&
+                                                        from && !scopes.HasLocalRoot(e.text) &&
                                                         !functions.contains(e.text)) {
             Type d =
                 ResolveType(program, unit, Type{e.text.substr(0, e.text.size() - from)}, e.span);
@@ -13125,7 +13117,7 @@ class Checker : private FunctionContext {
         std::optional<Type> receiver;
         if (const auto repr = read_suffix(e.text, raw);
             e.kind == Expr::Call && e.args.empty() && repr &&
-            (local_root(e.text) || constant_receiver(e.text) ||
+            (scopes.HasLocalRoot(e.text) || constant_receiver(e.text) ||
              (raw && payloadless_variant_receiver(e)))) {
             auto object = make_expr();
             object->kind = Expr::Name;
@@ -13155,7 +13147,7 @@ class Checker : private FunctionContext {
     bool distinct_conversion(E& e) {
         bool raw = false;
         if (const auto from = from_suffix(e->text, raw); e->kind == Expr::Call && !e->type_args &&
-                                                         from && !local_root(e->text) &&
+                                                         from && !scopes.HasLocalRoot(e->text) &&
                                                          !functions.contains(e->text)) {
             const Type d = ResolveType(program, unit,
                                         Type{e->text.substr(0, e->text.size() - from)}, e->span);
@@ -13234,7 +13226,7 @@ class Checker : private FunctionContext {
     // module alias as a type would fail E0100.
     bool static_eq_candidate(const E& e) {
         if (!e->text.ends_with(".eq") || e->text.size() <= 3 || e->type_args ||
-            local_root(e->text) || functions.contains(e->text)) {
+            scopes.HasLocalRoot(e->text) || functions.contains(e->text)) {
             return false;
         }
         const auto member = FindModuleMember(program, unit, e->text);
@@ -13316,7 +13308,7 @@ class Checker : private FunctionContext {
     // `T.from_be(v)` / `T.from_le(v)` / `T.from_{le,be,ne}_bytes(b)` with T an integer type
     // name: {T, the member}, else nothing.
     std::optional<std::pair<Type, std::string>> int_static(const Expr& e) const {
-        if (!simple_type_member_call(e) || e.type_args || local_root(e.text)) {
+        if (!simple_type_member_call(e) || e.type_args || scopes.HasLocalRoot(e.text)) {
             return std::nullopt;
         }
         const auto dot = e.text.find('.');
@@ -13586,7 +13578,7 @@ class Checker : private FunctionContext {
     // `f32x4.splat(x)` / `f32x4.from_array(a)` / `f32x4.load(xs, i)`: {the Simd type, the
     // member}, else nothing.
     std::optional<std::pair<Type, std::string>> simd_static(const Expr& e) const {
-        if (!simple_type_member_call(e) || e.type_args || local_root(e.text)) {
+        if (!simple_type_member_call(e) || e.type_args || scopes.HasLocalRoot(e.text)) {
             return std::nullopt;
         }
         const auto dot = e.text.find('.');
@@ -14211,7 +14203,7 @@ class Checker : private FunctionContext {
             validate_meta_annotation_type(ann_type, e->span);
             const auto& arg = e->args[0];
             Function* target_fn = nullptr;
-            if (arg && arg->kind == Expr::Name && !local_root(arg->text)) {
+            if (arg && arg->kind == Expr::Name && !scopes.HasLocalRoot(arg->text)) {
                 target_fn = find_function(arg->text, arg->span);
             }
             if (!target_fn) {
@@ -14273,7 +14265,7 @@ class Checker : private FunctionContext {
     }
     // UA.2 / UA.6: std::meta free builtins.
     std::optional<std::string> meta_builtin_name(const std::string& text) const {
-        if (local_root(text)) {
+        if (scopes.HasLocalRoot(text)) {
             return std::nullopt;
         }
         const auto selected = FindModuleMember(program, unit, text);
@@ -14350,7 +14342,7 @@ class Checker : private FunctionContext {
             validate_meta_annotation_type(ann_type, e->span);
             const auto& arg = e->args[0];
             Function* target_fn = nullptr;
-            if (arg && arg->kind == Expr::Name && !local_root(arg->text)) {
+            if (arg && arg->kind == Expr::Name && !scopes.HasLocalRoot(arg->text)) {
                 target_fn = find_function(arg->text, arg->span);
             }
             if (!target_fn) {
@@ -14773,7 +14765,7 @@ class Checker : private FunctionContext {
         }
         // An import binds by the declaration it names (`import std::memory::size_of;`), exactly
         // like the qualified spelling; a local of that name shadows it.
-        if (local_root(text)) {
+        if (scopes.HasLocalRoot(text)) {
             return std::nullopt;
         }
         auto selected = FindModuleMember(program, unit, text);
@@ -16660,7 +16652,7 @@ class Checker : private FunctionContext {
     // optional itself (`replace(&mut s.item, null)` on a `Token?` field), so peeling `T?` to `T`
     // first would bind `T` to the payload and clash with the arguments.
     bool returns_bare_parameter(const E& e) {
-        if (e->kind != Expr::Call || e->type_args || e->text.empty() || local_root(e->text)) {
+        if (e->kind != Expr::Call || e->type_args || e->text.empty() || scopes.HasLocalRoot(e->text)) {
             return false;
         }
         const auto fn_it = functions.find(e->text);
@@ -16940,12 +16932,12 @@ class Checker : private FunctionContext {
             if (qualified_value_end(e->text) != std::string::npos) {
                 return std::nullopt; // `m::C.x`: typed where it is checked (Name case)
             }
-            if (!local_root(e->text) && !e->type_args) {
+            if (!scopes.HasLocalRoot(e->text) && !e->type_args) {
                 if (const GenericParam* p = const_parameter(program, e->text)) {
                     return *p->const_type;
                 }
             }
-            if (e->text.find('.') != std::string::npos && local_root(e->text)) {
+            if (e->text.find('.') != std::string::npos && scopes.HasLocalRoot(e->text)) {
                 auto dot = e->text.find('.');
                 auto root_expr = make_expr();
                 root_expr->kind = Expr::Name;
@@ -16967,7 +16959,7 @@ class Checker : private FunctionContext {
             return lookup(e->text, e->span).type;
         }
         if (e->kind == Expr::Call &&
-            (e->text.empty() || (e->text.find('.') == std::string::npos && local_root(e->text)))) {
+            (e->text.empty() || (e->text.find('.') == std::string::npos && scopes.HasLocalRoot(e->text)))) {
             // R4d d2: a call through a fn pointer has the pointer's result type.
             std::optional<Type> callee;
             if (e->text.empty()) {
@@ -16980,7 +16972,7 @@ class Checker : private FunctionContext {
         }
         if (e->kind == Expr::Call) {
             auto dot = e->text.find_last_of('.');
-            if (dot != std::string::npos && local_root(e->text)) {
+            if (dot != std::string::npos && scopes.HasLocalRoot(e->text)) {
                 auto object = make_expr();
                 object->kind = Expr::Name;
                 object->text = e->text.substr(0, dot);
@@ -17515,7 +17507,7 @@ class Checker : private FunctionContext {
         E receiver;
         E chain;
         if (is_format) {
-            if (e->args.size() != 1 || !text_operand(*e->args[0]) || local_root(e->text)) {
+            if (e->args.size() != 1 || !text_operand(*e->args[0]) || scopes.HasLocalRoot(e->text)) {
                 return false;
             }
             format_type_prefix = e->text.substr(0, dot);
@@ -17529,7 +17521,7 @@ class Checker : private FunctionContext {
             receiver->span = span;
             chain = std::move(e->args[0]);
         } else if (dotted) {
-            if (e->args.size() != 1 || !text_operand(*e->args[0]) || !local_root(e->text)) {
+            if (e->args.size() != 1 || !text_operand(*e->args[0]) || !scopes.HasLocalRoot(e->text)) {
                 return false;
             }
             E probe = dotted_receiver();
@@ -18590,7 +18582,7 @@ class Checker : private FunctionContext {
                     return;
                 }
             }
-            if (!local_root(e->text) && !e->type_args) {
+            if (!scopes.HasLocalRoot(e->text) && !e->type_args) {
                 if (const GenericParam* p = const_parameter(program, e->text)) {
                     e->type = *p->const_type;
                     e->symbol = -1;
@@ -18798,7 +18790,7 @@ class Checker : private FunctionContext {
             if (constant_initializer) {
                 // Signatures are not resolved yet while constants are checked: resolve the
                 // callee name only, so unknown functions keep E0100.
-                if (e->kind == Expr::Call && !local_root(e->text) &&
+                if (e->kind == Expr::Call && !scopes.HasLocalRoot(e->text) &&
                     !find_function(e->text, e->span)) {
                     fail_lookup(program, unit, e->text, e->span, MissingLookup::Function);
                 }
@@ -18850,7 +18842,7 @@ class Checker : private FunctionContext {
                  fast_math_call(e) || meta_builtin(e))) {
                 break;
             }
-            if (e->kind == Expr::Call && e->text == "static_assert" && !local_root(e->text)) {
+            if (e->kind == Expr::Call && e->text == "static_assert" && !scopes.HasLocalRoot(e->text)) {
                 // D670: a module item or block statement only, never a value.
                 if (e.get() != assert_statement) {
                     s.fail("E0102",
@@ -18862,7 +18854,7 @@ class Checker : private FunctionContext {
                 static_assertion(e, true);
                 break;
             }
-            if (e->kind == Expr::Call && e->text == "assert" && !local_root(e->text) &&
+            if (e->kind == Expr::Call && e->text == "assert" && !scopes.HasLocalRoot(e->text) &&
                 !functions.contains("assert")) {
                 assertion(e);
                 break;
@@ -18886,7 +18878,7 @@ class Checker : private FunctionContext {
                 e->kind = Expr::MethodCall;
                 e->args.insert(e->args.begin(), std::move(object));
             }
-            if (e->kind == Expr::Call && local_root(e->text) &&
+            if (e->kind == Expr::Call && scopes.HasLocalRoot(e->text) &&
                 e->text.find('.') != std::string::npos) {
                 auto dot = e->text.find_last_of('.');
                 auto object = make_expr();
@@ -19931,7 +19923,7 @@ class Checker : private FunctionContext {
         }
         Expr& call = **slot;
         if (call.kind != Expr::Call || call.args.size() != 1 || !text_operand(*call.args[0]) ||
-            local_root(call.text)) {
+            scopes.HasLocalRoot(call.text)) {
             return false;
         }
         // SA.6 slice 2 (D-C295): the callee declares the rewrite: `@runtime::print("kind")` on a
@@ -21023,7 +21015,7 @@ class Checker : private FunctionContext {
                     mname = st.expr->text;
                 } else if (st.expr->kind == Expr::Call && st.expr->args.empty()) {
                     const auto dot = st.expr->text.rfind('.');
-                    if (dot != std::string::npos && local_root(st.expr->text)) {
+                    if (dot != std::string::npos && scopes.HasLocalRoot(st.expr->text)) {
                         recv_name = st.expr->text.substr(0, dot);
                         mname = st.expr->text.substr(dot + 1);
                     }
@@ -21178,7 +21170,7 @@ class Checker : private FunctionContext {
                 st.const_for->parent_variant_symbol = parent_variant_symbol;
             } else {
                 if (!st.expr || st.expr->kind != Expr::Call || !st.expr->args.empty() ||
-                    local_root(st.expr->text)) {
+                    scopes.HasLocalRoot(st.expr->text)) {
                     s.fail("E0805",
                            "`const for` iterable must be `meta::fields<T>()`, "
                            "`meta::variants<E>()`, `v.fields()`, `meta::methods<T>()`, or "
@@ -21535,23 +21527,6 @@ class Checker : private FunctionContext {
         }
         return parts;
     }
-    template <typename Declaration>
-    const Unit* unit_owning(const Declaration& declaration,
-                            std::vector<Declaration> Module::* members) const {
-        if constexpr (std::is_same_v<Declaration, Function>) {
-            if (program.check_index && members == &Module::functions) {
-                return program.check_index->Declarations().UnitFor(&declaration);
-            }
-        }
-        for (const auto& candidate : program.units) {
-            const auto& list = candidate->module.*members;
-            if (!list.empty() && &declaration >= list.data() &&
-                &declaration < list.data() + list.size()) {
-                return candidate.get();
-            }
-        }
-        return nullptr;
-    }
     std::optional<SymbolReference> index_nominal(const std::string& name) {
         Module* target = &module;
         auto member = name;
@@ -21613,7 +21588,7 @@ class Checker : private FunctionContext {
         std::string prefix;
         for (size_t i = 0; i + 1 < parts.size(); ++i) {
             prefix += (i ? "." : "") + parts[i];
-            if (local_root(prefix)) {
+            if (scopes.HasLocalRoot(prefix)) {
                 break;
             }
             if (auto* target = ExactModule(program, unit, prefix)) {
@@ -21647,7 +21622,7 @@ class Checker : private FunctionContext {
         if (auto selected = FindModuleMember(program, unit, e.text)) {
             for (const auto& constant : selected->first->constants) {
                 if (constant.name == selected->second) {
-                    if (const auto* owner = unit_owning(constant, &Module::constants)) {
+                    if (const auto* owner = FindDeclarationOwner(program, constant)) {
                         IndexLink(program, s, segments.back(), describe(*owner, constant));
                     }
                 }
@@ -21712,7 +21687,7 @@ class Checker : private FunctionContext {
                 instance && !e.args.empty() ? e.args[0].get() : nullptr);
             return;
         }
-        const auto* owner = unit_owning(f, &Module::functions);
+        const auto* owner = FindDeclarationOwner(program, f);
         if (!owner) {
             for (const auto& cand : program.units) {
                 for (const auto& sm : cand->module.synthesized_methods) {
@@ -21771,7 +21746,7 @@ class Checker : private FunctionContext {
         }
         for (size_t i = 0; i < segments.size(); ++i) {
             prefix += (i ? "." : "") + names[i];
-            if (local_root(prefix)) {
+            if (scopes.HasLocalRoot(prefix)) {
                 return;
             }
             if (auto* target = ExactModule(program, unit, prefix)) {
@@ -22102,7 +22077,7 @@ class Checker : private FunctionContext {
         if (e.kind == Expr::MethodCall && e.text == "raw") {
             return true;
         }
-        if (e.kind == Expr::Call && !local_root(e.text)) {
+        if (e.kind == Expr::Call && !scopes.HasLocalRoot(e.text)) {
             if (e.text.ends_with(".raw") || e.text.ends_with(".from_raw")) {
                 return true;
             }
