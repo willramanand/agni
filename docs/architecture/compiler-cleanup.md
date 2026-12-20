@@ -121,11 +121,24 @@ retires the worker. A disconnected stream is a valid original state.
 | Nested project compilation and runner closures | `cli/project_build`, `cli/test_command`, `cli/program_run` and `cli/package_command` | `project-dispatch`, project and C++ artifact tests |
 | Single parser implementation | Syntax entry, lexer, cursor, declarations, expressions, statements, annotations and types | `type-parser`, diagnostic and language inventories, AST codec |
 | Implicit owner substitution state and ad hoc phase iteration | Scoped owner rewrites under `sema/generics` and unit selection under `sema/passes` | Signature, declaration index, interface and phase visit tests |
+| Duplicate build ID consumers | `driver/identity_record` defines one build constant and the retained executable section | [Build identity](build-identity.md), executable reader and daemon worker tests |
+| Validation, code generation and storage in one attempt | `driver/artifact_validation` checks the store and required products. `driver/emit_batch` joins the workers before `driver/artifact_publication` publishes completed objects. | `cgu-artifacts`, incremental, interrupted build and stale object checks |
+| Linker arguments and product placement inside the file compiler | `driver/link_runtime`, `driver/shared_dependencies`, `driver/link_inputs`, `driver/native_command` and `driver/link_publication` | Link line, debug output, shared library, notices and cache hit tests |
+| Daemon syntax payload inside cache management | The `agni_syntax_codec` library owns the version 6 reader and writer. The test target owns the equivalence predicate. | `syntax-codec-wire` and malformed input coverage |
+| LLVM contexts and target reuse | [LLVM backend](llvm-backend.md) owns the sink, module sections, emission and target leases | `llvm-emission`, `llvm-sink-resources`, sink comparison shards |
 
 The source plan owns the graph borrowed by the no-op request. Keep that plan
 alive through emission and publication. Resolve native CPU details only on a
 miss. Preserve the existing runtime, link and input-manifest identity domains.
 See [control signals](compiler-outcomes.md) for recovery and cleanup ownership.
+
+The file attempt owns the output lock. After emission, publish stored objects
+before linking, keeping staged paths if storage fails. Record the executable
+before its rename. Write build metadata, object records, requested headers
+and summaries before the input manifest. Release staging before releasing
+the lock. The daemon may then keep the fingerprints and source digests.
+If a body was skipped and the required object misses, unwind and retry the
+entire attempt without summaries before writing anything from that attempt.
 
 ## Verification checkpoints
 
@@ -148,9 +161,13 @@ These are intermediate results. Repeat the affected checks after integration.
 | Registry at `1e2f1db4e` | Windows Release configured 603 tracked compiler files, 124 targets, 397 commands and 926 identity inputs. | Source checks found 579 inputs, 41 owners, 3,043 edges and 50 explicit migration exceptions. Verify resolved dependencies after building. |
 | Output protection | Both Windows entry points previously replaced an embedded asset with a depfile. The corrected scratch builds preserved it, an imported file and its hard link. | A distinct existing file of equal size remained writable. Repeat after integration. |
 | C++ project cache | The project probe added a second C++ marker to the sanitizer key. The file compiler already records linkage independently. | Affected Windows and Linux tests reproduced the missed hit and missing sidecar. Focused relinks passed after removing the extra marker. |
+| Integrated Windows build at `92a539eca` | 616 tracked files, 126 targets, 408 commands, 939 identity inputs. All 317 compiler objects reconciled. | 592 inputs, 41 owners, 3,139 edges, 50 exceptions. The slow borrowing comparison passed. |
+| Linux IR comparison | Six of eight shards passed at `bcdb604ac`. Both failed shards passed at `81d06e833`. | Shard 3 exposed a no-source diagnostic fixture and a separate build failure before IR injection. The latter passed in isolation on the original binary. Shard 5 exposed a missing cell diagnostic hint. Repeat the complete set on the final build. |
+| Source graph at `cf75ef87f` | Windows Release configured 772 tracked files, 148 targets, 495 commands and 1,092 identity inputs. All 14 graph and five layer fixtures passed. | 745 inputs, 42 owners, 4,047 edges and 45 exceptions. Configuration only. |
+| Baseline corrections | Restored the `Cell.get` diagnostic hint, split project and file routing checks, and included the console helper in the exact Windows symbol set. | The Windows HTTP redirect, string differential and TCP cancellation cases passed isolated reruns. The cancellation case originally took 286 ms against a 50 ms bound. Keep the original bound. |
 
-The archived Windows baseline also timed out on vendor curl and project
-shard 2. Conformance shard 2 found the stale architecture table described
+The archived Windows baseline also timed out on vendor curl, ngtcp2,
+bindings and project shard 2. Conformance shard 2 found the stale architecture table described
 above. An unlabelled build benchmark started in the baseline selection and
 was stopped. Exclude `bench-builds` explicitly from functional runs.
 
