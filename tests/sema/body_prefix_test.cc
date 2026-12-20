@@ -5,7 +5,7 @@
 #include <string_view>
 
 #include "checked_module.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/check_program.h"
@@ -22,13 +22,11 @@ void CheckPrefix(std::string_view fragment, std::string_view code = {},
   program.units.push_back(testing::ParseModule(
       std::string(fragment) + std::string(kBodies), "test", false));
   program.order = {0};
-  bool stopped = false;
-  try {
-    check(program, false);
-  } catch (const Stop&) {
-    stopped = true;
-  }
+  ClearThreadBail();
+  check(program, false);
   const auto& source = *program.units.at(0)->source;
+  const bool stopped = !source.diagnostics.empty();
+  ClearThreadBail();
   Require(
       program.type_parameters == nullptr && program.checking_unit == nullptr,
       "leaked declaration or unit scope");

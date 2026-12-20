@@ -7,6 +7,7 @@
 #include <thread>
 #include <utility>
 
+#include "diagnostics/recovery.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/body/instance_request.h"
@@ -34,11 +35,11 @@ void TestWorkerLifetime() {
   context.base_alias_result_positions = SIZE_MAX - 2;
   context.delta_alias_result_positions = 4;
   Require(
-      ActiveWorkerLayouts() == nullptr && &ActiveUnitSource(home) == &canonical,
+      ActiveWorkerLayouts() == nullptr && ActiveUnitSource(home) == &canonical,
       "serial source routed to worker");
   {
     const ScopedWorkerContext install(context);
-    Require(&ActiveUnitSource(home) == &worker &&
+    Require(ActiveUnitSource(home) == &worker &&
                 ActiveWorkerLayouts() == &context.layout_cache,
             "worker did not own diagnostics and layouts");
     Require(ActiveAliasResultPositions(program) == SIZE_MAX,
@@ -49,21 +50,21 @@ void TestWorkerLifetime() {
     bool separate = false;
     std::thread sibling([&] {
       separate = ActiveWorkerLayouts() == nullptr &&
-                 &ActiveUnitSource(home) == &canonical;
+                 ActiveUnitSource(home) == &canonical;
     });
     sibling.join();
     Require(separate, "worker context leaked across threads");
     BodyCheckContext nested;
-    bool deferred = false;
-    try {
+    ClearThreadBail();
+    {
       const ScopedWorkerContext inner(nested);
       DeferredInstanceRequest request;
       request.kind = DeferredInstanceRequest::Kind::kTuple;
       request.canonical_key = "T";
       DeferInstanceTask(std::move(request));
-    } catch (const DeferBodyTask&) {
-      deferred = true;
     }
+    const bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+    ClearThreadBail();
     Require(deferred && nested.miss_request &&
                 nested.miss_request->kind ==
                     DeferredInstanceRequest::Kind::kTuple &&
@@ -73,16 +74,16 @@ void TestWorkerLifetime() {
     Require(ActiveWorkerLayouts() == &context.layout_cache,
             "unwinding failed to restore outer worker");
     context.miss_request.emplace();
-    try {
-      (void)ActiveUnitSource(other);
-      throw std::runtime_error("foreign diagnostic did not defer");
-    } catch (const DeferBodyTask&) {
-      Require(context.defer_non_instance && !context.miss_request,
-              "foreign source retained a stale request");
-    }
+    ClearThreadBail();
+    Require(ActiveUnitSource(other) == nullptr &&
+                CurrentThreadBail() == ThreadBailKind::kDeferred,
+            "foreign diagnostic did not defer");
+    ClearThreadBail();
+    Require(context.defer_non_instance && !context.miss_request,
+            "foreign source retained a stale request");
   }
   Require(ActiveWorkerLayouts() == nullptr &&
-              &ActiveUnitSource(home) == &canonical &&
+              ActiveUnitSource(home) == &canonical &&
               ActiveAliasResultPositions(program) == 17,
           "serial context not restored");
 }

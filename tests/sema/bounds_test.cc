@@ -61,12 +61,10 @@ void TestLocalBounds() {
                 local.diagnostics[0].message == "duplicate bound 'Copy'" &&
                 unit.source->diagnostics.empty(),
             "worker wrote a bound diagnostic to the shared source");
-    bool deferred = false;
-    try {
-      AssociatedTypeBound(program, unit, associated);
-    } catch (const DeferBodyTask&) {
-      deferred = true;
-    }
+    ClearThreadBail();
+    (void)AssociatedTypeBound(program, unit, associated);
+    const bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+    ClearThreadBail();
     Require(
         deferred && context.defer_non_instance && !associated.bound_resolved,
         "worker mutated the associated bound cache");

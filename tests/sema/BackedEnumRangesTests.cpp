@@ -7,7 +7,7 @@
 
 #include "checked_module.h"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/program.h"
 #include "sema/check_program.h"
 #include "source/source_file.h"
@@ -30,13 +30,9 @@ auto CheckFixture(std::string_view body) -> std::vector<Diagnostic>
     Program program;
     program.units.push_back(testing::ParseModule(body, "local", false));
     program.order = {0};
-    try
-    {
-        check(program, false);
-    }
-    catch (const Stop&)
-    {
-    }
+    ClearThreadBail();
+    check(program, false);
+    ClearThreadBail();
     return program.units.front()->source->diagnostics;
 }
 

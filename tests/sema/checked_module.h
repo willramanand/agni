@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/ast.h"
 #include "model/program.h"
 #include "model/unit.h"
@@ -47,12 +47,10 @@ inline Program CheckModule(std::string_view body, bool expect_error = false,
   program.units.push_back(ParseModule(body, module_name, shipped_std));
   program.order = {0};
   auto& unit = *program.units[0];
-  bool stopped = false;
-  try {
-    check(program, false);
-  } catch (const Stop&) {
-    stopped = true;
-  }
+  ClearThreadBail();
+  check(program, false);
+  const bool stopped = !unit.source->diagnostics.empty();
+  ClearThreadBail();
   Require(stopped == expect_error &&
               unit.source->diagnostics.size() == (expect_error ? 1u : 0u),
           "unexpected diagnostic count");

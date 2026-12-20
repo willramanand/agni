@@ -106,14 +106,14 @@ void TestBudgets() {
   result.next_local_symbol = 20;
   BodyCheckContext context;
   context.result = &result;
-  bool deferred = false;
-  try {
+  ClearThreadBail();
+  {
     const ScopedWorkerContext worker(context);
     Require(symbols.FreshId({}) == 20, "worker ignored private interval");
-    symbols.FreshId({});
-  } catch (const DeferBodyTask&) {
-    deferred = true;
+    Require(symbols.FreshId({}) == -1, "worker exhaustion returned valid id");
   }
+  const bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+  ClearThreadBail();
   Require(deferred && context.defer_non_instance &&
               result.symbol_budget_exhausted &&
               result.next_local_symbol == 21 && symbols.NextId() == INT32_MAX &&

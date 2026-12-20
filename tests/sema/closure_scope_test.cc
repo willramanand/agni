@@ -117,7 +117,6 @@ int main() {
   try {
     crux::TestPooledScopes();
     crux::TestUnwind<crux::Stop>();
-    crux::TestUnwind<crux::DeferBodyTask>();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

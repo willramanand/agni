@@ -122,46 +122,34 @@ void TestSafetyCutoff()
     const auto k_Limit = error_limit();
     Require(k_Limit > 0, "cutoff test requires the default error limit");
     source.diagnostics.resize(k_Limit - 1);
-    const auto k_Finished = recover(source,
-                                    [&]
-                                    {
-                                        CheckConformanceSafety(source, false, raw, {0, 8});
-                                    });
-    Require(k_Finished && source.diagnostics.size() == k_Limit && source.diagnostics.back().code == "E0422",
+    const auto k_Finished = RecoverNonThrowing(source,
+                                               [&]
+                                               {
+                                                   CheckConformanceSafety(source, false, raw, {0, 8});
+                                               });
+    Require(k_Finished.ok && source.diagnostics.size() == k_Limit && source.diagnostics.back().code == "E0422",
             "a continued diagnostic triggered the fatal cutoff");
-    bool stopped = false;
-    try
-    {
-        recover(source,
-                [&]
-                {
-                    source.fail("E0102", "later", {1, 3});
-                });
-    }
-    catch (const Stop&)
-    {
-        stopped = true;
-    }
-    Require(stopped && source.diagnostics.size() == k_Limit + 2 && source.diagnostics.back().code == "E0002" &&
-                source.diagnostics.back().span.start == 1 && source.diagnostics.back().span.end == 3,
+    const auto k_Stopped = RecoverNonThrowing(source,
+                                              [&]
+                                              {
+                                                  RecordThreadStop(source, "E0102", "later", {1, 3});
+                                              });
+    ClearThreadBail();
+    Require(k_Stopped.bail == SemaBailKind::kStop && source.diagnostics.size() == k_Limit + 2 &&
+                source.diagnostics.back().code == "E0002" && source.diagnostics.back().span.start == 1 &&
+                source.diagnostics.back().span.end == 3,
             "a subsequent stop did not apply the cutoff at the new failure");
     const std::atomic<bool> k_Cancel = true;
     const CancellationScope k_Scope(&k_Cancel);
     const auto k_Count = last_failure().count;
-    bool cancelled = false;
-    try
-    {
-        recover(source,
-                [&]
-                {
-                    CheckConformanceSafety(source, false, raw, {0, 8});
-                });
-    }
-    catch (const AnalysisCancelled&)
-    {
-        cancelled = true;
-    }
-    Require(cancelled && last_failure().count == k_Count && source.diagnostics.size() == k_Limit + 2,
+    const auto k_Cancelled = RecoverNonThrowing(source,
+                                                [&]
+                                                {
+                                                    CheckConformanceSafety(source, false, raw, {0, 8});
+                                                });
+    ClearThreadBail();
+    Require(k_Cancelled.bail == SemaBailKind::kCancelled && last_failure().count == k_Count &&
+                source.diagnostics.size() == k_Limit + 2,
             "cancelled registration recorded a marker error");
 }
 

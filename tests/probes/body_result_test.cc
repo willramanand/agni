@@ -235,7 +235,8 @@ void RunParityCheck(size_t jobs, std::string& out_serialized) {
 
         if (!br.key.is_synthesized && br.key.unit_index == 2 &&
             br.key.decl_index == 2) {
-          throw Stop{};
+          SetThreadBail(ThreadBailKind::kStop);
+          return;
         }
       },
       &raw_results,
@@ -324,27 +325,41 @@ static int RunProbe() {
       disabled.Workers(16) == 1 && resumed.Workers(16) == 8 &&
           resumed.Workers(3) == 3 && resumed.Workers(0) == 1,
       "request worker selection changed after the environment was restored");
-  // 4. Verify non-Stop exception rethrows deterministically.
+  // 4. Verify non-throwing ThreadBail kinds (kStop, kDeferred, kCancelled)
+  // propagate cleanly through RunParallelBodyChecks without throwing.
   BuiltFixture err_fix = MakeProgram();
   auto err_keys_res = PlanBodyTasks(err_fix.program, {0}, 100, 16, false);
   Require(err_keys_res.has_value(), "PlanBodyTasks err_fix failed");
   std::vector<BodyTaskKey> err_keys = std::move(*err_keys_res);
-  bool caught_runtime = false;
-  try {
-    (void)RunParallelBodyChecks(err_fix.program, err_keys,
-                                ReadBodyWorkerPolicy(4), [](BodyResult& br) {
-                                  if (br.key.decl_index == 2) {
-                                    throw std::runtime_error("boom_l4_10");
-                                  }
-                                });
-  } catch (const std::runtime_error& e) {
-    caught_runtime = std::string(e.what()) == "boom_l4_10";
+  ClearThreadBail();
+  std::vector<BodyResult> bail_results;
+  const BodyMergeStats bail_stats = RunParallelBodyChecks(
+      err_fix.program, err_keys, ReadBodyWorkerPolicy(4),
+      [](BodyResult& br) {
+        if (br.key.decl_index == 0) {
+          SetThreadBail(ThreadBailKind::kStop);
+        } else if (br.key.decl_index == 1) {
+          SetThreadBail(ThreadBailKind::kDeferred);
+        } else if (br.key.decl_index == 2) {
+          SetThreadBail(ThreadBailKind::kCancelled);
+        }
+      },
+      &bail_results);
+  Require(CurrentThreadBail() == ThreadBailKind::kNone,
+          "worker bail leaked onto caller thread");
+  Require(bail_stats.stopped_count == 2,
+          "expected kStop and kCancelled tasks to record stopped");
+  for (const auto& br : bail_results) {
+    if (br.key.decl_index == 0 || br.key.decl_index == 2) {
+      Require(br.stopped, "expected kStop/kCancelled task to record stopped");
+    } else if (br.key.decl_index == 1) {
+      Require(!br.stopped, "expected kDeferred task to stay non-stopped");
+    }
   }
-  Require(caught_runtime, "non-Stop worker exception was not rethrown");
 
   std::printf(
       "ok l4_10_body_result (tasks=%zu, jobs=1_eq_8, symbol_bounds, "
-      "kill_switch, rethrow)\n",
+      "kill_switch, thread_bail)\n",
       err_keys.size());
   return 0;
 }

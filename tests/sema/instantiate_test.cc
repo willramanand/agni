@@ -51,13 +51,13 @@ void TestConstruction() {
           "unfinished instance escaped");
   BodyCheckContext context;
   context.speculative = true;
-  bool deferred = false;
-  try {
+  ClearThreadBail();
+  {
     const ScopedWorkerContext worker(context);
-    InstantiateType(program, &box, nullptr, {Type{"u64"}}, &unit, {});
-  } catch (const DeferBodyTask&) {
-    deferred = true;
+    (void)InstantiateType(program, &box, nullptr, {Type{"u64"}}, &unit, {});
   }
+  const bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+  ClearThreadBail();
   Require(deferred && context.miss_request &&
               context.miss_request->args.at(0).name == "u64" &&
               program.instance_name_bytes == bytes,
@@ -99,8 +99,8 @@ void TestFailureContext() {
   Source caller;
   source.text = "field";
   caller.text = "use";
-  bool stopped = false;
-  try {
+  ClearThreadBail();
+  {
     const DeprecatedOwnerGuard owner(&source);
     const DeprecatedOwnerGuard nested(nullptr);
     const DeprecatedSuppressGuard suppress;
@@ -110,9 +110,9 @@ void TestFailureContext() {
             "nested owner lost");
     const VoidResultUse callback(program, caller, {1, 2}, nullptr, nullptr);
     VoidResultUse::Fail(program, source, {2, 3}, ValueRequirement::Field);
-  } catch (const Stop&) {
-    stopped = true;
   }
+  bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(stopped && !DeprecatedSuppressGuard::Suppressed() &&
               !DeprecatedOwnerGuard::Owner(),
           "deprecation scope leak");
@@ -121,12 +121,10 @@ void TestFailureContext() {
               caller.diagnostics[0].related.size() == 1 &&
               source.diagnostics.empty(),
           "error routed to wrong site");
-  stopped = false;
-  try {
-    VoidResultUse::Fail(program, source, {2, 3}, ValueRequirement::Field);
-  } catch (const Stop&) {
-    stopped = true;
-  }
+  ClearThreadBail();
+  VoidResultUse::Fail(program, source, {2, 3}, ValueRequirement::Field);
+  stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+  ClearThreadBail();
   Require(stopped && source.diagnostics.size() == 1 &&
               source.diagnostics[0].message ==
                   "struct fields cannot have type void",

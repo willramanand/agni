@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/generic_param.h"
@@ -46,15 +46,10 @@ void TestConstantClaims()
     const std::vector<GenericParam> k_Outer(1);
     const TypeParameters k_Parameters(program, k_Outer);
     AssociatedConstants claims;
-    bool failed = false;
-    try
-    {
-        claims.Check(program, unit, &unit, interface, "S", "test.S", "test", {1, 2});
-    }
-    catch (const Stop&)
-    {
-        failed = true;
-    }
+    ClearThreadBail();
+    claims.Check(program, unit, &unit, interface, "S", "test.S", "test", {1, 2});
+    const bool failed = HasThreadBail();
+    ClearThreadBail();
     Require(failed && unit.source->diagnostics.at(0).code == "E0901" && !constant.resolved &&
                 program.type_parameters == &k_Outer,
             "failed constant resolution leaked declaration scope");
@@ -75,16 +70,13 @@ void TestOperationReadiness()
     context.program = &program;
     context.unit = &unit;
     context.task_source = &source;
-    bool deferred = false;
-    try
+    ClearThreadBail();
     {
         const ScopedWorkerContext k_Worker(context);
         EnsureAsyncOperation(program, unit, source, function);
     }
-    catch (const DeferBodyTask&)
-    {
-        deferred = true;
-    }
+    const bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+    ClearThreadBail();
     Require(deferred && context.defer_non_instance && !function.async_op && program.structures->size() == k_Count &&
                 source.diagnostics.empty(),
             "speculative operation miss mutated canonical state");

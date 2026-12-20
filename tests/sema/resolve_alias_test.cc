@@ -77,13 +77,13 @@ void TestWorkerReplay() {
   TypeAlias alias;
   alias.name = "Leaf";
   alias.target = Type{"u32"};
-  bool deferred = false;
-  try {
+  ClearThreadBail();
+  {
     const ScopedWorkerContext worker(context);
     ResolveAlias(program, unit, alias);
-  } catch (const DeferBodyTask&) {
-    deferred = true;
   }
+  const bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+  ClearThreadBail();
   Require(deferred && context.defer_non_instance && !alias.active &&
               !alias.poisoned && !alias.resolved,
           "worker mutated unresolved alias state");

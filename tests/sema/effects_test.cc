@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/body_effects.h"
 #include "model/body_summaries.h"
 #include "model/program.h"
@@ -27,13 +27,11 @@ void CheckEffects(std::string_view body,
   summaries.read = false;
   summaries.Begin(program);
   program.body_summaries = &summaries;
-  bool stopped = false;
-  try {
-    check(program, false);
-  } catch (const Stop&) {
-    stopped = true;
-  }
+  ClearThreadBail();
+  check(program, false);
   const auto& diagnostics = program.units.at(0)->source->diagnostics;
+  const bool stopped = !diagnostics.empty();
+  ClearThreadBail();
   Require(stopped == error && diagnostics.size() == (error ? 1u : 0u),
           "unexpected diagnostics during effect recording");
   Require(!error || diagnostics.front().code == "E0100",

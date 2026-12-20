@@ -7,7 +7,7 @@
 
 #include "analysis/recheck.h"
 #include "checked_module.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "language/builtin_roles.h"
 #include "language/lang_items.h"
 #include "model/program.h"
@@ -61,9 +61,10 @@ void TestRootReplacement() {
   // role query distinguish the retired function from its replacement.
   const auto retired = std::exchange(program.units[0], std::move(fresh));
   bool needs_full = false;
-  try {
-    recheck_root(program, false, needs_full);
-  } catch (const Stop&) {
+  ClearThreadBail();
+  recheck_root(program, false, needs_full);
+  if (HasThreadBail() || !program.units[0]->source->diagnostics.empty()) {
+    ClearThreadBail();
     throw std::runtime_error("unchanged contract rejected on root replacement");
   }
   Require(!needs_full && program.units[0]->source->diagnostics.empty(),

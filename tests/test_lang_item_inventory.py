@@ -130,7 +130,7 @@ class LangItemInventory(unittest.TestCase):
         resolver = self.literal_body(source, 'LangItemType' + parameters, 'Type')
         self.assertIn('program.lang_struct(id)', lookup)
         self.assertIn('declaration->type.literal_role()!=spec.literal', lookup)
-        self.assertIn('return RequireLangStruct(program,id,source,span)->type;', resolver)
+        self.assertIn('if(HasThreadBail()||!declaration){return{};}return declaration->type;', resolver)
         for body in (lookup, resolver):
             self.assertNotRegex(body, r'\b(?:canonical_type|CanonicalType)\(|\bType\{')
 

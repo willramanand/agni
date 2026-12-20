@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "checked_module.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/function.h"
 #include "model/generic_param.h"
 #include "model/program.h"
@@ -24,34 +24,34 @@ void TestRestoration() {
   Function plain;
   {
     const TypeParameters outer(program, serial);
-    bool stopped = false;
-    try {
+    ClearThreadBail();
+    {
       const TypeParameters inherited(program, plain);
       Require(ActiveTypeParameters(program) == &serial,
               "nongeneric function erased the outer scope");
       const TypeParameters nested(program, inner);
       Require(ActiveTypeParameters(program) == &inner,
               "serial inner scope missing");
-      throw Stop{};
-    } catch (const Stop&) {
-      stopped = true;
+      SetThreadBail(ThreadBailKind::kStop);
     }
+    const bool stopped = CurrentThreadBail() == ThreadBailKind::kStop;
+    ClearThreadBail();
     Require(stopped && ActiveTypeParameters(program) == &serial,
-            "exception leaked a serial scope");
+            "bail leaked a serial scope");
     BodyCheckContext worker;
     worker.type_parameters = &worker_params;
     {
       const ScopedWorkerContext current(worker);
-      bool deferred = false;
-      try {
+      ClearThreadBail();
+      {
         const TypeParameters nested(program, inner);
         Require(ActiveTypeParameters(program) == &inner &&
                     program.type_parameters == &serial,
                 "worker scope touched serial state");
         DeferNonInstanceTask();
-      } catch (const DeferBodyTask&) {
-        deferred = true;
       }
+      const bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+      ClearThreadBail();
       Require(deferred && ActiveTypeParameters(program) == &worker_params,
               "deferral leaked worker parameters");
     }

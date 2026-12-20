@@ -8,7 +8,7 @@
 #include <utility>
 
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/ast.h"
 #include "model/function.h"
 #include "model/generic_param.h"
@@ -44,10 +44,11 @@ void Require(bool value, const char* message) {
 void ExpectFailure(Program& program, std::string_view code, size_t begin,
                    size_t end, std::string_view message,
                    std::string_view rule = {}) {
-  try {
-    check(program, false);
-  } catch (const Stop&) {
-    const auto& errors = program.units.front()->source->diagnostics;
+  ClearThreadBail();
+  check(program, false);
+  ClearThreadBail();
+  const auto& errors = program.units.front()->source->diagnostics;
+  if (!errors.empty()) {
     Require(errors.size() == 1, "unexpected signature diagnostic count");
     const auto& error = errors.front();
     Require(error.code == code && error.span.start == begin &&

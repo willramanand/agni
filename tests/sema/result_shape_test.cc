@@ -5,6 +5,7 @@
 #include "base/string_hash.h"
 #include "checked_module.h"
 #include "model/declarations.h"
+#include "diagnostics/recovery.h"
 #include "model/program.h"
 #include "model/type.h"
 #include "sema/body/instance_request.h"
@@ -26,8 +27,8 @@ void TestResultShape() {
   worker.speculative = true;
   worker.recording_plain = true;
   worker.current_plain_fn = "caller";
-  bool deferred = false;
-  try {
+  ClearThreadBail();
+  {
     const ScopedWorkerContext scope(worker);
     const EffectCaptureScope outer(program);
     Require(outer.Recorder().has_value(), "outer effect disabled");
@@ -35,10 +36,10 @@ void TestResultShape() {
       const EffectCaptureScope nested(program);
       Require(!nested.Recorder(), "nested effect double-recorded");
     }
-    ResolveResultShape(program, root, result, {});
-  } catch (const DeferBodyTask&) {
-    deferred = true;
+    (void)ResolveResultShape(program, root, result, {});
   }
+  bool deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+  ClearThreadBail();
   Require(deferred && worker.effect_scope_depth == 0 && worker.miss_request &&
               worker.miss_request->kind ==
                   DeferredInstanceRequest::Kind::kResultShape &&
@@ -53,13 +54,13 @@ void TestResultShape() {
               shape.variants[1].fields.size() == 1,
           "wrong result payload or owner");
   program.checking_phase = Program::phase_signatures;
-  deferred = false;
-  try {
+  ClearThreadBail();
+  {
     const ScopedWorkerContext scope(worker);
-    ResolveResultShape(program, lib, result, {});
-  } catch (const DeferBodyTask&) {
-    deferred = true;
+    (void)ResolveResultShape(program, lib, result, {});
   }
+  deferred = CurrentThreadBail() == ThreadBailKind::kDeferred;
+  ClearThreadBail();
   Require(deferred && worker.defer_non_instance && !worker.miss_request &&
               shape.import_phase == Program::phase_bodies,
           "worker changed the earliest import phase");
