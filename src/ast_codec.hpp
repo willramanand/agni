@@ -60,8 +60,4 @@ std::optional<EncodedModuleAst> encode_module_ast(const Module& module);
 // or `SIZE_MAX` to skip upper-bound span checks.
 bool decode_module_ast(std::string_view bytes, size_t source_size, Module& out);
 
-// Compares two parsed Modules field-by-field (including pointed-to `embeds` and `condition_blocks`
-// nodes) and returns true iff they are structurally identical.
-bool parsed_modules_equivalent(const Module& a, const Module& b, std::string* mismatch = nullptr);
-
 } // namespace crux

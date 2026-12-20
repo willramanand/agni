@@ -327,7 +327,8 @@ target_link_libraries(agni-syntax-codec-wire-tests PRIVATE crux_frontend)
 target_compile_options(agni-syntax-codec-wire-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME syntax-codec-wire COMMAND agni-syntax-codec-wire-tests)
 
-add_executable(crux-ast-codec-tests tests/cache/ast_codec_test.cc)
+add_executable(crux-ast-codec-tests tests/cache/ast_codec_test.cc
+  tests/cache/parsed_module_equivalence.cc)
 target_link_libraries(crux-ast-codec-tests PRIVATE crux_frontend crux_noop)
 target_compile_options(crux-ast-codec-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # target.cpp datalayouts vs clang, IrTypes sizes vs LLVM under each (fast-builds step 6).

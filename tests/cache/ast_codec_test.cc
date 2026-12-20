@@ -1,21 +1,19 @@
 #include "ast_codec.hpp"
 
-#include <algorithm>
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <thread>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -23,8 +21,11 @@
 #include "build_cache.hpp"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
+#include "model/annotation.h"
 #include "model/arena.h"
+#include "model/declarations.h"
 #include "model/module.h"
+#include "parsed_module_equivalence.h"
 #include "source/source_file.h"
 #include "syntax/layout.h"
 #include "syntax/lexer.h"
