@@ -35,7 +35,6 @@ src/borrow_ssa.cpp,src/borrow_ssa.cpp,borrow,src/borrow/borrow_ssa.cc,6,all,crux
 src/borrow_ssa.hpp,src/borrow_ssa.hpp,borrow,src/borrow/borrow_ssa.h,6,all,,relocate or retain
 src/borrow_undo.hpp,src/borrow_undo.hpp,borrow,src/borrow/borrow_undo.h,6,all,,relocate or retain
 src/borrow_view.hpp,src/borrow_view.hpp,borrow,src/borrow/borrow_view.h,6,all,,relocate or retain
-src/borrowing.cpp,src/borrowing.cpp,borrow,src/borrow/check_borrows.cc,6,all,crux_frontend,split by responsibility
 src/build_cache.cpp,src/build_cache.cpp,cache,src/cache/build_cache.cc,7,all,crux_frontend,split by responsibility
 src/build_cache.hpp,src/build_cache.hpp,cache,src/cache/build_cache.h,7,all,,split by responsibility
 src/builtin_roles.hpp,src/language/builtin_roles.h,language,src/language/builtin_roles.h,3,all,,relocate or retain
@@ -529,3 +528,4 @@ src/borrowing.cpp,src/borrow/transfer.cc,borrow,src/borrow/transfer.cc,6,all,cru
 src/borrowing.cpp,src/borrow/branch_join.cc,borrow,src/borrow/branch_join.cc,6,all,crux_frontend,split by responsibility
 src/borrowing.cpp,src/borrow/replay.h,borrow,src/borrow/replay.h,6,all,,split by responsibility
 src/borrowing.cpp,src/borrow/replay.cc,borrow,src/borrow/replay.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/check_borrows.cc,borrow,src/borrow/check_borrows.cc,6,all,crux_frontend,split by responsibility
