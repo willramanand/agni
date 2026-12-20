@@ -2,10 +2,9 @@
 #define AGNI_SRC_PACKAGE_COFF_RUNTIME_H_
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
-
-#include <filesystem>
 
 namespace crux::project::internal {
 

@@ -1,13 +1,13 @@
 #ifndef AGNI_SRC_PACKAGE_C_IMPORT_TABLE_H_
 #define AGNI_SRC_PACKAGE_C_IMPORT_TABLE_H_
 
+#include <filesystem>
 #include <map>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "package/c_inputs.h"
-#include <filesystem>
 #include "toml_include.hpp"
 
 namespace crux::project::internal {

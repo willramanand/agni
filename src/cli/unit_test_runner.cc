@@ -24,10 +24,10 @@
 #include "cli/relay.h"
 #include "cli/symbolize_support.h"
 #include "diagnostic_render.hpp"
-#include "platform/subprocess.h"
-#include "progress.hpp"
 #include "package/error.h"
 #include "package/features.h"
+#include "platform/subprocess.h"
+#include "progress.hpp"
 #include "support/parse_count.h"
 
 namespace crux::cli {

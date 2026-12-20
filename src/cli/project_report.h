@@ -11,8 +11,8 @@
 
 #include "cli/project_options.h"
 #include "diagnostic_render.hpp"
-#include "platform/subprocess.h"
 #include "package/package_graph.h"
+#include "platform/subprocess.h"
 #include "registry_source.hpp"
 #include "target.hpp"
 #include "upgrade.hpp"

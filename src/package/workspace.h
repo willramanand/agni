@@ -1,12 +1,12 @@
 #ifndef AGNI_SRC_PACKAGE_WORKSPACE_H_
 #define AGNI_SRC_PACKAGE_WORKSPACE_H_
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "package/package_graph.h"
-#include <filesystem>
 
 namespace crux::project::internal {
 
@@ -21,8 +21,8 @@ struct Workspace {
 };
 
 std::filesystem::path LocateGitPackage(const std::filesystem::path& checkout,
-                          const std::string& package_name,
-                          const std::string& url);
+                                       const std::string& package_name,
+                                       const std::string& url);
 
 // Where the lock lives and which member roots it covers (none outside a
 // workspace).
@@ -37,10 +37,11 @@ struct LockScope {
 LockScope FindLockScope(const std::filesystem::path& root,
                         const std::filesystem::path& logical_root = {});
 
-void MemberView(Graph& graph, const std::filesystem::path& root, const LockScope& scope);
+void MemberView(Graph& graph, const std::filesystem::path& root,
+                const LockScope& scope);
 
-void RefuseVirtualRoot(const LockScope& scope, const std::filesystem::path& root,
-                       const char* command);
+void RefuseVirtualRoot(const LockScope& scope,
+                       const std::filesystem::path& root, const char* command);
 
 }  // namespace crux::project::internal
 

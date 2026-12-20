@@ -16,10 +16,10 @@
 #include "cli/project_options.h"
 #include "cli/project_report.h"
 #include "cli/relay.h"
-#include "platform/files.h"
-#include "platform/subprocess.h"
 #include "package/error.h"
 #include "package/features.h"
+#include "platform/files.h"
+#include "platform/subprocess.h"
 #include "protocol/json_string.h"
 #include "support/tool_name.h"
 

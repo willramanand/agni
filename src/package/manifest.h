@@ -1,19 +1,21 @@
 #ifndef AGNI_SRC_PACKAGE_MANIFEST_H_
 #define AGNI_SRC_PACKAGE_MANIFEST_H_
 
+#include <filesystem>
 #include <memory>
 
 #include "git_source.hpp"
 #include "package/dependency_choice.h"
 #include "package/package_graph.h"
-#include <filesystem>
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
 
 Package ReadPackage(
-    GitFetch git_fetch, const std::filesystem::path& root, const std::filesystem::path& workspace,
-    const std::filesystem::path& logical_root = {}, const std::filesystem::path& workspace_logical = {},
+    GitFetch git_fetch, const std::filesystem::path& root,
+    const std::filesystem::path& workspace,
+    const std::filesystem::path& logical_root = {},
+    const std::filesystem::path& workspace_logical = {},
     const toml::table* replacement = nullptr,
     const GitResolverFn* git_resolver = nullptr,
     bool resolve_dependencies = true,

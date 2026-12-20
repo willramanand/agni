@@ -11,13 +11,13 @@
 #include <vector>
 
 #include "package/diagnostic.h"
+#include "package/discovery.h"
 #include "package/document.h"
+#include "package/error.h"
+#include "package/package_graph.h"
 #include "package/paths.h"
 #include "platform/files.h"
 #include "platform/input_limits.h"
-#include "package/discovery.h"
-#include "package/error.h"
-#include "package/package_graph.h"
 #include "toml_include.hpp"
 
 namespace crux::project {

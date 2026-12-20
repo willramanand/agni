@@ -18,9 +18,9 @@
 #include "package/graph_checks.h"
 #include "package/manifest.h"
 #include "package/manifest_section.h"
+#include "package/package_graph.h"
 #include "package/paths.h"
 #include "package/pins.h"
-#include "package/package_graph.h"
 #include "registry_source.hpp"
 #include "toml_include.hpp"
 

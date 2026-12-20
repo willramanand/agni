@@ -9,12 +9,12 @@
 
 #include "git_source.hpp"
 #include "package/c_import_table.h"
+#include "package/c_inputs.h"
 #include "package/diagnostic.h"
+#include "package/discovery.h"
 #include "package/document.h"
 #include "package/lock_format.h"
 #include "package/workspace.h"
-#include "package/c_inputs.h"
-#include "package/discovery.h"
 #include "support/tool_name.h"
 #include "toml_include.hpp"
 

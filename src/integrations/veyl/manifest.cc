@@ -4,8 +4,8 @@
 #include <memory>
 #include <string_view>
 
-#include "package/manifest_section.h"
 #include "package/error.h"
+#include "package/manifest_section.h"
 #include "package/package_graph.h"
 #include "support/generated_source_tree.h"
 #include "toml_include.hpp"

@@ -9,8 +9,8 @@
 
 #include "git_source.hpp"
 #include "package/c_import_table.h"
-#include "package/diagnostic.h"
 #include "package/c_inputs.h"
+#include "package/diagnostic.h"
 #include "package/panic_policy.h"
 #include "target.hpp"
 #include "toml_include.hpp"

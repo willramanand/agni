@@ -1,15 +1,15 @@
 #ifndef AGNI_SRC_LSP_INTERNAL_PROJECT_CONTEXT_H_
 #define AGNI_SRC_LSP_INTERNAL_PROJECT_CONTEXT_H_
 
+#include "lsp/project_navigation.h"
+#include "modules/source_plan.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
-
-#include "lsp/project_navigation.h"
-#include "modules/source_plan.h"
 
 namespace crux::lsp {
 struct ProjectContext {
@@ -37,13 +37,14 @@ struct WorkspacePackage {
     std::string id;
     std::filesystem::path source_root;
     std::unique_ptr<SourcePlan> plan;
-    std::filesystem::path entry; // the package's own entry file (the plan enters at the synthetic one)
+    std::filesystem::path
+        entry; // the package's own entry file (the plan enters at the synthetic one)
 };
 std::vector<WorkspacePackage> workspace_packages(const std::filesystem::path& manifest_root,
                                                  const std::string& entry_name, std::string& note);
 
 // Number of resolution attempts, exposed by agni/stats.
 int64_t project_resolutions();
-}  // namespace crux::lsp
+} // namespace crux::lsp
 
-#endif  // AGNI_SRC_LSP_INTERNAL_PROJECT_CONTEXT_H_
+#endif // AGNI_SRC_LSP_INTERNAL_PROJECT_CONTEXT_H_

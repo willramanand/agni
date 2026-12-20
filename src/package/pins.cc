@@ -9,10 +9,10 @@
 #include <vector>
 
 #include "git_source.hpp"
+#include "package/error.h"
 #include "package/graph_checks.h"
 #include "package/lock_format.h"
 #include "package/paths.h"
-#include "package/error.h"
 #include "registry_source.hpp"
 #include "toml_include.hpp"
 

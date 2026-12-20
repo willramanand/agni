@@ -28,10 +28,10 @@
 #include "cli/unit_test_runner.h"
 #include "daemon.hpp"
 #include "diagnostic_render.hpp"
+#include "package/features.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
 #include "progress.hpp"
-#include "package/features.h"
 #include "support/parse_count.h"
 #include "support/tool_name.h"
 

@@ -7,8 +7,10 @@
 
 namespace crux::project {
 
-// `offline` (RF2.c PK.1): a git dependency missing from the cache is an error, never fetched.
-Graph Resolve(const std::filesystem::path& root, bool locked, bool prepare, bool offline = false,
+// `offline` (RF2.c PK.1): a git dependency missing from the cache is an error,
+// never fetched.
+Graph Resolve(const std::filesystem::path& root, bool locked, bool prepare,
+              bool offline = false,
               const std::filesystem::path& logical_root = {});
 
 void CreateProject(const std::filesystem::path& destination, bool library);

@@ -12,10 +12,10 @@
 #include "hash.hpp"
 #include "integrations/veyl/project_build.h"
 #include "noop.hpp"
-#include "platform/files.h"
-#include "progress.hpp"
 #include "package/error.h"
 #include "package/package_graph.h"
+#include "platform/files.h"
+#include "progress.hpp"
 #include "support/tool_name.h"
 
 namespace crux::cli {

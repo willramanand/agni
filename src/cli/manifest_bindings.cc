@@ -16,11 +16,11 @@
 #include "bind_c/bind_c.hpp"
 #include "bind_c/manifest.hpp"
 #include "hash.hpp"
-#include "platform/files.h"
 #include "package/c_imports.h"
 #include "package/c_inputs.h"
 #include "package/error.h"
 #include "package/package_graph.h"
+#include "platform/files.h"
 #include "support/tool_name.h"
 #include "target.hpp"
 

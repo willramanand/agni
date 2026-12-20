@@ -4,9 +4,9 @@
 
 #include "hash.hpp"
 #include "integrations/veyl/project_build.h"
+#include "package/error.h"
 #include "platform/file_lock.h"
 #include "platform/files.h"
-#include "package/error.h"
 
 namespace crux::project {
 namespace fs = std::filesystem;

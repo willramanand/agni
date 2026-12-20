@@ -8,8 +8,8 @@
 #include <vector>
 
 #include "package/diagnostic.h"
-#include "platform/environment.h"
 #include "package/package_graph.h"
+#include "platform/environment.h"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {

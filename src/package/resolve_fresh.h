@@ -1,15 +1,15 @@
 #ifndef AGNI_SRC_PACKAGE_RESOLVE_FRESH_H_
 #define AGNI_SRC_PACKAGE_RESOLVE_FRESH_H_
 
+#include <filesystem>
 #include <map>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "git_source.hpp"
-#include "package/pins.h"
 #include "package/package_graph.h"
-#include <filesystem>
+#include "package/pins.h"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
@@ -17,7 +17,8 @@ namespace crux::project::internal {
 Graph ResolveFreshGraph(
     GitFetch git_fetch, const std::filesystem::path& root,
     const toml::table* replacement = nullptr,
-    const std::vector<std::filesystem::path>& entries = {}, const std::filesystem::path& replaced = {},
+    const std::vector<std::filesystem::path>& entries = {},
+    const std::filesystem::path& replaced = {},
     const std::filesystem::path& logical_root = {},
     const std::vector<std::filesystem::path>& logical_entries = {},
     const std::map<std::pair<std::string, std::string>, GitKeepPin>* kept_pins =

@@ -1,5 +1,14 @@
 #include "lsp/internal/project_context.h"
 
+#include "lsp/project_navigation.h"
+#include "modules/source_plan.h"
+#include "package/c_imports.h"
+#include "package/error.h"
+#include "package/features.h"
+#include "package/package_graph.h"
+#include "package/resolve.h"
+#include "support/fingerprint.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -12,15 +21,6 @@
 #include <string>
 #include <system_error>
 #include <vector>
-
-#include "lsp/project_navigation.h"
-#include "modules/source_plan.h"
-#include "package/c_imports.h"
-#include "package/error.h"
-#include "package/features.h"
-#include "package/package_graph.h"
-#include "package/resolve.h"
-#include "support/fingerprint.h"
 
 namespace crux::lsp {
 namespace cp = crux::project;
@@ -151,7 +151,7 @@ std::unique_ptr<SourcePlan> plan_for(const cp::Graph& graph, const cp::Package& 
     assign_package_labels(*plan); // hover / diagnostics spell packages by name (D237)
     return plan;
 }
-}  // namespace
+} // namespace
 void forget_project_contexts() {
     auto& cache = context_cache();
     std::lock_guard guard(cache.lock);
@@ -239,4 +239,4 @@ std::vector<WorkspacePackage> workspace_packages(const fs::path& manifest_root,
     }
     return result;
 }
-}  // namespace crux::lsp
+} // namespace crux::lsp

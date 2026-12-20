@@ -9,8 +9,8 @@
 #include <utility>
 
 #include "package/c_import_table.h"
-#include "package/diagnostic.h"
 #include "package/c_inputs.h"
+#include "package/diagnostic.h"
 #include "package/link_inputs.h"
 #include "package/panic_policy.h"
 #include "target.hpp"

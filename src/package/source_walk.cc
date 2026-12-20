@@ -7,8 +7,8 @@
 
 #include "git_source.hpp"
 #include "package/manifest.h"
-#include "package/paths.h"
 #include "package/package_graph.h"
+#include "package/paths.h"
 
 namespace crux::project {
 namespace fs = std::filesystem;

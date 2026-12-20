@@ -13,11 +13,11 @@
 #include <system_error>
 #include <vector>
 
-#include "platform/environment.h"
-#include "platform/files.h"
 #include "package/error.h"
 #include "package/package_graph.h"
 #include "package/source_walk.h"
+#include "platform/environment.h"
+#include "platform/files.h"
 #include "support/tool_name.h"
 
 namespace crux::cli {

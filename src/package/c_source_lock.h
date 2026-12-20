@@ -8,10 +8,11 @@
 
 namespace crux::project {
 
-// VG G3a (PK.2): reads / records `[[c_source]]` rows in agni.lock (format_version 3).
+// VG G3a (PK.2): reads / records `[[c_source]]` rows in agni.lock
+// (format_version 3).
 std::vector<CSourceLock> ReadCSourceLock(const std::filesystem::path& root);
-void RecordCSourceLock(const std::filesystem::path& root, const std::vector<CSourceLock>& current,
-                          bool locked);
+void RecordCSourceLock(const std::filesystem::path& root,
+                       const std::vector<CSourceLock>& current, bool locked);
 
 }  // namespace crux::project
 

@@ -11,9 +11,9 @@
 #include <utility>
 #include <vector>
 
+#include "package/c_inputs.h"
 #include "package/diagnostic.h"
 #include "package/manifest_path_options.h"
-#include "package/c_inputs.h"
 #include "syntax/identifier.h"
 #include "toml_include.hpp"
 

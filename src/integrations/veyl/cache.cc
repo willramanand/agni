@@ -13,9 +13,9 @@
 #include "hash.hpp"
 #include "integrations/veyl/manifest.h"
 #include "lsp_json.hpp"
-#include "platform/files.h"
 #include "package/error.h"
 #include "package/package_graph.h"
+#include "platform/files.h"
 
 namespace crux::project {
 namespace fs = std::filesystem;

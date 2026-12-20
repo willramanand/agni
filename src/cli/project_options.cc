@@ -12,11 +12,11 @@
 #include "diagnostic_render.hpp"
 #include "diagnostics/diagnostic.h"
 #include "noop.hpp"
+#include "package/error.h"
+#include "package/panic_policy.h"
 #include "platform/environment.h"
 #include "platform/process_tuning.h"
 #include "progress.hpp"
-#include "package/error.h"
-#include "package/panic_policy.h"
 #include "support/parse_count.h"
 #include "target.hpp"
 

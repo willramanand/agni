@@ -11,10 +11,10 @@
 #include "cli/compiler_inputs.h"
 #include "cli/project_report.h"
 #include "diagnostic_render.hpp"
-#include "platform/environment.h"
-#include "platform/files.h"
 #include "package/discovery.h"
 #include "package/error.h"
+#include "platform/environment.h"
+#include "platform/files.h"
 
 namespace crux::cli {
 namespace fs = std::filesystem;
