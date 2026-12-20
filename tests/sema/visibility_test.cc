@@ -1,0 +1,149 @@
+#include "sema/visibility.h"
+
+#include <cstddef>
+#include <exception>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+
+#include "checked_module.h"
+#include "diagnostics/stop.h"
+#include "language/lang_items.h"
+#include "model/declarations.h"
+#include "model/module.h"
+#include "model/program.h"
+#include "model/traits.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "sema/body/worker_context.h"
+#include "sema/context.h"
+#include "sema/member_lookup.h"
+#include "sema/types/language_types.h"
+#include "source/source_file.h"
+
+namespace crux {
+namespace {
+using testing::Require;
+
+void TestVisibility() {
+  Program program;
+  program.units.push_back(testing::ParseModule("", "caller", false));
+  program.units.push_back(testing::ParseModule("", "defs", false));
+  auto& caller = *program.units.front();
+  auto& owner = *program.units.back();
+  caller.package_id = "client";
+  owner.package_id = "library";
+  Module::list(owner.module.pkg_only, "item", {});
+  Field field;
+  field.package_only = true;
+  Require(PackageHidden(program, caller, field, "defs") &&
+              !PackageHidden(program, owner, field, "defs") &&
+              !PackageHidden(program, caller, field, "missing"),
+          "package field visibility changed");
+  const CheckIndex index(program);
+  Require(PackageHidden(program, caller, field, "defs"),
+          "indexed field lookup forgot the declaring unit");
+  Source worker_source;
+  worker_source.text = "item";
+  BodyCheckContext context;
+  context.unit = &caller;
+  context.task_source = &worker_source;
+  context.program = &program;
+  const ScopedWorkerContext worker(context);
+  auto hidden = [&]() {
+    try {
+      RequireVisibleMember(program, caller, owner.module, "item", "defs.item",
+                           {0, 4});
+    } catch (const Stop&) {
+      return true;
+    }
+    return false;
+  };
+  Require(hidden() && worker_source.diagnostics.back().code == "E0111" &&
+              worker_source.diagnostics.back().message.find("pub(pkg)") !=
+                  std::string::npos &&
+              caller.source->diagnostics.empty(),
+          "foreign package access did not diagnose in worker buffer");
+  caller.package_id = owner.package_id;
+  Require(!hidden() && !PackageHidden(program, caller, field, "defs"),
+          "same package lost access");
+  caller.package_id = "client";
+  owner.module.add_std_only("item", {});
+  Require(hidden() && worker_source.diagnostics.back().message.find(
+                          "pub(std)") != std::string::npos,
+          "std restriction lost priority");
+  owner.shipped_std = true;
+  caller.shipped_std = true;
+  Require(!hidden() && !PackageHidden(program, caller, field, "defs"),
+          "shipped modules lost shared package identity");
+}
+
+void TestInterfaceLookup() {
+  Program program;
+  program.units.push_back(testing::ParseModule("", "demo", false));
+  auto& unit = *program.units.front();
+  auto& iface = unit.module.interfaces.emplace_back();
+  iface.name = "I";
+  iface.module_name = "demo";
+  const Type spelled{"I"};
+  const Type qualified{"demo.I"};
+  Require(FindWrittenInterface(program, unit, spelled) == &iface &&
+              ReferenceInterface(program, unit, spelled, {}) == &iface &&
+              InterfaceOf(program, qualified) == &iface,
+          "reference lookup chose a different interface");
+  const CheckIndex index(program);
+  Require(InterfaceOf(program, qualified) == &iface &&
+              !InterfaceOf(program, spelled),
+          "interface referent did not require a module");
+  iface.generics.emplace_back();
+  bool rejected = false;
+  try {
+    ReferenceInterface(program, unit, spelled, {0, 1});
+  } catch (const Stop&) {
+    rejected = true;
+  }
+  Require(rejected && unit.source->diagnostics.back().code == "E0901" &&
+              FindWrittenInterface(program, unit, spelled) == &iface,
+          "registration and dynamic dispatch policies were conflated");
+  bool early = false;
+  try {
+    FindConstant(unit.module, "missing");
+  } catch (const std::logic_error&) {
+    early = true;
+  }
+  Require(early, "lookup silently accepted an uninitialized constant index");
+}
+
+void TestLiteralRole() {
+  Program program;
+  Structure view;
+  view.type = Type{"demo.StringView"};
+  program.lang_structs[static_cast<size_t>(LangItem::StringView)] = &view;
+  Source source;
+  source.text = "x";
+  bool rejected = false;
+  try {
+    StringViewType(program, source, {0, 1});
+  } catch (const Stop&) {
+    rejected = true;
+  }
+  Require(rejected && source.diagnostics.at(0).code == "E0801",
+          "accepted declaration with the wrong literal role");
+  view.type.traits = std::make_shared<TypeTraits>();
+  view.type.traits->literal = LiteralRole::Text;
+  Require(StringViewType(program, source, {0, 1}).string_view(),
+          "valid text role was rejected");
+}
+}  // namespace
+}  // namespace crux
+int main() {
+  try {
+    crux::TestVisibility();
+    crux::TestInterfaceLookup();
+    crux::TestLiteralRole();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}

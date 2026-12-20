@@ -494,6 +494,12 @@ target_compile_options(agni-type-parameters-tests PRIVATE -Wall -Wextra -Wconver
 add_test(NAME type-parameters COMMAND agni-type-parameters-tests)
 set_tests_properties(type-parameters PROPERTIES LABELS fast)
 
+add_executable(agni-member-visibility-tests tests/sema/visibility_test.cc)
+target_link_libraries(agni-member-visibility-tests PRIVATE crux_frontend)
+target_compile_options(agni-member-visibility-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME member-visibility COMMAND agni-member-visibility-tests)
+set_tests_properties(member-visibility PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
