@@ -770,6 +770,11 @@ add_executable(crux-ir-failure-tests tests/ir_failure.cpp)
 target_link_libraries(crux-ir-failure-tests PRIVATE crux_frontend)
 target_compile_options(crux-ir-failure-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME ir-failure COMMAND crux-ir-failure-tests "${CMAKE_CURRENT_BINARY_DIR}/test-ir-failure")
+add_executable(agni-lowering-tests tests/lowering/LoweringTests.cpp)
+target_link_libraries(agni-lowering-tests PRIVATE crux_frontend)
+target_compile_options(agni-lowering-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME lowering-unit COMMAND agni-lowering-tests)
+
 add_executable(crux-ir-builder-tests tests/ir/builder_test.cc)
 target_link_libraries(crux-ir-builder-tests PRIVATE agni_ir)
 target_compile_options(crux-ir-builder-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
@@ -827,7 +832,7 @@ if(WIN32 AND NOT AGNI_FUZZ)
   # Each executable running frontend code reserves the 8 MiB main stack (src/stack.hpp).
   set(CRUX_STACK_CHECKED agni_bootstrap agni crux-fuzz-formatter-inject crux-type-tests crux-target-tests
       agni-summary-tests agni-panic-graph-tests agni-verdict-dependency-tests agni-stdlib-eligibility-tests agni-daemon-cache-tests agni-program-tables-tests agni-snapshot-format-tests
-      agni-syntax-codec-wire-tests crux-ast-codec-tests crux-ir-failure-tests crux-ir-builder-tests crux-llvm-smoke crux-llvm-sink-tests crux-layout-probe)
+      agni-syntax-codec-wire-tests crux-ast-codec-tests crux-ir-failure-tests agni-lowering-tests crux-ir-builder-tests crux-llvm-smoke crux-llvm-sink-tests crux-layout-probe)
   foreach(stage IN LISTS CRUX_FUZZ_STAGES)
     list(APPEND CRUX_STACK_CHECKED crux-fuzz-${stage})
   endforeach()
