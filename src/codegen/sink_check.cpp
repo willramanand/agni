@@ -1,5 +1,6 @@
 #include "codegen/sink_check.hpp"
 
+#include "backend/llvm/ownership.h"
 #include "codegen/llvm_sink.hpp"
 
 #include <algorithm>
@@ -12,24 +13,17 @@
 
 namespace crux {
 namespace {
-std::string take_message(const LlvmApi& api, char* message) {
-    std::string text = message ? message : "unknown LLVM error";
-    if (message) {
-        api.LLVMDisposeMessage(message);
-    }
-    return text;
-}
 // Runs instsimplify on `module` and prints it; "" + `error` on a pass failure.
 std::string simplified_text(const LlvmApi& api, LLVMModuleRef module, std::string& error) {
-    auto* options = api.LLVMCreatePassBuilderOptions();
-    // A null target machine is fine for instsimplify (PassBuilderBindings.cpp).
-    if (auto* failure = api.LLVMRunPasses(module, "instsimplify", nullptr, options)) {
-        auto* message = api.LLVMGetErrorMessage(failure);
-        error = message ? message : "instsimplify failed";
-        api.LLVMDisposeErrorMessage(message);
+    {
+        const OwnedLlvm options(api.LLVMCreatePassBuilderOptions(),
+                                api.LLVMDisposePassBuilderOptions);
+        // A null target machine is fine for instsimplify (PassBuilderBindings.cpp).
+        if (auto* failure = api.LLVMRunPasses(module, "instsimplify", nullptr, options.handle)) {
+            error = TakePassError(api, failure, "instsimplify failed");
+        }
     }
-    api.LLVMDisposePassBuilderOptions(options);
-    return take_message(api, api.LLVMPrintModuleToString(module));
+    return TakeLlvmMessage(api, api.LLVMPrintModuleToString(module));
 }
 // `line` with every `#N` or `!N` outside a quoted string replaced by its body.
 std::string inline_groups(const std::string& line,
@@ -211,24 +205,24 @@ std::string mismatch(const std::string& key, const std::vector<std::string>* tex
 
 std::string sink_mismatch(const LlvmApi& api, const std::string& text, LLVMModuleRef built) {
     // Text side: its own context (W5), names kept (LLParser refuses a discard-names context).
-    auto* context = api.LLVMContextCreate();
-    auto* buffer =
-        api.LLVMCreateMemoryBufferWithMemoryRangeCopy(text.data(), text.size(), "text sink");
-    LLVMModuleRef parsed = nullptr;
-    char* message = nullptr;
-    // Takes ownership of the buffer, success or not.
-    if (api.LLVMParseIRInContext(context, buffer, &parsed, &message)) {
-        auto error = take_message(api, message);
-        api.LLVMContextDispose(context);
-        return "text sink module does not parse: " + error;
-    }
     std::string error;
-    const auto text_printed = simplified_text(api, parsed, error);
-    api.LLVMDisposeModule(parsed);
-    api.LLVMContextDispose(context);
-    auto* clone = api.LLVMCloneModule(built);
-    const auto llvm_printed = simplified_text(api, clone, error);
-    api.LLVMDisposeModule(clone);
+    std::string text_printed;
+    {
+        LlvmModule parsed(api);
+        auto* buffer =
+            api.LLVMCreateMemoryBufferWithMemoryRangeCopy(text.data(), text.size(), "text sink");
+        char* message = nullptr;
+        // The legacy parser consumes the buffer even if parsing fails.
+        if (api.LLVMParseIRInContext(parsed.context, buffer, &parsed.module, &message)) {
+            return "text sink module does not parse: " + TakeLlvmMessage(api, message);
+        }
+        text_printed = simplified_text(api, parsed.module, error);
+    }
+    std::string llvm_printed;
+    {
+        const OwnedLlvm clone(api.LLVMCloneModule(built), api.LLVMDisposeModule);
+        llvm_printed = simplified_text(api, clone.handle, error);
+    }
     if (!error.empty()) {
         return "instsimplify failed: " + error;
     }
@@ -259,22 +253,7 @@ std::string check_sinks(const Program& program, const Partition& partition, size
     const auto& api = GetLlvmApi();
     // Module before context, on every path (a throw from lowering included: the LlvmSink inside
     // lower_to_llvm disposes its own module first).
-    class Owned {
-      public:
-        explicit Owned(const LlvmApi& llvm) : api(&llvm), context(llvm.LLVMContextCreate()) {}
-        ~Owned() {
-            if (module) {
-                api->LLVMDisposeModule(module);
-            }
-            api->LLVMContextDispose(context);
-        }
-        Owned(const Owned&) = delete;
-        Owned& operator=(const Owned&) = delete;
-        const LlvmApi* api;
-        LLVMContextRef context;
-        LLVMModuleRef module = nullptr;
-    };
-    Owned owned(api);
+    LlvmModule owned(api);
     owned.module = lower_to_llvm(program, partition, cgu, options, owned.context, true);
     if (options.debug != LoweringOptions::Debug::None) {
         // D75: TextSink prints no metadata; compare the instructions without it.

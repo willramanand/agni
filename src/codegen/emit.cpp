@@ -1,6 +1,7 @@
 #include "codegen/emit.hpp"
 
 #include "backend/llvm/llvm_api.h"
+#include "backend/llvm/ownership.h"
 #include "codegen/lto.hpp"
 #include "crash.hpp"
 #include "daemon.hpp"
@@ -24,35 +25,14 @@
 
 namespace crux {
 namespace {
-// Owns one LLVM handle; the deleter is the table's matching dispose entry point.
-template <class Handle, class Dispose> struct Owned {
-    Handle handle = nullptr;
-    Dispose dispose = nullptr;
-    Owned(Handle owned, Dispose disposer) : handle(owned), dispose(disposer) {}
-    Owned(const Owned&) = delete;
-    Owned& operator=(const Owned&) = delete;
-    ~Owned() {
-        if (handle) {
-            dispose(handle);
-        }
-    }
-};
-// Takes ownership of an LLVM-allocated string (`nullptr` -> empty).
-std::string take_llvm_string(const LlvmApi& api, char* text) {
-    std::string value = text ? text : "";
-    if (text) {
-        api.LLVMDisposeMessage(text);
-    }
-    return value;
-}
 struct HostCpuInfo {
     std::string name;
     std::string features;
 };
 const HostCpuInfo& host_cpu_info(const LlvmApi& api) {
     static const HostCpuInfo info = [&api] {
-        return HostCpuInfo{take_llvm_string(api, api.LLVMGetHostCPUName()),
-                           take_llvm_string(api, api.LLVMGetHostCPUFeatures())};
+        return HostCpuInfo{TakeLlvmMessage(api, api.LLVMGetHostCPUName(), ""),
+                           TakeLlvmMessage(api, api.LLVMGetHostCPUFeatures(), "")};
     }();
     return info;
 }
@@ -65,10 +45,6 @@ void initialize_llvm_time_passes(const LlvmApi& api) {
         static const char* const arguments[] = {tool_name.data(), "-time-passes"};
         api.LLVMParseCommandLineOptions(static_cast<int>(std::size(arguments)), arguments, nullptr);
     });
-}
-// Takes ownership of an LLVM-allocated message (LLVMDisposeMessage).
-std::string take_message(const LlvmApi& api, char* message) {
-    return message ? take_llvm_string(api, message) : "unknown LLVM error";
 }
 // One LLVM target per architecture, each registered once per process (H7.0b: X86, AArch64,
 // RISCV; the arch component of `arch-vendor-os` picks it). Any other triple has no target.
@@ -447,7 +423,7 @@ EmitResult emit_object(LLVMModuleRef module, const EmitOptions& options) {
     LLVMTargetRef target = nullptr;
     char* message = nullptr;
     if (api.LLVMGetTargetFromTriple(options.triple.c_str(), &target, &message)) {
-        result.error = take_message(api, message);
+        result.error = TakeLlvmMessage(api, message);
         return result;
     }
     // The cc1 codegen flags of `clang -target <triple> -O0|-O2 -x ir -c`: -target-cpu x86-64, no
@@ -499,7 +475,7 @@ EmitResult emit_object(LLVMModuleRef module, const EmitOptions& options) {
         daemon_note_cache_hit();
     }
     if (!raw_pm.tm) {
-        const Owned machine_options(api.LLVMCreateTargetMachineOptions(),
+        const OwnedLlvm machine_options(api.LLVMCreateTargetMachineOptions(),
                                     api.LLVMDisposeTargetMachineOptions);
         api.LLVMTargetMachineOptionsSetCPU(machine_options.handle, options.cpu == "native"
                                                                        ? resolved_cpu.c_str()
@@ -588,11 +564,7 @@ EmitResult emit_object(LLVMModuleRef module, const EmitOptions& options) {
     const auto passes_start = std::chrono::steady_clock::now();
     if (LLVMErrorRef error =
             api.LLVMRunPasses(module, pipeline.c_str(), machine.pm.tm, pass_options.handle)) {
-        char* text = api.LLVMGetErrorMessage(error);
-        result.error = text ? text : "LLVM pass pipeline failed";
-        if (text) {
-            api.LLVMDisposeErrorMessage(text);
-        }
+        result.error = TakePassError(api, error, "LLVM pass pipeline failed");
         return result;
     }
     result.llvm_passes_ms =
@@ -609,7 +581,7 @@ EmitResult emit_object(LLVMModuleRef module, const EmitOptions& options) {
     if (options.verify_after_passes) {
         char* verify_message = nullptr;
         const bool broken = api.LLVMVerifyModule(module, LLVMReturnStatusAction, &verify_message);
-        auto text = take_message(api, verify_message);
+        auto text = TakeLlvmMessage(api, verify_message);
         if (broken) {
             result.error = "LLVM verifier after passes: " + text;
             return result;
@@ -625,13 +597,13 @@ EmitResult emit_object(LLVMModuleRef module, const EmitOptions& options) {
         }
     } else if (api.LLVMTargetMachineEmitToMemoryBuffer(machine.pm.tm, module, LLVMObjectFile,
                                                        &message, &buffer)) {
-        result.error = take_message(api, message);
+        result.error = TakeLlvmMessage(api, message);
         return result;
     }
     result.llvm_mc_emit_ms =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - mc_start)
             .count();
-    const Owned object(buffer, api.LLVMDisposeMemoryBuffer);
+    const OwnedLlvm object(buffer, api.LLVMDisposeMemoryBuffer);
     result.object.assign(api.LLVMGetBufferStart(object.handle),
                          api.LLVMGetBufferSize(object.handle));
     machine.reusable = true;
@@ -647,8 +619,8 @@ void warm_llvm_parallel_emit(const EmitOptions& options) {
         if (!initialize_target(api, options.triple)) {
             return;
         }
-        const Owned context(api.LLVMContextCreate(), api.LLVMContextDispose);
-        const Owned module(api.LLVMModuleCreateWithNameInContext("__crux_warm", context.handle),
+        const OwnedLlvm context(api.LLVMContextCreate(), api.LLVMContextDispose);
+        const OwnedLlvm module(api.LLVMModuleCreateWithNameInContext("__crux_warm", context.handle),
                            api.LLVMDisposeModule);
         auto* i32 = api.LLVMInt32TypeInContext(context.handle);
         const auto add_flag = [&](const char* key, unsigned long long value) {
@@ -659,7 +631,7 @@ void warm_llvm_parallel_emit(const EmitOptions& options) {
         add_flag("Dwarf Version", 5);
         add_flag("Debug Info Version", api.LLVMDebugMetadataVersion());
 
-        const Owned di(api.LLVMCreateDIBuilder(module.handle), api.LLVMDisposeDIBuilder);
+        const OwnedLlvm di(api.LLVMCreateDIBuilder(module.handle), api.LLVMDisposeDIBuilder);
         static constexpr std::string_view file_name = "warm.agni";
         static constexpr std::string_view dir_name = ".";
         static constexpr std::string_view producer = tool_name;
@@ -679,7 +651,7 @@ void warm_llvm_parallel_emit(const EmitOptions& options) {
         auto* fn_type = api.LLVMFunctionType(i32, params, 1, 0);
         auto* fn = api.LLVMAddFunction(module.handle, "__crux_warm", fn_type);
         auto* bb = api.LLVMAppendBasicBlockInContext(context.handle, fn, "entry");
-        const Owned builder(api.LLVMCreateBuilderInContext(context.handle), api.LLVMDisposeBuilder);
+        const OwnedLlvm builder(api.LLVMCreateBuilderInContext(context.handle), api.LLVMDisposeBuilder);
         api.LLVMPositionBuilderAtEnd(builder.handle, bb);
 
         static constexpr std::string_view fn_name = "__crux_warm";

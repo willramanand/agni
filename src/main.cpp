@@ -14,6 +14,7 @@
 #include "codegen/instances.hpp"
 #include "codegen/link.hpp"
 #include "backend/llvm/llvm_api.h"
+#include "backend/llvm/ownership.h"
 #include "codegen/llvm_sink.hpp"
 #include "codegen/lto.hpp"
 #include "codegen/panic_gate.hpp"
@@ -233,35 +234,6 @@ bool inspect_coff_cached(const std::string& cache_key, const fs::path& path, uin
     return ok;
 }
 
-// One LLVM context and the module built in it (in-process codegen, P1b 11a): the module is
-// disposed before its context, on every path.
-struct LlvmModule {
-    explicit LlvmModule(const LlvmApi& llvm) : api(llvm), context(llvm.LLVMContextCreate()) {}
-    ~LlvmModule() {
-        if (module) {
-            api.LLVMDisposeModule(module);
-        }
-        api.LLVMContextDispose(context);
-    }
-    LlvmModule(const LlvmModule&) = delete;
-    LlvmModule& operator=(const LlvmModule&) = delete;
-    const LlvmApi& api;
-    LLVMContextRef context;
-    LLVMModuleRef module = nullptr;
-};
-// A copy of `text` as an LLVM memory buffer named `name` (diagnostics cite it), freed on exit.
-struct LlvmBuffer {
-    LlvmBuffer(const LlvmApi& llvm, const std::string& text, const std::string& name)
-        : api(llvm), buffer(llvm.LLVMCreateMemoryBufferWithMemoryRangeCopy(text.data(), text.size(),
-                                                                           name.c_str())) {}
-    ~LlvmBuffer() {
-        api.LLVMDisposeMemoryBuffer(buffer);
-    }
-    LlvmBuffer(const LlvmBuffer&) = delete;
-    LlvmBuffer& operator=(const LlvmBuffer&) = delete;
-    const LlvmApi& api;
-    LLVMMemoryBufferRef buffer;
-};
 // H1.5 slice 5d (D83, D516): the `--fuzz-target=<fn>` function: `fn <fn>(data: Slice<u8>)` in the
 // root module, returning nothing; nullptr when there is none.
 // Slice 5e (D518): `<module>::<fn>` (what `agni fuzz` passes) names the same function when
@@ -302,13 +274,6 @@ const Function* fuzz_target_function(const Program& program, std::string_view na
     return nullptr;
 }
 // Takes an LLVM-allocated message (LLVMDisposeMessage).
-std::string take_llvm_message(const LlvmApi& api, char* message) {
-    std::string text = message ? message : "no diagnostic";
-    if (message) {
-        api.LLVMDisposeMessage(message);
-    }
-    return text;
-}
 // Test-only (perf gate tests): AGNI_INTERNAL_SLOW_LLVM_IR_MS=N (decimal, <= 600000) makes the
 // llvm_ir stage busy-wait N ms. A spin, not a sleep: the gate compares child-tree CPU time, which
 // a sleeping process would not raise. Anything else (empty, non-digits, too large) is ignored.
@@ -447,15 +412,13 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         if (file_plan.build.cpu == "native") {
             const auto& api = GetLlvmApi();
             if (char* name = api.LLVMGetHostCPUName()) {
-                file_plan.build.resolved_cpu = name;
-                api.LLVMDisposeMessage(name);
+                file_plan.build.resolved_cpu = TakeLlvmMessage(api, name);
             }
             if (file_plan.build.resolved_cpu.empty()) {
                 file_plan.build.resolved_cpu = default_target_cpu(*file_plan.selected);
             }
             if (char* feats = api.LLVMGetHostCPUFeatures()) {
-                file_plan.build.resolved_features = feats;
-                api.LLVMDisposeMessage(feats);
+                file_plan.build.resolved_features = TakeLlvmMessage(api, feats);
             }
         }
         auto entry = timings.measure("read", [&] {
@@ -1947,7 +1910,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 if (built.api.LLVMVerifyModule(built.module, LLVMReturnStatusAction, &message)) {
                     source.fail("E9000",
                                 "internal compiler error: LLVM rejected the generated IR: " +
-                                    take_llvm_message(built.api, message) + "; please report",
+                                    TakeLlvmMessage(built.api, message, "no diagnostic") + "; please report",
                                 {0, 0});
                 } else if (message) {
                     built.api.LLVMDisposeMessage(message);
@@ -2680,7 +2643,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         char* message = nullptr;
                         if (api.LLVMParseIRInContext2(built->context, buffer.buffer, &built->module,
                                                       &message)) {
-                            outcome.parse_error = take_llvm_message(api, message);
+                            outcome.parse_error = TakeLlvmMessage(api, message, "no diagnostic");
                         }
                     } else {
                         built->module = lower_to_llvm(program, cgus, cgu, options, built->context,
@@ -2693,7 +2656,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     if (built->module) {
                         char* message = nullptr;
                         if (api.LLVMVerifyModule(built->module, LLVMReturnStatusAction, &message)) {
-                            outcome.verify_error = take_llvm_message(api, message);
+                            outcome.verify_error = TakeLlvmMessage(api, message, "no diagnostic");
                         } else if (message) {
                             api.LLVMDisposeMessage(message);
                         }
@@ -2703,9 +2666,9 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             // H1.5 (D513): the kept IR is the module the asan pass gets, with
                             // its `sanitize_address` attributes (the TextSink prints them
                             // too, D689); sanitize off keeps the TextSink text (G5 snapshots).
-                            char* printed = api.LLVMPrintModuleToString(built->module);
-                            WriteWholeFile(staged_irs / ir_name(cgu), printed);
-                            api.LLVMDisposeMessage(printed);
+                            const OwnedLlvm printed(api.LLVMPrintModuleToString(built->module),
+                                                    api.LLVMDisposeMessage);
+                            WriteWholeFile(staged_irs / ir_name(cgu), printed.handle);
                         } else {
                             WriteWholeFile(staged_irs / ir_name(cgu),
                                            llvm_ir(program, cgus, cgu, options));
