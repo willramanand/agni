@@ -576,3 +576,5 @@ src/codegen/fast_x64.cpp,src/backend/x64/memory.cc,backend/x64,src/backend/x64/m
 src/codegen/fast_x64.cpp,src/backend/x64/sink.cc,backend/x64,src/backend/x64/sink.cc,7,all,agni_fast_x64,split by responsibility
 src/codegen/fast_x64.cpp,src/backend/x64/value_types.cc,backend/x64,src/backend/x64/value_types.cc,7,all,agni_fast_x64,split by responsibility
 src/codegen/fast_x64.cpp,src/backend/x64/values.cc,backend/x64,src/backend/x64/values.cc,7,all,agni_fast_x64,split by responsibility
+src/main.cpp,src/driver/coff_cache.cc,driver,src/driver/coff_cache.cc,5,all,,memoize successful COFF inspections across daemon requests
+src/main.cpp,src/driver/coff_cache.h,driver,src/driver/coff_cache.h,5,all,,memoize successful COFF inspections across daemon requests

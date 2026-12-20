@@ -32,6 +32,7 @@
 #include "doc/check.hpp"
 #include "doc/html.hpp"
 #include "doc/model.hpp"
+#include "driver/coff_cache.h"
 #include "driver/dependencies.h"
 #include "driver/file_export.h"
 #include "driver/build_identity.h"
@@ -109,7 +110,6 @@
 #include <iostream>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -150,59 +150,6 @@ __attribute__((used, retain, section(".cruxid"),
 namespace fs = std::filesystem;
 using namespace crux;
 namespace {
-struct CoffSummaryCache {
-    std::mutex mu;
-    std::unordered_map<std::string, CoffSymbolSummary> entries;
-    static constexpr size_t max_entries = 512;
-
-    std::optional<CoffSymbolSummary> get(const std::string& key) {
-        const std::lock_guard<std::mutex> lock(mu);
-        const auto it = entries.find(key);
-        if (it == entries.end()) {
-            return std::nullopt;
-        }
-        return it->second;
-    }
-    void put(const std::string& key, const CoffSymbolSummary& summary) {
-        const std::lock_guard<std::mutex> lock(mu);
-        if (entries.size() >= max_entries) {
-            entries.clear();
-        }
-        entries.emplace(key, summary);
-    }
-    void evict() {
-        const std::lock_guard<std::mutex> lock(mu);
-        entries.clear();
-    }
-};
-
-CoffSummaryCache& coff_summary_cache() {
-    static CoffSummaryCache cache;
-    static std::once_flag once;
-    std::call_once(once,
-                   [] { daemon_register_extra_evict_hook([] { coff_summary_cache().evict(); }); });
-    return cache;
-}
-
-bool inspect_coff_cached(const std::string& cache_key, const fs::path& path, uint64_t max_bytes,
-                         bool is_archive, CoffSymbolSummary& out) {
-    if (!cache_key.empty()) {
-        if (auto hit = coff_summary_cache().get(cache_key)) {
-            out = std::move(*hit);
-            return true;
-        }
-    }
-    const auto read = ReadBounded(path, static_cast<size_t>(max_bytes));
-    if (read.status != BoundedRead::kOk) {
-        return false;
-    }
-    const bool ok =
-        is_archive ? inspect_coff_archive(read.text, out) : inspect_coff_object(read.text, out);
-    if (ok && !cache_key.empty()) {
-        coff_summary_cache().put(cache_key, out);
-    }
-    return ok;
-}
 
 // Test-only (perf gate tests): AGNI_INTERNAL_SLOW_LLVM_IR_MS=N (decimal, <= 600000) makes the
 // llvm_ir stage busy-wait N ms. A spin, not a sleep: the gate compares child-tree CPU time, which
@@ -2043,7 +1990,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         }
                         CoffSymbolSummary sum;
                         const std::string key_str = "o:" + to_hex(digests[i]);
-                        if (!inspect_coff_cached(key_str, objects[i], object_size_limit, false,
+                        if (!InspectCachedCoff(key_str, objects[i], object_size_limit, false,
                                                  sum)) {
                             exe_ok = false;
                         } else {
@@ -2058,7 +2005,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         const auto raw_dig =
                             stat_index.raw_fingerprint_of(archive, object_size_limit);
                         const std::string key_str = raw_dig ? ("a:" + *raw_dig) : std::string();
-                        if (!inspect_coff_cached(key_str, archive, object_size_limit, true, sum)) {
+                        if (!InspectCachedCoff(key_str, archive, object_size_limit, true, sum)) {
                             exe_ok = false;
                         } else {
                             exe_summaries.push_back(std::move(sum));
@@ -2118,7 +2065,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                 DevDepsCandidate cand;
                                 cand.kind = DevDepsCandidate::Kind::StdCgu;
                                 const std::string key_str = "o:" + to_hex(digests[i]);
-                                cand.eligible = inspect_coff_cached(
+                                cand.eligible = InspectCachedCoff(
                                     key_str, objects[i], object_size_limit, false, cand.symbols);
                                 candidates.push_back(std::move(cand));
                             }
@@ -2127,7 +2074,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                 DevDepsCandidate cand;
                                 cand.kind = DevDepsCandidate::Kind::VendorArchive;
                                 if (!vendor_digests[v].empty()) {
-                                    cand.eligible = inspect_coff_cached(
+                                    cand.eligible = InspectCachedCoff(
                                         "a:" + vendor_digests[v], vendored.archives[v],
                                         object_size_limit, true, cand.symbols);
                                 } else {
@@ -2139,7 +2086,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                 DevDepsCandidate rt_cand;
                                 rt_cand.kind = DevDepsCandidate::Kind::Runtime;
                                 rt_cand.eligible =
-                                    inspect_coff_cached("rt:" + build_identity.runtime_fp, linked_runtime,
+                                    InspectCachedCoff("rt:" + build_identity.runtime_fp, linked_runtime,
                                                         object_size_limit, false, rt_cand.symbols);
                                 candidates.push_back(std::move(rt_cand));
                             }
