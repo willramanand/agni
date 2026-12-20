@@ -1102,3 +1102,5 @@ src/checker.cpp,src/sema/generics/VerdictBypass.cpp,sema,src/sema/generics/Verdi
 src/checker.cpp,src/sema/generics/ConstForTarget.hpp,sema,src/sema/generics/ConstForTarget.hpp,6,all,,check field obligations with lazily materialized generic call paths
 src/checker.cpp,src/sema/generics/ConcreteCalls.hpp,sema,src/sema/generics/ConcreteCalls.hpp,6,all,,validate concrete generic call obligations across full and dirty body checks
 src/checker.cpp,src/sema/generics/ConcreteCalls.cpp,sema,src/sema/generics/ConcreteCalls.cpp,6,all,crux_frontend,validate concrete generic call obligations across full and dirty body checks
+src/modules.cpp,src/modules/ImportCandidates.cpp,modules,src/modules/ImportCandidates.cpp,5,all,crux_frontend,speculative import paths
+src/modules.cpp,src/modules/ImportCandidates.hpp,modules,src/modules/ImportCandidates.hpp,5,all,,speculative import paths

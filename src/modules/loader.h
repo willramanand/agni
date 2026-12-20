@@ -136,13 +136,6 @@ class ModuleLoader final {
       entry_identities_;  // package id -> its entry file's
   std::map<std::string, FileStatMeta>
       entry_stats_;  // package id -> its entry file's stat
-  // The paths ResolveRequest() + LoadUnit() may resolve `name` to from a unit
-  // of `package` (local file, dependency file or entry, std file); extra
-  // guesses only cost a probe.
-  void GuessCandidates(const std::string& package, const std::string& name,
-                       std::vector<ModuleCandidate>& out) const;
-  void GuessImports(const Module& module, const std::string& package,
-                    std::vector<ModuleCandidate>& out) const;
   // One guess, on a worker: only `fetched` and the file's own Source / Module
   // are written. The filesystem calls serialize on Windows (4 threads ran a 1M
   // wave as fast as 32), so each answer costs one call where it can: one status

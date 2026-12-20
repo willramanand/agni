@@ -28,6 +28,7 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
+#include "modules/ImportCandidates.hpp"
 #include "modules/candidate.h"
 #include "modules/load_observer.h"
 #include "modules/loader.h"
@@ -47,54 +48,6 @@
 #include "syntax/selection.h"
 
 namespace crux::modules_internal {
-
-void ModuleLoader::GuessCandidates(const std::string& package,
-                                   const std::string& name,
-                                   std::vector<ModuleCandidate>& out) const {
-  const auto push_rel = [&](const fs::path& base, std::string logical,
-                            const std::string& pkg_id, bool is_std = false) {
-    std::replace(logical.begin(), logical.end(), '.', '/');
-    out.push_back({base / (logical + ".agni"), pkg_id, is_std});
-  };
-  if (!source_plan_) {
-    push_rel(root_, name, package);
-  } else {
-    const auto& owner = source_plan_->packages.at(package);
-    push_rel(owner.source_root, name, package);
-    const auto dot = name.find('.');
-    if (auto found = owner.dependencies.find(name.substr(0, dot));
-        found != owner.dependencies.end()) {
-      const auto& target = source_plan_->packages.at(found->second);
-      if (dot == std::string::npos) {
-        if (!target.entry.empty()) {
-          out.push_back({target.entry, found->second});
-        }
-      } else {
-        push_rel(target.source_root, name.substr(dot + 1), found->second);
-      }
-    }
-  }
-  if ((name == "std" || name.starts_with("std.")) && !StdRoot().empty()) {
-    push_rel(StdRoot(), name, package, true);
-  }
-}
-
-void ModuleLoader::GuessImports(const Module& module,
-                                const std::string& package,
-                                std::vector<ModuleCandidate>& out) const {
-  for (const auto& import : module.imports) {
-    if (import.path == Type::string_view_path ||
-        import.path == Type::cstr_path || import.path == Type::wstr_path) {
-      continue;
-    }
-    GuessCandidates(package, import.path, out);
-    if (const auto dot = import.path.find_last_of('.');
-        dot != std::string::npos) {
-      GuessCandidates(package, import.path.substr(0, dot),
-                      out);  // `import m::Item;`
-    }
-  }
-}
 
 void ModuleLoader::Fetch(Fetched& fetched) const {
   const auto& path = fetched.candidate.path;
@@ -274,8 +227,8 @@ void ModuleLoader::Prefetch() {
     return;
   }
   StageTimer scope(observer_.Timings(), "load_modules.prefetch");
-  (void)
-      StdRoot();  // its one-time init on this thread, not raced by the workers
+  // Initialize the shared standard root on the caller before spawning workers.
+  const auto& standardRoot = StdRoot();
   if (source_plan_) {
     for (const auto& [id, package] : source_plan_->packages) {
       std::error_code error;
@@ -374,7 +327,7 @@ void ModuleLoader::Prefetch() {
       return;
     }
     std::vector<ModuleCandidate> found;
-    GuessCandidates(package, import.path, found);
+    AppendImportCandidates(root_, standardRoot, source_plan_, package, import.path, found);
     for (auto& candidate : found) {
       enqueue_candidate(std::move(candidate), true, {});
     }
@@ -382,11 +335,11 @@ void ModuleLoader::Prefetch() {
         dot != std::string::npos) {
       const std::string parent_mod = import.path.substr(0, dot);
       const std::string sym_name = import.path.substr(dot + 1);
-      if (filter_exports && snapshots_.has_std && !StdRoot().empty() &&
+      if (filter_exports && snapshots_.has_std && !standardRoot.empty() &&
           (parent_mod == "std" || parent_mod.starts_with("std."))) {
         if (const auto* route = snapshots_.FindRoute(parent_mod, sym_name)) {
           std::vector<ModuleCandidate> routed;
-          GuessCandidates(package, route->target_module, routed);
+          AppendImportCandidates(root_, standardRoot, source_plan_, package, route->target_module, routed);
           for (auto& candidate : routed) {
             enqueue_candidate(std::move(candidate), true, {});
           }
@@ -394,7 +347,7 @@ void ModuleLoader::Prefetch() {
         }
       }
       std::vector<ModuleCandidate> parent_cands;
-      GuessCandidates(package, parent_mod, parent_cands);
+      AppendImportCandidates(root_, standardRoot, source_plan_, package, parent_mod, parent_cands);
       for (auto& candidate : parent_cands) {
         enqueue_candidate(
             std::move(candidate), !filter_exports,
