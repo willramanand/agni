@@ -81,6 +81,7 @@
 #include "sema/effects/replay.h"
 #include "sema/generics/owner.h"
 #include "sema/generics/parameters.h"
+#include "sema/generics/structural_bounds.h"
 #include "sema/generics/type_parameters.h"
 #include "sema/imported_symbols.h"
 #include "sema/incremental/stage_bodies.h"
@@ -4765,119 +4766,6 @@ bool satisfies_fn_bound(const Program& program, const GenericParam& p, const Typ
     }
     return false;
 }
-bool reads_nominal_copy(const Type& type) {
-    const auto* part = &type;
-    while (true) {
-        switch (storage_rule(part->form)) {
-        case StorageRule::Nominal:
-            return part->traits != nullptr;
-        case StorageRule::Element:
-            part = part->element.get();
-            break;
-        case StorageRule::Both:
-            if (reads_nominal_copy(*part->element)) {
-                return true;
-            }
-            part = part->error.get();
-            break;
-        default:
-            return false;
-        }
-    }
-}
-
-bool reads_nominal_plain(const Type& type) {
-    const auto* part = &type;
-    while (part) {
-        if (part->form == Type::Named) {
-            return part->traits != nullptr;
-        }
-        if (part->form == Type::Array) {
-            part = part->element.get();
-            continue;
-        }
-        return false;
-    }
-    return false;
-}
-
-bool reads_nominal_marker(const Type& type) {
-    switch (cap_leaf_rule(type.form)) {
-    case CapLeafRule::Nominal:
-        return type.traits != nullptr;
-    case CapLeafRule::Optional:
-    case CapLeafRule::Array:
-    case CapLeafRule::Owner:
-    case CapLeafRule::SharedRef:
-    case CapLeafRule::MutRef:
-        return type.element && reads_nominal_marker(*type.element);
-    case CapLeafRule::Result:
-        return (type.element && reads_nominal_marker(*type.element)) ||
-               (type.error && reads_nominal_marker(*type.error));
-    case CapLeafRule::Tuple:
-        return type.params && std::ranges::any_of(*type.params, [](const Type& p) {
-                   return reads_nominal_marker(p);
-               });
-    default:
-        return false;
-    }
-}
-
-bool reads_nominal_reload_safe(const Type& type) {
-    switch (cap_leaf_rule(type.form)) {
-    case CapLeafRule::Nominal:
-        return type.traits != nullptr;
-    case CapLeafRule::Optional:
-    case CapLeafRule::Array:
-    case CapLeafRule::Owner:
-        return type.element && reads_nominal_reload_safe(*type.element);
-    case CapLeafRule::Result:
-        return (type.element && reads_nominal_reload_safe(*type.element)) ||
-               (type.error && reads_nominal_reload_safe(*type.error));
-    case CapLeafRule::Tuple:
-        return type.params && std::ranges::any_of(*type.params, [](const Type& p) {
-                   return reads_nominal_reload_safe(p);
-               });
-    default:
-        return false;
-    }
-}
-
-static bool satisfies_no_drop(const Type& t, const GenericParam* declared) {
-    if (declared) {
-        return declared->no_drop_bound || declared->plain_bound || declared->copy_bound;
-    }
-    if (t.needs_cleanup()) {
-        return false;
-    }
-    return t.copyable() || !TypeMentionsParameter(t);
-}
-static bool satisfies_owned(const Type& t, const GenericParam* declared) {
-    if (declared) {
-        return declared->owned_bound || declared->plain_bound ||
-               (!declared->ref && (!declared->fn_signature || declared->transfer_bound));
-    }
-    return !t.contains_borrow() && !t.ref_struct();
-}
-static bool try_structural_bound(Source& source, GenericParam& p, const std::string& path,
-                                 bool shadowed) {
-    if ((path != "NoDrop" && path != "Owned") || shadowed) {
-        return false;
-    }
-    bool& flag = path == "NoDrop" ? p.no_drop_bound : p.owned_bound;
-    if (flag) {
-        source.fail("E0101", "duplicate bound '" + path + "'", p.span);
-    }
-    flag = true;
-    if (p.owned_bound && p.ref) {
-        source.fail("E0102",
-                    "type parameter '" + p.name +
-                        "' cannot have both `<ref>` and `: Owned` (Owned rejects borrowed types)",
-                    p.span);
-    }
-    return true;
-}
-
 static bool field_holds_borrow(const Field& field) {
     return field.type.contains_borrow() || field.type.contains_ref_struct() ||
            stores_borrow(field.type);
@@ -5215,15 +5103,15 @@ void check_instance_bound_param(Program& program, const std::vector<GenericParam
         err_src.fail(code, message, span);
     };
     const bool defer_copy =
-        allow_defer && p.copy_bound && !declared && reads_nominal_copy(argument);
+        allow_defer && p.copy_bound && !declared && ReadsNominalCopy(argument);
     const bool defer_plain =
-        allow_defer && p.plain_bound && !declared && reads_nominal_plain(argument);
+        allow_defer && p.plain_bound && !declared && ReadsNominalPlain(argument);
     const bool defer_share =
-        allow_defer && p.share_bound && !declared && reads_nominal_marker(argument);
+        allow_defer && p.share_bound && !declared && ReadsNominalMarker(argument);
     const bool defer_transfer =
-        allow_defer && p.transfer_bound && !declared && reads_nominal_marker(argument);
+        allow_defer && p.transfer_bound && !declared && ReadsNominalMarker(argument);
     const bool defer_reload =
-        allow_defer && p.reload_safe_bound && !declared && reads_nominal_reload_safe(argument);
+        allow_defer && p.reload_safe_bound && !declared && ReadsNominalReloadSafe(argument);
     if (defer_copy || defer_plain || defer_share || defer_transfer || defer_reload) {
         deferred_out = true;
         return;
@@ -5260,10 +5148,10 @@ void check_instance_bound_param(Program& program, const std::vector<GenericParam
     if (p.enum_bound && !is_meta_enum(program, argument)) {
         unmet("meta::Enum", "E0102");
     }
-    if (p.no_drop_bound && !satisfies_no_drop(argument, declared)) {
+    if (p.no_drop_bound && !SatisfiesNoDrop(argument, declared)) {
         unmet("NoDrop", "E0102");
     }
-    if (p.owned_bound && !satisfies_owned(argument, declared)) {
+    if (p.owned_bound && !SatisfiesOwned(argument, declared)) {
         unmet("Owned", "E0102");
     }
     for (size_t j = 0; j < p.interfaces.size(); ++j) {
@@ -7262,10 +7150,10 @@ static const char* associated_marker_miss(const Program& program, const GenericP
     if (bound.transfer_bound && !marker_type(program, t, false)) {
         return "Transfer";
     }
-    if (bound.no_drop_bound && !satisfies_no_drop(t, nullptr)) {
+    if (bound.no_drop_bound && !SatisfiesNoDrop(t, nullptr)) {
         return "NoDrop";
     }
-    if (bound.owned_bound && !satisfies_owned(t, nullptr)) {
+    if (bound.owned_bound && !SatisfiesOwned(t, nullptr)) {
         return "Owned";
     }
     return nullptr;
@@ -7927,7 +7815,7 @@ std::string const_for_bound_miss(const Program& program, const GenericParam& par
         const GenericParam* declared = field_type.form == Type::Parameter
                                            ? scope_type_parameter(program, field_type)
                                            : nullptr;
-        if (!satisfies_owned(field_type, declared)) {
+        if (!SatisfiesOwned(field_type, declared)) {
             return "type " + shown + " does not implement Owned";
         }
     }
@@ -8189,7 +8077,7 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
                 }
                 continue;
             }
-            if (try_structural_bound(source, p, path, HasScopeItem(unit, path))) {
+            if (TryStructuralBound(source, p, path, HasScopeItem(unit, path))) {
                 continue;
             }
             Module* home = &unit.module;
@@ -13586,10 +13474,10 @@ class Checker {
             if (p.enum_bound && !is_meta_enum(program, argument) && !is_self_enum_ok(argument)) {
                 unmet("meta::Enum", "E0102");
             }
-            if (p.no_drop_bound && !satisfies_no_drop(argument, declared)) {
+            if (p.no_drop_bound && !SatisfiesNoDrop(argument, declared)) {
                 unmet("NoDrop", "E0102");
             }
-            if (p.owned_bound && !satisfies_owned(argument, declared)) {
+            if (p.owned_bound && !SatisfiesOwned(argument, declared)) {
                 unmet("Owned", "E0102");
             }
             // H9.2 (spec 14): a dylib symbol is a C code pointer or a raw data pointer; any other
@@ -31796,7 +31684,7 @@ class Phases {
                     }
                     continue;
                 }
-                if (try_structural_bound(source, p, path, HasScopeItem(unit, path))) {
+                if (TryStructuralBound(source, p, path, HasScopeItem(unit, path))) {
                     continue;
                 }
                 Module* home = &unit.module;

@@ -870,3 +870,5 @@ src/daemon_cache.cpp,src/daemon/daemon_cache.cc,daemon,src/daemon/daemon_cache.c
 src/stdlib_cache.cpp,src/cache/stdlib_count.h,cache,src/cache/stdlib_count.h,7,all,,split by responsibility
 src/stdlib_cache.cpp,src/cache/stdlib_format.cc,cache,src/cache/stdlib_format.cc,7,all,crux_frontend,split by responsibility
 src/stdlib_cache.hpp,src/cache/stdlib_format.h,cache,src/cache/stdlib_format.h,7,all,,split by responsibility
+src/checker.cpp,src/sema/generics/structural_bounds.h,sema,src/sema/generics/structural_bounds.h,6,all,,classify deferred nominal reads and validate structural bounds
+src/checker.cpp,src/sema/generics/structural_bounds.cc,sema,src/sema/generics/structural_bounds.cc,6,all,crux_frontend,classify deferred nominal reads and validate structural bounds
