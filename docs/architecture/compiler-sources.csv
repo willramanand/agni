@@ -543,3 +543,5 @@ src/borrow_place.cpp,src/borrow/place_index.cc,borrow,src/borrow/place_index.cc,
 src/borrow_place.hpp,src/borrow/place_index.h,borrow,src/borrow/place_index.h,6,all,,relocate
 src/checker.cpp,src/sema/passes/declaration_recovery.h,sema,src/sema/passes/declaration_recovery.h,6,all,,propagate failed declarations across passes
 src/checker.cpp,src/sema/passes/declaration_recovery.cc,sema,src/sema/passes/declaration_recovery.cc,6,all,crux_frontend,propagate failed declarations across passes
+src/checker.cpp,src/sema/passes/error_wraps.cc,sema,src/sema/passes/error_wraps.cc,6,all,crux_frontend,validate nominal error wrappers
+src/checker.cpp,src/sema/passes/error_wraps.h,sema,src/sema/passes/error_wraps.h,6,all,,validate nominal error wrappers
