@@ -33,6 +33,7 @@
 #include "doc/model.hpp"
 #include "driver/file_export.h"
 #include "driver/file_invocation.h"
+#include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/information.h"
 #include "driver/link_demands.h"
@@ -442,7 +443,6 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
     std::string header_text;
     // The header's ABI symbol (c_header.hpp): defined by the library, keyed into its CGUs.
     std::string header_abi_symbol;
-    std::vector<std::string> test_modules;
     const progress::Session progress_session; // every exit clears the progress line
     try {
         file_request.ParseOptions(argc, argv, source);
@@ -451,7 +451,6 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         }
         SetProcessPriority(ResolveProcessPriority(file_request.priority_flag));
         file_request.ValidateCompilation(source);
-        const bool library = !file_request.library_kind.empty();
         // Under the project driver (stderr captured) the driver decides: AGNI_PROGRESS=always plus
         // AGNI_INTERNAL_PROGRESS_CONSOLE=1 = draw on the terminal itself. Test-only: =stderr =
         // draw the terminal line on stderr anyway, at every stage start.
@@ -466,198 +465,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         set_diagnostic_color(resolve_color(file_request.color_flag, file_request.json));
         set_diagnostic_style(resolve_diagnostic_style(file_request.diagnostic_style_flag, file_request.color_flag, file_request.json));
         source.path = fs::absolute(file_request.input).lexically_normal().string();
-        const auto* selected = find_target(file_request.target);
-        if (!selected) {
-            source.fail("E0901", "unknown target profile '" + file_request.target + "'", {0, 0});
-        }
-        if (file_request.profile == "release") {
-            file_request.release = true;
-        }
-        if (file_request.opt_level < 0) {
-            file_request.opt_level = file_request.release ? 2 : 0;
-        }
-        // P2 a6: every code-generation choice (CGU strategy + copies, runtime variant, keys,
-        // recipe) follows the level, not the profile.
-        const bool optimize = file_request.opt_level > 0;
-        if (file_request.lto == "thin" && !file_request.json) {
-            std::cerr << "warning: --lto=thin runs full LTO (alias for --lto=full until true "
-                         "ThinLTO ships)\n";
-        }
-        const bool thin_lto = (file_request.lto == "full" || file_request.lto == "thin") && optimize;
-        const std::string lto_key = thin_lto ? std::string("full") : std::string();
-        const bool dev_shared_deps_active =
-            resolve_dev_shared_deps(file_request.dev_shared_deps_flag, file_request.opt_level, file_request.library_kind, file_request.sanitize,
-                                    file_request.no_incremental, false, *selected);
-        if (const auto error = target_config_error(*selected, file_request.cpu, file_request.target_feature_changes);
-            !error.empty()) {
-            source.fail("E0005", "--cpu / --target-feature: " + error, {0, 0});
-        }
-        // H5.3a slice 2: a project plan carries the profile chain and every package's features
-        // (schema 2); the single-file flags would contradict it.
-        if (!file_request.source_plan_path.empty() &&
-            (!file_request.profile.empty() || !file_request.features.empty() || !file_request.declared_features.empty())) {
-            source.fail("E0005",
-                        "--profile / --feature / --declare-feature are single-file options; a "
-                        "source plan carries the profile and package features",
-                        {0, 0});
-        }
-        BuildConfig build = build_config(*selected, file_request.profile, file_request.release, file_request.features, file_request.declared_features,
-                                         !file_request.source_plan_path.empty(), file_request.cpu, file_request.target_feature_changes);
-        build.test_build = file_request.test_build;
-        // H7.0b: every profile has a code generator (`codegen_only`); only the host links.
-        if (file_request.command != "check" && !file_request.emit_obj && !native_target_available(*selected)) {
-            source.fail("E0901",
-                        "native build backend for target '" + file_request.target +
-                            "' is unavailable; use check for cross-target analysis or build "
-                            "--emit-obj for its objects",
-                        {0, 0});
-        }
-        // H1.5 slice 5d (D516): a fuzzer build needs its target; only a fuzzer build takes one.
-        const bool fuzzer = file_request.sanitize.find("fuzzer") != std::string::npos;
-        if (fuzzer != !file_request.fuzz_target.empty()) {
-            source.fail("E0005",
-                        fuzzer ? "--sanitize=" + file_request.sanitize + " needs --fuzz-target=FN"
-                               : std::string("--fuzz-target needs --sanitize=fuzzer or "
-                                             "--sanitize=address,fuzzer"),
-                        {0, 0});
-        }
-        const bool address_sanitizer = file_request.sanitize.find("address") != std::string::npos;
-        // R8.2 (D-R8.11): `thread` builds only where buildable_sanitizers lists it (Linux).
-        const bool thread_sanitizer = file_request.sanitize == "thread";
-        // Windows links the ASan DLL (D510); Linux links the static runtime (slice 5b, D512).
-        if (!file_request.sanitize.empty()) {
-            const auto buildable = buildable_sanitizers(*selected);
-            if (std::find(buildable.begin(), buildable.end(), file_request.sanitize) == buildable.end()) {
-                source.fail("E0816",
-                            "--sanitize=" + file_request.sanitize + " is not available for target '" + file_request.target +
-                                "' on this compiler",
-                            {0, 0});
-            }
-        }
-        // The set as it enters keys, slot, link identity and the no-op context (D509): a fuzzer
-        // build's shim calls its target, so the target is part of it (D516).
-        std::string sanitize_key =
-            file_request.fuzz_target.empty() ? file_request.sanitize : file_request.sanitize + " target=" + file_request.fuzz_target;
-        // L3 (D639): a test build lowers the tests and its own entry: keyed apart.
-        if (!file_request.test_modules_path.empty()) {
-            if (!file_request.test_build && !file_request.bench_build) {
-                source.fail("E0005", "--test-modules needs --test or --bench", {0, 0});
-            }
-            auto listed = ReadBounded(file_request.test_modules_path, metadata_size_limit());
-            if (listed.status != BoundedRead::kOk || listed.text.size() > metadata_size_limit()) {
-                source.fail("E0005", "cannot read the --test-modules list", {0, 0});
-            }
-            std::istringstream lines(listed.text);
-            for (std::string line; std::getline(lines, line);) {
-                if (!line.empty() && line.back() == '\r') {
-                    line.pop_back();
-                }
-                if (!line.empty()) {
-                    test_modules.push_back(line);
-                }
-            }
-        }
-        if (file_request.test_build || file_request.bench_build) {
-            const std::string tag = file_request.bench_build ? "bench" : "test";
-            sanitize_key += sanitize_key.empty() ? tag : " " + tag;
-            if (!test_modules.empty()) {
-                // The extra modules change what is built, and a new file is no logged input.
-                std::string joined;
-                for (const auto& name : test_modules) {
-                    joined += name + '\n';
-                }
-                sanitize_key += ":" + fingerprint(joined).substr(0, 16);
-            }
-        }
-        // R6a.8 (D988): the libraries shape the link; keyed like the driver (project_main)
-        // keys them for its in-process no-op check. None -> keys unchanged.
-        if (const auto key = link_libraries_key(file_request.link_libraries); !key.empty()) {
-            sanitize_key += (sanitize_key.empty() ? "" : " ") + key;
-        }
-        // H5.2: a CPU / feature change shapes every object (CGU keys, slot, no-op). H5.3a
-        // slice 2: profiles + package features are not keyed here: each unit's CGU key hashes
-        // the evaluations its selection read (condition_inputs), the no-op record the plan / the
-        // single-file flags (request.conditions).
-        if (const auto key = target_config_key(build); !key.empty()) {
-            sanitize_key += (sanitize_key.empty() ? "" : " ") + key;
-        }
-        // RF2.a2: the library kind shapes objects (dllexport) and the link (slot, no-op record,
-        // as the driver keys it for its in-process check). Executables keep their keys.
-        if (library) {
-            sanitize_key +=
-                (sanitize_key.empty() ? "" : " ") + library_key(file_request.library_kind, file_request.header_path.string());
-        }
-        if (file_request.error_traces) {
-            sanitize_key += (sanitize_key.empty() ? "" : " ") + std::string("error-traces");
-        }
-        // H2.4a (D581): the checks shape every CGU's object, so a setting other than the
-        // optimization level's default is keyed (CGU keys + no-op manifest); the default keeps
-        // the keys it always had.
-        const bool unsafe_checks = file_request.unsafe_checks_flag.value_or(!file_request.release);
-        const std::string unsafe_checks_key =
-            unsafe_checks == !file_request.release ? std::string() : (unsafe_checks ? "on" : "off");
-        std::string_view runtime_bytes, int128_bytes;
-        // --emit-obj links nothing, so it needs no embedded runtime (any profile, D919).
-        if (file_request.command != "check" && !file_request.emit_obj) {
-            runtime_bytes = embedded_runtime(selected->llvm_triple, optimize, file_request.trace_resources,
-                                             address_sanitizer, thread_sanitizer);
-            int128_bytes = embedded_int128(selected->llvm_triple);
-            if (runtime_bytes.empty() || int128_bytes.empty()) {
-                const std::string missing = runtime_bytes.empty() && int128_bytes.empty()
-                                                ? "panic runtime or int128 helpers"
-                                            : runtime_bytes.empty() ? "panic runtime"
-                                                                    : "int128 helpers";
-                source.fail("E9000",
-                            "this compiler embeds no " + missing + " for target '" + file_request.target +
-                                "'; rebuild the compiler on that host",
-                            {0, 0});
-            }
-        }
-        const char* const triple = selected->llvm_triple;
-        // P1c 15: the source plan, the toolchain identity and the cache layout are settled
-        // before the frontend: the no-op fast path (D42) needs them, and a hit skips the
-        // frontend entirely. Failures that used to be reported after the frontend still are.
-        std::unique_ptr<SourcePlan> source_plan;
-        if (!file_request.source_plan_path.empty()) {
-            if (!file_request.module_root.empty()) {
-                source.fail("E0005", "--source-plan and --module-root cannot be combined", {0, 0});
-            }
-            source_plan = read_source_plan(source, file_request.source_plan_path);
-            if (!source_plan->profiles.empty()) {
-                // The chain base picks the optimization level the driver passes as --release; a
-                // plan whose base disagrees with the flag would key and build the wrong mode.
-                if ((source_plan->profiles.back() == "release") != file_request.release) {
-                    source.fail("E0005",
-                                file_request.release
-                                    ? "--release contradicts the source plan's dev profile chain"
-                                    : "the source plan's release profile chain needs --release",
-                                {0, 0});
-                }
-                build.profiles = source_plan->profiles;
-            }
-            for (const auto& [id, package] : source_plan->packages) {
-                build.packages.push_back({id, package.features, package.declared_features});
-            }
-            std::sort(build.packages.begin(), build.packages.end(),
-                      [](const BuildConfig::PackageFeatures& left,
-                         const BuildConfig::PackageFeatures& right) { return left.id < right.id; });
-        }
-        if (file_request.module_root.empty()) {
-            file_request.module_root = fs::path(source.path).parent_path();
-        }
-        const std::string option = opt_option(file_request.opt_level);
-        const std::string debug_name = file_request.debug_level == LoweringOptions::Debug::Full    ? "full"
-                                       : file_request.debug_level == LoweringOptions::Debug::Lines ? "lines"
-                                                                                      : "none";
-        const std::string backend_key = resolve_backend_key(
-            file_request.backend, option, debug_name, !file_request.sanitize.empty(), file_request.library_kind, *selected, file_request.emit_llvm);
-        std::string remap_text;
-        for (const auto& [from, to] : file_request.remap) {
-            remap_text += from;
-            remap_text += '=';
-            remap_text += to;
-            remap_text += '\n';
-        }
+        FilePlan file_plan(file_request, source);
         const auto fault = ir_fault(EnvironmentValue("AGNI_INTERNAL_IR_FAULT"));
         std::string llvm_identity, toolchain, runtime_fp, int128_fp, runtime_context, link_identity;
         const std::string compiler_identity = CRUX_BUILD_ID;
@@ -681,8 +489,8 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             // trace printer. crux-runtime-6 (R1d step 2, D531): + the int128 helper archive.
             // crux-runtime-7 (H7.2): that archive (builtins.a) gains the f16 / bf16 helpers.
             // crux-runtime-8 (H7.7, D920): + the crux_math_* functions (vendored LLVM libc).
-            runtime_fp = fingerprint(runtime_bytes);
-            int128_fp = fingerprint(int128_bytes);
+            runtime_fp = fingerprint(file_plan.runtime_bytes);
+            int128_fp = fingerprint(file_plan.int128_bytes);
             runtime_context = "crux-runtime-8\n" + runtime_fp + "\n" + int128_fp;
             // What the executable is linked with besides the CGU objects (D40 executable record).
             // H1.1 (D76): the debug level shapes the link (Windows /DEBUG + PDB).
@@ -691,12 +499,12 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             // crux-link-6 (Phase 4B): fast dev link tuning (O0 NOICF, Windows lldignoreenv +
             // winsysroot, and pre-archived stdlib bundles).
             // crux-link-7 (Phase 5A): fast_x64 vs LLVM backend isolation.
-            link_identity = "crux-link-7\n" + toolchain + "\n" + triple + "\n" + option + "\n" +
-                            runtime_context + "\ndebug=" + debug_name + "\nbackend=" + backend_key;
+            link_identity = "crux-link-7\n" + toolchain + "\n" + file_plan.triple + "\n" + file_plan.option + "\n" +
+                            runtime_context + "\ndebug=" + file_plan.debug_name + "\nbackend=" + file_plan.backend_key;
             if (EnvironmentValue("AGNI_INTERNAL_STD_BUNDLE") == std::optional<std::string>("off")) {
                 link_identity += "\nstd_bundle=off";
             }
-            if (library) {
+            if (file_plan.library) {
                 link_identity += "\nlibrary=" + file_request.library_kind; // RF2.a1: another link line
             }
             // D-C37: the test-only vendored metadata / root overrides change what is linked.
@@ -707,7 +515,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             }
             if (!file_request.sanitize.empty()) {
                 // H1.5 (D509): the ASan link arguments + runtime DLL shape the executable.
-                link_identity += "\nsanitize=" + sanitize_key + "\n" + asan_runtime_dll().string();
+                link_identity += "\nsanitize=" + file_plan.sanitize_key + "\n" + asan_runtime_dll().string();
             }
             if (!file_request.link_libraries.empty()) {
                 link_identity += "\n" + link_libraries_key(file_request.link_libraries); // R6a.8
@@ -723,16 +531,16 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             if (file_request.link_cpp) {
                 link_identity += "\ncpp=1";
             }
-            if (!lto_key.empty()) {
-                link_identity += "\nlto=" + lto_key;
+            if (!file_plan.lto_key.empty()) {
+                link_identity += "\nlto=" + file_plan.lto_key;
             }
-            if (dev_shared_deps_active) {
+            if (file_plan.dev_shared_deps_active) {
                 link_identity += "\ndev_shared_deps=1";
             }
         }
         const auto slot_for = [&](const fs::path& destination) {
-            return cache_slot(source.path, destination, option, file_request.trace_resources, sanitize_key,
-                              lto_key);
+            return cache_slot(source.path, destination, file_plan.option, file_request.trace_resources, file_plan.sanitize_key,
+                              file_plan.lto_key);
         };
         std::optional<FileLock> output_lock;
         std::optional<Digest> secret_value;
@@ -746,16 +554,16 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         request.timings_path = file_request.timings_path;
         request.emit_deps_path = file_request.emit_deps_path;
         request.source_plan_path = file_request.source_plan_path;
-        request.source_plan = source_plan.get();
-        request.target = selected;
-        request.option = option;
+        request.source_plan = file_plan.source_plan.get();
+        request.target = file_plan.selected;
+        request.option = file_plan.option;
         request.trace = file_request.trace_resources;
-        request.debug = debug_name;
-        request.remap = remap_text;
-        request.sanitize = sanitize_key;
-        request.unsafe_checks = unsafe_checks_key;
-        if (!source_plan) {
-            request.conditions = build_conditions_key(build); // with a plan: in its identity
+        request.debug = file_plan.debug_name;
+        request.remap = file_plan.remap_text;
+        request.sanitize = file_plan.sanitize_key;
+        request.unsafe_checks = file_plan.unsafe_checks_key;
+        if (!file_plan.source_plan) {
+            request.conditions = build_conditions_key(file_plan.build); // with a plan: in its identity
         }
         request.jobs = file_request.jobs;
         request.borrow_work_scale = borrow_work_scale();
@@ -771,9 +579,9 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         request.header = file_request.header_path.string();
         request.link_archives = file_request.link_archives;
         request.link_cpp = file_request.link_cpp;
-        request.lto = lto_key;
-        request.backend = backend_key;
-        request.dev_shared_deps = dev_shared_deps_active;
+        request.lto = file_plan.lto_key;
+        request.backend = file_plan.backend_key;
+        request.dev_shared_deps = file_plan.dev_shared_deps_active;
         const auto request_slot = slot_for(request.requested_output);
         const auto input_manifest_file = noop_manifest_file(request);
         // P2 b1: `agni build` ran this same check in its own process to a miss just before
@@ -843,17 +651,17 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             return use_existing_output();
         }
         const WorkScope work_scope(file_request.timings_path.empty() ? nullptr : &timings.counters.work);
-        if (build.cpu == "native") {
+        if (file_plan.build.cpu == "native") {
             const auto& api = llvm_api();
             if (char* name = api.LLVMGetHostCPUName()) {
-                build.resolved_cpu = name;
+                file_plan.build.resolved_cpu = name;
                 api.LLVMDisposeMessage(name);
             }
-            if (build.resolved_cpu.empty()) {
-                build.resolved_cpu = default_target_cpu(*selected);
+            if (file_plan.build.resolved_cpu.empty()) {
+                file_plan.build.resolved_cpu = default_target_cpu(*file_plan.selected);
             }
             if (char* feats = api.LLVMGetHostCPUFeatures()) {
-                build.resolved_features = feats;
+                file_plan.build.resolved_features = feats;
                 api.LLVMDisposeMessage(feats);
             }
         }
@@ -878,14 +686,14 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         auto module = timings.measure("parse", [&] { return parse(source, tokens); });
         // Recovered syntax errors: what parsed still loads and type-checks (D203, D227).
         const bool syntax_failed = !source.diagnostics.empty();
-        if (source_plan) {
-            register_package_names(*source_plan); // D237: the CLI holds one plan
+        if (file_plan.source_plan) {
+            register_package_names(*file_plan.source_plan); // D237: the CLI holds one plan
         }
         // L3: a root-package module nothing imports still has its tests run; the entry gets a
         // synthetic import of each (the editor workspace entry does the same).
-        for (size_t i = 0; i < test_modules.size(); ++i) {
+        for (size_t i = 0; i < file_plan.test_modules.size(); ++i) {
             Import import;
-            import.path = test_modules[i];
+            import.path = file_plan.test_modules[i];
             import.alias = "__crux_t" + std::to_string(i);
             module.imports.push_back(std::move(import));
         }
@@ -900,23 +708,23 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         };
         auto make_std_summary_context = [&]() {
             std::string ctx =
-                "crux-std-summary-ctx-6\n" + compiler_identity + "\nbackend=" + backend_key +
+                "crux-std-summary-ctx-6\n" + compiler_identity + "\nbackend=" + file_plan.backend_key +
                 "\nllvm=" + std::to_string(llvm_identity.size()) + ':' + llvm_identity + "\n" +
-                target_description_json(*selected) + "\ncpu=" + build.resolved_cpu +
-                "\nfeatures=" + build.resolved_features +
-                "\ntarget-config=" + target_config_key(build) +
-                "\nconditions=" + build_conditions_key(build) +
+                target_description_json(*file_plan.selected) + "\ncpu=" + file_plan.build.resolved_cpu +
+                "\nfeatures=" + file_plan.build.resolved_features +
+                "\ntarget-config=" + target_config_key(file_plan.build) +
+                "\nconditions=" + build_conditions_key(file_plan.build) +
                 "\nerror-limit=" + std::to_string(error_limit()) + "\ncommand=" + file_request.command +
                 (file_request.test_build ? " test" : "") + (file_request.bench_build ? " bench" : "") + "\nprofiles=";
-            for (const auto& p : build.profiles) {
+            for (const auto& p : file_plan.build.profiles) {
                 ctx += p;
                 ctx += ',';
             }
-            ctx += "\nsanitize=" + sanitize_key + "\nunsafe=" + unsafe_checks_key +
-                   "\nrelease=" + (optimize ? o2_cgus_name(o2_cgus()) : "0") + "\nopt=" + option +
-                   (lto_key.empty() ? std::string() : "\nlto=" + lto_key) +
-                   "\ndebug=" + debug_name + "\nremap=" + std::to_string(remap_text.size()) + ':' +
-                   remap_text + "\ntrace=" + (file_request.trace_resources ? "1" : "0") + "\ninstances=" +
+            ctx += "\nsanitize=" + file_plan.sanitize_key + "\nunsafe=" + file_plan.unsafe_checks_key +
+                   "\nrelease=" + (file_plan.optimize ? o2_cgus_name(o2_cgus()) : "0") + "\nopt=" + file_plan.option +
+                   (file_plan.lto_key.empty() ? std::string() : "\nlto=" + file_plan.lto_key) +
+                   "\ndebug=" + file_plan.debug_name + "\nremap=" + std::to_string(file_plan.remap_text.size()) + ':' +
+                   file_plan.remap_text + "\ntrace=" + (file_request.trace_resources ? "1" : "0") + "\ninstances=" +
                    (instance_placement() == InstancePlacement::owned ? "owned" : "copies") +
                    "\nborrow-work-scale=" + std::to_string(request.borrow_work_scale);
             for (const auto* name :
@@ -936,13 +744,13 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             !module.target_conditions.empty() || !module.condition_blocks.empty() ||
             std::any_of(module.imports.begin(), module.imports.end(),
                         [](const Import& imp) { return !imp.target_conditions.empty(); });
-        const bool is_exec = file_request.command != "check" && !file_request.test_build && !file_request.bench_build && !library;
+        const bool is_exec = file_request.command != "check" && !file_request.test_build && !file_request.bench_build && !file_plan.library;
         const bool warm_program_eligible =
             daemon_is_server_process() && (file_request.command == "build" || file_request.command == "check") &&
             !syntax_failed && !file_request.no_incremental && !retry && fault == IrFault::None &&
-            !library && !file_request.test_build && !file_request.bench_build && !file_request.emit_llvm && !file_request.emit_obj &&
+            !file_plan.library && !file_request.test_build && !file_request.bench_build && !file_request.emit_llvm && !file_request.emit_obj &&
             file_request.layout_path.empty() && !file_request.lint_check && !file_request.doc_check && !file_request.check_conventions &&
-            !file_request.doc_command && !fuzzer && file_request.panic_gate.entries.empty() &&
+            !file_request.doc_command && !file_plan.fuzzer && file_request.panic_gate.entries.empty() &&
             file_request.panic_gate.allowlist_path.empty() && file_request.test_modules_path.empty() &&
             !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS") && module.embeds.empty() &&
             !root_has_async && !root_has_conds;
@@ -953,39 +761,39 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             const auto add_field = [&](std::string_view v) {
                 kh.update(std::to_string(v.size())).update(":").update(v).update("\n");
             };
-            add_field(backend_key);
+            add_field(file_plan.backend_key);
             add_field(source.path);
             add_field(file_request.module_root.string());
             add_field(file_request.std_root.string());
-            add_field(selected->name);
-            add_field(target_description_json(*selected));
-            add_field(build_conditions_key(build));
+            add_field(file_plan.selected->name);
+            add_field(target_description_json(*file_plan.selected));
+            add_field(build_conditions_key(file_plan.build));
             std::string profiles_key;
-            for (const auto& p : build.profiles) {
+            for (const auto& p : file_plan.build.profiles) {
                 profiles_key += p;
                 profiles_key += ',';
             }
             add_field(profiles_key);
-            add_field(build.resolved_cpu);
-            add_field(build.resolved_features);
-            add_field(source_plan ? source_plan->identity : std::string());
+            add_field(file_plan.build.resolved_cpu);
+            add_field(file_plan.build.resolved_features);
+            add_field(file_plan.source_plan ? file_plan.source_plan->identity : std::string());
             add_field(file_request.command);
             add_field(std::to_string(request.borrow_work_scale));
             add_field(std::to_string(error_limit()));
-            add_field(option);
+            add_field(file_plan.option);
             add_field(o2_cgus_name(o2_cgus()));
             add_field(instance_placement() == InstancePlacement::owned ? "owned" : "copies");
-            add_field(debug_name);
-            add_field(remap_text);
+            add_field(file_plan.debug_name);
+            add_field(file_plan.remap_text);
             add_field(file_request.trace_resources ? "1" : "0");
-            add_field(sanitize_key);
-            add_field(unsafe_checks_key);
-            add_field(lto_key);
+            add_field(file_plan.sanitize_key);
+            add_field(file_plan.unsafe_checks_key);
+            add_field(file_plan.lto_key);
             add_field(fs::absolute(file_request.cache_root).lexically_normal().string());
             add_field(AgniEnv("STD_CACHE").value_or(""));
             add_field(EnvironmentValue("AGNI_INTERNAL_SUMMARIES").value_or(""));
             add_field(EnvironmentValue("AGNI_INTERNAL_BORROW_SMALL").value_or(""));
-            add_field(dev_shared_deps_active ? "dev_shared_deps=1" : "dev_shared_deps=0");
+            add_field(file_plan.dev_shared_deps_active ? "dev_shared_deps=1" : "dev_shared_deps=0");
             warm_program_key = kh.hex_digest();
         }
 
@@ -1103,7 +911,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                     if (daemon_diff_warm_program(*candidate, source, source_size_limit(),
                                                  val_workers, diff) &&
                         diff.root_dirty) {
-                        blocker_clear = root_blocker(*candidate->program, module, source_plan.get(),
+                        blocker_clear = root_blocker(*candidate->program, module, file_plan.source_plan.get(),
                                                      source.text.size())
                                             .empty();
                     }
@@ -1251,7 +1059,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                                 // Run prepare_root BEFORE forget_root_checking so an invalid
                                 // `@target::...` error in root leaves `candidate->program`
                                 // completely untouched!
-                                prepare_root(source, module, source_plan.get(), build, inactive);
+                                prepare_root(source, module, file_plan.source_plan.get(), file_plan.build, inactive);
                                 forget_root_checking(*candidate->program);
                                 install_root(*candidate->program, source, std::move(module),
                                              std::move(inactive));
@@ -1372,7 +1180,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>> pkg_upstream_states;
         std::unordered_map<std::string, Digest> pkg_surface_keys;
         const bool pkg_snapshot_want =
-            source_plan && source_plan->packages.size() > 1 && pkg_snapshot_enabled() &&
+            file_plan.source_plan && file_plan.source_plan->packages.size() > 1 && pkg_snapshot_enabled() &&
             file_request.std_root.empty() && !std_root_canon.empty() && !used_warm_program && !file_request.no_incremental &&
             !retry && !syntax_failed && fault == IrFault::None && file_request.layout_path.empty() &&
             !file_request.lint_check && !file_request.doc_check && !file_request.check_conventions && !file_request.doc_command &&
@@ -1384,26 +1192,26 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 const Digest sec = secret_value ? *secret_value : cache_secret();
                 secret_value = sec;
                 const fs::path pkg_cache_dir = fs::absolute(file_request.cache_root / "packages");
-                pkg_topo_order = compute_pkg_topo_order(*source_plan);
+                pkg_topo_order = compute_pkg_topo_order(*file_plan.source_plan);
                 const int64_t now_ns = std_snapshot_now_ns();
                 std::unordered_map<std::string, Digest> verified_package_std;
                 const std::string std_root_str = std_root_canon.string();
 
                 std::string common_pkg_ctx =
                     "crux-pkg-snapshot-2\n" + compiler_identity + "\n" +
-                    target_description_json(*selected) + "\ncpu=" + build.resolved_cpu +
-                    "\nfeatures=" + build.resolved_features +
-                    "\ntarget-config=" + target_config_key(build) +
-                    "\nconditions=" + build_conditions_key(build) +
+                    target_description_json(*file_plan.selected) + "\ncpu=" + file_plan.build.resolved_cpu +
+                    "\nfeatures=" + file_plan.build.resolved_features +
+                    "\ntarget-config=" + target_config_key(file_plan.build) +
+                    "\nconditions=" + build_conditions_key(file_plan.build) +
                     "\nerror-limit=" + std::to_string(error_limit()) + "\nprofiles=";
-                for (const auto& p : build.profiles) {
+                for (const auto& p : file_plan.build.profiles) {
                     common_pkg_ctx += p;
                     common_pkg_ctx += ',';
                 }
                 common_pkg_ctx +=
-                    "\nunsafe=" + unsafe_checks_key + "\nrelease=" + (optimize ? "1" : "0") +
-                    "\nopt=" + option + "\nremap=" + std::to_string(remap_text.size()) + ':' +
-                    remap_text +
+                    "\nunsafe=" + file_plan.unsafe_checks_key + "\nrelease=" + (file_plan.optimize ? "1" : "0") +
+                    "\nopt=" + file_plan.option + "\nremap=" + std::to_string(file_plan.remap_text.size()) + ':' +
+                    file_plan.remap_text +
                     "\nborrow-work-scale=" + std::to_string(request.borrow_work_scale) +
                     "\nstd_root=" + std::to_string(std_root_str.size()) + ':' + std_root_str;
                 for (const auto* name :
@@ -1442,8 +1250,8 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 };
 
                 for (const auto& dep_id : pkg_topo_order) {
-                    const auto pit = source_plan->packages.find(dep_id);
-                    if (pit == source_plan->packages.end() || pit->second.entry.empty()) {
+                    const auto pit = file_plan.source_plan->packages.find(dep_id);
+                    if (pit == file_plan.source_plan->packages.end() || pit->second.entry.empty()) {
                         continue;
                     }
                     const CompilerPackage& dep_pkg = pit->second;
@@ -1506,8 +1314,8 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
 
                     SourcePlan dep_plan;
                     dep_plan.entry_package = dep_id;
-                    dep_plan.profiles = source_plan->profiles;
-                    dep_plan.packages = source_plan->packages;
+                    dep_plan.profiles = file_plan.source_plan->profiles;
+                    dep_plan.packages = file_plan.source_plan->packages;
 
                     Source dep_source{dep_entry_canon.string(), dep_read.text, {}};
                     try {
@@ -1518,7 +1326,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                             continue;
                         }
                         Program dep_program = load_program_with_pkg_snapshots(
-                            dep_source, std::move(dep_mod), dep_pkg.source_root, &dep_plan, build,
+                            dep_source, std::move(dep_mod), dep_pkg.source_root, &dep_plan, file_plan.build,
                             nullptr, std_snapshot ? &*std_snapshot : nullptr, &active_pkg_snapshots,
                             &pkg_roots, false, dep_pkg.label);
                         bool dep_hydrate_ok = true;
@@ -1564,7 +1372,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                             auto fresh_mod = parse(dep_source, fresh_tokens);
                             dep_program = load_program_with_pkg_snapshots(
                                 dep_source, std::move(fresh_mod), dep_pkg.source_root, &dep_plan,
-                                build, nullptr, nullptr, nullptr, nullptr, false, dep_pkg.label);
+                                file_plan.build, nullptr, nullptr, nullptr, nullptr, false, dep_pkg.label);
                         }
                         dep_program.library_build = true;
                         check_package_for_snapshot(dep_program);
@@ -1629,10 +1437,10 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         std::optional<BodySummaries> summaries;
         const auto summary_file = fs::absolute(file_request.cache_root / request_slot / "summaries");
         const auto summary_size_file = fs::absolute(file_request.cache_root / request_slot / "summaries.size");
-        if (!used_warm_program && file_request.command != "check" && !(optimize && o2_cgus() == O2Cgus::whole) &&
-            !file_request.emit_obj && !file_request.emit_llvm && fault == IrFault::None && !library && file_request.header_path.empty() &&
+        if (!used_warm_program && file_request.command != "check" && !(file_plan.optimize && o2_cgus() == O2Cgus::whole) &&
+            !file_request.emit_obj && !file_request.emit_llvm && fault == IrFault::None && !file_plan.library && file_request.header_path.empty() &&
             file_request.layout_path.empty() && !file_request.lint_check && !file_request.doc_check && !file_request.check_conventions &&
-            !file_request.doc_command && !fuzzer && file_request.panic_gate.entries.empty() &&
+            !file_request.doc_command && !file_plan.fuzzer && file_request.panic_gate.entries.empty() &&
             file_request.panic_gate.allowlist_path.empty() && file_request.test_modules_path.empty() &&
             !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS") &&
             EnvironmentValue("AGNI_INTERNAL_SUMMARIES") != "off") {
@@ -1643,13 +1451,13 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 summaries->miss = retry ? "stale_retry" : "bypassed";
             }
             summaries->context =
-                compiler_identity + "\n" + target_description_json(*selected) +
+                compiler_identity + "\n" + target_description_json(*file_plan.selected) +
                 "\ncommand=" + file_request.command + (file_request.test_build ? " test" : "") +
-                (file_request.bench_build ? " bench" : "") + "\nconditions=" + build_conditions_key(build) +
-                "\nsanitize=" + sanitize_key + "\nunsafe=" + unsafe_checks_key +
-                "\nrelease=" + (optimize ? o2_cgus_name(o2_cgus()) : "0") +
-                (file_request.opt_level == 1 || file_request.opt_level == 3 ? "\nopt=" + option : std::string()) +
-                (lto_key.empty() ? std::string() : "\nlto=" + lto_key);
+                (file_request.bench_build ? " bench" : "") + "\nconditions=" + build_conditions_key(file_plan.build) +
+                "\nsanitize=" + file_plan.sanitize_key + "\nunsafe=" + file_plan.unsafe_checks_key +
+                "\nrelease=" + (file_plan.optimize ? o2_cgus_name(o2_cgus()) : "0") +
+                (file_request.opt_level == 1 || file_request.opt_level == 3 ? "\nopt=" + file_plan.option : std::string()) +
+                (file_plan.lto_key.empty() ? std::string() : "\nlto=" + file_plan.lto_key);
             // Every input-manifest context field too (borrow-work-scale, limits, stack size):
             // what can change a check's outcome must change the prediction.
             for (const auto& field : noop_context_fields(request)) {
@@ -1704,11 +1512,11 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         } else {
             program = timings.measure("load_modules", [&] {
                 if (models) {
-                    return models->Load(source, std::move(module), file_request.module_root, build);
+                    return models->Load(source, std::move(module), file_request.module_root, file_plan.build);
                 }
                 Program loaded = load_program_with_pkg_snapshots(
-                    source, std::move(module), file_request.module_root, source_plan ? &*source_plan : nullptr,
-                    build, summaries ? &*summaries : nullptr,
+                    source, std::move(module), file_request.module_root, file_plan.source_plan ? &*file_plan.source_plan : nullptr,
+                    file_plan.build, summaries ? &*summaries : nullptr,
                     std_snapshot ? &*std_snapshot : nullptr,
                     active_pkg_snapshots.empty() ? nullptr : &active_pkg_snapshots,
                     pkg_roots.empty() ? nullptr : &pkg_roots, decl_only_std);
@@ -1765,15 +1573,15 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                     pkg_hydrated_units = 0;
                     auto fresh_tokens = lex(source);
                     auto fresh_root = parse(source, fresh_tokens);
-                    for (size_t i = 0; i < test_modules.size(); ++i) {
+                    for (size_t i = 0; i < file_plan.test_modules.size(); ++i) {
                         Import imp;
-                        imp.path = test_modules[i];
+                        imp.path = file_plan.test_modules[i];
                         imp.alias = "__crux_t" + std::to_string(i);
                         fresh_root.imports.push_back(std::move(imp));
                     }
                     loaded = load_program_with_pkg_snapshots(
                         source, std::move(fresh_root), file_request.module_root,
-                        source_plan ? &*source_plan : nullptr, build,
+                        file_plan.source_plan ? &*file_plan.source_plan : nullptr, file_plan.build,
                         summaries ? &*summaries : nullptr, std_snapshot ? &*std_snapshot : nullptr,
                         nullptr, nullptr, decl_only_std);
                     if (std_snapshot && !std_hydrate_failed) {
@@ -1831,8 +1639,8 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 };
                 add_always(file_request.source_plan_path);
                 add_always(file_request.file_export.selector);
-                if (source_plan) {
-                    for (const auto& [id, package] : source_plan->packages) {
+                if (file_plan.source_plan) {
+                    for (const auto& [id, package] : file_plan.source_plan->packages) {
                         (void)id;
                         add_always(package.entry);
                     }
@@ -1965,14 +1773,14 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         }
         if (!used_warm_program) {
             active = "types";
-            program.library_build = library;
+            program.library_build = file_plan.library;
             program.executable_build = is_exec;
             const auto recheck_val =
                 EnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
             if (summaries && summaries->read && instance_verdict_cache_enabled() &&
                 recheck_val != "fault" && !program.units.empty()) {
                 if (const auto dir = instance_verdict_cache_directory()) {
-                    const bool wp = optimize && o2_cgus() == O2Cgus::whole;
+                    const bool wp = file_plan.optimize && o2_cgus() == O2Cgus::whole;
                     const bool cui = file_request.opt_level >= 2 && o2_cgus() == O2Cgus::module;
                     const bool recheck = !recheck_val.empty();
                     const Digest slot_key = compute_instance_verdict_slot_key(
@@ -2051,22 +1859,22 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 }
                 auto fresh_tokens = lex(source);
                 auto fresh_root = parse(source, fresh_tokens);
-                for (size_t i = 0; i < test_modules.size(); ++i) {
+                for (size_t i = 0; i < file_plan.test_modules.size(); ++i) {
                     Import imp;
-                    imp.path = test_modules[i];
+                    imp.path = file_plan.test_modules[i];
                     imp.alias = "__crux_t" + std::to_string(i);
                     fresh_root.imports.push_back(std::move(imp));
                 }
                 program = timings.measure("load_modules", [&] {
                     return load_program(source, std::move(fresh_root), file_request.module_root,
-                                        source_plan ? &*source_plan : nullptr, build,
+                                        file_plan.source_plan ? &*file_plan.source_plan : nullptr, file_plan.build,
                                         summaries ? &*summaries : nullptr, nullptr, decl_only_std);
                 });
                 if (summaries) {
                     summaries->begin(program);
                     program.body_summaries = &*summaries;
                 }
-                program.library_build = library;
+                program.library_build = file_plan.library;
                 set_last_body_check_run_stats({});
                 timings.measure("resolve_and_typecheck", [&] { check(program, is_exec); });
             }
@@ -2079,7 +1887,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             const size_t total_hydrated = std_hydrated_units + pkg_hydrated_units;
             timings.counters.modules_checked =
                 program.units.size() > total_hydrated ? (program.units.size() - total_hydrated) : 0;
-            if (library && !syntax_failed) {
+            if (file_plan.library && !syntax_failed) {
                 // RF2.a1 (D-C379): one root, one artifact kind; a library has no entry shim.
                 for (const auto& f : program.units[0]->module.functions) {
                     if (f.name == "main") {
@@ -2159,7 +1967,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             active = "lint";
             try {
                 for (auto& d :
-                     lint_with_policy(program, nullptr, file_request.strict_build, source_plan.get(),
+                     lint_with_policy(program, nullptr, file_request.strict_build, file_plan.source_plan.get(),
                                       exporter.generated_tree)) {
                     (d.lint_level >= LintLevel::Error ? source.diagnostics : source.warnings)
                         .push_back(std::move(d));
@@ -2182,8 +1990,8 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 source.fail("E0005", "--panic-allowlist needs --deny-panic-from", {0, 0});
             }
             active = "panics";
-            file_request.panic_gate.release = optimize;
-            file_request.panic_gate.unsafe_checks = unsafe_checks;
+            file_request.panic_gate.release = file_plan.optimize;
+            file_request.panic_gate.unsafe_checks = file_plan.unsafe_checks;
             check_panic_reachability(program, source, file_request.panic_gate);
             checks[active] = "passed";
             active.clear();
@@ -2216,7 +2024,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         if (file_request.doc_command) {
             doc::SourceTexts sources;
             const auto text =
-                doc::doc_json(program, source_plan.get(), file_request.html_format ? &sources : nullptr);
+                doc::doc_json(program, file_plan.source_plan.get(), file_request.html_format ? &sources : nullptr);
             progress::stop();
             source.report(false, checks, "check", file_request.target); // warnings, stderr
             if (file_request.html_format) {
@@ -2382,9 +2190,9 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             file_request.output = state_root / "build" / (program.units[0]->module.name + "-" + file_request.target + "-obj");
             RequireNoLinks({}, file_request.output.parent_path(), "build output directory");
         }
-        if (file_request.output.empty() && library) {
+        if (file_request.output.empty() && file_plan.library) {
             // RF2.a1: `<name>.dll` / `<name>.lib` on Windows, `lib<name>.so` / `lib<name>.a`.
-            const bool windows = std::string_view(selected->os) == "windows";
+            const bool windows = std::string_view(file_plan.selected->os) == "windows";
             const bool shared = file_request.library_kind == "shared" || file_request.library_kind == "reloadable";
             file_request.output = state_root / "build" /
                      ((windows ? "" : "lib") + program.units[0]->module.name +
@@ -2432,7 +2240,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                         "AGNI_LLD and AGNI_CLANG to absolute paths",
                         {0, 0});
         }
-        if (fuzzer && !fuzz_target_function(program, file_request.fuzz_target)) {
+        if (file_plan.fuzzer && !fuzz_target_function(program, file_request.fuzz_target)) {
             // D83: the shim passes libFuzzer's bytes as one shared view and ignores no result.
             source.fail("E0005",
                         "--fuzz-target names no `fn " + file_request.fuzz_target +
@@ -2451,10 +2259,10 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             const LoweringOptions lowering_options{
                 file_request.trace_resources, false, false, false, false,
                 file_request.debug_level,     file_request.remap, false, false, std::string(),
-                unsafe_checks,   false, false, false, {}};
+                file_plan.unsafe_checks,   false, false, false, {}};
             fs::create_directories(file_request.output);
             settle_lowering_memos(program);
-            const bool allow_fast_obj = backend_key == "fast";
+            const bool allow_fast_obj = file_plan.backend_key == "fast";
             // Same backend choice as the linking build, which sends every CGU through LLVM
             // under the sink check: the emitted objects stay byte-identical to the stored ones.
             const bool check_sinks_obj =
@@ -2466,10 +2274,10 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                     return;
                 }
                 emit_obj_fatal.emplace(llvm_api());
-                if (!initialize_llvm_target(triple)) {
+                if (!initialize_llvm_target(file_plan.triple)) {
                     source.fail("E9001",
                                 "LLVM object generation failed: no LLVM target for " +
-                                    std::string(triple),
+                                    std::string(file_plan.triple),
                                 {0, 0});
                 }
                 llvm_ready = true;
@@ -2478,8 +2286,8 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             for (size_t cgu = 0; cgu < cgus.cgus.size(); ++cgu) {
                 const progress::Step step(nullptr);
                 if (allow_fast_obj &&
-                    fast_x64_eligible(*selected, file_request.opt_level, lowering_options, cgus.cgus[cgu], false,
-                                      thin_lto, check_sinks_obj)) {
+                    fast_x64_eligible(*file_plan.selected, file_request.opt_level, lowering_options, cgus.cgus[cgu], false,
+                                      file_plan.thin_lto, check_sinks_obj)) {
                     auto fast = emit_cgu_fast_x64(program, cgus, cgu, lowering_options);
                     if (fast.supported) {
                         WriteWholeFile(file_request.output / ("cgu-" + std::to_string(cgu) + ".o"), fast.object);
@@ -2504,9 +2312,9 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                     built.api.LLVMDisposeMessage(message);
                 }
                 const auto emitted =
-                    emit_object(built.module, {triple, optimize, true, check_sinks_obj, false,
-                                               false, false, llvm_target_cpu(build),
-                                               llvm_target_features(build), file_request.opt_level, thin_lto});
+                    emit_object(built.module, {file_plan.triple, file_plan.optimize, true, check_sinks_obj, false,
+                                               false, false, llvm_target_cpu(file_plan.build),
+                                               llvm_target_features(file_plan.build), file_request.opt_level, file_plan.thin_lto});
                 if (!emitted.error.empty()) {
                     source.fail("E9001", "LLVM object generation failed: " + emitted.error, {0, 0});
                 }
@@ -2678,12 +2486,12 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         const auto make_reach_options = [&]() {
             ReachabilityOptions opts;
             opts.disabled = false;
-            opts.is_exec = !library;
-            opts.library = library;
+            opts.is_exec = !file_plan.library;
+            opts.library = file_plan.library;
             opts.test_build = file_request.test_build;
             opts.bench_build = file_request.bench_build;
-            opts.whole_program = optimize && o2_cgus() == O2Cgus::whole;
-            if (fuzzer) {
+            opts.whole_program = file_plan.optimize && o2_cgus() == O2Cgus::whole;
+            if (file_plan.fuzzer) {
                 opts.fuzz_target = fuzz_target_function(program, file_request.fuzz_target)->link_name;
             }
             return opts;
@@ -2792,11 +2600,11 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         const bool hit = timings.measure("artifact_validation", [&] {
             keys = cgu_keys(
                 secret,
-                {compiler_identity, llvm_identity, target_description_json(*selected), triple,
-                 option, file_request.trace_resources, file_request.emit_llvm, debug_name, remap_text, sanitize_key,
-                 unsafe_checks_key,
+                {compiler_identity, llvm_identity, target_description_json(*file_plan.selected), file_plan.triple,
+                 file_plan.option, file_request.trace_resources, file_request.emit_llvm, file_plan.debug_name, file_plan.remap_text, file_plan.sanitize_key,
+                 file_plan.unsafe_checks_key,
                  header_abi_symbol.empty() ? file_request.library_kind : file_request.library_kind + " " + header_abi_symbol,
-                 o2_cgus_name(o2_cgus()), file_request.test_build, file_request.bench_build, lto_key, backend_key},
+                 o2_cgus_name(o2_cgus()), file_request.test_build, file_request.bench_build, file_plan.lto_key, file_plan.backend_key},
                 program, cgus, unit_input);
             // P2 b8: no manifest = no reuse and no early cutoff (its interface-keyed entries are
             // what a cutoff hits); the one this build writes starts fresh, as a clean build's.
@@ -2987,12 +2795,12 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             const auto record = executable_record(secret, link_identity, keys, file_request.output);
             const bool exe_match = record && digest_equal(*record, manifest->executable);
             const bool lib_missing =
-                library_products_missing(*selected, file_request.library_kind, "", debug_name, file_request.output);
-            const bool san_missing = sanitizer_runtime_missing(*selected, file_request.sanitize, file_request.output);
+                library_products_missing(*file_plan.selected, file_request.library_kind, "", file_plan.debug_name, file_request.output);
+            const bool san_missing = sanitizer_runtime_missing(*file_plan.selected, file_request.sanitize, file_request.output);
             const bool notices_missing =
                 !vendor_needed.empty() && !fs::is_regular_file(third_party_notices_path(file_request.output));
             bool dev_deps_missing = false;
-            if (dev_shared_deps_active) {
+            if (file_plan.dev_shared_deps_active) {
                 RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
                 dev_deps_missing = true; // Fail closed unless MAC-verified sidecar & runtime match.
                 if (query_file_stat(dev_deps_sidecar_file)) {
@@ -3076,7 +2884,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         if (file_request.verbose && !file_request.json) {
             const progress::Hold quiet;
             std::cerr << '[' << tool_name << "] target=" << file_request.target << " opt=" << file_request.opt_level
-                      << " debug=" << debug_name << " lto=" << (lto_key.empty() ? "off" : lto_key)
+                      << " debug=" << file_plan.debug_name << " lto=" << (file_plan.lto_key.empty() ? "off" : file_plan.lto_key)
                       << " cgus=" << misses.size() << '/' << cgu_count << " rebuilt\n";
         }
         if (!hit) {
@@ -3110,14 +2918,14 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 llvm_fatal_fault(fault),
                 file_request.debug_level,
                 file_request.remap,
-                address_sanitizer,
-                thread_sanitizer,
-                fuzzer ? fuzz_target_function(program, file_request.fuzz_target)->link_name : std::string(),
-                unsafe_checks,
+                file_plan.address_sanitizer,
+                file_plan.thread_sanitizer,
+                file_plan.fuzzer ? fuzz_target_function(program, file_request.fuzz_target)->link_name : std::string(),
+                file_plan.unsafe_checks,
                 file_request.test_build,
                 file_request.bench_build,
                 (file_request.library_kind == "shared" || file_request.library_kind == "reloadable") &&
-                    std::string_view(selected->os) == "windows",
+                    std::string_view(file_plan.selected->os) == "windows",
                 header_abi_symbol};
             const bool check_sinks_enabled =
                 EnvironmentValue("AGNI_INTERNAL_SINK_CHECK") == std::optional<std::string>("1");
@@ -3250,7 +3058,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                         }
                     }
                     if (file_request.emit_llvm && outcome.parse_error.empty() && outcome.verify_error.empty()) {
-                        if (address_sanitizer || thread_sanitizer) {
+                        if (file_plan.address_sanitizer || file_plan.thread_sanitizer) {
                             // H1.5 (D513): the kept IR is the module the asan pass gets, with
                             // its `sanitize_address` attributes (the TextSink prints them
                             // too, D689); sanitize off keeps the TextSink text (G5 snapshots).
@@ -3298,9 +3106,9 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                     abort_for_test();
                 }
                 const auto emitted = emit_object(
-                    built->module, {triple, optimize, true, check_sinks_enabled, address_sanitizer,
-                                    fuzzer, thread_sanitizer, llvm_target_cpu(build),
-                                    llvm_target_features(build), file_request.opt_level, thin_lto});
+                    built->module, {file_plan.triple, file_plan.optimize, true, check_sinks_enabled, file_plan.address_sanitizer,
+                                    file_plan.fuzzer, file_plan.thread_sanitizer, llvm_target_cpu(file_plan.build),
+                                    llvm_target_features(file_plan.build), file_request.opt_level, file_plan.thin_lto});
                 outcome.llvm_passes_ms = emitted.llvm_passes_ms;
                 outcome.llvm_mc_emit_ms = emitted.llvm_mc_emit_ms;
                 if (emitted.error.empty()) {
@@ -3344,13 +3152,13 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 // Phase 5A: partition missed CGUs into fast_x64 candidates vs LLVM CGUs.
                 // Run fast_x64 first without touching LLVM-C.dll; any CGU that hits an unsupported
                 // construct seamlessly joins `llvm_misses`.
-                const bool allow_fast = backend_key == "fast" && fault == IrFault::None;
+                const bool allow_fast = file_plan.backend_key == "fast" && fault == IrFault::None;
                 std::vector<size_t> fast_candidates;
                 std::vector<size_t> llvm_misses;
                 for (const size_t cgu : misses) {
                     if (allow_fast &&
-                        fast_x64_eligible(*selected, file_request.opt_level, options_for(cgu), cgus.cgus[cgu],
-                                          file_request.emit_llvm, thin_lto, check_sinks_enabled)) {
+                        fast_x64_eligible(*file_plan.selected, file_request.opt_level, options_for(cgu), cgus.cgus[cgu],
+                                          file_request.emit_llvm, file_plan.thin_lto, check_sinks_enabled)) {
                         fast_candidates.push_back(cgu);
                     } else {
                         llvm_misses.push_back(cgu);
@@ -3406,8 +3214,8 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                         {
                             StageScope llvm_setup("cgu_codegen.llvm_setup");
                             fatal_scope.emplace(llvm_api());
-                            initialize_llvm_target(triple);
-                            if (fuzzer) {
+                            initialize_llvm_target(file_plan.triple);
+                            if (file_plan.fuzzer) {
                                 // D81: the `sancov-module` options are process-global cl::opts.
                                 initialize_fuzzer_coverage();
                             }
@@ -3419,9 +3227,9 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                             default_codegen_workers(llvm_misses.size(), file_request.opt_level, file_request.jobs);
                         if (workers > 1) {
                             warm_llvm_parallel_emit(
-                                {triple, optimize, true, false, address_sanitizer, fuzzer,
-                                 thread_sanitizer, llvm_target_cpu(build),
-                                 llvm_target_features(build), file_request.opt_level, thin_lto});
+                                {file_plan.triple, file_plan.optimize, true, false, file_plan.address_sanitizer, file_plan.fuzzer,
+                                 file_plan.thread_sanitizer, llvm_target_cpu(file_plan.build),
+                                 llvm_target_features(file_plan.build), file_request.opt_level, file_plan.thin_lto});
                         }
                         // Codegen lowers recursive AST/ConstEval/Borrow/Type graphs sized for the
                         // 256 MiB frontend stack (matching `-j 1`); use run_frontend_pool so
@@ -3511,7 +3319,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 }
                 if (file_request.explain_cache) {
                     const progress::Hold quiet;
-                    std::cerr << "[cache] codegen backend=" << backend_key
+                    std::cerr << "[cache] codegen backend=" << file_plan.backend_key
                               << " fast_cgus=" << timings.counters.fast_cgus
                               << " llvm_cgus=" << timings.counters.llvm_cgus
                               << " llvm_loaded=" << (llvm_loaded() ? "1" : "0") << '\n';
@@ -3590,7 +3398,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             checks[active] = "passed";
             active = "link";
             const bool use_persistent_link_cache = use_store && !file_request.no_incremental;
-            const bool windows_os = std::string_view(selected->os) == "windows";
+            const bool windows_os = std::string_view(file_plan.selected->os) == "windows";
             const bool coff_indexed_bundle = windows_os;
             // The embedded runtime + builtins archive: reused content-addressed from
             // `<cache_root>/embedded-runtime/` when persistent incremental caching is active
@@ -3657,7 +3465,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 return staged_fallback;
             };
             const fs::path linked_runtime = materialize_embedded_blob(
-                staged_runtime, "rt-" + runtime_fp + ".o", runtime_bytes, runtime_fp);
+                staged_runtime, "rt-" + runtime_fp + ".o", file_plan.runtime_bytes, runtime_fp);
             // Vendored C (history.md#vendored-c step 6 slice 2, D-C35): the used modules' `links`
             // closure, every library before its deps, each archive once, after the objects that
             // call them and before the 128-bit helpers. No vendored module -> nothing added and
@@ -3671,7 +3479,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             // (an archive resolves only earlier references) and before the toolchain's own
             // libraries, so ours win over libgcc / clang_rt.
             const fs::path linked_int128 = materialize_embedded_blob(
-                staged_int128, "builtins-" + int128_fp + ".a", int128_bytes, int128_fp);
+                staged_int128, "builtins-" + int128_fp + ".a", file_plan.int128_bytes, int128_fp);
             runtime_stage.stop();
 
             // L5.1b: OS import libraries from reached `@link::library` externs plus any OS
@@ -3685,14 +3493,14 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                     std::find(system_links.begin(), system_links.end(), system) ==
                         system_links.end()) {
                     system_links.emplace_back(system);
-                    system_link_args.push_back(link_library_argument(*selected, system));
+                    system_link_args.push_back(link_library_argument(*file_plan.selected, system));
                 }
             };
             for (const auto& system : link_demands.system_links) {
                 add_system_link(system);
             }
             for (const auto& vlib : vendored.libs) {
-                for (const auto system : VendorArchiveSystemLinks(vlib, selected->os)) {
+                for (const auto system : VendorArchiveSystemLinks(vlib, file_plan.selected->os)) {
                     add_system_link(system);
                 }
             }
@@ -3707,7 +3515,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             std::optional<DevDepsResult> dev_deps_result;
             std::vector<bool> in_dev_deps_cgu(cgu_count, false);
             std::vector<bool> in_dev_deps_vendor(vendored.archives.size(), false);
-            if (dev_shared_deps_active && use_persistent_link_cache && !(windows_os && file_request.link_cpp)) {
+            if (file_plan.dev_shared_deps_active && use_persistent_link_cache && !(windows_os && file_request.link_cpp)) {
                 StageScope dev_deps_stage("dev_deps");
                 if (windows_os) {
                     std::vector<CoffSymbolSummary> exe_summaries;
@@ -3744,9 +3552,9 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                         std::vector<size_t> cand_vendor_idx;
                         std::vector<std::string> vendor_digests(vendored.archives.size());
                         DevDepsKeyInput all_cand_key;
-                        all_cand_key.triple = triple;
-                        all_cand_key.arch = selected->arch;
-                        all_cand_key.debug_name = debug_name;
+                        all_cand_key.triple = file_plan.triple;
+                        all_cand_key.arch = file_plan.selected->arch;
+                        all_cand_key.debug_name = file_plan.debug_name;
                         all_cand_key.linker_identity =
                             request.toolchain.linker + "\n" + request.toolchain.environment;
                         all_cand_key.runtime_fp = runtime_fp;
@@ -3821,9 +3629,9 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                             const auto mask = partition_dev_deps_windows(exe_summaries, candidates);
                             if (mask.size() == candidates.size()) {
                                 DevDepsKeyInput key_in;
-                                key_in.triple = triple;
-                                key_in.arch = selected->arch;
-                                key_in.debug_name = debug_name;
+                                key_in.triple = file_plan.triple;
+                                key_in.arch = file_plan.selected->arch;
+                                key_in.debug_name = file_plan.debug_name;
                                 key_in.linker_identity =
                                     request.toolchain.linker + "\n" + request.toolchain.environment;
                                 key_in.runtime_fp = runtime_fp;
@@ -3889,9 +3697,9 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                     // into `libdevdeps-<key32>.so` with `-rpath=$ORIGIN` (both code and data via
                     // PIC/GOT/copy-relocs).
                     DevDepsKeyInput key_in;
-                    key_in.triple = triple;
-                    key_in.arch = selected->arch;
-                    key_in.debug_name = debug_name;
+                    key_in.triple = file_plan.triple;
+                    key_in.arch = file_plan.selected->arch;
+                    key_in.debug_name = file_plan.debug_name;
                     key_in.linker_identity =
                         request.toolchain.linker + "\n" + request.toolchain.environment;
                     key_in.runtime_fp = runtime_fp;
@@ -3933,7 +3741,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             // under `--no-incremental` so `--verify-incremental` stays byte-identical).
             std::optional<fs::path> std_bundle_path;
             std::vector<bool> bundled_cgu(cgu_count, false);
-            if (!optimize && file_request.library_kind.empty() && file_request.sanitize.empty()) {
+            if (!file_plan.optimize && file_request.library_kind.empty() && file_request.sanitize.empty()) {
                 std::vector<StdBundleMember> std_members;
                 for (size_t i = 0; i < cgu_count; ++i) {
                     if (is_std_cache_eligible(program, cgus, i) && !in_dev_deps_cgu[i]) {
@@ -3943,7 +3751,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 if (std_members.size() >= std_bundle_min_objects) {
                     StageScope bundle_stage("std_bundle");
                     std_bundle_path = prepare_std_bundle(
-                        secret, triple, selected->arch, std::move(std_members),
+                        secret, file_plan.triple, file_plan.selected->arch, std::move(std_members),
                         use_persistent_link_cache ? file_request.cache_root : fs::path{},
                         staging.path / (coff_indexed_bundle ? "std-bundle.lib" : "std-bundle.a"),
                         use_persistent_link_cache ? &stat_index : nullptr, coff_indexed_bundle);
@@ -3995,7 +3803,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             for (const size_t size : sizes) {
                 timings.counters.link_input_bytes += size;
             }
-            timings.counters.link_input_bytes += runtime_bytes.size() + int128_bytes.size();
+            timings.counters.link_input_bytes += file_plan.runtime_bytes.size() + file_plan.int128_bytes.size();
             // Over ~300 objects the line can pass Windows' 32767-character limit: link_command
             // then moves it to a response file in staging (link-checked, under the output lock).
             // H1.1: a debug build on Windows links its CodeView into `<output>.pdb` (ELF keeps
@@ -4004,7 +3812,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             const std::string reload_nonce = is_reloadable ? UniqueStagingSuffix() : std::string();
             std::vector<std::string> link_extra;
             if (file_request.debug_level != LoweringOptions::Debug::None &&
-                std::string_view(selected->os) == "windows") {
+                std::string_view(file_plan.selected->os) == "windows") {
                 // The executable records the published PDB name, not the staged one.
                 auto pdb_name = file_request.output.filename();
                 if (is_reloadable) {
@@ -4027,7 +3835,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             // for its map (which input sections survived GC); the output bytes do not change.
             if (const auto map_file = EnvironmentValue("AGNI_INTERNAL_LINK_MAP");
                 map_file && !map_file->empty()) {
-                link_extra.push_back(std::string_view(selected->os) == "windows"
+                link_extra.push_back(std::string_view(file_plan.selected->os) == "windows"
                                          ? "/MAP:" + *map_file
                                          : "-Map=" + *map_file);
             }
@@ -4039,12 +3847,12 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             // R6a.8 (D988): validated bare names -> `name.lib` / `-lname`, resolved by the
             // linker's own SDK / toolchain search paths only.
             for (const auto& named : file_request.link_libraries) {
-                link_extra.push_back(link_library_argument(*selected, named));
+                link_extra.push_back(link_library_argument(*file_plan.selected, named));
             }
             if (file_request.link_cpp) {
-                if (std::string_view(selected->os) == "windows") {
+                if (std::string_view(file_plan.selected->os) == "windows") {
                     link_extra.emplace_back("libcpmt.lib");
-                } else if (std::string_view(selected->os) == "macos") {
+                } else if (std::string_view(file_plan.selected->os) == "macos") {
                     link_extra.emplace_back("-lc++");
                 } else {
                     link_extra.emplace_back("-lstdc++");
@@ -4156,14 +3964,14 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 const auto tuned = release_link_arguments(file_request.opt_level);
                 link_extra.insert(link_extra.end(), tuned.begin(), tuned.end());
                 const auto gc_args = dead_strip_link_arguments(
-                    selected->os, file_request.debug_level != LoweringOptions::Debug::None);
+                    file_plan.selected->os, file_request.debug_level != LoweringOptions::Debug::None);
                 link_extra.insert(link_extra.end(), gc_args.begin(), gc_args.end());
-                const auto thread_args = linker_thread_arguments(selected->os, final_link_threads);
+                const auto thread_args = linker_thread_arguments(file_plan.selected->os, final_link_threads);
                 link_extra.insert(link_extra.end(), thread_args.begin(), thread_args.end());
-                if (thin_lto) {
+                if (file_plan.thin_lto) {
                     const auto thinlto_cache = cache / "thinlto-cache";
                     fs::create_directories(thinlto_cache);
-                    const auto lto_args = thin_lto_link_arguments(selected->os, thinlto_cache,
+                    const auto lto_args = thin_lto_link_arguments(file_plan.selected->os, thinlto_cache,
                                                                   file_request.opt_level, final_link_threads);
                     link_extra.insert(link_extra.end(), lto_args.begin(), lto_args.end());
                 }
@@ -4281,10 +4089,10 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             } else {
                 const auto existing_rt =
                     query_file_stat(runtime_object)
-                        ? stat_index.raw_fingerprint_of(runtime_object, runtime_bytes.size() + 1)
+                        ? stat_index.raw_fingerprint_of(runtime_object, file_plan.runtime_bytes.size() + 1)
                         : std::nullopt;
                 if (!existing_rt || *existing_rt != runtime_fp) {
-                    WriteWholeFile(staged_runtime, runtime_bytes);
+                    WriteWholeFile(staged_runtime, file_plan.runtime_bytes);
                     PublishFile(staged_runtime, runtime_object);
                 }
             }
@@ -4297,12 +4105,12 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 }
                 if (fs::exists(staged_pdb.path, ignored)) {
                     PublishFile(staged_pdb.path, pdb);
-                } else if (!is_reloadable && std::string_view(selected->os) == "windows") {
+                } else if (!is_reloadable && std::string_view(file_plan.selected->os) == "windows") {
                     // A debug-off build retires the PDB an earlier debug build left.
                     fs::remove(pdb, ignored);
                 }
             }
-            if (sanitizer_runtime_missing(*selected, file_request.sanitize, file_request.output)) {
+            if (sanitizer_runtime_missing(*file_plan.selected, file_request.sanitize, file_request.output)) {
                 // H1.5 (D510): the ASan DLL beside the executable (the loader's first search
                 // dir), copied from the configured absolute path, never found on PATH; before
                 // the executable, so a published sanitized exe always has its runtime.
@@ -4318,7 +4126,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                     // A concurrent sibling build (e.g. parallel `tests/*.agni`) may have already
                     // published the identical DLL and started a test process holding it open.
                     // Verify exact BLAKE3 content match before accepting the existing DLL.
-                    if (sanitizer_runtime_missing(*selected, file_request.sanitize, file_request.output)) {
+                    if (sanitizer_runtime_missing(*file_plan.selected, file_request.sanitize, file_request.output)) {
                         throw;
                     }
                     std::error_code ec;
@@ -4378,7 +4186,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                                                 dev_deps_result->runtime_digest));
                 }
             } else if (use_store) {
-                if (dev_shared_deps_active) {
+                if (file_plan.dev_shared_deps_active) {
                     RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
                     ReplaceFileContents(dev_deps_sidecar_file,
                                         format_dev_deps_sidecar_none(secret));
@@ -4433,11 +4241,11 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         metadata += ",\"public_interface_fingerprint\":";
         metadata += json_string(content_fingerprint(interface_text(program.units[0]->module)));
         metadata += ",\"target\":";
-        metadata += json_string(triple);
+        metadata += json_string(file_plan.triple);
         metadata += ",\"target_model\":";
-        metadata += target_description_json(*selected);
+        metadata += target_description_json(*file_plan.selected);
         metadata += ",\"optimization\":";
-        metadata += json_string(option);
+        metadata += json_string(file_plan.option);
         metadata += ",\"llvm_version\":\"" CRUX_LLVM_VERSION "\",\"output\":";
         metadata += json_string(file_request.output.string());
         metadata += ",\"modules\":[";

@@ -443,3 +443,5 @@ src/checker.cpp,src/sema/generics/owner.h,sema,src/sema/generics/owner.h,6,all,,
 src/checker.cpp,src/sema/generics/owner.cc,sema,src/sema/generics/owner.cc,6,all,crux_frontend,bind method owners and rewrite Self
 src/project_main.cpp,src/cli/project_build.cc,cli,src/cli/project_build.cc,5,all,,extract project build
 src/project_main.cpp,src/cli/project_build.h,cli,src/cli/project_build.h,5,all,,extract project build
+src/main.cpp,src/driver/file_plan.cc,driver,src/driver/file_plan.cc,5,all,,resolve configuration and object identity inputs
+src/main.cpp,src/driver/file_plan.h,driver,src/driver/file_plan.h,5,all,,resolve configuration and object identity inputs

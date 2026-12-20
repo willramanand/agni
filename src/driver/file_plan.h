@@ -1,0 +1,57 @@
+#ifndef AGNI_SRC_DRIVER_FILE_PLAN_H_
+#define AGNI_SRC_DRIVER_FILE_PLAN_H_
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "modules/source_plan.h"
+#include "target.hpp"
+
+namespace crux {
+struct FileRequest;
+struct Source;
+
+// Validated configuration and object identity inputs for one invocation.
+// The target and embedded byte views have static storage. The plan owns the
+// package graph used by cache probes and all frontend phases.
+struct FilePlan {
+  // Normalize defaults in the request before any fast path. Native CPU
+  // detection stays after the no-op probe so a hit never loads LLVM.
+  FilePlan(FileRequest& request, Source& source);
+
+  bool library;
+  const TargetDescription* selected;
+  bool optimize = false;
+  bool thin_lto = false;
+  std::string lto_key;
+  bool dev_shared_deps_active = false;
+  BuildConfig build;
+  bool fuzzer = false;
+  bool address_sanitizer = false;
+  bool thread_sanitizer = false;
+  std::string sanitize_key;
+  std::vector<std::string> test_modules;
+  bool unsafe_checks = false;
+  std::string unsafe_checks_key;
+  std::string_view runtime_bytes;
+  std::string_view int128_bytes;
+  const char* triple = nullptr;
+  std::unique_ptr<SourcePlan> source_plan;
+  std::string option;
+  std::string debug_name;
+  std::string backend_key;
+  std::string remap_text;
+
+ private:
+  BuildConfig ConfigureTarget(FileRequest& request, Source& source);
+  void CheckSanitizers(const FileRequest& request, Source& source);
+  void ResolveObjectKeys(const FileRequest& request, Source& source);
+  void SelectRuntime(const FileRequest& request, Source& source);
+  void ReadSourcePlan(FileRequest& request, Source& source);
+};
+
+}  // namespace crux
+
+#endif  // AGNI_SRC_DRIVER_FILE_PLAN_H_
