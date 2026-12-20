@@ -444,6 +444,13 @@ add_executable(crux-ir-builder-tests tests/ir_builder.cpp)
 target_link_libraries(crux-ir-builder-tests PRIVATE crux_frontend)
 target_compile_options(crux-ir-builder-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME ir-builder COMMAND crux-ir-builder-tests)
+add_executable(agni-worker-contract-tests tests/base/concurrency/worker_contract_test.cc)
+target_link_libraries(agni-worker-contract-tests PRIVATE crux_frontend)
+target_compile_options(agni-worker-contract-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME worker-contract COMMAND "${Python3_EXECUTABLE}" -IB
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_worker_contract.py" "$<TARGET_FILE:agni-worker-contract-tests>")
+set_tests_properties(worker-contract PROPERTIES LABELS fast TIMEOUT 120)
+
 add_executable(agni-llvm-ownership-tests tests/backend/llvm/ownership_test.cc)
 target_include_directories(agni-llvm-ownership-tests PRIVATE src)
 target_include_directories(agni-llvm-ownership-tests SYSTEM PRIVATE third_party/llvm/include)
