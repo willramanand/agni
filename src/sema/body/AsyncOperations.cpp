@@ -137,6 +137,7 @@ auto EnsureAsyncOperation(Program& program, Unit& unit, Source& source, const Fu
     if (active_body_ctx && active_body_ctx->speculative)
     {
         DeferNonInstanceTask();
+        return {};
     }
     auto made = std::make_unique<Structure>();
     auto& op = *made;

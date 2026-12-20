@@ -119,7 +119,11 @@ std::optional<std::string> LayoutQueryName(Program& program, Unit& unit,
 // not laid out here (a generic `T`) is E0834.
 uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
                     const Expr& call) {
-  auto& source = ActiveUnitSource(unit);
+  Source* source_ptr = ActiveUnitSource(unit);
+  if (!source_ptr) {
+    return 0;
+  }
+  auto& source = *source_ptr;
   if (call.args.size() != 1) {
     RecordThreadStop(source, "E0834",
                      "memory::offset_of<T>(.field.path) takes one field path",

@@ -201,23 +201,28 @@ const Interface* ReferenceInterface(Program& program, Unit& unit,
     return nullptr;
   }
   const auto& candidate = *found;
+  Source* source_ptr = ActiveUnitSource(unit);
+  if (!source_ptr) {
+    return nullptr;
+  }
+  auto& source = *source_ptr;
   if (home != &unit.module && !candidate.public_symbol) {
     RecordThreadStop(
-        ActiveUnitSource(unit), "E0111",
+        source, "E0111",
         "interface '" + written.name + "' is private to module " + home->name,
         span);
     return nullptr;
   }
   if (!candidate.generics.empty() || written.args) {
-    RecordThreadStop(ActiveUnitSource(unit), "E0901",
+    RecordThreadStop(source, "E0901",
                      "a reference to generic interface '" + written.name +
                          "' (dynamic dispatch) is not implemented",
                      span);
     return nullptr;
   }
   if (const auto info = FindDeprecation(candidate.annotations)) {
-    EmitDeprecationWarning(program, unit, ActiveUnitSource(unit), span,
-                           candidate.name, *info, &candidate);
+    EmitDeprecationWarning(program, unit, source, span, candidate.name, *info,
+                           &candidate);
   }
 
   return found;

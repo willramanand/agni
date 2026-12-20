@@ -133,6 +133,7 @@ const GenericParam* AssociatedTypeBound(Program& program, Unit& owner,
   if (!a.bound_resolved) {
     if (active_body_ctx && active_body_ctx->speculative) {
       DeferNonInstanceTask();
+      return nullptr;
     }
     a.bound_resolved = true;
     const auto* scope = ActiveTypeParameters(program);
@@ -165,7 +166,11 @@ const GenericParam* AssociatedTypeBound(Program& program, Unit& owner,
 void ResolveBounds(Program& program, Unit& unit,
                    std::vector<GenericParam>& generics, BoundSite site) {
   const bool local = site == BoundSite::kLocal;
-  auto& source = local ? ActiveUnitSource(unit) : *unit.source;
+  Source* source_ptr = local ? ActiveUnitSource(unit) : unit.source;
+  if (!source_ptr) {
+    return;
+  }
+  auto& source = *source_ptr;
   PrepareParameterTraits(generics);
   for (auto& p : generics) {
     if (!p.interfaces.empty() && p.bounds.empty()) {

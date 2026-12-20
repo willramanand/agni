@@ -111,6 +111,7 @@ bool Checker::print_statement(Stmt& st) {
             if (!unit.imports.contains(home)) {
                 if (active_body_ctx && active_body_ctx->speculative) {
                     DeferNonInstanceTask();
+                    return false;
                 }
                 unit.imports.try_emplace(home, i);
             }
@@ -1826,7 +1827,11 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         if (!st.const_for->bounds.empty()) {
             field_param = st.const_for->bounds[0];
         } else {
-            field_param.name = "$field$" + std::to_string(symbols_.FreshId(st.span));
+            const int field_id = symbols_.FreshId(st.span);
+            if (aborted() || field_id < 0) {
+                return;
+            }
+            field_param.name = "$field$" + std::to_string(field_id);
             field_param.span = st.span;
             field_param.ref = true;
             field_param.linear = true;

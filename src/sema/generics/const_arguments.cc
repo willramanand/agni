@@ -40,7 +40,11 @@ Type ConstArgRangeCheck(Source& source, const GenericParam& param,
 Type ConstTypeArgument(Program& program, Unit& unit, const GenericParam& param,
                        const std::string& owner, const TypeArgument& written,
                        const LocalNames* locals) {
-  auto& source = ActiveUnitSource(unit);
+  Source* source_ptr = ActiveUnitSource(unit);
+  if (!source_ptr) {
+    return Type{};
+  }
+  auto& source = *source_ptr;
   if (!written.value) {
     const auto& t = written.type;
     if (t.form == Type::Named && !t.args) {

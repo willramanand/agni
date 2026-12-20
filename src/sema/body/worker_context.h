@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -11,6 +10,7 @@
 #include <vector>
 
 #include "base/string_hash.h"
+#include "diagnostics/recovery.h"
 #include "model/body_effects.h"
 #include "model/deferred_checks.h"
 #include "model/program.h"
@@ -29,12 +29,6 @@ struct Enumeration;
 struct Function;
 struct Module;
 struct Source;
-
-struct DeferBodyTask final : std::exception {
-  const char* what() const noexcept override {
-    return "body task deferred to merge/serial pass";
-  }
-};
 
 // One draft owns its mutable caches, diagnostics destination and deferred
 // requests. Canonical declarations remain with the program through the join.
@@ -175,30 +169,31 @@ inline size_t ActiveAliasResultPositions(const Program& program) noexcept {
   return delta > SIZE_MAX - base ? SIZE_MAX : base + delta;
 }
 
-[[noreturn]] inline void DeferNonInstanceTask() {
+inline void DeferNonInstanceTask() noexcept {
   if (active_body_ctx) {
     active_body_ctx->miss_request.reset();
     active_body_ctx->defer_non_instance = true;
   }
-  throw DeferBodyTask{};
+  RecordThreadDeferred();
 }
 
-[[noreturn]] inline void DeferInstanceTask(DeferredInstanceRequest req) {
+inline void DeferInstanceTask(DeferredInstanceRequest req) noexcept {
   if (active_body_ctx) {
     active_body_ctx->miss_request = std::move(req);
     active_body_ctx->defer_non_instance = false;
   }
-  throw DeferBodyTask{};
+  RecordThreadDeferred();
 }
 
-inline Source& ActiveUnitSource(const Unit& u) {
+inline Source* ActiveUnitSource(const Unit& u) noexcept {
   if (auto* ctx = active_body_ctx; ctx && ctx->speculative) {
     if (ctx->unit == &u && ctx->task_source) {
-      return *ctx->task_source;
+      return ctx->task_source;
     }
     DeferNonInstanceTask();
+    return nullptr;
   }
-  return *u.source;
+  return u.source;
 }
 
 // Install only for the lifetime of this task. Exceptions and deferred misses

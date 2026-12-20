@@ -34,6 +34,7 @@ int BodySymbols::FreshId(Span span) {
     const int32_t id = ctx->result->AllocSymbol();
     if (id < 0 || ctx->result->symbol_budget_exhausted) {
       DeferNonInstanceTask();
+      return -1;
     }
     return id;
   }

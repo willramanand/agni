@@ -680,18 +680,6 @@ WorkerOutcome Checker::run_speculative_worker(Checker& parent, Function& orig,
         if (worker.bail_kind() == BailKind::kStop) {
             out.stopped = true;
         }
-    } catch (const DeferBodyTask&) {
-        br.diagnostics.clear();
-        br.warnings.clear();
-        br.effects.clear();
-        br.instance_requests.clear();
-        out.deferred = true;
-        out.defer_non_instance = ctx.defer_non_instance;
-        out.miss_request = std::move(ctx.miss_request);
-        if (out.miss_request) {
-            br.RecordInstance(*out.miss_request);
-        }
-        return out;
     } catch (const Stop&) {
         out.stopped = true;
     }

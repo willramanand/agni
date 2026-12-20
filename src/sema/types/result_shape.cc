@@ -82,6 +82,7 @@ Type ResolveResultShape(Program& program, const Unit& unit, const Type& result,
             &unit != program.units[0].get() && phase < shape.import_phase;
         if (program.root_rechecking || needs_import_phase) {
           DeferNonInstanceTask();
+          return {};
         }
         return shape.type;
       }
@@ -114,8 +115,10 @@ Type ResolveResultShape(Program& program, const Unit& unit, const Type& result,
       req.args = {*result.element, *result.error};
       req.use_span = span;
       DeferInstanceTask(std::move(req));
+      return {};
     }
     DeferNonInstanceTask();
+    return {};
   }
   auto shape = std::make_unique<Enumeration>();
   shape->name = result.name;

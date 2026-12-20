@@ -231,7 +231,11 @@ std::optional<Wide> FindCheckedIntConstant(Program& program, Unit& unit,
                                            const LocalNames* locals,
                                            const char* context,
                                            bool require_found) {
-  auto& source = ActiveUnitSource(unit);
+  Source* source_ptr = ActiveUnitSource(unit);
+  if (!source_ptr) {
+    return std::nullopt;
+  }
+  auto& source = *source_ptr;
   const auto root = name.substr(0, name.find('.'));
   if (locals && (*locals)(root)) {
     if (!require_found) {
@@ -341,7 +345,11 @@ std::optional<Wide> FindCheckedIntConstant(Program& program, Unit& unit,
 }
 LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
                           const LocalNames* locals) {
-  auto& source = ActiveUnitSource(unit);
+  Source* source_ptr = ActiveUnitSource(unit);
+  if (!source_ptr) {
+    return {};
+  }
+  auto& source = *source_ptr;
   auto invalid = [&](const std::string& what) {
     RecordThreadStop(source, "E0501", "invalid array length arithmetic: " + what,
                      e.span);
@@ -655,9 +663,12 @@ uint64_t FoldLength(Program& program, Unit& unit, const Expr& e,
   }
   // Representation bound: lowering indexes and counts elements in i64.
   if (value > Wide{INT64_MAX}) {
-    RecordThreadStop(
-        ActiveUnitSource(unit), "E0002",
-        "array length exceeds 2^63 - 1 elements (64-bit signed index)", e.span);
+    if (Source* err_src = ActiveUnitSource(unit)) {
+      RecordThreadStop(
+          *err_src, "E0002",
+          "array length exceeds 2^63 - 1 elements (64-bit signed index)",
+          e.span);
+    }
     return 0;
   }
   return static_cast<uint64_t>(value);
@@ -681,10 +692,12 @@ Type ResolveArrayType(Program& program, Unit& unit, Type element,
     return made;
   }
   if (folded.value > Wide{INT64_MAX}) {
-    RecordThreadStop(
-        ActiveUnitSource(unit), "E0002",
-        "array length exceeds 2^63 - 1 elements (64-bit signed index)",
-        length_expr.span);
+    if (Source* err_src = ActiveUnitSource(unit)) {
+      RecordThreadStop(
+          *err_src, "E0002",
+          "array length exceeds 2^63 - 1 elements (64-bit signed index)",
+          length_expr.span);
+    }
     return Type{};
   }
   return Type::array(std::move(element), static_cast<uint64_t>(folded.value));

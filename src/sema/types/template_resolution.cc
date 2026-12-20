@@ -67,6 +67,11 @@ std::pair<Structure*, Enumeration*> FindTemplate(Program& program, Unit& unit,
 }
 Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
                          Span span, const LocalNames* locals) {
+  Source* src_ptr = ActiveUnitSource(unit);
+  if (!src_ptr) {
+    return Type{};
+  }
+  auto& src = *src_ptr;
   const auto& written = *type.args;
   Module* target = nullptr;
   auto [structure, enumeration] =
@@ -78,7 +83,6 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
   if (!structure && !enumeration && !alias) {
     // Resolve the bare name first so unknown names, private types and
     // unsupported interface values keep their ordinary diagnostics.
-    auto& src = ActiveUnitSource(unit);
     const auto at = GenericNameSpan(src, type.name.str(), written, span);
     ResolveType(program, unit, Type{type.name}, at, locals);
     if (HasThreadBail()) {
@@ -93,7 +97,6 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
                          : enumeration ? enumeration->public_symbol
                                        : alias->public_symbol;
   if (target != &unit.module && !is_public) {
-    auto& src = ActiveUnitSource(unit);
     if (alias) {
       RecordThreadStop(
           src,
@@ -135,7 +138,6 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
       annotations::DeprecationInfo info;
       if (annotations::ParseLeadingDeprecation(
               owner.source->text, alias->span.start, alias->span.end, info)) {
-        auto& src = ActiveUnitSource(unit);
         EmitDeprecationWarning(
             program, unit, src,
             GenericNameSpan(src, type.name.str(), written, span), alias->name,
@@ -144,7 +146,6 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
     }
   } else if (structure) {
     if (const auto info = FindDeprecation(structure->annotations)) {
-      auto& src = ActiveUnitSource(unit);
       EmitDeprecationWarning(
           program, unit, src,
           GenericNameSpan(src, type.name.str(), written, span), structure->name,
@@ -152,7 +153,6 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
     }
   } else if (enumeration) {
     if (const auto info = FindDeprecation(enumeration->annotations)) {
-      auto& src = ActiveUnitSource(unit);
       EmitDeprecationWarning(
           program, unit, src,
           GenericNameSpan(src, type.name.str(), written, span),
@@ -175,7 +175,6 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
                          : enumeration ? enumeration->generics
                                        : alias->generics;
   if (written.size() != generics.size()) {
-    auto& src = ActiveUnitSource(unit);
     RecordThreadStop(
         src, "E0102",
         "type '" + type.name + "' takes " + std::to_string(generics.size()) +
@@ -195,7 +194,7 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
       continue;
     }
     if (written[i].value) {
-      RecordThreadStop(ActiveUnitSource(unit), "E0102",
+      RecordThreadStop(src, "E0102",
                        "type parameter '" + param.name + "' of '" + type.name +
                            "' takes a type, not a constant",
                        written[i].span);
@@ -210,32 +209,32 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
       return Type{};
     }
     if (arg.name == "void") {
-      VoidResultUse::Fail(program, ActiveUnitSource(unit), written[i].span,
+      VoidResultUse::Fail(program, src, written[i].span,
                           ValueRequirement::TypeArgument);
       return Type{};
     }
     if (!param.ref && !param.owned_bound && !param.fn_signature &&
         stores_borrow(arg)) {
-      RejectBorrowedArgument(program, ActiveUnitSource(unit), written[i].span,
-                             param, arg, type.name.str(),
-                             BoundOwner(program, generics), false);
+      RejectBorrowedArgument(program, src, written[i].span, param, arg,
+                             type.name.str(), BoundOwner(program, generics),
+                             false);
       if (HasThreadBail()) {
         return Type{};
       }
     } else if (!param.ref && param.fn_signature && param.transfer_bound &&
                stores_borrow(arg)) {
       RecordThreadStop(
-          ActiveUnitSource(unit),
-          diagnostic_rules::make_diagnostic(
-              ActiveUnitSource(unit), diagnostic_rules::borrow_transfer_capture,
-              written[i].span,
-              "closure for '" + param.name + "' in '" + type.name.str() +
-                  "' borrows its captures, but a Transfer closure may outlive "
-                  "this frame (move them in with `fn [move x, ..]`)",
-              "pass-closure",
-              "Pass a closure whose captures own their data for the lifetime "
-              "of the task.",
-              param.name));
+          src, diagnostic_rules::make_diagnostic(
+                   src, diagnostic_rules::borrow_transfer_capture,
+                   written[i].span,
+                   "closure for '" + param.name + "' in '" + type.name.str() +
+                       "' borrows its captures, but a Transfer closure may "
+                       "outlive this frame (move them in with `fn [move x, "
+                       "..]`)",
+                   "pass-closure",
+                   "Pass a closure whose captures own their data for the "
+                   "lifetime of the task.",
+                   param.name));
       return Type{};
     }
     // HX1.4 (L1418): a `<linear U>` parameter of the enclosing body counts too
@@ -253,8 +252,7 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
       message += "' does not admit linear types (declare `<linear ";
       message += param.name;
       message += ">`)";
-      RecordThreadStop(ActiveUnitSource(unit), "E0126", message,
-                       written[i].span);
+      RecordThreadStop(src, "E0126", message, written[i].span);
       return Type{};
     }
     args.push_back(std::move(arg));
@@ -281,6 +279,7 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
       } else {
         if (active_body_ctx && active_body_ctx->speculative) {
           DeferNonInstanceTask();
+          return Type{};
         }
         program.alias_bound_checks.emplace_back(alias, args, &unit, span);
       }

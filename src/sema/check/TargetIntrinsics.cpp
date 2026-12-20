@@ -135,10 +135,20 @@ Type embed_bytes_type() {
 }
 // L4: the type of `@build::embed_dir(...)`: `Slice<(StringView, Slice<u8>)>`.
 Type embed_dir_type(Program& program, Unit& unit, Span span) {
-    const Type sv = StringViewType(program, ActiveUnitSource(unit), span);
+    Source* src = ActiveUnitSource(unit);
+    if (!src) {
+        return {};
+    }
+    const Type sv = StringViewType(program, *src, span);
+    if (HasThreadBail()) {
+        return {};
+    }
     const Type bytes = embed_bytes_type();
     const Type pair = program.navigating ? Type::tuple({sv, bytes})
                                          : MakeTuple(program, &unit, {sv, bytes}, span);
+    if (HasThreadBail()) {
+        return {};
+    }
     return Type::compose(Type::SharedReference, Type::array(pair, Type::unsized));
 }
 const Expr* raw_view_pointer_root(const Expr& pointer) {

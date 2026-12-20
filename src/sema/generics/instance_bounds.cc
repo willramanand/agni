@@ -58,7 +58,11 @@ void CheckInstanceBoundParam(Program& program,
   }
   const auto unmet = [&](const std::string& bound_name, const char* code,
                          const std::string& hint = {}) {
-    auto& err_src = ActiveUnitSource(use);
+    Source* err_src_ptr = ActiveUnitSource(use);
+    if (!err_src_ptr) {
+      return;
+    }
+    auto& err_src = *err_src_ptr;
     auto message =
         InstanceBoundMessage(program, argument, bound_name, p.name, name);
     if (std::string_view(code) == "E0863" ||
@@ -159,9 +163,13 @@ void CheckInstanceBoundParam(Program& program,
             MissingBoundHint(program, argument, interface));
       return;
     }
+    Source* use_src = ActiveUnitSource(use);
+    if (!use_src) {
+      return;
+    }
     CheckOutputIsSelf(program, p, j, argument,
-                      display_diagnostic_type(program, Type{name}),
-                      ActiveUnitSource(use), span);
+                      display_diagnostic_type(program, Type{name}), *use_src,
+                      span);
     if (HasThreadBail()) {
       return;
     }

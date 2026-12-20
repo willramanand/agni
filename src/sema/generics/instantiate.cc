@@ -188,7 +188,9 @@ Type InstantiateType(Program& program, const Structure* structure,
   if (use && !program.navigating &&
       program.is_lang_item(LangItem::Atomic, structure) && args.size() == 1) {
     if (const auto why = AtomicLockFree(program, args[0]); !why.empty()) {
-      RecordThreadStop(ActiveUnitSource(*use), "E0860", why, use_span);
+      if (Source* err_src = ActiveUnitSource(*use)) {
+        RecordThreadStop(*err_src, "E0860", why, use_span);
+      }
       return Type{};
     }
   }
@@ -211,6 +213,7 @@ Type InstantiateType(Program& program, const Structure* structure,
   if (defer_bounds) {
     if (active_body_ctx && active_body_ctx->speculative) {
       DeferNonInstanceTask();
+      return Type{};
     }
     program.instance_bound_checks.emplace_back(name, use, use_span);
   }
@@ -402,8 +405,10 @@ Type InstantiateType(Program& program, const Structure* structure,
       req.args = std::move(args);
       req.use_span = use_span;
       DeferInstanceTask(std::move(req));
+      return Type{};
     }
     DeferNonInstanceTask();
+    return Type{};
   }
   // Polymorphic recursion (`struct S<T> { next: own S<Pair<T, T>>?; }`) makes
   // each instance from a bigger one, and the names of the interned composites
@@ -763,8 +768,10 @@ Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements,
       req.args = std::move(elements);
       req.use_span = span;
       DeferInstanceTask(std::move(req));
+      return Type{};
     }
     DeferNonInstanceTask();
+    return Type{};
   }
   Unit* owner =
       use ? use : (program.units.empty() ? nullptr : program.units[0].get());

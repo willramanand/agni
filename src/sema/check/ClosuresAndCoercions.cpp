@@ -1085,6 +1085,7 @@ Function* Checker::capturing_closure(const std::string& name, Span span) {
     }
     if (active_body_ctx && active_body_ctx->speculative) {
         DeferNonInstanceTask();
+        return nullptr;
     }
     auto* f = find_function(name, span);
     if (aborted() || !f || !f->closure) {
@@ -1113,6 +1114,7 @@ Function* Checker::capturing_closure(const std::string& name, Span span) {
 void Checker::infer_closure(Function& f, ExpectedType output, bool force_body) {
     if (f.closure && active_body_ctx && active_body_ctx->speculative) {
         DeferNonInstanceTask();
+        return;
     }
     if ((!ClosureNeedsInference(f) && !force_body) ||
         !checked_closures.insert(f.name).second) {

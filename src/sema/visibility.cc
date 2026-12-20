@@ -27,11 +27,13 @@ void RefusePackageInternal(const Program& program, const Unit& from,
   }
   if (const auto* home = FindDeclaringUnit(program, target);
       home && !same_package(*home, from)) {
-    RecordThreadStop(
-        ActiveUnitSource(from), "E0111",
-        "'" + shown + "' is package-internal (pub(pkg)) in module " +
-            target.name,
-        span);
+    if (Source* err_src = ActiveUnitSource(from)) {
+      RecordThreadStop(
+          *err_src, "E0111",
+          "'" + shown + "' is package-internal (pub(pkg)) in module " +
+              target.name,
+          span);
+    }
     return;
   }
 }
@@ -61,10 +63,12 @@ void RequireVisibleMember(const Program& program, const Unit& from,
                           const std::string& shown, Span span) {
   if (!from.shipped_std && &target != &from.module &&
       target.is_std_only(member)) {
-    RecordThreadStop(ActiveUnitSource(from), "E0111",
-                     "'" + shown + "' is std-internal (pub(std)) in module " +
-                         target.name + "; use the public std API",
-                     span);
+    if (Source* err_src = ActiveUnitSource(from)) {
+      RecordThreadStop(*err_src, "E0111",
+                       "'" + shown + "' is std-internal (pub(std)) in module " +
+                           target.name + "; use the public std API",
+                       span);
+    }
     return;
   }
   RefusePackageInternal(program, from, target, member, shown, span);

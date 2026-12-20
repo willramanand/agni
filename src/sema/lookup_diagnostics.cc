@@ -138,7 +138,11 @@ bool StringImportName(std::string_view name) {
 }
 void FailLookup(Program& program, Unit& unit, const std::string& name,
                 Span span, MissingLookup lookup, const std::string& written) {
-  auto& source = ActiveUnitSource(unit);
+  Source* source_ptr = ActiveUnitSource(unit);
+  if (!source_ptr) {
+    return;
+  }
+  auto& source = *source_ptr;
   const bool type = lookup == MissingLookup::kType;
   const auto facade = lookup == MissingLookup::kFunction
                           ? std::string_view{}

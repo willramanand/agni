@@ -120,6 +120,7 @@ void ResolveAlias(Program& program, Unit& owner, TypeAlias& alias) {
   }
   if (active_body_ctx && active_body_ctx->speculative) {
     DeferNonInstanceTask();
+    return;
   }
   if (alias.active) {
     RecordThreadStop(*owner.source, "E0102",
