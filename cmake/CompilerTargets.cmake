@@ -52,6 +52,8 @@ agni_host_core(agni_abi)
 add_library(agni_base STATIC src/base/digest.cc src/base/interner.cc src/base/cancellation.cc)
 target_include_directories(agni_base PUBLIC src)
 target_link_libraries(agni_base PUBLIC Threads::Threads)
+target_compile_features(agni_base PRIVATE cxx_std_23)
+set_target_properties(agni_base PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_base PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # The host platform layer has no compiler model or backend dependencies.
@@ -61,12 +63,16 @@ add_library(agni_platform STATIC src/platform/file_stat.cc
   src/platform/crash.cc src/platform/fault_line.cc src/platform/o1_pipeline.cc)
 target_include_directories(agni_platform PUBLIC src)
 target_link_libraries(agni_platform PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+target_compile_features(agni_platform PRIVATE cxx_std_23)
+set_target_properties(agni_platform PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_platform PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 add_library(agni_diagnostic_options STATIC
   src/diagnostics/scan_report.cc src/diagnostics/semantic_options.cc)
 target_include_directories(agni_diagnostic_options PUBLIC src)
 target_link_libraries(agni_diagnostic_options PRIVATE agni_platform)
+target_compile_features(agni_diagnostic_options PRIVATE cxx_std_23)
+set_target_properties(agni_diagnostic_options PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_diagnostic_options PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # The syntax codec needs AST storage and a checksum writer. Arena cloning
@@ -74,6 +80,8 @@ target_compile_options(agni_diagnostic_options PRIVATE -Wall -Wextra -Wconversio
 add_library(agni_stack STATIC src/stack.cpp src/source/source_limits.cc)
 target_include_directories(agni_stack PUBLIC src)
 target_link_libraries(agni_stack PRIVATE agni_platform Threads::Threads)
+target_compile_features(agni_stack PRIVATE cxx_std_23)
+set_target_properties(agni_stack PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_stack PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # Shared scheduling and process-wide job limits are independent of the compiler.
@@ -82,6 +90,8 @@ add_library(agni_concurrency STATIC
   src/base/concurrency/jobserver.cc)
 target_include_directories(agni_concurrency PUBLIC src)
 target_link_libraries(agni_concurrency PRIVATE agni_count agni_stack agni_base agni_platform Threads::Threads)
+target_compile_features(agni_concurrency PRIVATE cxx_std_23)
+set_target_properties(agni_concurrency PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_concurrency PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 add_library(agni_ast_arena STATIC src/model/arena.cc)
@@ -100,6 +110,8 @@ endif()
 add_library(agni_cache_hash STATIC src/base/hash.cc)
 target_include_directories(agni_cache_hash PUBLIC src)
 target_link_libraries(agni_cache_hash PUBLIC crux_blake3)
+target_compile_features(agni_cache_hash PRIVATE cxx_std_23)
+set_target_properties(agni_cache_hash PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_cache_hash PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 add_library(agni_syntax_codec STATIC src/cache/snapshot/syntax_codec.cc
@@ -159,6 +171,8 @@ target_sources(crux_frontend PRIVATE src/borrow/receiver_views.cc)
 add_library(agni_borrow_options STATIC src/borrow/options.cc src/analysis/borrow_policy.cc)
 target_include_directories(agni_borrow_options PUBLIC src)
 target_link_libraries(agni_borrow_options PRIVATE agni_platform)
+target_compile_features(agni_borrow_options PRIVATE cxx_std_23)
+set_target_properties(agni_borrow_options PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_borrow_options PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 target_link_libraries(crux_frontend PUBLIC agni_borrow_options)
 target_sources(crux_frontend PRIVATE src/borrow/places.cc)
