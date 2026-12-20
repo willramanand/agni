@@ -174,6 +174,145 @@ class HostFixtures(unittest.TestCase):
             }
         """, ",".join(checks), checks)
 
+    def test_stringview_data_usage(self):
+        self.lint("""
+            #include <cstdio>
+            #include <string>
+            #include <string_view>
+            void PrintBounded(std::string_view text) {
+                static_cast<void>(std::fwrite(text.data(), 1, text.size(), stdout));
+                std::string owned(text);
+                static_cast<void>(std::puts(owned.c_str()));
+            }
+        """, "bugprone-suspicious-stringview-data-usage")
+        self.lint("""
+            #include <cstdio>
+            #include <string_view>
+            void PrintUnsafe(std::string_view text) {
+                static_cast<void>(std::puts(text.data()));
+            }
+        """, "bugprone-suspicious-stringview-data-usage",
+                  ("bugprone-suspicious-stringview-data-usage",))
+
+    def test_switch_enum(self):
+        self.lint("""
+            enum class Mode { Alpha, Beta, Gamma };
+            auto Code(Mode mode) -> int {
+                switch (mode) {
+                case Mode::Alpha:
+                    return 1;
+                case Mode::Beta:
+                    return 2;
+                case Mode::Gamma:
+                    return 3;
+                }
+            }
+        """, "readability-braces-around-statements,clang-diagnostic-switch-enum")
+        self.lint("""
+            enum class Mode { Alpha, Beta, Gamma };
+            auto Code(Mode mode) -> int {
+                switch (mode) {
+                case Mode::Alpha:
+                    return 1;
+                case Mode::Gamma:
+                    return 3;
+                default:
+                    return 0;
+                }
+            }
+        """, "readability-braces-around-statements,clang-diagnostic-switch-enum",
+                  ("clang-diagnostic-switch-enum",))
+
+    def test_c_header_protection(self):
+        policy.check_c_pragma("// clang-format Language: C\n#pragma once\nint Read(void);\n")
+        policy.check_c_pragma("// License\n// clang-format Language: C\n#pragma once\nint Read(void);\n")
+        for source in ("#pragma once\nint Read(void);\n",
+                       "#pragma once\n// clang-format Language: C\nint Read(void);\n",
+                       "// clang-format Language: Cpp\n#pragma once\nint Read(void);\n",
+                       "/* // clang-format Language: C */\n#pragma once\nint Read(void);\n",
+                       "// clang-format Language: C\n#ifndef RT_H\n#define RT_H\n#endif\n",
+                       "// clang-format Language: C\n#pragma once\n#ifndef RT_H\n#define RT_H\n#endif\n"):
+            with self.subTest(source=source), self.assertRaises(RuntimeError):
+                policy.check_c_pragma(source)
+
+    def test_c_header_dual_probe(self):
+        valid = (
+            "// clang-format Language: C\n"
+            "#pragma once\n\n"
+            "#include <stdint.h>\n\n"
+            "#ifdef __cplusplus\n"
+            'extern "C"\n'
+            "{\n"
+            "#endif\n\n"
+            "uint32_t GetRuntimeVersion(void);\n\n"
+            "#ifdef __cplusplus\n"
+            "}\n"
+            "#endif\n"
+        )
+        cpp_only = (
+            "// clang-format Language: C\n"
+            "#pragma once\n"
+            "namespace Agni { int Version(void); }\n"
+        )
+        with tempfile.TemporaryDirectory() as raw:
+            folder = Path(raw)
+            header = folder / "Runtime.h"
+            header.write_text(valid, encoding="utf-8")
+            self.assertEqual(policy.inventory(folder, {"Runtime.h": "c_header"}), [header])
+            policy.check_c_header(PROGRAMS, header)
+            header.write_text(cpp_only, encoding="utf-8")
+            with self.assertRaises(RuntimeError) as caught:
+                policy.check_c_header(PROGRAMS, header)
+            self.assertIn(str(PROGRAMS["c_compiler"]), str(caught.exception))
+
+    def test_repeat_inclusion_fragment(self):
+        for valid in ("ENTRY(Alpha, 1)\nENTRY(Beta, 2)\n",
+                      "// #pragma once\nENTRY(Alpha, 1)\n",
+                      "#ifndef ENTRY\n#define ENTRY(name, value)\n#endif\nENTRY(Alpha, 1)\n"):
+            with self.subTest(valid=valid):
+                policy.check_fragment(valid)
+        for invalid in ("#pragma once\nENTRY(Alpha, 1)\n",
+                        "#ifndef ITEMS_INC\n#define ITEMS_INC\nENTRY(Alpha, 1)\n#endif\n",
+                        "#ifndef ITEMS_INC\n#define ITEMS_INC 1\nENTRY(Alpha, 1)\n#endif\n",
+                        "#if !defined(ITEMS_INC)\n#define ITEMS_INC\nENTRY(Alpha, 1)\n#endif\n",
+                        "#ifndef ITEMS_INC\n#define ITEMS_INC\n#ifdef EXTRA\nENTRY(Alpha, 1)\n#endif\n#endif\n"):
+            with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
+                policy.check_fragment(invalid)
+        for bad_hpp in ("int Value(void);\n",
+                        "#pragma once\n#ifndef ORDINARY_HPP\n#define ORDINARY_HPP\n#endif\n"):
+            with self.subTest(bad_hpp=bad_hpp), self.assertRaises(RuntimeError):
+                policy.check_pragma(bad_hpp)
+        with tempfile.TemporaryDirectory() as raw:
+            folder = Path(raw)
+            inc = folder / "Items.inc"
+            inc.write_text("ITEM(Alpha, 1)\nITEM(Beta, 2)\n", encoding="utf-8")
+            policy.check_fragment(inc.read_text(encoding="utf-8"))
+            self.assertEqual(policy.inventory(folder, {"Items.inc": "inc_fragment"}), [inc])
+            driver = folder / "RepeatProbe.cpp"
+            driver.write_text(
+                "constexpr int k_Sum =\n"
+                "#define ITEM(name, value) (value) +\n"
+                f'#include "{inc.as_posix()}"\n'
+                "0;\n"
+                "#undef ITEM\n"
+                "constexpr int k_Count =\n"
+                "#define ITEM(name, value) 1 +\n"
+                f'#include "{inc.as_posix()}"\n'
+                "0;\n"
+                "#undef ITEM\n"
+                "static_assert(k_Sum == 3);\n"
+                "static_assert(k_Count == 2);\n",
+                encoding="utf-8",
+            )
+            policy.style.run([PROGRAMS["compiler"], *policy.CXX_PROBE_FLAGS, driver])
+            driver.unlink()
+            def_file = folder / "Tokens.def"
+            def_file.write_text("TOKEN(Plus)\n", encoding="utf-8")
+            inc.unlink()
+            self.assertEqual(policy.inventory(folder, {"Tokens.def": "def_fragment"}), [def_file])
+            with self.assertRaisesRegex(RuntimeError, "invalid"):
+                policy.inventory(folder, {"Tokens.def": "inc_fragment"})
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
