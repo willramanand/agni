@@ -716,3 +716,5 @@ src/codegen/emit.hpp,src/driver/llvm_session.h,driver,src/driver/llvm_session.h,
 src/codegen/llvm_api.cpp,src/backend/llvm/llvm_api.cc,backend/llvm,src/backend/llvm/llvm_api.cc,7,all,agni_llvm,relocate or retain
 src/noop.hpp,src/platform/o1_pipeline.h,platform,src/platform/o1_pipeline.h,7,all,,O1 override contract shared with cache identity
 src/noop.cpp,src/platform/o1_pipeline.cc,platform,src/platform/o1_pipeline.cc,7,all,agni_platform,O1 override validation shared with cache identity
+src/main.cpp,src/driver/input_publication.cc,driver,src/driver/input_publication.cc,5,all,,No-op input manifest and shared source digests
+src/main.cpp,src/driver/input_publication.h,driver,src/driver/input_publication.h,5,all,,No-op input manifest and shared source digests

@@ -43,6 +43,7 @@
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/file_session.h"
+#include "driver/input_publication.h"
 #include "driver/ir_fault_plan.h"
 #include "driver/module_load.h"
 #include "driver/noop_probe.h"
@@ -1186,7 +1187,6 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         StageScope records("metadata");
         const BuildMetadata metadata{file_request, program, cgus, cache_state, artifacts, timings};
         auto source_fingerprints = metadata.Write(source, file_plan, warm, cache);
-        const size_t unit_count = program.units.size();
         if (linked && cache_state.use_store) {
             PublishObjectManifest(cgus, cache_state, artifacts, *linked);
         }
@@ -1205,111 +1205,10 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                   inputs.summary_reach ? &*inputs.summary_reach : nullptr,
                                   inputs.std_reach ? &*inputs.std_reach : nullptr, cache_state.use_store});
         }
-        std::vector<Digest> saved_source_digests;
-        // P1c 15 (D42): the input manifest, written last: it vouches for the CGU manifest and
-        // the executable now on disk. Builds that bypass the store leave none behind.
-        std::vector<InputFile> vendor_files;
-        {
-            if (request_slot != slot) {
-                check_cache_links(file_request.cache_root, request_slot);
-            }
-            std::optional<std::string> text;
-            const auto cgu_manifest =
-                ReadBounded(cache_state.manifest_file, manifest_size_bound(manifest_read_entries(cgu_count)));
-            const auto executable =
-                linked_product ? linked_product : file_product_digest(cache_state.secret, file_request.output, UINT64_MAX);
-            // H1.3a: debug / remap builds record one too (their level is a context field).
-            // D-C38 (D-C36 follow-up): a vendored build records the vendored install files, the
-            // archives it linked and its notices file as inputs, so an unchanged vendored build
-            // takes the no-op too; any of them unreadable -> no manifest (CGU-hit path).
-            bool vendor_recorded = true;
-            if (cache_state.use_store && !vendor_needed.empty()) {
-                const auto vendor_dir = VendorRoot();
-                const auto link = VendorLinkInputs(vendor_needed, vendor_dir);
-                vendor_recorded = link.error.empty();
-                const auto is_vendor_archive = [&](const fs::path& file) {
-                    return std::find(link.archives.begin(), link.archives.end(), file) !=
-                           link.archives.end();
-                };
-                for (const auto& file : VendorNoopInputs(link, vendor_dir, file_request.output)) {
-                    const auto limit = is_vendor_archive(file)
-                                           ? object_size_limit
-                                           : static_cast<uint64_t>(source_size_limit());
-                    const auto digest = cache_state.stat_index.product_digest_of(file, limit);
-                    if (!digest || !vendor_recorded) {
-                        vendor_recorded = false;
-                        break;
-                    }
-                    timings.counters.bytes_hashed += digest->size;
-                    vendor_files.push_back({file.string(), digest->size, digest->digest});
-                }
-            }
-            if (cache_state.use_store && vendor_recorded && cgu_manifest.status == BoundedRead::kOk &&
-                executable) {
-                InputManifest record;
-                record.context = input_context(cache_state.secret, noop_context_fields(build_identity.request));
-                record.output = file_request.output.string();
-                record.cgu_manifest = product_digest(cache_state.secret, cgu_manifest.text);
-                record.cgu_count = cgu_count;
-                record.executable = executable->digest;
-                record.files.reserve(program.units.size());
-                // P2 b1: the source digests on the pool (-j), recorded in unit order.
-                std::vector<Digest> source_digests(unit_count);
-                if (warm.reused && warm.cached && warm.cached->secret == cache_state.secret &&
-                    warm.cached->source_digests.size() == unit_count) {
-                    source_digests = warm.cached->source_digests;
-                    for (const size_t u : warm.dirty_units) {
-                        if (u < unit_count) {
-                            source_digests[u] =
-                                product_digest(cache_state.secret, program.units[u]->source->text);
-                        }
-                    }
-                } else {
-                    for (const auto& error :
-                         run_pool(file_request.jobs ? std::min(file_request.jobs, unit_count) : default_workers(unit_count),
-                                  unit_count, [&](size_t i) {
-                                      source_digests[i] =
-                                          product_digest(cache_state.secret, program.units[i]->source->text);
-                                      return true;
-                                  })) {
-                        if (error) {
-                            std::rethrow_exception(error);
-                        }
-                    }
-                }
-                saved_source_digests = source_digests;
-                for (size_t i = 0; i < unit_count; ++i) {
-                    const auto& unit = program.units[i];
-                    const auto& text_now = unit->source->text;
-                    timings.counters.bytes_hashed += text_now.size();
-                    record.files.push_back(
-                        {unit->source->path, text_now.size(), source_digests[i]});
-                    // L4 (D642): the bytes this build embedded (not a re-read), so an edit to an
-                    // embedded file is never a no-op hit.
-                    for (const auto& file : unit->embedded) {
-                        timings.counters.bytes_hashed += file.bytes.size();
-                        record.files.push_back(
-                            {file.path, file.bytes.size(), product_digest(cache_state.secret, file.bytes)});
-                    }
-                }
-                record.files.insert(record.files.end(), vendor_files.begin(), vendor_files.end());
-                if (!cache_state.placed_dev_deps_runtime.empty() && cache_state.placed_dev_deps_digest) {
-                    timings.counters.bytes_hashed += cache_state.placed_dev_deps_digest->size;
-                    record.files.push_back({cache_state.placed_dev_deps_runtime.string(),
-                                            cache_state.placed_dev_deps_digest->size,
-                                            cache_state.placed_dev_deps_digest->digest});
-                }
-                record.probes = UniqueInputProbes(program);
-                text = format_input_manifest(cache_state.secret, record, input_manifest_size_bound());
-            }
-            if (text) {
-                fs::create_directories(input_manifest_file.parent_path());
-                ReplaceFileContents(input_manifest_file, *text);
-            } else {
-                std::error_code ignored;
-                fs::remove(input_manifest_file, ignored);
-            }
-        }
+        const InputPublication publication{file_request, build_identity, program, cache_state, timings};
+        auto [saved_source_digests, vendor_files] =
+            publication.Write(input_manifest_file, request_slot, slot, vendor_needed,
+                              warm, linked_product, cgu_count);
         cache_state.stat_index.save();
         records.stop();
         // Scratch space belongs to the lock holder: remove it before releasing the lock.
