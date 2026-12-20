@@ -552,3 +552,8 @@ src/codegen/fast_x64.cpp,src/backend/x64/elf.cc,backend/x64,src/backend/x64/elf.
 src/codegen/fast_x64.cpp,src/backend/x64/object.h,backend/x64,src/backend/x64/object.h,7,all,,split by responsibility
 src/codegen/fast_x64.cpp,src/backend/x64/registers.h,backend/x64,src/backend/x64/registers.h,7,all,,split by responsibility
 src/codegen/fast_x64.cpp,src/backend/x64/unsupported.h,backend/x64,src/backend/x64/unsupported.h,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/abi.cc,backend/x64,src/backend/x64/abi.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/abi.h,backend/x64,src/backend/x64/abi.h,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/function_ir.h,backend/x64,src/backend/x64/function_ir.h,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/value_types.cc,backend/x64,src/backend/x64/value_types.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/value_types.h,backend/x64,src/backend/x64/value_types.h,7,all,,split by responsibility
