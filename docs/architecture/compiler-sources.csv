@@ -148,6 +148,8 @@ src/ir_failure.cpp,src/ir_failure.cpp,backend,src/backend/ir_failure.cc,7,all,cr
 src/lang_items.hpp,src/language/lang_items.h,language,src/language/lang_items.h,3,all,,relocate or retain
 src/layout.hpp,src/ir/record_layout.h,ir,src/ir/record_layout.h,3,all,,relocate or retain
 src/lint.cpp,src/lint.cpp,lint,src/lint/lint.cc,6,all,crux_frontend,split by responsibility
+src/lint.cpp,src/lint/SourceIndex.hpp,lint,src/lint/SourceIndex.hpp,6,all,,source comment and word indexing plus lint directive and span helpers
+src/lint.cpp,src/lint/SourceIndex.cpp,lint,src/lint/SourceIndex.cpp,6,all,crux_frontend,source comment and word indexing plus lint directive and span helpers
 src/lint_idioms.def,src/lint_idioms.def,lint,src/lint/lint_idioms.def,6,all,,relocate or retain
 src/lint_idioms.inc,src/lint_idioms.inc,lint,src/lint/lint_idioms.inc,6,all,,relocate or retain
 src/lint_policy.cpp,src/lint_policy.cpp,lint,src/lint/lint_policy.cc,6,all,crux_frontend,relocate or retain
