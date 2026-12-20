@@ -30,7 +30,8 @@
 #include "source/input_probe.h"
 #include "source/source_file.h"
 #include "source/span.h"
-#include "std_snapshot.hpp"
+#include "cache/snapshot/package_store.h"
+#include "cache/snapshot/snapshot_store.h"
 #include "summary.hpp"
 
 #include <cstddef>

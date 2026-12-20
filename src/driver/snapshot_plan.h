@@ -8,8 +8,9 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "cache/snapshot/package_store.h"
+#include "cache/snapshot/snapshot_store.h"
 #include "model/surface_hash.h"
-#include "std_snapshot.hpp"
 #include "stdlib_cache.hpp"
 namespace crux {
 struct FilePlan;

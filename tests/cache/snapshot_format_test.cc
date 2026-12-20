@@ -11,7 +11,9 @@
 #include <vector>
 
 #include "cache/snapshot/format.h"
+#include "cache/snapshot/package_store.h"
 #include "cache/snapshot/references.h"
+#include "cache/snapshot/snapshot_store.h"
 #include "hash.hpp"
 #include "model/function.h"
 #include "model/module.h"
@@ -21,7 +23,6 @@
 #include "platform/file_stat.h"
 #include "source/source_file.h"
 #include "source/span.h"
-#include "std_snapshot.hpp"
 
 namespace {
 static_assert(crux::std_snapshot_version == 23);

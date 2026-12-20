@@ -1,4 +1,6 @@
-#include "std_snapshot.hpp"
+#include "cache/snapshot/package_store.h"
+#include "cache/snapshot/package_surface.h"
+#include "cache/snapshot/snapshot_store.h"
 #include "cache/snapshot/pointer_lookup.h"
 #include "cache/snapshot/model_reader.h"
 #include "cache/snapshot/model_writer.h"

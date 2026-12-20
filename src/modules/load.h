@@ -2,6 +2,9 @@
 #define AGNI_SRC_MODULES_LOAD_H_
 
 #include <filesystem>
+#include <string>
+#include <string_view>
+#include <unordered_map>
 
 #include "model/module.h"
 #include "model/program.h"
@@ -13,6 +16,7 @@ struct Source;
 struct SourcePlan;
 struct SourceProvider;
 struct StdSnapshot;
+struct PackageSnapshot;
 struct BodySkips;
 Program load_program(Source& entry, Module module,
                      const std::filesystem::path& root,
@@ -54,6 +58,24 @@ Program load_program_partial(Source& entry, Module module,
                              const SourcePlan* source_plan,
                              const BuildConfig& build,
                              const SourceProvider& sources);
+
+Program load_program_with_pkg_snapshots(
+    Source& entry, Module module, const std::filesystem::path& root,
+    const SourcePlan* source_plan, const BuildConfig& build,
+    const BodySkips* skips = nullptr, const StdSnapshot* std_snapshot = nullptr,
+    const std::unordered_map<std::string, const PackageSnapshot*>*
+        pkg_snapshots = nullptr,
+    const std::unordered_map<std::string, std::filesystem::path>* pkg_roots =
+        nullptr,
+    bool decl_only_std = false, std::string_view root_pkg_label_override = {});
+
+// Internal frontend hooks for declaration-only loading.
+Program load_program_decl_only_std(Source& entry, Module module,
+                                   const std::filesystem::path& root,
+                                   const SourcePlan* source_plan,
+                                   const BuildConfig& build,
+                                   const BodySkips* skips = nullptr,
+                                   const StdSnapshot* std_snapshot = nullptr);
 
 }  // namespace crux
 

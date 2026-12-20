@@ -249,7 +249,6 @@ src/stack.cpp,src/stack.cpp,base/concurrency,src/base/concurrency/stack.cc,3,all
 src/stack.hpp,src/stack.hpp,base/concurrency,src/base/concurrency/stack.h,3,all,,relocate or retain
 src/stage_timer.hpp,src/stage_timer.hpp,driver,src/driver/stage_timer.h,5,all,,relocate or retain
 src/std_snapshot.cpp,src/std_snapshot.cpp,cache/snapshot,src/cache/snapshot/snapshot_store.cc,7,all,crux_frontend,split by responsibility
-src/std_snapshot.hpp,src/std_snapshot.hpp,cache/snapshot,src/cache/snapshot/snapshot_store.h,7,all,,split by responsibility
 src/stdlib_cache.cpp,src/stdlib_cache.cpp,cache,src/cache/stdlib_cache.cc,7,all,crux_codegen,relocate or retain
 src/stdlib_cache.hpp,src/stdlib_cache.hpp,cache,src/cache/stdlib_cache.h,7,all,,relocate or retain
 src/summary.cpp,src/summary.cpp,cache,src/cache/summary.cc,7,all,crux_frontend,relocate or retain
@@ -666,3 +665,6 @@ src/checker.cpp,src/sema/passes/marker_declarations.h,sema,src/sema/passes/marke
 src/checker.cpp,src/sema/passes/marker_declarations.cc,sema,src/sema/passes/marker_declarations.cc,6,all,crux_frontend,register capability promises and conditional marker overrides
 src/checker.cpp,src/sema/passes/conformance_declarations.h,sema,src/sema/passes/conformance_declarations.h,6,all,,bind conformance statements and qualified method owners
 src/checker.cpp,src/sema/passes/conformance_declarations.cc,sema,src/sema/passes/conformance_declarations.cc,6,all,crux_frontend,bind conformance statements and qualified method owners
+src/std_snapshot.hpp,src/cache/snapshot/snapshot_store.h,cache/snapshot,src/cache/snapshot/snapshot_store.h,7,all,,split by responsibility
+src/std_snapshot.hpp,src/cache/snapshot/package_store.h,cache/snapshot,src/cache/snapshot/package_store.h,7,all,,split by responsibility
+src/std_snapshot.hpp,src/cache/snapshot/package_surface.h,cache/snapshot,src/cache/snapshot/package_surface.h,7,all,,split by responsibility

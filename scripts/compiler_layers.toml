@@ -51,7 +51,7 @@ driver = "cache/products driver/exports driver/link analysis backend backend/llv
 "crash.cpp" = { "progress.hpp" = "Inject the reporting sink" }
 "lowering/ir.cpp" = { "lowering/backend.hpp" = "Separate shared IR contracts from the lowering context" }
 "syntax/parser.cc" = { "platform/environment.h" = "Pass parser options with the syntax request" }
-"modules.cpp" = { "daemon_cache.hpp" = "Inject source provider", "progress.hpp" = "Pass reporting sink", "stage_timer.hpp" = "Supply timing observer", "std_snapshot.hpp" = "Separate snapshot reuse from module resolution", "sema/check_program.h" = "Move semantic admission out of module discovery" }
+"modules.cpp" = { "daemon_cache.hpp" = "Inject source provider", "progress.hpp" = "Pass reporting sink", "stage_timer.hpp" = "Supply timing observer", "cache/snapshot/snapshot_store.h" = "Separate snapshot reuse from module resolution", "cache/snapshot/package_store.h" = "Separate snapshot reuse from module resolution", "cache/snapshot/format.h" = "Pass export hop limit from snapshot reuse", "cache/snapshot/references.h" = "Separate snapshot reuse from module resolution", "sema/check_program.h" = "Move semantic admission out of module discovery" }
 "body_result.hpp" = { "platform/environment.h" = "Pass analysis options through the checking session", "summary.hpp" = "Extract surface dependency facts" }
 "borrow/options.cc" = { "platform/environment.h" = "Pass engine selection through borrow options" }
 "borrow/check_borrows.cc" = { "progress.hpp" = "Supply reporting observer", "summary.hpp" = "Separate borrow facts from storage", "work_counts.hpp" = "Inject counters" }
@@ -69,5 +69,4 @@ driver = "cache/products driver/exports driver/link analysis backend backend/llv
 "summary.cpp" = { "syntax/parser.h" = "Move lazy body parsing to the frontend" }
 "summary.hpp" = { "modules/body_skips.h" = "Move body skip planning to the loader" }
 "noop.hpp" = { "modules/source_plan.h" = "Pass immutable package identities to the no-op check" }
-"std_snapshot.hpp" = { "modules/body_skips.h" = "Store snapshot input records independently of the loader", "modules/source_plan.h" = "Store snapshot input records independently of the loader" }
 "codegen/panic_gate.cpp" = { "lowering/api/emit.h" = "Move panic IR generation into the emission driver", "lowering/api/options.h" = "Move panic IR generation into the emission driver" }

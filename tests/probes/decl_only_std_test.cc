@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "cache/snapshot/snapshot_store.h"
 #include "model/arena.h"
 #include "model/function.h"
 #include "model/module.h"
@@ -14,7 +15,6 @@
 #include "modules/load.h"
 #include "source/shipped_std.h"
 #include "source/source_file.h"
-#include "std_snapshot.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "target.hpp"
