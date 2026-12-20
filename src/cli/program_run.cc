@@ -109,7 +109,7 @@ std::expected<int, project::Error> ProgramRun::Execute(
     const auto inside = fs::path("target") / "fuzz" / fuzz_directory;
     if (const auto ok = crux::TryRequireNoLinks(root, inside, "fuzz directory");
         !ok) {
-      return std::unexpected(project::Error("PKG0003", ok.error()));
+      return std::unexpected(project::Error("PKG0002", ok.error()));
     }
     std::error_code ec;
     fs::create_directories(base / "corpus", ec);
@@ -127,12 +127,12 @@ std::expected<int, project::Error> ProgramRun::Execute(
     if (const auto ok = crux::TryRequireNoLinks(root, inside / "corpus",
                                                 "fuzz corpus directory");
         !ok) {
-      return std::unexpected(project::Error("PKG0003", ok.error()));
+      return std::unexpected(project::Error("PKG0002", ok.error()));
     }
     if (const auto ok = crux::TryRequireNoLinks(root, inside / "artifacts",
                                                 "fuzz artifact directory");
         !ok) {
-      return std::unexpected(project::Error("PKG0003", ok.error()));
+      return std::unexpected(project::Error("PKG0002", ok.error()));
     }
     std::vector<std::string> run{
         destination.string(),

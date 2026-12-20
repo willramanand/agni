@@ -1,14 +1,15 @@
 #include <cctype>
 #include <cstddef>
 #include <exception>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <iterator>
 #include <mutex>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -47,39 +48,51 @@ namespace cp = crux::project;
 namespace fs = std::filesystem;
 
 struct ProjectEnvironment {
-  ProjectEnvironment(const ProjectOptions& options, ProjectReport& report) {
+  static std::expected<ProjectEnvironment, cp::Error> Create(
+      const ProjectOptions& options, ProjectReport& report) {
     if (options.quiet && options.verbose) {
-      throw cp::Error("PKG0001", "--quiet and --verbose cannot be combined");
+      return std::unexpected(
+          cp::Error("PKG0001", "--quiet and --verbose cannot be combined"));
     }
-    const bool use_color = crux::resolve_color(options.color_flag, report.json);
-    report.style = crux::resolve_diagnostic_style(
-        options.diagnostic_style_flag, options.color_flag, report.json);
-    const auto* style_name = crux::diagnostic_style_name(*report.style);
-    report.color = use_color;
-    report.quiet = options.quiet;
-    if (report.command != "bench" || !options.priority_flag.empty()) {
-      crux::SetProcessPriority(
-          crux::ResolveProcessPriority(options.priority_flag));
+    ProjectEnvironment env;
+    bool use_color = false;
+    // Wave R6: remove once callees switch to Try*
+    try {
+      use_color = crux::resolve_color(options.color_flag, report.json);
+      report.style = crux::resolve_diagnostic_style(
+          options.diagnostic_style_flag, options.color_flag, report.json);
+      const auto* style_name = crux::diagnostic_style_name(*report.style);
+      report.color = use_color;
+      report.quiet = options.quiet;
+      if (report.command != "bench" || !options.priority_flag.empty()) {
+        crux::SetProcessPriority(
+            crux::ResolveProcessPriority(options.priority_flag));
+      }
+      // The terminal line is drawn on the console device: while a child runs,
+      // this process's stderr points at the capture file (capture_process).
+      const auto progress_mode =
+          (options.quiet && options.progress_flag.empty())
+              ? crux::progress::Mode::off
+              : crux::progress::resolve(options.progress_flag, report.json)
+                    .value_or(crux::progress::Mode::off);
+      if (!crux::progress::start(progress_mode,
+                                 progress_mode == crux::progress::Mode::tty)) {
+        crux::progress::start(crux::progress::Mode::off);
+      }
+      // Compiler child inherits the decision (its stderr is captured, so it
+      // cannot see the terminal).
+      env.progress_environment = {
+          {"AGNI_PROGRESS", crux::progress::enabled() ? "always" : "never"},
+          {"AGNI_INTERNAL_PROGRESS_CONSOLE",
+           crux::progress::mode() == crux::progress::Mode::tty ? "1" : ""}};
+      env.diag_environment = {{"AGNI_COLOR", use_color ? "always" : "never"},
+                              {"AGNI_DIAGNOSTIC_STYLE", style_name}};
+    } catch (const cp::Error& e) {
+      return std::unexpected(e);
+    } catch (const std::exception& e) {
+      return std::unexpected(cp::Error("PKG0002", e.what()));
     }
-    // The terminal line is drawn on the console device: while a child runs,
-    // this process's stderr points at the capture file (capture_process).
-    const auto progress_mode =
-        (options.quiet && options.progress_flag.empty())
-            ? crux::progress::Mode::off
-            : crux::progress::resolve(options.progress_flag, report.json)
-                  .value_or(crux::progress::Mode::off);
-    if (!crux::progress::start(progress_mode,
-                               progress_mode == crux::progress::Mode::tty)) {
-      crux::progress::start(crux::progress::Mode::off);
-    }
-    // Compiler child inherits the decision (its stderr is captured, so it
-    // cannot see the terminal).
-    progress_environment = {
-        {"AGNI_PROGRESS", crux::progress::enabled() ? "always" : "never"},
-        {"AGNI_INTERNAL_PROGRESS_CONSOLE",
-         crux::progress::mode() == crux::progress::Mode::tty ? "1" : ""}};
-    diag_environment = {{"AGNI_COLOR", use_color ? "always" : "never"},
-                        {"AGNI_DIAGNOSTIC_STYLE", style_name}};
+    return env;
   }
 
   std::vector<std::pair<std::string, std::string>> progress_environment;
@@ -111,11 +124,12 @@ void RecoverDiagnosticStyle(const ProjectRequest& invocation,
   }
 }
 
-void SelectTarget(ProjectOptions& options, ProjectReport& report) {
+std::expected<void, cp::Error> SelectTarget(ProjectOptions& options,
+                                             ProjectReport& report) {
   const auto* selected = crux::find_target(options.build.target);
   if (!selected) {
-    throw cp::Error("PKG0901",
-                    "unknown target profile: " + options.build.target);
+    return std::unexpected(
+        cp::Error("PKG0901", "unknown target profile: " + options.build.target));
   }
   report.target = selected;
   const bool fuzz = report.command == "fuzz";
@@ -126,16 +140,15 @@ void SelectTarget(ProjectOptions& options, ProjectReport& report) {
   if ((report.command == "build" || report.command == "run" ||
        report.command == "test" || bench_cmd || fuzz) &&
       !crux::native_target_available(*selected)) {
-    throw cp::Error("PKG0901",
-                    "target is unavailable in this native host toolchain: " +
-                        options.build.target);
+    return std::unexpected(cp::Error(
+        "PKG0901", "target is unavailable in this native host toolchain: " +
+                       options.build.target));
   }
-  if (const auto ok = options.ValidateForCommand(report); !ok) {
-    throw ok.error();
-  }
+  return options.ValidateForCommand(report);
 }
 
-fs::path CustomCacheRoot(const ProjectOptions& options) {
+std::expected<fs::path, cp::Error> CustomCacheRoot(
+    const ProjectOptions& options) {
   std::string effective_cache_dir = options.build.cache_dir;
   if (effective_cache_dir.empty()) {
     if (const auto env_cache = crux::AgniEnv("CACHE_DIR");
@@ -143,16 +156,24 @@ fs::path CustomCacheRoot(const ProjectOptions& options) {
       effective_cache_dir = *env_cache;
     }
   }
-  const bool custom_cache = !effective_cache_dir.empty();
-  return custom_cache ? fs::absolute(effective_cache_dir).lexically_normal()
-                      : fs::path();
+  if (effective_cache_dir.empty()) {
+    return fs::path();
+  }
+  std::error_code ec;
+  const auto abs = fs::absolute(effective_cache_dir, ec);
+  if (ec) {
+    return std::unexpected(
+        cp::Error("PKG0002", "cannot resolve cache directory path"));
+  }
+  return abs.lexically_normal();
 }
 
 struct FuzzTarget {
   std::string target, directory;
 };
 
-FuzzTarget ResolveFuzzTarget(ProjectOptions& options, bool fuzz) {
+std::expected<FuzzTarget, cp::Error> ResolveFuzzTarget(ProjectOptions& options,
+                                                       bool fuzz) {
   FuzzTarget result;
   // Slice 5e (D518): a fuzzer build has no `main` (libFuzzer owns it) and needs
   // a target, so fuzzer sets build only through `agni fuzz`; `agni fuzz` takes
@@ -160,14 +181,15 @@ FuzzTarget ResolveFuzzTarget(ProjectOptions& options, bool fuzz) {
   const bool fuzzer_flag =
       options.build.sanitize.find("fuzzer") != std::string::npos;
   if (fuzzer_flag && !fuzz) {
-    throw cp::Error("PKG0001", "fuzzer sanitizer sets build only through `" +
-                                   std::string(crux::tool_name) +
-                                   " fuzz MODULE::FN`");
+    return std::unexpected(cp::Error(
+        "PKG0001", "fuzzer sanitizer sets build only through `" +
+                       std::string(crux::tool_name) + " fuzz MODULE::FN`"));
   }
   if (fuzz && !options.build.sanitize.empty() && !fuzzer_flag) {
-    throw cp::Error("PKG0001",
-                    std::string(crux::tool_name) +
-                        " fuzz takes --sanitize=fuzzer or address,fuzzer");
+    return std::unexpected(
+        cp::Error("PKG0001",
+                  std::string(crux::tool_name) +
+                      " fuzz takes --sanitize=fuzzer or address,fuzzer"));
   }
   if (fuzz) {
     // `<module>::<fn>` of identifier characters (it names a directory under
@@ -189,7 +211,8 @@ FuzzTarget ResolveFuzzTarget(ProjectOptions& options, bool fuzz) {
                         c == '_' || c == '.');
     }
     if (!valid) {
-      throw cp::Error("PKG0001", "fuzz requires one target MODULE::FN");
+      return std::unexpected(
+          cp::Error("PKG0001", "fuzz requires one target MODULE::FN"));
     }
     result.target = name;
     options.positional.clear();
@@ -198,38 +221,68 @@ FuzzTarget ResolveFuzzTarget(ProjectOptions& options, bool fuzz) {
   return result;
 }
 
-int InspectPolicy(const ProjectOptions& options, const ProjectReport& report) {
-  const auto root = cp::Discover(options.manifest);
-  const auto file =
-      options.positional.empty()
-          ? root / "agni.toml"
-          : fs::weakly_canonical(fs::absolute(options.positional[0]));
+std::expected<int, cp::Error> InspectPolicy(const ProjectOptions& options,
+                                            const ProjectReport& report) {
+  fs::path root;
+  bool virtual_ws = false;
+  // Wave R6: remove once callees switch to Try*
+  try {
+    root = cp::Discover(options.manifest);
+    virtual_ws = cp::VirtualWorkspaceRoot(root);
+  } catch (const cp::Error& e) {
+    return std::unexpected(e);
+  } catch (const std::exception& e) {
+    return std::unexpected(cp::Error("PKG0002", e.what()));
+  }
+  std::error_code ec;
+  fs::path file;
+  if (options.positional.empty()) {
+    file = root / "agni.toml";
+  } else {
+    const auto abs = fs::absolute(options.positional[0], ec);
+    if (ec) {
+      return std::unexpected(
+          cp::Error("PKG0001",
+                    "policy source must be an existing .agni file in this "
+                    "project"));
+    }
+    file = fs::weakly_canonical(abs, ec);
+    if (ec) {
+      return std::unexpected(
+          cp::Error("PKG0001",
+                    "policy source must be an existing .agni file in this "
+                    "project"));
+    }
+  }
   const auto relative = file.lexically_relative(root);
   if (relative.empty() || *relative.begin() == ".." ||
-      !fs::is_regular_file(file) ||
+      !fs::is_regular_file(file, ec) ||
       (!options.positional.empty() && file.extension() != ".agni")) {
-    throw cp::Error(
-        "PKG0001",
-        "policy source must be an existing .agni file in this project");
+    return std::unexpected(
+        cp::Error("PKG0001",
+                  "policy source must be an existing .agni file in this "
+                  "project"));
   }
-  crux::LintResolver resolver(
-      cp::VirtualWorkspaceRoot(root) ? fs::path{} : root,
-      cp::kGeneratedSourceTree);
+  crux::LintResolver resolver(virtual_ws ? fs::path{} : root,
+                              cp::kGeneratedSourceTree);
   const auto policy = resolver.try_resolve(file);
   if (!policy) {
-    throw cp::Error("PKG0001", "invalid lint policy: " + policy.error());
+    return std::unexpected(
+        cp::Error("PKG0001", "invalid lint policy: " + policy.error()));
   }
   const auto description =
       crux::describe_lint_policy(**policy, file, report.json);
   if (!description) {
-    throw cp::Error("PKG0001", "invalid lint policy: " + description.error());
+    return std::unexpected(
+        cp::Error("PKG0001", "invalid lint policy: " + description.error()));
   }
   std::cout << *description;
   return 0;
 }
 
-int RunFix(const ProjectBuild& build, const cp::FeatureSets& feature_sets,
-           ProjectReport& report) {
+std::expected<int, cp::Error> RunFix(const ProjectBuild& build,
+                                     const cp::FeatureSets& feature_sets,
+                                     ProjectReport& report) {
   const auto& options = build.options;
   const auto& root = build.root;
   std::string fix_cpu;
@@ -238,10 +291,10 @@ int RunFix(const ProjectBuild& build, const cp::FeatureSets& feature_sets,
     const bool root_pkg = id == report.graph->entry;
     if (!root_pkg &&
         (!package.cpus.empty() || !package.target_features.empty())) {
-      throw project::Error("PKG0001",
-                           "[target.*] cpu / features are root package only; "
-                           "dependency " +
-                               package.name + " sets them");
+      return std::unexpected(project::Error(
+          "PKG0001", "[target.*] cpu / features are root package only; "
+                         "dependency " +
+                         package.name + " sets them"));
     }
     if (const auto found = package.cpus.find(build.selected.name);
         root_pkg && found != package.cpus.end()) {
@@ -267,11 +320,7 @@ int RunFix(const ProjectBuild& build, const cp::FeatureSets& feature_sets,
       .diag_environment = build.transport.diag_environment,
   };
   if (options.fix.has_migrate) {
-    const auto res = fixes.RunMigration(options.fix, report);
-    if (!res) {
-      throw res.error();
-    }
-    return *res;
+    return fixes.RunMigration(options.fix, report);
   }
   std::vector<project::Graph> fix_test_graphs;
   project::FeatureSets fix_test_feature_sets = feature_sets;
@@ -285,25 +334,22 @@ int RunFix(const ProjectBuild& build, const cp::FeatureSets& feature_sets,
       }
     }
   }
-  const auto res = fixes.RunFix(options.dry_run, options.fix.codes,
-                                options.check.check_tests, fix_test_graphs,
-                                fix_test_feature_sets, report);
-  if (!res) {
-    throw res.error();
-  }
-  return *res;
+  return fixes.RunFix(options.dry_run, options.fix.codes,
+                      options.check.check_tests, fix_test_graphs,
+                      fix_test_feature_sets, report);
 }
 
-int CompileProject(const ProjectBuild& project_build,
-                   const cp::FeatureSets& feature_sets, bool check_or_lint,
-                   ProjectReport& report) {
+std::expected<int, cp::Error> CompileProject(const ProjectBuild& project_build,
+                                             const cp::FeatureSets& feature_sets,
+                                             bool check_or_lint,
+                                             ProjectReport& report) {
   const auto& options = project_build.options;
   const auto code_res = project_build.CompilePrimary(
       report, feature_sets, options.build.output,
       options.check.check_tests ? CompileKind::kUnitTests
                                 : CompileKind::kProgram);
   if (!code_res) {
-    throw code_res.error();
+    return std::unexpected(code_res.error());
   }
   int code = *code_res;
   std::string check_fail_diag, check_fail_msg;
@@ -326,12 +372,13 @@ int CompileProject(const ProjectBuild& project_build,
              .active_features = test_feature_sets,
              .destination = {}});
         if (!res_exp) {
-          throw res_exp.error();
+          return std::unexpected(res_exp.error());
         }
         auto res = std::move(*res_exp);
         const int test_code = res.exit_code;
+        std::error_code rel_ec;
         const std::string rel_path =
-            fs::relative(file, project_build.root).generic_string();
+            fs::relative(file, project_build.root, rel_ec).generic_string();
         if (!report.json && res.compiler) {
           crux::cli::Relay(std::cout, res.compiler->out);
           crux::cli::Relay(std::cerr, res.compiler->err);
@@ -354,20 +401,29 @@ int CompileProject(const ProjectBuild& project_build,
       }
     }
   }
-  if (code == 0 &&
-      EmitConventionViolations(project_build, feature_sets, report)) {
-    return 1;
+  if (code == 0) {
+    bool violations = false;
+    // Wave R6: remove once callees switch to Try*
+    try {
+      violations = EmitConventionViolations(project_build, feature_sets, report);
+    } catch (const cp::Error& e) {
+      return std::unexpected(e);
+    } catch (const std::exception& e) {
+      return std::unexpected(cp::Error("PKG0002", e.what()));
+    }
+    if (violations) {
+      return 1;
+    }
   }
   report.Emit(code, check_fail_diag, check_fail_msg);
   return code;
 }
 
-int Execute(const ProjectRequest& invocation,
-            const ProjectEnvironment& environment,
-            const ProjectOptions& options, const ProjectPlan& plan,
-            const fs::path& custom_cache_root, const FuzzTarget& fuzz,
-            const std::string& test_filter, bool check_or_lint,
-            ProjectReport& report) {
+std::expected<int, cp::Error> Execute(
+    const ProjectRequest& invocation, const ProjectEnvironment& environment,
+    const ProjectOptions& options, const ProjectPlan& plan,
+    const fs::path& custom_cache_root, const FuzzTarget& fuzz,
+    const std::string& test_filter, bool check_or_lint, ProjectReport& report) {
   const auto& feature_sets = plan.feature_sets;
   const auto& root = plan.root;
   const auto& profile_chain = plan.profile_chain;
@@ -405,7 +461,14 @@ int Execute(const ProjectRequest& invocation,
       .transport = transport,
   };
   if (report.command == "doc") {
-    return RunDocCommand(project_build, feature_sets, report);
+    // Wave R6: remove once callees switch to Try*
+    try {
+      return RunDocCommand(project_build, feature_sets, report);
+    } catch (const cp::Error& e) {
+      return std::unexpected(e);
+    } catch (const std::exception& e) {
+      return std::unexpected(cp::Error("PKG0002", e.what()));
+    }
   }
   if (report.command == "test") {
     return RunTestCommand(report, project_build, feature_sets, test_filter);
@@ -428,82 +491,107 @@ int RunProject(const ProjectRequest& invocation) {
   report.json = invocation.WantsJson();
   const bool check_or_lint =
       report.command == "check" || report.command == "lint";
-  try {
-    auto options_res = ProjectOptions::Parse(invocation, report);
-    if (!options_res) {
-      throw options_res.error();
-    }
-    ProjectOptions options = std::move(*options_res);
-    if (report.command == "help" || report.command == "--help" ||
-        report.command == "-h") {
-      crux::PrintCliHelp(report.json ? "never" : options.color_flag);
-      return 0;
-    }
-    const ProjectEnvironment environment(options, report);
-    if (report.command == "--version") {
-      std::cout << "agni " CRUX_COMPILER_VERSION "\n";
-      return 0;
-    }
-    SelectTarget(options, report);
-    const auto custom_cache_root = CustomCacheRoot(options);
-    const auto fuzz = ResolveFuzzTarget(options, report.command == "fuzz");
-    if (RunPackageCommand(options, report)) {
-      return 0;
-    }
-    if (report.command == "clean") {
-      if (!options.positional.empty()) {
-        throw cp::Error("PKG0001", "clean takes no positional arguments");
-      }
-      return RunCleanCommand(options.manifest, options.build.build_dir, report);
-    }
-    static const std::set<std::string> kGraphCommands = {
-        "fetch", "check", "lint", "fix", "build", "run",
-        "test",  "bench", "plan", "doc", "fuzz"};
-    if (report.command == "bind-c" && !options.vendor) {
-      throw cp::Error(
-          "PKG0001", std::string(crux::tool_name) + " bind-c project mode is " +
-                         std::string(crux::tool_name) + " bind-c --vendor");
-    }
-    // L3 (D639): `agni test [FILTER]` runs the tests whose name contains
-    // FILTER.
-    std::string test_filter;
-    if ((report.command == "test" || report.command == "bench") &&
-        options.positional.size() == 1) {
-      test_filter = options.positional[0];
-      options.positional.clear();
-    }
-    if (options.check.inspect_policy && options.positional.size() <= 1) {
-      return InspectPolicy(options, report);
-    }
-    if ((!kGraphCommands.contains(report.command) && !options.vendor) ||
-        !options.positional.empty()) {
-      report.suggest_usage = true;
-      throw cp::Error("PKG0901", "command is not implemented; consult " +
-                                     std::string(crux::tool_name) +
-                                     " capabilities");
-    }
-    auto plan_res =
-        ProjectPlan::Create(options, report, custom_cache_root, check_or_lint);
-    if (!plan_res) {
-      throw plan_res.error();
-    }
-    const ProjectPlan plan = std::move(*plan_res);
-    if (plan.action == ProjectAction::kComplete) {
-      report.Emit(0);
-      return 0;
-    }
-    return Execute(invocation, environment, options, plan, custom_cache_root,
-                   fuzz, test_filter, check_or_lint, report);
-  } catch (const cp::Error& error) {
+  auto emit_error = [&](const cp::Error& error) {
     RecoverDiagnosticStyle(invocation, report);
     report.Emit(1, error.code, error.what());
     return 1;
-  } catch (const std::exception& error) {
-    report.Emit(1, "PKG0002", error.what());
-    return 1;
-  } catch (...) {
-    report.Emit(1, "PKG0002", "unexpected project-tool failure");
-    return 1;
+  };
+  auto options_res = ProjectOptions::Parse(invocation, report);
+  if (!options_res) {
+    return emit_error(options_res.error());
   }
+  ProjectOptions options = std::move(*options_res);
+  if (report.command == "help" || report.command == "--help" ||
+      report.command == "-h") {
+    crux::PrintCliHelp(report.json ? "never" : options.color_flag);
+    return 0;
+  }
+  auto env_res = ProjectEnvironment::Create(options, report);
+  if (!env_res) {
+    return emit_error(env_res.error());
+  }
+  const ProjectEnvironment environment = std::move(*env_res);
+  if (report.command == "--version") {
+    std::cout << "agni " CRUX_COMPILER_VERSION "\n";
+    return 0;
+  }
+  if (const auto ok = SelectTarget(options, report); !ok) {
+    return emit_error(ok.error());
+  }
+  auto cache_res = CustomCacheRoot(options);
+  if (!cache_res) {
+    return emit_error(cache_res.error());
+  }
+  const auto custom_cache_root = std::move(*cache_res);
+  auto fuzz_res = ResolveFuzzTarget(options, report.command == "fuzz");
+  if (!fuzz_res) {
+    return emit_error(fuzz_res.error());
+  }
+  const auto fuzz = std::move(*fuzz_res);
+  const auto pkg_res = RunPackageCommand(options, report);
+  if (!pkg_res) {
+    return emit_error(pkg_res.error());
+  }
+  if (*pkg_res) {
+    return 0;
+  }
+  if (report.command == "clean") {
+    if (!options.positional.empty()) {
+      return emit_error(cp::Error("PKG0001", "clean takes no positional arguments"));
+    }
+    const auto clean_res =
+        RunCleanCommand(options.manifest, options.build.build_dir, report);
+    if (!clean_res) {
+      return emit_error(clean_res.error());
+    }
+    return *clean_res;
+  }
+  static const std::set<std::string> kGraphCommands = {
+      "fetch", "check", "lint", "fix", "build", "run",
+      "test",  "bench", "plan", "doc", "fuzz"};
+  if (report.command == "bind-c" && !options.vendor) {
+    return emit_error(cp::Error(
+        "PKG0001", std::string(crux::tool_name) + " bind-c project mode is " +
+                       std::string(crux::tool_name) + " bind-c --vendor"));
+  }
+  // L3 (D639): `agni test [FILTER]` runs the tests whose name contains
+  // FILTER.
+  std::string test_filter;
+  if ((report.command == "test" || report.command == "bench") &&
+      options.positional.size() == 1) {
+    test_filter = options.positional[0];
+    options.positional.clear();
+  }
+  if (options.check.inspect_policy && options.positional.size() <= 1) {
+    const auto policy_res = InspectPolicy(options, report);
+    if (!policy_res) {
+      return emit_error(policy_res.error());
+    }
+    return *policy_res;
+  }
+  if ((!kGraphCommands.contains(report.command) && !options.vendor) ||
+      !options.positional.empty()) {
+    report.suggest_usage = true;
+    return emit_error(cp::Error("PKG0901", "command is not implemented; consult " +
+                                               std::string(crux::tool_name) +
+                                               " capabilities"));
+  }
+  auto plan_res =
+      ProjectPlan::Create(options, report, custom_cache_root, check_or_lint);
+  if (!plan_res) {
+    return emit_error(plan_res.error());
+  }
+  const ProjectPlan plan = std::move(*plan_res);
+  if (plan.action == ProjectAction::kComplete) {
+    report.Emit(0);
+    return 0;
+  }
+  const auto exec_res =
+      Execute(invocation, environment, options, plan, custom_cache_root, fuzz,
+              test_filter, check_or_lint, report);
+  if (!exec_res) {
+    return emit_error(exec_res.error());
+  }
+  return *exec_res;
 }
 }  // namespace crux::cli

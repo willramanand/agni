@@ -65,7 +65,7 @@ std::expected<fs::path, Error> confine_existing_path(const fs::path& base, const
     }
     // Check no symlink along the path inside base.
     if (const auto ok = TryRequireNoLinks(canon_base, rel, where); !ok) {
-        return make_cs_error("PKG0001", ok.error());
+        return make_cs_error("PKG0002", ok.error());
     }
     const auto full = fs::weakly_canonical(canon_base / rel, ec);
     const auto relative = full.lexically_relative(canon_base);
@@ -467,23 +467,23 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
         if (custom_cache) {
             fs::create_directories(*cache_dir, dir_ec);
             if (dir_ec) {
-                return make_cs_error("PKG0003", "c-source cache directory unavailable: " +
+                return make_cs_error("PKG0002", "c-source cache directory unavailable: " +
                                                     dir_ec.message());
             }
             if (const auto ok = TryRequireNoLinks(*cache_dir, fs::path("c-source"), "c-source cache");
                 !ok) {
-                return make_cs_error("PKG0001", ok.error());
+                return make_cs_error("PKG0002", ok.error());
             }
         } else {
             if (const auto ok = TryRequireNoLinks(entry.root, fs::path(state_dir) / "c-source",
                                                   "c-source cache");
                 !ok) {
-                return make_cs_error("PKG0001", ok.error());
+                return make_cs_error("PKG0002", ok.error());
             }
         }
         fs::create_directories(cache_root, dir_ec);
         if (dir_ec) {
-            return make_cs_error("PKG0003",
+            return make_cs_error("PKG0002",
                                  "c-source cache directory unavailable: " + dir_ec.message());
         }
     }
@@ -665,12 +665,12 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                         if (const auto ok = TryRequireNoLinks(cache_root, cs_name,
                                                               "c-source cache directory");
                             !ok) {
-                            return make_cs_error("PKG0001", ok.error());
+                            return make_cs_error("PKG0002", ok.error());
                         }
                         std::error_code dir_ec;
                         fs::create_directories(cs_cache, dir_ec);
                         if (dir_ec) {
-                            return make_cs_error("PKG0003", where + ": cache directory failed: " +
+                            return make_cs_error("PKG0002", where + ": cache directory failed: " +
                                                                 dir_ec.message());
                         }
                         std::string umbrella;
@@ -682,15 +682,15 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                                                               fs::path(cs_name) / "umbrella.h",
                                                               "umbrella header");
                             !ok) {
-                            return make_cs_error("PKG0001", ok.error());
+                            return make_cs_error("PKG0002", ok.error());
                         }
                         if (const auto ok = TryWriteWholeFile(umb_path, umbrella); !ok) {
-                            return make_cs_error("PKG0003", ok.error());
+                            return make_cs_error("PKG0002", ok.error());
                         }
                         synth.header = umb_path;
                         const auto canon_cache = fs::canonical(cs_cache, dir_ec);
                         if (dir_ec || canon_cache.empty()) {
-                            return make_cs_error("PKG0003", where + ": cache directory unavailable");
+                            return make_cs_error("PKG0002", where + ": cache directory unavailable");
                         }
                         synth.env_bases.push_back(canon_cache);
                     } else {
@@ -710,12 +710,12 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
             }
             if (const auto ok = TryRequireNoLinks(cache_root, cs_name, "c-source cache directory");
                 !ok) {
-                return make_cs_error("PKG0001", ok.error());
+                return make_cs_error("PKG0002", ok.error());
             }
             std::error_code dir_ec;
             fs::create_directories(cs_cache, dir_ec);
             if (dir_ec) {
-                return make_cs_error("PKG0003",
+                return make_cs_error("PKG0002",
                                      where + ": cache directory failed: " + dir_ec.message());
             }
 
@@ -903,7 +903,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                         meta_out << *dep_digest << "\t" << d.string() << "\n";
                     }
                     if (const auto ok = TryWriteWholeFile(item.meta_path, meta_out.str()); !ok) {
-                        record_error(item.idx, "PKG0003", ok.error());
+                        record_error(item.idx, "PKG0002", ok.error());
                         return false;
                     }
                     return true;
@@ -935,7 +935,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
             if (const auto ok = TryRequireNoLinks(cache_root, fs::path(cs_name) / inputs.filename(),
                                                   "c-source archive inputs");
                 !ok) {
-                return make_cs_error("PKG0001", ok.error());
+                return make_cs_error("PKG0002", ok.error());
             }
             const auto expected_inputs = fingerprint(archive_inputs);
             std::string previous_inputs;
@@ -950,21 +950,21 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                         cache_root, fs::path(cs_name) / ("lib" + cs_name + ".a"),
                         "c-source archive");
                     !ok) {
-                    return make_cs_error("PKG0001", ok.error());
+                    return make_cs_error("PKG0002", ok.error());
                 }
                 if (const auto ok = TryWriteWholeFile(inputs, ""); !ok) {
-                    return make_cs_error("PKG0003", ok.error());
+                    return make_cs_error("PKG0002", ok.error());
                 }
                 if (const auto ok = write_archive(objects, archive_path, where); !ok) {
                     return std::unexpected(ok.error());
                 }
                 if (const auto ok = TryWriteWholeFile(inputs, expected_inputs); !ok) {
-                    return make_cs_error("PKG0003", ok.error());
+                    return make_cs_error("PKG0002", ok.error());
                 }
             }
             const auto archive_abs = fs::canonical(archive_path, ec);
             if (ec || archive_abs.empty()) {
-                return make_cs_error("PKG0003", where + ": failed to resolve static archive");
+                return make_cs_error("PKG0002", where + ": failed to resolve static archive");
             }
             const auto archive_digest = try_file_fingerprint(archive_abs);
             if (!archive_digest) {

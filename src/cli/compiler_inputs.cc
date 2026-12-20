@@ -103,7 +103,7 @@ std::expected<bool, project::Error> WriteGeneratedFileIfChanged(
     fs::create_directories(dst.parent_path(), ec);
     if (ec) {
       return std::unexpected(
-          project::Error("PKG0003", "cannot write " + dst.string()));
+          project::Error("PKG0002", "cannot write " + dst.string()));
     }
   }
   std::ofstream out(dst, std::ios::binary | std::ios::trunc);

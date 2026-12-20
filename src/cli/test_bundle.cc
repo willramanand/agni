@@ -352,7 +352,7 @@ std::expected<fs::path, project::Error> StageBundle(
     if (const auto ok = crux::TryRequireNoLinks(root, inside_bundle,
                                                 "test bundle directory");
         !ok) {
-      return std::unexpected(project::Error("PKG0003", ok.error()));
+      return std::unexpected(project::Error("PKG0002", ok.error()));
     }
   }
   std::error_code dir_ec;

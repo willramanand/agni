@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -36,15 +38,21 @@ struct BenchSampleRun {
   std::vector<double> ns_per_iter;
   uint64_t iters = 0, total_wall_ns = 0, total_cpu_ns = 0, bytes_per_iter = 0;
 };
-std::vector<BenchEntry> ListBenchEntries(const fs::path& binary) {
-  const auto listing = crux::CaptureProcess(
+std::expected<std::vector<BenchEntry>, cp::Error> ListBenchEntries(
+    const fs::path& binary) {
+  const auto listing = crux::TryCaptureProcess(
       {binary.string(), "--crux-bench-list"}, kProgramOutputLimit);
-  if (listing.exit_code) {
-    throw cp::Error("PKG0010",
-                    "bench binary did not list its benches: " + listing.err);
+  if (!listing) {
+    return std::unexpected(
+        cp::Error("PKG0010", "bench binary did not list its benches: " +
+                                 listing.error()));
+  }
+  if (listing->exit_code) {
+    return std::unexpected(cp::Error(
+        "PKG0010", "bench binary did not list its benches: " + listing->err));
   }
   std::vector<BenchEntry> entries;
-  std::istringstream lines(listing.out);
+  std::istringstream lines(listing->out);
   for (std::string line; std::getline(lines, line);) {
     if (!line.empty() && line.back() == '\r') {
       line.pop_back();
@@ -54,7 +62,8 @@ std::vector<BenchEntry> ListBenchEntries(const fs::path& binary) {
     }
     const auto tab = line.find('\t');
     if (tab == std::string::npos) {
-      throw cp::Error("PKG0010", "bench binary listed a malformed line");
+      return std::unexpected(
+          cp::Error("PKG0010", "bench binary listed a malformed line"));
     }
     entries.push_back(
         {line.substr(0, tab), line.substr(tab + 1), entries.size()});
@@ -62,20 +71,27 @@ std::vector<BenchEntry> ListBenchEntries(const fs::path& binary) {
   return entries;
 }
 
-BenchSampleRun RunBenchProcess(const fs::path& binary, size_t index,
-                               size_t warmup_ms, size_t samples) {
-  auto res = crux::CaptureProcess(
+std::expected<BenchSampleRun, cp::Error> RunBenchProcess(const fs::path& binary,
+                                                         size_t index,
+                                                         size_t warmup_ms,
+                                                         size_t samples) {
+  auto res = crux::TryCaptureProcess(
       {binary.string(), "--crux-bench-run", std::to_string(index),
        "--warmup-ms", std::to_string(warmup_ms), "--samples",
        std::to_string(samples)},
       kProgramOutputLimit, false, 0, nullptr, nullptr, nullptr, nullptr, false,
       true);
-  if (res.exit_code != 0) {
-    throw cp::Error("PKG0010",
-                    "bench #" + std::to_string(index) + " failed: " + res.err);
+  if (!res) {
+    return std::unexpected(cp::Error(
+        "PKG0010", "bench #" + std::to_string(index) + " failed: " +
+                       res.error()));
+  }
+  if (res->exit_code != 0) {
+    return std::unexpected(cp::Error(
+        "PKG0010", "bench #" + std::to_string(index) + " failed: " + res->err));
   }
   BenchSampleRun out;
-  std::istringstream lines(res.out);
+  std::istringstream lines(res->out);
   for (std::string line; std::getline(lines, line);) {
     if (!line.empty() && line.back() == '\r') {
       line.pop_back();
@@ -101,8 +117,8 @@ BenchSampleRun RunBenchProcess(const fs::path& binary, size_t index,
     }
   }
   if (out.ns_per_iter.empty()) {
-    throw cp::Error("PKG0010",
-                    "bench #" + std::to_string(index) + " produced no samples");
+    return std::unexpected(cp::Error(
+        "PKG0010", "bench #" + std::to_string(index) + " produced no samples"));
   }
   return out;
 }
@@ -114,14 +130,26 @@ double BenchMedian(std::vector<double> vals) {
 }
 }  // namespace
 
-int RunBenchmarks(ProjectReport& report, const ProjectBuild& build,
-                  const project::FeatureSets& features,
-                  const std::string& filter) {
+std::expected<int, cp::Error> RunBenchmarks(
+    ProjectReport& report, const ProjectBuild& build,
+    const project::FeatureSets& features, const std::string& filter) {
   const auto& options = build.options.bench;
-  const fs::path save_path =
-      options.save.empty() ? fs::path() : fs::absolute(options.save);
-  const fs::path ab_path =
-      options.ab.empty() ? fs::path() : fs::absolute(options.ab);
+  std::error_code ec;
+  fs::path save_path;
+  if (!options.save.empty()) {
+    save_path = fs::absolute(options.save, ec);
+    if (ec) {
+      return std::unexpected(
+          cp::Error("PKG0002", "cannot resolve --save path"));
+    }
+  }
+  fs::path ab_path;
+  if (!options.ab.empty()) {
+    ab_path = fs::absolute(options.ab, ec);
+    if (ec) {
+      return std::unexpected(cp::Error("PKG0002", "cannot resolve --ab path"));
+    }
+  }
   const auto& max_ratio = options.max_ratio;
   const auto& entry = report.graph->packages.at(report.graph->entry);
   const auto binary = build.effective_build_root /
@@ -130,7 +158,7 @@ int RunBenchmarks(ProjectReport& report, const ProjectBuild& build,
   const auto built_res =
       build.CompilePrimary(report, features, binary, CompileKind::kBenchmarks);
   if (!built_res) {
-    throw built_res.error();
+    return std::unexpected(built_res.error());
   }
   const int built = *built_res;
   if (built) {
@@ -143,8 +171,11 @@ int RunBenchmarks(ProjectReport& report, const ProjectBuild& build,
   }
   report.compiler.reset();
   const auto all = ListBenchEntries(binary);
+  if (!all) {
+    return std::unexpected(all.error());
+  }
   std::vector<BenchEntry> pending;
-  for (const auto& e : all) {
+  for (const auto& e : *all) {
     if (filter.empty() ||
         (e.module + "::" + e.name).find(filter) != std::string::npos) {
       pending.push_back(e);
@@ -152,15 +183,24 @@ int RunBenchmarks(ProjectReport& report, const ProjectBuild& build,
   }
   std::vector<BenchEntry> ab_entries;
   if (!ab_path.empty()) {
-    if (!fs::exists(ab_path)) {
-      throw cp::Error("PKG0001", "--ab binary not found: " + ab_path.string());
+    if (!fs::exists(ab_path, ec)) {
+      return std::unexpected(
+          cp::Error("PKG0001", "--ab binary not found: " + ab_path.string()));
     }
-    ab_entries = ListBenchEntries(ab_path);
+    auto listed = ListBenchEntries(ab_path);
+    if (!listed) {
+      return std::unexpected(listed.error());
+    }
+    ab_entries = std::move(*listed);
   }
   report.bench_ran = true;
   bool ratio_exceeded = false;
   for (const auto& b : pending) {
-    const auto run = RunBenchProcess(binary, b.index, 300, 25);
+    const auto run_res = RunBenchProcess(binary, b.index, 300, 25);
+    if (!run_res) {
+      return std::unexpected(run_res.error());
+    }
+    const auto& run = *run_res;
     std::vector<double> sorted = run.ns_per_iter;
     std::sort(sorted.begin(), sorted.end());
     const size_t n = sorted.size();
@@ -207,23 +247,39 @@ int RunBenchmarks(ProjectReport& report, const ProjectBuild& build,
         }
       }
       if (!other) {
-        throw cp::Error("PKG0010", "--ab binary has no matching bench '" +
-                                       b.module + "::" + b.name + "'");
+        return std::unexpected(
+            cp::Error("PKG0010", "--ab binary has no matching bench '" +
+                                     b.module + "::" + b.name + "'"));
       }
       constexpr size_t kRounds = 10;
       std::vector<double> ratios;
       ratios.reserve(kRounds);
       for (size_t r = 0; r < kRounds; ++r) {
-        BenchSampleRun sa, sb;
+        std::expected<BenchSampleRun, cp::Error> sa =
+            std::unexpected(cp::Error("PKG0010", ""));
+        std::expected<BenchSampleRun, cp::Error> sb =
+            std::unexpected(cp::Error("PKG0010", ""));
         if ((r & 1) == 0) {
           sa = RunBenchProcess(binary, b.index, 80, 5);
+          if (!sa) {
+            return std::unexpected(sa.error());
+          }
           sb = RunBenchProcess(ab_path, other->index, 80, 5);
+          if (!sb) {
+            return std::unexpected(sb.error());
+          }
         } else {
           sb = RunBenchProcess(ab_path, other->index, 80, 5);
+          if (!sb) {
+            return std::unexpected(sb.error());
+          }
           sa = RunBenchProcess(binary, b.index, 80, 5);
+          if (!sa) {
+            return std::unexpected(sa.error());
+          }
         }
-        const double ma = BenchMedian(sa.ns_per_iter);
-        const double mb = BenchMedian(sb.ns_per_iter);
+        const double ma = BenchMedian(sa->ns_per_iter);
+        const double mb = BenchMedian(sb->ns_per_iter);
         if (mb > 0.0) {
           ratios.push_back(ma / mb);
         }
@@ -275,7 +331,10 @@ int RunBenchmarks(ProjectReport& report, const ProjectBuild& build,
             << ",\"cpu_wall_ratio\":" << b.cpu_wall_ratio << '}';
     }
     saved << "]}\n";
-    crux::WriteWholeFile(save_path, saved.str());
+    if (const auto written = crux::TryWriteWholeFile(save_path, saved.str());
+        !written) {
+      return std::unexpected(cp::Error("PKG0002", written.error()));
+    }
   }
   if (ratio_exceeded) {
     report.Emit(1, "PKG0010",

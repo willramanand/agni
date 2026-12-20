@@ -4,13 +4,14 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <iterator>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -42,6 +43,7 @@ namespace cp = crux::project;
 struct IntegrationOutcome {
   bool completed = false;
   CompileResult result;
+  std::optional<cp::Error> error;
   std::string rel_path;
 };
 
@@ -77,23 +79,24 @@ void PrintProgramOutcome(const ProjectReport& report,
   std::cerr.flush();
 }
 
-CompileResult RunBundledProgram(const fs::path& executable, size_t slot) {
+std::expected<CompileResult, cp::Error> RunBundledProgram(
+    const fs::path& executable, size_t slot) {
   CompileResult result;
   const auto phase_start = std::chrono::steady_clock::now();
-  result.program = crux::CaptureProcess(
+  auto proc = crux::TryCaptureProcess(
       {executable.string(), "--agni-run-prog=" + std::to_string(slot)},
       crux::cli::kProgramOutputLimit, false, 0, nullptr, nullptr, nullptr,
       nullptr, false, true);
+  if (!proc) {
+    return std::unexpected(cp::Error("PKG0002", proc.error()));
+  }
+  result.program = std::move(*proc);
   result.phases.push_back(
       {"execution", crux::cli::ElapsedMilliseconds(phase_start), std::nullopt});
   if (result.program->err.find("crux-frame ") != std::string::npos) {
     std::string warning;
-    try {
-      result.program->err =
-          SymbolizeLog(executable, result.program->err, warning);
-    } catch (const std::exception& error) {
-      warning = error.what();
-    }
+    result.program->err =
+        SymbolizeLog(executable, result.program->err, warning);
     if (!warning.empty()) {
       result.program->err +=
           std::string(crux::tool_name) + ": warning: " + warning + "\n";
@@ -104,9 +107,9 @@ CompileResult RunBundledProgram(const fs::path& executable, size_t slot) {
 }
 }  // namespace
 
-int RunTestCommand(ProjectReport& report, const ProjectBuild& project_build,
-                   const project::FeatureSets& feature_sets,
-                   const std::string& test_filter) {
+std::expected<int, cp::Error> RunTestCommand(
+    ProjectReport& report, const ProjectBuild& project_build,
+    const project::FeatureSets& feature_sets, const std::string& test_filter) {
   const auto& options = project_build.options;
   const auto& root = project_build.root;
   const size_t test_workers =
@@ -120,10 +123,14 @@ int RunTestCommand(ProjectReport& report, const ProjectBuild& project_build,
   // A build failure stops the command. Failed unit tests allow the other
   // programs to run unless --fail-fast was requested.
   size_t unit_failed = 0;
-  if (const int code = RunUnitTests(report, project_build, feature_sets,
-                                    test_filter, test_workers)) {
+  const auto unit_code = RunUnitTests(report, project_build, feature_sets,
+                                      test_filter, test_workers);
+  if (!unit_code) {
+    return std::unexpected(unit_code.error());
+  }
+  if (*unit_code) {
     if (options.test.fail_fast || !report.unit_ran) {
-      return code;
+      return *unit_code;
     }
     unit_failed = static_cast<size_t>(
         std::count_if(report.unit_tests.begin(), report.unit_tests.end(),
@@ -161,21 +168,36 @@ int RunTestCommand(ProjectReport& report, const ProjectBuild& project_build,
     report.program.reset();
     cp::FeatureSets test_feature_sets = feature_sets;
     tests.AddFeatures(test_feature_sets);
-    const auto tests_dir =
+    std::error_code ec;
+    const auto abs_tests =
         fs::absolute(project_build.effective_build_root /
-                     (options.build.release ? "release" : "dev") / "tests")
-            .lexically_normal();
+                         (options.build.release ? "release" : "dev") / "tests",
+                     ec);
+    if (ec) {
+      return std::unexpected(
+          cp::Error("PKG0002", "cannot resolve tests output directory"));
+    }
+    const auto tests_dir = abs_tests.lexically_normal();
     const auto inside_tests = tests_dir.lexically_relative(root);
     if (!inside_tests.empty() && (*inside_tests.begin() == ".agni" ||
                                   *inside_tests.begin() == ".crux")) {
-      crux::RequireNoLinks(root, inside_tests, "build output directory");
+      if (const auto ok = crux::TryRequireNoLinks(root, inside_tests,
+                                                  "build output directory");
+          !ok) {
+        return std::unexpected(cp::Error("PKG0002", ok.error()));
+      }
     }
-    fs::create_directories(tests_dir);
+    fs::create_directories(tests_dir, ec);
+    if (ec) {
+      return std::unexpected(
+          cp::Error("PKG0002", "cannot create tests output directory: " +
+                                   ec.message()));
+    }
     const auto bundle_res = BuildTestBundle(project_build, tests,
                                             test_feature_sets, tests_dir, files,
                                             report);
     if (!bundle_res) {
-      throw bundle_res.error();
+      return std::unexpected(bundle_res.error());
     }
     const auto& bundle = *bundle_res;
     const size_t integration_workers =
@@ -233,8 +255,13 @@ int RunTestCommand(ProjectReport& report, const ProjectBuild& project_build,
           auto& outcome = outcomes[idx];
           int code = 0;
           if (bundle.slots[idx].has_value()) {
-            outcome.result =
+            auto run_res =
                 RunBundledProgram(bundle.executable, *bundle.slots[idx]);
+            if (!run_res) {
+              outcome.error = run_res.error();
+              return false;
+            }
+            outcome.result = std::move(*run_res);
             code = outcome.result.exit_code;
           } else {
             // RF1.h (F-001, D-B6): each tests/*.agni program is the entry of
@@ -256,7 +283,8 @@ int RunTestCommand(ProjectReport& report, const ProjectBuild& project_build,
                                        .suppress_tty_progress = tty_progress,
                                        .daemon_pool_slot = pool_slot});
             if (!compiled) {
-              throw compiled.error();
+              outcome.error = compiled.error();
+              return false;
             }
             outcome.result = std::move(*compiled);
             code = outcome.result.exit_code;
@@ -282,9 +310,13 @@ int RunTestCommand(ProjectReport& report, const ProjectBuild& project_build,
     std::vector<std::pair<size_t, int>> failures;
     for (size_t idx = 0; idx < files.size(); ++idx) {
       if (escaped[idx]) {
-        std::rethrow_exception(escaped[idx]);
+        return std::unexpected(
+            cp::Error("PKG0010", "internal test worker failure"));
       }
       auto& outcome = outcomes[idx];
+      if (outcome.error) {
+        return std::unexpected(*outcome.error);
+      }
       auto& res = outcome.result;
       report.phases.insert(report.phases.end(),
                            std::make_move_iterator(res.phases.begin()),

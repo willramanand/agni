@@ -49,7 +49,7 @@ std::expected<void, project::Error> ProductPublication::Preflight(
         if (const auto ok =
                 crux::TryRequireNoLinks(root, inside_copy, "copy_to directory");
             !ok) {
-          return std::unexpected(project::Error("PKG0003", ok.error()));
+          return std::unexpected(project::Error("PKG0002", ok.error()));
         }
       }
       if (const auto ok =
@@ -97,7 +97,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
     if (const auto ok =
             crux::TryRequireNoLinks(root, inside_copy, "copy_to directory");
         !ok) {
-      return std::unexpected(project::Error("PKG0003", ok.error()));
+      return std::unexpected(project::Error("PKG0002", ok.error()));
     }
   }
   std::error_code dir_ec;
@@ -178,7 +178,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
     if (const auto ok = crux::TryRequireNoLinks(
             slot_dir, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
         !ok) {
-      return std::unexpected(project::Error("PKG0003", ok.error()));
+      return std::unexpected(project::Error("PKG0002", ok.error()));
     }
     const auto sc = crux::ReadBounded(slot_dir / "dev-deps-sidecar", 512);
     if (sc.status != crux::BoundedRead::kOk) {
@@ -205,7 +205,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
                                                   fs::path(parsed->filename),
                                                   "dev-shared-deps runtime");
           !ok) {
-        return std::unexpected(project::Error("PKG0003", ok.error()));
+        return std::unexpected(project::Error("PKG0002", ok.error()));
       }
       std::error_code src_ec;
       if (!fs::is_regular_file(rt_src, src_ec) || src_ec) {

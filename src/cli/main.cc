@@ -29,6 +29,7 @@ int main(int argc, char** argv) {
   if (route == crux::cli::CommandRoute::kFile) {
     return crux::RunCompilerCli(argc, argv, crux::veyl::kModelExporter);
   }
+  // Wave R6: remove once callees switch to Try*
   try {
     std::string selection;
     char* chosen[3]{};

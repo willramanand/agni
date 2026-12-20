@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
-#include <exception>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <iostream>
@@ -81,9 +81,11 @@ void PrintTestSummary(
 // worker; a panic ends that child process, which continues with the remaining
 // indices of its batch. Nonzero = build failure (emitted; `report.unit_ran`
 // false) or failed test (emitted only with `opts.fail_fast`).
-int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
-                 const project::FeatureSets& features,
-                 const std::string& filter, std::size_t test_workers) {
+std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
+                                           const ProjectBuild& build,
+                                           const project::FeatureSets& features,
+                                           const std::string& filter,
+                                           std::size_t test_workers) {
   const auto& opts = build.options.test;
   const auto& entry = report.graph->packages.at(report.graph->entry);
   const auto binary = build.effective_build_root /
@@ -92,7 +94,7 @@ int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
   const auto built_res =
       build.CompilePrimary(report, features, binary, CompileKind::kUnitTests);
   if (!built_res) {
-    throw built_res.error();
+    return std::unexpected(built_res.error());
   }
   const int built = *built_res;
   if (built) {
@@ -105,14 +107,19 @@ int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
   }
   report.compiler.reset();
   report.unit_ran = true;
-  const auto listing = crux::CaptureProcess(
+  const auto listing = crux::TryCaptureProcess(
       {binary.string(), "--crux-test-list"}, kProgramOutputLimit);
-  if (listing.exit_code) {
-    throw cp::Error("PKG0010",
-                    "test binary did not list its tests: " + listing.err);
+  if (!listing) {
+    return std::unexpected(
+        cp::Error("PKG0010", "test binary did not list its tests: " +
+                                 listing.error()));
+  }
+  if (listing->exit_code) {
+    return std::unexpected(cp::Error(
+        "PKG0010", "test binary did not list its tests: " + listing->err));
   }
   std::vector<UnitTestResult> all;
-  std::istringstream lines(listing.out);
+  std::istringstream lines(listing->out);
   for (std::string line; std::getline(lines, line);) {
     if (!line.empty() && line.back() == '\r') {
       line.pop_back();
@@ -121,7 +128,8 @@ int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
     const auto second =
         first == std::string::npos ? first : line.find('\t', first + 1);
     if (second == std::string::npos) {
-      throw cp::Error("PKG0010", "test binary listed a malformed line");
+      return std::unexpected(
+          cp::Error("PKG0010", "test binary listed a malformed line"));
     }
     const auto third = line.find('\t', second + 1);
     const auto panics = line.substr(first + 1, second - first - 1);
@@ -336,14 +344,22 @@ int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
         length += index.size() + 3;  // quotes + separator
         run.push_back(std::move(index));
       }
-      auto result = crux::CaptureProcess(run, kProgramOutputLimit, false, 0,
-                                         nullptr, nullptr, nullptr,
-                                         live ? &watch : nullptr, false, true);
+      auto result = crux::TryCaptureProcess(run, kProgramOutputLimit, false, 0,
+                                            nullptr, nullptr, nullptr,
+                                            live ? &watch : nullptr, false,
+                                            true);
+      if (!result) {
+        for (; pos < slice_end; ++pos) {
+          all[items[pos]].err = result.error();
+          finish(items[pos], false, "", false);
+        }
+        break;
+      }
       const auto run_ended = Clock::now();
       std::optional<size_t> current;
       std::optional<std::string> skip_reason;  // of `current`
       std::string output;
-      std::istringstream stream(result.out);
+      std::istringstream stream(result->out);
       for (std::string line; std::getline(stream, line);) {
         if (!line.empty() && line.back() == '\r') {
           line.pop_back();
@@ -351,7 +367,12 @@ int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
         if (line.starts_with("crux-test-begin ") ||
             line.starts_with("crux-test-end ")) {
           const bool begin = line.starts_with("crux-test-begin ");
-          const auto index = std::stoull(line.substr(begin ? 16 : 14));
+          const auto parsed_index =
+              Agni::ParseCount(line.substr(begin ? 16 : 14));
+          if (!parsed_index) {
+            continue;
+          }
+          const auto index = static_cast<size_t>(*parsed_index);
           if (begin) {
             current = index;
             skip_reason.reset();
@@ -379,7 +400,7 @@ int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
         ended[*current] =
             run_ended;  // a skip or a panic ends the run inside the test
       }
-      if (current && skip_reason && result.exit_code == kSkipStatus) {
+      if (current && skip_reason && result->exit_code == kSkipStatus) {
         while (!output.empty() && output.back() == '\n') {
           output.pop_back();
         }
@@ -396,7 +417,7 @@ int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
           // Ended between tests (not a panic inside one): every remaining test
           // fails.
           for (; pos < slice_end; ++pos) {
-            all[items[pos]].err = result.err;
+            all[items[pos]].err = result->err;
             finish(items[pos], false, "", false);
           }
         }
@@ -404,14 +425,10 @@ int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
       }
       // The process died inside `*current`: the panic line is `file:line:col:
       // Pxxxx: ...`.
-      std::string err = result.err;
+      std::string err = result->err;
       if (err.find("crux-frame ") != std::string::npos) {
         std::string warning;
-        try {
-          err = SymbolizeLog(binary, err, warning);
-        } catch (const std::exception& error) {
-          warning = error.what();
-        }
+        err = SymbolizeLog(binary, err, warning);
       }
       std::string panic;
       for (size_t at = err.find(": P"); at != std::string::npos;
@@ -453,7 +470,8 @@ int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
           });
       for (const auto& error : escaped) {
         if (error) {
-          std::rethrow_exception(error);
+          return std::unexpected(
+              cp::Error("PKG0010", "internal unit test worker failure"));
         }
       }
     }

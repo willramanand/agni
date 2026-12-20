@@ -157,7 +157,7 @@ std::expected<std::vector<fs::path>, cp::Error> CollectPkgCSourceIncludeDirs(
       if (const auto ok =
               crux::TryRequireNoLinks(pkg.root, cs.path, "c-source path");
           !ok) {
-        return std::unexpected(cp::Error("PKG0003", ok.error()));
+        return std::unexpected(cp::Error("PKG0002", ok.error()));
       }
     }
     const fs::path base = cs.path.empty() ? pkg.root : (pkg.root / cs.path);
@@ -169,7 +169,7 @@ std::expected<std::vector<fs::path>, cp::Error> CollectPkgCSourceIncludeDirs(
       if (const auto ok =
               crux::TryRequireNoLinks(canon_base, inc, "c-source include");
           !ok) {
-        return std::unexpected(cp::Error("PKG0003", ok.error()));
+        return std::unexpected(cp::Error("PKG0002", ok.error()));
       }
       const fs::path cand =
           crux::bind_c::CanonicalConfinedPath(canon_base / inc);
@@ -181,7 +181,7 @@ std::expected<std::vector<fs::path>, cp::Error> CollectPkgCSourceIncludeDirs(
       if (const auto ok =
               crux::TryRequireNoLinks(canon_base, hdr, "c-source header");
           !ok) {
-        return std::unexpected(cp::Error("PKG0003", ok.error()));
+        return std::unexpected(cp::Error("PKG0002", ok.error()));
       }
       const fs::path cand =
           crux::bind_c::CanonicalConfinedPath(canon_base / hdr);
@@ -496,14 +496,14 @@ std::expected<void, cp::Error> PackageBindings::Bind(
   if (const auto ok =
           crux::TryRequireNoLinks(root, fs::path(state_dir), "state directory");
       !ok) {
-    return std::unexpected(cp::Error("PKG0003", ok.error()));
+    return std::unexpected(cp::Error("PKG0002", ok.error()));
   }
   std::error_code ec;
   if (fs::exists(cache_dir, ec)) {
     if (const auto ok = crux::TryRequireNoLinks(
             root, fs::path(state_dir) / "cimport", "cimport cache directory");
         !ok) {
-      return std::unexpected(cp::Error("PKG0003", ok.error()));
+      return std::unexpected(cp::Error("PKG0002", ok.error()));
     }
   }
 
@@ -554,7 +554,7 @@ std::expected<void, cp::Error> PackageBindings::Bind(
     fs::create_directories(cache_dir, ec);
     if (ec) {
       return std::unexpected(
-          cp::Error("PKG0003", "cannot create cimport cache directory: " +
+          cp::Error("PKG0002", "cannot create cimport cache directory: " +
                                    ec.message()));
     }
     const int code = crux::cli::RunProjectBinding(args);
@@ -605,7 +605,7 @@ std::expected<void, cp::Error> PackageBindings::Bind(
   if (const auto ok = crux::TryRequireNoLinks(
           root, mod_cx.lexically_relative(root), "c-import module file");
       !ok) {
-    return std::unexpected(cp::Error("PKG0003", ok.error()));
+    return std::unexpected(cp::Error("PKG0002", ok.error()));
   }
   if (const auto ok = crux::cli::WriteGeneratedFileIfChanged(mod_cx, hit->cx_text);
       !ok) {
@@ -1049,14 +1049,14 @@ std::expected<CInteropPrepared, cp::Error> CInteropRequest::Prepare() const {
   if (const auto ok =
           crux::TryRequireNoLinks(root, fs::path(state_dir), "state directory");
       !ok) {
-    return std::unexpected(cp::Error("PKG0003", ok.error()));
+    return std::unexpected(cp::Error("PKG0002", ok.error()));
   }
   std::error_code ec;
   if (fs::exists(cache_dir, ec)) {
     if (const auto ok = crux::TryRequireNoLinks(
             root, fs::path(state_dir) / "cimport", "cimport cache directory");
         !ok) {
-      return std::unexpected(cp::Error("PKG0003", ok.error()));
+      return std::unexpected(cp::Error("PKG0002", ok.error()));
     }
   }
   // Only root package gets vendor-stage and root [c-source] include

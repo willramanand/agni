@@ -89,13 +89,13 @@ ResolveFixTargetPath(const fs::path& root, const fs::path& norm_root_raw,
     if (const auto ok =
             crux::TryRequireNoLinks(root, raw_rel_raw, "fix target source");
         !ok) {
-      return std::unexpected(project::Error("PKG0003", ok.error()));
+      return std::unexpected(project::Error("PKG0002", ok.error()));
     }
   } else if (!raw_rel_canon.empty() && *raw_rel_canon.begin() != "..") {
     if (const auto ok =
             crux::TryRequireNoLinks(root, raw_rel_canon, "fix target source");
         !ok) {
-      return std::unexpected(project::Error("PKG0003", ok.error()));
+      return std::unexpected(project::Error("PKG0002", ok.error()));
     }
   }
   const auto abs_file = fs::weakly_canonical(input_path, ec);
@@ -114,7 +114,7 @@ ResolveFixTargetPath(const fs::path& root, const fs::path& norm_root_raw,
   }
   if (const auto ok = crux::TryRequireNoLinks(root, rel, "fix target source");
       !ok) {
-    return std::unexpected(project::Error("PKG0003", ok.error()));
+    return std::unexpected(project::Error("PKG0002", ok.error()));
   }
   return std::optional<std::pair<fs::path, std::string>>(
       std::pair<fs::path, std::string>{abs_file, rel.generic_string()});
@@ -511,7 +511,7 @@ std::expected<ProcessOutput, project::Error> FixRequest::Check(
     if (const auto ok = crux::TryRequireNoLinks(
             root, fs::path(state_dir) / "compiler", "cache directory");
         !ok) {
-      return std::unexpected(project::Error("PKG0003", ok.error()));
+      return std::unexpected(project::Error("PKG0002", ok.error()));
     }
   }
   const auto cache_root =

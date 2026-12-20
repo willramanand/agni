@@ -419,7 +419,7 @@ std::expected<void, cp::Error> ProjectPlan::ResolveLinks(
     if (const auto ok = crux::TryRequireNoLinks(
             root, fs::path(links_state_dir) / "compiler", "cache directory");
         !ok) {
-      return std::unexpected(cp::Error("PKG0003", ok.error()));
+      return std::unexpected(cp::Error("PKG0002", ok.error()));
     }
   }
   // Wave R6: remove once callees switch to Try*

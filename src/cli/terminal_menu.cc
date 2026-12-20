@@ -409,6 +409,7 @@ struct Context {
 Context ReadMenuContext() {
   constexpr int kHelp = 5;
   fs::path root;
+  // Wave R6: remove once callees switch to Try*
   try {
     root = Discover(".");
   } catch (const Error&) {
@@ -416,6 +417,7 @@ Context ReadMenuContext() {
   } catch (const fs::filesystem_error&) {
     return {kHelp, "Cannot read this directory"};
   }
+  // Wave R6: remove once callees switch to Try*
   try {
     if (VirtualWorkspaceRoot(root)) {
       return {kHelp, "Open a workspace member"};

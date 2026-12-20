@@ -21,6 +21,7 @@
 
 namespace crux::cli {
 int RunDaemonCommand(int argc, const char* const* argv) {
+  // Wave R6: remove once callees switch to Try*
   try {
     const std::string sub = argc >= 3 ? std::string(argv[2]) : std::string();
     if (sub != "status" && sub != "stop" && sub != "start") {

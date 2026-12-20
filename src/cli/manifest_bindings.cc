@@ -290,13 +290,13 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
               package.root, written.lexically_relative(package.root),
               "c-import cache path");
           !ok) {
-        return std::unexpected(cp::Error("PKG0003", ok.error()));
+        return std::unexpected(cp::Error("PKG0002", ok.error()));
       }
     }
     fs::create_directories(output.parent_path(), ec);
     if (ec) {
       return std::unexpected(cp::Error(
-          "PKG0003", "cannot create c-import cache directory: " +
+          "PKG0002", "cannot create c-import cache directory: " +
                          ec.message()));
     }
     auto arguments = CImportArguments(package, import, target, output);
@@ -324,19 +324,19 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
                 package.root, written.lexically_relative(package.root),
                 "c-import vendor path");
             !ok) {
-          return std::unexpected(cp::Error("PKG0003", ok.error()));
+          return std::unexpected(cp::Error("PKG0002", ok.error()));
         }
       }
       fs::create_directories(vendored.parent_path(), ec);
       if (ec) {
         return std::unexpected(cp::Error(
-            "PKG0003", "cannot create c-import vendor directory: " +
+            "PKG0002", "cannot create c-import vendor directory: " +
                            ec.message()));
       }
       fs::copy_file(output, vendored, fs::copy_options::overwrite_existing, ec);
       if (ec) {
         return std::unexpected(
-            cp::Error("PKG0003", "cannot copy vendored binding: " +
+            cp::Error("PKG0002", "cannot copy vendored binding: " +
                                      ec.message()));
       }
       fs::copy_file(crux::bind_c::ManifestPath(output),
@@ -344,7 +344,7 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
                     fs::copy_options::overwrite_existing, ec);
       if (ec) {
         return std::unexpected(cp::Error(
-            "PKG0003", "cannot copy vendored manifest: " + ec.message()));
+            "PKG0002", "cannot copy vendored manifest: " + ec.message()));
       }
       std::cerr << "bind-c: vendored [c-import." << name << "] into "
                 << vendored.lexically_relative(package.root).generic_string()

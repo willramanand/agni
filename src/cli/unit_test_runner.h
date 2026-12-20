@@ -2,17 +2,20 @@
 #define AGNI_SRC_CLI_UNIT_TEST_RUNNER_H_
 
 #include <cstddef>
+#include <expected>
 #include <string>
 
+#include "package/error.h"
 #include "package/features.h"
 
 namespace crux::cli {
 struct ProjectBuild;
 struct ProjectReport;
 
-int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
-                 const project::FeatureSets& features,
-                 const std::string& filter, std::size_t test_workers);
+[[nodiscard]] std::expected<int, project::Error> RunUnitTests(
+    ProjectReport& report, const ProjectBuild& build,
+    const project::FeatureSets& features, const std::string& filter,
+    std::size_t test_workers);
 }  // namespace crux::cli
 
 #endif  // AGNI_SRC_CLI_UNIT_TEST_RUNNER_H_

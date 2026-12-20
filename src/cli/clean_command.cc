@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -34,23 +35,32 @@ std::string FormatBytes(std::uintmax_t bytes) {
 }
 }  // namespace
 
-int RunCleanCommand(const fs::path& manifest, const std::string& cli_build_dir,
-                    const ProjectReport& report) {
-  const auto root = project::Discover(manifest);
+std::expected<int, project::Error> RunCleanCommand(
+    const fs::path& manifest, const std::string& cli_build_dir,
+    const ProjectReport& report) {
+  fs::path root;
+  // Wave R6: remove once callees switch to Try*
+  try {
+    root = project::Discover(manifest);
+  } catch (const project::Error& e) {
+    return std::unexpected(e);
+  } catch (const std::exception& e) {
+    return std::unexpected(project::Error("PKG0002", e.what()));
+  }
   std::size_t removed_files = 0;
   std::size_t removed_dirs = 0;
   std::uintmax_t removed_bytes = 0;
-  const auto remove_dir_tree = [&](const fs::path& full) {
+  const auto remove_dir_tree =
+      [&](const fs::path& full) -> std::expected<void, project::Error> {
     std::error_code ec;
-    for (const auto& entry : fs::recursive_directory_iterator(
-             full, fs::directory_options::skip_permission_denied, ec)) {
-      if (ec) {
-        break;
-      }
+    for (fs::recursive_directory_iterator
+             it(full, fs::directory_options::skip_permission_denied, ec),
+         end;
+         !ec && it != end; it.increment(ec)) {
       std::error_code f_ec;
-      if (entry.is_regular_file(f_ec) && !f_ec) {
+      if (it->is_regular_file(f_ec) && !f_ec) {
         ++removed_files;
-        const auto sz = fs::file_size(entry.path(), f_ec);
+        const auto sz = fs::file_size(it->path(), f_ec);
         if (!f_ec) {
           removed_bytes += sz;
         }
@@ -59,36 +69,58 @@ int RunCleanCommand(const fs::path& manifest, const std::string& cli_build_dir,
     std::error_code rm_ec;
     fs::remove_all(full, rm_ec);
     if (rm_ec) {
-      throw project::Error(
-          "PKG0002", "cannot remove " + full.string() + ": " + rm_ec.message());
+      return std::unexpected(project::Error(
+          "PKG0002", "cannot remove " + full.string() + ": " + rm_ec.message()));
     }
     ++removed_dirs;
+    return {};
   };
-  const auto clean_dir = [&](const fs::path& rel) {
+  const auto clean_dir =
+      [&](const fs::path& rel) -> std::expected<void, project::Error> {
     std::error_code ec;
     const auto full = root / rel;
     const auto status = fs::symlink_status(full, ec);
     if (ec || status.type() == fs::file_type::not_found) {
-      return;
+      return {};
     }
     if (rel.has_parent_path()) {
-      crux::RequireNoLinks(root, rel.parent_path(), "clean artifact parent");
+      if (const auto ok = crux::TryRequireNoLinks(root, rel.parent_path(),
+                                                  "clean artifact parent");
+          !ok) {
+        return std::unexpected(project::Error("PKG0002", ok.error()));
+      }
     }
     if (status.type() != fs::file_type::directory) {
-      return;
+      return {};
     }
-    remove_dir_tree(full);
+    return remove_dir_tree(full);
   };
   const auto env_build = crux::AgniEnv("BUILD_DIR");
   const bool cli_or_env_build =
       !cli_build_dir.empty() || (env_build && !env_build->empty());
   const auto state_dir = std::string(".agni");
-  const auto effective_build_root = ResolveBuildRoot(
-      root, cli_build_dir,
-      cli_or_env_build ? std::nullopt : project::ConfiguredBuildDir(root));
-  clean_dir(".agni");
-  clean_dir(fs::path("target") / "fuzz");
-  clean_dir(fs::path("build") / "doc");
+  std::optional<fs::path> configured_build_dir;
+  if (!cli_or_env_build) {
+    // Wave R6: remove once callees switch to Try*
+    try {
+      configured_build_dir = project::ConfiguredBuildDir(root);
+    } catch (const project::Error& e) {
+      return std::unexpected(e);
+    } catch (const std::exception& e) {
+      return std::unexpected(project::Error("PKG0002", e.what()));
+    }
+  }
+  const auto effective_build_root =
+      ResolveBuildRoot(root, cli_build_dir, configured_build_dir);
+  if (const auto ok = clean_dir(".agni"); !ok) {
+    return std::unexpected(ok.error());
+  }
+  if (const auto ok = clean_dir(fs::path("target") / "fuzz"); !ok) {
+    return std::unexpected(ok.error());
+  }
+  if (const auto ok = clean_dir(fs::path("build") / "doc"); !ok) {
+    return std::unexpected(ok.error());
+  }
   if (!crux::SamePath(effective_build_root, root / state_dir / "build") &&
       !crux::SamePath(effective_build_root, root / state_dir) &&
       !crux::SamePath(effective_build_root, root / ".agni/build") &&
@@ -97,9 +129,10 @@ int RunCleanCommand(const fs::path& manifest, const std::string& cli_build_dir,
     const auto status = fs::symlink_status(effective_build_root, ec);
     if (!ec && status.type() != fs::file_type::not_found) {
       if (status.type() == fs::file_type::symlink) {
-        throw project::Error("PKG0003",
-                             "refusing to clean symlink build directory: " +
-                                 effective_build_root.string());
+        return std::unexpected(
+            project::Error("PKG0003",
+                           "refusing to clean symlink build directory: " +
+                               effective_build_root.string()));
       }
       if (status.type() == fs::file_type::directory) {
         std::error_code canon_ec;
@@ -114,16 +147,23 @@ int RunCleanCommand(const fs::path& manifest, const std::string& cli_build_dir,
             crux::SamePath(canon_target, canon_target.root_path()) ||
             crux::SamePath(canon_target, root.root_path()) ||
             is_ancestor_of_root) {
-          throw project::Error("PKG0003",
-                               "refusing to clean unsafe build directory: " +
-                                   effective_build_root.string());
+          return std::unexpected(
+              project::Error("PKG0003",
+                             "refusing to clean unsafe build directory: " +
+                                 effective_build_root.string()));
         }
         const auto inside = effective_build_root.lexically_relative(root);
         if (!inside.empty() && !inside.is_absolute() &&
             *inside.begin() != "..") {
-          crux::RequireNoLinks(root, inside, "clean build directory");
+          if (const auto ok = crux::TryRequireNoLinks(
+                  root, inside, "clean build directory");
+              !ok) {
+            return std::unexpected(project::Error("PKG0002", ok.error()));
+          }
         }
-        remove_dir_tree(effective_build_root);
+        if (const auto ok = remove_dir_tree(effective_build_root); !ok) {
+          return std::unexpected(ok.error());
+        }
       }
     }
   }

@@ -15,7 +15,6 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -460,14 +459,13 @@ std::string SymbolizeLog(const fs::path& executable, const std::string& log,
     (void)error;
     command.push_back("0x" + std::string(buffer, end));
   }
-  ProcessOutput result{0, {}, {}};
-  try {
-    result = CaptureProcess(command, SymbolizeLimits::kSymbolizerOutput, false,
-                            timeout_ms);
-  } catch (const std::exception& error) {
-    warning = std::string(error.what()) + "; frames left raw";
+  const auto proc = crux::TryCaptureProcess(
+      command, SymbolizeLimits::kSymbolizerOutput, false, timeout_ms);
+  if (!proc) {
+    warning = proc.error() + "; frames left raw";
     return log;
   }
+  const ProcessOutput& result = *proc;
   if (result.exit_code != 0) {
     warning = "llvm-symbolizer failed; frames left raw";
     return log;

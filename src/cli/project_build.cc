@@ -106,7 +106,7 @@ std::expected<void, project::Error> BuildPlan::Prepare() {
     if (const auto ok = crux::TryRequireNoLinks(
             build.root, fs::path(".agni") / "compiler", "cache directory");
         !ok) {
-      return std::unexpected(project::Error("PKG0003", ok.error()));
+      return std::unexpected(project::Error("PKG0002", ok.error()));
     }
   }
   plan_text = project::RenderSourcePlan(task.graph, task.active_features,
@@ -208,7 +208,7 @@ std::expected<void, project::Error> BuildPlan::PrepareOutputs() {
       if (const auto ok = crux::TryRequireNoLinks(
               build.root, inside.parent_path(), "build output directory");
           !ok) {
-        return std::unexpected(project::Error("PKG0003", ok.error()));
+        return std::unexpected(project::Error("PKG0002", ok.error()));
       }
     }
     if (const auto ok = publication.GuardMetadata(task.destination, "output");
