@@ -457,6 +457,8 @@ target_link_libraries(crux_codegen PUBLIC agni_partition crux_frontend crux_noop
 target_compile_options(crux_codegen PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_library(agni_markdown STATIC src/doc/markdown.cc)
 target_include_directories(agni_markdown PUBLIC src)
+target_compile_features(agni_markdown PRIVATE cxx_std_23)
+set_target_properties(agni_markdown PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_markdown PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # The frontend exposes checked declarations. Documentation consumes those
