@@ -90,6 +90,7 @@
 #include "sema/reflection.h"
 #include "sema/substitution.h"
 #include "sema/types/aliases.h"
+#include "sema/types/c_representation.h"
 #include "sema/types/nominal_layout.h"
 #include "sema/surface/dependencies.h"
 #include "source/package_spelling.h"
@@ -1587,109 +1588,6 @@ const Structure* packed_record(const Program& program, const Type& t) {
                ? found->second
                : nullptr;
 }
-// H3.1b2 (spec section 15 C interop, D699): a `c struct` field type: fixed-width numbers, raw
-// pointers, sized arrays of those, other `c struct`s. Native bool / char / enums, views, owners,
-// references, results and native structs need a C-facing wrapper (E0609).
-// R6a.7 slice 2: `T*?` / `(extern C fn ..)?` in a C signature crosses as one C pointer
-// (None = null; lowering/c_abi.cpp c_pass `nullable`). H4.2c (D889): stored as that one word
-// everywhere (Type::null_niche), so it is a c struct field too.
-bool c_nullable(const Type& t) {
-    return t.null_niche();
-}
-bool c_compatible(const Program& program, const Type& t, std::set<std::string>& open_distinct) {
-    switch (t.form) {
-    case Type::Pointer:
-    case Type::ConstPointer:
-        return true;
-    case Type::Optional:
-        return t.null_niche();
-    case Type::FnPointer:
-        // R6a.7: `extern C fn(..)` is a code pointer with the C convention (WNDCLASS-style
-        // callback fields); a native `fn(..)` has the Agni convention.
-        return t.c_fn_pointer();
-    case Type::Array:
-        return t.length != Type::unsized && c_compatible(program, *t.element, open_distinct);
-    case Type::Named: {
-        if (t.numeric() || t.simd()) {
-            return true; // H7.3: Simd = clang `vector_size` / `__m128` field layout
-        }
-        if (!program.structures) {
-            return false;
-        }
-        const auto found = program.structures->find(t.name.str());
-        if (found != program.structures->end() && found->second->c_enum) {
-            // RF1.f (F-009): a `c enum` always has an integer repr (a non-integer one is its own
-            // E0609), so it is C layout even while another module's repr is still unresolved
-            // (modules resolve in order; `c_int` of a later module is not yet numeric here).
-            return true;
-        }
-        if (found != program.structures->end() && found->second->distinct) {
-            // H3.1c (spec section 15 C ABI rule 5): a distinct has its representation's ABI.
-            // A distinct cycle (`distinct A: A`) is the recursive by-value E0102's to report, so
-            // a link already open here is accepted rather than followed again.
-            if (!open_distinct.insert(t.name.str()).second) {
-                return true;
-            }
-            const bool ok = c_compatible(program, found->second->fields[0].type, open_distinct);
-            open_distinct.erase(t.name.str());
-            return ok;
-        }
-        // H9.3d (D-C398): a generic c struct instance (`com::Object<V, T>`) may hold any `T`;
-        // it is reached through pointers only, never by value in C.
-        return found != program.structures->end() && found->second->c_layout && !t.args;
-    }
-    default:
-        return false;
-    }
-}
-bool c_compatible(const Program& program, const Type& t) {
-    std::set<std::string> open_distinct;
-    return c_compatible(program, t, open_distinct);
-}
-// R6a.6: the `c struct` / `c union` declaration `t` names (a C ABI record by value), else null.
-const Structure* c_record(const Program& program, const Type& t) {
-    if (t.form != Type::Named || t.args || !program.structures) {
-        return nullptr;
-    }
-    const auto found = program.structures->find(t.name.str());
-    return found != program.structures->end() && found->second->c_layout && !found->second->distinct
-               ? found->second
-               : nullptr;
-}
-// H7.2: an `f16` / `bf16` (or, with `simd`, a `Simd`) anywhere inside a c struct / c union /
-// fixed array: the x86_64 rules in lowering/c_abi.cpp classify no 16-bit float part (and SysV
-// no vector part) yet, so such a record cannot pass by value there. Returns what it holds.
-static const char* c_record_holds(const Program& program, const Type& root, bool simd) {
-    std::vector<const Type*> pending{&root};
-    std::set<std::string> seen;
-    while (!pending.empty()) {
-        const Type& t = *pending.back();
-        pending.pop_back();
-        if (t.form == Type::Named && t.half()) {
-            return "an f16 / bf16";
-        }
-        if (simd && t.simd()) {
-            return "a Simd";
-        }
-        if (t.form == Type::Array && t.element) {
-            pending.push_back(t.element.get());
-        } else if (const auto* record = c_record(program, t);
-                   record && seen.insert(t.name.str()).second) {
-            for (const auto& field : record->fields) {
-                pending.push_back(&field.type);
-            }
-        }
-    }
-    return nullptr;
-}
-// H3.1c: the `distinct D: T` declaration `t` names, else null.
-const Structure* distinct_structure(const Program& program, const Type& t) {
-    if (t.form != Type::Named || !program.structures || t.bits()) {
-        return nullptr; // a scalar name is reserved (E0101): no program-wide lookup (P2 a2)
-    }
-    const auto found = program.structures->find(t.name.str());
-    return found != program.structures->end() && found->second->distinct ? found->second : nullptr;
-}
 bool is_backing_integer(const Type& t) {
     return t.form == Type::Named &&
            (t.name == "u8" || t.name == "i8" || t.name == "u16" || t.name == "i16" ||
@@ -2051,26 +1949,6 @@ class Space {
     }
 };
 } // namespace exhaustive
-// R6a.7 slice 3: a `c enum` crosses the C boundary as its integer representation; R6a.9b: so
-// does any `distinct D: T` over an integer (bind-c handles, `distinct VkBuffer: u64`).
-bool c_distinct_value(const Program& program, const Type& t) {
-    const auto* d = distinct_structure(program, t);
-    if (!d) {
-        return false;
-    }
-    const auto& repr = d->fields[0].type;
-    if (repr.form != Type::Named) {
-        return false;
-    }
-    // R6a.9d: a `pub type F = extern C fn(E)` alias resolves before E's repr field does, so
-    // the repr may still be spelled `c_int` (any C scalar name but c_bool is an integer).
-    if (!repr.args && program.target) {
-        if (const char* fixed = c_scalar_type(*program.target, repr.name.str())) {
-            return std::string_view(fixed) != "bool";
-        }
-    }
-    return repr.integer() && repr.bits() <= 64;
-}
 const GenericParam* scope_type_parameter(const Program& program, const Type& t);
 Caps type_caps(const Program& program, const Type& type);
 // H2.3b (spec section 15 Raw memory rule 7, D672): whether every bit pattern of `t` is a valid
@@ -7080,8 +6958,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                 const bool native_bool = SpellsNativeBool(program, unit, spelled);
                 const bool scalar = t.form == Type::Named && !t.character() && t.bits() != 0 &&
                                     t.bits() <= 64 && !native_bool;
-                if (scalar || t.pointer() || t.c_fn_pointer() || c_nullable(t) ||
-                    c_record(program, t) || c_distinct_value(program, t) ||
+                if (scalar || t.pointer() || t.c_fn_pointer() || t.null_niche() ||
+                    CRecord(program, t) || IsCDistinctValue(program, t) ||
                     (t.form == Type::Named && t.integer() && t.bits() == 128) ||
                     (is_result && t.form == Type::Named && t.name == "void")) {
                     return;
@@ -11098,7 +10976,7 @@ class Checker {
         const bool positional = pat.name.front() != '.';
         const std::string written = positional ? '.' + pat.name : pat.name;
         refutable = true;
-        if (const auto* d = distinct_structure(program, expected_type); d && d->c_enum) {
+        if (const auto* d = DistinctStructure(program, expected_type); d && d->c_enum) {
             // An open c enum element matches its raw value (a `_` arm stays required: E0310).
             const auto [_, member] = c_enum_member(written, expected_type);
             if (!member || positional || !pat.entries.empty()) {
@@ -11714,7 +11592,7 @@ class Checker {
             check_value_match(e, type, std::move(expected), statement_context);
             return;
         }
-        const auto* d = distinct_structure(program, type);
+        const auto* d = DistinctStructure(program, type);
         if (d && d->c_enum) {
             // R6a.7 slice 3 (spec 14): an open c enum matches its raw value; `.name` arms are
             // its constants, and `_` is required even when every constant is listed (E0604).
@@ -16557,7 +16435,7 @@ class Checker {
             // c_int / c_uint and every wider C integer, double, raw / nullable pointers,
             // `extern C fn` pointers: these cross `...` as written.
             return;
-        } else if (const auto* d = distinct_structure(program, t)) {
+        } else if (const auto* d = DistinctStructure(program, t)) {
             fix = d->c_enum ? "`.repr() as c_int` (a c enum crosses as its representation)"
                             : "`.repr()` (a distinct crosses as its representation)";
         } else if (t.string_view() || t.c_string() || t.slice() || t.reference()) {
@@ -18595,7 +18473,7 @@ class Checker {
                                                         !functions.contains(e.text)) {
             Type d =
                 resolve_type(program, unit, Type{e.text.substr(0, e.text.size() - from)}, e.span);
-            if (conversion_fits(distinct_structure(program, d), raw)) {
+            if (conversion_fits(DistinctStructure(program, d), raw)) {
                 return d;
             }
             if (raw && backed_enumeration(program, d)) {
@@ -18623,7 +18501,7 @@ class Checker {
             return std::nullopt;
         }
         const Type recv_base = receiver->reference() ? *receiver->element : *receiver;
-        if (const auto* d = distinct_structure(program, recv_base); conversion_fits(d, raw)) {
+        if (const auto* d = DistinctStructure(program, recv_base); conversion_fits(d, raw)) {
             return d->fields[0].type;
         }
         if (raw) {
@@ -18657,7 +18535,7 @@ class Checker {
                 e->is_place = false;
                 return true;
             }
-            const auto* target = distinct_structure(program, d);
+            const auto* target = DistinctStructure(program, d);
             if (!conversion_fits(target, raw)) {
                 return false;
             }
@@ -18692,7 +18570,7 @@ class Checker {
                     return true;
                 }
             }
-            const auto* target = distinct_structure(program, recv_base);
+            const auto* target = DistinctStructure(program, recv_base);
             if (!conversion_fits(target, e->text == "raw")) {
                 return false;
             }
@@ -19295,7 +19173,7 @@ class Checker {
         std::vector<Type> chain;
         std::set<std::string> seen{d.name};
         chain.push_back(d.fields[0].type);
-        while (const auto* link = distinct_structure(program, chain.back())) {
+        while (const auto* link = DistinctStructure(program, chain.back())) {
             if (!seen.insert(link->name).second) {
                 break; // a cycle is the recursive by-value E0102's to report
             }
@@ -21713,12 +21591,12 @@ class Checker {
                 while (right && right->reference()) {
                     right = *right->element;
                 }
-                return right && user_operand(*right) && !distinct_structure(program, *right);
+                return right && user_operand(*right) && !DistinctStructure(program, *right);
             }();
         const bool sv_eq = !is_unary && (text == "==" || text == "!=") && left &&
                            left->string_view() && program.lang_interface(LangItem::Eq) != nullptr;
         if (!left || (!parameter && !scalar_left && !sv_eq && !user_operand(*left)) ||
-            distinct_structure(program, *left) ||
+            DistinctStructure(program, *left) ||
             ((text == "==" || text == "!=") && backed_enumeration(program, *left))) {
             return false;
         }
@@ -21958,7 +21836,7 @@ class Checker {
                 base = *base->element;
             }
             if (!base || (base->form != Type::Parameter &&
-                          (!user_operand(*base) || distinct_structure(program, *base)))) {
+                          (!user_operand(*base) || DistinctStructure(program, *base)))) {
                 return false;
             }
             read = index_method(*base, LangItem::Index, "index", e->args[1]);
@@ -22776,7 +22654,7 @@ class Checker {
                            : std::nullopt;
             }
             if (base && base->form == Type::Named && user_operand(*base) &&
-                !distinct_structure(program, *base)) {
+                !DistinctStructure(program, *base)) {
                 // c7 slice 4: `a[i]` on a user type is its ops::Index Output.
                 // A generic owner's index (`ArrayList<T>.index`) binds T from the receiver.
                 if (Function* read = index_method(*base, LangItem::Index, "index", e->args[1])) {
@@ -22840,12 +22718,12 @@ class Checker {
         strip(left);
         strip(right);
         const auto entry = operator_interface_method(op, rhs == nullptr, false);
-        if (!entry || !left || distinct_structure(program, *left)) {
+        if (!entry || !left || DistinctStructure(program, *left)) {
             return {};
         }
         const auto [role, method] = *entry;
         const Interface* interface = program.lang_interface(role);
-        if (rhs && right && user_operand(*right) && !distinct_structure(program, *right) &&
+        if (rhs && right && user_operand(*right) && !DistinctStructure(program, *right) &&
             left->form == Type::Named && (left->numeric() || left->name == "bool")) {
             auto found = statement_operator_methods(*left, interface, method, *rhs, (*rhs)->span);
             return found.size() == 1 ? std::optional<Type>{found[0]->result} : std::nullopt;
@@ -25126,8 +25004,8 @@ class Checker {
             {
                 // R6a.7 slice 3 (spec 14): no unchecked `as` into or out of a c enum, nor from
                 // one into a closed enum: E.from_raw(v) / e.raw() (+ a validating match).
-                const auto* from = distinct_structure(program, e->args[0]->type);
-                const auto* to = distinct_structure(program, e->type);
+                const auto* from = DistinctStructure(program, e->args[0]->type);
+                const auto* to = DistinctStructure(program, e->type);
                 if ((from && from->c_enum) || (to && to->c_enum)) {
                     s.fail(
                         "E0605",
@@ -25353,7 +25231,7 @@ class Checker {
                 while (pointee && pointee->reference()) {
                     pointee = *pointee->element;
                 }
-                if (const auto* d = distinct_structure(program, pointee.value_or(Type{}))) {
+                if (const auto* d = DistinctStructure(program, pointee.value_or(Type{}))) {
                     distinct_compare(e, *d, *pointee);
                     break;
                 }
@@ -26131,7 +26009,7 @@ class Checker {
                                 while (base.reference() || base.form == Type::Owner) {
                                     base = *base.element;
                                 }
-                                if (user_operand(base) && !distinct_structure(program, base)) {
+                                if (user_operand(base) && !DistinctStructure(program, base)) {
                                     idx_type_usize = false;
                                     if (const Interface* iface =
                                             program.lang_interface(LangItem::Index)) {
@@ -31988,10 +31866,10 @@ class Phases {
         const bool scalar = resolved.form == Type::Named && !resolved.character() &&
                             resolved.bits() != 0 && resolved.bits() <= 128;
         if ((scalar && !native_bool) || resolved.pointer() || resolved.c_fn_pointer() ||
-            c_nullable(resolved) || c_distinct_value(program, resolved)) {
+            resolved.null_niche() || IsCDistinctValue(program, resolved)) {
             return true;
         }
-        if (c_record(program, resolved)) {
+        if (CRecord(program, resolved)) {
             lowering::IrTypes types;
             std::set<std::string> open;
             const auto laid = CheckedIrShape(types, program, resolved, open);
@@ -32008,16 +31886,16 @@ class Phases {
         const bool scalar = resolved.form == Type::Named && !resolved.character() &&
                             resolved.bits() != 0 && resolved.bits() <= 64;
         if ((scalar && !native_bool) || resolved.pointer() || resolved.c_fn_pointer() ||
-            c_nullable(resolved) ||
+            resolved.null_niche() ||
             (result && resolved.form == Type::Named && resolved.name == "void")) {
             return;
         }
-        if (c_distinct_value(program, resolved)) {
+        if (IsCDistinctValue(program, resolved)) {
             return; // R6a.7 slice 3 / R6a.9b: a c enum / distinct crosses as its integer
         }
         const auto rule = c_aggregate_rule(*program.target, abi);
         const std::string target_name = program.target->name;
-        if (const auto* record = c_record(program, resolved)) {
+        if (const auto* record = CRecord(program, resolved)) {
             lowering::IrTypes types;
             std::set<std::string> open;
             const auto laid = CheckedIrShape(types, program, resolved, open);
@@ -32033,7 +31911,7 @@ class Phases {
             const char* held =
                 rule == CAggregateRule::Aapcs64
                     ? nullptr
-                    : c_record_holds(program, resolved, rule == CAggregateRule::SysV);
+                    : CRecordHolds(program, resolved, rule == CAggregateRule::SysV);
             if (held) {
                 unit.source->fail("E0609",
                                   std::string(record->c_union ? "c union" : "c struct") + " '" +
@@ -32590,7 +32468,7 @@ class Phases {
                     // H9.3d (D-C398): a generic `c struct` (COM objects: `com::Object<V, T>`)
                     // keeps C field order per instance; a bare type parameter field takes its
                     // argument's own layout, so an instance never crosses C by value
-                    // (c_compatible). Unions and layout controls stay non-generic.
+                    // (IsCCompatible). Unions and layout controls stay non-generic.
                     const bool generic_c = structure.c_layout && !structure.generics.empty();
                     if (generic_c && (structure.c_union || structure.distinct)) {
                         unit->source->fail("E0609", "a " + c_kind + " cannot be generic",
@@ -32717,7 +32595,7 @@ class Phases {
                                   return field.type.name.str() == g.name;
                               })));
                         if (structure.c_layout && !bare_parameter &&
-                            !c_compatible(program, field.type)) {
+                            !IsCCompatible(program, field.type)) {
                             unit->source->fail(
                                 "E0609",
                                 field.type.is_tuple_type()
