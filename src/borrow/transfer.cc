@@ -57,7 +57,7 @@ void BorrowChecker::simple(const Stmt& st, State& state,
         break;
       }
       auto value = expression(*st.expr, state);
-      if (!state.reachable()) {
+      if (borrow_aborted() || !state.reachable()) {
         return;
       }
       store_local(state, st.symbol, st.type, std::move(value), scope, st.span,
@@ -121,7 +121,7 @@ void BorrowChecker::simple(const Stmt& st, State& state,
       std::optional<Value> early;
       if (st.value_first) {
         early = expression(right, state);
-        if (!state.reachable()) {
+        if (borrow_aborted() || !state.reachable()) {
           return;
         }
       }
@@ -139,6 +139,9 @@ void BorrowChecker::simple(const Stmt& st, State& state,
           handle.handle_read = true;
           access(handle, false, state, st.span);
           auto reservation = borrow(*st.place, handle, false, state);
+          if (borrow_aborted()) {
+            return;
+          }
           target.permits.insert(reservation.loan);
           add_parent(target, reservation.loan);
           state.hold({reservation, target.certain});
@@ -155,7 +158,7 @@ void BorrowChecker::simple(const Stmt& st, State& state,
         restore_moved = false;
       }
       auto value = early ? std::move(*early) : expression(right, state);
-      if (!state.reachable()) {
+      if (borrow_aborted() || !state.reachable()) {
         return;
       }
       same_loan_store(*st.place, targets, value, state, st.span);
@@ -340,6 +343,9 @@ void BorrowChecker::simple(const Stmt& st, State& state,
           }
           if (first != last) {
             charge(static_cast<uint64_t>(moved.end() - first));
+            if (borrow_aborted()) {
+              return;
+            }
             moved.erase(first, last);
           }
           if (!local->value.references.empty()) {
@@ -405,8 +411,11 @@ void BorrowChecker::simple(const Stmt& st, State& state,
         break;
       }
       if (auto value = expression(*st.expr, state);
-          st.kind == Stmt::Expression) {
+          st.kind == Stmt::Expression && !borrow_aborted()) {
         abandon_paths(st.expr->type, value.results);
+      }
+      if (borrow_aborted()) {
+        return;
       }
       break;
     case Stmt::Defer:
@@ -529,6 +538,9 @@ void BorrowChecker::transfer(const borrow_cfg::Forward& graph,
         if (st.expr) {
           FullExprScope full_expr(*this);
           auto value = expression(*st.expr, state);
+          if (borrow_aborted()) {
+            return;
+          }
           if (!state.reachable()) {
             defs_check();  // the expression's writes before it diverged
             return;
@@ -550,6 +562,9 @@ void BorrowChecker::transfer(const borrow_cfg::Forward& graph,
         if (st.expr) {
           FullExprScope full_expr(*this);
           auto value = expression(*st.expr, state);
+          if (borrow_aborted()) {
+            return;
+          }
           if (!state.reachable()) {
             defs_check();
             return;

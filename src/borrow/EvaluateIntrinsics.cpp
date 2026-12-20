@@ -149,7 +149,11 @@ Value BorrowChecker::evaluate_cast_and_intrinsics(const Expr& e,
         lost_loop_origin(e.span, loan.span, true);
       }
       place.path.fields.push_back(split_projection - origin);
-      result.references.add(borrow(e, place, referent_mut(loan), state));
+      const auto out = borrow(e, place, referent_mut(loan), state);
+      if (borrow_aborted()) {
+        return result;
+      }
+      result.references.add(out);
     }
     return result;
   }
@@ -183,6 +187,9 @@ Value BorrowChecker::evaluate_cast_and_intrinsics(const Expr& e,
           place.held_limit = start;
         }
         auto out = borrow(e, place, mut && place.mut, state);
+        if (borrow_aborted()) {
+          return result;
+        }
         if (e.text == "meta_variant_field" ||
             e.text == "meta_variant_field_mut") {
           out.at = {optional_payload};
@@ -209,7 +216,11 @@ Value BorrowChecker::evaluate_cast_and_intrinsics(const Expr& e,
       const auto paths = places(root ? *root : *e.args[0], state);
       if (state.reachable()) {
         for (const auto& place : paths) {
-          result.references.add(borrow(e, place, false, state));
+          const auto out = borrow(e, place, false, state);
+          if (borrow_aborted()) {
+            return result;
+          }
+          result.references.add(out);
         }
       }
     }

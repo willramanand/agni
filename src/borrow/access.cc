@@ -217,8 +217,17 @@ void BorrowChecker::access_explicit(const Access& place, bool write,
   // Ascending loan ids, as the ordered map this replaced: the first conflict
   // reported is the same loan.
   const auto live = active(state, place.ignore_local, place.held_limit);
+  if (borrow_aborted()) {
+    return;
+  }
   for (const int id : live.all.minus(place.permits)) {
+    if (borrow_aborted()) {
+      return;
+    }
     charge(1);
+    if (borrow_aborted()) {
+      return;
+    }
     const bool certain = live.certain.contains(id);
     if (!conflicting(place, write, id)) {
       continue;
@@ -573,6 +582,9 @@ Reference BorrowChecker::borrow(const Expr& point, const Access& place,
       return {0, {}};
     }
     charge(1);
+    if (borrow_aborted()) {
+      return {0, {}};
+    }
     if (parent != id && policy.m_Fault != Agni::Borrow::Fault::Edges &&
         child_edges
             .insert(

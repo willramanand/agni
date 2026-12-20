@@ -478,9 +478,8 @@ std::vector<std::optional<State>> BorrowChecker::oracle_pass(
       missed = true;
     } else if (borrow_abort() == BorrowAbort::work_budget) {
       borrow_abort() = BorrowAbort::none;
-    }
-    if (source.diagnostics.size() > diagnostics &&
-        source.diagnostics.back().code == "E9000") {
+    } else if (source.diagnostics.size() > diagnostics &&
+               source.diagnostics.back().code == "E9000") {
       throw;
     }
   }

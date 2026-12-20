@@ -156,6 +156,9 @@ class Storage {
       const Type& t = payload(*work.back());
       work.pop_back();
       charge(1);
+      if (borrow_internal::borrow_aborted()) {
+        return result;
+      }
       if (t.form == Type::Parameter) {
         for (size_t slot : slots(t)) {
           result.push_back(slot);
@@ -202,6 +205,9 @@ class Storage {
       const Type& t = *work.back();
       work.pop_back();
       charge(1);
+      if (borrow_internal::borrow_aborted()) {
+        return false;
+      }
       if (!t.contains_borrow()) {
         continue;
       }
@@ -260,6 +266,9 @@ class Body : private Storage {
       const auto& t = *work.back();
       work.pop_back();
       charge(1);
+      if (borrow_internal::borrow_aborted()) {
+        return;
+      }
       if ((t.element || open_named(t)) &&
           !storage_seen.insert(t.name.str()).second) {
         continue;
@@ -384,6 +393,9 @@ class Body : private Storage {
     for (size_t i = 0; i < params.size() && i < call.args.size(); ++i) {
       const auto& arg = call.args[i];
       storage(arg);
+      if (borrow_internal::borrow_aborted()) {
+        return;
+      }
       // An empty reader can return a result from I.Item.
       if (may_store_result(arg) ||
           (params[i].ref && arg.contains_borrow() &&
@@ -413,6 +425,9 @@ class Body : private Storage {
       if (!borrowed(*result.element, [](GenericParam& param) {
             param.requires_shared_borrows = true;
           })) {
+        if (borrow_internal::borrow_aborted()) {
+          return;
+        }
         diagnostic_rules::fail(
             source, diagnostic_rules::generic_carrier, function.span,
             "cannot prove that a field carries only shared borrows in a "
@@ -662,6 +677,9 @@ inline void validate(Program& program, const std::vector<Edges>& units,
             shared.insert(shared.end(), incoming.begin(), incoming.end());
           }
         });
+    if (borrow_internal::borrow_aborted()) {
+      return;
+    }
     if (!known) {
       invalid_borrows.insert(edge);
     }
@@ -715,6 +733,9 @@ inline void validate(Program& program, const std::vector<Edges>& units,
     if (!requirement.name.empty() && use->argument.form == Type::Named &&
         use->argument.traits && use->argument.traits->parametric) {
       if (!argument.collect(use->argument, charge)) {
+        if (borrow_internal::borrow_aborted()) {
+          return;
+        }
         unresolved.insert(edge);
         continue;
       }

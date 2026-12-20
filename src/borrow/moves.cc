@@ -271,6 +271,9 @@ Value BorrowChecker::borrow_places(const Expr& point, const Type& referent_type,
       carried_access(*carried, mut, state, point.span);
     }
     auto reference = borrow(point, place, mut, state);
+    if (borrow_aborted()) {
+      return value;
+    }
     if (carried) {
       // t may die right after (its references pruned): the loan remembers them
       // for a `from p.field` result (the union over every pass through here).
@@ -292,6 +295,9 @@ Value BorrowChecker::borrow_places(const Expr& point, const Type& referent_type,
                         carried->size() == 1};
           add_parent(target, inner.loan);
           auto held = borrow(point, target, false, state);
+          if (borrow_aborted()) {
+            return value;
+          }
           held.at.push_back(carried_loans);
           value.references.add(held);
         }

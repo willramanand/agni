@@ -166,10 +166,17 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
               fp.mut = entry.exclusive || view_all_exclusive ||
                        !(argument_index == 0 && arg0_view);
               const auto taken = borrow(*arg, fp, fp.mut, state);
+              if (borrow_aborted()) {
+                return;
+              }
               argument.references.add(taken);
               if (two_phase && fp.mut) {
-                reservation.references.add(
-                    borrow(*arg, fp, false, state, false));
+                const auto reserved_ref =
+                    borrow(*arg, fp, false, state, false);
+                if (borrow_aborted()) {
+                  return;
+                }
+                reservation.references.add(reserved_ref);
                 fp.held_limit = argument_start;
                 reserve_places.push_back(std::move(fp));
               } else if (two_phase) {
@@ -221,6 +228,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
       }
       if ((argument_index == 0 && arg0_view) || two_phase) {
         reserve_receiver(base_paths, two_phase, holders.places);
+        if (borrow_aborted()) {
+          return result;
+        }
       } else {
         argument = borrow_places(*arg, *arg->type.element, base_paths, true,
                                  state);
@@ -229,13 +239,19 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
       if (!two_phase && step + 1 < e.args.size()) {
         for (auto place : holders.places) {
           place.held_limit = argument_start;
-          state.hold(
-              {borrow(*arg, place, true, state, false), place.certain});
+          const auto reserved_ref = borrow(*arg, place, true, state, false);
+          if (borrow_aborted()) {
+            return result;
+          }
+          state.hold({reserved_ref, place.certain});
         }
       }
       deref_carried.clear();
     } else if (reborrow_root) {
       auto value = expression(*arg, state, true);
+      if (borrow_aborted()) {
+        return result;
+      }
       const bool two_phase = argument_index + 1 < e.args.size() &&
                              !e.operands_first && !capture &&
                              !e.store_into && !e.scoped_spawn &&
@@ -288,10 +304,17 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
             place.ignore_local = reborrow_root->symbol;
             place.held_limit = argument_start;
             const auto taken = borrow(*arg, place, exclusive, state);
+            if (borrow_aborted()) {
+              return result;
+            }
             reborrow.references.add(taken);
             if (two_phase && exclusive) {
-              reservation.references.add(
-                  borrow(*arg, place, false, state, false));
+              const auto reserved_ref =
+                  borrow(*arg, place, false, state, false);
+              if (borrow_aborted()) {
+                return result;
+              }
+              reservation.references.add(reserved_ref);
               places.push_back(std::move(place));
             } else if (two_phase) {
               // F4 verifier: a field the callee only reads stays shared
@@ -307,10 +330,17 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
         add_parent(place, reference.loan);
         place.ignore_local = reborrow_root->symbol;
         place.held_limit = argument_start;
-        reborrow.references.add(borrow(*arg, place, true, state));
+        const auto taken = borrow(*arg, place, true, state);
+        if (borrow_aborted()) {
+          return result;
+        }
+        reborrow.references.add(taken);
         if (two_phase) {
-          reservation.references.add(
-              borrow(*arg, place, false, state, false));
+          const auto reserved_ref = borrow(*arg, place, false, state, false);
+          if (borrow_aborted()) {
+            return result;
+          }
+          reservation.references.add(reserved_ref);
           places.push_back(std::move(place));
         }
       }
@@ -340,10 +370,16 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
       deref_carried.clear();
       const auto base_paths = places(*arg->args[0], state);
       reserve_receiver(base_paths, two_phase);
+      if (borrow_aborted()) {
+        return result;
+      }
       deref_carried.clear();
     } else if (argument_index == 0 && arg0_view &&
                arg->type.form == Type::SharedReference) {
       auto value = expression(*arg, state, true);
+      if (borrow_aborted()) {
+        return result;
+      }
       Value narrowed = unknown(arg->type);
       const LoanSet value_refs = value.references.def();
       const int ignore_sym =
@@ -365,7 +401,11 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
           add_parent(place, reference.loan);
           place.ignore_local = ignore_sym;
           place.held_limit = argument_start;
-          narrowed.references.add(borrow(*arg, place, false, state));
+          const auto taken = borrow(*arg, place, false, state);
+          if (borrow_aborted()) {
+            return result;
+          }
+          narrowed.references.add(taken);
         }
       }
       retain(state, narrowed);
@@ -377,6 +417,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
       // L7.4: passing `&mut FnOnce` moves its single-call right into the
       // callee.
       argument = expression(*arg, state, true);
+      if (borrow_aborted()) {
+        return result;
+      }
       if (state.reachable()) {
         const int id = arg->symbol;
         for (const auto& place : places(*arg, state)) {
@@ -391,7 +434,7 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
     } else {
       argument = expression(*arg, state);
     }
-    if (!state.reachable()) {
+    if (borrow_aborted() || !state.reachable()) {
       return result;
     }
     // Callees may exercise the entire declared capability. A moved parent
@@ -931,12 +974,18 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
         const Access text{
             {global_root(static_text_name), {}}, {}, false, true};
         auto output = borrow(e, text, false, state);
+        if (borrow_aborted()) {
+          return result;
+        }
         output.at = at;
         result.references.add(output);
       }
     }
     if (policy.m_Fault == Agni::Borrow::Fault::Lost) {
       result.references = {};  // test hook: the result's loans are lost
+    }
+    if (borrow_aborted()) {
+      return result;
     }
     const bool was_reachable = state.reachable();
     unsigned missing = 0;
@@ -1008,6 +1057,9 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
         continue;
       }
       auto output = borrow(e, text, false, state);
+      if (borrow_aborted()) {
+        return result;
+      }
       output.at = at;
       result.references.add(output);
     }
