@@ -76,6 +76,7 @@
 #include "sema/linear.h"
 #include "sema/name_lookup.h"
 #include "sema/passes/c_symbols.h"
+#include "sema/passes/declaration_recovery.h"
 #include "sema/passes/prepare.h"
 #include "sema/passes/signatures.h"
 #include "sema/passes/units.h"
@@ -8570,13 +8571,6 @@ std::string aggregate_message(size_t limit) {
     return "aggregate nesting exceeds the compiler's stack-derived limit of " +
            std::to_string(limit) + " levels";
 }
-bool poisoned_nominal(const Program& program, const Type& type) {
-    if (auto found = program.enumerations->find(type.name); found != program.enumerations->end()) {
-        return found->second->poisoned;
-    }
-    auto found = program.structures->find(type.name);
-    return found != program.structures->end() && found->second->poisoned;
-}
 // One nominal type's storage and aggregate depth, memoized in nominal_layouts / nominal_depths:
 // the layouts pass and body-made instances (settle_pending_instances) share it, so both report
 // a by-value cycle the same way. Owning indirection breaks recursion (`active` holds the types
@@ -8615,7 +8609,7 @@ Measured measure_layout(Program& program, std::set<std::string>& active, const T
         return {StorageLayout{0, 1}, 0};
     }
     // A by-value use of a type that failed poisons the containing layout (D201).
-    if (poisoned_nominal(program, type)) {
+    if (IsPoisonedNominal(program, type)) {
         throw Poisoned{};
     }
     if (active.contains(type.name)) {
@@ -32316,8 +32310,7 @@ class Phases {
     std::vector<std::unique_ptr<Checker>> checkers;
     // Owning indirection breaks layout recursion; direct by-value cycles remain invalid.
     std::set<std::string> active;
-    // Declarations poisoned so far, and how many propagate() has seen.
-    size_t poisonings = 0, propagated = 0;
+    DeclarationRecovery recovery_;
     CSymbolTable c_symbols;
     // H4.3 (spec 12 rule 8): a static's type; Share and the initializer are checked with the
     // module's bodies (Checker::static_value), once traits settle.
@@ -32493,92 +32486,8 @@ class Phases {
             abi_supported(program, *unit.source, f.abi, params, f.result, f.span);
         }
     }
-    // One declaration under recovery (D201): skipped when poisoned, poisoned when it fails.
-    template <typename Declaration, typename Body>
-    void each(Source& source, Declaration& declaration, Body&& body) {
-        if (!declaration.poisoned && !recover(source, body)) {
-            declaration.poisoned = true;
-            ++poisonings;
-        }
-    }
-    // The declare pass: a parser placeholder (D227) registers like any declaration and stays
-    // poisoned, so uses abort silently. One that fails to register (a duplicate) is an ordinary
-    // poisoned duplicate from then on.
-    template <typename Declaration, typename Body>
-    void enter(Source& source, Declaration& declaration, Body&& body) {
-        if (!declaration.placeholder) {
-            each(source, declaration, body);
-        } else if (recover(source, body)) {
-            ++poisonings;
-        } else {
-            declaration.placeholder = false;
-        }
-    }
-    bool poisoned_nominal(const Type& type) const {
-        if (auto found = program.enumerations->find(type.name);
-            found != program.enumerations->end()) {
-            return found->second->poisoned;
-        }
-        auto found = program.structures->find(type.name);
-        return found != program.structures->end() && found->second->poisoned;
-    }
-    // Resolved types are bounded by the type nesting limit, so the recursion is too.
-    bool mentions_poisoned(const Type& type) const {
-        return poisoned_nominal(type) || (type.element && mentions_poisoned(*type.element)) ||
-               (type.error && mentions_poisoned(*type.error));
-    }
-
   public:
-    // A declaration whose resolved signature names a poisoned nominal type is poisoned too, so
-    // later phases and bodies never see a type that failed (declaration order may have resolved
-    // it before it failed). Runs only after new poisonings.
-    void propagate() {
-        if (poisonings == propagated) {
-            return;
-        }
-        const auto fields = [&](const std::vector<Field>& list) {
-            return std::any_of(list.begin(), list.end(),
-                               [&](const Field& field) { return mentions_poisoned(field.type); });
-        };
-        bool changed = true;
-        while (changed) {
-            changed = false;
-            for (auto& unit : program.units) {
-                for (auto& structure : unit->module.structures) {
-                    if (!structure.poisoned && fields(structure.fields)) {
-                        structure.poisoned = changed = true;
-                    }
-                }
-                for (auto& enumeration : unit->module.enumerations) {
-                    if (!enumeration.poisoned &&
-                        std::any_of(
-                            enumeration.variants.begin(), enumeration.variants.end(),
-                            [&](const Variant& variant) { return fields(variant.fields); })) {
-                        enumeration.poisoned = changed = true;
-                    }
-                }
-            }
-        }
-        for (auto& unit : program.units) {
-            for (auto& alias : unit->module.aliases) {
-                alias.poisoned =
-                    alias.poisoned || (alias.resolved && mentions_poisoned(*alias.resolved));
-            }
-            for (auto& function : unit->module.functions) {
-                function.poisoned =
-                    function.poisoned || mentions_poisoned(function.result) ||
-                    std::any_of(function.parameters.begin(), function.parameters.end(),
-                                [&](const Parameter& p) { return mentions_poisoned(p.type); });
-            }
-            for (auto& fp : unit->module.synthesized_methods) {
-                fp->poisoned =
-                    fp->poisoned || mentions_poisoned(fp->result) ||
-                    std::any_of(fp->parameters.begin(), fp->parameters.end(),
-                                [&](const Parameter& p) { return mentions_poisoned(p.type); });
-            }
-        }
-        propagated = poisonings;
-    }
+    void propagate() { recovery_.Propagate(program); }
     Phases(Program& program, bool executable, CheckScope scope)
         : program(program), executable(executable), phase_units(program, scope),
           checkers(program.units.size()) {
@@ -32643,7 +32552,7 @@ class Phases {
             // the annotation and generic template, never an address into a Program.
             for (auto& structure : unit->module.structures) {
                 if (unit->shipped_std || !structure.annotations.empty()) {
-                    each(*unit->source, structure, [&] {
+                    recovery_.Check(*unit->source, structure, [&] {
                         const auto kind = structure.ref_struct ? LangItemKind::RefStruct
                                           : structure.c_layout ? LangItemKind::CStruct
                                                                : LangItemKind::Struct;
@@ -32653,14 +32562,14 @@ class Phases {
             }
             for (auto& enumeration : unit->module.enumerations) {
                 if (unit->shipped_std || !enumeration.annotations.empty()) {
-                    each(*unit->source, enumeration, [&] {
+                    recovery_.Check(*unit->source, enumeration, [&] {
                         bind_lang_item(*unit, enumeration, LangItemKind::Enum, program.lang_enums);
                     });
                 }
             }
             for (auto& interface : unit->module.interfaces) {
                 if (unit->shipped_std || !interface.annotations.empty()) {
-                    each(*unit->source, interface, [&] {
+                    recovery_.Check(*unit->source, interface, [&] {
                         bind_lang_item(*unit, interface, LangItemKind::Interface,
                                        program.lang_interfaces);
                     });
@@ -32668,11 +32577,11 @@ class Phases {
             }
             for (auto& function : unit->module.functions) {
                 if (!function.annotations.empty() || unit->shipped_std) {
-                    each(*unit->source, function,
+                    recovery_.Check(*unit->source, function,
                          [&] { bind_function_lang_item(program, *unit, function); });
                 }
                 if (function.builtin) {
-                    each(*unit->source, function, [&] { bind_builtin(program, *unit, function); });
+                    recovery_.Check(*unit->source, function, [&] { bind_builtin(program, *unit, function); });
                 }
             }
         }
@@ -32732,7 +32641,7 @@ class Phases {
                 recover(source, [&] { declare(import.alias, import.span, false); });
             }
             for (auto& structure : unit->module.structures) {
-                enter(source, structure, [&] {
+                recovery_.Enter(source, structure, [&] {
                     declare(structure.name, structure.span, structure.placeholder);
                     structure.module_name = unit->module.name;
                     structure.type = Type{unit->module.name + "." + structure.name};
@@ -32761,7 +32670,7 @@ class Phases {
                 });
             }
             for (auto& enumeration : unit->module.enumerations) {
-                enter(source, enumeration, [&] {
+                recovery_.Enter(source, enumeration, [&] {
                     declare(enumeration.name, enumeration.span, enumeration.placeholder);
                     enumeration.module_name = unit->module.name;
                     enumeration.type = Type{unit->module.name + '.' + enumeration.name};
@@ -32798,14 +32707,14 @@ class Phases {
             module.constant_index->reserve(module.constants.size());
             module.alias_index->reserve(module.aliases.size());
             for (size_t i = 0; i < module.constants.size(); ++i) {
-                enter(source, module.constants[i], [&] {
+                recovery_.Enter(source, module.constants[i], [&] {
                     declare(module.constants[i].name, module.constants[i].span,
                             module.constants[i].placeholder);
                     (*module.constant_index)[module.constants[i].name] = i;
                 });
             }
             for (size_t i = 0; i < module.aliases.size(); ++i) {
-                enter(source, module.aliases[i], [&] {
+                recovery_.Enter(source, module.aliases[i], [&] {
                     declare(module.aliases[i].name, module.aliases[i].span,
                             module.aliases[i].placeholder);
                     (*module.alias_index)[module.aliases[i].name] = i;
@@ -32813,7 +32722,7 @@ class Phases {
                 });
             }
             for (auto& interface : unit->module.interfaces) {
-                enter(source, interface, [&] {
+                recovery_.Enter(source, interface, [&] {
                     declare(interface.name, interface.span, interface.placeholder);
                     interface.module_name = unit->module.name;
                     // c2 slice 4 (D571): unbounded type parameters, substituted per impl.
@@ -32884,7 +32793,7 @@ class Phases {
                     f.receiver_path->name.str().find('.') == std::string::npos) {
                     // IS1 A6 (D701): `fn Vec3.Mul<f32>.mul` on a local type declares under
                     // name + qualifier; check_conformances links it to the conformance.
-                    enter(source, f, [&] {
+                    recovery_.Enter(source, f, [&] {
                         if (!written_interface(program, *unit, *f.conformance_qualifier)) {
                             source.fail("E0003",
                                         "'" + display_type(*f.conformance_qualifier) +
@@ -32899,7 +32808,7 @@ class Phases {
                     continue;
                 }
                 if (f.receiver_path) {
-                    enter(source, f, [&] {
+                    recovery_.Enter(source, f, [&] {
                         if (f.conformance_qualifier) {
                             // IS1 A6 slice 3 (D721): no statement reads like the qualifier.
                             source.fail("E0413",
@@ -32918,7 +32827,7 @@ class Phases {
                     });
                     continue;
                 }
-                enter(source, f, [&] {
+                recovery_.Enter(source, f, [&] {
                     declare(f.name, f.span, f.placeholder);
                     AdoptOwnerGenerics(program, *unit, f, &source);
                     if (f.closure && !f.generics.empty()) {
@@ -32932,7 +32841,7 @@ class Phases {
                 if (!f.conformance_statement) {
                     continue;
                 }
-                enter(source, f, [&] {
+                recovery_.Enter(source, f, [&] {
                     // IS1 A6 slice 3: a statement's qualified member keys by its qualifier.
                     const auto key = f.conformance_qualifier ? qualified_member_name(f) : f.name;
                     if (names.contains(key)) {
@@ -32989,21 +32898,21 @@ class Phases {
                     typed_walk::walk_reach_stmt_impl(*parent.body, bind, [](const Type&) {});
                 }
                 for (const auto& [name, literal] : lifted) {
-                    enter(source, *literal, [&] { DeclareGenerics(*unit, *literal); });
+                    recovery_.Enter(source, *literal, [&] { DeclareGenerics(*unit, *literal); });
                 }
             }
             for (auto& f : unit->module.functions) {
                 if (f.c_abi == Function::CAbi::Local) {
                     // H6.1: the body form is an Agni fn (mangled below); only its convention is
                     // foreign, so it takes no C symbol and no generics yet (H9.3d thunks).
-                    each(*unit->source, f, [&] { CSymbolTable::CheckLocalAbi(*unit, f); });
+                    recovery_.Check(*unit->source, f, [&] { CSymbolTable::CheckLocalAbi(*unit, f); });
                 } else if (f.c_abi == Function::CAbi::Export && !f.generics.empty()) {
-                    each(*unit->source, f, [&] { CSymbolTable::CheckGenericExport(*unit, f); });
+                    recovery_.Check(*unit->source, f, [&] { CSymbolTable::CheckGenericExport(*unit, f); });
                 } else if (f.c_abi != Function::CAbi::None) {
                     // R6a.1 (spec 14): the declared name is the linker name, unprefixed;
                     // R6a.8: `@link::name("sym")` names it instead.
                     f.link_name = CSymbolTable::LinkName(f.annotations, f.name);
-                    each(*unit->source, f, [&] { c_symbols.RegisterFunction(*unit, f); });
+                    recovery_.Check(*unit->source, f, [&] { c_symbols.RegisterFunction(*unit, f); });
                     continue;
                 }
                 f.link_name = "crux_fn_" + unit->module.name + '$' +
@@ -33055,7 +32964,7 @@ class Phases {
             auto& unit = program.units[index];
             for (auto& structure : unit->module.structures) {
                 if (!structure.generics.empty()) {
-                    each(*unit->source, structure, [&] {
+                    recovery_.Check(*unit->source, structure, [&] {
                         if (structure.ref_struct) {
                             const TypeParameters scope(program, structure.generics);
                             resolve_bounds(*unit, structure.generics, false, true);
@@ -33067,7 +32976,7 @@ class Phases {
             }
             for (auto& enumeration : unit->module.enumerations) {
                 if (!enumeration.generics.empty()) {
-                    each(*unit->source, enumeration,
+                    recovery_.Check(*unit->source, enumeration,
                          [&] { resolve_bounds(*unit, enumeration.generics); });
                 }
             }
@@ -33075,7 +32984,7 @@ class Phases {
             // instances see B's bounds, and each use checks its arguments (instantiate_type).
             for (auto& alias : unit->module.aliases) {
                 if (!alias.generics.empty()) {
-                    each(*unit->source, alias, [&] { resolve_bounds(*unit, alias.generics); });
+                    recovery_.Check(*unit->source, alias, [&] { resolve_bounds(*unit, alias.generics); });
                 }
             }
         }
@@ -33093,7 +33002,7 @@ class Phases {
             const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = program.units[index];
             for (auto& structure : unit->module.structures) {
-                each(*unit->source, structure, [&] {
+                recovery_.Check(*unit->source, structure, [&] {
                     fold_directive_constants(program, *unit, structure.annotations);
                     for (auto& field : structure.fields) {
                         fold_directive_constants(program, *unit, field.annotations);
@@ -33105,7 +33014,7 @@ class Phases {
             const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = program.units[index];
             for (auto& structure : unit->module.structures) {
-                each(*unit->source, structure, [&] {
+                recovery_.Check(*unit->source, structure, [&] {
                     const DeprecatedSuppressGuard struct_dep(
                         find_deprecation(structure.annotations).has_value());
                     TemplateFields scope(program, structure.generics);
@@ -33256,7 +33165,7 @@ class Phases {
                 });
             }
             for (auto& enumeration : unit->module.enumerations) {
-                each(*unit->source, enumeration, [&] {
+                recovery_.Check(*unit->source, enumeration, [&] {
                     const DeprecatedSuppressGuard enum_dep(
                         find_deprecation(enumeration.annotations).has_value());
                     TemplateFields scope(program, enumeration.generics);
@@ -33393,7 +33302,7 @@ class Phases {
             auto& unit = program.units[index];
             for (size_t iface_idx = 0; iface_idx < unit->module.interfaces.size(); ++iface_idx) {
                 auto& interface = unit->module.interfaces[iface_idx];
-                each(*unit->source, interface, [&] {
+                recovery_.Check(*unit->source, interface, [&] {
                     const DeprecatedSuppressGuard iface_dep(
                         find_deprecation(interface.annotations).has_value());
                     for (const auto& r : interface.requirements) {
@@ -33502,11 +33411,11 @@ class Phases {
             auto& unit = program.units[index];
             // Impl targets first: their methods' signatures need the implementing type.
             for (auto& impl : unit->module.statement_records) {
-                each(*unit->source, impl,
+                recovery_.Check(*unit->source, impl,
                      [&] { impl.resolved_target = statement_target(*unit, impl); });
             }
             auto resolve_fn_signature = [&](Function& f) {
-                each(*unit->source, f, [&] {
+                recovery_.Check(*unit->source, f, [&] {
                     const DeprecatedSuppressGuard fn_dep(
                         find_deprecation(f.annotations).has_value());
                     const void* sig_owner = nullptr;
@@ -34294,13 +34203,13 @@ class Phases {
             }
             for (auto& global : unit->module.globals) {
                 if (global.c_extern && checkers[index]) {
-                    each(*unit->source, global, [&] {
+                    recovery_.Check(*unit->source, global, [&] {
                         c_storage(*unit, global);
                         checkers[index]->bind_foreign(global);
                     });
                 }
                 if (global.is_static && checkers[index]) {
-                    each(*unit->source, global, [&] {
+                    recovery_.Check(*unit->source, global, [&] {
                         static_signature(*unit, global, index);
                         checkers[index]->bind_static(global, global.name, global.span);
                     });
@@ -35592,7 +35501,7 @@ class Phases {
             const std::string path = decl.interface_type.name;
             if (!marker_override(unit, decl)) {
                 if (decl.negated) {
-                    each(source, decl, [&] {
+                    recovery_.Check(source, decl, [&] {
                         source.fail("E0863",
                                     "`impl not " + path +
                                         "` is not supported; `impl not ...` supports only `Share`, "
@@ -35609,7 +35518,7 @@ class Phases {
                          !scope_item(unit, "Result")) ||
                         decl.target.name.str().find('.') != std::string::npos;
                     if (!may_be_foreign_or_opt) {
-                        each(source, decl, [&] {
+                        recovery_.Check(source, decl, [&] {
                             source.fail(
                                 "E0102",
                                 "a bounded statement head (`Box<T: ops::Eq> impl ops::Eq;`) "
@@ -35623,7 +35532,7 @@ class Phases {
                 }
                 continue;
             }
-            each(source, decl, [&] {
+            recovery_.Check(source, decl, [&] {
                 const bool is_copy = path == "Copy";
                 const bool is_plain = path == "Plain";
                 const bool is_reload_safe = path == "ReloadSafe";
@@ -35960,7 +35869,7 @@ class Phases {
                 made.emplace_back(target, *decl.statement_record);
                 continue;
             }
-            each(source, decl, [&] {
+            recovery_.Check(source, decl, [&] {
                 const std::string path = decl.interface_type.name;
                 if (decl.negated || marker_override(unit, decl)) {
                     return; // H4.1 / LC3 / LC6: capability override or opt-out
@@ -36156,7 +36065,7 @@ class Phases {
             const auto before = owners.size();
             std::erase_if(owners, [&](size_t i) { return claimed.contains({i, method}); });
             if (before && owners.empty()) {
-                enter(source, f, [&] {
+                recovery_.Enter(source, f, [&] {
                     source.fail("E0416",
                                 "method '" + f.name +
                                     "' is already met by a qualified member of the same "
@@ -36374,7 +36283,7 @@ class Phases {
             if (dot == std::string::npos || claimed_consts.contains(&c)) {
                 continue;
             }
-            each(*unit.source, c, [&] {
+            recovery_.Check(*unit.source, c, [&] {
                 unit.source->fail("E0413",
                                   "'" + c.name.substr(dot + 1) +
                                       "' is not an associated constant of an interface "
@@ -36415,7 +36324,7 @@ class Phases {
         declared.clear();
         for (size_t index = 0; index < module.statement_records.size(); ++index) {
             auto& impl = module.statement_records[index];
-            each(source, impl, [&] {
+            recovery_.Check(source, impl, [&] {
                 const std::string path = impl.interface_type.name;
                 auto resolved = resolve_interface(unit, impl.interface_type, impl.interface_span,
                                                   [&] { return *impl.resolved_target; });
@@ -37020,7 +36929,7 @@ class Phases {
                 f.receiver_path->name.str().find('.') != std::string::npos) {
                 continue;
             }
-            enter(source, f, [&] {
+            recovery_.Enter(source, f, [&] {
                 auto resolved = resolve_interface(unit, *f.conformance_qualifier, f.span, [&] {
                     return conformance_target(unit, *f.receiver_path, f.span);
                 });
@@ -37048,7 +36957,7 @@ class Phases {
                     failed_targets.insert(decl.target.name.str());
                 }
             };
-            each(source, decl, [&] {
+            recovery_.Check(source, decl, [&] {
                 const std::string path = decl.interface_type.name;
                 if (decl.negated || marker_override(unit, decl)) {
                     return; // H4.1 / LC3 / LC6: capability override or opt-out
@@ -37123,7 +37032,7 @@ class Phases {
             if (d.statement) {
                 continue; // a statement's (check_statements)
             }
-            each(source, d, [&] {
+            recovery_.Check(source, d, [&] {
                 std::optional<ResolvedInterface> qualifier;
                 if (d.interface) {
                     qualifier = resolve_interface(unit, *d.interface, d.span, [&] {
@@ -37229,7 +37138,7 @@ class Phases {
             if (decl.poisoned) {
                 continue;
             }
-            each(source, decl, [&] {
+            recovery_.Check(source, decl, [&] {
                 const Interface& interface = *entry.interface.interface;
                 const auto& target = *decl.resolved_target;
                 const std::string path = decl.interface_type.name;
@@ -37436,32 +37345,13 @@ class Phases {
         }
         for (const auto& [key, f] : qualified) {
             if (!qualified_used.contains(f) && !failed_targets.contains(std::get<0>(key))) {
-                enter(source, *f, [&] {
+                recovery_.Enter(source, *f, [&] {
                     source.fail("E0413",
                                 "'" + qualified_member_name(*f) +
                                     "' is not a requirement of a conformance of " +
                                     std::get<0>(key) + " (qualifier names no listed conformance)",
                                 f->span);
                 });
-            }
-        }
-    }
-    // Every nominal still being measured holds the failed one by value, so the whole chain
-    // fails with it: a later declaration on the chain stays silent instead of reporting the
-    // same cycle again (D224).
-    void poison_active() {
-        for (const auto& name : active) {
-            bool* poisoned = nullptr;
-            if (auto found = program.enumerations->find(name);
-                found != program.enumerations->end()) {
-                poisoned = &found->second->poisoned;
-            } else if (auto record = program.structures->find(name);
-                       record != program.structures->end()) {
-                poisoned = &record->second->poisoned;
-            }
-            if (poisoned && !*poisoned) {
-                *poisoned = true;
-                ++poisonings;
             }
         }
     }
@@ -37480,12 +37370,12 @@ class Phases {
             if (!declaration.generics.empty()) {
                 return; // a template has no layout; its instances do (measure_instances)
             }
-            each(source, declaration, [&] {
+            recovery_.Check(source, declaration, [&] {
                 active.clear();
                 try {
                     layout(declaration.type, source, declaration.span);
                 } catch (...) {
-                    poison_active();
+                    recovery_.PoisonActive(program, active);
                     throw;
                 }
             });
@@ -37506,7 +37396,7 @@ class Phases {
             auto& unit = *program.units[index];
             for (auto& structure : unit.module.structures) {
                 if (structure.c_layout && !structure.poisoned) {
-                    each(*unit.source, structure,
+                    recovery_.Check(*unit.source, structure,
                          [&] { layout::GpuCheck(program, *unit.source, structure); });
                 }
             }
@@ -37547,7 +37437,7 @@ class Phases {
                     check_field_arrays(program, source, field.type, field.span);
                 }
             };
-            each(source, *instance, [&] {
+            recovery_.Check(source, *instance, [&] {
                 if constexpr (requires { instance->fields; }) {
                     fields(instance->fields);
                 } else {
@@ -37668,7 +37558,7 @@ class Phases {
                         msg += "' is redundant: the type already satisfies `";
                         msg += path;
                         msg += "` structurally";
-                        each(*unit->source, decl, [&] {
+                        recovery_.Check(*unit->source, decl, [&] {
                             unit->source->fail(path == "ReloadSafe" ? "E0864" : "E0863", msg,
                                                decl.span);
                         });
@@ -37744,7 +37634,7 @@ class Phases {
                 if (structure.c_union || layout::PackedCap(structure.annotations) == 0) {
                     continue;
                 }
-                each(*unit->source, structure, [&] {
+                recovery_.Check(*unit->source, structure, [&] {
                     if (structure.destructor) {
                         unit->source->fail("E0833",
                                            "packed struct '" + structure.name +
@@ -37774,7 +37664,7 @@ class Phases {
                 if (!structure.distinct) {
                     continue;
                 }
-                each(*unit->source, structure, [&] {
+                recovery_.Check(*unit->source, structure, [&] {
                     if (structure.c_enum) {
                         // R6a.7 slice 3 (spec 14): an integer representation, each constant
                         // in its range (E0501 from the literal check).
@@ -37844,7 +37734,7 @@ class Phases {
                     }
                     continue;
                 }
-                each(*unit->source, enumeration, [&] {
+                recovery_.Check(*unit->source, enumeration, [&] {
                     for (const auto& f : unit->module.functions) {
                         const auto dot = f.name.rfind('.');
                         if (dot == std::string::npos || f.name.substr(0, dot) != enumeration.name) {
@@ -37954,7 +37844,7 @@ class Phases {
                     add_target(more);
                 }
                 structure.meta_annotation_targets = targets;
-                each(*unit->source, structure, [&] {
+                recovery_.Check(*unit->source, structure, [&] {
                     if (!structure.generics.empty()) {
                         unit->source->fail("E0901",
                                            "generic `@meta::annotation` structs are not supported",
@@ -38565,7 +38455,7 @@ class Phases {
                 const progress::Step step(&unit.module.name);
                 for (auto& structure : unit.module.structures) {
                     if (!structure.generics.empty()) {
-                        each(*unit.source, structure, [&] {
+                        recovery_.Check(*unit.source, structure, [&] {
                             const auto* outer = program.type_parameters;
                             program.type_parameters = &structure.generics;
                             try {
@@ -38581,7 +38471,7 @@ class Phases {
                         });
                         continue;
                     }
-                    each(*unit.source, structure, [&] {
+                    recovery_.Check(*unit.source, structure, [&] {
                         const UninitLinearArrayScope uninit_scope(
                             structure.type.traits && structure.type.traits->never_drops);
                         for (const auto& field : structure.fields) {
@@ -38593,7 +38483,7 @@ class Phases {
                 }
                 for (auto& enumeration : unit.module.enumerations) {
                     if (!enumeration.generics.empty()) {
-                        each(*unit.source, enumeration, [&] {
+                        recovery_.Check(*unit.source, enumeration, [&] {
                             const auto* outer = program.type_parameters;
                             program.type_parameters = &enumeration.generics;
                             try {
@@ -38611,7 +38501,7 @@ class Phases {
                         });
                         continue;
                     }
-                    each(*unit.source, enumeration, [&] {
+                    recovery_.Check(*unit.source, enumeration, [&] {
                         for (const auto& variant : enumeration.variants) {
                             for (const auto& field : variant.fields) {
                                 validate_array_storage(program, *unit.source, field.type,
@@ -38623,7 +38513,7 @@ class Phases {
                     });
                 }
                 for (auto& function : unit.module.functions) {
-                    each(*unit.source, function, [&] {
+                    recovery_.Check(*unit.source, function, [&] {
                         const TypeParameters scope(program, function);
                         validate_array_storage(program, *unit.source, function.result,
                                                function.span);
@@ -38637,7 +38527,7 @@ class Phases {
                     if (!fp->default_body_template) {
                         continue;
                     }
-                    each(*unit.source, *fp, [&] {
+                    recovery_.Check(*unit.source, *fp, [&] {
                         const TypeParameters scope(program, *fp);
                         validate_array_storage(program, *unit.source, fp->result, fp->span);
                         for (const auto& parameter : fp->parameters) {
@@ -38664,7 +38554,7 @@ class Phases {
                     charge_nominal_results(program, *unit.source, f.result, f.span);
                 };
                 for (auto& function : unit.module.functions) {
-                    each(*unit.source, function, [&] {
+                    recovery_.Check(*unit.source, function, [&] {
                         check_result(function);
                         for (const auto& parameter : function.parameters) {
                             charge_nominal_results(program, *unit.source, parameter.type,
@@ -38676,7 +38566,7 @@ class Phases {
                     if (!fp->default_body_template) {
                         continue;
                     }
-                    each(*unit.source, *fp, [&] {
+                    recovery_.Check(*unit.source, *fp, [&] {
                         check_result(*fp);
                         for (const auto& parameter : fp->parameters) {
                             charge_nominal_results(program, *unit.source, parameter.type,
@@ -38757,7 +38647,7 @@ class Phases {
                     try {
                         for (auto& structure : unit.module.structures) {
                             if (!structure.generics.empty()) {
-                                each(*unit.source, structure, [&] {
+                                recovery_.Check(*unit.source, structure, [&] {
                                     const auto* outer = program.type_parameters;
                                     program.type_parameters = &structure.generics;
                                     try {
@@ -38773,7 +38663,7 @@ class Phases {
                                 });
                                 continue;
                             }
-                            each(*unit.source, structure, [&] {
+                            recovery_.Check(*unit.source, structure, [&] {
                                 const UninitLinearArrayScope uninit_scope(
                                     structure.type.traits && structure.type.traits->never_drops);
                                 for (const auto& field : structure.fields) {
@@ -38786,7 +38676,7 @@ class Phases {
                         }
                         for (auto& enumeration : unit.module.enumerations) {
                             if (!enumeration.generics.empty()) {
-                                each(*unit.source, enumeration, [&] {
+                                recovery_.Check(*unit.source, enumeration, [&] {
                                     const auto* outer = program.type_parameters;
                                     program.type_parameters = &enumeration.generics;
                                     try {
@@ -38804,7 +38694,7 @@ class Phases {
                                 });
                                 continue;
                             }
-                            each(*unit.source, enumeration, [&] {
+                            recovery_.Check(*unit.source, enumeration, [&] {
                                 for (const auto& variant : enumeration.variants) {
                                     for (const auto& field : variant.fields) {
                                         validate_array_storage(program, *unit.source, field.type,
@@ -38816,7 +38706,7 @@ class Phases {
                             });
                         }
                         for (auto& function : unit.module.functions) {
-                            each(*unit.source, function, [&] {
+                            recovery_.Check(*unit.source, function, [&] {
                                 const TypeParameters scope(program, function);
                                 validate_array_storage(program, *unit.source, function.result,
                                                        function.span);
@@ -38830,7 +38720,7 @@ class Phases {
                             if (!fp->default_body_template) {
                                 continue;
                             }
-                            each(*unit.source, *fp, [&] {
+                            recovery_.Check(*unit.source, *fp, [&] {
                                 const TypeParameters scope(program, *fp);
                                 validate_array_storage(program, *unit.source, fp->result, fp->span);
                                 for (const auto& parameter : fp->parameters) {
@@ -38859,7 +38749,7 @@ class Phases {
                             charge_nominal_results(program, *unit.source, f.result, f.span);
                         };
                         for (auto& function : unit.module.functions) {
-                            each(*unit.source, function, [&] {
+                            recovery_.Check(*unit.source, function, [&] {
                                 check_result(function);
                                 for (const auto& parameter : function.parameters) {
                                     charge_nominal_results(program, *unit.source, parameter.type,
@@ -38871,7 +38761,7 @@ class Phases {
                             if (!fp->default_body_template) {
                                 continue;
                             }
-                            each(*unit.source, *fp, [&] {
+                            recovery_.Check(*unit.source, *fp, [&] {
                                 check_result(*fp);
                                 for (const auto& parameter : fp->parameters) {
                                     charge_nominal_results(program, *unit.source, parameter.type,

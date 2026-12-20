@@ -541,3 +541,5 @@ src/pinning.cpp,src/borrow/pinning.cc,borrow,src/borrow/pinning.cc,6,all,crux_fr
 src/pinning.hpp,src/borrow/pinning.h,borrow,src/borrow/pinning.h,6,all,,relocate
 src/borrow_place.cpp,src/borrow/place_index.cc,borrow,src/borrow/place_index.cc,6,all,crux_frontend,relocate
 src/borrow_place.hpp,src/borrow/place_index.h,borrow,src/borrow/place_index.h,6,all,,relocate
+src/checker.cpp,src/sema/passes/declaration_recovery.h,sema,src/sema/passes/declaration_recovery.h,6,all,,propagate failed declarations across passes
+src/checker.cpp,src/sema/passes/declaration_recovery.cc,sema,src/sema/passes/declaration_recovery.cc,6,all,crux_frontend,propagate failed declarations across passes
