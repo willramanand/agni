@@ -1074,3 +1074,4 @@ src/checker.cpp,src/sema/types/template_resolution.h,sema,src/sema/types/templat
 src/checker.cpp,src/sema/types/template_resolution.cc,sema,src/sema/types/template_resolution.cc,6,all,crux_frontend,resolve generic templates by written path before materializing instances
 src/checker.cpp,src/sema/types/simd.h,sema,src/sema/types/simd.h,6,all,,resolve SIMD lane counts and precedence of local declarations
 src/checker.cpp,src/sema/types/simd.cc,sema,src/sema/types/simd.cc,6,all,crux_frontend,resolve SIMD lane counts and precedence of local declarations
+src/checker.cpp,src/sema/types/resolve.cc,sema,src/sema/types/resolve.cc,6,all,crux_frontend,resolve recursive type shapes with worker budgets and deferred storage

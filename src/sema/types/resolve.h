@@ -17,6 +17,9 @@ using LocalNames = std::function<bool(const std::string&)>;
 Type ResolveType(Program& program, Unit& unit, const Type& type, Span span,
                  const LocalNames* locals = nullptr);
 
+// Include the original alias spelling in top-level type diagnostics.
+std::string DisplayWithAlias(const Program& program, const Type& type);
+
 }  // namespace crux
 
 #endif  // AGNI_SRC_SEMA_TYPES_RESOLVE_H_
