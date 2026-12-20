@@ -409,11 +409,11 @@ class BinReader {
     return true;
   }
   const std::string& ReadStringRef() {
-    static const std::string empty;
+    static const std::string kEmpty;
     const uint64_t id = ReadVarUint();
     if (failed_ || id >= strings_.size()) {
       failed_ = true;
-      return empty;
+      return kEmpty;
     }
     return strings_[static_cast<size_t>(id)];
   }
