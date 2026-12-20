@@ -1,4 +1,5 @@
 #include "sema/types/FrameLayout.hpp"
+#include "diagnostics/recovery.h"
 #include "sema/types/nominal_layout.h"
 #include "sema/body/worker_context.h"
 #include "model/declarations.h"
@@ -137,6 +138,10 @@ void RemeasureAsyncFrames(Program& program, const std::vector<const Structure*>&
         {
             std::set<std::string> active;
             MeasureLayout(program, ActiveWorkerLayouts(), active, *type, *source, span);
+            if (HasThreadBail())
+            {
+                return;
+            }
         }
     }
 }

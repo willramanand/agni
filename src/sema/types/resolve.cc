@@ -129,9 +129,10 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
       if (HasThreadBail()) {
         return Type{};
       }
-      CheckCallingConvention(program, ActiveUnitSource(unit), type.fn_abi(),
-                             span);
-      if (HasThreadBail()) {
+      if (CheckCallingConventionNonThrowing(program, ActiveUnitSource(unit),
+                                            type.fn_abi(), span) !=
+              ThreadBailKind::kNone ||
+          HasThreadBail()) {
         return Type{};
       }
     }
