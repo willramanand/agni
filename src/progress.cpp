@@ -1,12 +1,17 @@
 #include "progress.hpp"
 
+#include "analysis/PassReport.hpp"
+#include "base/origin_work.h"
 #include "platform/environment.h"
 #include "platform/fault_line.h"
+#include "stage_timer.hpp"
+#include "work_counts.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdio>
 #include <iostream>
 #include <mutex>
@@ -288,6 +293,31 @@ bool truthy_environment(const char* name) {
 }
 void stop_progress();
 } // namespace
+
+namespace {
+class PassProgress final : public IPassProgress {
+    static Stage stage_for(AnalysisPass pass) noexcept {
+        return pass == AnalysisPass::Check ? Stage::check : Stage::borrow;
+    }
+
+  public:
+    bool Begin(AnalysisPass pass, std::size_t total) const override {
+        return begin_scope(stage_for(pass), total);
+    }
+    void End(AnalysisPass pass) const noexcept override { end(stage_for(pass)); }
+    void Reset(std::size_t total) const noexcept override { reset_counts(total); }
+    void Phase(const char* name) const noexcept override { phase(name); }
+    void StartUnit(const std::string& name) const noexcept override { working_on(&name); }
+    void FinishUnit() const noexcept override { advance(); }
+};
+constexpr PassProgress k_PassProgress;
+} // namespace
+
+PassReport CurrentPassReport() {
+    const auto counters = active_work ? OriginCounters{&active_work->user, &active_work->standard}
+                                      : OriginCounters{};
+    return {counters, active_stages, enabled() ? &k_PassProgress : nullptr};
+}
 
 bool valid_value(std::string_view value) {
     return value == "auto" || value == "always" || value == "never";

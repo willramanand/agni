@@ -53,6 +53,9 @@ def enforce(owners, edges, allowed, debt):
         group = owners[source]
         for dep in deps:
             target = owners[dep]
+            if group == "analysis" and target == "support":
+                require((source, dep) == ("src/analysis/PassReport.hpp", "src/support/stage_timer.h"),
+                        f"analysis may only use the neutral stage timer: {source} -> {dep}")
             if group == "partition" and target == "transform":
                 require((source, dep) == ("src/partition/async_instance.cc",
                                           "src/transform/async_transform.h"),

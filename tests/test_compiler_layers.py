@@ -41,6 +41,18 @@ class LayersTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "forbidden transitive"):
                         layers.enforce(owners, edges, rules, {})
 
+    def test_analysis_reporting_support_is_limited_to_the_timer(self):
+        report = "src/analysis/PassReport.hpp"
+        caller = "src/analysis/borrow_pass.cc"
+        timer = "src/support/stage_timer.h"
+        other = "src/support/other.h"
+        owners = {report: "analysis", caller: "analysis", timer: "support", other: "support"}
+        rules = {"analysis": {"support"}, "support": set()}
+        layers.enforce(owners, defaultdict(set, {report: {timer}}), rules, {})
+        for source, header in ((report, other), (caller, timer)):
+            with self.assertRaisesRegex(ValueError, "neutral stage timer"):
+                layers.enforce(owners, defaultdict(set, {source: {header}}), rules, {})
+
     def test_exemption_is_exact_and_must_expire(self):
         owners = {"old.cc": "syntax", "new.cc": "syntax", "storage.h": "cache"}
         rules = {"syntax": set(), "cache": set()}

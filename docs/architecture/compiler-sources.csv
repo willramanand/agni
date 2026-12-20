@@ -1110,3 +1110,4 @@ src/checker.cpp,src/sema/conformance/Requirements.hpp,sema,src/sema/conformance/
 src/checker.cpp,src/sema/conformance/Requirements.cpp,sema,src/sema/conformance/Requirements.cpp,6,all,crux_frontend,match interface requirements against substitutions while preserving declaration source and borrow information
 src/checker.cpp,src/sema/conformance/InterfaceResolution.hpp,sema,src/sema/conformance/InterfaceResolution.hpp,6,all,,resolve interface references and enforce conformance safety and ownership across modules
 src/checker.cpp,src/sema/conformance/InterfaceResolution.cpp,sema,src/sema/conformance/InterfaceResolution.cpp,6,all,crux_frontend,resolve interface references and enforce conformance safety and ownership across modules
+src/progress.hpp,src/analysis/PassReport.hpp,analysis,src/analysis/PassReport.hpp,5,all,,request-scoped pass progress and work sinks

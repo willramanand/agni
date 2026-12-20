@@ -11,7 +11,13 @@
 #include <string>
 #include <string_view>
 
+namespace crux {
+struct PassReport;
+}
 namespace crux::progress {
+// Capture the current request at a driver call site. The borrowed sinks
+// remain valid until the caller leaves its work, timing and progress scopes.
+[[nodiscard]] PassReport CurrentPassReport();
 enum class Stage : uint8_t { none, load, check, borrow, codegen, link, tests };
 enum class Mode : uint8_t { off, tty, plain };
 
@@ -72,17 +78,18 @@ inline void add(std::atomic<uint64_t>& counter, uint64_t count = 1) {
 void begin(Stage stage, uint64_t total);
 // Ends `stage` when it is still the current one (plain mode prints its line); drops its item.
 void end(Stage stage) noexcept;
+inline bool begin_scope(Stage stage, uint64_t total) {
+    if (!enabled() || state.stage.load(std::memory_order_relaxed) == static_cast<uint8_t>(stage)) {
+        return false;
+    }
+    begin(stage, total);
+    return true;
+}
 // RAII stage: begin on construction, end on destruction (exceptions included), so no item
 // pointer outlives the units it points into.
 class Scope {
   public:
-    Scope(Stage stage, uint64_t total)
-        : stage_(stage), active_(enabled() && state.stage.load(std::memory_order_relaxed) !=
-                                                  static_cast<uint8_t>(stage)) {
-        if (active_) {
-            begin(stage, total);
-        }
-    }
+    Scope(Stage stage, uint64_t total) : stage_(stage), active_(begin_scope(stage, total)) {}
     Scope(const Scope&) = delete;
     Scope& operator=(const Scope&) = delete;
     ~Scope() {
