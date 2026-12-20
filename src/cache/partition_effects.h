@@ -6,8 +6,8 @@
 #include <string_view>
 
 #include "base/digest.h"
-#include "codegen/reachability.hpp"
 #include "model/program.h"
+#include "partition/reachability.h"
 
 namespace crux::cache_internal {
 

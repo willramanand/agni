@@ -12,7 +12,6 @@
 
 #include "associated_projection.hpp"
 #include "codegen/cgu.hpp"
-#include "codegen/reachability.hpp"
 #include "ir/data_layout.h"
 #include "language/lang_items.h"
 #include "model/ast.h"
@@ -28,6 +27,7 @@
 #include "model/unit.h"
 #include "model/wide_constant.h"
 #include "partition/instantiator.h"
+#include "partition/reachability.h"
 #include "sema/associated_types.h"
 #include "sema/instance_types.h"
 #include "sema/receiver_view.h"
@@ -175,7 +175,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
     }
     return t;
   }
-  if (!type_mentions_any_parameter(t)) {
+  if (!TypeMentionsAnyParameter(t)) {
     return t;
   }
   if (t.traits && t.traits->parametric) {
@@ -195,7 +195,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
           }
           for (size_t i = 0; i < inst_args.size(); ++i) {
             const Type c = SubstituteIn(inst_args[i], g, args, use_meta_scopes);
-            if (type_mentions_any_parameter(c)) {
+            if (TypeMentionsAnyParameter(c)) {
               return std::nullopt;
             }
             if (i > 0) {
@@ -272,7 +272,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
     Type made = Type::result(std::move(element),
                              SubstituteIn(*t.error, g, args, use_meta_scopes));
     if (memo_bail_on_write_) {
-      if (!type_mentions_any_parameter(made)) {
+      if (!TypeMentionsAnyParameter(made)) {
         if (const Enumeration* found = FindEnumeration(made.name)) {
           return found->type;
         }
@@ -280,7 +280,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
       }
       return made;
     }
-    if (!type_mentions_any_parameter(made)) {
+    if (!TypeMentionsAnyParameter(made)) {
       made = instance_result_shape(const_cast<Program&>(program_),
                                    request_unit_, made);
     }

@@ -740,7 +740,7 @@ void run_recheck_mode(const Program& program, const Partition& result,
         const size_t unit = result.instance_units[i];
         auto& source = *program.units[unit]->source;
         const auto residue = [&](const Type& t, Span span) {
-            if (type_mentions_any_parameter(t)) {
+            if (TypeMentionsAnyParameter(t)) {
                 source.fail("E9000",
                             "internal compiler error: instance '" + f.link_name +
                                 "' keeps a type parameter in " +
@@ -790,7 +790,7 @@ void run_recheck_mode(const Program& program, const Partition& result,
         const size_t unit = result.expanded_units[i];
         auto& source = *program.units[unit]->source;
         const auto residue = [&](const Type& t, Span span) {
-            if (type_mentions_any_parameter(t)) {
+            if (TypeMentionsAnyParameter(t)) {
                 source.fail("E9000",
                             "internal compiler error: expanded fn '" + f.link_name +
                                 "' keeps a type parameter in " +
@@ -1944,7 +1944,7 @@ void place_instances_in(const Program& program, Partition& result) {
                 continue;
             }
             if (std::any_of(s->instance_args.begin(), s->instance_args.end(),
-                            [](const Type& t) { return type_mentions_any_parameter(t); })) {
+                            [](const Type& t) { return TypeMentionsAnyParameter(t); })) {
                 continue;
             }
             if (destructors.contains(name)) {
@@ -1960,7 +1960,7 @@ void place_instances_in(const Program& program, Partition& result) {
             if (!en->instance_of || !en->instance_of->destructor || en->poisoned ||
                 destructors.contains(name) ||
                 std::any_of(en->instance_args.begin(), en->instance_args.end(),
-                            [](const Type& t) { return type_mentions_any_parameter(t); })) {
+                            [](const Type& t) { return TypeMentionsAnyParameter(t); })) {
                 continue;
             }
             auto call = std::make_shared<InstanceCall>();
@@ -2086,7 +2086,7 @@ ReachablePlan plan_reachable_instances(const Program& program, Partition& result
                 (void)plan.state->instantiator->Instantiate(call, span, span_unit);
             },
         };
-        plan.reach = compute_reachability(program, result, opts, expander, replay);
+        plan.reach = ComputeReachability(program, result, opts, expander, replay);
     };
     if (program.units.empty()) {
         run();
@@ -2113,7 +2113,7 @@ void collect_generic_destructors_for_fn(
         }
     };
     auto push_type = [&](const Type& root_type) {
-        collect_concrete_nominals(root_type, push_nominal);
+        CollectConcreteNominals(root_type, push_nominal);
     };
     push_type(f.result);
     for (const auto& p : f.parameters) {
@@ -2129,7 +2129,7 @@ void collect_generic_destructors_for_fn(
             }
         }
     } else if (f.body) {
-        walk_reach_stmt(*f.body, [](const Expr&) {}, push_type);
+        WalkReachStmt(*f.body, [](const Expr&) {}, push_type);
     }
     while (!pending_nominals.empty()) {
         const std::string name = std::move(pending_nominals.back());

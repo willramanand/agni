@@ -27,10 +27,10 @@
 #include "cache/summary_format.h"
 #include "cache/summary_reach.h"
 #include "cache/summary_records.h"
-#include "codegen/reachability.hpp"
 #include "daemon/metadata_cache.h"
 #include "hash.hpp"
 #include "model/program.h"
+#include "partition/reachability.h"
 #include "platform/environment.h"
 #include "platform/files.h"
 

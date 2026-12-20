@@ -16,11 +16,11 @@
 #include "cache/digest_bytes.h"
 #include "cache/summary.h"
 #include "cache/summary_records.h"
-#include "codegen/reachability.hpp"
 #include "hash.hpp"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
+#include "partition/reachability.h"
 #include "platform/files.h"
 
 namespace crux {
@@ -270,7 +270,7 @@ std::string FormatSummaryReach(const Digest& secret, const Program& program,
         }
         entries.push_back(found->second);
       } else {
-        entries.push_back(extract_function_reach(program, f));
+        entries.push_back(ExtractFunctionReach(program, f));
       }
     }
     if (!ok) {

@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "codegen/cgu.hpp"
-#include "codegen/reachability.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "ir/data_layout.h"
@@ -31,6 +30,7 @@
 #include "model/unit.h"
 #include "model/wide_constant.h"
 #include "partition/instantiator.h"
+#include "partition/reachability.h"
 #include "sema/associated_types.h"
 #include "sema/instance_types.h"
 #include "sema/receiver_view.h"
@@ -96,8 +96,8 @@ E Instantiator::FinishClone(const Expr& e, E c) {
   // concrete.
   if (e.kind == Expr::PointerMethod &&
       (e.text == "transmute" || e.text == "bitcast") && c->args.size() == 1 &&
-      (type_mentions_any_parameter(e.args[0]->type) ||
-       type_mentions_any_parameter(e.type))) {
+      (TypeMentionsAnyParameter(e.args[0]->type) ||
+       TypeMentionsAnyParameter(e.type))) {
     if (const auto why = byte_cast_instance_error(program_, e.text,
                                                   c->args[0]->type, c->type);
         !why.empty()) {
@@ -286,7 +286,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
     // type here, once the instance makes it concrete (the checker skipped a
     // parameter).
     if (call->generic->foreign_table && !call->args.empty() &&
-        !type_mentions_any_parameter(call->args[0])) {
+        !TypeMentionsAnyParameter(call->args[0])) {
       std::string why;
       if (!symbol_table_shape(program_, call->args[0], why)) {
         Fail(current_unit_, "E0872", why + " ('" + call->generic->name + "')",

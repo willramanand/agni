@@ -8,7 +8,7 @@
 #include <string_view>
 
 #include "base/digest.h"
-#include "codegen/reachability.hpp"
+#include "partition/reachability.h"
 
 namespace crux {
 

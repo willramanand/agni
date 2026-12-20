@@ -15,13 +15,13 @@
 #include "cache/summary.h"
 #include "cache/summary_records.h"
 #include "codegen/cgu.hpp"
-#include "codegen/reachability.hpp"
 #include "hash.hpp"
 #include "model/ast.h"
 #include "model/body_effects.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
+#include "partition/reachability.h"
 #include "source/span.h"
 
 namespace crux {
@@ -188,7 +188,7 @@ SummaryReachMap collect_std_summary_reach(const Program& program,
         }
         unit_entries.emplace(f.link_name, *found);
       } else {
-        unit_entries.emplace(f.link_name, extract_function_reach(program, f));
+        unit_entries.emplace(f.link_name, ExtractFunctionReach(program, f));
       }
     }
     if (ok) {

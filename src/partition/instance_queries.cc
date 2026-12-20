@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <string>
 
-#include "codegen/reachability.hpp"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/function.h"
@@ -11,6 +10,7 @@
 #include "model/storage_layout.h"
 #include "model/type.h"
 #include "model/type_name.h"
+#include "partition/reachability.h"
 #include "platform/environment.h"
 #include "sema/instance_types.h"
 #include "sema/substitution.h"
@@ -101,7 +101,7 @@ int MaxSymbolInFn(const Function& f) {
   return m;
 }
 bool CanQueryStorageLayout(const Program& program, const Type& t, int depth) {
-  if (depth > 32 || const_argument(t) || type_mentions_any_parameter(t)) {
+  if (depth > 32 || const_argument(t) || TypeMentionsAnyParameter(t)) {
     return false;
   }
   if (t.slice() || t.interface_reference() || t.owned_closure() ||

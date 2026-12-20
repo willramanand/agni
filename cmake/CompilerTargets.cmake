@@ -243,7 +243,7 @@ target_link_libraries(agni_llvm PUBLIC crux_frontend)
 target_include_directories(agni_llvm SYSTEM PRIVATE third_party/llvm/include)
 target_compile_options(agni_llvm PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
-add_library(crux_codegen STATIC src/codegen/cgu.cpp src/codegen/instances.cpp src/codegen/reachability.cpp src/codegen/panic_gate.cpp src/cache/stdlib_cache.cc src/cache/stdlib_files.cc src/cache/stdlib_objects.cc src/cache/stdlib_eligibility.cc src/cache/stdlib_summaries.cc)
+add_library(crux_codegen STATIC src/codegen/cgu.cpp src/codegen/instances.cpp src/codegen/panic_gate.cpp src/cache/stdlib_cache.cc src/cache/stdlib_files.cc src/cache/stdlib_objects.cc src/cache/stdlib_eligibility.cc src/cache/stdlib_summaries.cc)
 target_sources(crux_codegen PRIVATE
   src/cache/summary_reach.cc
   src/partition/async_instance.cc
@@ -262,6 +262,8 @@ target_sources(crux_codegen PRIVATE
   src/partition/meta_methods.cc
   src/partition/meta_resolution.cc
   src/partition/method_resolution.cc
+  src/partition/reach_edges.cc
+  src/partition/reachability.cc
   src/partition/substitution.cc)
 target_include_directories(crux_codegen PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(crux_codegen PUBLIC crux_frontend crux_noop ${CMAKE_DL_LIBS})

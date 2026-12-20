@@ -19,7 +19,6 @@
 #include "cache/summary_reach.h"
 #include "cache/summary_records.h"
 #include "codegen/cgu.hpp"
-#include "codegen/reachability.hpp"
 #include "daemon/metadata_cache.h"
 #include "daemon/warm_program.h"
 #include "driver/file_plan.h"
@@ -36,6 +35,7 @@
 #include "model/summary_stale.h"
 #include "model/unit.h"
 #include "noop.hpp"
+#include "partition/reachability.h"
 #include "progress.hpp"
 #include "source/source_file.h"
 

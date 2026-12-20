@@ -9,7 +9,7 @@
 #include "base/digest.h"
 #include "cache/stat_index.h"
 #include "cache/summary_records.h"
-#include "codegen/reachability.hpp"
+#include "partition/reachability.h"
 
 namespace crux {
 

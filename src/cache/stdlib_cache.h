@@ -43,7 +43,7 @@
 #include "cache/products.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/summary_records.h"
-#include "codegen/reachability.hpp"
+#include "partition/reachability.h"
 
 namespace crux {
 struct Program;

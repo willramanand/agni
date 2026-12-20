@@ -105,8 +105,6 @@ src/codegen/pool.cpp,src/base/concurrency/worker_limits.cc,base/concurrency,src/
 src/codegen/pool.hpp,src/base/concurrency/worker_limits.h,base/concurrency,src/base/concurrency/worker_limits.h,3,all,,shared scheduling
 src/codegen/pool.cpp,src/base/concurrency/worker_pool.cc,base/concurrency,src/base/concurrency/worker_pool.cc,3,all,agni_concurrency,shared scheduling
 src/codegen/pool.hpp,src/base/concurrency/worker_pool.h,base/concurrency,src/base/concurrency/worker_pool.h,3,all,,shared scheduling
-src/codegen/reachability.cpp,src/codegen/reachability.cpp,partition,src/partition/reachability.cc,7,all,crux_codegen,relocate or retain
-src/codegen/reachability.hpp,src/codegen/reachability.hpp,partition,src/partition/reachability.h,7,all,,relocate or retain
 src/command_route.hpp,src/cli/command_route.h,cli,src/cli/command_route.h,5,all,,relocate or retain
 src/compiler_identity.cpp,src/compiler_identity.cpp,driver,src/driver/compiler_identity.cc,5,all,crux_noop,relocate or retain
 src/compiler_identity.hpp,src/compiler_identity.hpp,driver,src/driver/compiler_identity.h,5,all,,relocate or retain
@@ -888,3 +886,7 @@ src/stdlib_cache.cpp,src/cache/stdlib_cache.cc,cache,src/cache/stdlib_cache.cc,7
 src/stdlib_cache.hpp,src/cache/stdlib_cache.h,cache,src/cache/stdlib_cache.h,7,all,,split by responsibility
 src/codegen/reachability.cpp,src/cache/summary_reach.cc,cache,src/cache/summary_reach.cc,7,all,crux_codegen,read and write reachability records
 src/codegen/reachability.hpp,src/cache/summary_reach.h,cache,src/cache/summary_reach.h,7,all,,read and write reachability records
+src/codegen/reachability.cpp,src/partition/reach_edges.cc,partition,src/partition/reach_edges.cc,7,all,crux_codegen,compute reachable functions and generic instances
+src/codegen/reachability.hpp,src/partition/reach_walk.h,partition,src/partition/reach_walk.h,7,all,,compute reachable functions and generic instances
+src/codegen/reachability.cpp,src/partition/reachability.cc,partition,src/partition/reachability.cc,7,all,crux_codegen,compute reachable functions and generic instances
+src/codegen/reachability.hpp,src/partition/reachability.h,partition,src/partition/reachability.h,7,all,,compute reachable functions and generic instances

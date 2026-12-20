@@ -3,7 +3,7 @@
 #include "base/digest.h"
 #include "cache/partition_memo.h"
 #include "codegen/instances.hpp"
-#include "codegen/reachability.hpp"
+#include "partition/reachability.h"
 #include "hash.hpp"
 #include "model/function.h"
 #include "model/program.h"
@@ -195,7 +195,7 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
         init_base(result);
     };
 
-    const bool pruning = reachability_enabled(reach_opts);
+    const bool pruning = ReachabilityEnabled(reach_opts);
     const bool use_memo = !whole_program && pruning && partition_memo_enabled() &&
                           (!program.body_summaries || program.body_summaries->read) &&
                           !instance_recheck_forced() && !program.units.empty();

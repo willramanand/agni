@@ -2,7 +2,7 @@
 #pragma once
 
 #include "codegen/cgu.hpp"
-#include "codegen/reachability.hpp"
+#include "partition/reachability.h"
 
 #include <memory>
 
