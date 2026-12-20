@@ -327,7 +327,7 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
         // definition keep working while one function is mid-edit (D227).
         const bool syntax_failed = !source.diagnostics.empty();
         result->syntax_failed = syntax_failed;
-        auto context = project_context(path);
+        auto context = ResolveProjectContext(path);
         result->context_note = std::move(context.note);
         result->outside_roots = context.outside_roots;
         result->project = project_identity(context);
@@ -934,7 +934,7 @@ void Server::did_open(const Json& params) {
     stored = Document{};
     stored.uri = *uri;
     stored.key = key;
-    stored.path = normal(*path);
+    stored.path = NormalizeProjectPath(*path);
     stored.version = *version;
     invalidate(stored, true);
     if (text->size() > max_document_bytes) {
@@ -1067,7 +1067,7 @@ void Server::did_change_watched_files(const Json& params) {
     const auto* changes = params.get("changes");
     if (!changes || !changes->is_array() || changes->items().size() > max_watched_changes) {
         forget_manual_uris();
-        forget_project_contexts();
+        ForgetProjectContexts();
         forget_bases();
         mark_all_stale();
         return;
@@ -1104,7 +1104,7 @@ void Server::did_change_watched_files(const Json& params) {
         }
         if (path->extension() != ".agni") {
             forget_manual_uris();
-            forget_project_contexts();
+            ForgetProjectContexts();
             forget_bases();
             mark_all_stale();
             return;

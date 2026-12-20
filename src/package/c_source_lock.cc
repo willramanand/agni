@@ -33,7 +33,7 @@ std::vector<CSourceLock> ReadCSourceLock(const fs::path& root) {
     return rows;
   }
   const auto* list = node->as_array();
-  if (!list || list->size() > max_c_source_lock_entries) {
+  if (!list || list->size() > kMaxCSourceLockEntries) {
     internal::FailPackage(
         "PKG0007", "lockfile c_source must be a bounded array of tables");
   }

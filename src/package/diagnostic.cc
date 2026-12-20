@@ -49,7 +49,7 @@ void RequireDependencyAlias(const std::string& alias) {
 // max_library_dir_bytes in all. So never absolute, a drive (`C:`), UNC / `\`
 // form, an alternate data stream or an escape by `..`.
 bool ValidLibraryDir(std::string_view text) {
-  if (text.empty() || text.size() > max_library_dir_bytes) {
+  if (text.empty() || text.size() > kMaxLibraryDirBytes) {
     return false;
   }
   size_t start = 0;

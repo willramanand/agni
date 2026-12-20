@@ -176,11 +176,11 @@ ProjectOptions::ProjectOptions(const ProjectRequest& invocation,
         const auto comma = std::min(arg.find(',', at), arg.size());
         auto symbol = arg.substr(at, comma - at);
         at = comma + 1;
-        if (!project::valid_c_symbol(symbol) ||
-            build.deny_panic_from.size() >= project::max_panic_entries) {
+        if (!project::ValidCSymbol(symbol) ||
+            build.deny_panic_from.size() >= project::kMaxPanicEntries) {
           throw project::Error("PKG0001",
                                "--deny-panic-from takes at most " +
-                                   std::to_string(project::max_panic_entries) +
+                                   std::to_string(project::kMaxPanicEntries) +
                                    " comma-separated `export C fn` symbols");
         }
         if (std::find(build.deny_panic_from.begin(),

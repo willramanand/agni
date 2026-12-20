@@ -110,10 +110,10 @@ std::vector<LinkLibraryLock> LinkLibraryRows(const toml::table& data) {
     return rows;
   }
   const auto* list = node->as_array();
-  if (!list || list->size() > max_link_library_lock_entries) {
+  if (!list || list->size() > kMaxLinkLibraryLockEntries) {
     FailPackage("PKG0007",
                 "lockfile link_library must be an array of at most " +
-                    std::to_string(max_link_library_lock_entries) + " tables");
+                    std::to_string(kMaxLinkLibraryLockEntries) + " tables");
   }
   const auto packages = LockPackageIds(data);
   std::set<std::tuple<std::string, std::string, std::string>> seen;
@@ -187,10 +187,10 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
   }
   const auto digest_of = [&](const fs::path& file, bool& dynamic_crt) {
     if (!index) {
-      return internal::BoundedFileDigest(file, max_project_library_bytes,
+      return internal::BoundedFileDigest(file, kMaxProjectLibraryBytes,
                                          windows ? &dynamic_crt : nullptr);
     }
-    auto digest = index->raw_fingerprint_of(file, max_project_library_bytes);
+    auto digest = index->raw_fingerprint_of(file, kMaxProjectLibraryBytes);
     if (!digest || !windows) {
       return digest;
     }
@@ -203,7 +203,7 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
     }
     // A new digest: scan once (the scan's own digest wins if the file changed
     // meanwhile).
-    digest = internal::BoundedFileDigest(file, max_project_library_bytes,
+    digest = internal::BoundedFileDigest(file, kMaxProjectLibraryBytes,
                                          &dynamic_crt);
     if (digest) {
       crt_rows.insert(crt_rows.begin(), {*digest, dynamic_crt});
@@ -347,10 +347,10 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
           internal::FailPackage("PKG0001", at + " is not a regular file");
         }
         const auto size = fs::file_size(file, error);
-        if (error || size > max_project_library_bytes) {
+        if (error || size > kMaxProjectLibraryBytes) {
           internal::FailPackage(
               "PKG0001", at + " exceeds " +
-                             std::to_string(max_project_library_bytes >> 20) +
+                             std::to_string(kMaxProjectLibraryBytes >> 20) +
                              " MiB or cannot be read");
         }
         bool dynamic_crt = false;
@@ -358,7 +358,7 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
         if (!digest) {
           internal::FailPackage(
               "PKG0001", at + " exceeds " +
-                             std::to_string(max_project_library_bytes >> 20) +
+                             std::to_string(kMaxProjectLibraryBytes >> 20) +
                              " MiB or cannot be read");
         }
         out.files.push_back({name, file, *digest, dynamic_crt});
@@ -493,10 +493,10 @@ void RecordLinkLibraryLock(const fs::path& root, const Graph& graph,
               return std::tie(a.target, a.package, a.name) <
                      std::tie(b.target, b.package, b.name);
             });
-  if (rows.size() > max_link_library_lock_entries) {
+  if (rows.size() > kMaxLinkLibraryLockEntries) {
     internal::FailPackage("PKG0001",
                           "more than " +
-                              std::to_string(max_link_library_lock_entries) +
+                              std::to_string(kMaxLinkLibraryLockEntries) +
                               " project libraries to lock");
   }
   toml::array list;

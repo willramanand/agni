@@ -526,7 +526,7 @@ Json Server::stats_result(const Json&) {
         .set("analyses_started", Json::number(stats.analyses_started))
         .set("cancelled_analyses", Json::number(stats.cancelled_analyses))
         .set("superseded_analyses", Json::number(stats.superseded_analyses))
-        .set("project_resolutions", Json::number(project_resolutions()))
+        .set("project_resolutions", Json::number(ProjectResolutions()))
         .set("manual_lookups", Json::number(manual_walks))
         .set("analysis_holds", Json::number(analysis_holds()))
         .set("analyzing", Json::boolean(in_flight.has_value()))
@@ -660,7 +660,7 @@ void Server::notify(const std::string& method, const Json& params) {
         did_close(params);
     } else if (method == "textDocument/didSave") {
         // A save is the fallback for clients without file watchers (D239): resolve again.
-        forget_project_contexts();
+        ForgetProjectContexts();
         forget_bases(); // D241: the saved file's importers' stamps may predate the write
         mark_all_stale();
     } else if (method == "workspace/didChangeConfiguration") {

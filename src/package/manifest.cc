@@ -112,14 +112,14 @@ Package ReadPackage(GitFetch git_fetch, const fs::path& root,
         // F-040: untrusted input: bounded count, C identifiers only, never
         // echoed.
         const auto* list = value.as_array();
-        if (!list || list->size() > max_panic_entries) {
+        if (!list || list->size() > kMaxPanicEntries) {
           FailPackage("PKG0001",
                       "[lib] deny-panic-from must be an array of at most " +
-                          std::to_string(max_panic_entries) + " C symbols");
+                          std::to_string(kMaxPanicEntries) + " C symbols");
         }
         for (const auto& item : *list) {
           const auto* symbol = item.as_string();
-          if (!symbol || !valid_c_symbol(symbol->get())) {
+          if (!symbol || !ValidCSymbol(symbol->get())) {
             FailPackage("PKG0001",
                         "[lib] deny-panic-from entries are `export C fn` "
                         "symbols (C identifiers, at most 255 characters)");
@@ -247,10 +247,10 @@ Package ReadPackage(GitFetch git_fetch, const fs::path& root,
           // passes before the library is built); resolve_link_inputs confines
           // them.
           const auto* list = value.as_array();
-          if (!list || list->size() > max_library_dirs) {
+          if (!list || list->size() > kMaxLibraryDirs) {
             FailPackage("PKG0001",
                         where + " library-dirs must be an array of at most " +
-                            std::to_string(max_library_dirs) +
+                            std::to_string(kMaxLibraryDirs) +
                             " package-relative directories");
           }
           if (list->empty()) {
@@ -269,7 +269,7 @@ Package ReadPackage(GitFetch git_fetch, const fs::path& root,
                       "segments of ASCII letters, digits, '_', '.', '+' or "
                       "'-', "
                       "no '.' or '..' segment, not starting with '-', 1 to " +
-                      std::to_string(max_library_dir_bytes) + " bytes");
+                      std::to_string(kMaxLibraryDirBytes) + " bytes");
             }
             if (std::find(dirs.begin(), dirs.end(), entry->get()) !=
                 dirs.end()) {

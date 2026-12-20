@@ -36,9 +36,9 @@ CInteropSpec CInteropFromToml(const toml::node& node, bool is_root) {
       FailPackage("PKG0001", where + " must contain printable ASCII only");
     }
     total_bytes += s.size();
-    if (total_bytes > max_c_import_total_bytes) {
+    if (total_bytes > kMaxCImportTotalBytes) {
       FailPackage("PKG0001", "[c-interop] strings exceed " +
-                                 std::to_string(max_c_import_total_bytes) +
+                                 std::to_string(kMaxCImportTotalBytes) +
                                  " bytes together");
     }
     return s;
@@ -72,7 +72,7 @@ CInteropSpec CInteropFromToml(const toml::node& node, bool is_root) {
       }
       const std::string_view env_name =
           std::string_view(raw).substr(2, close - 2);
-      if (!valid_c_symbol(env_name)) {
+      if (!ValidCSymbol(env_name)) {
         FailPackage("PKG0001",
                     where + ": invalid environment variable name in ${ENV}");
       }
@@ -180,7 +180,7 @@ CInteropSpec CInteropFromToml(const toml::node& node, bool is_root) {
       const auto k = field.str();
       if (k == "include_dirs" || k == "include") {
         const auto* list =
-            list_of(value, where + " " + std::string(k), max_c_import_includes);
+            list_of(value, where + " " + std::string(k), kMaxCImportIncludes);
         for (const auto& item : *list) {
           const auto s = text_of(item, where + " " + std::string(k));
           check_interop_path(s, where + " " + std::string(k));
@@ -188,7 +188,7 @@ CInteropSpec CInteropFromToml(const toml::node& node, bool is_root) {
         }
       } else if (k == "system_includes" || k == "system_include") {
         const auto* list =
-            list_of(value, where + " " + std::string(k), max_c_import_includes);
+            list_of(value, where + " " + std::string(k), kMaxCImportIncludes);
         for (const auto& item : *list) {
           const auto s = text_of(item, where + " " + std::string(k));
           check_interop_path(s, where + " " + std::string(k));
@@ -196,12 +196,12 @@ CInteropSpec CInteropFromToml(const toml::node& node, bool is_root) {
         }
       } else if (k == "defines" || k == "define") {
         const auto* list =
-            list_of(value, where + " " + std::string(k), max_c_import_defines);
+            list_of(value, where + " " + std::string(k), kMaxCImportDefines);
         for (const auto& item : *list) {
           const auto def = text_of(item, where + " " + std::string(k));
           const auto eq = def.find('=');
-          if (def.size() > max_c_import_define_bytes ||
-              !valid_c_symbol(std::string_view(def).substr(0, eq))) {
+          if (def.size() > kMaxCImportDefineBytes ||
+              !ValidCSymbol(std::string_view(def).substr(0, eq))) {
             FailPackage("PKG0001",
                         where +
                             " defines must be NAME or NAME=VALUE with valid "
@@ -220,7 +220,7 @@ CInteropSpec CInteropFromToml(const toml::node& node, bool is_root) {
         }
       } else if (k == "library_dirs" || k == "library-dirs") {
         const auto* list =
-            list_of(value, where + " " + std::string(k), max_library_dirs);
+            list_of(value, where + " " + std::string(k), kMaxLibraryDirs);
         for (const auto& item : *list) {
           const auto s = text_of(item, where + " " + std::string(k));
           check_interop_path(s, where + " " + std::string(k));
@@ -253,7 +253,7 @@ CInteropSpec CInteropFromToml(const toml::node& node, bool is_root) {
         out.clang_builtins = flag->get();
       } else if (k == "strip_prefix" || k == "strip-prefix") {
         const auto prefix = text_of(value, where + " strip_prefix");
-        if (prefix.size() > 255 || !valid_c_symbol(prefix)) {
+        if (prefix.size() > 255 || !ValidCSymbol(prefix)) {
           FailPackage("PKG0001",
                       where + " strip_prefix must be an ASCII C identifier");
         }
@@ -267,9 +267,9 @@ CInteropSpec CInteropFromToml(const toml::node& node, bool is_root) {
         out.dylib_table = dylib;
       } else if (k == "headers") {
         if (const auto* arr = value.as_array()) {
-          if (arr->size() > max_c_imports) {
+          if (arr->size() > kMaxCImports) {
             FailPackage("PKG0001", where + " headers holds at most " +
-                                       std::to_string(max_c_imports) +
+                                       std::to_string(kMaxCImports) +
                                        " entries");
           }
           for (const auto& item : *arr) {
@@ -285,9 +285,9 @@ CInteropSpec CInteropFromToml(const toml::node& node, bool is_root) {
             }
           }
         } else if (const auto* htbl = value.as_table()) {
-          if (htbl->size() > max_c_imports) {
+          if (htbl->size() > kMaxCImports) {
             FailPackage("PKG0001", where + " headers holds at most " +
-                                       std::to_string(max_c_imports) +
+                                       std::to_string(kMaxCImports) +
                                        " entries");
           }
           for (const auto& [hk, hv] : *htbl) {
@@ -375,9 +375,9 @@ CInteropSpec CInteropFromToml(const toml::node& node, bool is_root) {
       FailPackage("PKG0001", "[c-interop." + ShownKey(name) +
                                  "] must be an ASCII identifier");
     }
-    if (spec.named.size() >= max_c_imports) {
+    if (spec.named.size() >= kMaxCImports) {
       FailPackage("PKG0001", "[c-interop] holds at most " +
-                                 std::to_string(max_c_imports) + " sub-tables");
+                                 std::to_string(kMaxCImports) + " sub-tables");
     }
     const std::string sub_where = "[c-interop." + name + "]";
     CInteropConfig sub_cfg;

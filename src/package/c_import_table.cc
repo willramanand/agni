@@ -120,9 +120,9 @@ std::map<std::string, CImport> CImports(const toml::node& node,
     FailPackage("PKG0001",
                 "[c-import] must be a table of [c-import.<name>] tables");
   }
-  if (tables->size() > max_c_imports) {
+  if (tables->size() > kMaxCImports) {
     FailPackage("PKG0001", "[c-import] holds at most " +
-                               std::to_string(max_c_imports) + " tables");
+                               std::to_string(kMaxCImports) + " tables");
   }
   size_t total = 0;
   const auto text_of = [&](const toml::node& value, const std::string& where) {
@@ -131,9 +131,9 @@ std::map<std::string, CImport> CImports(const toml::node& node,
       FailPackage("PKG0001", where + " must be a non-empty string");
     }
     total += entry->get().size();
-    if (total > max_c_import_total_bytes) {
+    if (total > kMaxCImportTotalBytes) {
       FailPackage("PKG0001", "[c-import] strings exceed " +
-                                 std::to_string(max_c_import_total_bytes) +
+                                 std::to_string(kMaxCImportTotalBytes) +
                                  " bytes together");
     }
     return entry->get();
@@ -175,7 +175,7 @@ std::map<std::string, CImport> CImports(const toml::node& node,
         has_header = true;
       } else if (field.str() == "include") {
         const auto* list =
-            list_of(entry, where + " include", max_c_import_includes);
+            list_of(entry, where + " include", kMaxCImportIncludes);
         for (const auto& item : *list) {
           import.includes.push_back(
               CImportRoot(root, text_of(item, where + " include"), where,
@@ -183,7 +183,7 @@ std::map<std::string, CImport> CImports(const toml::node& node,
         }
       } else if (field.str() == "system_include") {
         const auto* list =
-            list_of(entry, where + " system_include", max_c_import_includes);
+            list_of(entry, where + " system_include", kMaxCImportIncludes);
         for (const auto& item : *list) {
           import.system_includes.push_back(
               CImportRoot(root, text_of(item, where + " system_include"), where,
@@ -198,7 +198,7 @@ std::map<std::string, CImport> CImports(const toml::node& node,
         import.clang_builtins = flag->get();
       } else if (field.str() == "define") {
         const auto* list =
-            list_of(entry, where + " define", max_c_import_defines);
+            list_of(entry, where + " define", kMaxCImportDefines);
         for (const auto& item : *list) {
           const auto define = text_of(item, where + " define");
           const auto equals = define.find('=');
@@ -207,7 +207,7 @@ std::map<std::string, CImport> CImports(const toml::node& node,
                           [](char c) { return c >= ' ' && c <= '~'; });
           const std::string_view macro =
               std::string_view(define).substr(0, equals);
-          if (define.size() > max_c_import_define_bytes || !printable ||
+          if (define.size() > kMaxCImportDefineBytes || !printable ||
               macro.empty() || (macro[0] >= '0' && macro[0] <= '9') ||
               !std::all_of(macro.begin(), macro.end(), [](char c) {
                 return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
@@ -217,7 +217,7 @@ std::map<std::string, CImport> CImports(const toml::node& node,
                         where +
                             " define entries are NAME or NAME=VALUE: an "
                             "ASCII C identifier, printable ASCII, at most " +
-                            std::to_string(max_c_import_define_bytes) +
+                            std::to_string(kMaxCImportDefineBytes) +
                             " bytes");
           }
           import.defines.push_back(define);

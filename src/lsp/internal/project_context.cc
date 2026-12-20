@@ -26,7 +26,7 @@ namespace crux::lsp {
 namespace cp = crux::project;
 namespace fs = std::filesystem;
 namespace {
-bool inside(const fs::path& child, const fs::path& parent) {
+bool IsInside(const fs::path& child, const fs::path& parent) {
     auto at = child.begin();
     for (const auto& part : parent) {
         if (at == child.end() || *at++ != part) {
@@ -46,7 +46,7 @@ struct Stamp {
 };
 // `existence_only`: resolution checks whether the file is there, never what it holds (the
 // package entry, the default entry candidates), so editing it keeps the cache.
-Stamp stamp(const fs::path& path, bool existence_only = false) {
+Stamp ReadStamp(const fs::path& path, bool existence_only = false) {
     Stamp result;
     result.path = path;
     result.existence_only = existence_only;
@@ -65,8 +65,8 @@ Stamp stamp(const fs::path& path, bool existence_only = false) {
     return result;
 }
 // The manifest root's manifest and lock, then every package manifest the graph read.
-std::vector<Stamp> root_stamps(const fs::path& root) {
-    return {stamp(root / "agni.toml"), stamp(root / "agni.lock")};
+std::vector<Stamp> RootStamps(const fs::path& root) {
+    return {ReadStamp(root / "agni.toml"), ReadStamp(root / "agni.lock")};
 }
 struct CachedGraph {
     std::optional<ProjectNavigation> navigation;
@@ -78,33 +78,33 @@ struct ContextCache {
     std::map<fs::path, std::shared_ptr<const CachedGraph>> graphs; // by canonical manifest root
     std::atomic<int64_t> resolutions{0};
 };
-ContextCache& context_cache() {
+ContextCache& GetContextCache() {
     static ContextCache cache;
     return cache;
 }
-bool fresh(const CachedGraph& cached) {
+bool IsFresh(const CachedGraph& cached) {
     return std::all_of(cached.stamps.begin(), cached.stamps.end(), [](const Stamp& seen) {
-        return stamp(seen.path, seen.existence_only) == seen;
+        return ReadStamp(seen.path, seen.existence_only) == seen;
     });
 }
 // The package graph of `root`, resolved once and reused while fresh. Failures are not cached:
 // the next analysis resolves again, as before the cache.
-std::shared_ptr<const CachedGraph> resolved_graph(const fs::path& root) {
-    auto& cache = context_cache();
+std::shared_ptr<const CachedGraph> ResolvedGraph(const fs::path& root) {
+    auto& cache = GetContextCache();
     {
         std::lock_guard guard(cache.lock);
         if (auto found = cache.graphs.find(root); found != cache.graphs.end()) {
-            if (fresh(*found->second)) {
+            if (IsFresh(*found->second)) {
                 return found->second;
             }
             cache.graphs.erase(found);
         }
     }
-    auto before = root_stamps(root);
+    auto before = RootStamps(root);
     cache.resolutions.fetch_add(1, std::memory_order_relaxed);
     auto entry = std::make_shared<CachedGraph>();
     entry->graph = cp::Resolve(root, false, false);
-    entry->stamps = root_stamps(root);
+    entry->stamps = RootStamps(root);
     if (entry->stamps != before) {
         return entry; // the manifest or lock changed while resolving: use it once, never cache
     }
@@ -113,36 +113,36 @@ std::shared_ptr<const CachedGraph> resolved_graph(const fs::path& root) {
     // (the lock's declaration fingerprint includes the entry). No watcher is needed for these.
     for (const auto& [id, package] : entry->graph.packages) {
         (void)id;
-        entry->stamps.push_back(stamp(package.root / "agni.toml"));
+        entry->stamps.push_back(ReadStamp(package.root / "agni.toml"));
         for (const auto* candidate : {"src/main.agni", "src/lib.agni"}) {
-            entry->stamps.push_back(stamp(package.root / candidate, true));
+            entry->stamps.push_back(ReadStamp(package.root / candidate, true));
         }
-        entry->stamps.push_back(stamp(package.entry, true));
+        entry->stamps.push_back(ReadStamp(package.entry, true));
         // R6a.9e: a `agni build` that generates a c-import module refreshes the graph.
         for (const auto& [name, import] : package.c_imports) {
             (void)name;
-            entry->stamps.push_back(stamp(cp::CImportOutput(package.root, import), true));
+            entry->stamps.push_back(ReadStamp(cp::CImportOutput(package.root, import), true));
         }
     }
     // R6a.9e: c-import modules come from the build cache only (never libclang); a cold cache is
     // one PKG0002 "run agni build" project diagnostic.
     cp::AttachCImports(entry->graph);
     entry->navigation = LoadProjectNavigation(
-        entry->graph, [&](const fs::path& pointer) { entry->stamps.push_back(stamp(pointer)); });
+        entry->graph, [&](const fs::path& pointer) { entry->stamps.push_back(ReadStamp(pointer)); });
     std::lock_guard guard(cache.lock);
     cache.graphs[root] = entry;
     return entry;
 }
-std::unique_ptr<SourcePlan> plan_for(const cp::Graph& graph, const cp::Package& owner,
+std::unique_ptr<SourcePlan> PlanFor(const cp::Graph& graph, const cp::Package& owner,
                                      const fs::path& entry) {
     auto plan = std::make_unique<SourcePlan>();
     plan->entry_package = owner.id;
     plan->identity = fingerprint(cp::RenderSourcePlan(graph));
     for (const auto& [id, package] : graph.packages) {
         CompilerPackage compiler;
-        compiler.root = normal(package.root);
-        compiler.source_root = normal(package.source_root);
-        compiler.entry = &package == &owner ? entry : normal(package.entry);
+        compiler.root = NormalizeProjectPath(package.root);
+        compiler.source_root = NormalizeProjectPath(package.source_root);
+        compiler.entry = &package == &owner ? entry : NormalizeProjectPath(package.entry);
         compiler.dependencies = package.dependencies;
         compiler.name = package.name;
         compiler.version = package.version;
@@ -152,22 +152,22 @@ std::unique_ptr<SourcePlan> plan_for(const cp::Graph& graph, const cp::Package& 
     return plan;
 }
 } // namespace
-void forget_project_contexts() {
-    auto& cache = context_cache();
+void ForgetProjectContexts() {
+    auto& cache = GetContextCache();
     std::lock_guard guard(cache.lock);
     cache.graphs.clear();
 }
-int64_t project_resolutions() {
-    return context_cache().resolutions.load(std::memory_order_relaxed);
+int64_t ProjectResolutions() {
+    return GetContextCache().resolutions.load(std::memory_order_relaxed);
 }
-fs::path normal(const fs::path& path) {
+fs::path NormalizeProjectPath(const fs::path& path) {
     std::error_code error;
     auto result = fs::weakly_canonical(path, error);
     return error ? path.lexically_normal() : result;
 }
 // Mirrors `agni check`: offline local resolution without writing a lock. A project that
 // needs preparation degrades to single-file analysis with an explicit note.
-ProjectContext project_context(const fs::path& file) {
+ProjectContext ResolveProjectContext(const fs::path& file) {
     ProjectContext context;
     context.root = file.parent_path();
     std::optional<fs::path> manifest_root;
@@ -185,14 +185,14 @@ ProjectContext project_context(const fs::path& file) {
         return context;
     }
     try {
-        const auto cached = resolved_graph(fs::canonical(*manifest_root));
+        const auto cached = ResolvedGraph(fs::canonical(*manifest_root));
         const auto& graph = cached->graph;
         const cp::Package* owner = nullptr;
         for (const auto& [id, package] : graph.packages) {
             (void)id;
-            if (inside(file, normal(package.source_root)) &&
-                (!owner || normal(package.source_root).string().size() >
-                               normal(owner->source_root).string().size())) {
+            if (IsInside(file, NormalizeProjectPath(package.source_root)) &&
+                (!owner || NormalizeProjectPath(package.source_root).string().size() >
+                               NormalizeProjectPath(owner->source_root).string().size())) {
                 owner = &package;
             }
         }
@@ -206,8 +206,8 @@ ProjectContext project_context(const fs::path& file) {
         }
         // The open document is analyzed as the root of its own package.
         context.navigation = cached->navigation;
-        context.plan = plan_for(graph, *owner, file);
-        context.root = normal(owner->source_root);
+        context.plan = PlanFor(graph, *owner, file);
+        context.root = NormalizeProjectPath(owner->source_root);
     } catch (const cp::Error& error) {
         context.note = "project context unavailable (" + error.code + ": " + error.what() +
                        "); analyzing this file as a standalone file";
@@ -217,18 +217,18 @@ ProjectContext project_context(const fs::path& file) {
     }
     return context;
 }
-std::vector<WorkspacePackage> workspace_packages(const fs::path& manifest_root,
+std::vector<WorkspacePackage> WorkspacePackages(const fs::path& manifest_root,
                                                  const std::string& entry_name, std::string& note) {
     std::vector<WorkspacePackage> result;
     try {
-        const auto cached = resolved_graph(fs::canonical(manifest_root));
+        const auto cached = ResolvedGraph(fs::canonical(manifest_root));
         const auto& graph = cached->graph;
         for (const auto& [id, package] : graph.packages) {
             WorkspacePackage found;
             found.id = id;
-            found.source_root = normal(package.source_root);
-            found.plan = plan_for(graph, package, found.source_root / entry_name);
-            found.entry = package.entry.empty() ? fs::path{} : normal(package.entry);
+            found.source_root = NormalizeProjectPath(package.source_root);
+            found.plan = PlanFor(graph, package, found.source_root / entry_name);
+            found.entry = package.entry.empty() ? fs::path{} : NormalizeProjectPath(package.entry);
             result.push_back(std::move(found));
         }
     } catch (const cp::Error& error) {

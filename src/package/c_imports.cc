@@ -81,9 +81,9 @@ std::vector<CImportLock> CImportRows(const toml::table& data) {
   if (!list) {
     FailPackage("PKG0007", "lockfile c_import must be an array of tables");
   }
-  if (list->size() > max_c_import_lock_entries) {
+  if (list->size() > kMaxCImportLockEntries) {
     FailPackage("PKG0007", "lockfile holds at most " +
-                               std::to_string(max_c_import_lock_entries) +
+                               std::to_string(kMaxCImportLockEntries) +
                                " c_import rows");
   }
   std::set<std::pair<std::string, std::string>> seen;
@@ -123,7 +123,7 @@ std::vector<CImportLock> CImportRows(const toml::table& data) {
       bad("name must be a c-import table name");
     }
     if (entry.target.empty() ||
-        entry.target.size() > max_c_import_target_bytes ||
+        entry.target.size() > kMaxCImportTargetBytes ||
         !std::all_of(entry.target.begin(), entry.target.end(), [](char c) {
           return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' ||
                  c == '_';

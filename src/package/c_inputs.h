@@ -54,7 +54,7 @@ struct CImportLock {
   // not checked.
   bool options_unchecked = false;
 };
-inline constexpr size_t max_c_import_lock_entries = 1024;
+inline constexpr size_t kMaxCImportLockEntries = 1024;
 // G0.3 Phase 2A: declarative `[c-interop]`, `[c-interop.target.<t>]`,
 // `[c-interop.<name>]`. NOLINTNEXTLINE(bugprone-exception-escape): std::map
 // move allocates on MSVC
@@ -82,7 +82,7 @@ struct CInteropSpec {
   std::map<std::string, std::map<std::string, CInteropConfig>> named_targets;
   bool present = false;
 };
-inline constexpr size_t max_c_import_target_bytes = 64;
+inline constexpr size_t kMaxCImportTargetBytes = 64;
 // VG G3a/G3b (PK.2 / PK.2b): `[c-source.<name>]` host C / C++ library source
 // definition. Typed fields only (no arbitrary cflags / script hooks). Untrusted
 // manifest bounds below. NOLINTNEXTLINE(bugprone-exception-escape): std::map
@@ -108,20 +108,20 @@ struct CSource {
 struct CSourceLock {
   std::string name, source, git, rev, checksum, license, notice;
 };
-inline constexpr size_t max_c_sources = 32;
-inline constexpr size_t max_c_source_files = 256;
-inline constexpr size_t max_c_source_includes = 64;
-inline constexpr size_t max_c_source_defines = 128;
-inline constexpr size_t max_c_source_define_bytes = 1024;
-inline constexpr size_t max_c_source_total_bytes = size_t{64} * 1024;
-inline constexpr size_t max_c_source_lock_entries = 256;
+inline constexpr size_t kMaxCSources = 32;
+inline constexpr size_t kMaxCSourceFiles = 256;
+inline constexpr size_t kMaxCSourceIncludes = 64;
+inline constexpr size_t kMaxCSourceDefines = 128;
+inline constexpr size_t kMaxCSourceDefineBytes = 1024;
+inline constexpr size_t kMaxCSourceTotalBytes = size_t{64} * 1024;
+inline constexpr size_t kMaxCSourceLockEntries = 256;
 // Bounds on `[c-import.*]` (untrusted manifest, D985): tables, include roots,
 // defines, one define's bytes, and every c-import string together.
-inline constexpr size_t max_c_imports = 64;
-inline constexpr size_t max_c_import_includes = 64;
-inline constexpr size_t max_c_import_defines = 256;
-inline constexpr size_t max_c_import_define_bytes = 1024;
-inline constexpr size_t max_c_import_total_bytes = size_t{64} * 1024;
+inline constexpr size_t kMaxCImports = 64;
+inline constexpr size_t kMaxCImportIncludes = 64;
+inline constexpr size_t kMaxCImportDefines = 256;
+inline constexpr size_t kMaxCImportDefineBytes = 1024;
+inline constexpr size_t kMaxCImportTotalBytes = size_t{64} * 1024;
 
 }  // namespace crux::project
 

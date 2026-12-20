@@ -24,9 +24,9 @@ std::map<std::string, CSource> CSourcesFromToml(const toml::node& node) {
     FailPackage("PKG0001",
                 "[c-source] must be a table of [c-source.<name>] tables");
   }
-  if (tables->size() > max_c_sources) {
+  if (tables->size() > kMaxCSources) {
     FailPackage("PKG0001", "[c-source] holds at most " +
-                               std::to_string(max_c_sources) + " tables");
+                               std::to_string(kMaxCSources) + " tables");
   }
   size_t total = 0;
   const auto text_of = [&](const toml::node& value, const std::string& where) {
@@ -41,9 +41,9 @@ std::map<std::string, CSource> CSourcesFromToml(const toml::node& node) {
       FailPackage("PKG0001", where + " must not contain control characters");
     }
     total += s.size();
-    if (total > max_c_source_total_bytes) {
+    if (total > kMaxCSourceTotalBytes) {
       FailPackage("PKG0001", "[c-source] strings exceed " +
-                                 std::to_string(max_c_source_total_bytes) +
+                                 std::to_string(kMaxCSourceTotalBytes) +
                                  " bytes together");
     }
     return s;
@@ -107,9 +107,9 @@ std::map<std::string, CSource> CSourcesFromToml(const toml::node& node) {
             rel_path(text_of(entry, where + " subdir"), where + " subdir");
       } else if (k == "files") {
         const auto* list = entry.as_array();
-        if (!list || list->size() > max_c_source_files) {
+        if (!list || list->size() > kMaxCSourceFiles) {
           FailPackage("PKG0001", where + " files must be an array of at most " +
-                                     std::to_string(max_c_source_files) +
+                                     std::to_string(kMaxCSourceFiles) +
                                      " paths");
         }
         for (const auto& item : *list) {
@@ -118,9 +118,9 @@ std::map<std::string, CSource> CSourcesFromToml(const toml::node& node) {
         }
       } else if (k == "includes") {
         const auto* list = entry.as_array();
-        if (!list || list->size() > max_c_source_includes) {
+        if (!list || list->size() > kMaxCSourceIncludes) {
           FailPackage("PKG0001", where + " includes holds at most " +
-                                     std::to_string(max_c_source_includes) +
+                                     std::to_string(kMaxCSourceIncludes) +
                                      " dirs");
         }
         for (const auto& item : *list) {
@@ -129,9 +129,9 @@ std::map<std::string, CSource> CSourcesFromToml(const toml::node& node) {
         }
       } else if (k == "headers") {
         const auto* list = entry.as_array();
-        if (!list || list->size() > max_c_source_includes) {
+        if (!list || list->size() > kMaxCSourceIncludes) {
           FailPackage("PKG0001", where + " headers holds at most " +
-                                     std::to_string(max_c_source_includes) +
+                                     std::to_string(kMaxCSourceIncludes) +
                                      " headers");
         }
         for (const auto& item : *list) {
@@ -140,13 +140,13 @@ std::map<std::string, CSource> CSourcesFromToml(const toml::node& node) {
         }
       } else if (k == "defines") {
         const auto* defs = entry.as_table();
-        if (!defs || defs->size() > max_c_source_defines) {
+        if (!defs || defs->size() > kMaxCSourceDefines) {
           FailPackage("PKG0001",
                       where + " defines must be a table of at most " +
-                          std::to_string(max_c_source_defines) + " entries");
+                          std::to_string(kMaxCSourceDefines) + " entries");
         }
         for (const auto& [dk, dv] : *defs) {
-          if (!valid_c_symbol(dk.str())) {
+          if (!ValidCSymbol(dk.str())) {
             FailPackage("PKG0001",
                         where + " define key must be a valid C identifier");
           }
@@ -155,10 +155,10 @@ std::map<std::string, CSource> CSourcesFromToml(const toml::node& node) {
           const bool printable =
               std::all_of(val.begin(), val.end(),
                           [](char c) { return c >= ' ' && c <= '~'; });
-          if (val.size() > max_c_source_define_bytes || !printable) {
+          if (val.size() > kMaxCSourceDefineBytes || !printable) {
             FailPackage("PKG0001",
                         where + " define value must be printable ASCII (<= " +
-                            std::to_string(max_c_source_define_bytes) +
+                            std::to_string(kMaxCSourceDefineBytes) +
                             " bytes)");
           }
           cs.defines.emplace(std::string(dk.str()), val);
@@ -218,7 +218,7 @@ std::map<std::string, CSource> CSourcesFromToml(const toml::node& node) {
         }
       } else if (k == "symbol_prefix") {
         cs.symbol_prefix = text_of(entry, where + " symbol_prefix");
-        if (cs.symbol_prefix.size() > 64 || !valid_c_symbol(cs.symbol_prefix)) {
+        if (cs.symbol_prefix.size() > 64 || !ValidCSymbol(cs.symbol_prefix)) {
           FailPackage(
               "PKG0001",
               where + " symbol_prefix must be a valid C identifier (<= 64)");

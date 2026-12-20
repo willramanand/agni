@@ -95,9 +95,9 @@ void scan(const fs::path& folder, std::vector<fs::path>& manifests, std::vector<
             continue;
         }
         if (name == "agni.toml") {
-            manifests.push_back(normal(entry.path().parent_path()));
+            manifests.push_back(NormalizeProjectPath(entry.path().parent_path()));
         } else if (entry.path().extension() == ".agni" && name != workspace_entry_name) {
-            sources.push_back(normal(entry.path()));
+            sources.push_back(NormalizeProjectPath(entry.path()));
         }
     }
 }
@@ -146,7 +146,7 @@ class Builder {
             PollCancellation();
             std::string note;
             for (auto& package :
-                 workspace_packages(manifest, std::string(workspace_entry_name), note)) {
+                 WorkspacePackages(manifest, std::string(workspace_entry_name), note)) {
                 const bool inside = std::any_of(
                     job.folders.begin(), job.folders.end(),
                     [&](const fs::path& folder) { return under(package.source_root, folder); });

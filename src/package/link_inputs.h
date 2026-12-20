@@ -18,9 +18,9 @@ namespace crux::project {
 // max_project_library_bytes; `digest` = BLAKE3 hex of its bytes). `system`: the
 // other names (R6a.8 `--link-lib`). A name several packages use appears once
 // and must resolve the same way in each (PKG0001 otherwise).
-inline constexpr size_t max_library_dirs = 16, max_library_dir_bytes = 256;
-inline constexpr uintmax_t max_project_library_bytes = uintmax_t{1} << 30;
-inline constexpr size_t max_link_library_lock_entries = 256;
+inline constexpr size_t kMaxLibraryDirs = 16, kMaxLibraryDirBytes = 256;
+inline constexpr uintmax_t kMaxProjectLibraryBytes = uintmax_t{1} << 30;
+inline constexpr size_t kMaxLinkLibraryLockEntries = 256;
 struct ProjectLibrary {
   std::string name;
   std::filesystem::path file;

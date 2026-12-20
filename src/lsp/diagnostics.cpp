@@ -217,7 +217,7 @@ Json Server::diagnostics(const Analysis& analysis) const {
     // D365: so is a file under a manifest directory outside its packages' source roots.
     if (!analysis.spellings && !folders.empty() &&
         (analysis.context_note.empty() || analysis.outside_roots)) {
-        const auto path = normal(fs::path(source.path));
+        const auto path = NormalizeProjectPath(fs::path(source.path));
         if (under_folders(path, folders) && analysis.outside_roots) {
             diagnostics.push(
                 Json::object()

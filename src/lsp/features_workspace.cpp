@@ -184,7 +184,7 @@ void Server::set_folders(const Json& params) {
     folders.clear();
     size_t dropped = 0;
     for (const auto& path : paths) {
-        const auto folder = normal(path);
+        const auto folder = NormalizeProjectPath(path);
         if (std::find(folders.begin(), folders.end(), folder) != folders.end()) {
             continue;
         }
@@ -213,7 +213,7 @@ void Server::did_change_workspace_folders(const Json& params) {
         for (const auto& folder : list->items()) {
             const auto* uri = folder.is_object() ? folder.string_at("uri") : nullptr;
             if (const auto path = uri ? uri_path(*uri) : std::nullopt) {
-                action(normal(*path));
+                action(NormalizeProjectPath(*path));
             }
         }
     };
