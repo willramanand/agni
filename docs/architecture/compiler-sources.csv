@@ -756,6 +756,10 @@ src/std_snapshot.cpp,src/cache/snapshot/manifest.h,cache/snapshot,src/cache/snap
 src/std_snapshot.cpp,src/cache/snapshot/manifest.cc,cache/snapshot,src/cache/snapshot/manifest.cc,7,all,crux_frontend,split by responsibility
 src/std_snapshot.cpp,src/cache/snapshot/snapshot_writer.h,cache/snapshot,src/cache/snapshot/snapshot_writer.h,7,all,,split by responsibility
 src/std_snapshot.cpp,src/cache/snapshot/snapshot_writer.cc,cache/snapshot,src/cache/snapshot/snapshot_writer.cc,7,all,crux_frontend,split by responsibility
+src/cache/snapshot/snapshot_writer.cc,src/cache/snapshot/SnapshotWriterInternal.hpp,cache/snapshot,src/cache/snapshot/SnapshotWriterInternal.hpp,7,all,,shared types and declarations for snapshot writer units
+src/cache/snapshot/snapshot_writer.cc,src/cache/snapshot/SnapshotWriterDeps.cpp,cache/snapshot,src/cache/snapshot/SnapshotWriterDeps.cpp,7,all,crux_frontend,collect std module dependencies and classify pure instances
+src/cache/snapshot/snapshot_writer.cc,src/cache/snapshot/SnapshotWriterTables.cpp,cache/snapshot,src/cache/snapshot/SnapshotWriterTables.cpp,7,all,crux_frontend,write conformance associated item and body check tables
+src/cache/snapshot/snapshot_writer.cc,src/cache/snapshot/SnapshotWriterMerge.cpp,cache/snapshot,src/cache/snapshot/SnapshotWriterMerge.cpp,7,all,crux_frontend,merge existing snapshot entries and assemble final bytes
 src/std_snapshot.cpp,src/cache/snapshot/package_store.cc,cache/snapshot,src/cache/snapshot/package_store.cc,7,all,crux_frontend,split by responsibility
 src/std_snapshot.cpp,src/cache/snapshot/snapshot_store.cc,cache/snapshot,src/cache/snapshot/snapshot_store.cc,7,all,crux_frontend,split by responsibility
 src/main.cpp,src/driver/artifact_validation.cc,driver,src/driver/artifact_validation.cc,5,all,,Object reuse and link product validation
