@@ -42,7 +42,7 @@ endfunction()
 
 add_library(agni_count STATIC src/support/count/ParseCount.cpp)
 target_include_directories(agni_count PUBLIC src)
-target_compile_options(agni_count PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_count)
 
 add_library(agni_abi STATIC src/abi/CallingConvention.cpp)
 target_include_directories(agni_abi PUBLIC src)

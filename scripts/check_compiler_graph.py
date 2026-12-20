@@ -323,7 +323,7 @@ def check_documentation(graph, owners):
         require(doc in libraries and not libraries - expected, f"unexpected {name} linked libraries")
 
 
-def check_leaf_archive(graph, owners, target, units, probe, test_source):
+def check_leaf_archive(graph, owners, target, units, probe, test_source, consumer="crux_frontend"):
     """Keep independent value and IR targets usable without the compiler."""
     archive = graph.get(target)
     require(archive and archive["type"] == "STATIC_LIBRARY", f"missing independent {target} archive")
@@ -331,7 +331,7 @@ def check_leaf_archive(graph, owners, target, units, probe, test_source):
     for unit in units:
         require(owners.get(unit) == [target], f"{unit} must belong only to {target}")
     compare(closure(graph, target), {target}, f"{target} dependencies")
-    require(target in graph["crux_frontend"]["dependencies"], f"frontend missing {target}")
+    require(target in graph[consumer]["dependencies"], f"{consumer} missing {target}")
     require(probe in graph, f"missing {target} test")
     compare(set(graph[probe]["sources"]), {test_source}, f"{target} test sources")
     compare(closure(graph, probe), {probe, target}, f"{target} test dependencies")
@@ -348,6 +348,13 @@ def check_abi(graph, owners):
     check_leaf_archive(graph, owners, "agni_abi", {"src/abi/CallingConvention.cpp"},
                        "agni-calling-convention-tests", "tests/host/CallingConventionTests.cpp")
     require("agni_abi" in graph["crux-type-tests"]["dependencies"], "type parser missing ABI spellings")
+
+
+def check_count(graph, owners):
+    check_leaf_archive(graph, owners, "agni_count", {"src/support/count/ParseCount.cpp"},
+                       "agni-count-tests", "tests/host/ParseCountTests.cpp", "agni_concurrency")
+    for consumer in ("agni_compiler", "agni"):
+        require("agni_count" in graph[consumer]["dependencies"], f"{consumer} missing count reader")
 
 
 def check_lowering(graph, owners, rows):
@@ -624,6 +631,7 @@ def audit(build, config, src, tests, rows, windows):
     check_documentation(graph, owners)
     check_ir_builder(graph, owners)
     check_abi(graph, owners)
+    check_count(graph, owners)
     check_lowering(graph, owners, rows)
     check_partition_policy(graph, owners)
     check_partition(graph, owners)
