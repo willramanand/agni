@@ -44,8 +44,7 @@ class SessionSnapshots final : public SnapshotProvider {
   bool HopFresh(const ModuleExportHop& hop, const std::filesystem::path& path,
                 int64_t now_ns) const override;
   void MarkStale() override;
-  void Attach(size_t index,
-              std::shared_ptr<DeferredModuleLinks> links) override;
+  void Attach(size_t index, ModuleLinks links) override;
   void Trim(size_t size) override;
   void Finish(Program& program, DiscoveredRoutes& routes) override;
 

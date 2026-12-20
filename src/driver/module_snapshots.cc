@@ -101,7 +101,10 @@ bool SessionSnapshots::Read(bool is_std, const std::string& package,
     return false;
   }
   auto source = std::make_unique<Source>();
-  auto links = std::make_shared<DeferredModuleLinks>();
+  ModuleLinks links(
+      new DeferredModuleLinks{},
+      DeleteModuleLinks{
+          [](DeferredModuleLinks* payload) noexcept { delete payload; }});
   if (!bundle->DecodeUnit(*index, canonical, *source, destination.module,
                           destination.inactive, links->fixups)) {
     destination.stale = true;
@@ -163,8 +166,7 @@ bool SessionSnapshots::HopFresh(const ModuleExportHop& hop,
 void SessionSnapshots::MarkStale() {
   if (hydration_) hydration_->any_stale_on_disk = true;
 }
-void SessionSnapshots::Attach(size_t index,
-                              std::shared_ptr<DeferredModuleLinks> links) {
+void SessionSnapshots::Attach(size_t index, ModuleLinks links) {
   if (hydration_->unit_fixups.size() <= index)
     hydration_->unit_fixups.resize(index + 1);
   hydration_->unit_fixups[index] = std::move(links->fixups);

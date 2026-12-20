@@ -25,12 +25,19 @@ namespace crux {
 // Only the producing session interprets these references. A prefetch worker
 // can discard its own result, but only the serial walk can attach it.
 struct DeferredModuleLinks;
+// Move-only from worker to walk. Destruction stays with the originating
+// provider, including when an unused candidate is dropped.
+struct DeleteModuleLinks {
+  void (*release)(DeferredModuleLinks*) noexcept = nullptr;
+  void operator()(DeferredModuleLinks* links) const noexcept { release(links); }
+};
+using ModuleLinks = std::unique_ptr<DeferredModuleLinks, DeleteModuleLinks>;
 
 struct SnapshotDestination {
   std::unique_ptr<Source>& source;
   Module& module;
   std::vector<Span>& inactive;
-  std::shared_ptr<DeferredModuleLinks>& links;
+  ModuleLinks& links;
   FileStatMeta& stat;
   bool& stale;
 };
@@ -62,8 +69,7 @@ struct SnapshotProvider {
 
   // Walk order determines fixup indices, including rollback after an error.
   virtual void MarkStale() = 0;
-  virtual void Attach(size_t index,
-                      std::shared_ptr<DeferredModuleLinks> links) = 0;
+  virtual void Attach(size_t index, ModuleLinks links) = 0;
   virtual void Trim(size_t size) = 0;
   virtual void Finish(Program& program, DiscoveredRoutes& routes) = 0;
 

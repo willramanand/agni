@@ -187,7 +187,7 @@ class Loader final {
         bool from_snapshot = false;
         bool snapshot_stale = false;
         std::vector<Span> inactive_spans;
-        std::shared_ptr<DeferredModuleLinks> fixups;
+        ModuleLinks fixups;
     };
     template <typename T> struct Answer {
         T value{};
@@ -203,7 +203,7 @@ class Loader final {
         bool stopped = false; // validate / lex / parse threw Stop (diagnostics in source)
         bool from_snapshot = false;
         std::vector<Span> inactive_spans;
-        std::shared_ptr<DeferredModuleLinks> fixups;
+        ModuleLinks fixups;
         bool target_selected = false;
         std::string selected_package;
     };
@@ -1327,7 +1327,7 @@ class Loader final {
             std::unique_ptr<Source> snap_src;
             Module snap_mod;
             std::vector<Span> snap_inactive;
-            std::shared_ptr<DeferredModuleLinks> snap_fixups;
+            ModuleLinks snap_fixups;
             FileStatMeta snap_stat{};
             bool snap_stale = false;
             if (snapshots.Read(shipped_std, package_id, path, {snap_src, snap_mod, snap_inactive, snap_fixups, snap_stat, snap_stale})) {
@@ -1764,7 +1764,7 @@ class Loader final {
                     std::unique_ptr<Source> snap_src;
                     Module snap_mod;
                     std::vector<Span> snap_inactive;
-                    std::shared_ptr<DeferredModuleLinks> snap_fixups;
+                    ModuleLinks snap_fixups;
                     FileStatMeta snap_stat{};
                     bool snap_stale = false;
                     if (snapshots.Read(req.shipped_std, req.package_id, path, {snap_src, snap_mod, snap_inactive, snap_fixups, snap_stat, snap_stale})) {
