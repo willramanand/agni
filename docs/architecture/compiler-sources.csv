@@ -1061,3 +1061,5 @@ src/checker.cpp,src/sema/generics/bindings.h,sema,src/sema/generics/bindings.h,6
 src/checker.cpp,src/sema/generics/bindings.cc,sema,src/sema/generics/bindings.cc,6,all,crux_frontend,map partial and fully bound type parameters through signatures and instances
 src/checker.cpp,src/sema/generics/const_evaluation.h,sema,src/sema/generics/const_evaluation.h,6,all,,bind generic const evaluation to substitution and checked IR layout
 src/checker.cpp,src/sema/generics/const_evaluation.cc,sema,src/sema/generics/const_evaluation.cc,6,all,crux_frontend,bind generic const evaluation to substitution and checked IR layout
+src/checker.cpp,src/sema/types/length_folding.h,sema,src/sema/types/length_folding.h,6,all,,fold and substitute array lengths with checked arithmetic and arena-safe placeholders
+src/checker.cpp,src/sema/types/length_folding.cc,sema,src/sema/types/length_folding.cc,6,all,crux_frontend,fold and substitute array lengths with checked arithmetic and arena-safe placeholders
