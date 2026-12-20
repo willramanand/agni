@@ -4,6 +4,7 @@
 #include <chrono>
 #include <filesystem>
 #include <iostream>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -103,7 +104,7 @@ BuildPlan::BuildPlan(const ProjectBuild& session, CompileTask job)
                    : (build.root / ".agni" / "compiler");
 
   if ((build.command == "build" || build.command == "run") && !build.checking &&
-      !fuzz && !task.is_unit_tests && !task.is_bench_build && !task.skip_run) {
+      !fuzz && task.kind == CompileKind::kProgram && !task.skip_run) {
     publication.copy_to = build.effective_copy_to;
   }
   PrepareOutputs();
@@ -120,10 +121,9 @@ void BuildPlan::PrepareOutputs() {
   }
   // RF2.a2: the root's `[lib]` kind on `agni build` (never the test/bench
   // runners).
-  library_kind =
-      build.command == "build" && !task.is_unit_tests && !task.is_bench_build
-          ? entry.lib_kind
-          : std::string();
+  library_kind = build.command == "build" && task.kind == CompileKind::kProgram
+                     ? entry.lib_kind
+                     : std::string();
   if (library_kind == "reloadable" && options.build.release) {
     throw project::Error(
         "PKG0001",
@@ -238,8 +238,9 @@ void BuildPlan::ResolveProfile() {
   // no-op check.
   sanitize_key =
       fuzz ? sanitize_set + " target=" + build.fuzz_target : sanitize_set;
-  if (task.is_unit_tests || task.is_bench_build) {
-    const std::string tag = task.is_bench_build ? "bench" : "test";
+  if (task.kind != CompileKind::kProgram) {
+    const std::string tag =
+        task.kind == CompileKind::kBenchmarks ? "bench" : "test";
     sanitize_key += sanitize_key.empty() ? tag : " " + tag;
     // Modules nothing imports still run their tests/benches: the compiler loads
     // each as well.
@@ -445,7 +446,7 @@ void BuildPlan::ProbeCache(CompileResult& out) {
   // no compiler. RF2.d.5: a gated build never takes the fast path (the compiler
   // refuses it too): the previous, ungated build never ran the gate.
   const bool panic_gated =
-      !task.is_unit_tests && !task.is_bench_build && !fuzz &&
+      task.kind == CompileKind::kProgram && !fuzz &&
       !(options.build.deny_panic_from.empty() ? entry.lib_deny_panic_from
                                               : options.build.deny_panic_from)
            .empty();
@@ -587,7 +588,7 @@ void BuildPlan::InvokeCompiler(CompileResult& out) {
     command.push_back("--fuzz-target=" + build.fuzz_target);
   }
   // RF2.d.5 (F-040): the panic gate, flags first, else the root's [lib] fields.
-  if (!task.is_unit_tests && !task.is_bench_build && !fuzz) {
+  if (task.kind == CompileKind::kProgram && !fuzz) {
     const bool flags = !options.build.deny_panic_from.empty();
     const auto& entries =
         flags ? options.build.deny_panic_from : entry.lib_deny_panic_from;
@@ -610,8 +611,9 @@ void BuildPlan::InvokeCompiler(CompileResult& out) {
       command.insert(command.end(), {"--emit-header", header});  // RF2.b1
     }
   }
-  if (task.is_unit_tests || task.is_bench_build) {
-    command.push_back(task.is_bench_build ? "--bench" : "--test");
+  if (task.kind != CompileKind::kProgram) {
+    command.push_back(task.kind == CompileKind::kBenchmarks ? "--bench"
+                                                            : "--test");
     if (!test_modules.empty()) {
       std::string listed;
       for (const auto& name : test_modules) {
@@ -667,7 +669,7 @@ void BuildPlan::PublishAndRun(CompileResult& out) const {
                       {entry.entry, cache_root, opt, sanitize_key,
                        effective_lto, effective_dev_shared_deps},
                       out.copied_artifacts);
-  if (task.is_unit_tests || task.is_bench_build || task.skip_run) {
+  if (task.kind != CompileKind::kProgram || task.skip_run) {
     out.exit_code = 0;
     return;  // L3 / G1b / test-bundle: caller drives the binary
   }
@@ -687,5 +689,23 @@ CompileResult ProjectBuild::Compile(CompileTask task) const {
   }
   plan.PublishAndRun(out);
   return out;
+}
+
+int ProjectBuild::CompilePrimary(ProjectReport& report,
+                                 const project::FeatureSets& features,
+                                 fs::path destination, CompileKind kind) const {
+  auto local = Compile({.graph = package_graph,
+                        .active_features = features,
+                        .destination = std::move(destination),
+                        .kind = kind});
+  report.compiler = std::move(local.compiler);
+  report.program = std::move(local.program);
+  report.phases.insert(report.phases.end(),
+                       std::make_move_iterator(local.phases.begin()),
+                       std::make_move_iterator(local.phases.end()));
+  if (command == "build" || command == "run") {
+    report.copied_artifacts = std::move(local.copied_artifacts);
+  }
+  return local.exit_code;
 }
 }  // namespace crux::cli

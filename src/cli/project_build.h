@@ -23,6 +23,7 @@ namespace crux::cli {
 struct CompileResult;
 struct CompilerTransport;
 struct ProjectOptions;
+struct ProjectReport;
 
 #ifdef _WIN32
 inline constexpr char kExecutableSuffix[] = ".exe";
@@ -30,13 +31,14 @@ inline constexpr char kExecutableSuffix[] = ".exe";
 inline constexpr char kExecutableSuffix[] = "";
 #endif
 
+enum class CompileKind { kProgram, kUnitTests, kBenchmarks };
+
 // One worker owns the destination and constructs its own command and output.
 struct CompileTask {
   const project::Graph& graph;
   const project::FeatureSets& active_features;
   std::filesystem::path destination;
-  bool is_unit_tests = false;
-  bool is_bench_build = false;
+  CompileKind kind = CompileKind::kProgram;
   bool suppress_tty_progress = false;
   std::uint32_t daemon_pool_slot = 0;
   bool skip_run = false;
@@ -67,6 +69,11 @@ struct ProjectBuild {
   const CompilerTransport& transport;
 
   CompileResult Compile(CompileTask task) const;
+  // Record the entry package's compilation on the driver thread. Test
+  // workers use Compile directly and return their individual results.
+  int CompilePrimary(ProjectReport& report,
+                     const project::FeatureSets& features,
+                     std::filesystem::path destination, CompileKind kind) const;
 };
 }  // namespace crux::cli
 

@@ -1544,15 +1544,14 @@ void print_test_summary(
 // count) followed by `@test::serial` tests on one worker; a panic ends that child process, which
 // continues with the remaining indices of its batch. Nonzero = build failure (emitted;
 // `report.unit_ran` false) or failed test (emitted only with `opts.emit_failure`).
-template <class Compile>
-int run_unit_tests(crux::cli::ProjectReport& report, Compile& compile, bool& unit_tests, const fs::path& build_root,
-                   bool release, const UnitTestOptions& opts) {
+int run_unit_tests(crux::cli::ProjectReport& report, const crux::cli::ProjectBuild& build,
+                   const cp::FeatureSets& features, const fs::path& build_root, bool release,
+                   const UnitTestOptions& opts) {
     const auto& entry = report.graph->packages.at(report.graph->entry);
     const auto binary = build_root / (release ? "release" : "dev") / "tests" /
                         (entry.name + "-tests" + crux::cli::kExecutableSuffix);
-    unit_tests = true;
-    const int built = compile(*report.graph, binary);
-    unit_tests = false;
+    const int built =
+        build.CompilePrimary(report, features, binary, crux::cli::CompileKind::kUnitTests);
     if (built) {
         report.Emit(built);
         return built;
@@ -2000,16 +1999,15 @@ double bench_median(std::vector<double> vals) {
     const size_t n = vals.size();
     return (n % 2 == 1) ? vals[n / 2] : 0.5 * (vals[n / 2 - 1] + vals[n / 2]);
 }
-template <class Compile>
-int run_benchmarks(crux::cli::ProjectReport& report, Compile& compile, bool& bench_build, const fs::path& build_root,
-                   bool release, const std::string& filter, const fs::path& save_path,
-                   const fs::path& ab_path, const std::optional<double>& max_ratio) {
+int run_benchmarks(crux::cli::ProjectReport& report, const crux::cli::ProjectBuild& build,
+                   const cp::FeatureSets& features, const fs::path& build_root, bool release,
+                   const std::string& filter, const fs::path& save_path, const fs::path& ab_path,
+                   const std::optional<double>& max_ratio) {
     const auto& entry = report.graph->packages.at(report.graph->entry);
     const auto binary = build_root / (release ? "release" : "dev") / "bench" /
                         (entry.name + "-bench" + crux::cli::kExecutableSuffix);
-    bench_build = true;
-    const int built = compile(*report.graph, binary);
-    bench_build = false;
+    const int built =
+        build.CompilePrimary(report, features, binary, crux::cli::CompileKind::kBenchmarks);
     if (built) {
         report.Emit(built);
         return built;
@@ -2217,7 +2215,6 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             throw cp::Error("PKG0901", "target is unavailable in this native host toolchain: " +
                                            options.build.target);
         }
-        const bool executable_command = report.command == "build" || report.command == "run";
         options.ValidateForCommand(report);
         std::string effective_cache_dir = options.build.cache_dir;
         if (effective_cache_dir.empty()) {
@@ -2536,9 +2533,6 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 }
             }
         }
-        // L3 (D639): set while compile() builds or checks the `--test` or `--bench` binary.
-        bool unit_tests = options.check.check_tests;
-        bool bench_build = false;
         std::mutex verbose_mu;
         const CompilerTransport transport{
             .compiler = compiler,
@@ -2571,22 +2565,6 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             .fuzz_directory = fuzz_directory,
             .fuzz_target = fuzz_target,
             .transport = transport,
-        };
-        auto compile = [&](const cp::Graph& graph, fs::path destination) {
-            auto local = project_build.Compile({.graph = graph,
-                                                .active_features = feature_sets,
-                                                .destination = std::move(destination),
-                                                .is_unit_tests = unit_tests,
-                                                .is_bench_build = bench_build});
-            const int code = local.exit_code;
-            report.compiler = std::move(local.compiler);
-            report.program = std::move(local.program);
-            report.phases.insert(report.phases.end(), std::make_move_iterator(local.phases.begin()),
-                                 std::make_move_iterator(local.phases.end()));
-            if (executable_command) {
-                report.copied_artifacts = std::move(local.copied_artifacts);
-            }
-            return code;
         };
         auto run_conventions = [&](const cp::Graph& graph, int& exit_code) -> bool {
             if (exit_code != 0 || !options.check.check_conventions) {
@@ -2747,8 +2725,9 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             // Unit-test failures (not a failed build) let the tests/*.agni programs run too, unless
             // `--fail-fast`; every failure is then reported once, at the end.
             size_t unit_failed = 0;
-            if (const int code = run_unit_tests(report, compile, unit_tests, effective_build_root,
-                                                options.build.release, test_options)) {
+            if (const int code =
+                    run_unit_tests(report, project_build, feature_sets, effective_build_root,
+                                   options.build.release, test_options)) {
                 if (options.test.fail_fast || !report.unit_ran) {
                     return code;
                 }
@@ -3155,7 +3134,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         }
         if (report.command == "bench") {
             return run_benchmarks(
-                report, compile, bench_build, effective_build_root, options.build.release,
+                report, project_build, feature_sets, effective_build_root, options.build.release,
                 test_filter,
                 options.bench.save.empty() ? fs::path() : fs::absolute(options.bench.save),
                 options.bench.ab.empty() ? fs::path() : fs::absolute(options.bench.ab),
@@ -3217,7 +3196,9 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             return fixes.RunFix(options.dry_run, options.fix.codes, options.check.check_tests,
                                 fix_test_graphs, fix_test_feature_sets, report);
         }
-        int code = compile(*report.graph, options.build.output);
+        int code = project_build.CompilePrimary(report, feature_sets, options.build.output,
+                                                options.check.check_tests ? CompileKind::kUnitTests
+                                                                          : CompileKind::kProgram);
         std::string check_fail_diag, check_fail_msg;
         if (code == 0 && check_or_lint && (options.check.check_tests || options.check.lint_check)) {
             const auto test_files = collect_tests_cx();
