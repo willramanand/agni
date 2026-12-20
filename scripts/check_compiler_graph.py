@@ -486,6 +486,8 @@ def check_veyl(graph, owners, rows):
         "crux_frontend": set(),
         "crux-cancel-tests": set(),
         "crux_tool": {"agni_veyl_cache", "agni_veyl_navigation"},
+        "agni_lsp": {"agni_veyl_cache", "agni_veyl_navigation"},
+        "crux-fuzz-lsp": {"agni_veyl_cache", "agni_veyl_navigation"},
         "agni_package": {"agni_veyl_cache"},
         "agni-package-resolution-tests": {"agni_veyl_cache"},
         "agni_veyl_navigation": {"agni_veyl_cache", "agni_veyl_navigation"},
@@ -494,11 +496,14 @@ def check_veyl(graph, owners, rows):
         reachable = closure(linked, consumer)
         compare(reachable.intersection(groups), permitted, f"{consumer} Veyl dependencies")
         package_only = consumer in {"agni_package", "agni-package-resolution-tests"}
-        if package_only:
+        editor = consumer in {"agni_lsp", "crux-fuzz-lsp"}
+        if editor:
+            require("agni_lsp" in reachable and "agni_doc" in reachable, f"{consumer} bypasses the editor")
+        if package_only or editor:
             require("agni_package" in reachable, f"{consumer} bypasses the package library")
             require(not reachable.intersection({"agni_formatter_objects", "agni_formatter", "agni_bootstrap"}),
                     f"{consumer} requires the formatter or bootstrap compiler")
-        frontend_only = package_only or consumer in {
+        frontend_only = package_only or editor or consumer in {
             "crux_frontend", "crux-cancel-tests", "agni_veyl_navigation", "veyl-symbol-tests"}
         if frontend_only:
             require(not reachable.intersection({"crux_codegen", "agni_fast_x64", "agni_link", "agni_llvm",
@@ -510,7 +515,7 @@ def check_veyl(graph, owners, rows):
                         f"{consumer} reaches LLVM via {target}")
             for library in graph[target]["libraries"]:
                 name = library.replace("\\", "/").strip('"').split("/")[-1]
-                if package_only:
+                if package_only or editor:
                     require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:agni_fmt|crux_tool)(?:\.(?:lib|a|so))?",
                                              name, re.I), f"{consumer} links {name}")
                 match = re.fullmatch(r"(?:-l:?)?(?:lib)?(agni_veyl_\w+|crux_codegen|agni_fast_x64|agni_link|agni_llvm|llvm\w*)"

@@ -102,6 +102,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 "agni_veyl_project": ["deployment.cc", "project_build.cc"],
                 "crux_frontend": [], "crux-cancel-tests": [], "crux_codegen": [], "veyl-symbol-tests": [],
                 "agni_package": [], "agni-package-resolution-tests": [],
+                "agni_lsp": [], "crux-fuzz-lsp": [], "agni_doc": [],
             }.items():
                 sources = ["src/integrations/veyl/" + f for f in files]
                 graph[name] = dict(sources=sources, dependencies=[], libraries=[])
@@ -116,7 +117,9 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             graph["veyl-symbol-tests"]["dependencies"].append("agni_veyl_symbols")
             graph["agni_package"]["dependencies"].append("agni_veyl_cache")
             graph["agni-package-resolution-tests"]["dependencies"].append("agni_package")
-            graph["crux_tool"]["dependencies"].extend(["agni_veyl_navigation", "agni_package"])
+            graph["agni_lsp"]["dependencies"].extend(["agni_veyl_navigation", "agni_package", "agni_doc"])
+            graph["crux-fuzz-lsp"]["dependencies"].append("agni_lsp")
+            graph["crux_tool"]["dependencies"].extend(["agni_lsp", "agni_package"])
             graph["agni"]["dependencies"].extend(["agni_veyl_project", "agni_veyl_symbols"])
             for driver in ("agni", "agni_bootstrap"):
                 graph[driver]["dependencies"].append("agni_veyl_export")
@@ -137,6 +140,10 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 ("agni_package", "dependencies", "crux_codegen"),
                 ("agni-package-resolution-tests", "dependencies", "crux_tool"),
                 ("agni-package-resolution-tests", "libraries", "C:/build/LLVM.lib"),
+                ("agni_lsp", "dependencies", "agni_compiler"),
+                ("agni_lsp", "dependencies", "agni_veyl_project"),
+                ("crux-fuzz-lsp", "dependencies", "crux_tool"),
+                ("crux-fuzz-lsp", "libraries", "-l:libagni_fmt.a"),
                 ("agni_package", "libraries", "-l:libagni_fmt.a"),
                 ("agni-package-resolution-tests", "libraries", "C:/build/crux_tool.lib"),
                 ("agni_veyl_cache", "sources", "src/integrations/veyl/deployment.cc")):
