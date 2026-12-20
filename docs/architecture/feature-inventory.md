@@ -82,7 +82,7 @@ on matching Windows x64 and Linux x64 hosts.
    related diagnostics that other suites exercise. Reserved codes
    remain separate.
 4. Run `python -I scripts/gen_features.py` from the repository root and
-   commit the updated [embedded data](../../src/feature_inventory.inc),
+   commit the updated [embedded data](../../src/language/feature_inventory.inc),
    [README](../../README.md) and
    [specification appendix](../Agni_Language_Spec.md#implementation-status).
    The compiler needs no installed TOML file or generator.

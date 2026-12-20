@@ -287,7 +287,7 @@ class ChangedScope(unittest.TestCase):
         self.assertEqual(self.scope_after("src/info/version.h.in"), [self.sources[1]])
 
     def test_generated_table_producer(self):
-        self.fixture({"src/a.cpp": '#include "feature_inventory.inc"', "src/feature_inventory.inc": ""})
+        self.fixture({"src/a.cpp": '#include "language/feature_inventory.inc"', "src/language/feature_inventory.inc": ""})
         self.assertEqual(self.scope_after("features.toml"), [self.sources[0]])
 
     def test_template_has_its_own_dependency(self):

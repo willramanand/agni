@@ -119,7 +119,7 @@ src/doc/model.cpp,src/doc/model.cpp,doc,src/doc/model.cc,3,all,crux_frontend,rel
 src/doc/model.hpp,src/doc/model.hpp,doc,src/doc/model.h,3,all,,relocate or retain
 src/doc/nonprintable.inc,src/doc/nonprintable.inc,doc,src/doc/nonprintable.inc,3,all,,move generator output and regenerate
 src/doc/source_texts.hpp,src/doc/source_texts.hpp,doc,src/doc/source_texts.h,3,all,,relocate or retain
-src/feature_inventory.inc,src/feature_inventory.inc,language,src/language/feature_inventory.inc,3,all,,move generator output and regenerate
+src/feature_inventory.inc,src/language/feature_inventory.inc,language,src/language/feature_inventory.inc,3,all,,move generator output and regenerate
 src/file_system.cpp,src/platform/files.cc,platform,src/platform/files.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/format_main.cpp,src/format_main.cpp,format,src/format/format_command.cc,5,all,crux_tool,relocate or retain
 src/formatter.cpp,src/formatter.cpp,format,src/format/formatter.cc,5,all,crux_frontend,relocate or retain

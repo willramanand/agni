@@ -9,7 +9,7 @@
 #include "cli_help.hpp"
 #include "config.hpp"
 #include "driver/file_request.h"
-#include "feature_inventory.inc"
+#include "language/feature_inventory.inc"
 #include "noop.hpp"
 #include "protocol/json_string.h"
 #include "source/source_file.h"

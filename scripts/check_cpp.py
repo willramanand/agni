@@ -175,8 +175,8 @@ def changed_paths(ref, root):
 # Outputs in the build directory use logical names across all configurations.
 BUILD_HEADERS = {"build_id.hpp", "config.hpp", "natvis.inc", "runtime_objects.inc", "agni_fmt.h"}
 TABLE_INPUTS = {
-    "features.toml": ("src/feature_inventory.inc",),
-    "scripts/gen_features.py": ("src/feature_inventory.inc",),
+    "features.toml": ("src/language/feature_inventory.inc",),
+    "scripts/gen_features.py": ("src/language/feature_inventory.inc",),
     "scripts/gen_diagnostic_index.py": ("src/diagnostic_chapters.inc",),
     "src/diagnostic_index.inc": ("src/diagnostic_chapters.inc",),
     "scripts/gen_nonprintable.py": ("src/doc/nonprintable.inc",),

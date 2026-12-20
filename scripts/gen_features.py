@@ -182,7 +182,7 @@ def generate(data, check=True):
     validate(data)
     readme = ROOT / "README.md"
     spec = ROOT / "docs/Agni_Language_Spec.md"
-    outputs = {ROOT / "src/feature_inventory.inc": header(data),
+    outputs = {ROOT / "src/language/feature_inventory.inc": header(data),
                readme: table(readme, summary(data)), spec: table(spec, appendix(data))}
     for path, text in outputs.items():
         if check:
