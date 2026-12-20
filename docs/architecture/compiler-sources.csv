@@ -50,6 +50,8 @@ src/capability_graph.cpp,src/sema/capability/FormulaGraph.hpp,sema,src/sema/capa
 src/capability_graph.cpp,src/sema/capability/FormulaGraph.cpp,sema,src/sema/capability/FormulaGraph.cpp,6,all,crux_frontend,hash-consed capability formula DAG evaluation and canonicalization
 src/capability_graph.cpp,src/sema/capability/InstanceTraits.hpp,sema,src/sema/capability/InstanceTraits.hpp,6,all,,instance capability trait derivation direct settling and structural marker checks
 src/capability_graph.cpp,src/sema/capability/InstanceTraits.cpp,sema,src/sema/capability/InstanceTraits.cpp,6,all,crux_frontend,instance capability trait derivation direct settling and structural marker checks
+src/capability_graph.cpp,src/sema/capability/TemplateFormulas.hpp,sema,src/sema/capability/TemplateFormulas.hpp,6,all,,SCC ordering and generic template capability formula construction
+src/capability_graph.cpp,src/sema/capability/TemplateFormulas.cpp,sema,src/sema/capability/TemplateFormulas.cpp,6,all,crux_frontend,SCC ordering and generic template capability formula construction
 src/capability_graph.hpp,src/capability_graph.hpp,sema,src/sema/capability_graph.h,6,all,,relocate or retain
 src/checker.cpp,src/checker.cpp,sema,src/sema/check_program.cc,6,all,crux_frontend,split by responsibility
 src/checker.cpp,src/sema/context.h,sema,src/sema/context.h,6,all,,separate declaration lookup from check lifetime
