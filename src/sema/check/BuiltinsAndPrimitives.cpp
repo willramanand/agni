@@ -571,8 +571,8 @@ bool Checker::imported_constant_receiver(const Expr& e) {
         selected->second.find('.') != std::string::npos) {
         return false;
     }
-    const auto found = FindConstant(*selected->first, selected->second);
-    return found && *found;
+    return LookupConstantOrAbort(*selected->first, selected->second) !=
+           nullptr;
 }
 bool Checker::constant_receiver(const std::string& text) {
     bool raw = false;

@@ -147,7 +147,8 @@ void RunParityCheck(size_t jobs, std::string& out_serialized) {
 
   // A diagnostic can stop the serial prefix before any unit is ready for
   // workers.
-  Require(PlanBodyTasks(fix.program, {}, 1000, 64, true)->empty(),
+  const auto empty_plan = PlanBodyTasks(fix.program, {}, 1000, 64, true);
+  Require(empty_plan.has_value() && empty_plan->empty(),
           "an empty active batch must not schedule uninitialized units");
 
   // Reverse unit order deliberately passed in to verify PlanBodyTasks

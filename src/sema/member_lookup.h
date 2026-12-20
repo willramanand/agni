@@ -34,6 +34,8 @@ const Interface* FindWrittenInterface(Program& program, Unit& unit,
 
 std::expected<const Constant*, std::string> FindConstant(
     const Module& module, const std::string& name);
+const Constant* LookupConstantOrAbort(const Module& module,
+                                      const std::string& name);
 const Interface* ReferenceInterface(Program& program, Unit& unit,
                                     const Type& written, Span span);
 const Interface* InterfaceOf(const Program& program, const Type& referent);

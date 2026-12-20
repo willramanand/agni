@@ -1,7 +1,9 @@
 #include "sema/member_lookup.h"
 
-#include <optional>
+#include <cstdio>
+#include <cstdlib>
 #include <expected>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -138,6 +140,17 @@ std::expected<const Constant*, std::string> FindConstant(
   return found == module.constant_index->end()
              ? nullptr
              : &module.constants[found->second];
+}
+
+const Constant* LookupConstantOrAbort(const Module& module,
+                                      const std::string& name) {
+  const auto lookup = FindConstant(module, name);
+  if (!lookup) {
+    std::fprintf(stderr, "internal error: %s\n", lookup.error().c_str());
+    std::fflush(stderr);
+    std::abort();
+  }
+  return *lookup;
 }
 
 namespace {

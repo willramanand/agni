@@ -1,9 +1,8 @@
 #include "sema/surface/describe.h"
 
 #include <cstddef>
-#include <cstdio>
-#include <cstdlib>
 #include <cstdint>
+#include <expected>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,7 +23,8 @@
 
 namespace crux {
 
-SplitInterfaceText DescribeInterface(const Program& program, size_t unit_idx) {
+std::expected<SplitInterfaceText, std::string> DescribeInterface(
+    const Program& program, size_t unit_idx) {
   const Module& module = program.units[unit_idx]->module;
   SplitInterfaceText parts;
   parts.decl.reserve(256 + module.functions.size() * 64 +
@@ -623,10 +623,7 @@ SplitInterfaceText DescribeInterface(const Program& program, size_t unit_idx) {
   parts.decl += "reexports\n";
   const auto reexports = imported_symbol_identities(program, unit_idx, true);
   if (!reexports) {
-    std::fputs("internal error: invalid import index in surface description\n",
-               stderr);
-    std::fflush(stderr);
-    std::abort();
+    return std::unexpected(reexports.error());
   }
   parts.decl += *reexports;
   return parts;

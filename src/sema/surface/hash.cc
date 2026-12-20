@@ -35,11 +35,14 @@ Digest HashSurfaceFacet(std::string_view domain, std::string_view text) {
   return hasher.GetDigest();
 }
 
-SplitSurfaceHash ComputeUnitSplitSurfaceHash(const Program& program,
-                                             size_t unit) {
+std::expected<SplitSurfaceHash, std::string> ComputeUnitSplitSurfaceHash(
+    const Program& program, size_t unit) {
   const auto parts = DescribeInterface(program, unit);
-  return compute_split_surface_hash(parts.decl, parts.layout,
-                                    parts.borrow_export, parts.inline_body);
+  if (!parts) {
+    return std::unexpected(parts.error());
+  }
+  return compute_split_surface_hash(parts->decl, parts->layout,
+                                    parts->borrow_export, parts->inline_body);
 }
 
 bool ComputeModuleReplaceBit(const Module& module) {
@@ -281,7 +284,12 @@ std::expected<void, std::string> PrepareUnitSurface(
   const auto& here = *program.units[at];
   const auto& module = here.module;
   const std::string surface = interface_text(module);
-  out.split = ComputeUnitSplitSurfaceHash(program, at);
+  const auto split_res = ComputeUnitSplitSurfaceHash(program, at);
+  if (!split_res) {
+    out.error = split_res.error();
+    return std::unexpected(out.error);
+  }
+  out.split = *split_res;
   out.replace_bit = ComputeModuleReplaceBit(module);
   out.fp = {fingerprint(surface), surface.size()};
   const auto reexports_res = imported_symbol_identities(program, at, true);
@@ -484,7 +492,11 @@ interface_surface_hash(const Program& program, size_t unit) {
     const auto surface = interface_text(module);
     surfaces.interface_fingerprints[at] = {fingerprint(surface),
                                            surface.size()};
-    surfaces.split_hashes[at] = ComputeUnitSplitSurfaceHash(program, at);
+    const auto split_res = ComputeUnitSplitSurfaceHash(program, at);
+    if (!split_res) {
+      return std::unexpected(split_res.error());
+    }
+    surfaces.split_hashes[at] = *split_res;
     surfaces.replace_bits[at] = ComputeModuleReplaceBit(module) ? 1 : 0;
     const auto reexports_res = imported_symbol_identities(program, at, true);
     if (!reexports_res) {

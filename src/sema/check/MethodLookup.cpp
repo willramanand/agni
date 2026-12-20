@@ -829,12 +829,11 @@ size_t Checker::qualified_value_end(const std::string& name) {
     if (dot == std::string::npos) {
         return std::string::npos;
     }
-    if (const auto full = FindConstant(*target, member); full && *full) {
+    if (LookupConstantOrAbort(*target, member)) {
         return std::string::npos;
     }
     const auto base = member.substr(0, dot);
-    const auto base_const = FindConstant(*target, base);
-    const bool value = (base_const && *base_const) ||
+    const bool value = LookupConstantOrAbort(*target, base) ||
                        std::ranges::any_of(target->globals, [&](const auto& g) {
                            return g.is_static && g.name == base;
                        });
@@ -976,8 +975,7 @@ bool Checker::associated_constant(Expr& e, bool index) {
         e.mutable_place = false;
         return true;
     }
-    const auto lookup = FindConstant(module, e.text);
-    const Constant* found = lookup ? *lookup : nullptr;
+    const Constant* found = LookupConstantOrAbort(module, e.text);
     if (!found) {
         return false;
     }

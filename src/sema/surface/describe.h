@@ -2,6 +2,7 @@
 #define AGNI_SRC_SEMA_SURFACE_DESCRIBE_H_
 
 #include <cstddef>
+#include <expected>
 #include <string>
 
 namespace crux {
@@ -16,7 +17,8 @@ struct SplitInterfaceText {
 };
 
 // Spell the four separately invalidated facets in their persisted byte order.
-SplitInterfaceText DescribeInterface(const Program& program, size_t unit);
+std::expected<SplitInterfaceText, std::string> DescribeInterface(
+    const Program& program, size_t unit);
 
 }  // namespace crux
 

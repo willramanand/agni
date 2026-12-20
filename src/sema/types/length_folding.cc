@@ -251,8 +251,7 @@ std::optional<Wide> FindCheckedIntConstant(Program& program, Unit& unit,
     target = selected->first;
     member = selected->second;
   } else if (name.find('.') != std::string::npos) {
-    const auto local_const = FindConstant(unit.module, name);
-    if (!local_const || !*local_const) {
+    if (!LookupConstantOrAbort(unit.module, name)) {
       if (!require_found) {
         return std::nullopt;
       }
@@ -264,8 +263,8 @@ std::optional<Wide> FindCheckedIntConstant(Program& program, Unit& unit,
     // R4-11: a concrete conformance's `const S.N` is a module constant named
     // "S.N".
   }
-  if (const auto lookup = FindConstant(*target, member); lookup && *lookup) {
-    const Constant& constant = **lookup;
+  if (const Constant* found = LookupConstantOrAbort(*target, member)) {
+    const Constant& constant = *found;
     if (target != &unit.module && !constant.public_symbol) {
       source.fail(diagnostic_rules::with_subject(
           source, "E0111",
