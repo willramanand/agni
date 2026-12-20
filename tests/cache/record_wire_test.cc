@@ -9,6 +9,8 @@
 #include "cache/instance_verdict.h"
 #include "cache/manifest.h"
 #include "cache/partition_memo.h"
+#include "cache/snapshot/package_store.h"
+#include "cache/snapshot/snapshot_store.h"
 #include "cache/stat_index.h"
 #include "cache/stdlib_format.h"
 #include "cache/summary_format.h"
@@ -31,6 +33,28 @@ void CheckRecord(const char* name, const std::string& bytes,
       throw std::runtime_error(name);
   }
 }
+// Captured at 04d41e742. Both keys include the strict capability policy.
+// Relative roots keep the expected bytes independent of the checkout.
+void CheckSnapshotKeys() {
+  const auto standard = crux::std_snapshot_context_digest("fixture", "stdlib");
+  const auto package =
+      crux::package_snapshot_context_digest("fixture", "pkg", "root");
+  if (crux::to_hex(standard) !=
+          "596ba4c2bfe3ffee81472c3007e5b580d034823117f106baf47934786e9cfcd6" ||
+      crux::to_hex(package) !=
+          "e193a01b712b7fa35718504e70ced5daca087fe367b87969375ef289ae6ea3a2")
+    throw std::runtime_error("snapshot context bytes");
+  if (standard == crux::std_snapshot_context_digest("other", "stdlib") ||
+      standard == crux::std_snapshot_context_digest("fixture", "other") ||
+      package ==
+          crux::package_snapshot_context_digest("other", "pkg", "root") ||
+      package ==
+          crux::package_snapshot_context_digest("fixture", "other", "root") ||
+      package ==
+          crux::package_snapshot_context_digest("fixture", "pkg", "other"))
+    throw std::runtime_error("snapshot context invalidation");
+}
+
 // Stable records captured at b1b9f931f, before splitting the cache owners.
 // Bytes cover the domain/version, field order, lengths and stored digest.
 void CheckFormats() {
@@ -120,6 +144,7 @@ void CheckFormats() {
 }  // namespace
 int main() try {
   CheckFormats();
+  CheckSnapshotKeys();
   crux::Program program;
   if (crux::encode_memo_type(program, crux::Type{"i32"}) != "N3:i32") {
     throw std::runtime_error("type identity");
