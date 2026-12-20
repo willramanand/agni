@@ -1,7 +1,7 @@
 """Reference borrow model (D108).
 
 An exact explicit-state checker for a small core of Crux, written independently of the C++
-borrow engine (src/borrowing.cpp) so the two do not share bugs.
+borrow engine (src/borrow/) so the two do not share bugs.
 
 Semantics: a program is rejected when some execution trace (every `c` condition taken both
 ways) performs an invalid action:

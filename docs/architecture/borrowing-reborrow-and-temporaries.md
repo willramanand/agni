@@ -69,7 +69,7 @@
 
 ## File Map
 
-- [src/borrowing.cpp](../../src/borrowing.cpp) — `deref_places`, `borrow_places`,
+- [src/borrowing.cpp](https://github.com/willramanand/agni/blob/45f09e703ab66f3555cd1e668fa692583d11339d/src/borrowing.cpp) — `deref_places`, `borrow_places`,
   `through_deref` canonicalization, `FullExprScope`, `active_temporary_root`,
   `store` / `store_scan`
 - [stdlib/std/collection/array_list.agni](../../stdlib/std/collection/array_list.agni)

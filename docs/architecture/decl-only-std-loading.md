@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `a6b621128`.
 
-[The parser](https://github.com/willramanand/agni/blob/a6b6211283a6c2572bb8ec8dbfb9581ab99c7bbf/src/parser.cpp), [the module loader](../../src/modules.cpp), [the typechecker](../../src/checker.cpp), [the borrow checker](../../src/borrowing.cpp), [the CLI driver](../../src/main.cpp), and [the stdlib snapshot](../../src/std_snapshot.cpp) skip parsing, typechecking, and borrow-checking concrete, non-`const fn`, non-generic `shipped_std` function bodies during `agni check`. This implements L5.3 in [the language simplification roadmap](language-simplification-roadmap.md) alongside [L5.2 export indexing](export-index-l5-2.md).
+[The parser](https://github.com/willramanand/agni/blob/a6b6211283a6c2572bb8ec8dbfb9581ab99c7bbf/src/parser.cpp), [the module loader](../../src/modules.cpp), [the typechecker](../../src/checker.cpp), [the borrow checker](https://github.com/willramanand/agni/blob/a6b6211283a6c2572bb8ec8dbfb9581ab99c7bbf/src/borrowing.cpp), [the CLI driver](../../src/main.cpp), and [the stdlib snapshot](../../src/std_snapshot.cpp) skip parsing, typechecking, and borrow-checking concrete, non-`const fn`, non-generic `shipped_std` function bodies during `agni check`. This implements L5.3 in [the language simplification roadmap](language-simplification-roadmap.md) alongside [L5.2 export indexing](export-index-l5-2.md).
 
 ## Mechanism
 
@@ -18,7 +18,7 @@
 3. **Checker, borrow checker, and CLI driver wiring (`src/checker.cpp`, `src/borrowing.cpp`, `src/main.cpp`).**
    - In [the CLI driver](../../src/main.cpp), `decl_only_std` is enabled for `command == "check"` when `!doc_check && !doc_command && !check_conventions && !lint_check && std_root.empty() && layout_path.empty() && panic_gate.entries.empty() && panic_gate.allowlist_path.empty()`, and kept `false` for `build`, `--std-root`, lint/doc/layout/panic modes, and `std.cxmod` snapshot publishing. `timings.counters.bodies_unparsed` is populated in `check` as well as `build`.
    - In [the typechecker](../../src/checker.cpp), `check_body` and `check_plain_body` return early when `unit.shipped_std && f.lazy_body.end != 0`, keeping `const fn`, generic functions/methods, `async fn`, `gen fn`, and destructors checked while avoiding `bodies_checked` increments on skipped std bodies.
-   - In [the borrow checker](../../src/borrowing.cpp), `check_borrows`'s `check_fn` skips `unit.shipped_std && function.lazy_body.end != 0` cleanly (clearing `replaces_parameters` / `replacement_spans`), matching `rv_eligible_method`.
+   - In [the borrow checker](https://github.com/willramanand/agni/blob/a6b6211283a6c2572bb8ec8dbfb9581ab99c7bbf/src/borrowing.cpp), `check_borrows`'s `check_fn` skips `unit.shipped_std && function.lazy_body.end != 0` cleanly (clearing `replaces_parameters` / `replacement_spans`), matching `rv_eligible_method`.
 4. **Snapshot serialization guard (`src/std_snapshot.cpp`).**
    - `serialize_std_snapshot` refuses any unit whose `Module::functions` or `Module::synthesized_methods` still contains `f.lazy_body.end != 0` alongside `f.summary_skipped`, preventing partial decl-only units from being published to `std.cxmod`.
 

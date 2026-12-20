@@ -39,7 +39,7 @@ struct Counters {
     // Native artifacts (object, executable, runtime: host toolchain + SDK) and key strings
     // (paths, environment) are hashed too but vary per host / directory, so are not counted.
     uint64_t bytes_hashed = 0;
-    // Borrow-check work units (borrowing.cpp `charge`), summed over all checked function bodies.
+    // Borrow-check work units (borrow/work.h `charge`), summed over all checked function bodies.
     uint64_t borrow_work = 0;
     // R4c c4 (D117): distinct generic fn instances monomorphized (timings 0.2, additive).
     uint64_t instances = 0;

@@ -27,7 +27,7 @@ struct Expr;
 struct TypeArgument;
 struct Type;
 // The recursive facts of one composite type (contains_result / _linear /
-// _borrow), memoized per distinct type while check_borrows runs (borrowing.cpp,
+// _borrow), memoized per distinct type while check_borrows runs (borrow/replay.cc,
 // TypeFlagsScope): the borrow checker asks them of every value's type, and a
 // deep alias chain (`type A4000 = A3999[1]`) would cost its depth per question,
 // D x U over U uses. Null outside that scope and for a type holding a type

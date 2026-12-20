@@ -423,7 +423,7 @@ struct RootHash {
 // Per-body place trie (D172): one node per (root, field path) a loan was taken on. Each node counts
 // the loans {all, exclusive} at it and in its subtree, and the subtree loans below its
 // returned-origin children, so "may any loan of this kind overlap the place?" (the rule of
-// `overlaps` in borrowing.cpp: prefixes, extensions and differing returned origins) is O(path
+// `overlaps` in borrow/places.cc: prefixes, extensions and differing returned origins) is O(path
 // length), not a scan of the root's loans.
 class PlaceIndex {
   public:
