@@ -395,3 +395,5 @@ src/project_main.cpp,src/cli/project_report.cc,cli,src/cli/project_report.cc,5,a
 src/project_main.cpp,src/cli/project_report.h,cli,src/cli/project_report.h,5,all,,extract project report
 src/project_main.cpp,src/cli/compiler_inputs.cc,cli,src/cli/compiler_inputs.cc,5,all,,extract compiler inputs
 src/project_main.cpp,src/cli/compiler_inputs.h,cli,src/cli/compiler_inputs.h,5,all,,extract compiler inputs
+src/project_main.cpp,src/cli/clean_command.cc,cli,src/cli/clean_command.cc,5,all,,extract clean command
+src/project_main.cpp,src/cli/clean_command.h,cli,src/cli/clean_command.h,5,all,,extract clean command
