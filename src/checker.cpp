@@ -98,6 +98,7 @@
 #include "sema/substitution.h"
 #include "sema/types/aliases.h"
 #include "sema/types/c_representation.h"
+#include "sema/types/construction.h"
 #include "sema/types/nominal_layout.h"
 #include "sema/surface/dependencies.h"
 #include "source/package_spelling.h"
@@ -686,7 +687,6 @@ void charge_nominal_results(Program& program, Source& source, const Type& type, 
 using LocalNames = std::function<bool(const std::string&)>;
 Type resolve_type(Program& program, Unit& unit, const Type& type, Span span,
                   const LocalNames* locals);
-Type result_shape(Program& program, const Unit& unit, const Type& result, Span span);
 // H3.1b3 (D702, D692 leftover): folds the named const arguments of `directives` (`@layout::
 // align(PAGE)`) into `number` with the parser's literal range rules; E0802 when the name is no
 // folded non-negative integer const of the argument's range. Constants are checked first.
@@ -3607,7 +3607,6 @@ crux::E crux::clone_constant_expr(const Expr& e, Span span) {
 }
 namespace crux {
 namespace {
-Type make_tuple(Program& program, Unit* use, std::vector<Type> elements, Span span);
 // L4: the type of `@build::embed(...)`: a shared view of static bytes.
 Type embed_bytes_type() {
     return Type::compose(Type::SharedReference, Type::array(Type{"u8"}, Type::unsized));
@@ -3617,7 +3616,7 @@ Type embed_dir_type(Program& program, Unit& unit, Span span) {
     const Type sv = string_view_type(program, ActiveUnitSource(unit), span);
     const Type bytes = embed_bytes_type();
     const Type pair = program.navigating ? Type::tuple({sv, bytes})
-                                         : make_tuple(program, &unit, {sv, bytes}, span);
+                                         : MakeTuple(program, &unit, {sv, bytes}, span);
     return Type::compose(Type::SharedReference, Type::array(pair, Type::unsized));
 }
 // Diagnostics show both spellings of an aliased type (top level only): `Bytes (= u8[4])`.
@@ -4017,13 +4016,6 @@ std::string linear_hint_text(const Program& program, const Type& type) {
     }
     return hint;
 }
-// R4c c5 (D471): `Pair<u8, u64>` -> the instance of template Pair for these arguments: an
-// ordinary nominal type named `mod.Pair<u8, u64>` (argument names are canonical type names),
-// made once, whose fields re-resolve the template's written field types with each parameter
-// bound to its argument. Instances over type parameters (`Opt<T>` inside a generic body) are
-// check-only shapes (opaque fields); builds refuse them outside a template (slice 2).
-Type make_instance(Program& program, const Structure* structure, const Enumeration* enumeration,
-                   std::vector<Type> args, Unit* use = nullptr, Span use_span = {});
 const GenericParam* associated_type_bound_in(Program& program, Unit& owner,
                                              const AssociatedType& a);
 // Lays out / storage-checks the instances queued in Program::unsettled_instances (checker.cpp,
@@ -4404,7 +4396,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
         return expand_generic_alias(program, OwnerUnit(program, *target), *alias, std::move(args),
                                     type);
     }
-    return make_instance(program, structure, enumeration, std::move(args), &unit, span);
+    return InstantiateType(program, structure, enumeration, std::move(args), &unit, span);
 }
 // R4c c5 slice 2 (D474): `V<u8>` with `type V<T> = Pair<T, T>;` re-resolves the alias's
 // written target in its own unit with each parameter bound to its argument, so every use is
@@ -4784,7 +4776,7 @@ std::optional<FnConformance> closure_fn_conformance(const Program& program, cons
                 returned = closure.async_op->type;
             } else if (!closure.generics.empty() && closure.async_op &&
                        found->second->instance_of) {
-                returned = make_instance(const_cast<Program&>(program), closure.async_op, nullptr,
+                returned = InstantiateType(const_cast<Program&>(program), closure.async_op, nullptr,
                                          found->second->instance_args);
             }
         }
@@ -5482,7 +5474,10 @@ void copy_instance_annotations(Enumeration& instance, const Enumeration& generic
         }
     }
 }
-Type make_instance(Program& program, const Structure* structure, const Enumeration* enumeration,
+
+}  // namespace
+
+Type InstantiateType(Program& program, const Structure* structure, const Enumeration* enumeration,
                    std::vector<Type> args, Unit* use, Span use_span) {
     if (!structure && !enumeration) {
         return Type{};
@@ -5938,9 +5933,10 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
     copy_instance_annotations(instance, *enumeration);
     return instance.type;
 }
+
 // L2.1 (D633): canonical structural anonymous tuple `(A, B, ...)`. Made on demand wherever a
 // tuple type or literal is checked; identity is its element types (`name = "(A, B, ...)"`).
-Type make_tuple(Program& program, Unit* use, std::vector<Type> elements, Span span) {
+Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements, Span span) {
     const EffectCaptureScope fx_scope(program);
     if (auto effect = fx_scope.Recorder()) {
         effect->Tuple(elements);
@@ -6052,6 +6048,8 @@ Type make_tuple(Program& program, Unit* use, std::vector<Type> elements, Span sp
     }
     return instance.type;
 }
+
+namespace {
 // H7.3 (spec SIMD rule 1): `TxN` names `Simd<T, N>` when N * bits(T) is 64, 128, 256 or 512
 // and T is an integer, float or half lane type; nullopt for every other name.
 std::optional<std::pair<std::string, uint64_t>> simd_alias(const std::string& name) {
@@ -6236,7 +6234,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                 resolved.push_back(std::move(part));
             }
         }
-        return make_tuple(program, &unit, std::move(resolved), span);
+        return MakeTuple(program, &unit, std::move(resolved), span);
     }
     if (type.form == Type::Result) {
         auto value = resolve_type(program, unit, *type.element, span, locals);
@@ -6246,7 +6244,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                                 ValueRequirement::ResultError);
         }
         auto result = Type::result(std::move(value), std::move(error));
-        return result_shape(program, unit, result, span);
+        return ResolveResultShape(program, unit, result, span);
     }
     if (type.form == Type::Array) {
         auto element = resolve_type(program, unit, *type.element, span, locals);
@@ -6632,8 +6630,11 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     }
     return found->second->type;
 }
+
+}  // namespace
+
 // The enum behind a resolved `T fails E` (created by the first unit that resolves it, D242).
-Type result_shape(Program& program, const Unit& unit, const Type& result, Span span) {
+Type ResolveResultShape(Program& program, const Unit& unit, const Type& result, Span span) {
     const EffectCaptureScope fx_scope(program);
     if (auto effect = fx_scope.Recorder()) {
         effect->ResultShape(result);
@@ -6705,6 +6706,8 @@ Type result_shape(Program& program, const Unit& unit, const Type& result, Span s
     program.result_shapes.push_back(std::move(shape));
     return result;
 }
+
+namespace {
 
 // Once nominal traits are final, every resolved type (including optional/result wrappers) is
 // checked against array element rules and the prototype value-size bound.
@@ -6923,7 +6926,7 @@ struct Binding {
 // fails i32` from `R fails i32`); lowering matches on them, so make the enum on demand.
 Type instance_result_shape(Program& program, size_t unit, const Type& result) {
     const bool existed = program.enumerations && program.enumerations->contains(result.name);
-    Type out = result_shape(program, *program.units[unit], result, Span{});
+    Type out = ResolveResultShape(program, *program.units[unit], result, Span{});
     if (!existed && program.enumerations) {
         if (auto found = program.enumerations->find(out.name);
             found != program.enumerations->end()) {
@@ -6935,7 +6938,7 @@ Type instance_result_shape(Program& program, size_t unit, const Type& result) {
 // R4c c5 (D473): a generic fn instance's clone maps a parametric shape (`Pair<T, u8>`) to the
 // concrete instance for its substituted arguments, made on demand after checking.
 Type operation_instance_type(Program& program, const Structure& op, const std::vector<Type>& args) {
-    return make_instance(program, &op, nullptr, args);
+    return InstantiateType(program, &op, nullptr, args);
 }
 Type substitute_instance_type(Program& program, const Type& parametric,
                               const std::function<Type(const Type&)>& substitute) {
@@ -6953,7 +6956,7 @@ Type substitute_instance_type(Program& program, const Type& parametric,
                 throw Poisoned{};
             }
             const auto* unit = ActiveCheckingUnit(program);
-            result_shape(program, unit ? *unit : *program.units.front(), *inner, {});
+            ResolveResultShape(program, unit ? *unit : *program.units.front(), *inner, {});
         }
         return mapped;
     };
@@ -6967,7 +6970,7 @@ Type substitute_instance_type(Program& program, const Type& parametric,
             for (const auto& arg : s->second->instance_args) {
                 concrete.push_back(argument(arg));
             }
-            return make_tuple(program, s->second->generic_unit, std::move(concrete),
+            return MakeTuple(program, s->second->generic_unit, std::move(concrete),
                               s->second->span);
         }
         structure = s->second->instance_of;
@@ -6984,7 +6987,7 @@ Type substitute_instance_type(Program& program, const Type& parametric,
     for (const auto& arg : *args) {
         concrete.push_back(argument(arg));
     }
-    return make_instance(program, structure, enumeration, std::move(concrete));
+    return InstantiateType(program, structure, enumeration, std::move(concrete));
 }
 // H4.2: why `type` is an `Atomic<T>` instance whose T has no lock-free atomic (E0860), or empty.
 // A generic clone's `Atomic<T>` is made by substitution with no use site, so the clone pass
@@ -9623,7 +9626,7 @@ class Checker {
             }
         }
         e->kind = Expr::PointerMethod;
-        e->type = op == "sin_cos" ? make_tuple(program, &unit, {t, t}, e->span) : t;
+        e->type = op == "sin_cos" ? MakeTuple(program, &unit, {t, t}, e->span) : t;
         e->cast_type = t;
         e->is_place = false;
         e->text = "fast." + op;
@@ -11599,7 +11602,7 @@ class Checker {
             }
             args.push_back(*bound[i]);
         }
-        return make_instance(program, generic, variant_of, std::move(args), &unit, e->span);
+        return InstantiateType(program, generic, variant_of, std::move(args), &unit, e->span);
     }
     Type literal_type(const Expr& e, const std::optional<Type>& expected) {
         Type written{e.text};
@@ -14209,7 +14212,7 @@ class Checker {
         // names the caller's own parameters (`JoinHandle<T> fails io::Error` in a generic body:
         // E9000 "invalid map<K, T> key" at the match before r8-3).
         if (made.form == Type::Result && !program.enumerations->contains(made.name)) {
-            made = result_shape(program, unit, made, e->span);
+            made = ResolveResultShape(program, unit, made, e->span);
         }
         // H4.2: `Atomic<f32>.new(..)` makes its instance here, with no written `Atomic<f32>`
         // type for make_instance to check (the only way to a value, so E0860 stays complete).
@@ -16418,7 +16421,7 @@ class Checker {
             for (const auto& g : closure.generics) {
                 identity.push_back(g.type);
             }
-            env_type = make_instance(program, &env, nullptr, std::move(identity), &unit, e->span);
+            env_type = InstantiateType(program, &env, nullptr, std::move(identity), &unit, e->span);
         } else {
             std::set<std::string> active;
             MeasureLayout(program, ActiveWorkerLayouts(), active, env_type, s, e->span);
@@ -18001,7 +18004,7 @@ class Checker {
         }
         if (method.returns_pair) {
             return program.navigating ? Type::tuple({receiver, receiver})
-                                      : make_tuple(program, &unit, {receiver, receiver}, span);
+                                      : MakeTuple(program, &unit, {receiver, receiver}, span);
         }
         return receiver;
     }
@@ -19053,7 +19056,7 @@ class Checker {
             const Type t = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
             const auto* type_template = require_lang_struct(program, LangItem::Type, s, e->span);
             const Type type_inst =
-                make_instance(program, type_template, nullptr, {t}, &unit, e->span);
+                InstantiateType(program, type_template, nullptr, {t}, &unit, e->span);
             auto zero = make_expr();
             zero->kind = Expr::Integer;
             zero->literal = Expr::Literal::Number;
@@ -20277,7 +20280,7 @@ class Checker {
     // f's operation template for the call's bound args (parametric inside a generic body).
     Type async_operation_instance(const Function& f, const std::vector<Type>& args, Span span) {
         async_operation(f);
-        return make_instance(program, f.async_op, nullptr, args, &unit, span);
+        return InstantiateType(program, f.async_op, nullptr, args, &unit, span);
     }
 
   public:
@@ -20324,7 +20327,7 @@ class Checker {
                 own.push_back(g.type);
             }
             self.type =
-                Type::compose(Type::MutableReference, make_instance(program, &op, nullptr, own));
+                Type::compose(Type::MutableReference, InstantiateType(program, &op, nullptr, own));
             p.method_type = *self.type.element;
         }
         self.span = f.span;
@@ -20336,7 +20339,7 @@ class Checker {
         cx.mutable_binding = false;
         p.parameters.push_back(std::move(self));
         p.parameters.push_back(std::move(cx));
-        p.result = make_instance(program, nullptr, poll, {f.result}, &unit, f.span);
+        p.result = InstantiateType(program, nullptr, poll, {f.result}, &unit, f.span);
         f.async_poll = &p;
         program.async_polls.push_back(std::move(made));
         program.conformances.insert({operation, op.type.name.str()});
@@ -20371,7 +20374,7 @@ class Checker {
                 }
                 Type made = substitute(async_fn, async_fn.result, bound);
                 if (made.form == Type::Result && !program.enumerations->contains(made.name)) {
-                    made = result_shape(program, unit, made, expr_span);
+                    made = ResolveResultShape(program, unit, made, expr_span);
                 }
                 out_type = std::move(made);
                 if (const auto* poll = async_fn.async_poll) {
@@ -21598,7 +21601,7 @@ class Checker {
             Type t = fast_math_type(e); // H7.8 `fast::sin(v).reduce_add()`
             if (row->name == "sin_cos") {
                 return program.navigating ? Type::tuple({t, t})
-                                          : make_tuple(program, &unit, {t, t}, e->span);
+                                          : MakeTuple(program, &unit, {t, t}, e->span);
             }
             return t;
         }
@@ -23414,7 +23417,7 @@ class Checker {
                     elements.push_back(e->args[i]->type);
                     e->field_indices.push_back(i);
                 }
-                e->type = make_tuple(program, &unit, std::move(elements), e->span);
+                e->type = MakeTuple(program, &unit, std::move(elements), e->span);
                 break;
             }
             std::vector<bool> checked;
@@ -24167,7 +24170,7 @@ class Checker {
             }
             if (!f.async_function && result_type.form == Type::Result &&
                 !program.enumerations->contains(result_type.name)) {
-                result_type = result_shape(program, unit, result_type, e->span);
+                result_type = ResolveResultShape(program, unit, result_type, e->span);
             }
             e->type = !f.async_function ? result_type
                       : f.generics.empty() || !e->instance_call
@@ -26007,7 +26010,7 @@ class Checker {
                 const auto* method_template =
                     require_lang_struct(program, LangItem::Method, s, st.span);
                 const Type meth_type =
-                    make_instance(program, method_template, nullptr, {target}, &unit, st.span);
+                    InstantiateType(program, method_template, nullptr, {target}, &unit, st.span);
                 st.const_for->field_type = meth_type;
                 scopes.emplace_back();
                 st.name = st.const_for->var_name;
@@ -26047,7 +26050,7 @@ class Checker {
                 const auto* variant_template =
                     require_lang_struct(program, LangItem::Variant, s, st.span);
                 const Type var_type =
-                    make_instance(program, variant_template, nullptr, {target}, &unit, st.span);
+                    InstantiateType(program, variant_template, nullptr, {target}, &unit, st.span);
                 st.const_for->field_type = var_type;
                 scopes.emplace_back();
                 st.name = st.const_for->var_name;
@@ -26172,7 +26175,7 @@ class Checker {
                 }
             } param_scope{program, ActiveTypeParameters(program)};
             SetActiveTypeParameters(program, &loop_params);
-            const Type field_type = make_instance(program, field_template, nullptr,
+            const Type field_type = InstantiateType(program, field_template, nullptr,
                                                   {target, field_param.type}, &unit, st.span);
             st.const_for->field_type = field_type;
             scopes.emplace_back();
@@ -33638,7 +33641,7 @@ class Phases {
             for (const auto& g : fn.generics) {
                 identity.push_back(g.type);
             }
-            op_type = make_instance(program, fn.async_op, nullptr, identity, &unit, fn.span);
+            op_type = InstantiateType(program, fn.async_op, nullptr, identity, &unit, fn.span);
         }
         types[method + ".Op"] = std::move(op_type);
     }
@@ -34136,7 +34139,7 @@ class Phases {
         made->never_result = tmpl->never_result;
         if (made->result.form == Type::Result &&
             !program.enumerations->contains(made->result.name)) {
-            made->result = result_shape(program, unit, made->result, conformance_span);
+            made->result = ResolveResultShape(program, unit, made->result, conformance_span);
         }
         made->borrow_from = tmpl->borrow_from;
         made->borrow_from_more = tmpl->borrow_from_more;
@@ -34157,7 +34160,7 @@ class Phases {
         call->text = tmpl->name;
         call->type =
             r.async_function && tmpl->async_op
-                ? make_instance(program, tmpl->async_op, nullptr, ic_args, &unit, conformance_span)
+                ? InstantiateType(program, tmpl->async_op, nullptr, ic_args, &unit, conformance_span)
                 : made->result;
         auto ic = std::make_shared<InstanceCall>();
         ic->generic = tmpl;
@@ -35202,7 +35205,7 @@ class Phases {
                     if (!elems) {
                         return std::nullopt;
                     }
-                    return make_tuple(program, nullptr, std::move(*elems), {});
+                    return MakeTuple(program, nullptr, std::move(*elems), {});
                 }
                 case 'u': {
                     const auto count = take_len_u64(cur);
@@ -35236,7 +35239,7 @@ class Phases {
                             s->second->generics.size() != args->size()) {
                             return std::nullopt;
                         }
-                        return make_instance(program, s->second, nullptr, std::move(*args), nullptr,
+                        return InstantiateType(program, s->second, nullptr, std::move(*args), nullptr,
                                              s->second->span);
                     }
                     if (kind == 'E' && program.enumerations) {
@@ -35245,7 +35248,7 @@ class Phases {
                             e->second->generics.size() != args->size()) {
                             return std::nullopt;
                         }
-                        return make_instance(program, nullptr, e->second, std::move(*args), nullptr,
+                        return InstantiateType(program, nullptr, e->second, std::move(*args), nullptr,
                                              e->second->span);
                     }
                     return std::nullopt;
@@ -35407,7 +35410,7 @@ class Phases {
                                 !args_match_generics(s->second->generics, *args)) {
                                 return false;
                             }
-                            make_instance(program, s->second, nullptr, std::move(*args), use_unit,
+                            InstantiateType(program, s->second, nullptr, std::move(*args), use_unit,
                                           s->second->span);
                             return true;
                         }
@@ -35419,7 +35422,7 @@ class Phases {
                             !args_match_generics(e->second->generics, *args)) {
                             return false;
                         }
-                        make_instance(program, nullptr, e->second, std::move(*args), use_unit,
+                        InstantiateType(program, nullptr, e->second, std::move(*args), use_unit,
                                       e->second->span);
                         return true;
                     }
@@ -35431,7 +35434,7 @@ class Phases {
                         if (!elems) {
                             return false;
                         }
-                        make_tuple(program, use_unit, std::move(*elems), Span{});
+                        MakeTuple(program, use_unit, std::move(*elems), Span{});
                         return true;
                     }
                     case SummaryEffect::kResultShape: {
@@ -35443,7 +35446,7 @@ class Phases {
                             return false;
                         }
                         const Type res = Type::result(std::move((*args)[0]), std::move((*args)[1]));
-                        result_shape(program, *use_unit, res, Span{});
+                        ResolveResultShape(program, *use_unit, res, Span{});
                         return true;
                     }
                     case SummaryEffect::kDynamicCall: {
@@ -36086,11 +36089,11 @@ class Phases {
                                     try {
                                         switch (req.kind) {
                                         case DeferredInstanceRequest::Kind::kTuple:
-                                            (void)make_tuple(program, &u, req.args, req.use_span);
+                                            (void)MakeTuple(program, &u, req.args, req.use_span);
                                             break;
                                         case DeferredInstanceRequest::Kind::kResultShape:
                                             if (req.args.size() == 2) {
-                                                (void)result_shape(
+                                                (void)ResolveResultShape(
                                                     program, u,
                                                     Type::result(req.args[0], req.args[1]),
                                                     req.use_span);
@@ -36099,7 +36102,7 @@ class Phases {
                                         case DeferredInstanceRequest::Kind::kStructureInstance: {
                                             auto it = program.structures->find(req.template_name);
                                             if (it != program.structures->end()) {
-                                                (void)make_instance(program, it->second, nullptr,
+                                                (void)InstantiateType(program, it->second, nullptr,
                                                                     req.args, &u, req.use_span);
                                             }
                                             break;
@@ -36107,7 +36110,7 @@ class Phases {
                                         case DeferredInstanceRequest::Kind::kEnumerationInstance: {
                                             auto it = program.enumerations->find(req.template_name);
                                             if (it != program.enumerations->end()) {
-                                                (void)make_instance(program, nullptr, it->second,
+                                                (void)InstantiateType(program, nullptr, it->second,
                                                                     req.args, &u, req.use_span);
                                             }
                                             break;

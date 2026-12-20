@@ -740,3 +740,4 @@ src/build_cache.cpp,src/model/type_encoding.h,model,src/model/type_encoding.h,3,
 src/build_cache.cpp,src/model/type_encoding.cc,model,src/model/type_encoding.cc,3,all,crux_frontend,split by responsibility
 src/codegen/arch_intrinsics.inc,src/target/arch_intrinsics.inc,target,src/target/arch_intrinsics.inc,3,all,,pinned Clang table
 src/codegen/arch_intrinsics_aarch64.inc,src/target/arch_intrinsics_aarch64.inc,target,src/target/arch_intrinsics_aarch64.inc,3,all,,pinned Clang table
+src/checker.cpp,src/sema/types/construction.h,sema,src/sema/types/construction.h,6,all,,construct nominal instances and structural tuple and result types
