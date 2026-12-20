@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <iterator>
 #include <optional>
 #include <set>
@@ -26,6 +27,14 @@ struct Failure {
   size_t line;
   std::string message;
 };
+
+template <typename Value>
+using RenderResult = std::expected<Value, Failure>;
+
+[[nodiscard]] auto Fail(size_t line, std::string message)
+    -> std::unexpected<Failure> {
+  return std::unexpected(Failure{line, std::move(message)});
+}
 
 bool Space(char c) {
   auto u = static_cast<unsigned char>(c);
@@ -441,29 +450,15 @@ class Converter {
     }
   }
 
-  std::string Convert() {
+  [[nodiscard]] auto Convert() -> RenderResult<std::string> {
     std::vector<std::string> out;
     for (size_t i = 0; i < lines_.size();) {
-      std::string_view line = lines_[i];
-      if (Strip(line).empty()) {
-        ++i;
-      } else if (line.starts_with("```")) {
-        i = Code(out, i);
-      } else if (line.starts_with('#')) {
-        Heading(out, line, i + 1);
-        ++i;
-      } else if (Lstrip(line).starts_with('|')) {
-        i = Table(out, i);
-      } else if (line.starts_with('>')) {
-        i = Quote(out, i);
-      } else if (MatchMarker(line)) {
-        i = List(out, i);
-      } else {
-        i = Paragraph(out, i);
-      }
+      auto next = Block(out, i);
+      if (!next) return std::unexpected(std::move(next.error()));
+      i = *next;
     }
     if (options_.require_title && title_.empty()) {
-      Fail(1, "no `#` title");
+      return Fail(1, "no `#` title");
     }
     std::string html;
     for (size_t i = 0; i < out.size(); ++i) {
@@ -475,33 +470,42 @@ class Converter {
   std::string title_;
 
  private:
-  [[noreturn]] static void Fail(size_t line, std::string message) {
-    // Internal control flow, caught in render_markdown; never escapes the
-    // module.
-    throw Failure{
-        line, std::move(message)};  // NOLINT(bugprone-std-exception-baseclass)
+  // Only the outer conversion publishes the accumulated blocks and title.
+  // Each block returns its next line or the first error in source order.
+  [[nodiscard]] auto Block(std::vector<std::string>& out, size_t i)
+      -> RenderResult<size_t> {
+    const std::string_view line = lines_[i];
+    if (Strip(line).empty()) return i + 1;
+    if (line.starts_with("```")) return Code(out, i);
+    if (line.starts_with('#')) return Heading(out, line, i);
+    if (Lstrip(line).starts_with('|')) return Table(out, i);
+    if (line.starts_with('>')) return Quote(out, i);
+    if (MatchMarker(line)) return List(out, i);
+    return Paragraph(out, i);
   }
 
-  std::string PlainText(std::string_view text, size_t line) {
+  [[nodiscard]] auto PlainText(std::string_view text, size_t line)
+      -> RenderResult<std::string> {
     if (text.find('\0') != std::string_view::npos) {
-      Fail(line, "NUL character in text");
+      return Fail(line, "NUL character in text");
     }
     if (text.find("![") != std::string_view::npos) {
-      Fail(line, "images are not supported");
+      return Fail(line, "images are not supported");
     }
     if (RawHtml(text)) {
-      Fail(line, "raw HTML is not supported");
+      return Fail(line, "raw HTML is not supported");
     }
     return Escape(text, false);
   }
 
-  std::string InlineText(std::string_view text, size_t line) {
+  [[nodiscard]] auto InlineText(std::string_view text, size_t line)
+      -> RenderResult<std::string> {
     size_t ticks = 0;
     for (char c : text) {
       ticks += c == '`';
     }
     if (ticks % 2) {
-      Fail(line, "unbalanced inline code backtick");
+      return Fail(line, "unbalanced inline code backtick");
     }
     std::string out;
     std::vector<std::string> held;
@@ -513,9 +517,11 @@ class Converter {
         size_t end = text.find('`', pos + 1);
         if (end == std::string_view::npos) {  // a link target took the pair's
                                               // other half
-          Fail(line, "unbalanced inline code backtick");
+          return Fail(line, "unbalanced inline code backtick");
         }
-        out += PlainText(buf, line);
+        auto prefix = PlainText(buf, line);
+        if (!prefix) return prefix;
+        out += *prefix;
         buf.clear();
         out +=
             Hold(held, "<code>" +
@@ -530,16 +536,21 @@ class Converter {
       auto match = c == '[' ? MatchLink(text, pos, *scan) : std::nullopt;
       if (match) {
         if (buf.ends_with('!')) {
-          Fail(line, "images are not supported");
+          return Fail(line, "images are not supported");
         }
-        out += PlainText(buf, line);
+        auto prefix = PlainText(buf, line);
+        if (!prefix) return prefix;
+        out += *prefix;
         buf.clear();
         auto label = InlineLabel(match->label, line);
-        auto href = Escape(Link(match->target, line), true);
+        if (!label) return label;
+        auto target = Link(match->target, line);
+        if (!target) return target;
+        auto href = Escape(*target, true);
         std::string anchor = "<a href=\"";
         anchor += href;
         anchor += "\">";
-        anchor += label;
+        anchor += *label;
         anchor += "</a>";
         out += Hold(held, std::move(anchor));
         pos = match->end;
@@ -548,11 +559,14 @@ class Converter {
       buf += c;
       ++pos;
     }
-    out += PlainText(buf, line);
+    auto suffix = PlainText(buf, line);
+    if (!suffix) return suffix;
+    out += *suffix;
     return Unhold(Emphasis(out), held);
   }
 
-  std::string InlineLabel(std::string_view label, size_t line) {
+  [[nodiscard]] auto InlineLabel(std::string_view label, size_t line)
+      -> RenderResult<std::string> {
     std::vector<std::string> held;
     std::string text;
     size_t index = 0;
@@ -563,7 +577,9 @@ class Converter {
       if (index % 2) {
         text += Hold(held, "<code>" + Escape(part, false) + "</code>");
       } else {
-        text += PlainText(part, line);
+        auto plain = PlainText(part, line);
+        if (!plain) return plain;
+        text += *plain;
       }
       if (end == std::string_view::npos) {
         break;
@@ -573,7 +589,8 @@ class Converter {
     return Unhold(Emphasis(text), held);
   }
 
-  std::string Link(std::string_view target, size_t line) {
+  [[nodiscard]] auto Link(std::string_view target, size_t line)
+      -> RenderResult<std::string> {
     if (target.starts_with("http://") || target.starts_with("https://") ||
         target.starts_with('#')) {
       return std::string(target);
@@ -583,30 +600,34 @@ class Converter {
     auto anchor = hash == std::string_view::npos ? std::string_view()
                                                  : target.substr(hash + 1);
     if (!path.ends_with(".md")) {
-      Fail(line, "unsupported link target " + Repr(target) +
-                     " (only chapter .md paths, #anchors, http(s))");
+      return Fail(line, "unsupported link target " + Repr(target) +
+                            " (only chapter .md paths, #anchors, http(s))");
     }
     if (!options_.known.contains(path)) {
-      Fail(line, "dangling chapter link " + Repr(target));
+      return Fail(line, "dangling chapter link " + Repr(target));
     }
     return HtmlName(path) + (anchor.empty() ? "" : "#" + std::string(anchor));
   }
 
-  void Heading(std::vector<std::string>& out, std::string_view line,
-               size_t line_no) {
+  [[nodiscard]] auto Heading(std::vector<std::string>& out,
+                             std::string_view line, size_t index)
+      -> RenderResult<size_t> {
+    const size_t line_no = index + 1;
     size_t level = 0;
     while (level < line.size() && line[level] == '#') {
       ++level;
     }
     auto rest = line.substr(level);
     if (level > 3 || rest.empty() || rest[0] != ' ') {
-      Fail(line_no, "bad heading (ATX `#` to `###` followed by a space)");
+      return Fail(line_no,
+                  "bad heading (ATX `#` to `###` followed by a space)");
     }
     size_t lead = rest.find_first_not_of(' ');
     std::string_view text;
     if (lead == std::string_view::npos) {
       if (rest.size() < 2) {
-        Fail(line_no, "bad heading (ATX `#` to `###` followed by a space)");
+        return Fail(line_no,
+                    "bad heading (ATX `#` to `###` followed by a space)");
       }
       text = " ";
     } else {
@@ -615,7 +636,7 @@ class Converter {
     }
     if (level == 1) {
       if (!title_.empty()) {
-        Fail(line_no, "more than one `#` title");
+        return Fail(line_no, "more than one `#` title");
       }
       title_ = WithoutMarks(text);
     }
@@ -626,8 +647,11 @@ class Converter {
     }
     ids_.insert(ident);
     auto tag = std::to_string(level);
-    out.push_back("<h" + tag + " id=\"" + ident + "\">" +
-                  InlineText(text, line_no) + "</h" + tag + ">");
+    auto rendered = InlineText(text, line_no);
+    if (!rendered) return std::unexpected(std::move(rendered.error()));
+    out.push_back("<h" + tag + " id=\"" + ident + "\">" + *rendered + "</h" +
+                  tag + ">");
+    return index + 1;
   }
 
   static std::string Badge(std::string_view info) {
@@ -662,7 +686,8 @@ class Converter {
     return has("run") ? "run" : "check";
   }
 
-  size_t Code(std::vector<std::string>& out, size_t i) {
+  [[nodiscard]] auto Code(std::vector<std::string>& out, size_t i)
+      -> RenderResult<size_t> {
     auto info = Strip(std::string_view(lines_[i]).substr(3));
     size_t start = i + 1;
     std::string body;
@@ -670,7 +695,7 @@ class Converter {
       body += (i == start ? "" : "\n") + lines_[i];
     }
     if (i >= lines_.size()) {
-      Fail(start, "unterminated code fence");
+      return Fail(start, "unterminated code fence");
     }
     auto mark = Badge(info);
     std::string caption;
@@ -729,7 +754,8 @@ class Converter {
     return parts;
   }
 
-  size_t Table(std::vector<std::string>& out, size_t i) {
+  [[nodiscard]] auto Table(std::vector<std::string>& out, size_t i)
+      -> RenderResult<size_t> {
     std::vector<std::string_view> rows;
     size_t start = i;
     for (; i < lines_.size() && Lstrip(lines_[i]).starts_with('|'); ++i) {
@@ -747,24 +773,29 @@ class Converter {
       return true;
     };
     if (rows.size() < 2 || !separator(rows[1])) {
-      Fail(start + 1, "table needs a header row and a `|---|` separator");
+      return Fail(start + 1,
+                  "table needs a header row and a `|---|` separator");
     }
     auto head = Cells(rows[0]);
     std::string html = "<table><thead><tr>";
     for (const auto& cell : head) {
-      html += "<th>" + InlineText(cell, start + 1) + "</th>";
+      auto rendered = InlineText(cell, start + 1);
+      if (!rendered) return std::unexpected(std::move(rendered.error()));
+      html += "<th>" + *rendered + "</th>";
     }
     out.push_back(html + "</tr></thead><tbody>");
     for (size_t offset = 2; offset < rows.size(); ++offset) {
       auto row = Cells(rows[offset]);
       if (row.size() != head.size()) {
-        Fail(start + offset + 1, "table row has " + std::to_string(row.size()) +
-                                     " cells, header has " +
-                                     std::to_string(head.size()));
+        return Fail(start + offset + 1,
+                    "table row has " + std::to_string(row.size()) +
+                        " cells, header has " + std::to_string(head.size()));
       }
       html = "<tr>";
       for (const auto& cell : row) {
-        html += "<td>" + InlineText(cell, start + offset + 1) + "</td>";
+        auto rendered = InlineText(cell, start + offset + 1);
+        if (!rendered) return std::unexpected(std::move(rendered.error()));
+        html += "<td>" + *rendered + "</td>";
       }
       out.push_back(html + "</tr>");
     }
@@ -772,19 +803,23 @@ class Converter {
     return i;
   }
 
-  size_t Quote(std::vector<std::string>& out, size_t i) {
+  [[nodiscard]] auto Quote(std::vector<std::string>& out, size_t i)
+      -> RenderResult<size_t> {
     size_t start = i;
     std::string text;
     for (; i < lines_.size() && lines_[i].starts_with('>'); ++i) {
       text += (i == start ? "" : " ") +
               std::string(Strip(std::string_view(lines_[i]).substr(1)));
     }
-    out.push_back("<blockquote class=\"note\"><p>" +
-                  InlineText(text, start + 1) + "</p></blockquote>");
+    auto rendered = InlineText(text, start + 1);
+    if (!rendered) return std::unexpected(std::move(rendered.error()));
+    out.push_back("<blockquote class=\"note\"><p>" + *rendered +
+                  "</p></blockquote>");
     return i;
   }
 
-  size_t List(std::vector<std::string>& out, size_t i) {
+  [[nodiscard]] auto List(std::vector<std::string>& out, size_t i)
+      -> RenderResult<size_t> {
     struct Item {
       size_t indent;
       bool ordered;
@@ -817,7 +852,9 @@ class Converter {
         out.push_back("<" + tag + ">");
         stack.emplace_back(item.indent, tag);
       }
-      out.push_back("<li>" + InlineText(item.text, item.line));
+      auto rendered = InlineText(item.text, item.line);
+      if (!rendered) return std::unexpected(std::move(rendered.error()));
+      out.push_back("<li>" + *rendered);
     }
     while (!stack.empty()) {
       out.push_back("</li></" + stack.back().second + ">");
@@ -826,7 +863,8 @@ class Converter {
     return i;
   }
 
-  size_t Paragraph(std::vector<std::string>& out, size_t i) {
+  [[nodiscard]] auto Paragraph(std::vector<std::string>& out, size_t i)
+      -> RenderResult<size_t> {
     size_t start = i;
     std::string text;
     for (; i < lines_.size(); ++i) {
@@ -839,7 +877,9 @@ class Converter {
       }
       text += (i == start ? "" : " ") + std::string(Strip(line));
     }
-    out.push_back("<p>" + InlineText(text, start + 1) + "</p>");
+    auto rendered = InlineText(text, start + 1);
+    if (!rendered) return std::unexpected(std::move(rendered.error()));
+    out.push_back("<p>" + *rendered + "</p>");
     return i;
   }
 
@@ -852,13 +892,15 @@ class Converter {
 
 Markdown RenderMarkdown(std::string_view text, const MarkdownOptions& options) {
   Converter converter(text, options);
+  auto html = converter.Convert();
   Markdown result;
-  try {
-    result.html = converter.Convert();
-    result.title = converter.title_;
-  } catch (const Failure& failure) {
+  if (!html) {
+    const auto& failure = html.error();
     result.error = std::to_string(failure.line) + ": " + failure.message;
+    return result;
   }
+  result.html = std::move(*html);
+  result.title = std::move(converter.title_);
   return result;
 }
 
