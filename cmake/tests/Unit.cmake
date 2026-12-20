@@ -1,3 +1,8 @@
+add_executable(agni-calling-convention-tests tests/host/CallingConventionTests.cpp)
+target_link_libraries(agni-calling-convention-tests PRIVATE crux_frontend)
+add_test(NAME calling-convention COMMAND agni-calling-convention-tests)
+set_tests_properties(calling-convention PROPERTIES LABELS fast)
+
 add_executable(agni-host-profile-tests tests/host/HostProfileTests.cpp)
 set_target_properties(agni-host-profile-tests PROPERTIES
   CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
