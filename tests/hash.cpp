@@ -1984,13 +1984,12 @@ int pool(const fs::path& /*unused*/) {
         constexpr size_t count = 16;
         std::vector<size_t> values(count, 0);
         std::vector<size_t> budgets(count, 0);
-        const auto errors = crux::RunPool(4, count, [&](size_t i) {
+        crux::RunPool(4, count, [&](size_t i) {
             values[i] = (i + 1) * 3;
             budgets[i] = crux::current_stack_budget();
             return true;
         });
         for (size_t i = 0; i < count; ++i) {
-            require(!errors[i], "pool: unexpected exception in standard wave");
             require(values[i] == (i + 1) * 3, "pool: wrong standard wave result");
             require(budgets[i] <= crux::main_thread_stack_size,
                     "pool: standard worker exceeded main_thread_stack_size budget");
@@ -2000,12 +1999,11 @@ int pool(const fs::path& /*unused*/) {
     {
         constexpr size_t count = 6;
         std::vector<size_t> budgets(count, 0);
-        const auto errors = crux::RunFrontendPool(4, count, [&](size_t i) {
+        (void)crux::RunFrontendPool(4, count, [&](size_t i) {
             budgets[i] = crux::current_stack_budget();
             return true;
         });
         for (size_t i = 0; i < count; ++i) {
-            require(!errors[i], "pool: unexpected exception in frontend wave");
             require(budgets[i] == crux::frontend_stack_size,
                     "pool: frontend worker did not have frontend_stack_size budget");
         }
@@ -2013,38 +2011,29 @@ int pool(const fs::path& /*unused*/) {
     // 3. Re-entrant RunPool and RunFrontendPool inside a pool worker must never deadlock.
     {
         std::atomic<int> nested_sum{0};
-        const auto outer_errors = crux::RunPool(4, 4, [&](size_t i) {
-            const auto inner_errors = crux::RunPool(4, 3, [&](size_t j) {
+        crux::RunPool(4, 4, [&](size_t i) {
+            crux::RunPool(4, 3, [&](size_t j) {
                 nested_sum.fetch_add(static_cast<int>(i * 10 + j + 1), std::memory_order_relaxed);
                 return true;
             });
-            for (const auto& err : inner_errors) {
-                require(!err, "pool: unexpected inner exception");
-            }
             return true;
         });
-        for (const auto& err : outer_errors) {
-            require(!err, "pool: unexpected outer exception");
-        }
         // Sum over i=0..3, j=0..2 of (10i + j + 1) = 4*(1+2+3) + 3*(0+10+20+30) = 24 + 180 = 204
         require(nested_sum.load() == 204, "pool: nested run_pool sum mismatch");
     }
-    // 4. Exception propagation & early failure stop.
+    // 4. Non-throwing early failure stop.
     {
         std::vector<int> ran(8, 0);
-        const auto errors = crux::RunPool(4, 8, [&](size_t i) {
+        std::vector<int> failed(8, 0);
+        crux::RunPool(4, 8, [&](size_t i) {
             ran[i] = 1;
-            if (i == 2) {
-                throw std::runtime_error("boom-2");
+            if (i == 2 || i == 5) {
+                failed[i] = 1;
+                return false;
             }
-            return i != 5;
+            return true;
         });
-        require(errors[2] != nullptr, "pool: missing exception at index 2");
-        try {
-            std::rethrow_exception(errors[2]);
-        } catch (const std::runtime_error& e) {
-            require(std::string(e.what()) == "boom-2", "pool: wrong exception message");
-        }
+        require(failed[2] == 1, "pool: missing failure at index 2");
         require(ran[0] == 1 && ran[1] == 1 && ran[2] == 1,
                 "pool: indexes below lowest failure did not run");
     }
@@ -2149,7 +2138,7 @@ int jobserver_dynamic(const fs::path& sig_dir) {
     std::set<std::thread::id> tids;
     std::atomic<int> first{0};
     size_t tids_before_release = 0;
-    const auto errors = crux::RunPool(4, 12, [&](size_t) {
+    crux::RunPool(4, 12, [&](size_t) {
         {
             std::lock_guard lock(tids_mutex);
             tids.insert(std::this_thread::get_id());
@@ -2176,9 +2165,6 @@ int jobserver_dynamic(const fs::path& sig_dir) {
         }
         return true;
     });
-    for (const auto& err : errors) {
-        require(!err, "jobserver-dynamic: unexpected pool exception");
-    }
     require(tids_before_release == 1,
             "jobserver-dynamic: extra workers ran while all jobserver slots were held");
     require(tids.size() >= 2,

@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -148,20 +147,14 @@ struct ValidationPass final : ArtifactValidation {
             file_request.jobs
                 ? std::min(file_request.jobs, std_candidates.size())
                 : DefaultWorkers(std_candidates.size());
-        const auto std_escaped =
-            RunPool(std_workers, std_candidates.size(), [&](size_t idx) {
-              const size_t i = std_candidates[idx];
-              std_hits[i] = snapshots.std_cache->MaterializeObject(
-                  artifacts.keys[i],
-                  cache_state.store.ObjectPath(artifacts.keys[i]),
-                  &reads[i].bytes_streamed);
-              return true;
-            });
-        for (const auto& error : std_escaped) {
-          if (error) {
-            std::rethrow_exception(error);
-          }
-        }
+        RunPool(std_workers, std_candidates.size(), [&](size_t idx) {
+          const size_t i = std_candidates[idx];
+          std_hits[i] = snapshots.std_cache->MaterializeObject(
+              artifacts.keys[i],
+              cache_state.store.ObjectPath(artifacts.keys[i]),
+              &reads[i].bytes_streamed);
+          return true;
+        });
       }
     }
   }
@@ -232,23 +225,18 @@ struct ValidationPass final : ArtifactValidation {
     // Each worker writes only its own slot. A global std lookup can follow a
     // local miss.
     std::vector<ObjectReads> reads(cgu_count);
-    const auto escaped = RunPool(
-        file_request.jobs ? std::min(file_request.jobs, cgu_count)
-                          : DefaultWorkers(cgu_count),
-        cgu_count, [&](size_t i) {
-          present[i] = entries[i] && cache_state.store.Get(
-                                         artifacts.keys[i], entries[i]->digest,
-                                         entries[i]->size,
-                                         &cache_state.stat_index, &reads[i])
-                           ? 1
-                           : 0;
-          return true;
-        });
-    for (const auto& error : escaped) {
-      if (error) {
-        std::rethrow_exception(error);
-      }
-    }
+    RunPool(file_request.jobs ? std::min(file_request.jobs, cgu_count)
+                              : DefaultWorkers(cgu_count),
+            cgu_count, [&](size_t i) {
+              present[i] = entries[i] &&
+                                   cache_state.store.Get(
+                                       artifacts.keys[i], entries[i]->digest,
+                                       entries[i]->size,
+                                       &cache_state.stat_index, &reads[i])
+                               ? 1
+                               : 0;
+              return true;
+            });
 
     std::vector<std::optional<FileDigest>> std_hits(cgu_count);
     CheckStandardObjects(present, reads, std_hits);

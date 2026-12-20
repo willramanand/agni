@@ -6,8 +6,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
-#include <exception>
-#include <expected>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -108,8 +106,9 @@ const std::string& UnitInputs::operator()(size_t unit) {
   return *slot;
 }
 
-std::expected<std::vector<std::string>, std::exception_ptr> UnitInputDigests(
-    const Program& program, size_t workers, uint64_t* source_bytes_hashed) {
+std::vector<std::string> UnitInputDigests(const Program& program,
+                                         size_t workers,
+                                         uint64_t* source_bytes_hashed) {
   const size_t count = program.units.size();
   // Phase 5B: compute per-unit interface_text + fingerprint + prefix hash in
   // parallel, then fold surface hashes in the exact serial post-order before
@@ -122,15 +121,10 @@ std::expected<std::vector<std::string>, std::exception_ptr> UnitInputDigests(
   }
   std::vector<std::string> digests(count);
   std::vector<uint64_t> bytes(count, 0);
-  const auto escaped = RunPool(workers, count, [&](size_t i) {
+  RunPool(workers, count, [&](size_t i) {
     digests[i] = UnitInputDigest(program, i, &bytes[i]);
     return true;
   });
-  for (const auto& error : escaped) {
-    if (error) {
-      return std::unexpected(error);
-    }
-  }
   if (source_bytes_hashed) {
     for (const auto b : bytes) {
       *source_bytes_hashed += b;

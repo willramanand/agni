@@ -461,19 +461,12 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
       const size_t chunk =
           std::clamp<size_t>(parallel_pending.size() / (workers * 4), 1, 32);
       const size_t chunk_count = (parallel_pending.size() + chunk - 1) / chunk;
-      const auto escaped =
-          crux::RunPool(workers, chunk_count, [&](size_t chunk_idx) {
-            const size_t begin = chunk_idx * chunk;
-            const size_t end = std::min(begin + chunk, parallel_pending.size());
-            run_slice(parallel_pending, begin, end);
-            return true;
-          });
-      for (const auto& error : escaped) {
-        if (error) {
-          return std::unexpected(
-              cp::Error("PKG0010", "internal unit test worker failure"));
-        }
-      }
+      crux::RunPool(workers, chunk_count, [&](size_t chunk_idx) {
+        const size_t begin = chunk_idx * chunk;
+        const size_t end = std::min(begin + chunk, parallel_pending.size());
+        run_slice(parallel_pending, begin, end);
+        return true;
+      });
     }
   }
   if (!serial_pending.empty()) {

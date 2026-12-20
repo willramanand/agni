@@ -6,8 +6,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
-#include <exception>
-#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -127,7 +125,7 @@ Digest ComputePartitionSlotKey(const Digest& secret, const Program& program,
   return hasher.GetDigest();
 }
 
-std::expected<PartitionMemoKeyInfo, std::exception_ptr> ComputePartitionMemoKey(
+std::optional<PartitionMemoKeyInfo> ComputePartitionMemoKey(
     const Digest& secret, const Program& program, int opt_level,
     const ReachabilityOptions& reach_opts, const SummaryReachMap* summary_reach,
     const PartitionMemo* candidate) {
@@ -161,30 +159,21 @@ std::expected<PartitionMemoKeyInfo, std::exception_ptr> ComputePartitionMemoKey(
       std::fflush(stderr);
       std::abort();
     }
-    const auto escaped =
-        RunPool(DefaultWorkers(missing_units.size()), missing_units.size(),
-                [&](size_t idx) {
-                  const size_t u = missing_units[idx];
-                  info.unit_placements[u] =
-                      UnitPlacementDigest(secret, program, u, summary_reach);
-                  return true;
-                });
-    for (const auto& error : escaped) {
-      if (error) {
-        return std::unexpected(error);
-      }
-    }
+    RunPool(DefaultWorkers(missing_units.size()), missing_units.size(),
+            [&](size_t idx) {
+              const size_t u = missing_units[idx];
+              info.unit_placements[u] =
+                  UnitPlacementDigest(secret, program, u, summary_reach);
+              return true;
+            });
   }
 
   if (!candidate) {
     info.unit_inputs.resize(n);
     if (n > 0) {
       const auto raw_inputs = UnitInputDigests(program, DefaultWorkers(n));
-      if (!raw_inputs) {
-        return std::unexpected(raw_inputs.error());
-      }
       for (size_t u = 0; u < n; ++u) {
-        info.unit_inputs[u] = DigestFromRaw((*raw_inputs)[u]);
+        info.unit_inputs[u] = DigestFromRaw(raw_inputs[u]);
       }
     }
   }

@@ -397,8 +397,8 @@ LoadOutcome ModuleLoader::Prefetch() {
     if (fetched.empty()) {
       continue;
     }
-    // A task that throws (out of memory) leaves its guess unanswered, and
-    // RunPool skips the indexes after it: `answered` marks the guesses that
+    // A task that returns false or fails leaves its guess unanswered, and
+    // RunFrontendPool skips indexes after it: `answered` marks the guesses that
     // really finished, and KeepFetched() memoizes only those, so the walk asks
     // the filesystem about the rest.
     if (fetched.size() == 1) {

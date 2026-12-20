@@ -504,17 +504,10 @@ void infer_receiver_views(Program& program, const ReceiverViewLookup& lookup,
     }
   };
   if (workers > 1 && order.size() >= 4 && !thread_scopes_bound()) {
-    const auto errors = RunFrontendPool(workers, order.size(), [&](size_t oi) {
+    (void)RunFrontendPool(workers, order.size(), [&](size_t oi) {
       scan_unit(oi);
       return true;
     });
-    if (std::ranges::any_of(
-            errors, [](const auto& err) { return err != nullptr; })) {
-      for (size_t oi = 0; oi < order.size(); ++oi) {
-        per_unit[oi].clear();
-        scan_unit(oi);
-      }
-    }
   } else {
     for (size_t oi = 0; oi < order.size(); ++oi) {
       scan_unit(oi);

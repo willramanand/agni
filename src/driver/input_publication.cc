@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <expected>
 #include <filesystem>
 #include <optional>
@@ -87,18 +86,13 @@ std::vector<Digest> InputPublication::RecordSources(
       }
     }
   } else {
-    for (const auto& error :
-         RunPool(file_request.jobs ? std::min(file_request.jobs, unit_count)
-                                   : DefaultWorkers(unit_count),
-                 unit_count, [&](size_t i) {
-                   source_digests[i] = ProductDigest(
-                       cache_state.secret, program.units[i]->source->text);
-                   return true;
-                 })) {
-      if (error) {
-        std::rethrow_exception(error);
-      }
-    }
+    RunPool(file_request.jobs ? std::min(file_request.jobs, unit_count)
+                              : DefaultWorkers(unit_count),
+            unit_count, [&](size_t i) {
+              source_digests[i] = ProductDigest(
+                  cache_state.secret, program.units[i]->source->text);
+              return true;
+            });
   }
   for (size_t i = 0; i < unit_count; ++i) {
     const auto& unit = program.units[i];

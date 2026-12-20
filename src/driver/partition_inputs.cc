@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <expected>
 #include <filesystem>
 #include <iostream>
@@ -116,15 +115,11 @@ std::expected<void, ReachabilityError> VerifyUnitInputs(
       program.deep_interface_hashes.reset();
       // P2 b1: on the pool (-j), one task per unit.
       const std::size_t units = program.units.size();
-      auto computed_inputs = UnitInputDigests(
+      unit_inputs = UnitInputDigests(
           program,
           file_request.jobs ? std::min(file_request.jobs, units)
                             : DefaultWorkers(units),
           &timings.counters.bytes_hashed);
-      if (!computed_inputs) {
-        std::rethrow_exception(computed_inputs.error());
-      }
-      unit_inputs = std::move(*computed_inputs);
       for (std::size_t u = 0; u < units; ++u) {
         if (summaries->Skips(u) &&
             std::string_view(unit_inputs[u]) !=

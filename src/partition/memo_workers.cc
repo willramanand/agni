@@ -57,14 +57,14 @@ size_t MemoBodyJobs::RunParallel(Program& program, Partition& result,
     return workers;
   }
 
-  // Each worker keeps an arena and clone state. Collect exceptions before
-  // merging either into the caller's partition.
+  // Each worker keeps an arena and clone state before merging either into the
+  // caller's partition.
   std::vector<std::shared_ptr<AstArena>> worker_arenas(workers);
   std::vector<std::unique_ptr<Instantiator>> worker_insts(workers);
   std::vector<uint8_t> needs_serial(parallel.size(), 0);
   std::vector<const char*> bail_why(parallel.size(), nullptr);
   const size_t total_jobs = parallel.size();
-  const auto escaped = RunPool(workers, workers, [&](size_t w) {
+  RunPool(workers, workers, [&](size_t w) {
     const size_t lo = (total_jobs * w) / workers;
     const size_t hi = (total_jobs * (w + 1)) / workers;
     auto arena = std::make_shared<AstArena>();
@@ -85,13 +85,6 @@ size_t MemoBodyJobs::RunParallel(Program& program, Partition& result,
     worker_insts[w] = std::move(w_inst);
     return true;
   });
-  for (const auto& error : escaped) {
-    if (error) {
-      std::fputs("internal error: parallel memo worker failed unexpectedly\n",
-                 stderr);
-      std::abort();
-    }
-  }
   for (size_t w = 0; w < workers; ++w) {
     if (worker_arenas[w]) {
       result.retained_arenas.push_back(std::move(worker_arenas[w]));

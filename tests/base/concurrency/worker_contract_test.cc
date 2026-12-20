@@ -1,8 +1,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdio>
-#include <exception>
-#include <stdexcept>
 #include <string_view>
 #include <thread>
 
@@ -16,7 +14,7 @@ namespace {
 bool NestedTasks(bool fallback) {
   const auto caller = std::this_thread::get_id();
   std::atomic<int> completed = 0;
-  const auto outer = crux::RunFrontendPool(2, 4, [&](std::size_t) {
+  (void)crux::RunFrontendPool(2, 4, [&](std::size_t) {
     const auto thread = std::this_thread::get_id();
     if ((thread == caller) != fallback) {
       return false;
@@ -26,31 +24,28 @@ bool NestedTasks(bool fallback) {
       return false;
     }
     std::size_t visits = 0;
-    const auto inner = crux::RunPool(2, 5, [&](std::size_t index) {
+    std::size_t failed_index = 5;
+    crux::RunPool(2, 5, [&](std::size_t index) {
       if (thread != std::this_thread::get_id() || index != visits++) {
         return false;
       }
       if (index == 2) {
-        throw std::logic_error("nested failure");
+        failed_index = index;
+        return false;
       }
       return true;
     });
-    if (visits != 3 || !inner[2]) {
+    if (visits != 3 || failed_index != 2) {
       return false;
     }
     ++completed;
     return true;
   });
-  for (const auto& error : outer) {
-    if (error) {
-      return false;
-    }
-  }
   return completed == 4;
 }
 }  // namespace
 
-int main(int argc, char** argv) try {
+int main(int argc, char** argv) {
   if (argc != 2) {
     return 2;
   }
@@ -95,7 +90,4 @@ int main(int argc, char** argv) try {
     crux::CrashFatalError("a\nb");
   }
   return 2;
-} catch (const std::exception& e) {
-  std::fprintf(stderr, "%s\n", e.what());
-  return 3;
 }

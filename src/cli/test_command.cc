@@ -248,8 +248,7 @@ std::expected<int, cp::Error> RunTestCommand(
         }
       }
     };
-    const auto escaped =
-        crux::RunPool(integration_workers, files.size(), [&](size_t idx) {
+    crux::RunPool(integration_workers, files.size(), [&](size_t idx) {
           const auto& file = files[idx];
           if (tty_progress) {
             crux::progress::working_on(&labels[idx]);
@@ -316,10 +315,6 @@ std::expected<int, cp::Error> RunTestCommand(
     // (index, exit code) of each failed program, in file order.
     std::vector<std::pair<size_t, int>> failures;
     for (size_t idx = 0; idx < files.size(); ++idx) {
-      if (escaped[idx]) {
-        return std::unexpected(
-            cp::Error("PKG0010", "internal test worker failure"));
-      }
       auto& outcome = outcomes[idx];
       if (outcome.error) {
         return std::unexpected(*outcome.error);

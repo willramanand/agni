@@ -26,7 +26,6 @@
 #include <atomic>
 #include <charconv>
 #include <cstdlib>
-#include <exception>
 #include <expected>
 #include <mutex>
 #include <sstream>
@@ -992,9 +991,9 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     std::mutex explain_mu;
     size_t first_mismatch = items;
     std::string mismatch_reason;
-    const auto escaped = RunPool(
-        request.jobs ? std::min(request.jobs, items) : DefaultWorkers(items), items,
-        [&](size_t item) {
+    RunPool(request.jobs ? std::min(request.jobs, items)
+                         : DefaultWorkers(items),
+            items, [&](size_t item) {
             bool equal = false;
             if (item < other_files) {
                 const auto& file = recorded->files[item + 1];
@@ -1029,8 +1028,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
             }
             return equal;
         });
-    if (!unchanged || std::any_of(escaped.begin(), escaped.end(),
-                                  [](const auto& error) { return error != nullptr; })) {
+    if (!unchanged) {
         if (explain) {
             note(mismatch_reason.empty() ? "input check failed" : mismatch_reason);
         }

@@ -223,13 +223,7 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
   };
 
   if (unit_count >= 16 && workers > 1) {
-    const auto escaped =
-        RunPool(std::min(workers, unit_count), unit_count, check_unit);
-    for (const auto& e : escaped) {
-      if (e) {
-        return false;
-      }
-    }
+    RunPool(std::min(workers, unit_count), unit_count, check_unit);
   } else {
     for (size_t i = 0; i < unit_count; ++i) {
       if (!check_unit(i)) {
@@ -256,13 +250,7 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
     return true;
   };
   if (probe_count >= 32 && workers > 1) {
-    const auto escaped =
-        RunPool(std::min(workers, probe_count), probe_count, check_probe);
-    for (const auto& e : escaped) {
-      if (e) {
-        return false;
-      }
-    }
+    RunPool(std::min(workers, probe_count), probe_count, check_probe);
   } else {
     for (size_t i = 0; i < probe_count; ++i) {
       if (!check_probe(i)) {

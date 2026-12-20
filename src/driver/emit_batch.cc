@@ -4,7 +4,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <expected>
 #include <iostream>
 #include <optional>
@@ -238,13 +237,12 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
         llvm_misses.push_back(cgu);
       }
     }
-    std::vector<std::exception_ptr> escaped_by_cgu(cgu_count);
     bool slow_spin_done = false;
     timings.measure("cgu_codegen", [&] {
       if (!fast_candidates.empty()) {
         const std::size_t fast_workers = DefaultCodegenWorkers(
             fast_candidates.size(), file_request.opt_level, file_request.jobs);
-        const auto fast_escaped = RunFrontendPool(
+        (void)RunFrontendPool(
             fast_workers, fast_candidates.size(), [&](std::size_t idx) {
               const std::size_t cgu = fast_candidates[idx];
               auto& outcome = outcomes[cgu];
@@ -289,11 +287,8 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
         bool fast_failed = false;
         for (std::size_t idx = 0; idx < fast_candidates.size(); ++idx) {
           const std::size_t cgu = fast_candidates[idx];
-          if (fast_escaped[idx]) {
-            escaped_by_cgu[cgu] = fast_escaped[idx];
-            fast_failed = true;
-          } else if (outcomes[cgu].summary_stale ||
-                     outcomes[cgu].internal_error.has_value()) {
+          if (outcomes[cgu].summary_stale ||
+              outcomes[cgu].internal_error.has_value()) {
             // Do not fall back to LLVM on a stale summary or internal lowering
             // error.
             fast_failed = true;
@@ -343,27 +338,17 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
         // Codegen lowers recursive AST/ConstEval/Borrow/Type graphs sized for
         // the 256 MiB frontend stack (matching `-j 1`); use RunFrontendPool
         // so parallel `-j N` builds never overflow an 8 MiB worker stack.
-        const auto llvm_escaped =
-            RunFrontendPool(workers, llvm_misses.size(), [&](std::size_t idx) {
+        (void)RunFrontendPool(
+            workers, llvm_misses.size(), [&](std::size_t idx) {
               const std::size_t cgu = llvm_misses[idx];
               const progress::Step step(nullptr);
               return build_cgu(cgu, !slow_spin_done && idx == 0);
             });
-        for (std::size_t idx = 0; idx < llvm_misses.size(); ++idx) {
-          if (llvm_escaped[idx]) {
-            escaped_by_cgu[llvm_misses[idx]] = llvm_escaped[idx];
-          }
-        }
       }
     });
-    // Report escaped worker signals, stale summaries, and internal errors
-    // before scheduled outcome checks so skipped LLVM/pool CGUs (!outcome.ran)
-    // never mask an earlier or later failure.
-    for (const std::size_t cgu : artifacts.misses) {
-      if (escaped_by_cgu[cgu]) {
-        std::rethrow_exception(escaped_by_cgu[cgu]);
-      }
-    }
+    // Report stale summaries and internal errors before scheduled outcome
+    // checks so skipped LLVM/pool CGUs (!outcome.ran) never mask an earlier or
+    // later failure.
     if (!source.diagnostics.empty()) {
       return {};
     }

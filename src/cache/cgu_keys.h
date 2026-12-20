@@ -3,8 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <expected>
 #include <optional>
 #include <string>
 #include <vector>
@@ -118,11 +116,10 @@ Digest CopyKey(const Digest& secret, const Digest& base, const Program& program,
                const Partition& cgus, const std::vector<std::string>& callees,
                UnitInputs& inputs, size_t cgu_unit = SIZE_MAX);
 
-// same bytes and `source_bytes_hashed` total as the serial loop; returns the
-// first worker's escaped exception instead of rethrowing.
-[[nodiscard]] std::expected<std::vector<std::string>, std::exception_ptr>
-UnitInputDigests(const Program& program, size_t workers,
-                 uint64_t* source_bytes_hashed = nullptr);
+// same bytes and `source_bytes_hashed` total as the serial loop.
+[[nodiscard]] std::vector<std::string> UnitInputDigests(
+    const Program& program, size_t workers,
+    uint64_t* source_bytes_hashed = nullptr);
 
 }  // namespace crux
 

@@ -907,14 +907,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                 };
 
                 if (pending.size() >= 2) {
-                    const auto exceptions =
-                        RunPool(DefaultWorkers(pending.size()), pending.size(), compile_tu);
-                    for (const auto& ex : exceptions) {
-                        if (ex) {
-                            record_error(0, "PKG0001", where + ": internal worker failure");
-                            break;
-                        }
-                    }
+                    RunPool(DefaultWorkers(pending.size()), pending.size(), compile_tu);
                 } else {
                     (void)compile_tu(0);
                 }
