@@ -303,7 +303,7 @@ std::string opt_option(int level) {
     std::string option = "-O" + std::to_string(level);
     if (level == 1) {
         if (auto recipe = O1PipelineOverride(); !recipe.empty()) {
-            // A refused recipe never builds (emit_object: malformed), so its fixed spelling
+            // A refused recipe never builds (EmitObject: malformed), so its fixed spelling
             // keys nothing a valid recipe could reuse, and no newline reaches a fingerprint.
             option += O1PipelineValid(recipe) ? "[" + recipe + "]" : std::string("[!malformed]");
         }

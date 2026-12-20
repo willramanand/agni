@@ -77,7 +77,7 @@ class CrashGuard {
     struct Saved;
     std::unique_ptr<Saved> saved;
 };
-// LLVMFatalErrorHandler (installed by LlvmFatalScope, codegen/emit.hpp): writes the active
+// LLVMFatalErrorHandler (installed by LlvmFatalScope, backend/llvm/emit.h): writes the active
 // guard's fatal envelope around `reason` and exits with fatal_exit_code. Without a guard it
 // writes "agni: LLVM fatal error: <reason>" to stderr. Never returns: LLVM would abort() after
 // a returning handler. Allocation-free: the reason is escaped through a fixed buffer.

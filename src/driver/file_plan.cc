@@ -6,8 +6,7 @@
 #include <sstream>
 #include <string>
 
-#include "backend/llvm/llvm_api.h"
-#include "backend/llvm/ownership.h"
+#include "backend/llvm/targets.h"
 #include "driver/file_request.h"
 #include "lowering/api/options.h"
 #include "modules/source_plan.h"
@@ -24,15 +23,9 @@ namespace fs = std::filesystem;
 
 void FilePlan::ResolveNativeCpu() {
   if (build.cpu != "native") return;
-  const auto& api = GetLlvmApi();
-  if (char* name = api.LLVMGetHostCPUName()) {
-    build.resolved_cpu = TakeLlvmMessage(api, name);
-  }
+  ReadLlvmHostCpu(build.resolved_cpu, build.resolved_features);
   if (build.resolved_cpu.empty()) {
     build.resolved_cpu = default_target_cpu(*selected);
-  }
-  if (char* features = api.LLVMGetHostCPUFeatures()) {
-    build.resolved_features = TakeLlvmMessage(api, features);
   }
 }
 

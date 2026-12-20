@@ -43,8 +43,6 @@ src/codegen/arch_intrinsics.inc,src/codegen/arch_intrinsics.inc,target,src/targe
 src/codegen/arch_intrinsics_aarch64.inc,src/codegen/arch_intrinsics_aarch64.inc,target,src/target/arch_intrinsics_aarch64.inc,3,all,,move generator output and regenerate
 src/codegen/cgu.cpp,src/codegen/cgu.cpp,partition,src/partition/partition.cc,7,all,crux_codegen,relocate or retain
 src/codegen/cgu.hpp,src/codegen/cgu.hpp,partition,src/partition/partition.h,7,all,,relocate or retain
-src/codegen/emit.cpp,src/codegen/emit.cpp,backend,src/backend/emit_object.cc,7,all,crux_codegen,relocate or retain
-src/codegen/emit.hpp,src/codegen/emit.hpp,backend,src/backend/emit_object.h,7,all,,relocate or retain
 src/codegen/instances.cpp,src/codegen/instances.cpp,partition,src/partition/instance_plan.cc,7,all,crux_codegen,split by responsibility
 src/codegen/instances.hpp,src/codegen/instances.hpp,partition,src/partition/instance_plan.h,7,all,,split by responsibility
 src/build_cache.hpp,src/cache/products.h,cache/products,src/cache/products.h,7,all,,bounded product verification
@@ -80,7 +78,6 @@ src/codegen/link.cpp,src/link/vendor_notices.cc,link,src/link/vendor_notices.cc,
 src/codegen/link.hpp,src/link/vendor_notices.h,link,src/link/vendor_notices.h,7,all,,native linking
 src/codegen/link.cpp,src/link/windows_ctor.cc,link,src/link/windows_ctor.cc,7,all,agni_link,native linking
 src/codegen/link.hpp,src/link/windows_ctor.h,link,src/link/windows_ctor.h,7,all,,native linking
-src/codegen/llvm_api.cpp,src/backend/llvm/llvm_api.cc,backend/llvm,src/backend/llvm/llvm_api.cc,7,all,crux_codegen,relocate or retain
 src/codegen/llvm_api.def,src/backend/llvm/llvm_api.inc,backend/llvm,src/backend/llvm/llvm_api.inc,7,all,,change input and consumers together
 src/codegen/llvm_api.hpp,src/backend/llvm/llvm_api.h,backend/llvm,src/backend/llvm/llvm_api.h,7,all,,relocate or retain
 src/codegen/panic_gate.cpp,src/codegen/panic_gate.cpp,partition,src/partition/panic_gate.cc,7,all,crux_codegen,relocate or retain
@@ -681,22 +678,41 @@ src/stack.cpp,src/stack.cpp,base/concurrency,src/base/concurrency/stack.cc,3,all
 src/source.cpp,src/source/source_limits.cc,source,src/source/source_limits.cc,3,all,agni_stack,extract source contracts
 src/summary.hpp,src/model/body_effects.h,model,src/model/body_effects.h,6,all,,share effect records with checker and cache
 src/summary.cpp,src/model/body_effects.cc,model,src/model/body_effects.cc,6,all,crux_frontend,validate bounded effect records
-src/noop.hpp,src/platform/o1_pipeline.h,platform,src/platform/o1_pipeline.h,7,all,,O1 override contract shared with cache identity
-src/noop.cpp,src/platform/o1_pipeline.cc,platform,src/platform/o1_pipeline.cc,7,all,agni_platform,O1 override validation shared with cache identity
-src/codegen/llvm_sink.cpp,src/backend/llvm/llvm_sink.cc,backend/llvm,src/backend/llvm/llvm_sink.cc,7,all,crux_codegen,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/lower.cc,backend/llvm,src/backend/llvm/lower.cc,7,all,crux_codegen,private LLVM backend
+src/codegen/emit.cpp,src/backend/llvm/emit.cc,backend/llvm,src/backend/llvm/emit.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/emit.hpp,src/backend/llvm/emit.h,backend/llvm,src/backend/llvm/emit.h,7,all,,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/llvm_sink.cc,backend/llvm,src/backend/llvm/llvm_sink.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.hpp,src/backend/llvm/llvm_sink.h,backend/llvm,src/backend/llvm/llvm_sink.h,7,all,,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/lower.cc,backend/llvm,src/backend/llvm/lower.cc,7,all,agni_llvm,private LLVM backend
 src/codegen/llvm_sink.hpp,src/backend/llvm/lower.h,backend/llvm,src/backend/llvm/lower.h,7,all,,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_attributes.cc,backend/llvm,src/backend/llvm/sink_attributes.cc,7,all,crux_codegen,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_calls.cc,backend/llvm,src/backend/llvm/sink_calls.cc,7,all,crux_codegen,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_debug.cc,backend/llvm,src/backend/llvm/sink_debug.cc,7,all,crux_codegen,private LLVM backend
-src/codegen/sink_check.cpp,src/backend/llvm/sink_diff.cc,backend/llvm,src/backend/llvm/sink_diff.cc,7,all,crux_codegen,private LLVM backend
+src/codegen/emit.cpp,src/backend/llvm/module_sections.cc,backend/llvm,src/backend/llvm/module_sections.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/emit.hpp,src/backend/llvm/module_sections.h,backend/llvm,src/backend/llvm/module_sections.h,7,all,,private LLVM backend
+src/codegen/emit.cpp,src/backend/llvm/optimization.cc,backend/llvm,src/backend/llvm/optimization.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/emit.hpp,src/backend/llvm/optimization.h,backend/llvm,src/backend/llvm/optimization.h,7,all,,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/sink_attributes.cc,backend/llvm,src/backend/llvm/sink_attributes.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/sink_calls.cc,backend/llvm,src/backend/llvm/sink_calls.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/sink_check.cpp,src/backend/llvm/sink_check.cc,backend/llvm,src/backend/llvm/sink_check.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/sink_check.hpp,src/backend/llvm/sink_check.h,backend/llvm,src/backend/llvm/sink_check.h,7,all,,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/sink_debug.cc,backend/llvm,src/backend/llvm/sink_debug.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/sink_check.cpp,src/backend/llvm/sink_diff.cc,backend/llvm,src/backend/llvm/sink_diff.cc,7,all,agni_llvm,private LLVM backend
 src/codegen/sink_check.hpp,src/backend/llvm/sink_diff.h,backend/llvm,src/backend/llvm/sink_diff.h,7,all,,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_entry.cc,backend/llvm,src/backend/llvm/sink_entry.cc,7,all,crux_codegen,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_function.cc,backend/llvm,src/backend/llvm/sink_function.cc,7,all,crux_codegen,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_memory.cc,backend/llvm,src/backend/llvm/sink_memory.cc,7,all,crux_codegen,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_support.cc,backend/llvm,src/backend/llvm/sink_support.cc,7,all,crux_codegen,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/sink_entry.cc,backend/llvm,src/backend/llvm/sink_entry.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/sink_function.cc,backend/llvm,src/backend/llvm/sink_function.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/sink_memory.cc,backend/llvm,src/backend/llvm/sink_memory.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/sink_resources.cc,backend/llvm,src/backend/llvm/sink_resources.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.hpp,src/backend/llvm/sink_resources.h,backend/llvm,src/backend/llvm/sink_resources.h,7,all,,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/sink_support.cc,backend/llvm,src/backend/llvm/sink_support.cc,7,all,agni_llvm,private LLVM backend
 src/codegen/llvm_sink.hpp,src/backend/llvm/sink_support.h,backend/llvm,src/backend/llvm/sink_support.h,7,all,,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_types.cc,backend/llvm,src/backend/llvm/sink_types.cc,7,all,crux_codegen,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_values.cc,backend/llvm,src/backend/llvm/sink_values.cc,7,all,crux_codegen,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/sink_types.cc,backend/llvm,src/backend/llvm/sink_types.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/sink_values.cc,backend/llvm,src/backend/llvm/sink_values.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/emit.cpp,src/backend/llvm/target_pool.cc,backend/llvm,src/backend/llvm/target_pool.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/emit.hpp,src/backend/llvm/target_pool.h,backend/llvm,src/backend/llvm/target_pool.h,7,all,,private LLVM backend
+src/codegen/emit.cpp,src/backend/llvm/targets.cc,backend/llvm,src/backend/llvm/targets.cc,7,all,agni_llvm,private LLVM backend
+src/codegen/emit.hpp,src/backend/llvm/targets.h,backend/llvm,src/backend/llvm/targets.h,7,all,,private LLVM backend
+src/codegen/emit.cpp,src/backend/llvm/warmup.cc,backend/llvm,src/backend/llvm/warmup.cc,7,all,agni_llvm,private LLVM backend
 src/codegen/lto.cpp,src/link/thin_lto.cc,link,src/link/thin_lto.cc,7,all,agni_link,ThinLTO linker options
 src/codegen/lto.hpp,src/link/thin_lto.h,link,src/link/thin_lto.h,7,all,,ThinLTO linker options
+src/codegen/emit.cpp,src/driver/llvm_session.cc,driver,src/driver/llvm_session.cc,7,all,agni_compiler,per-request LLVM reuse policy
+src/codegen/emit.hpp,src/driver/llvm_session.h,driver,src/driver/llvm_session.h,7,all,,per-request LLVM reuse policy
+src/codegen/llvm_api.cpp,src/backend/llvm/llvm_api.cc,backend/llvm,src/backend/llvm/llvm_api.cc,7,all,agni_llvm,relocate or retain
+src/noop.hpp,src/platform/o1_pipeline.h,platform,src/platform/o1_pipeline.h,7,all,,O1 override contract shared with cache identity
+src/noop.cpp,src/platform/o1_pipeline.cc,platform,src/platform/o1_pipeline.cc,7,all,agni_platform,O1 override validation shared with cache identity

@@ -1,16 +1,14 @@
-#include <llvm-c/Core.h>
 #include <llvm-c/TargetMachine.h>
-#include <llvm-c/Types.h>
 
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <string>
-#include <string_view>
 
+#include "backend/llvm/emit.h"
 #include "backend/llvm/llvm_api.h"
+#include "backend/llvm/optimization.h"
 #include "backend/llvm/ownership.h"
-#include "codegen/emit.hpp"
 #include "hash.hpp"
 #include "platform/environment.h"
 #include "target.hpp"
@@ -25,7 +23,8 @@ void Require(bool ok, const char* context) {
   }
 }
 
-crux::EmitResult EmitFixture(const crux::EmitOptions& options) {
+crux::EmitResult EmitFixture(const crux::EmitOptions& options,
+                             crux::LlvmPoolPolicy pool = {}) {
   const auto& api = crux::GetLlvmApi();
   crux::LlvmModule owned(api);
   owned.module =
@@ -39,7 +38,37 @@ crux::EmitResult EmitFixture(const crux::EmitOptions& options) {
       builder.handle,
       api.LLVMAppendBasicBlockInContext(owned.context, fn, "entry"));
   api.LLVMBuildRet(builder.handle, api.LLVMConstInt(i32, 42, 0));
-  return crux::emit_object(owned.module, options);
+  return crux::EmitObject(owned.module, options, pool);
+}
+
+void CheckMachineReuse() {
+  static int hits = 0;
+  const crux::LlvmPoolPolicy resident{true, []() noexcept { ++hits; }};
+  const crux::LlvmPoolPolicy cli{false, resident.note_reuse};
+  crux::EmitOptions options;
+  options.triple = crux::host_target().llvm_triple;
+  options.optimize = true;
+  options.opt_level = 1;
+  crux::EvictTargetMachinePool();
+  Require(EmitFixture(options, resident).error.empty() && hits == 0,
+          "initial target");
+  Require(EmitFixture(options, resident).error.empty() && hits == 1,
+          "resident reuse");
+  Require(EmitFixture(options, cli).error.empty() && hits == 1,
+          "no CLI hit report");
+  Require(crux::ProcessVariable(kPipeline, "unknown-pass-name").Apply(),
+          "set unknown pass");
+  const auto failed = EmitFixture(options, resident);
+  Require(failed.object.empty() && !failed.error.empty() && hits == 2,
+          "failed pass");
+  Require(crux::ProcessVariable(kPipeline).Apply(), "reset after failure");
+  Require(EmitFixture(options, resident).error.empty() && hits == 2,
+          "discard failed machine");
+  Require(EmitFixture(options, resident).error.empty() && hits == 3,
+          "recovered machine reusable");
+  crux::EvictTargetMachinePool();
+  Require(EmitFixture(options, resident).error.empty() && hits == 3,
+          "evict cached machine");
 }
 
 void CheckRecipes() {
@@ -52,7 +81,7 @@ void CheckRecipes() {
     options.opt_level = level;
     for (bool thin : {false, true}) {
       options.thin_lto = thin;
-      const auto recipe = crux::opt_recipe(options);
+      const auto recipe = crux::SelectOptRecipe(options);
       const bool bitcode = thin && level > 0;
       const auto expected =
           std::string(bitcode ? "thinlto-pre-link<O" : "default<O") +
@@ -75,7 +104,7 @@ void CheckRecipes() {
       const auto reused = EmitFixture(options);
       Require(reused.error.empty() && reused.object == cold.object,
               "warm reuse");
-      crux::evict_target_machine_pool();
+      crux::EvictTargetMachinePool();
       const auto fresh = EmitFixture(options);
       Require(fresh.error.empty() && fresh.object == cold.object,
               "emission after eviction");
@@ -89,7 +118,7 @@ void CheckRecipes() {
                                 "default<O1>;cg=none;vec;slp;interleave;unroll")
               .Apply(),
           "set override");
-  const auto custom = crux::opt_recipe(options);
+  const auto custom = crux::SelectOptRecipe(options);
   Require(custom.codegen == LLVMCodeGenLevelNone && custom.unroll &&
               custom.loop_vectorize && custom.slp_vectorize &&
               custom.interleave,
@@ -102,19 +131,13 @@ void CheckRecipes() {
                 result.error == "AGNI_INTERNAL_O1_PIPELINE: malformed recipe",
             "malformed recipe");
   }
-  Require(crux::ProcessVariable(kPipeline, "unknown-pass-name").Apply(),
-          "set unknown pass");
-  const auto failed = EmitFixture(options);
-  Require(failed.object.empty() && !failed.error.empty(), "unknown pass");
   Require(crux::ProcessVariable(kPipeline).Apply(), "clear override");
-  const auto recovered = EmitFixture(options);
-  Require(recovered.error.empty() && !recovered.object.empty(),
-          "recovery after pass error");
 }
 }  // namespace
 int main() {
   try {
     CheckRecipes();
+    CheckMachineReuse();
     return 0;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());

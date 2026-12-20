@@ -14,15 +14,16 @@
 #include <vector>
 
 #include "backend/ir_failure.h"
+#include "backend/llvm/emit.h"
 #include "backend/llvm/llvm_api.h"
+#include "backend/llvm/sink_check.h"
+#include "backend/llvm/targets.h"
 #include "backend/x64/emit_x64.h"
 #include "build_cache.hpp"
 #include "c_header.hpp"
 #include "cache/products.h"
 #include "codegen/cgu.hpp"
-#include "codegen/emit.hpp"
 #include "codegen/pool.hpp"
-#include "backend/llvm/sink_check.h"
 #include "crash.hpp"
 #include "driver/cgu_artifacts.h"
 #include "driver/emit_unit.h"
@@ -30,6 +31,7 @@
 #include "driver/file_request.h"
 #include "driver/file_session.h"
 #include "driver/ir_fault_plan.h"
+#include "driver/llvm_session.h"
 #include "driver/output_plan.h"
 #include "ir/data_layout.h"
 #include "lowering/api/emit.h"
@@ -277,10 +279,10 @@ void EmissionBatch::Run(FileSession& session,
         {
           StageScope llvm_setup("cgu_codegen.llvm_setup");
           fatal_scope.emplace(GetLlvmApi());
-          initialize_llvm_target(file_plan.triple);
+          InitializeLlvmTarget(file_plan.triple);
           if (file_plan.fuzzer) {
             // D81: the `sancov-module` options are process-global cl::opts.
-            initialize_fuzzer_coverage();
+            InitializeFuzzerCoverage();
           }
         }
         std::stable_sort(llvm_misses.begin(), llvm_misses.end(),
@@ -290,12 +292,13 @@ void EmissionBatch::Run(FileSession& session,
         const std::size_t workers = default_codegen_workers(
             llvm_misses.size(), file_request.opt_level, file_request.jobs);
         if (workers > 1) {
-          warm_llvm_parallel_emit({file_plan.triple, file_plan.optimize, true,
-                                   false, file_plan.address_sanitizer,
-                                   file_plan.fuzzer, file_plan.thread_sanitizer,
-                                   llvm_target_cpu(file_plan.build),
-                                   llvm_target_features(file_plan.build),
-                                   file_request.opt_level, file_plan.thin_lto});
+          WarmLlvmParallelEmit(
+              {file_plan.triple, file_plan.optimize, true, false,
+               file_plan.address_sanitizer, file_plan.fuzzer,
+               file_plan.thread_sanitizer, llvm_target_cpu(file_plan.build),
+               llvm_target_features(file_plan.build), file_request.opt_level,
+               file_plan.thin_lto},
+              DriverLlvmPool());
         }
         // Codegen lowers recursive AST/ConstEval/Borrow/Type graphs sized for
         // the 256 MiB frontend stack (matching `-j 1`); use run_frontend_pool

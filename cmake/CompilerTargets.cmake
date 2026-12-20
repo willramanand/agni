@@ -188,16 +188,43 @@ add_library(agni_link STATIC
 target_link_libraries(agni_link PUBLIC crux_frontend)
 target_compile_options(agni_link PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
-# In-process LLVM (fast-builds P1b): headers vendored in third_party/llvm, library loaded at run time.
-add_library(crux_codegen STATIC src/backend/llvm/llvm_api.cc src/codegen/emit.cpp src/backend/llvm/llvm_sink.cc src/backend/llvm/lower.cc src/backend/llvm/sink_attributes.cc src/backend/llvm/sink_calls.cc src/backend/llvm/sink_check.cc src/backend/llvm/sink_debug.cc src/backend/llvm/sink_diff.cc src/backend/llvm/sink_entry.cc src/backend/llvm/sink_function.cc src/backend/llvm/sink_memory.cc src/backend/llvm/sink_resources.cc src/backend/llvm/sink_support.cc src/backend/llvm/sink_types.cc src/backend/llvm/sink_values.cc src/codegen/cgu.cpp src/codegen/instances.cpp src/codegen/reachability.cpp src/codegen/panic_gate.cpp src/stdlib_cache.cpp)
+# LLVM is loaded at run time. The C headers stay private to the backend,
+# its consumers in the compiler driver and the focused backend tests.
+add_library(agni_llvm STATIC
+  src/backend/llvm/emit.cc
+  src/backend/llvm/llvm_api.cc
+  src/backend/llvm/llvm_sink.cc
+  src/backend/llvm/lower.cc
+  src/backend/llvm/module_sections.cc
+  src/backend/llvm/optimization.cc
+  src/backend/llvm/sink_attributes.cc
+  src/backend/llvm/sink_calls.cc
+  src/backend/llvm/sink_check.cc
+  src/backend/llvm/sink_debug.cc
+  src/backend/llvm/sink_diff.cc
+  src/backend/llvm/sink_entry.cc
+  src/backend/llvm/sink_function.cc
+  src/backend/llvm/sink_memory.cc
+  src/backend/llvm/sink_resources.cc
+  src/backend/llvm/sink_support.cc
+  src/backend/llvm/sink_types.cc
+  src/backend/llvm/sink_values.cc
+  src/backend/llvm/target_pool.cc
+  src/backend/llvm/targets.cc
+  src/backend/llvm/warmup.cc)
+target_link_libraries(agni_llvm PUBLIC crux_frontend)
+target_include_directories(agni_llvm SYSTEM PRIVATE third_party/llvm/include)
+target_compile_options(agni_llvm PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+
+add_library(crux_codegen STATIC src/codegen/cgu.cpp src/codegen/instances.cpp src/codegen/reachability.cpp src/codegen/panic_gate.cpp src/stdlib_cache.cpp)
 target_include_directories(crux_codegen PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_include_directories(crux_codegen SYSTEM PUBLIC third_party/llvm/include)
 target_link_libraries(crux_codegen PUBLIC crux_frontend crux_noop ${CMAKE_DL_LIBS})
 target_compile_options(crux_codegen PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # Compile the compiler once. A private, build-only entry point compiles the
 # formatter before it can be linked into the installed project and file tool.
-add_library(agni_compiler OBJECT src/main.cpp src/driver/file_invocation.cc src/driver/daemon_request.cc src/driver/request_scope.cc src/driver/file_export.cc src/driver/file_request.cc src/driver/file_plan.cc src/driver/build_identity.cc src/driver/information.cc src/driver/link_demands.cc src/driver/link_staging.cc src/driver/output_guard.cc src/driver/build_metadata.cc src/driver/artifact_publication.cc src/driver/artifact_validation.cc src/driver/cache_state.cc src/driver/emit_batch.cc src/driver/emit_unit.cc src/driver/ir_fault_plan.cc src/driver/partition_inputs.cc src/driver/checked_actions.cc src/driver/file_check.cc src/driver/module_load.cc src/driver/summary_plan.cc src/driver/coff_cache.cc src/driver/snapshot_plan.cc src/driver/warm_store.cc src/driver/warm_recheck.cc src/driver/pinning_report.cc src/driver/object_build.cc src/driver/output_plan.cc src/driver/dependencies.cc src/driver/noop_probe.cc src/driver/file_session.cc src/cli_help.cpp src/verify_incremental.cpp)
-target_link_libraries(agni_compiler PUBLIC crux_frontend crux_codegen agni_fast_x64 agni_link crux_runtime)
+add_library(agni_compiler OBJECT src/main.cpp src/driver/file_invocation.cc src/driver/daemon_request.cc src/driver/request_scope.cc src/driver/file_export.cc src/driver/file_request.cc src/driver/file_plan.cc src/driver/build_identity.cc src/driver/information.cc src/driver/link_demands.cc src/driver/link_staging.cc src/driver/output_guard.cc src/driver/build_metadata.cc src/driver/artifact_publication.cc src/driver/artifact_validation.cc src/driver/cache_state.cc src/driver/emit_batch.cc src/driver/emit_unit.cc src/driver/ir_fault_plan.cc src/driver/partition_inputs.cc src/driver/checked_actions.cc src/driver/file_check.cc src/driver/module_load.cc src/driver/summary_plan.cc src/driver/coff_cache.cc src/driver/snapshot_plan.cc src/driver/warm_store.cc src/driver/warm_recheck.cc src/driver/pinning_report.cc src/driver/llvm_session.cc src/driver/object_build.cc src/driver/output_plan.cc src/driver/dependencies.cc src/driver/noop_probe.cc src/driver/file_session.cc src/cli_help.cpp src/verify_incremental.cpp)
+target_include_directories(agni_compiler SYSTEM PRIVATE third_party/llvm/include)
+target_link_libraries(agni_compiler PUBLIC crux_frontend crux_codegen agni_llvm agni_fast_x64 agni_link crux_runtime)
 target_compile_options(agni_compiler PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # Both entry points support SDK-free model export. The frontend and
 # generic compiler objects have no dependency on the concrete provider.

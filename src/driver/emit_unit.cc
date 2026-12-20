@@ -9,16 +9,17 @@
 #include <string>
 
 #include "backend/ir_failure.h"
+#include "backend/llvm/emit.h"
 #include "backend/llvm/llvm_api.h"
-#include "backend/llvm/ownership.h"
-#include "cache/products.h"
-#include "codegen/emit.hpp"
 #include "backend/llvm/lower.h"
+#include "backend/llvm/ownership.h"
 #include "backend/llvm/sink_check.h"
+#include "cache/products.h"
 #include "crash.hpp"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/ir_fault_plan.h"
+#include "driver/llvm_session.h"
 #include "lowering/api/emit.h"
 #include "noop.hpp"
 #include "platform/environment.h"
@@ -76,7 +77,7 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
                            outcome.faulted_text, outcome.parse_error);
     } else {
       built->module = LowerToLlvm(program, cgus, cgu, options, built->context,
-                                    false, &outcome.counts);
+                                  false, &outcome.counts);
     }
     // Once per build: in the first CGU it rebuilds (reused ones never lower).
     if (run_slow_spin) {
@@ -142,13 +143,14 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
   if (fault == IrFault::LlvmAbort && cgu == crash_cgu) {
     abort_for_test();
   }
-  const auto emitted = emit_object(
+  const auto emitted = EmitObject(
       built->module,
       {file_plan.triple, file_plan.optimize, true, check_sinks_enabled,
        file_plan.address_sanitizer, file_plan.fuzzer,
        file_plan.thread_sanitizer, llvm_target_cpu(file_plan.build),
        llvm_target_features(file_plan.build), file_request.opt_level,
-       file_plan.thin_lto});
+       file_plan.thin_lto},
+      DriverLlvmPool());
   outcome.llvm_passes_ms = emitted.llvm_passes_ms;
   outcome.llvm_mc_emit_ms = emitted.llvm_mc_emit_ms;
   if (emitted.error.empty()) {

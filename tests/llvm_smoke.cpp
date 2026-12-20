@@ -1,9 +1,9 @@
 // LLVM loader (fast-builds P1b 8b): the library stays unloaded until first use, loads from the
 // configured absolute path, exposes version 23, and reports a missing file / wrong version.
-// emit_object (8c): `i32 main() { ret 42 }` built through the API at O0 + O2 -> native object ->
+// EmitObject (8c): `i32 main() { ret 42 }` built through the API at O0 + O2 -> native object ->
 // configured link -> runs, exit 42. Tool mode `--emit IN.ll OUT.o O0|O2` emits a textual module
 // for the parity check against `clang -c` (plan "8c").
-#include "codegen/emit.hpp"
+#include "backend/llvm/emit.h"
 #include "link/link_options.h"
 #include "link/link_plan.h"
 #include "backend/llvm/llvm_api.h"
@@ -73,7 +73,7 @@ void emit_link_run(const crux::LlvmApi& api, bool optimize) {
     api.LLVMBuildRet(builder, api.LLVMConstInt(i32, 42, 0));
     api.LLVMDisposeBuilder(builder);
     const crux::EmitResult emitted =
-        crux::emit_object(module, {crux::host_target().llvm_triple, optimize, true});
+        crux::EmitObject(module, {crux::host_target().llvm_triple, optimize, true});
     api.LLVMDisposeModule(module);
     api.LLVMContextDispose(context);
     require(emitted.error.empty(), level + " emit_object: " + emitted.error);
@@ -139,7 +139,7 @@ void emit_each_object_format(const crux::LlvmApi& api) {
         api.LLVMDisposeBuilder(builder);
         crux::EmitOptions options{item.triple, false, true};
         options.cpu = std::string_view(item.triple).starts_with("x86_64") ? "x86-64" : "generic";
-        const crux::EmitResult emitted = crux::emit_object(module, options);
+        const crux::EmitResult emitted = crux::EmitObject(module, options);
         api.LLVMDisposeModule(module);
         api.LLVMContextDispose(context);
         const std::string label = item.triple;
@@ -170,7 +170,7 @@ int emit_tool(const char* input, const char* output, std::string_view level) {
         throw std::runtime_error("cannot parse " + std::string(input) + ": " + text);
     }
     const crux::EmitResult emitted =
-        crux::emit_object(module, {crux::host_target().llvm_triple, level == "O2", true});
+        crux::EmitObject(module, {crux::host_target().llvm_triple, level == "O2", true});
     api.LLVMDisposeModule(module);
     api.LLVMContextDispose(context);
     require(emitted.error.empty(), "emit_object: " + emitted.error);
@@ -241,7 +241,7 @@ int main(int argc, char** argv) {
         LLVMContextRef other_context = api.LLVMContextCreate();
         LLVMModuleRef other_module = api.LLVMModuleCreateWithNameInContext("other", other_context);
         const crux::EmitResult refused =
-            crux::emit_object(other_module, {"mips64-unknown-linux-gnu", false, true});
+            crux::EmitObject(other_module, {"mips64-unknown-linux-gnu", false, true});
         api.LLVMDisposeModule(other_module);
         api.LLVMContextDispose(other_context);
         require(refused.object.empty() &&

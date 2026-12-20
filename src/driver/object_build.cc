@@ -8,17 +8,19 @@
 #include <optional>
 #include <string>
 
+#include "backend/llvm/emit.h"
 #include "backend/llvm/llvm_api.h"
+#include "backend/llvm/lower.h"
 #include "backend/llvm/ownership.h"
+#include "backend/llvm/targets.h"
 #include "backend/x64/emit_x64.h"
 #include "build_cache.hpp"
 #include "codegen/cgu.hpp"
-#include "codegen/emit.hpp"
-#include "backend/llvm/lower.h"
 #include "driver/dependencies.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/file_session.h"
+#include "driver/llvm_session.h"
 #include "ir/data_layout.h"
 #include "lowering/api/options.h"
 #include "lowering/ir.hpp"
@@ -79,7 +81,7 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
       return;
     }
     emit_obj_fatal.emplace(GetLlvmApi());
-    if (!initialize_llvm_target(file_plan.triple)) {
+    if (!InitializeLlvmTarget(file_plan.triple)) {
       source.fail("E9001",
                   "LLVM object generation failed: no LLVM target for " +
                       std::string(file_plan.triple),
@@ -110,7 +112,7 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
     ensure_llvm_ready();
     LlvmModule built(GetLlvmApi());
     built.module = LowerToLlvm(program, cgus, cgu, lowering_options,
-                                 built.context, false, nullptr);
+                               built.context, false, nullptr);
     char* message = nullptr;
     if (built.api.LLVMVerifyModule(built.module, LLVMReturnStatusAction,
                                    &message)) {
@@ -123,11 +125,12 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
       built.api.LLVMDisposeMessage(message);
     }
     const auto emitted =
-        emit_object(built.module, {file_plan.triple, file_plan.optimize, true,
-                                   check_sinks_obj, false, false, false,
-                                   llvm_target_cpu(file_plan.build),
-                                   llvm_target_features(file_plan.build),
-                                   file_request.opt_level, file_plan.thin_lto});
+        EmitObject(built.module,
+                   {file_plan.triple, file_plan.optimize, true, check_sinks_obj,
+                    false, false, false, llvm_target_cpu(file_plan.build),
+                    llvm_target_features(file_plan.build),
+                    file_request.opt_level, file_plan.thin_lto},
+                   DriverLlvmPool());
     if (!emitted.error.empty()) {
       source.fail("E9001", "LLVM object generation failed: " + emitted.error,
                   {0, 0});
