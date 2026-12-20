@@ -3780,7 +3780,8 @@ fn main(): i32 {
         def dumps():
             return sorted(cache_root.rglob("failed-module.ll"))
         # A cached success must not hide the fault: the hook forces a rebuild.
-        self.assertEqual(build().returncode, 0)
+        initial = build()
+        self.assertEqual(initial.returncode, 0, initial.stdout + initial.stderr)
         for fault, line, reason in (("ir-text", "crux_internal_ir_fault ir-text", "expected top-level entity"),
                                     ("ir-verify", "define internal void @crux.fault()", "does not have terminator")):
             with self.subTest(fault=fault):
