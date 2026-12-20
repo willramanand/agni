@@ -50,7 +50,6 @@ ModuleLoader::ModuleLoader(Source& entry, Module module, const fs::path& root,
                            SnapshotProvider& session,
                            const DiscoveryInputs& inputs)
     : entry_(entry),
-      root_(fs::canonical(root)),
       source_plan_(plan),
       reuse_(callbacks),
       observer_(reports),
@@ -59,6 +58,14 @@ ModuleLoader::ModuleLoader(Source& entry, Module module, const fs::path& root,
       snapshots_(session),
       decl_only_std_(inputs.decl_only_std),
       partial_(inputs.keep_partial) {
+  std::error_code root_ec;
+  root_ = fs::canonical(root, root_ec);
+  if (root_ec) {
+    entry.fail("E0002",
+               "cannot access module root '" + root.string() +
+                   "': " + root_ec.message(),
+               {0, 0});
+  }
   program_.build = build;
   program_.target = build.target;
   RecordProbe(program_.inputs_log, InputProbe::Canonical, root, ProbePathBytes(this->root_));

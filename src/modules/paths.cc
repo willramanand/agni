@@ -147,8 +147,9 @@ bool ModuleLoader::EntryFile(const fs::path& path) {
         found != regular_memo_.end()) {
       result = found->second.value;
     } else {
-      result = fs::is_regular_file(path);  // throws, like before, on failure
-      regular_memo_.emplace(path, Answer<bool>{result, {}});
+      std::error_code error;
+      result = fs::is_regular_file(path, error) && !error;
+      regular_memo_.emplace(path, Answer<bool>{result, error});
     }
   }
   RecordProbe(program_.inputs_log, InputProbe::Regular, path, result);
@@ -158,9 +159,20 @@ bool ModuleLoader::EntryFile(const fs::path& path) {
 bool ModuleLoader::EquivalentFiles(const fs::path& a, const fs::path& b) {
   // Unsaved documents have no file identity: compare their resolved paths
   // instead.
-  const bool result = sources_ && !(fs::exists(a) && fs::exists(b))
-                          ? fs::weakly_canonical(a) == fs::weakly_canonical(b)
-                          : EquivalentOf(a, b);
+  bool both_exist = false;
+  if (sources_) {
+    std::error_code ec_a, ec_b;
+    both_exist = fs::exists(a, ec_a) && !ec_a && fs::exists(b, ec_b) && !ec_b;
+  }
+  bool result = false;
+  if (sources_ && !both_exist) {
+    std::error_code ec_a, ec_b;
+    const auto wa = fs::weakly_canonical(a, ec_a);
+    const auto wb = fs::weakly_canonical(b, ec_b);
+    result = !ec_a && !ec_b && wa == wb;
+  } else {
+    result = EquivalentOf(a, b);
+  }
   RecordProbe(program_.inputs_log, InputProbe::Equivalent, a, result, b);
   return result;
 }

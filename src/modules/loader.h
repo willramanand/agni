@@ -183,7 +183,8 @@ class ModuleLoader final {
         found != equivalent_memo_.end()) {
       return found->second;
     }
-    return fs::equivalent(a, b);  // throws, like before, on failure
+    std::error_code error;
+    return fs::equivalent(a, b, error) && !error;
   }
   fs::path CanonicalOf(const fs::path& path, std::error_code& error) {
     if (const auto found = canonical_memo_.find(path);

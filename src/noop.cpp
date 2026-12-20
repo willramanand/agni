@@ -26,6 +26,7 @@
 #include <atomic>
 #include <charconv>
 #include <cstdlib>
+#include <exception>
 #include <expected>
 #include <mutex>
 #include <sstream>
@@ -388,8 +389,26 @@ void check_cache_links(const fs::path& cache_root, const fs::path& slot) {
 
 // Everything outside the sources that shapes the build: toolchain (compiler, LLVM, environment,
 // linker), target, options, the source plan as resolved, roots.
-std::vector<std::string> noop_context_fields(const NoopRequest& request, StatIndex* stat_index) {
+namespace {
+std::optional<std::vector<std::string>> build_noop_context_fields(
+    const NoopRequest& request, StatIndex* stat_index, std::error_code* out_ec) {
     const auto& output = request.requested_output;
+    auto abs_path = [&](const fs::path& p) {
+        return out_ec ? fs::absolute(p, *out_ec) : fs::absolute(p);
+    };
+    const auto module_root_abs = abs_path(request.module_root);
+    if (out_ec && *out_ec) {
+        return std::nullopt;
+    }
+    const auto cwd =
+        output.empty() ? (out_ec ? fs::current_path(*out_ec) : fs::current_path()) : fs::path();
+    if (out_ec && *out_ec) {
+        return std::nullopt;
+    }
+    const auto cache_root_abs = abs_path(request.cache_root);
+    if (out_ec && *out_ec) {
+        return std::nullopt;
+    }
     // crux-input-3 (H1.3a): + debug level + remap pairs, so a build of one level never takes
     // the executable another level recorded. crux-input-4 (H5.3a slice 2): + `conditions=`
     // (CGU keys stopped carrying the profile / feature key; the plan identity carries it).
@@ -406,10 +425,10 @@ std::vector<std::string> noop_context_fields(const NoopRequest& request, StatInd
                                     "borrow-work-scale=" +
                                         std::to_string(request.borrow_work_scale),
                                     request.source_path,
-                                    fs::absolute(request.module_root).lexically_normal().string(),
+                                    module_root_abs.lexically_normal().string(),
                                     output.string(),
-                                    output.empty() ? fs::current_path().string() : std::string(),
-                                    fs::absolute(request.cache_root).lexically_normal().string()};
+                                    output.empty() ? cwd.string() : std::string(),
+                                    cache_root_abs.lexically_normal().string()};
     for (const auto* name :
          {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT", "AGNI_INTERNAL_EMBED_LIMIT",
           "AGNI_INTERNAL_LINK_RSP_THRESHOLD", "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT",
@@ -478,6 +497,25 @@ std::vector<std::string> noop_context_fields(const NoopRequest& request, StatInd
         fields.push_back("\x01no plan");
     }
     return fields;
+}
+
+std::optional<fs::path> try_noop_manifest_file(const NoopRequest& request) {
+    std::error_code ec;
+    auto path = fs::absolute(request.cache_root /
+                                 cache_slot(request.source_path, request.requested_output,
+                                            request.option, request.trace, request.sanitize,
+                                            request.lto) /
+                                 "input-manifest",
+                             ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    return path;
+}
+} // namespace
+
+std::vector<std::string> noop_context_fields(const NoopRequest& request, StatIndex* stat_index) {
+    return *build_noop_context_fields(request, stat_index, nullptr);
 }
 
 fs::path noop_manifest_file(const NoopRequest& request) {
@@ -882,24 +920,38 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         note("noop check failed: " + links_ok.error());
         return std::nullopt;
     }
-    const auto manifest_path = noop_manifest_file(request);
-    const auto recorded = ReadInputManifest(secret, manifest_path, InputManifestSizeBound());
-    if (!recorded) {
-        std::error_code ec;
-        note(fs::exists(manifest_path, ec) ? "input manifest unreadable or invalid"
-                                           : "no input manifest");
+    const auto manifest_path = try_noop_manifest_file(request);
+    if (!manifest_path) {
+        note("noop check failed: cannot resolve input manifest path");
         return std::nullopt;
     }
-    StatIndex stat_index(secret, fs::absolute(request.cache_root / "stat-index.v1"),
-                         StatIndexBypassed());
+    const auto recorded = ReadInputManifest(secret, *manifest_path, InputManifestSizeBound());
+    if (!recorded) {
+        std::error_code ec;
+        note(fs::exists(*manifest_path, ec) && !ec ? "input manifest unreadable or invalid"
+                                                   : "no input manifest");
+        return std::nullopt;
+    }
+    std::error_code stat_ec;
+    const auto stat_index_path = fs::absolute(request.cache_root / "stat-index.v1", stat_ec);
+    if (stat_ec) {
+        note("noop check failed: cannot resolve stat index path: " + stat_ec.message());
+        return std::nullopt;
+    }
+    StatIndex stat_index(secret, stat_index_path, StatIndexBypassed());
     struct SaveStatIndex {
         const StatIndex& index;
         ~SaveStatIndex() {
             index.Save();
         }
     } save_stat_index{stat_index};
-    if (!DigestEqual(recorded->context,
-                      InputContext(secret, noop_context_fields(request, &stat_index)))) {
+    std::error_code context_ec;
+    const auto context_fields = build_noop_context_fields(request, &stat_index, &context_ec);
+    if (!context_fields) {
+        note("noop check failed: cannot resolve build context paths");
+        return std::nullopt;
+    }
+    if (!DigestEqual(recorded->context, InputContext(secret, *context_fields))) {
         note("request context changed");
         return std::nullopt;
     }
@@ -1030,10 +1082,14 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
                     return false;
                 }
             }
-        } else if (fs::exists(dest)) {
-            // Not a regular file (a directory, a broken link): let the slow path decide.
-            note(std::string(label) + " path is not a regular file: " + dest.string());
-            return false;
+        } else {
+            std::error_code exists_ec;
+            if (fs::exists(dest, exists_ec) || exists_ec) {
+                // Not a regular file (a directory, a broken link, or unreadable): let the slow path
+                // decide.
+                note(std::string(label) + " path is not a regular file: " + dest.string());
+                return false;
+            }
         }
         if (SamePath(recorded_output, dest)) {
             note(std::string(label) +
@@ -1048,8 +1104,15 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     }
     // Products, under the output lock: the executable and the CGU manifest it was linked under
     // are the ones this manifest vouches for.
-    FileLock output_lock(recorded_output.parent_path() /
-                         ("." + recorded_output.filename().string() + (".agni-lock")));
+    // Narrow catch retained until Wave R5 adds a non-throwing FileLock factory in src/platform/.
+    std::optional<FileLock> output_lock;
+    try {
+        output_lock.emplace(recorded_output.parent_path() /
+                            ("." + recorded_output.filename().string() + (".agni-lock")));
+    } catch (const std::exception& error) {
+        note(std::string("noop check failed: ") + error.what());
+        return std::nullopt;
+    }
     const auto executable = stat_index.ProductDigestOf(recorded_output, UINT64_MAX);
     if (!executable || !DigestEqual(executable->digest, recorded->executable)) {
         note("output binary modified/missing: " + recorded_output.string());
@@ -1067,7 +1130,13 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         note("noop check failed: " + links_ok.error());
         return std::nullopt;
     }
-    const fs::path cgu_manifest_path = fs::absolute(request.cache_root / slot_now / "manifest");
+    std::error_code manifest_ec;
+    const fs::path cgu_manifest_path =
+        fs::absolute(request.cache_root / slot_now / "manifest", manifest_ec);
+    if (manifest_ec) {
+        note("noop check failed: cannot resolve cgu manifest path: " + manifest_ec.message());
+        return std::nullopt;
+    }
     const auto cgu_manifest_digest = stat_index.ProductDigestOf(
         cgu_manifest_path, ManifestSizeBound(ManifestReadEntries(recorded->cgu_count)));
     if (!cgu_manifest_digest ||
@@ -1077,7 +1146,10 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     }
     // A hit is never an --emit-llvm build (D59): IR an earlier one left describes another build.
     std::error_code stale_ir;
-    fs::remove_all(fs::absolute(request.cache_root / slot_now / "ir"), stale_ir);
+    const auto ir_path = fs::absolute(request.cache_root / slot_now / "ir", stale_ir);
+    if (!stale_ir) {
+        fs::remove_all(ir_path, stale_ir);
+    }
     // Count only source/vendor bytes actually streamed for BLAKE3 validation (stat-index hits
     // read 0 source bytes).
     timings.counters.bytes_hashed +=
@@ -1100,7 +1172,13 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         }
     }
     if (!request.source_plan_path.empty()) {
-        dep_inputs.push_back(fs::absolute(request.source_plan_path).lexically_normal().string());
+        std::error_code plan_ec;
+        const auto plan_abs = fs::absolute(request.source_plan_path, plan_ec);
+        if (plan_ec) {
+            note("noop check failed: cannot resolve source plan path: " + plan_ec.message());
+            return std::nullopt;
+        }
+        dep_inputs.push_back(plan_abs.lexically_normal().string());
     }
     for (const auto& archive : request.link_archives) {
         dep_inputs.push_back(archive);
