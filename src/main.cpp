@@ -27,6 +27,7 @@
 #include "diagnostic_render.hpp"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
+#include "driver/cache_state.h"
 #include "driver/cgu_artifacts.h"
 #include "driver/checked_actions.h"
 #include "driver/coff_cache.h"
@@ -255,29 +256,14 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         const auto cgus = inputs.Prepare(file_request, file_plan, program, input_probe, warm,
                                          snapshots, summary_plan, timings);
         const size_t cgu_count = cgus.cgus.size();
-        auto ir_directory = cache / "ir", manifest_file = cache / "manifest",
-             runtime_object = cache / "panic.o";
         // Per-run scratch space: everything is produced here (or beside the output) and renamed
         // into place, so an interrupted build leaves no partially written artifact behind.
         std::optional<ScratchDirectory> staging_scope;
         staging_scope.emplace(cache / "staging");
         const auto& staging = *staging_scope;
         int status = 0;
-        // D41: fault-injected builds never read or write the store (a cached success can never
-        // hide a fault). D59: --emit-llvm builds neither: the IR text comes from lowering, so
-        // every CGU is rebuilt.
-        const bool use_store = fault == IrFault::None && !file_request.emit_llvm;
-        const auto secret = input_probe.secret_value ? *input_probe.secret_value : cache_secret();
-        if (use_store) {
-            snapshots.EnsureStdCache(file_request, secret);
-        }
-        StatIndex stat_index(secret, fs::absolute(file_request.cache_root / "stat-index.v1"),
-                             file_request.no_incremental || !use_store || stat_index_bypassed());
-        const ObjectStore store(object_directory, secret);
+        CacheState cache_state(file_request, fault, input_probe, snapshots, cache, object_directory);
         CguArtifacts artifacts(cgu_count);
-        // The slot's previous manifest (verified), if any: its earlier entries are carried into
-        // the new one (D60), so reverting an edit reuses the objects built before it.
-        std::optional<Manifest> manifest;
         // Reached extern C declarations' vendored and system link libraries (L5.1b, D-C35):
         // vendored archives linked on a miss; on a hit their notices file must still be beside
         // the output (D-C36).
@@ -306,7 +292,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 const auto limit = is_vendor_archive(file)
                                        ? object_size_limit
                                        : static_cast<uint64_t>(source_size_limit());
-                const auto digest = stat_index.product_digest_of(file, limit);
+                const auto digest = cache_state.stat_index.product_digest_of(file, limit);
                 build_identity.link_identity +=
                     "\n" + file.string() + "=" +
                     (digest ? std::to_string(digest->size) + ":" + to_hex(digest->digest)
@@ -322,16 +308,11 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         // keyed by copy_key of its cgu_keys key (`base_keys`) and the callees its last build
         // referenced (`<slot>/copies`); a CGU without a record always rebuilds.
         const bool copying = cgus.cross_unit_inline;
-        const auto copies_file = cache / "copies";
         if (copying) artifacts.callees.resize(cgu_count);
-        std::optional<std::vector<CopyRecord>> copy_records;
         std::string cgu_explain;
-        fs::path placed_dev_deps_runtime;
-        std::optional<FileDigest> placed_dev_deps_digest;
-        const fs::path dev_deps_sidecar_file = cache / "dev-deps-sidecar";
         const bool hit = timings.measure("artifact_validation", [&] {
             artifacts.keys = cgu_keys(
-                secret,
+                cache_state.secret,
                 {build_identity.compiler_identity, build_identity.llvm_identity, target_description_json(*file_plan.selected), file_plan.triple,
                  file_plan.option, file_request.trace_resources, file_request.emit_llvm, file_plan.debug_name, file_plan.remap_text, file_plan.sanitize_key,
                  file_plan.unsafe_checks_key,
@@ -340,17 +321,17 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 program, cgus, unit_input);
             // P2 b8: no manifest = no reuse and no early cutoff (its interface-keyed entries are
             // what a cutoff hits); the one this build writes starts fresh, as a clean build's.
-            if (use_store && !file_request.no_incremental) {
-                manifest = read_manifest(secret, manifest_file, manifest_read_entries(cgu_count));
+            if (cache_state.use_store && !file_request.no_incremental) {
+                cache_state.manifest = read_manifest(cache_state.secret, cache_state.manifest_file, manifest_read_entries(cgu_count));
             }
             if (copying) {
                 artifacts.base_keys = artifacts.keys;
-                if (use_store && !file_request.no_incremental) { // P2 b8: as the manifest
-                    copy_records = read_copies(secret, copies_file, copies_size_bound(cgu_count));
+                if (cache_state.use_store && !file_request.no_incremental) { // P2 b8: as the manifest
+                    cache_state.copy_records = read_copies(cache_state.secret, cache_state.copies_file, copies_size_bound(cgu_count));
                 }
                 std::map<Digest, const CopyRecord*> by_base;
-                if (copy_records) {
-                    for (const auto& record : *copy_records) {
+                if (cache_state.copy_records) {
+                    for (const auto& record : *cache_state.copy_records) {
                         by_base.emplace(record.base, &record);
                     }
                 }
@@ -361,9 +342,9 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             (cgus.cgus[i].whole_program || cgus.cgus[i].instances)
                                 ? SIZE_MAX
                                 : cgus.cgus[i].unit;
-                        artifacts.keys[i] = copy_key(secret, artifacts.base_keys[i], program, cgus, *artifacts.callees[i],
+                        artifacts.keys[i] = copy_key(cache_state.secret, artifacts.base_keys[i], program, cgus, *artifacts.callees[i],
                                            unit_input, cgu_unit);
-                    } else if (use_store && !file_request.no_incremental && snapshots.std_cache && snapshots.std_cache->enabled() &&
+                    } else if (cache_state.use_store && !file_request.no_incremental && snapshots.std_cache && snapshots.std_cache->enabled() &&
                                is_std_cache_eligible(program, cgus, i)) {
                         if (auto std_callees = snapshots.std_cache->get_callees(artifacts.base_keys[i])) {
                             artifacts.callees[i] = std::move(*std_callees);
@@ -371,15 +352,15 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                 (cgus.cgus[i].whole_program || cgus.cgus[i].instances)
                                     ? SIZE_MAX
                                     : cgus.cgus[i].unit;
-                            artifacts.keys[i] = copy_key(secret, artifacts.base_keys[i], program, cgus, *artifacts.callees[i],
+                            artifacts.keys[i] = copy_key(cache_state.secret, artifacts.base_keys[i], program, cgus, *artifacts.callees[i],
                                                unit_input, cgu_unit);
                         }
                     }
                 }
             }
             std::map<Digest, const ManifestEntry*> recorded;
-            if (manifest) {
-                for (const auto& entry : manifest->cgus) {
+            if (cache_state.manifest) {
+                for (const auto& entry : cache_state.manifest->cgus) {
                     recorded.emplace(entry.key, &entry);
                 }
             }
@@ -399,8 +380,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 run_pool(file_request.jobs ? std::min(file_request.jobs, cgu_count) : default_workers(cgu_count), cgu_count,
                          [&](size_t i) {
                              present[i] =
-                                 entries[i] && store.get(artifacts.keys[i], entries[i]->digest,
-                                                         entries[i]->size, &stat_index, &reads[i])
+                                 entries[i] && cache_state.store.get(artifacts.keys[i], entries[i]->digest,
+                                                         entries[i]->size, &cache_state.stat_index, &reads[i])
                                      ? 1
                                      : 0;
                              return true;
@@ -412,7 +393,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             }
             // Phase 3A: on local miss for a `shipped_std` CGU, check the global stdlib cache.
             std::vector<std::optional<FileDigest>> std_hits(cgu_count);
-            if (use_store && !file_request.no_incremental && snapshots.std_cache && snapshots.std_cache->enabled()) {
+            if (cache_state.use_store && !file_request.no_incremental && snapshots.std_cache && snapshots.std_cache->enabled()) {
                 std::vector<size_t> std_candidates;
                 for (size_t i = 0; i < cgu_count; ++i) {
                     if (present[i] == 0 && (!copying || artifacts.callees[i]) &&
@@ -427,7 +408,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         run_pool(std_workers, std_candidates.size(), [&](size_t idx) {
                             const size_t i = std_candidates[idx];
                             std_hits[i] = snapshots.std_cache->materialize_object(
-                                artifacts.keys[i], store.path(artifacts.keys[i]), &reads[i].bytes_streamed);
+                                artifacts.keys[i], cache_state.store.path(artifacts.keys[i]), &reads[i].bytes_streamed);
                             return true;
                         });
                     for (const auto& error : std_escaped) {
@@ -448,22 +429,22 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     artifacts.reused[i] = true;
                     artifacts.digests[i] = found->second->digest;
                     artifacts.sizes[i] = found->second->size;
-                    artifacts.objects[i] = store.path(artifacts.keys[i]);
+                    artifacts.objects[i] = cache_state.store.path(artifacts.keys[i]);
                 } else if (std_hits[i]) {
                     artifacts.reused[i] = true;
                     artifacts.std_reused[i] = true;
                     artifacts.digests[i] = std_hits[i]->digest;
                     artifacts.sizes[i] = std_hits[i]->size;
-                    artifacts.objects[i] = store.path(artifacts.keys[i]);
+                    artifacts.objects[i] = cache_state.store.path(artifacts.keys[i]);
                 } else if (const ManifestEntry* old =
-                               stale_fault && manifest && i < manifest->cgus.size()
-                                   ? &manifest->cgus[i]
+                               stale_fault && cache_state.manifest && i < cache_state.manifest->cgus.size()
+                                   ? &cache_state.manifest->cgus[i]
                                    : nullptr;
-                           old && store.get(old->key, old->digest, old->size, nullptr, &reads[i])) {
+                           old && cache_state.store.get(old->key, old->digest, old->size, nullptr, &reads[i])) {
                     artifacts.reused[i] = true;
                     artifacts.digests[i] = old->digest;
                     artifacts.sizes[i] = old->size;
-                    artifacts.objects[i] = store.path(old->key);
+                    artifacts.objects[i] = cache_state.store.path(old->key);
                 } else {
                     artifacts.misses.push_back(i);
                 }
@@ -484,7 +465,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 }
                 return name;
             };
-            if (!artifacts.misses.empty() || !manifest) {
+            if (!artifacts.misses.empty() || !cache_state.manifest) {
                 if (file_request.explain_cache) {
                     for (size_t i = 0; i < cgu_count; ++i) {
                         if (artifacts.std_reused[i]) {
@@ -494,10 +475,10 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     }
                     if (file_request.no_incremental) {
                         cgu_explain += "[cache] cgu cache bypassed (--no-incremental)\n";
-                    } else if (!use_store) {
+                    } else if (!cache_state.use_store) {
                         cgu_explain +=
                             "[cache] cgu cache disabled (emit-llvm or fault injection)\n";
-                    } else if (!manifest) {
+                    } else if (!cache_state.manifest) {
                         cgu_explain += "[cache] no cgu manifest (rebuilding " +
                                        std::to_string(artifacts.misses.size()) + " of " +
                                        std::to_string(cgu_count) + " cgus)\n";
@@ -524,8 +505,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             // identity, these keys in link order, its bytes) is the one the manifest vouches for.
             // A deleted PDB of a Windows debug build relinks (H1.3a), as does a deleted import
             // library of a Windows DLL (RF2.a2).
-            const auto record = executable_record(secret, build_identity.link_identity, artifacts.keys, file_request.output);
-            const bool exe_match = record && digest_equal(*record, manifest->executable);
+            const auto record = executable_record(cache_state.secret, build_identity.link_identity, artifacts.keys, file_request.output);
+            const bool exe_match = record && digest_equal(*record, cache_state.manifest->executable);
             const bool lib_missing =
                 library_products_missing(*file_plan.selected, file_request.library_kind, "", file_plan.debug_name, file_request.output);
             const bool san_missing = sanitizer_runtime_missing(*file_plan.selected, file_request.sanitize, file_request.output);
@@ -535,10 +516,10 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             if (file_plan.dev_shared_deps_active) {
                 RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
                 dev_deps_missing = true; // Fail closed unless MAC-verified sidecar & runtime match.
-                if (query_file_stat(dev_deps_sidecar_file)) {
-                    const auto sc = ReadBounded(dev_deps_sidecar_file, 512);
+                if (query_file_stat(cache_state.dev_deps_sidecar_file)) {
+                    const auto sc = ReadBounded(cache_state.dev_deps_sidecar_file, 512);
                     if (sc.status == BoundedRead::kOk) {
-                        if (const auto parsed = parse_dev_deps_sidecar(secret, sc.text)) {
+                        if (const auto parsed = parse_dev_deps_sidecar(cache_state.secret, sc.text)) {
                             if (!parsed->has_runtime) {
                                 dev_deps_missing = false;
                             } else {
@@ -546,12 +527,12 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                 std::error_code rt_ec;
                                 const auto st = fs::symlink_status(rt_file, rt_ec);
                                 if (!rt_ec && fs::is_regular_file(st) && !fs::is_symlink(st)) {
-                                    if (const auto rt_dig = stat_index.product_digest_of(
+                                    if (const auto rt_dig = cache_state.stat_index.product_digest_of(
                                             rt_file, kDevDepsMaxBytes);
                                         rt_dig && rt_dig->size == parsed->digest.size &&
                                         digest_equal(rt_dig->digest, parsed->digest.digest)) {
-                                        placed_dev_deps_runtime = rt_file;
-                                        placed_dev_deps_digest = *rt_dig;
+                                        cache_state.placed_dev_deps_runtime = rt_file;
+                                        cache_state.placed_dev_deps_digest = *rt_dig;
                                         dev_deps_missing = false;
                                     }
                                 }
@@ -644,14 +625,14 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             const RemoveOnExit staged_implib(implib_name);
             std::optional<progress::Scope> codegen_stage;
             const EmissionBatch emission{file_plan, fault_plan, program, cgus, library_header,
-                                         cache, staging.path, staged_ir, staged_irs, secret,
+                                         cache, staging.path, staged_ir, staged_irs, cache_state.secret,
                                          unit_input, artifacts};
             emission.Run(*this, codegen_stage);
             // Built objects go to the store (D40) before the link; one that cannot be stored
             // is linked from staging.
-            if (use_store) {
+            if (cache_state.use_store) {
                 for (const size_t cgu : artifacts.misses) {
-                    artifacts.objects[cgu] = store.put(artifacts.keys[cgu], artifacts.objects[cgu], artifacts.digests[cgu], artifacts.sizes[cgu]);
+                    artifacts.objects[cgu] = cache_state.store.put(artifacts.keys[cgu], artifacts.objects[cgu], artifacts.digests[cgu], artifacts.sizes[cgu]);
                 }
                 // Phase 3A: best-effort atomic publish of freshly built `shipped_std` CGUs into
                 // the global shared stdlib cache (never user/project units).
@@ -711,7 +692,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             timings.counters.cgus_reused += cgu_count - artifacts.misses.size();
             checks[active] = "passed";
             active = "link";
-            const bool use_persistent_link_cache = use_store && !file_request.no_incremental;
+            const bool use_persistent_link_cache = cache_state.use_store && !file_request.no_incremental;
             const bool windows_os = std::string_view(file_plan.selected->os) == "windows";
             const bool coff_indexed_bundle = windows_os;
             // The embedded runtime + builtins archive: reused content-addressed from
@@ -749,7 +730,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                     return false;
                                 }
                                 const auto actual =
-                                    stat_index.raw_fingerprint_of(cached, bytes.size() + 1);
+                                    cache_state.stat_index.raw_fingerprint_of(cached, bytes.size() + 1);
                                 return actual && *actual == expected_fp;
                             };
                             if (verified()) {
@@ -853,7 +834,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         }
                         CoffSymbolSummary sum;
                         const auto raw_dig =
-                            stat_index.raw_fingerprint_of(archive, object_size_limit);
+                            cache_state.stat_index.raw_fingerprint_of(archive, object_size_limit);
                         const std::string key_str = raw_dig ? ("a:" + *raw_dig) : std::string();
                         if (!InspectCachedCoff(key_str, archive, object_size_limit, true, sum)) {
                             exe_ok = false;
@@ -886,7 +867,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         bool all_vendor_digests_ok = true;
                         for (size_t v = 0; v < vendored.archives.size(); ++v) {
                             cand_vendor_idx.push_back(v);
-                            const auto raw_dig = stat_index.raw_fingerprint_of(vendored.archives[v],
+                            const auto raw_dig = cache_state.stat_index.raw_fingerprint_of(vendored.archives[v],
                                                                                object_size_limit);
                             if (raw_dig) {
                                 vendor_digests[v] = *raw_dig;
@@ -899,7 +880,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         }
                         if (all_vendor_digests_ok) {
                             dev_deps_result = TryDevDepsFastHitWindows(
-                                secret, all_cand_key, exe_summaries, file_request.cache_root, &stat_index);
+                                cache_state.secret, all_cand_key, exe_summaries, file_request.cache_root, &cache_state.stat_index);
                         }
                         if (dev_deps_result) {
                             for (const size_t cgu_i : cand_cgu_idx) {
@@ -981,8 +962,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                     export_syms.end());
                                 bool spawned_dll_linker = false;
                                 dev_deps_result = PrepareDevDeps(
-                                    secret, key_in, export_syms, linked_runtime, linked_int128,
-                                    system_link_args, file_request.cache_root, staging.path, &stat_index,
+                                    cache_state.secret, key_in, export_syms, linked_runtime, linked_int128,
+                                    system_link_args, file_request.cache_root, staging.path, &cache_state.stat_index,
                                     /*windows_os=*/true, link_threads, &spawned_dll_linker);
                                 if (spawned_dll_linker) {
                                     ++timings.counters.processes_spawned;
@@ -999,7 +980,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                         }
                                     }
                                     if (all_in_dll) {
-                                        WriteDevDepsFastIndexWindows(secret, all_cand_key,
+                                        WriteDevDepsFastIndexWindows(cache_state.secret, all_cand_key,
                                                                           candidates, file_request.cache_root);
                                     }
                                 }
@@ -1023,7 +1004,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     bool all_digests_ok = true;
                     for (const auto& archive : vendored.archives) {
                         const auto raw_dig =
-                            stat_index.raw_fingerprint_of(archive, object_size_limit);
+                            cache_state.stat_index.raw_fingerprint_of(archive, object_size_limit);
                         if (!raw_dig) {
                             all_digests_ok = false;
                             break;
@@ -1034,8 +1015,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     if (all_digests_ok) {
                         bool spawned_so_linker = false;
                         dev_deps_result = PrepareDevDeps(
-                            secret, key_in, {}, {}, linked_int128, system_link_args, file_request.cache_root,
-                            staging.path, &stat_index, /*windows_os=*/false, link_threads,
+                            cache_state.secret, key_in, {}, {}, linked_int128, system_link_args, file_request.cache_root,
+                            staging.path, &cache_state.stat_index, /*windows_os=*/false, link_threads,
                             &spawned_so_linker);
                         if (spawned_so_linker) {
                             ++timings.counters.processes_spawned;
@@ -1065,10 +1046,10 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 if (std_members.size() >= kStdBundleMinObjects) {
                     StageScope bundle_stage("std_bundle");
                     std_bundle_path = PrepareStdBundle(
-                        secret, file_plan.triple, file_plan.selected->arch, std::move(std_members),
+                        cache_state.secret, file_plan.triple, file_plan.selected->arch, std::move(std_members),
                         use_persistent_link_cache ? file_request.cache_root : fs::path{},
                         staging.path / (coff_indexed_bundle ? "std-bundle.lib" : "std-bundle.a"),
-                        use_persistent_link_cache ? &stat_index : nullptr, coff_indexed_bundle);
+                        use_persistent_link_cache ? &cache_state.stat_index : nullptr, coff_indexed_bundle);
                     if (std_bundle_path) {
                         for (size_t i = 0; i < cgu_count; ++i) {
                             if (is_std_cache_eligible(program, cgus, i) && !in_dev_deps_cgu[i]) {
@@ -1351,7 +1332,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             linked = timings.measure("exe_record", [&] {
                 FileDigest product;
                 auto record =
-                    executable_record(secret, build_identity.link_identity, artifacts.keys, staged_output.path, &product);
+                    executable_record(cache_state.secret, build_identity.link_identity, artifacts.keys, staged_output.path, &product);
                 if (record) {
                     linked_product = product;
                 }
@@ -1387,27 +1368,27 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 }
             };
             if (file_request.emit_llvm) {
-                fs::create_directories(ir_directory);
+                fs::create_directories(cache_state.ir_directory);
                 for (size_t i = 0; i < cgu_count; ++i) {
-                    PublishFile(staged_irs / IrName(i), ir_directory / IrName(i));
+                    PublishFile(staged_irs / IrName(i), cache_state.ir_directory / IrName(i));
                 }
-                remove_stale(ir_directory, "", ".ll");
+                remove_stale(cache_state.ir_directory, "", ".ll");
             } else {
                 // No ir/ unless asked for: an older one would describe another build.
-                fs::remove_all(ir_directory, ignored);
+                fs::remove_all(cache_state.ir_directory, ignored);
             }
             // Kept in the slot (unrecorded: the executable record covers its content) for
             // link-only experiments (`panic.o` contract).
             if (fs::exists(staged_runtime, ignored)) {
-                PublishFile(staged_runtime, runtime_object);
+                PublishFile(staged_runtime, cache_state.runtime_object);
             } else {
                 const auto existing_rt =
-                    query_file_stat(runtime_object)
-                        ? stat_index.raw_fingerprint_of(runtime_object, file_plan.runtime_bytes.size() + 1)
+                    query_file_stat(cache_state.runtime_object)
+                        ? cache_state.stat_index.raw_fingerprint_of(cache_state.runtime_object, file_plan.runtime_bytes.size() + 1)
                         : std::nullopt;
                 if (!existing_rt || *existing_rt != build_identity.runtime_fp) {
                     WriteWholeFile(staged_runtime, file_plan.runtime_bytes);
-                    PublishFile(staged_runtime, runtime_object);
+                    PublishFile(staged_runtime, cache_state.runtime_object);
                 }
             }
             {
@@ -1465,7 +1446,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     file_request.output.parent_path() / dev_deps_result->runtime_lib.filename();
                 bool need_place = true;
                 if (query_file_stat(dst_rt)) {
-                    const auto existing = stat_index.product_digest_of(dst_rt, kDevDepsMaxBytes);
+                    const auto existing = cache_state.stat_index.product_digest_of(dst_rt, kDevDepsMaxBytes);
                     if (existing && existing->size == dev_deps_result->runtime_digest.size &&
                         digest_equal(existing->digest, dev_deps_result->runtime_digest.digest)) {
                         need_place = false;
@@ -1481,7 +1462,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         PublishFile(staged_rt_lib.path, dst_rt);
                     } catch (const std::runtime_error&) {
                         const auto existing =
-                            file_product_digest(secret, dst_rt, kDevDepsMaxBytes);
+                            file_product_digest(cache_state.secret, dst_rt, kDevDepsMaxBytes);
                         if (!existing || existing->size != dev_deps_result->runtime_digest.size ||
                             !digest_equal(existing->digest,
                                           dev_deps_result->runtime_digest.digest)) {
@@ -1489,23 +1470,23 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         }
                     }
                 }
-                placed_dev_deps_runtime = dst_rt;
-                placed_dev_deps_digest = dev_deps_result->runtime_digest;
-                if (use_store) {
+                cache_state.placed_dev_deps_runtime = dst_rt;
+                cache_state.placed_dev_deps_digest = dev_deps_result->runtime_digest;
+                if (cache_state.use_store) {
                     RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
                     ReplaceFileContents(
-                        dev_deps_sidecar_file,
-                        format_dev_deps_sidecar(secret,
+                        cache_state.dev_deps_sidecar_file,
+                        format_dev_deps_sidecar(cache_state.secret,
                                                 dev_deps_result->runtime_lib.filename().string(),
                                                 dev_deps_result->runtime_digest));
                 }
-            } else if (use_store) {
+            } else if (cache_state.use_store) {
                 if (file_plan.dev_shared_deps_active) {
                     RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
-                    ReplaceFileContents(dev_deps_sidecar_file,
-                                        format_dev_deps_sidecar_none(secret));
+                    ReplaceFileContents(cache_state.dev_deps_sidecar_file,
+                                        format_dev_deps_sidecar_none(cache_state.secret));
                 } else {
-                    fs::remove(dev_deps_sidecar_file, ignored);
+                    fs::remove(cache_state.dev_deps_sidecar_file, ignored);
                 }
             }
             PublishFile(staged_output.path, file_request.output);
@@ -1530,7 +1511,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             // A hit is never an --emit-llvm build (D59): IR an earlier one left describes
             // another build.
             std::error_code stale_ir;
-            fs::remove_all(ir_directory, stale_ir);
+            fs::remove_all(cache_state.ir_directory, stale_ir);
         }
         checks["code_generation"] = "passed";
         checks["link"] = "passed";
@@ -1682,7 +1663,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 // Where the linked object is kept: the store (a built one that could not be
                 // stored stays in staging, removed below; the verifier then copies nothing).
                 *build_record += build_record_cgu(i, name, key_hex, digest_hex, artifacts.reused[i],
-                                                  artifacts.reused[i] ? artifacts.objects[i] : store.path(artifacts.keys[i]));
+                                                  artifacts.reused[i] ? artifacts.objects[i] : cache_state.store.path(artifacts.keys[i]));
             }
         }
         metadata += "]}\n";
@@ -1690,7 +1671,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         if (build_record) {
             WriteWholeFile(*build_record_file, *build_record);
         }
-        if (linked && use_store) {
+        if (linked && cache_state.use_store) {
             // Written last (D40): it vouches only for objects already in the store and the
             // executable already published; an interrupted build leaves the old manifest, whose
             // records then fail verification and only cause rebuilds.
@@ -1711,12 +1692,12 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     }
                 }
                 const auto next =
-                    next_copies(current, copy_records ? &*copy_records : nullptr, cgu_count);
+                    next_copies(current, cache_state.copy_records ? &*cache_state.copy_records : nullptr, cgu_count);
                 if (next) {
-                    ReplaceFileContents(copies_file, format_copies(secret, *next));
+                    ReplaceFileContents(cache_state.copies_file, format_copies(cache_state.secret, *next));
                 } else {
                     std::error_code ignored;
-                    fs::remove(copies_file, ignored);
+                    fs::remove(cache_state.copies_file, ignored);
                     std::cerr << tool_name << ": note: the build cache copy records of "
                               << cgu_count << " code generation units exceed "
                               << copies_size_bound(cgu_count)
@@ -1736,14 +1717,14 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 cgu_count > entry_limit
                     ? std::nullopt
                     : format_manifest(
-                          secret, next_manifest(current, *linked, manifest ? &*manifest : nullptr));
+                          cache_state.secret, next_manifest(current, *linked, cache_state.manifest ? &*cache_state.manifest : nullptr));
             if (text) {
-                ReplaceFileContents(manifest_file, *text);
+                ReplaceFileContents(cache_state.manifest_file, *text);
             } else {
                 // Over manifest_entry_limit CGUs no manifest can be read back: the stale one is
                 // removed (it can only cause misses) and every build of this program rebuilds.
                 std::error_code ignored;
-                fs::remove(manifest_file, ignored);
+                fs::remove(cache_state.manifest_file, ignored);
                 std::fprintf(stderr,
                              "%s: note: %zu code generation units exceed the build cache "
                              "manifest limit (%zu); no objects are reused for this program\n",
@@ -1763,7 +1744,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             summary_plan.Publish(file_request, snapshots, timings,
                                  {program, cgus, artifacts.callees, inputs.unit_inputs, inputs.summary_reach_file,
                                   inputs.summary_reach ? &*inputs.summary_reach : nullptr,
-                                  inputs.std_reach ? &*inputs.std_reach : nullptr, use_store});
+                                  inputs.std_reach ? &*inputs.std_reach : nullptr, cache_state.use_store});
         }
         std::vector<Digest> saved_source_digests;
         // P1c 15 (D42): the input manifest, written last: it vouches for the CGU manifest and
@@ -1775,15 +1756,15 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             }
             std::optional<std::string> text;
             const auto cgu_manifest =
-                ReadBounded(manifest_file, manifest_size_bound(manifest_read_entries(cgu_count)));
+                ReadBounded(cache_state.manifest_file, manifest_size_bound(manifest_read_entries(cgu_count)));
             const auto executable =
-                linked_product ? linked_product : file_product_digest(secret, file_request.output, UINT64_MAX);
+                linked_product ? linked_product : file_product_digest(cache_state.secret, file_request.output, UINT64_MAX);
             // H1.3a: debug / remap builds record one too (their level is a context field).
             // D-C38 (D-C36 follow-up): a vendored build records the vendored install files, the
             // archives it linked and its notices file as inputs, so an unchanged vendored build
             // takes the no-op too; any of them unreadable -> no manifest (CGU-hit path).
             bool vendor_recorded = true;
-            if (use_store && !vendor_needed.empty()) {
+            if (cache_state.use_store && !vendor_needed.empty()) {
                 const auto vendor_dir = VendorRoot();
                 const auto link = VendorLinkInputs(vendor_needed, vendor_dir);
                 vendor_recorded = link.error.empty();
@@ -1795,7 +1776,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     const auto limit = is_vendor_archive(file)
                                            ? object_size_limit
                                            : static_cast<uint64_t>(source_size_limit());
-                    const auto digest = stat_index.product_digest_of(file, limit);
+                    const auto digest = cache_state.stat_index.product_digest_of(file, limit);
                     if (!digest || !vendor_recorded) {
                         vendor_recorded = false;
                         break;
@@ -1804,24 +1785,24 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     vendor_files.push_back({file.string(), digest->size, digest->digest});
                 }
             }
-            if (use_store && vendor_recorded && cgu_manifest.status == BoundedRead::kOk &&
+            if (cache_state.use_store && vendor_recorded && cgu_manifest.status == BoundedRead::kOk &&
                 executable) {
                 InputManifest record;
-                record.context = input_context(secret, noop_context_fields(build_identity.request));
+                record.context = input_context(cache_state.secret, noop_context_fields(build_identity.request));
                 record.output = file_request.output.string();
-                record.cgu_manifest = product_digest(secret, cgu_manifest.text);
+                record.cgu_manifest = product_digest(cache_state.secret, cgu_manifest.text);
                 record.cgu_count = cgu_count;
                 record.executable = executable->digest;
                 record.files.reserve(program.units.size());
                 // P2 b1: the source digests on the pool (-j), recorded in unit order.
                 std::vector<Digest> source_digests(unit_count);
-                if (warm.reused && warm.cached && warm.cached->secret == secret &&
+                if (warm.reused && warm.cached && warm.cached->secret == cache_state.secret &&
                     warm.cached->source_digests.size() == unit_count) {
                     source_digests = warm.cached->source_digests;
                     for (const size_t u : warm.dirty_units) {
                         if (u < unit_count) {
                             source_digests[u] =
-                                product_digest(secret, program.units[u]->source->text);
+                                product_digest(cache_state.secret, program.units[u]->source->text);
                         }
                     }
                 } else {
@@ -1829,7 +1810,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                          run_pool(file_request.jobs ? std::min(file_request.jobs, unit_count) : default_workers(unit_count),
                                   unit_count, [&](size_t i) {
                                       source_digests[i] =
-                                          product_digest(secret, program.units[i]->source->text);
+                                          product_digest(cache_state.secret, program.units[i]->source->text);
                                       return true;
                                   })) {
                         if (error) {
@@ -1849,18 +1830,18 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     for (const auto& file : unit->embedded) {
                         timings.counters.bytes_hashed += file.bytes.size();
                         record.files.push_back(
-                            {file.path, file.bytes.size(), product_digest(secret, file.bytes)});
+                            {file.path, file.bytes.size(), product_digest(cache_state.secret, file.bytes)});
                     }
                 }
                 record.files.insert(record.files.end(), vendor_files.begin(), vendor_files.end());
-                if (!placed_dev_deps_runtime.empty() && placed_dev_deps_digest) {
-                    timings.counters.bytes_hashed += placed_dev_deps_digest->size;
-                    record.files.push_back({placed_dev_deps_runtime.string(),
-                                            placed_dev_deps_digest->size,
-                                            placed_dev_deps_digest->digest});
+                if (!cache_state.placed_dev_deps_runtime.empty() && cache_state.placed_dev_deps_digest) {
+                    timings.counters.bytes_hashed += cache_state.placed_dev_deps_digest->size;
+                    record.files.push_back({cache_state.placed_dev_deps_runtime.string(),
+                                            cache_state.placed_dev_deps_digest->size,
+                                            cache_state.placed_dev_deps_digest->digest});
                 }
                 record.probes = UniqueInputProbes(program);
-                text = format_input_manifest(secret, record, input_manifest_size_bound());
+                text = format_input_manifest(cache_state.secret, record, input_manifest_size_bound());
             }
             if (text) {
                 fs::create_directories(input_manifest_file.parent_path());
@@ -1870,7 +1851,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 fs::remove(input_manifest_file, ignored);
             }
         }
-        stat_index.save();
+        cache_state.stat_index.save();
         records.stop();
         // Scratch space belongs to the lock holder: remove it before releasing the lock.
         staging_scope.reset();
@@ -1880,7 +1861,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         }
         if (!file_request.emit_deps_path.empty()) {
             WriteDepfile(file_request, file_request.output.string(),
-                          CollectDependencies(file_request, program, models != nullptr, vendor_files, placed_dev_deps_runtime));
+                          CollectDependencies(file_request, program, models != nullptr, vendor_files, cache_state.placed_dev_deps_runtime));
         }
         progress::stop();
         source.report(file_request.json, checks, "build", file_request.target, std::cout, std::cerr, false, file_request.version);
@@ -1890,7 +1871,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         if (!file_request.json) {
             std::cout << "Built " << file_request.output.string() << (hit ? " (cache hit)" : "") << '\n';
         }
-        WarmBuildData warm_data{secret, inputs.unit_inputs, source_fingerprints, saved_source_digests,
+        WarmBuildData warm_data{cache_state.secret, inputs.unit_inputs, source_fingerprints, saved_source_digests,
                                 inputs.summary_reach, summaries ? &*summaries : nullptr};
         StoreWarmProgram(warm, source, program, &warm_data);
         // In daemon mode, NEVER call std::_Exit(0): return cleanly to the server loop!

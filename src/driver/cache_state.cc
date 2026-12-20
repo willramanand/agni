@@ -1,0 +1,41 @@
+#include "driver/cache_state.h"
+
+#include <filesystem>
+
+#include "backend/ir_failure.h"
+#include "base/digest.h"
+#include "build_cache.hpp"
+#include "driver/file_request.h"
+#include "driver/noop_probe.h"
+#include "driver/snapshot_plan.h"
+#include "hash.hpp"
+
+namespace crux {
+namespace fs = std::filesystem;
+namespace {
+Digest ResolveSecret(const FileRequest& request, const NoopProbe& probe,
+                     SnapshotPlan& snapshots, bool use_store) {
+  const Digest secret =
+      probe.secret_value ? *probe.secret_value : cache_secret();
+  if (use_store) snapshots.EnsureStdCache(request, secret);
+  return secret;
+}
+}  // namespace
+
+CacheState::CacheState(const FileRequest& request, IrFault fault,
+                       const NoopProbe& probe, SnapshotPlan& snapshots,
+                       const fs::path& directory,
+                       const fs::path& object_directory)
+    : ir_directory(directory / "ir"),
+      manifest_file(directory / "manifest"),
+      runtime_object(directory / "panic.o"),
+      copies_file(directory / "copies"),
+      dev_deps_sidecar_file(directory / "dev-deps-sidecar"),
+      // A cached success must never hide a fault (D41). Emitting fresh textual
+      // IR requires every unit to be lowered even on a cache hit (D59).
+      use_store(fault == IrFault::None && !request.emit_llvm),
+      secret(ResolveSecret(request, probe, snapshots, use_store)),
+      stat_index(secret, fs::absolute(request.cache_root / "stat-index.v1"),
+                 request.no_incremental || !use_store || stat_index_bypassed()),
+      store(object_directory, secret) {}
+}  // namespace crux

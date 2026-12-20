@@ -660,3 +660,5 @@ src/checker.cpp,src/sema/passes/language_items.h,sema,src/sema/passes/language_i
 src/checker.cpp,src/sema/passes/language_items.cc,sema,src/sema/passes/language_items.cc,6,all,crux_frontend,bind shipped declaration roles before checking units
 src/checker.cpp,src/sema/passes/declare.h,sema,src/sema/passes/declare.h,6,all,,register items and bind lifted functions in each unit
 src/checker.cpp,src/sema/passes/declare.cc,sema,src/sema/passes/declare.cc,6,all,crux_frontend,register items and bind lifted functions in each unit
+src/main.cpp,src/driver/cache_state.cc,driver,src/driver/cache_state.cc,5,all,,keep cache state across validation and publication
+src/main.cpp,src/driver/cache_state.h,driver,src/driver/cache_state.h,5,all,,keep cache state across validation and publication
