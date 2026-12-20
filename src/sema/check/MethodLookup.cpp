@@ -122,10 +122,11 @@ std::optional<Type> Checker::infer_literal(E& e, const std::optional<Type>& expe
     if (e->text == range_alias || e->text == inclusive_range_alias) {
         const auto role = e->text == range_alias ? LangItem::Range : LangItem::RangeInclusive;
         if (!program.is_lang_item(role, generic)) {
-            s.fail("E0801",
-                   "missing shipped lang item '" + std::string(lang_item_spec(role).name()) +
-                       "'",
-                   e->span);
+            fail_nonthrowing(
+                s, "E0801",
+                "missing shipped lang item '" + std::string(lang_item_spec(role).name()) + "'",
+                e->span);
+            return {};
         }
     }
     if (!generic && !variant_of) {
@@ -177,21 +178,34 @@ std::optional<Type> Checker::infer_literal(E& e, const std::optional<Type>& expe
             infer_hint = true;
             told = hint(e->args[i]);
             infer_hint = outer;
+            if (aborted()) {
+                return {};
+            }
         }
         if (told && unify(shape, *pattern, *told, trial)) {
             bound = std::move(trial);
+        }
+        if (aborted()) {
+            return {};
         }
         if (!mentions_unbound(shape, *pattern, bound)) {
             continue;
         }
         expression(e->args[i]);
+        if (aborted()) {
+            return {};
+        }
         checked[i] = true;
         if (!unify(shape, *pattern, e->args[i]->type, bound)) {
-            s.fail("E0102",
-                   "field '" + e->field_names[i] + "' of '" + e->text + "' is " +
-                       display_type(e->args[i]->type) + ", which does not fit " +
-                       display_type(*pattern),
-                   e->args[i]->span);
+            fail_nonthrowing(s, "E0102",
+                             "field '" + e->field_names[i] + "' of '" + e->text + "' is " +
+                                 display_type(e->args[i]->type) + ", which does not fit " +
+                                 display_type(*pattern),
+                             e->args[i]->span);
+            return {};
+        }
+        if (aborted()) {
+            return {};
         }
     }
     std::vector<Type> args;
@@ -203,26 +217,35 @@ std::optional<Type> Checker::infer_literal(E& e, const std::optional<Type>& expe
             message += "<..>";
             message += e->text.substr(template_name.size());
             message += " { .. }";
-            s.fail("E0102", message, e->span);
+            fail_nonthrowing(s, "E0102", message, e->span);
+            return {};
         }
         if (!shape.generics[i].ref && !shape.generics[i].owned_bound &&
             !shape.generics[i].fn_signature && stores_borrow(*bound[i])) {
             RejectBorrowedArgument(program, s, e->span, generics[i], *bound[i], template_name,
                                      BoundOwner(program, generics), false);
+            return {};
         } else if (!shape.generics[i].ref && shape.generics[i].fn_signature &&
                    shape.generics[i].transfer_bound && stores_borrow(*bound[i])) {
-            diagnostic_rules::fail(
+            auto diagnostic = diagnostic_rules::error(
                 s, diagnostic_rules::borrow_transfer_capture, e->span,
                 "closure for '" + shape.generics[i].name + "' in '" + template_name +
                     "' borrows its captures, but a Transfer closure may outlive this frame "
                     "(move them in with `fn [move x, ..]`)",
                 "pass-closure",
-                "Pass a closure whose captures own their data for the lifetime of the task.",
-                shape.generics[i].name);
+                "Pass a closure whose captures own their data for the lifetime of the task.");
+            diagnostic.facts->place = shape.generics[i].name;
+            record_stop(s, std::move(diagnostic));
+            return {};
         }
         args.push_back(*bound[i]);
     }
-    return InstantiateType(program, generic, variant_of, std::move(args), &unit, e->span);
+    const Type result =
+        InstantiateType(program, generic, variant_of, std::move(args), &unit, e->span);
+    if (aborted()) {
+        return {};
+    }
+    return result;
 }
 Type Checker::literal_type(const Expr& e, const std::optional<Type>& expected) {
     Type written{e.text};
@@ -313,6 +336,9 @@ void Checker::alias_owner_call(const E& e) {
     Type written{e->text.substr(0, dot)};
     written.args = e->type_args;
     const Type instance = ResolveLocalType(program, unit, scopes, written, e->span);
+    if (aborted()) {
+        return;
+    }
     if (!e->type_args) {
         const std::string* name = nullptr;
         const std::string* module_name = nullptr;
@@ -456,10 +482,11 @@ std::string Checker::resolved_qualified_call(const std::string& owner_text, cons
         for (const auto& h : hits) {
             modules += (modules.empty() ? "" : " and ") + ("module " + h.second);
         }
-        s.fail("E0416",
-               "method '" + method + "' of " + owner_text +
-                   " is ambiguous between conformances; members in " + modules,
-               span);
+        fail_nonthrowing(s, "E0416",
+                         "method '" + method + "' of " + owner_text +
+                             " is ambiguous between conformances; members in " + modules,
+                         span);
+        return {};
     }
     return hits.empty() ? std::string() : hits[0].first;
 }
@@ -481,7 +508,7 @@ void Checker::qualified_member_call(const E& e) {
     if (!functions.contains(key)) {
         key = resolved_qualified_call(e->text.substr(0, mid), qualifier,
                                       e->text.substr(last + 1), e->span);
-        if (key.empty()) {
+        if (aborted() || key.empty()) {
             return;
         }
     }
@@ -564,7 +591,13 @@ void Checker::validate_qualification(const E& e) {
         e->args.insert(e->args.begin(), std::move(object));
     }
     qualified_member_call(e);
+    if (aborted()) {
+        return;
+    }
     alias_owner_call(e);
+    if (aborted()) {
+        return;
+    }
     // Explicit arguments on a resolved callee are checked in generic_call.
     // A method of a call result (`p.f().cast<u8>()`) resolves its args like `v.m<T>()`.
     // D476: `Pair<u8>.make()` binds a generic struct's params on its method.
@@ -596,6 +629,9 @@ void Checker::validate_qualification(const E& e) {
             return false;
         }
         const auto* f = find_function(e->text, e->span);
+        if (aborted()) {
+            return false;
+        }
         return f && f->owner_generics &&
                (owner_end == dot ||
                 (f->conformance_qualifier && qualified_member_name(*f) == e->text));
@@ -603,12 +639,15 @@ void Checker::validate_qualification(const E& e) {
     // D-C369: `f<A>` / `Type<A>.m` as a value binds its args where the Name resolves
     // (generic_function_value).
     const auto fn_value = [&] {
+        if (aborted()) {
+            return false;
+        }
         return e->kind == Expr::Name && !scopes.HasLocalRoot(e->text) &&
                (e->type_args_on_type ? owner_args()
                                      : find_function(e->text, e->span) != nullptr);
     };
     const auto call = [&] {
-        if (e->kind != Expr::Call) {
+        if (aborted() || e->kind != Expr::Call) {
             return false;
         }
         if (e->type_args_on_type && !owner_args()) {
@@ -623,11 +662,15 @@ void Checker::validate_qualification(const E& e) {
     };
     if (e->type_args && !template_path(*e) && e->kind != Expr::MethodCall && !fn_value() &&
         !raw_view_call(*e) && !call()) {
+        if (aborted()) {
+            return;
+        }
         const auto path = GenericPath(*e);
         const auto at = GenericNameSpan(s, path, *e->type_args, e->span);
         if (scopes.HasLocalRoot(path)) {
-            s.fail("E0102", "binding '" + path + "' is not generic; drop the type arguments",
-                   at);
+            fail_nonthrowing(s, "E0102",
+                             "binding '" + path + "' is not generic; drop the type arguments", at);
+            return;
         }
         if (e->kind == Expr::Initializer || e->type_args_on_type) {
             // A qualifier like Vec.Mul<u8>.mul names a member, not a module
@@ -636,20 +679,31 @@ void Checker::validate_qualification(const E& e) {
                 Type owner{path};
                 owner.args = e->type_args;
                 ResolveType(program, unit, owner, at);
+                if (aborted()) {
+                    return;
+                }
                 if (path.size() < e->text.size() && !e->type_args->empty()) {
                     const auto member = e->text.substr(path.size() + 1);
                     const auto where = IdentifierSpan(
                         s.text, {e->type_args->back().span.end, e->span.end}, member);
-                    s.fail("E0100", "unknown member '" + member + "' on type '" + path + "'",
-                           where.end ? where : at);
+                    fail_nonthrowing(s, "E0100",
+                                     "unknown member '" + member + "' on type '" + path + "'",
+                                     where.end ? where : at);
+                    return;
                 }
             }
-            s.fail("E0100", "unknown member '" + e->text + "' for these type arguments", at);
+            fail_nonthrowing(s, "E0100",
+                             "unknown member '" + e->text + "' for these type arguments", at);
+            return;
         }
         const bool nullary =
             e->kind == Expr::Call && e->args.empty() && e->type_args->size() == 1;
         FailLookup(program, unit, path, at,
                     nullary ? MissingLookup::kNullaryGenericCall : MissingLookup::kFunction);
+        return;
+    }
+    if (aborted()) {
+        return;
     }
     if (e->kind != Expr::Name && e->kind != Expr::Call && e->kind != Expr::Initializer) {
         return;
@@ -667,7 +721,9 @@ void Checker::validate_qualification(const E& e) {
             boundary = e->text.find('.', boundary + 1);
         }
         if (local) {
-            s.fail("E0003", "use '.' for value members; '::' qualifies modules", e->span);
+            fail_nonthrowing(s, "E0003", "use '.' for value members; '::' qualifies modules",
+                             e->span);
+            return;
         }
         const auto prefix = e->text.substr(0, boundary);
         const auto member_end = e->text.find('.', boundary + 1);
@@ -677,19 +733,24 @@ void Checker::validate_qualification(const E& e) {
                 IsImportedType(unit, root) ||
                 program.structures->contains(module.name + '.' + root) ||
                 program.enumerations->contains(module.name + '.' + root)) {
-                s.fail("E0003", "use '.' for type members; '::' qualifies imported modules",
-                       e->span);
+                fail_nonthrowing(s, "E0003",
+                                 "use '.' for type members; '::' qualifies imported modules",
+                                 e->span);
+                return;
             }
-            s.fail(diagnostic_rules::with_subject(
-                s, "E0110", "unknown or unimported module path '" + prefix + "'", e->span,
-                MissingModule{prefix}));
+            record_stop(s, diagnostic_rules::with_subject(
+                               s, "E0110", "unknown or unimported module path '" + prefix + "'",
+                               e->span, MissingModule{prefix}));
+            return;
         }
     } else if (!local && !program.structures->contains(module.name + '.' + root) &&
                !program.enumerations->contains(module.name + '.' + root) &&
                !IsImportedType(unit, root) && !unit.builtin_types.contains(root) &&
                module_import(e->text) && qualified_value_end(e->text) == std::string::npos) {
-        s.fail("E0003", "module access uses '::', not '.'; migrate this qualified expression",
-               e->span);
+        fail_nonthrowing(s, "E0003",
+                         "module access uses '::', not '.'; migrate this qualified expression",
+                         e->span);
+        return;
     }
 }
 bool Checker::module_import(const std::string& name) {
@@ -697,22 +758,25 @@ bool Checker::module_import(const std::string& name) {
 }
 void Checker::dereference_one(E& e) {
     if (e->type.owned_closure()) {
-        s.fail("E0102",
-               "an owned closure " + display(e->type) +
-                   " has no readable referent; call it or borrow the closure directly",
-               e->span);
+        fail_nonthrowing(s, "E0102",
+                         "an owned closure " + display(e->type) +
+                             " has no readable referent; call it or borrow the closure directly",
+                         e->span);
+        return;
     }
     if (is_owned_interface_type(e->type)) {
-        s.fail("E0102",
-               "an owned interface object " + display(e->type) +
-                   " has no readable referent; call its methods",
-               e->span);
+        fail_nonthrowing(s, "E0102",
+                         "an owned interface object " + display(e->type) +
+                             " has no readable referent; call its methods",
+                         e->span);
+        return;
     }
     if (e->type.interface_reference()) {
-        s.fail("E0102",
-               "an interface reference " + display(e->type) +
-                   " has no readable referent; call its methods",
-               e->span);
+        fail_nonthrowing(s, "E0102",
+                         "an interface reference " + display(e->type) +
+                             " has no readable referent; call its methods",
+                         e->span);
+        return;
     }
     if (e->type.form == Type::Owner && !e->is_place) {
         auto temporary = make_expr();
@@ -738,6 +802,9 @@ void Checker::dereference_one(E& e) {
 void Checker::dereference(E& e) {
     while (e->type.reference() || e->type.form == Type::Owner) {
         dereference_one(e);
+        if (aborted()) {
+            return;
+        }
     }
 }
 std::pair<const Field*, size_t> Checker::field(const Type& type, const std::string& name, Span span,
@@ -748,51 +815,60 @@ std::pair<const Field*, size_t> Checker::field(const Type& type, const std::stri
             return {nullptr, 0};
         }
         ProbeMember(program, unit, type, name);
-        s.fail("E0102", "type '" + display_type(type) + "' has no fields", span);
+        fail_nonthrowing(s, "E0102", "type '" + display_type(type) + "' has no fields", span);
+        return {nullptr, 0};
     }
     const auto& structure = *found->second;
     if (structure.poisoned) {
-        throw Poisoned{};
+        record_poisoned();
+        return {nullptr, 0};
     }
     if (structure.c_opaque) {
         if (!fail_missing) {
             return {nullptr, 0};
         }
-        s.fail("E0607",
-               "c opaque type '" + structure.name +
-                   "' has no fields; use its owner library's functions",
-               span);
+        fail_nonthrowing(s, "E0607",
+                         "c opaque type '" + structure.name +
+                             "' has no fields; use its owner library's functions",
+                         span);
+        return {nullptr, 0};
     }
     if (structure.c_enum) {
         if (!fail_missing) {
             return {nullptr, 0};
         }
-        s.fail("E0102",
-               "c enum '" + structure.name + "' has no fields; use '" + structure.name +
-                   ".from_raw(value)', its constants and '.raw()'",
-               span);
+        fail_nonthrowing(s, "E0102",
+                         "c enum '" + structure.name + "' has no fields; use '" + structure.name +
+                             ".from_raw(value)', its constants and '.raw()'",
+                         span);
+        return {nullptr, 0};
     }
     if (structure.distinct) {
         if (!fail_missing) {
             return {nullptr, 0};
         }
         // H3.1c (D-C63): no fields, no initializer; the conversions are explicit.
-        s.fail("E0102",
-               "distinct type '" + structure.name + "' has no fields; build it with '" +
-                   structure.name + ".from_repr(value)' and read it with '.repr()'",
-               span);
+        fail_nonthrowing(s, "E0102",
+                         "distinct type '" + structure.name + "' has no fields; build it with '" +
+                             structure.name + ".from_repr(value)' and read it with '.repr()'",
+                         span);
+        return {nullptr, 0};
     }
     if (structure.module_name != module.name && !structure.public_symbol) {
-        s.fail("E0111", "containing type is private to module " + structure.module_name, span);
+        fail_nonthrowing(s, "E0111",
+                         "containing type is private to module " + structure.module_name, span);
+        return {nullptr, 0};
     }
     for (size_t i = 0; i < structure.fields.size(); ++i) {
         const auto& f = structure.fields[i];
         if (f.name == name) {
             if ((!f.public_symbol || PackageHidden(program, unit, f, structure.module_name)) &&
                 structure.module_name != module.name) {
-                s.fail("E0111",
-                       "field '" + name + "' is private to module " + structure.module_name,
-                       span);
+                fail_nonthrowing(s, "E0111",
+                                 "field '" + name + "' is private to module " +
+                                     structure.module_name,
+                                 span);
+                return {nullptr, 0};
             }
             return {&f, i};
         }
@@ -805,14 +881,16 @@ std::pair<const Field*, size_t> Checker::field(const Type& type, const std::stri
         const bool digits =
             !name.empty() && std::all_of(name.begin(), name.end(),
                                          [](unsigned char c) { return std::isdigit(c) != 0; });
-        s.fail("E0100",
-               digits ? "tuple '" + display_type(type) + "' has no element '." + name +
-                            "' (length " + std::to_string(structure.fields.size()) + ")"
-                      : "tuple '" + display_type(type) + "' has no field '" + name +
-                            "'; access tuple elements by index (e.g. '.0')",
-               span);
+        fail_nonthrowing(s, "E0100",
+                         digits ? "tuple '" + display_type(type) + "' has no element '." + name +
+                                      "' (length " + std::to_string(structure.fields.size()) + ")"
+                                : "tuple '" + display_type(type) + "' has no field '" + name +
+                                      "'; access tuple elements by index (e.g. '.0')",
+                         span);
+        return {nullptr, 0};
     }
-    s.fail("E0100", "unknown field '" + name + "' on " + display_type(type), span);
+    fail_nonthrowing(s, "E0100", "unknown field '" + name + "' on " + display_type(type), span);
+    return {nullptr, 0};
 }
 // `m.C.x.y` (as `m::C.x.y` folds): where `m.C` ends when `m` is a module and `C` one of its
 // constants or statics while `C.x.y` is no member of it; else npos.
@@ -844,7 +922,8 @@ std::pair<Module*, std::string> Checker::qualified(const std::string& name, Span
     auto alias = name.substr(0, dot);
     for (auto i = scopes.ReverseBegin(); i != scopes.ReverseEnd(); ++i) {
         if (i->contains(alias)) {
-            s.fail("E0102", "binding '" + alias + "' is not a module", span);
+            fail_nonthrowing(s, "E0102", "binding '" + alias + "' is not a module", span);
+            return {nullptr, {}};
         }
     }
     auto imported = FindModuleMember(program, unit, name);
@@ -853,19 +932,24 @@ std::pair<Module*, std::string> Checker::qualified(const std::string& name, Span
         if (alias == "memory" && dot != std::string::npos &&
             MemoryLayoutQuery(std::string_view(name).substr(dot + 1))) {
             const auto at = IdentifierSpan(s.text, span, alias);
-            s.fail(diagnostic_rules::with_subject(
-                s, "E0110", "unknown module alias 'memory': add `import std::memory;`",
-                at.end ? at : span, MissingModule{alias}));
+            record_stop(s, diagnostic_rules::with_subject(
+                               s, "E0110",
+                               "unknown module alias 'memory': add `import std::memory;`",
+                               at.end ? at : span, MissingModule{alias}));
+            return {nullptr, {}};
         }
-        s.fail(diagnostic_rules::with_subject(
-            s, "E0110", "unknown module alias '" + alias + "'", span, MissingModule{alias}));
+        record_stop(s, diagnostic_rules::with_subject(
+                           s, "E0110", "unknown module alias '" + alias + "'", span,
+                           MissingModule{alias}));
+        return {nullptr, {}};
     }
     return *imported;
 }
 // A failed signature makes every call silent (D201).
 Function* Checker::usable(Function* function) {
     if (function->poisoned) {
-        throw Poisoned{};
+        record_poisoned();
+        return nullptr;
     }
     return function;
 }
@@ -926,10 +1010,11 @@ bool Checker::associated_constant(Expr& e, bool index) {
                     continue;
                 }
                 if (declared) {
-                    s.fail("E0416",
-                           "bounds of '" + param->name + "' declare constant '" + name +
-                               "' more than once",
-                           e.span);
+                    fail_nonthrowing(s, "E0416",
+                                     "bounds of '" + param->name + "' declare constant '" + name +
+                                         "' more than once",
+                                     e.span);
+                    return true;
                 }
                 declared = &c;
                 owner = interface;
@@ -943,14 +1028,19 @@ bool Checker::associated_constant(Expr& e, bool index) {
             return false; // a requirement named as a value: the function path decides
         }
         if (!declared) {
-            s.fail("E0100",
-                   "type parameter '" + param->name + "' has no associated constant '" + name +
-                       "': no interface in its bounds declares `const " + name + ": ..;`",
-                   e.span);
+            fail_nonthrowing(
+                s, "E0100",
+                "type parameter '" + param->name + "' has no associated constant '" + name +
+                    "': no interface in its bounds declares `const " + name + ": ..;`",
+                e.span);
+            return true;
         }
         if (!declared->resolved) {
             if (active_body_ctx && active_body_ctx->speculative) {
                 DeferNonInstanceTask();
+                if (aborted()) {
+                    return true;
+                }
             }
             const auto* scope = ActiveTypeParameters(program);
             SetActiveTypeParameters(program, nullptr);
@@ -961,8 +1051,12 @@ bool Checker::associated_constant(Expr& e, bool index) {
                     SetActiveTypeParameters(program, scope);
                 }
             } restore{program, scope};
-            const_cast<AssociatedConst*>(declared)->resolved =
+            const Type resolved_const =
                 ResolveType(program, *declared_unit, declared->type, declared->span);
+            if (aborted()) {
+                return true;
+            }
+            const_cast<AssociatedConst*>(declared)->resolved = resolved_const;
         }
         if (index) {
             links_.IndexName(e);
@@ -976,11 +1070,12 @@ bool Checker::associated_constant(Expr& e, bool index) {
         return true;
     }
     const Constant* found = LookupConstantOrAbort(module, e.text);
-    if (!found) {
+    if (aborted() || !found) {
         return false;
     }
     if (found->poisoned) {
-        throw Poisoned{};
+        record_poisoned();
+        return true;
     }
     WarnConstantDeprecated(program, unit, s, &unit, *found, e.span);
     if (index) {
@@ -1029,10 +1124,11 @@ Function* Checker::scalar_static(const std::string& name, Span span) {
                 return;
             }
             if (match) {
-                s.fail("E0101",
-                       "function '" + name + "' is ambiguous: declared in modules " +
-                           match_home->name + " and " + home->name,
-                       span);
+                fail_nonthrowing(s, "E0101",
+                                 "function '" + name + "' is ambiguous: declared in modules " +
+                                     match_home->name + " and " + home->name,
+                                 span);
+                return;
             }
             match = &f;
             match_home = home;
@@ -1041,11 +1137,17 @@ Function* Checker::scalar_static(const std::string& name, Span span) {
             for (Function* f : ci->FunctionsNamed(home, name)) {
                 if (DeclarationIndex::IsDeclaredFunction(*home, f)) {
                     visit(*f);
+                    if (aborted()) {
+                        return nullptr;
+                    }
                 }
             }
         } else {
             for (auto& f : home->functions) {
                 visit(f);
+                if (aborted()) {
+                    return nullptr;
+                }
             }
         }
     }
@@ -1076,7 +1178,13 @@ Function* Checker::find_function(const std::string& name, Span span) {
     if (auto* scalar = scalar_static(name, span)) {
         return usable(scalar);
     }
+    if (aborted()) {
+        return nullptr;
+    }
     auto [target, member] = qualified(name, span);
+    if (aborted() || !target) {
+        return nullptr;
+    }
     // D726: a foreign qualified member by its key (`m::Vec3.Mul<f32>.mul`); the owner
     // type is the text before the qualifier.
     const Function* keyed = nullptr;
@@ -1099,11 +1207,15 @@ Function* Checker::find_function(const std::string& name, Span span) {
             generic || generic_enum) {
             if ((generic ? generic->module_name : generic_enum->module_name) != module.name &&
                 !(generic ? generic->public_symbol : generic_enum->public_symbol)) {
-                s.fail("E0111", (generic ? "struct '" : "enum '") + prefix + "' is private",
-                       span);
+                fail_nonthrowing(s, "E0111",
+                                 (generic ? "struct '" : "enum '") + prefix + "' is private", span);
+                return nullptr;
             }
         } else {
             ResolveType(program, unit, Type{prefix}, span);
+            if (aborted()) {
+                return nullptr;
+            }
         }
     }
     const auto* body_index =
@@ -1114,12 +1226,17 @@ Function* Checker::find_function(const std::string& name, Span span) {
             // preserving exact find_function semantics.
             if (DeclarationIndex::IsDeclaredFunction(*target, fp)) {
                 if (target != &module && !fp->public_symbol) {
-                    s.fail(diagnostic_rules::with_subject(
-                        s, "E0111",
-                        "function '" + name + "' is private to module " + target->name,
-                        span, PrivateDeclaration{target->name, fp->name, fp->span}));
+                    record_stop(
+                        s, diagnostic_rules::with_subject(
+                               s, "E0111",
+                               "function '" + name + "' is private to module " + target->name, span,
+                               PrivateDeclaration{target->name, fp->name, fp->span}));
+                    return nullptr;
                 }
                 RequireVisibleMember(program, unit, *target, fp->name, name, span);
+                if (aborted()) {
+                    return nullptr;
+                }
                 return usable(fp);
             }
         }
@@ -1128,11 +1245,17 @@ Function* Checker::find_function(const std::string& name, Span span) {
     for (auto& f : target->functions) {
         if (keyed ? &f == keyed : f.name == member) {
             if (target != &module && !f.public_symbol) {
-                s.fail(diagnostic_rules::with_subject(
-                    s, "E0111", "function '" + name + "' is private to module " + target->name,
-                    span, PrivateDeclaration{target->name, f.name, f.span}));
+                record_stop(
+                    s, diagnostic_rules::with_subject(
+                           s, "E0111",
+                           "function '" + name + "' is private to module " + target->name, span,
+                           PrivateDeclaration{target->name, f.name, f.span}));
+                return nullptr;
             }
             RequireVisibleMember(program, unit, *target, f.name, name, span);
+            if (aborted()) {
+                return nullptr;
+            }
             return usable(&f);
         }
     }
@@ -1151,8 +1274,10 @@ Function* Checker::impl_method(const Type& type, const std::string& name, Span s
     const std::vector<Module*>* homes_ptr = &base_homes;
     if (auto e = program.enumerations->find(type.name); e != program.enumerations->end()) {
         if (e->second->module_name != module.name && !e->second->public_symbol) {
-            s.fail("E0111", "containing type is private to module " + e->second->module_name,
-                   span);
+            fail_nonthrowing(s, "E0111",
+                             "containing type is private to module " + e->second->module_name,
+                             span);
+            return nullptr;
         }
         std::vector<Module*> enum_homes;
         const auto add_enum_home = [&](Module* m) {
@@ -1217,11 +1342,12 @@ Function* Checker::impl_method(const Type& type, const std::string& name, Span s
                 return;
             }
             if (match) {
-                s.fail("E0101",
-                       "method '" + name + "' of " + display_type(type) +
-                           " is ambiguous: impls in modules " + match_home->name + " and " +
-                           home->name,
-                       span);
+                fail_nonthrowing(s, "E0101",
+                                 "method '" + name + "' of " + display_type(type) +
+                                     " is ambiguous: impls in modules " + match_home->name +
+                                     " and " + home->name,
+                                 span);
+                return;
             }
             match = &g;
             match_home = home;
@@ -1229,6 +1355,9 @@ Function* Checker::impl_method(const Type& type, const std::string& name, Span s
         if (ci) {
             for (Function* g : ci->ImplementationsNamed(home, name)) {
                 visit_fn(*g);
+                if (aborted()) {
+                    return nullptr;
+                }
             }
         } else {
             auto scan_impl = [&](auto& list) {
@@ -1243,16 +1372,28 @@ Function* Checker::impl_method(const Type& type, const std::string& name, Span s
                     if (g.conformance_statement &&
                         std::string_view(g.name).substr(g.name.rfind('.') + 1) == name) {
                         visit_fn(g);
+                        if (aborted()) {
+                            return;
+                        }
                     }
                 }
             };
             scan_impl(home->functions);
+            if (aborted()) {
+                return nullptr;
+            }
             scan_impl(home->synthesized_methods);
+            if (aborted()) {
+                return nullptr;
+            }
         }
     }
     if (!match && !qualified.empty() && qualified_home) {
-        if (auto* f = qualified_candidate(qualified, *qualified_home, display_type(type), name,
-                                          span)) {
+        auto* f = qualified_candidate(qualified, *qualified_home, display_type(type), name, span);
+        if (aborted()) {
+            return nullptr;
+        }
+        if (f) {
             note_import_use(qualified_home);
             return usable(f);
         }
@@ -1261,11 +1402,15 @@ Function* Checker::impl_method(const Type& type, const std::string& name, Span s
         if (allow_miss) {
             return nullptr;
         }
-        s.fail("E0102", "type '" + display_type(type) + "' has no method '" + name + "'", span);
+        fail_nonthrowing(s, "E0102",
+                         "type '" + display_type(type) + "' has no method '" + name + "'", span);
+        return nullptr;
     }
     if (match_home != &module &&
         (!match->public_symbol || foreign_package_only(*match, *match_home))) {
-        s.fail("E0111", "method '" + display_type(type) + '.' + name + "' is private", span);
+        fail_nonthrowing(s, "E0111", "method '" + display_type(type) + '.' + name + "' is private",
+                         span);
+        return nullptr;
     }
     note_import_use(match_home);
     return usable(match);
@@ -1290,8 +1435,10 @@ Function* Checker::enum_method(const Type& type, const std::string& name, Span s
                 return;
             }
             if (e->second->module_name != module.name && !e->second->public_symbol) {
-                s.fail("E0111", "containing type is private to module " + named->module_name,
-                       span);
+                fail_nonthrowing(s, "E0111",
+                                 "containing type is private to module " + named->module_name,
+                                 span);
+                return;
             }
             // A qualified member (IS1 A6) answers `v.m()` like find_method's (D719).
             if (f.conformance_qualifier) {
@@ -1300,7 +1447,8 @@ Function* Checker::enum_method(const Type& type, const std::string& name, Span s
             }
             if (&target->module != &module &&
                 (!f.public_symbol || (f.package_only && !same_package(*target, unit)))) {
-                s.fail("E0111", "method '" + qualified_name + "' is private", span);
+                fail_nonthrowing(s, "E0111", "method '" + qualified_name + "' is private", span);
+                return;
             }
             if (!direct) {
                 direct = usable(&f);
@@ -1309,13 +1457,22 @@ Function* Checker::enum_method(const Type& type, const std::string& name, Span s
         if (ci && ci->BodiesReady()) {
             for (Function* f : ci->FunctionsNamed(&target->module, qualified_name)) {
                 visit_fn(*f);
+                if (aborted()) {
+                    return nullptr;
+                }
             }
         } else {
             for (auto& f : target->module.functions) {
                 visit_fn(f);
+                if (aborted()) {
+                    return nullptr;
+                }
             }
             for (auto& fp : target->module.synthesized_methods) {
                 visit_fn(*fp);
+                if (aborted()) {
+                    return nullptr;
+                }
             }
         }
         if (direct) {
@@ -1328,7 +1485,11 @@ Function* Checker::enum_method(const Type& type, const std::string& name, Span s
     };
     if (ci) {
         for (Unit* target : ci->UnitsNamed(named->module_name)) {
-            if (auto* f = check_target(target)) {
+            auto* f = check_target(target);
+            if (aborted()) {
+                return nullptr;
+            }
+            if (f) {
                 return f;
             }
         }
@@ -1338,7 +1499,11 @@ Function* Checker::enum_method(const Type& type, const std::string& name, Span s
         if (target->module.name != named->module_name) {
             continue;
         }
-        if (auto* f = check_target(target.get())) {
+        auto* f = check_target(target.get());
+        if (aborted()) {
+            return nullptr;
+        }
+        if (f) {
             return f;
         }
     }
@@ -1371,17 +1536,19 @@ Function* Checker::qualified_candidate(const std::vector<Function*>& qualified, 
         std::string message = "method '" + name + "' of " + type_name;
         message += " is ambiguous between conformances; ";
         message += options;
-        s.fail("E0416", message, span);
+        fail_nonthrowing(s, "E0416", message, span);
+        return nullptr;
     }
     if (distinct.empty()) {
         if (poisoned) {
-            throw Poisoned{};
+            record_poisoned();
         }
         return nullptr;
     }
     if (&owner != &module &&
         (!distinct[0]->public_symbol || foreign_package_only(*distinct[0], owner))) {
-        s.fail("E0111", "method '" + type_name + '.' + name + "' is private", span);
+        fail_nonthrowing(s, "E0111", "method '" + type_name + '.' + name + "' is private", span);
+        return nullptr;
     }
     return distinct[0];
 }
@@ -1483,7 +1650,7 @@ void Checker::sealed_missing_method(const std::string& shown, std::string_view s
         message += spelled;
         message += ";`";
     }
-    s.fail("E0102", message, span);
+    fail_nonthrowing(s, "E0102", message, span);
 }
 Function* Checker::find_method(const Type& receiver_type, const std::string& name, Span span,
                       bool fail_missing) {
@@ -1534,7 +1701,8 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
                 message += "' of ";
                 message += type.name;
                 message += " is both a sealed std method and a conformance method";
-                s.fail("E0416", message, span);
+                fail_nonthrowing(s, "E0416", message, span);
+                return nullptr;
             }
         }
         return usable(f);
@@ -1543,34 +1711,45 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
     if (structure == program.structures->end()) {
         if (auto* f = enum_method(type, name, span)) {
             if (IsStatementMethodTarget(program, type)) {
-                if (auto* imp = impl_method(type, name, span, true); imp && imp != f) {
-                    s.fail("E0416",
-                           "method '" + name + "' of " + display_type(type) +
-                               " is ambiguous between inherent method and conformance impl",
-                           span);
+                auto* imp = impl_method(type, name, span, true);
+                if (aborted()) {
+                    return nullptr;
+                }
+                if (imp && imp != f) {
+                    fail_nonthrowing(
+                        s, "E0416",
+                        "method '" + name + "' of " + display_type(type) +
+                            " is ambiguous between inherent method and conformance impl",
+                        span);
+                    return nullptr;
                 }
             }
             return f;
+        }
+        if (aborted()) {
+            return nullptr;
         }
         if (type.form == Type::Optional) {
             if (auto* f = impl_method(type, name, span, true)) {
                 return f;
             }
-            if (!fail_missing) {
+            if (aborted() || !fail_missing) {
                 return nullptr;
             }
             // RF1.l: `T?` methods (`ok_or`) live in std::option.
             sealed_missing_method(display_type(type), "std.option", {"Option"}, name, span);
+            return nullptr;
         }
         if (type.form == Type::Result) {
             if (auto* f = impl_method(type, name, span, true)) {
                 return f;
             }
-            if (!fail_missing) {
+            if (aborted() || !fail_missing) {
                 return nullptr;
             }
             // L7.5: `T fails E` methods (`map_err`, `or_err`, ...) live in std::result.
             sealed_missing_method(display_type(type), "std.result", {"Result"}, name, span);
+            return nullptr;
         }
         if (IsStatementMethodTarget(program, type)) {
             return impl_method(type, name, span, !fail_missing);
@@ -1588,18 +1767,23 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
                 shown += '>';
             }
             sealed_missing_method(shown, "std.slice", {"Slice", "SliceMut"}, name, span);
+            return nullptr;
         }
         if (!fail_missing) {
             return nullptr;
         }
-        s.fail("E0102", "type '" + display_type(type) + "' has no methods", span);
+        fail_nonthrowing(s, "E0102", "type '" + display_type(type) + "' has no methods", span);
+        return nullptr;
     }
     if (structure->second->poisoned) {
-        throw Poisoned{};
+        record_poisoned();
+        return nullptr;
     }
     if (structure->second->module_name != module.name && !structure->second->public_symbol) {
-        s.fail("E0111",
-               "containing type is private to module " + structure->second->module_name, span);
+        fail_nonthrowing(s, "E0111",
+                         "containing type is private to module " + structure->second->module_name,
+                         span);
+        return nullptr;
     }
     const auto* named =
         structure->second->instance_of ? structure->second->instance_of : structure->second;
@@ -1619,7 +1803,8 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
             }
             if (&target->module != &module &&
                 (!f.public_symbol || (f.package_only && !same_package(*target, unit)))) {
-                s.fail("E0111", "method '" + qualified_name + "' is private", span);
+                fail_nonthrowing(s, "E0111", "method '" + qualified_name + "' is private", span);
+                return;
             }
             if (!direct) {
                 direct = usable(&f);
@@ -1628,13 +1813,22 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
         if (ci && ci->BodiesReady()) {
             for (Function* f : ci->FunctionsNamed(&target->module, qualified_name)) {
                 visit_fn(*f);
+                if (aborted()) {
+                    return nullptr;
+                }
             }
         } else {
             for (auto& f : target->module.functions) {
                 visit_fn(f);
+                if (aborted()) {
+                    return nullptr;
+                }
             }
             for (auto& fp : target->module.synthesized_methods) {
                 visit_fn(*fp);
+                if (aborted()) {
+                    return nullptr;
+                }
             }
         }
         if (direct) {
@@ -1642,6 +1836,9 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
         }
         if (auto* f = qualified_candidate(qualified, target->module, named->name, name, span)) {
             return f;
+        }
+        if (aborted()) {
+            return nullptr;
         }
         for (const auto& f : structure->second->fields) {
             if (f.name != name) {
@@ -1680,13 +1877,18 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
                            "g = v." +
                            name + " { g(..) }`)";
             }
-            s.fail("E0102", message, span);
+            fail_nonthrowing(s, "E0102", message, span);
+            return nullptr;
         }
         return nullptr;
     };
     if (ci) {
         for (Unit* target : ci->UnitsNamed(structure->second->module_name)) {
-            if (auto* f = check_target(target)) {
+            auto* f = check_target(target);
+            if (aborted()) {
+                return nullptr;
+            }
+            if (f) {
                 return f;
             }
         }
@@ -1695,7 +1897,11 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
             if (target->module.name != structure->second->module_name) {
                 continue;
             }
-            if (auto* f = check_target(target.get())) {
+            auto* f = check_target(target.get());
+            if (aborted()) {
+                return nullptr;
+            }
+            if (f) {
                 return f;
             }
         }
@@ -1720,6 +1926,7 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
             return nullptr;
         }
         sealed_missing_method("StringView", "std.string", {"StringView"}, name, span);
+        return nullptr;
     }
     if (type.c_string() && !match) {
         if (!fail_missing) {
@@ -1731,7 +1938,8 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
         message += "' has no method '";
         message += name;
         message += '\'';
-        s.fail("E0102", message, span);
+        fail_nonthrowing(s, "E0102", message, span);
+        return nullptr;
     }
     if (!match) {
         // is1-a7 (debt :893): two qualified statement members (`Mul<f32>.mul`,
@@ -1756,6 +1964,9 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
             // own home (is1-a7 review), so the inner check is skipped (owner = module).
             auto* only =
                 qualified_candidate(qualified, module, structure->second->name, name, span);
+            if (aborted()) {
+                return nullptr;
+            }
             if (only) {
                 for (const auto* table : tables) {
                     if (!table) {
@@ -1779,8 +1990,10 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
     {
         auto [f, home] = *match;
         if (home != &module && (!f->public_symbol || foreign_package_only(*f, *home))) {
-            s.fail("E0111", "method '" + structure->second->name + '.' + name + "' is private",
-                   span);
+            fail_nonthrowing(s, "E0111",
+                             "method '" + structure->second->name + '.' + name + "' is private",
+                             span);
+            return nullptr;
         }
         // The caller imports the impl's module, so its deep interface hash (cache key)
         // covers the impl (D569). L-DX.8: an impl in the receiver type's defining module is
@@ -1791,11 +2004,12 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
             imported = imported || &program.units[index]->module == home;
         }
         if (!imported) {
-            s.fail("E0102",
-                   "method '" + structure->second->name + '.' + name +
-                       "' comes from an impl in module " + home->name + "; import " +
-                       home->name + " to call it",
-                   span);
+            fail_nonthrowing(s, "E0102",
+                             "method '" + structure->second->name + '.' + name +
+                                 "' comes from an impl in module " + home->name + "; import " +
+                                 home->name + " to call it",
+                             span);
+            return nullptr;
         }
         note_import_use(home);
         return usable(f);

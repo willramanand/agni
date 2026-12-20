@@ -24,6 +24,9 @@ namespace crux {
 // Every value borrow analysis and lowering track spends its result positions here.
 void Checker::expression(E& e, ExpectedType expected, ExpectedType callback_result) {
     expression_value(e, expected, callback_result);
+    if (aborted()) {
+        return;
+    }
     ChargeValueResults(program, s, e->type, e->span);
 }
 void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callback_result) {
@@ -36,13 +39,22 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
     allow_index_widening = false;
     if ((e->kind == Expr::MethodCall || e->kind == Expr::Call) && !e->args.empty() &&
         interpolation_handler(e)) {
+        if (aborted()) {
+            return;
+        }
         expression_value(e, expected);
+        return;
+    }
+    if (aborted()) {
         return;
     }
     invalidate_hint(e.get());
     const bool unsized_allowed = allow_unsized;
     allow_unsized = false;
     validate_qualification(e);
+    if (aborted()) {
+        return;
+    }
     expand_name(e);
     const Type* constructor_context = expected ? &*expected : nullptr;
     while (constructor_context && constructor_context->form == Type::Optional) {
@@ -52,13 +64,15 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         (!functions.contains(e->text) ||
          (constructor_context && constructor_context->form == Type::Result))) {
         if (!constructor_context || constructor_context->form != Type::Result) {
-            s.fail("E0102", "ok/err constructors require an expected Result<T, E> type",
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "ok/err constructors require an expected Result<T, E> type", e->span);
+            return;
         }
         bool ok = e->text == "ok";
         size_t count = ok && constructor_context->element->name == "void" ? 0 : 1;
         if (e->args.size() != count) {
-            s.fail("E0102", "incorrect result constructor payload count", e->span);
+            fail_nonthrowing(s, "E0102", "incorrect result constructor payload count", e->span);
+            return;
         }
         e->kind = Expr::Variant;
         e->text = ok ? ".ok" : ".err";
@@ -68,10 +82,16 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
     // An expected `E?` wraps below: the constant is checked against E there (HX1.5).
     if ((e->kind == Expr::Name || (e->kind == Expr::Variant && e->args.empty())) &&
         !(expected && expected->form == Type::Optional) && c_enum_constant(e, expected)) {
+        if (aborted()) {
+            return;
+        }
         // R6a.7 slice 3: `Status.ok` / `.ok` against an expected c enum
         if (expected) {
             coerce(e, *expected);
         }
+        return;
+    }
+    if (aborted()) {
         return;
     }
     const Enumeration* declared_variant =
@@ -79,7 +99,11 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
     if (declared_variant) {
         e->kind = Expr::Variant; // D485: the Variant case infers or takes `expected`
     } else if (e->kind == Expr::Name || e->kind == Expr::Initializer) {
-        if (auto resolved = variant_named(e->text, e->span, expected, e.get())) {
+        auto resolved = variant_named(e->text, e->span, expected, e.get());
+        if (aborted()) {
+            return;
+        }
+        if (resolved) {
             declared_variant = resolved->first;
             e->kind = Expr::Variant;
         }
@@ -89,10 +113,16 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
     if (expected && expected->form == Type::Optional && e->kind != Expr::Null &&
         e->kind != Expr::Match) {
         auto natural = hint(e);
+        if (aborted()) {
+            return;
+        }
         if ((!natural && !returns_bare_parameter(e)) ||
             (natural && natural->form != Type::Optional) ||
             (natural && *natural == *expected->element)) {
             expression(e, *expected->element);
+            if (aborted()) {
+                return;
+            }
             auto present = make_expr();
             present->kind = Expr::Present;
             present->span = e->span;
@@ -109,17 +139,22 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
     }
     case Expr::Try: {
         if (defer_depth > 0) {
-            s.fail("E0303", "`try` cannot leave a `defer`", e->span);
+            fail_nonthrowing(s, "E0303", "`try` cannot leave a `defer`", e->span);
+            return;
         }
         if (result.form != Type::Result) {
             reject_try(diagnostic_rules::try_contract, *e,
                        "try requires an enclosing fallible function with the same error type",
                        "Handle the result locally or review the enclosing failure contract.");
+            return;
         }
         if (e->args[0]->kind == Expr::Call &&
             (e->args[0]->text == "ok" || e->args[0]->text == "err")) {
             auto target = Type::result(expected.value_or(*result.element), *result.error);
             target = ResolveType(program, unit, target, e->span);
+            if (aborted()) {
+                return;
+            }
             expression(e->args[0], target);
         } else if (e->args[0]->kind == Expr::New) {
             // RF1.l (spec 6): `try new T { .. }` = the fallible `new`, whose operand is
@@ -129,19 +164,29 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         } else {
             expression(e->args[0]);
         }
+        if (aborted()) {
+            return;
+        }
         if (e->args[0]->type.form != Type::Result) {
             reject_try(diagnostic_rules::try_operand, *e,
                        "try requires exactly the enclosing function's error type",
                        "Use the value directly. Only a Result can propagate a failure.",
                        e->args[0].get());
+            return;
         }
         if (e->text == "$return") {
             // wrap_return inserts this try even for a void success payload.
             move_return_value(e->args[0]);
+            if (aborted()) {
+                return;
+            }
         }
         e->wrap = -1;
         if (*e->args[0]->type.error != *result.error) {
             e->wrap = wrap_variant(*result.error, *e->args[0]->type.error, e->span);
+            if (aborted()) {
+                return;
+            }
             if (e->wrap < 0) {
                 reject_try(diagnostic_rules::try_mismatch, *e,
                            "try requires the enclosing function's error type or an error enum "
@@ -149,6 +194,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                            "Handle the error locally or review whether the enclosing error "
                            "should have an explicit `wraps` variant.",
                            e->args[0].get());
+                return;
             }
         }
         e->type = *e->args[0]->type.element;
@@ -162,39 +208,51 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             // H7.3 (spec SIMD rule 2): `let v: f32x4 = [1.0, 2.0, 3.0, 4.0];`, one value
             // per lane.
             if (e->args.size() != expected->length) {
-                s.fail("E0102",
-                       "Simd literal has " + std::to_string(e->args.size()) +
-                           " lanes; expected " + std::to_string(expected->length),
-                       e->span);
+                fail_nonthrowing(s, "E0102",
+                                 "Simd literal has " + std::to_string(e->args.size()) +
+                                     " lanes; expected " + std::to_string(expected->length),
+                                 e->span);
+                return;
             }
             for (auto& element : e->args) {
                 expression(element, *expected->element);
+                if (aborted()) {
+                    return;
+                }
             }
             e->type = *expected;
             break;
         }
         if (!expected || expected->form != Type::Array || expected->length == Type::unsized) {
-            s.fail("E0102", "an array literal requires an expected fixed array type T[N]",
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "an array literal requires an expected fixed array type T[N]",
+                             e->span);
+            return;
         }
         if (expected->length_expr || e->args.size() != expected->length) {
-            s.fail("E0102",
-                   "array literal has " + std::to_string(e->args.size()) +
-                       " elements; expected " +
-                       (expected->length_expr ? expected->length_text.str()
-                                              : std::to_string(expected->length)),
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "array literal has " + std::to_string(e->args.size()) +
+                                 " elements; expected " +
+                                 (expected->length_expr ? expected->length_text.str()
+                                                        : std::to_string(expected->length)),
+                             e->span);
+            return;
         }
         for (auto& element : e->args) {
             expression(element, *expected->element);
+            if (aborted()) {
+                return;
+            }
         }
         e->type = *expected;
         break;
     }
     case Expr::ArrayRepeat: {
         if (!expected || expected->form != Type::Array || expected->length == Type::unsized) {
-            s.fail("E0102", "a repeat literal requires an expected fixed array type T[N]",
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "a repeat literal requires an expected fixed array type T[N]",
+                             e->span);
+            return;
         }
         const LocalNames locals = LocalBindingNames(scopes);
         const PlaceholderScope placeholder_scope;
@@ -202,41 +260,53 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             AstArenaPauseGuard pause;
             return FoldLengthNode(program, unit, *e->count, &locals);
         }();
+        if (aborted()) {
+            return;
+        }
         if (count.expr) {
             const std::string got_text = canonical_length_text(*count.expr);
             if (!expected->length_expr || got_text != expected->length_text) {
-                s.fail("E0102",
-                       "repeat literal has length '" + got_text + "'; expected " +
-                           (expected->length_expr ? expected->length_text.str()
-                                                  : std::to_string(expected->length)),
-                       e->count->span);
+                fail_nonthrowing(s, "E0102",
+                                 "repeat literal has length '" + got_text + "'; expected " +
+                                     (expected->length_expr ? expected->length_text.str()
+                                                            : std::to_string(expected->length)),
+                                 e->count->span);
+                return;
             }
             e->count = to_shared_expr(std::move(count.expr));
         } else {
             if (count.value > Wide{INT64_MAX}) {
-                s.fail("E0002", "array length exceeds 2^63 - 1 elements (64-bit signed index)",
-                       e->count->span);
+                fail_nonthrowing(s, "E0002",
+                                 "array length exceeds 2^63 - 1 elements (64-bit signed index)",
+                                 e->count->span);
+                return;
             }
             if (expected->length_expr ||
                 static_cast<uint64_t>(count.value) != expected->length) {
-                s.fail("E0102",
-                       "repeat literal has " +
-                           std::to_string(static_cast<uint64_t>(count.value)) +
-                           " elements; expected " +
-                           (expected->length_expr ? expected->length_text.str()
-                                                  : std::to_string(expected->length)),
-                       e->count->span);
+                fail_nonthrowing(s, "E0102",
+                                 "repeat literal has " +
+                                     std::to_string(static_cast<uint64_t>(count.value)) +
+                                     " elements; expected " +
+                                     (expected->length_expr ? expected->length_text.str()
+                                                            : std::to_string(expected->length)),
+                                 e->count->span);
+                return;
             }
         }
         // DF.1a: `[null; N]` fills each slot with a fresh `null` (no value is copied).
         if (!expected->element->copyable() &&
             !(repeat_in_static_or_const && !expected->element->needs_cleanup()) &&
             (expected->element->form != Type::Optional || e->args[0]->kind != Expr::Null)) {
-            s.fail("E0102",
-                   "a repeat literal requires a copyable element type or the constant `null`",
-                   e->span);
+            fail_nonthrowing(
+                s, "E0102",
+                "a repeat literal requires a copyable element type or the constant `null`",
+                e->span);
+            return;
         }
         expression(e->args[0], *expected->element);
+        if (aborted()) {
+            return;
+        }
         e->type = *expected;
         break;
     }
@@ -248,16 +318,26 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (index_operator(e, expected)) {
             break; // c7 slice 4: `*a.index(i)` on a user type
         }
+        if (aborted()) {
+            return;
+        }
         {
             PlaceMark base{place_operands, e->args[0].get()};
             array_base(e->args[0]);
         }
+        if (aborted()) {
+            return;
+        }
         check_index_operand(e->args[1]);
+        if (aborted()) {
+            return;
+        }
         const auto& base = e->args[0]->type;
         if (e->args[1]->constant && !base.length_expr && base.length != Type::unsized &&
             *e->args[1]->constant >= static_cast<Wide>(base.length)) {
-            s.fail("E0501", "constant index is out of bounds for " + base.name,
-                   e->args[1]->span);
+            fail_nonthrowing(s, "E0501", "constant index is out of bounds for " + base.name,
+                             e->args[1]->span);
+            return;
         }
         e->type = *base.element;
         if (e->args[0]->packed_align != 0) {
@@ -282,18 +362,29 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (expected && e->args.empty() && flag_literal(e, *expected)) {
             break;
         }
+        if (aborted()) {
+            return;
+        }
         if (expected && expected->form == Type::Result && !e->result_constructor) {
             reject_mismatch(e, *expected, "results are constructed with ok(...) or err(...)",
                             true, declared_variant);
+            return;
         }
         std::vector<bool> checked;
         std::optional<Type> instance = expected;
         if (auto inferred = infer_literal(e, expected, checked)) {
             instance = std::move(inferred); // D485: `Opt.some { v: 3 as u8 }`
         }
+        if (aborted()) {
+            return;
+        }
         auto variant = variant_named(e->text, e->span, instance, e.get());
+        if (aborted()) {
+            return;
+        }
         if (!variant) {
-            s.fail("E0102", "unknown enum constructor", e->span);
+            fail_nonthrowing(s, "E0102", "unknown enum constructor", e->span);
+            return;
         }
         e->type = variant->first->type;
         e->symbol = static_cast<int>(variant->second);
@@ -313,8 +404,12 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         for (size_t i = 0; i < e->args.size(); ++i) {
             auto [field, index] = variant_field(*variant->first, variant->second,
                                                 e->field_names[i], e->args[i]->span);
+            if (aborted() || !field) {
+                return;
+            }
             if (!seen.insert(index).second) {
-                s.fail("E0101", "duplicate enum initializer field", e->args[i]->span);
+                fail_nonthrowing(s, "E0101", "duplicate enum initializer field", e->args[i]->span);
+                return;
             }
             e->field_indices.push_back(index);
             if (i < checked.size() && checked[i]) {
@@ -322,9 +417,13 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             } else {
                 expression(e->args[i], field->type);
             }
+            if (aborted()) {
+                return;
+            }
         }
         if (seen.size() != variant->first->variants[variant->second].fields.size()) {
-            s.fail("E0103", "missing required enum payload field", e->span);
+            fail_nonthrowing(s, "E0103", "missing required enum payload field", e->span);
+            return;
         }
         break;
     }
@@ -332,31 +431,55 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         const bool fallible = e->text == "try";
         if (e->args[0]->kind == Expr::Name && e->args[0]->text.starts_with("$closure")) {
             if (fallible) {
-                s.fail("E0901", "`try new` of a closure is not supported yet", e->span);
+                fail_nonthrowing(s, "E0901", "`try new` of a closure is not supported yet",
+                                 e->span);
+                return;
             }
             boxed_closure(e, expected, callback_result);
             break;
         }
         validate_qualification(e->args[0]); // `new Pair<T> { .. }`: E0901 (R4c c1)
+        if (aborted()) {
+            return;
+        }
         auto type = literal_type(*e->args[0], {});
+        if (aborted()) {
+            return;
+        }
         expression(e->args[0], type);
+        if (aborted()) {
+            return;
+        }
         // R4b b6 (spec 6): a ref struct's loans are scoped; never heap storage.
         if (e->args[0]->type.contains_ref_struct()) {
-            diagnostic_rules::fail(
+            auto diagnostic = diagnostic_rules::error(
                 s, diagnostic_rules::storage_boxed_ref_struct, e->span,
                 "a ref struct cannot be placed in owned storage (`new`)" +
                     BorrowedInstanceNote(program, e->args[0]->type),
-                "allocate", "Store an owned value and borrow it locally when needed.", {},
-                {{"expression", e->args[0]->span, "this value carries a borrow"}});
+                "allocate", "Store an owned value and borrow it locally when needed.");
+            if (e->args[0]->span.start < e->args[0]->span.end &&
+                e->args[0]->span.end <= s.text.size()) {
+                diagnostic.facts->origin.push_back(
+                    {"expression", s.locate(e->args[0]->span), "this value carries a borrow"});
+            }
+            record_stop(s, std::move(diagnostic));
+            return;
         }
         // DF.4a (D-C319): an owner drops its payload, so a linear one could only leak.
         if (e->args[0]->type.contains_linear()) {
             std::string message = "a linear value cannot be placed in owned storage (`new`)";
             message += LinearConsumeHint(program, e->args[0]->type);
-            diagnostic_rules::fail(
+            auto diagnostic = diagnostic_rules::error(
                 s, diagnostic_rules::linear_storage, e->span, std::move(message), "allocate",
-                "Keep this value outside owned storage and consume it explicitly.", {},
-                {{"expression", e->args[0]->span, "this value carries a linear obligation"}});
+                "Keep this value outside owned storage and consume it explicitly.");
+            if (e->args[0]->span.start < e->args[0]->span.end &&
+                e->args[0]->span.end <= s.text.size()) {
+                diagnostic.facts->origin.push_back(
+                    {"expression", s.locate(e->args[0]->span),
+                     "this value carries a linear obligation"});
+            }
+            record_stop(s, std::move(diagnostic));
+            return;
         }
         // R5.1a: `new` allocates at the payload's alignment (no over-alignment refusal).
         e->type = Type::compose(Type::Owner, std::move(type));
@@ -368,6 +491,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                     diagnostic_rules::try_allocation, *e,
                     "`try new` fails `AllocError`: `import std::memory::AllocError;`",
                     "Import std::memory::AllocError and check the enclosing failure contract.");
+                return;
             }
             const Type error = alloc_error->type;
             auto failure = make_expr();
@@ -376,6 +500,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             failure->span = e->span;
             e->args.push_back(std::move(failure));
             expression(e->args[1], error);
+            if (aborted()) {
+                return;
+            }
             e->type = Type::result(std::move(e->type), error);
         }
         break;
@@ -425,12 +552,18 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             expression(e->args[0], operand_expected, callback_result);
         }
         allow_unsized = false;
+        if (aborted()) {
+            return;
+        }
         // A fat closure owner has no addressable Fn payload. Leave the borrow on
         // the owner for fn_interface_coercion, even when the signatures match.
         if (expected && expected->reference() && e->args[0]->type.form == Type::Owner &&
             !is_owned_interface_type(e->args[0]->type) &&
             *expected->element == *e->args[0]->type.element) {
             dereference_one(e->args[0]);
+            if (aborted()) {
+                return;
+            }
         }
         if (!e->args[0]->is_place) {
             if (e->text == "&" && e->args[0]->type.name != "void" &&
@@ -445,21 +578,27 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 temporary->args.push_back(std::move(e->args[0]));
                 e->args[0] = std::move(temporary);
             } else {
-                s.fail("E0106", "a borrow requires an addressable place", e->span);
+                fail_nonthrowing(s, "E0106", "a borrow requires an addressable place", e->span);
+                return;
             }
         }
         if (foreign_root(*e->args[0]) >= 0) {
             // Spec 14: no safe reference to foreign storage (its lifetime, aliasing and
             // synchronization are the C side's); a raw address is the explicit form.
-            s.fail("E0601",
-                   "a safe reference to C storage cannot be formed; take `&raw` / "
-                   "`&raw mut` in an `unsafe { }` block",
-                   e->span);
+            fail_nonthrowing(s, "E0601",
+                             "a safe reference to C storage cannot be formed; take `&raw` / "
+                             "`&raw mut` in an `unsafe { }` block",
+                             e->span);
+            return;
         }
         if (e->text == "&mut" && !e->args[0]->mutable_place && !mutable_index(*e->args[0])) {
-            s.fail("E0104", "an exclusive borrow requires a mutable place", e->span);
+            fail_nonthrowing(s, "E0104", "an exclusive borrow requires a mutable place", e->span);
+            return;
         }
         refuse_packed_borrow(*e->args[0], "`" + e->text + "`");
+        if (aborted()) {
+            return;
+        }
         e->type =
             Type::compose(e->text == "&mut" ? Type::MutableReference : Type::SharedReference,
                           e->args[0]->type);
@@ -496,17 +635,27 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             PlaceMark operand{place_operands, e->args[0].get()};
             expression(e->args[0]);
         }
+        if (aborted()) {
+            return;
+        }
         const auto& place = *e->args[0];
         if (!place.is_place) {
-            s.fail("E0836", "`&raw` operand is not a place", e->span);
+            fail_nonthrowing(s, "E0836", "`&raw` operand is not a place", e->span);
+            return;
         }
         refuse_bitfield_borrow(place, "`" + e->text + "`");
+        if (aborted()) {
+            return;
+        }
         const bool writable = e->text == "&raw mut";
         if (writable && !place.mutable_place && !mutable_index(*e->args[0])) {
             if (foreign_root(place) >= 0) {
-                s.fail("E0602", "`&raw mut` of read-only C storage (`extern C let`)", e->span);
+                fail_nonthrowing(s, "E0602",
+                                 "`&raw mut` of read-only C storage (`extern C let`)", e->span);
+                return;
             }
-            s.fail("E0104", "`&raw mut` requires a mutable place", e->span);
+            fail_nonthrowing(s, "E0104", "`&raw mut` requires a mutable place", e->span);
+            return;
         }
         e->type = Type::compose(writable ? Type::Pointer : Type::ConstPointer, place.type);
         // Catalogue A23: the address of an Indirect parameter's slot may escape the call.
@@ -527,16 +676,24 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         PlaceMark operand{place_operands, e->args[0].get()};
         expression(e->args[0]);
     }
+        if (aborted()) {
+            return;
+        }
         if (e->args[0]->type.pointer()) {
             // Spec 15 Raw memory rule 3 / history.md#raw-memory op 2: `*p` as a place (read,
             // write, projection) is unsafe; `&raw *p` (and `&raw (*p).f`) only computes an
             // address.
             if (unsafe_depth == 0 && !raw_operands.contains(e.get())) {
-                diagnostic_rules::require_unsafe(
+                record_stop(
                     s,
-                    "dereferencing a raw pointer requires an `unsafe { }` block (the "
-                    "pointer must be valid, aligned and point to a live value)",
-                    e->span);
+                    diagnostic_rules::error(
+                        s, diagnostic_rules::missing_unsafe, e->span,
+                        "dereferencing a raw pointer requires an `unsafe { }` block (the "
+                        "pointer must be valid, aligned and point to a live value)",
+                        "unsafe-operation",
+                        "Verify the operation's safety requirements before introducing an unsafe "
+                        "block."));
+                return;
             }
             e->type = *e->args[0]->type.element;
             if (const auto opaque = program.structures->find(e->type.name);
@@ -544,10 +701,11 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 opaque->second->c_opaque && !raw_operands.contains(e.get())) {
                 // HX1.5 (L622): a c opaque pointee (`Op*`, `H*` with `type H = Op;`) has no
                 // size or value, so `*p` forms no place, as read / write refuse it.
-                s.fail("E0607",
-                       "dereferencing needs a sized pointee; c opaque type '" +
-                           opaque->second->name + "' has no size or value",
-                       e->span);
+                fail_nonthrowing(s, "E0607",
+                                 "dereferencing needs a sized pointee; c opaque type '" +
+                                     opaque->second->name + "' has no size or value",
+                                 e->span);
+                return;
             }
             e->is_place = true;
             e->mutable_place = e->args[0]->type.form == Type::Pointer;
@@ -555,17 +713,22 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             break;
         }
         if (e->args[0]->type.interface_reference()) {
-            s.fail("E0102",
-                   "an interface reference " + display(e->args[0]->type) +
-                       " has no readable referent; call its methods",
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "an interface reference " + display(e->args[0]->type) +
+                                 " has no readable referent; call its methods",
+                             e->span);
+            return;
         }
         if (!e->args[0]->type.reference() && e->args[0]->type.form != Type::Owner) {
-            s.fail("E0102", "dereferencing requires a safe reference", e->span);
+            fail_nonthrowing(s, "E0102", "dereferencing requires a safe reference", e->span);
+            return;
         }
         if (e->args[0]->type.form == Type::Owner) {
             auto value = std::move(e->args[0]);
             dereference_one(value);
+            if (aborted()) {
+                return;
+            }
             e = std::move(value);
             break;
         }
@@ -576,11 +739,15 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         break;
     case Expr::Move:
         expression(e->args[0]);
+        if (aborted()) {
+            return;
+        }
         check_move(*e);
         break;
     case Expr::Null:
         if (!expected || expected->form != Type::Optional) {
-            s.fail("E0102", "null requires an expected optional type", e->span);
+            fail_nonthrowing(s, "E0102", "null requires an expected optional type", e->span);
+            return;
         }
         e->type = *expected;
         break;
@@ -596,11 +763,12 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
     case Expr::Integer:
         if (e->embed_pending) {
             // Only load_program reads embed files; a bare parse + check never does.
-            s.fail("E0891",
-                   e->literal == Expr::Literal::DirEntries
-                       ? "@build::embed_dir directory not read here (no package load)"
-                       : "@build::embed file not read here (no package load)",
-                   e->span);
+            fail_nonthrowing(s, "E0891",
+                             e->literal == Expr::Literal::DirEntries
+                                 ? "@build::embed_dir directory not read here (no package load)"
+                                 : "@build::embed file not read here (no package load)",
+                             e->span);
+            return;
         }
         if (e->literal == Expr::Literal::Bytes) {
             // L4: `@build::embed` bytes are a static read-only `Slice<u8>` view.
@@ -629,10 +797,16 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             e->type = expected && expected->integer() ? *expected : Type{"i32"};
             e->constant = integer(*e, e->type);
         }
+        if (aborted()) {
+            return;
+        }
         break;
     case Expr::Float:
         e->type = expected && expected->floating() ? *expected : Type{"f64"};
         e->floating_constant = floating(*e, e->type);
+        if (aborted()) {
+            return;
+        }
         break;
     case Expr::Boolean:
         e->type = Type{"bool"};
@@ -640,12 +814,21 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         break;
     case Expr::Name: {
         refuse_capture(e->text, e->span);
+        if (aborted()) {
+            return;
+        }
         if (auto* closure = capturing_closure(e->text, e->span)) {
             inherit_target_features(*closure);
             closure_value(e, *closure, expected, callback_result);
+            if (aborted()) {
+                return;
+            }
             if (expected) {
                 coerce(e, *expected);
             }
+            return;
+        }
+        if (aborted()) {
             return;
         }
         if (variant_named(e->text, e->span, expected, e.get())) {
@@ -653,37 +836,68 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             expression(e, expected);
             return;
         }
+        if (aborted()) {
+            return;
+        }
         if (associated_constant(*e)) {
             break;
         }
+        if (aborted()) {
+            return;
+        }
         if (auto* named = named_function_value(e->text, e->span)) {
             refuse_builtin_reference(*named, e->span);
+            if (aborted()) {
+                return;
+            }
             inherit_target_features(*named);
             if (named->closure) {
                 const ClosureContext ctx = ClosureContextOf(expected.ptr, callback_result.ptr);
                 const bool filled_params = FillClosureContext(s, current_function, *named, ctx, e->span);
+                if (aborted()) {
+                    return;
+                }
                 infer_closure(*named, ctx.result ? ExpectedType(&*ctx.result) : ExpectedType{},
                               filled_params);
-                if (named->async_function && !(expected && expected->fn_pointer()) &&
-                    EnsureAsyncOperation(program, unit, s, *named).contains_borrow()) {
-                    closure_value(e, *named, expected, callback_result);
-                    if (expected) {
-                        coerce(e, *expected);
-                    }
+                if (aborted()) {
                     return;
+                }
+                if (named->async_function && !(expected && expected->fn_pointer())) {
+                    const Type op_type = EnsureAsyncOperation(program, unit, s, *named);
+                    if (aborted()) {
+                        return;
+                    }
+                    if (op_type.contains_borrow()) {
+                        closure_value(e, *named, expected, callback_result);
+                        if (aborted()) {
+                            return;
+                        }
+                        if (expected) {
+                            coerce(e, *expected);
+                        }
+                        return;
+                    }
                 }
                 if (named->result.contains_borrow() && !named->borrow_source) {
                     ValidateClosureBorrowResult(s, *named, named->result);
+                    if (aborted()) {
+                        return;
+                    }
                 }
             } else {
                 infer_closure(*named, expected && expected->fn_pointer()
                                           ? ExpectedType(expected->element.get())
                                           : callback_result);
+                if (aborted()) {
+                    return;
+                }
             }
             // R4d d2: a named function as a value is its `fn(..)` pointer.
             if (e->type_args && !e->type_args_on_type && named->generics.empty()) {
-                s.fail("E0102", "'" + e->text + "' is not generic; drop the type arguments",
-                       GenericNameSpan(s, *e));
+                fail_nonthrowing(s, "E0102",
+                                 "'" + e->text + "' is not generic; drop the type arguments",
+                                 GenericNameSpan(s, *e));
+                return;
             }
             // RF2.d.7 (Veyl): a non-capturing literal naming the enclosing fn's type params
             // (`fn(p: &mut Pass<B>) {..}`) is that fn's own instance, `$closure<N><B..>`,
@@ -730,6 +944,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             const bool instance = e->type_args && !named->generics.empty();
             e->type = instance ? generic_function_value(e, *named)
                                : function_pointer_of(*named, e->span);
+            if (aborted()) {
+                return;
+            }
             links_.IndexCall(*e, *named, false);
             if (const auto info = FindDeprecation(named->annotations)) {
                 EmitDeprecationWarning(program, unit, s, e->span, named->name, *info, named);
@@ -744,6 +961,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             e->is_place = false;
             e->mutable_place = false;
             break;
+        }
+        if (aborted()) {
+            return;
         }
         {
             // `m::C.x.y` (PF1.c debt): the parser folds the dots into the name; a qualified
@@ -787,22 +1007,27 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             }
         }
         const auto& b = lookup(e->text, e->span);
+        if (aborted()) {
+            return;
+        }
         if (b.foreign && unsafe_depth == 0) {
             // Spec 14: C may alias or synchronize on it; reads and writes are unsafe.
             const auto message =
                 "access to C storage '" + e->text + "' requires an `unsafe { }` block";
             if (borrowed_root == e.get()) {
-                diagnostic_rules::fail(s, diagnostic_rules::foreign_borrow, e->span, message,
-                                       "borrow-c-storage",
-                                       "Even in an unsafe block, C storage cannot supply a "
-                                       "safe reference or view.",
-                                       e->text);
+                auto diagnostic = diagnostic_rules::error(
+                    s, diagnostic_rules::foreign_borrow, e->span, message, "borrow-c-storage",
+                    "Even in an unsafe block, C storage cannot supply a safe reference or view.");
+                diagnostic.facts->place = e->text;
+                record_stop(s, std::move(diagnostic));
+                return;
             }
-            diagnostic_rules::fail(s, diagnostic_rules::missing_storage_unsafe, e->span,
-                                   message, "access-c-storage",
-                                   "Verify the lifetime, aliasing and synchronization "
-                                   "requirements of the C storage.",
-                                   e->text);
+            auto diagnostic = diagnostic_rules::error(
+                s, diagnostic_rules::missing_storage_unsafe, e->span, message, "access-c-storage",
+                "Verify the lifetime, aliasing and synchronization requirements of the C storage.");
+            diagnostic.facts->place = e->text;
+            record_stop(s, std::move(diagnostic));
+            return;
         }
         links_.IndexName(*e);
         if (b.view) {
@@ -818,17 +1043,19 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             const char* kind_name = h == ConstForHandle::Variant  ? "Variant"
                                     : h == ConstForHandle::Method ? "Method"
                                                                   : "Field";
-            s.fail("E0805",
-                   std::string("compile-time descriptor '") + e->text +
-                       "' cannot leave `const for` (call `meta::" + kind_name +
-                       "` methods directly on it)",
-                   e->span);
+            fail_nonthrowing(s, "E0805",
+                             std::string("compile-time descriptor '") + e->text +
+                                 "' cannot leave `const for` (call `meta::" + kind_name +
+                                 "` methods directly on it)",
+                             e->span);
+            return;
         }
         if (async_let_polls.contains(b.id) && !allow_async_let_await) {
-            s.fail("E0102",
-                   "`async let` binding '" + e->text + "' can only be consumed with `await " +
-                       e->text + "`",
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "`async let` binding '" + e->text +
+                                 "' can only be consumed with `await " + e->text + "`",
+                             e->span);
+            return;
         }
         e->type = b.type;
         e->symbol = b.id;
@@ -843,10 +1070,11 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (e->text == "$tuple") {
             const Structure* want = expected ? TupleStructure(program, *expected) : nullptr;
             if (want && want->fields.size() != e->args.size()) {
-                s.fail("E0102",
-                       "tuple literal has " + std::to_string(e->args.size()) +
-                           " elements; expected " + std::to_string(want->fields.size()),
-                       e->span);
+                fail_nonthrowing(s, "E0102",
+                                 "tuple literal has " + std::to_string(e->args.size()) +
+                                     " elements; expected " + std::to_string(want->fields.size()),
+                                 e->span);
+                return;
             }
             std::vector<Type> elements;
             elements.reserve(e->args.size());
@@ -855,8 +1083,13 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 const std::optional<Type> elem_expected =
                     want ? std::optional<Type>{want->fields[i].type} : std::nullopt;
                 expression(e->args[i], elem_expected);
+                if (aborted()) {
+                    return;
+                }
                 if (e->args[i]->type.name == "void") {
-                    s.fail("E0102", "tuple elements must be value types", e->args[i]->span);
+                    fail_nonthrowing(s, "E0102", "tuple elements must be value types",
+                                     e->args[i]->span);
+                    return;
                 }
                 elements.push_back(e->args[i]->type);
                 e->field_indices.push_back(i);
@@ -866,31 +1099,47 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         }
         std::vector<bool> checked;
         auto inferred = infer_literal(e, expected, checked);
-        if (!inferred && variant_named(e->text, e->span, expected, e.get())) {
-            e->kind = Expr::Variant;
-            expression(e, expected);
+        if (aborted()) {
             return;
+        }
+        if (!inferred) {
+            const auto resolved = variant_named(e->text, e->span, expected, e.get());
+            if (aborted()) {
+                return;
+            }
+            if (resolved) {
+                e->kind = Expr::Variant;
+                expression(e, expected);
+                return;
+            }
         }
         if (inferred) {
             e->type = std::move(*inferred);
         } else if (!e->text.empty()) {
             e->type = literal_type(*e, expected);
+            if (aborted()) {
+                return;
+            }
         } else if (expected) {
             e->type = *expected;
         } else {
-            s.fail("E0102", "unnamed initializer requires an expected nominal struct type",
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "unnamed initializer requires an expected nominal struct type",
+                             e->span);
+            return;
         }
         auto found = program.structures->find(e->type.name);
         if (found == program.structures->end()) {
-            s.fail("E0102", "initializer requires a nominal struct type", e->span);
+            fail_nonthrowing(s, "E0102", "initializer requires a nominal struct type", e->span);
+            return;
         }
         const auto& structure = *found->second;
         if (structure.tuple) {
-            s.fail("E0102",
-                   "tuple type '" + display_type(e->type) +
-                       "' cannot be initialized with '{ ... }'; use '(a, b)'",
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "tuple type '" + display_type(e->type) +
+                                 "' cannot be initialized with '{ ... }'; use '(a, b)'",
+                             e->span);
+            return;
         }
         if (e->text.empty() || (!e->type_args && structure.instance_of)) {
             const Structure& base = structure.instance_of ? *structure.instance_of : structure;
@@ -903,9 +1152,13 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         for (size_t i = 0; i < e->args.size(); ++i) {
             ProbeInitializer(program, unit, *e, i);
             auto [f, index] = field(e->type, e->field_names[i], e->args[i]->span);
+            if (aborted() || !f) {
+                return;
+            }
             if (!seen.insert(index).second) {
-                s.fail("E0101", "duplicate initializer field '" + f->name + "'",
-                       e->args[i]->span);
+                fail_nonthrowing(s, "E0101", "duplicate initializer field '" + f->name + "'",
+                                 e->args[i]->span);
+                return;
             }
             {
                 Span fspan = IdentifierBefore(s.text, e->args[i]->span.start, ':');
@@ -920,17 +1173,24 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             } else {
                 expression(e->args[i], f->type);
             }
+            if (aborted()) {
+                return;
+            }
             if (!structure.c_union) {
                 bit_constant(layout::BitWidth(*f), f->type, *e->args[i]); // L18
+                if (aborted()) {
+                    return;
+                }
             }
         }
         if (structure.c_union) {
             // Spec section 15: a `c union` initializer names exactly one member (safe).
             if (e->args.size() != 1) {
-                s.fail("E0103",
-                       "c union initializer must name exactly one member, got " +
-                           std::to_string(e->args.size()),
-                       e->span);
+                fail_nonthrowing(s, "E0103",
+                                 "c union initializer must name exactly one member, got " +
+                                     std::to_string(e->args.size()),
+                                 e->span);
+                return;
             }
             break;
         }
@@ -938,16 +1198,23 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             if (seen.contains(i)) {
                 continue;
             }
-            if (auto value = field_default(structure, i, e->span)) {
+            auto value = field_default(structure, i, e->span);
+            if (aborted()) {
+                return;
+            }
+            if (value) {
                 e->field_names.push_back(structure.fields[i].name);
                 e->field_indices.push_back(i);
                 e->args.push_back(std::move(value));
                 continue;
             }
-            s.fail("E0103",
-                   "missing required initializer field '" + structure.fields[i].name + "'" +
-                       (e->rest_defaults ? " (`..` fills only fields with a default)" : ""),
-                   e->span);
+            fail_nonthrowing(s, "E0103",
+                             "missing required initializer field '" + structure.fields[i].name +
+                                 "'" +
+                                 (e->rest_defaults ? " (`..` fills only fields with a default)"
+                                                   : ""),
+                             e->span);
+            return;
         }
         break;
     }
@@ -955,6 +1222,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         {
             PlaceMark base{place_operands, e->args[0].get()};
             expression(e->args[0]);
+        }
+        if (aborted()) {
+            return;
         }
         member_of_checked_base(e);
         break;
@@ -967,37 +1237,62 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
              (meta_builtin_name(e->text) == "has_hidden" && meta_builtin(e)))) {
             break;
         }
+        if (aborted()) {
+            return;
+        }
         if (e->kind == Expr::Call && int_method(e)) {
             break; // H7.1 `T.from_be(v)` / `T.from_le_bytes(b)` ..
+        }
+        if (aborted()) {
+            return;
         }
         if (e->kind == Expr::Call && simd_method(e)) {
             break; // H7.3 `f32x4.splat(x)` / `f32x4.from_array(a)`
         }
+        if (aborted()) {
+            return;
+        }
         if (constant_initializer && int_constant_call(e)) {
             break; // H7.1 `K.count_ones()` in a const initializer folds
+        }
+        if (aborted()) {
+            return;
         }
         if (constant_initializer) {
             // Signatures are not resolved yet while constants are checked: resolve the
             // callee name only, so unknown functions keep E0100.
-            if (e->kind == Expr::Call && !scopes.HasLocalRoot(e->text) &&
-                !find_function(e->text, e->span)) {
-                FailLookup(program, unit, e->text, e->span, MissingLookup::kFunction);
+            if (e->kind == Expr::Call && !scopes.HasLocalRoot(e->text)) {
+                auto* found = find_function(e->text, e->span);
+                if (aborted()) {
+                    return;
+                }
+                if (!found) {
+                    FailLookup(program, unit, e->text, e->span, MissingLookup::kFunction);
+                    return;
+                }
             }
-            s.fail("E0901",
-                   "constant requires a scalar constant expression; function evaluation is "
-                   "not implemented",
-                   e->span);
+            fail_nonthrowing(
+                s, "E0901",
+                "constant requires a scalar constant expression; function evaluation is "
+                "not implemented",
+                e->span);
+            return;
         }
         if (char_from_u32(*e)) {
             // The one checked u32 -> char entry (D535): a Cast to char?, null when the value
             // is a surrogate or above 0x10FFFF.
             if (e->args.size() != 1) {
-                s.fail("E0127", "char.from_u32 takes one u32", e->span);
+                fail_nonthrowing(s, "E0127", "char.from_u32 takes one u32", e->span);
+                return;
             }
             expression(e->args[0], Type{"u32"});
+            if (aborted()) {
+                return;
+            }
             if (const auto& value = e->args[0]->constant;
                 value && (*value > 0x10ffff || (*value >= 0xd800 && *value <= 0xdfff))) {
-                s.fail("E0501", "constant is not a Unicode scalar value", e->span);
+                fail_nonthrowing(s, "E0501", "constant is not a Unicode scalar value", e->span);
+                return;
             }
             e->kind = Expr::Cast;
             e->text.clear();
@@ -1010,33 +1305,78 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             // `utf8::view` validates first); the StringView
             // shares the slice's {ptr, len}, so lowering is the identity Cast `bytes()` uses.
             if (unsafe_depth == 0) {
-                diagnostic_rules::require_unsafe(
-                    s, "StringView.from_utf8_unchecked requires an `unsafe { }` block",
-                    e->span);
+                record_stop(
+                    s,
+                    diagnostic_rules::error(
+                        s, diagnostic_rules::missing_unsafe, e->span,
+                        "StringView.from_utf8_unchecked requires an `unsafe { }` block",
+                        "unsafe-operation",
+                        "Verify the operation's safety requirements before introducing an unsafe "
+                        "block."));
+                return;
             }
             if (e->args.size() != 1) {
-                s.fail("E0127", "StringView.from_utf8_unchecked takes one Slice<u8>", e->span);
+                fail_nonthrowing(s, "E0127",
+                                 "StringView.from_utf8_unchecked takes one Slice<u8>", e->span);
+                return;
             }
             expression(e->args[0], Type::compose(Type::SharedReference,
                                                  Type::array(Type{"u8"}, Type::unsized)));
+            if (aborted()) {
+                return;
+            }
+            const Type sv_type = StringViewType(program, s, e->span);
+            if (aborted()) {
+                return;
+            }
             e->kind = Expr::Cast;
             e->text.clear();
-            e->type = StringViewType(program, s, e->span);
+            e->type = sv_type;
             e->cast_type = e->type;
             // D776: the view keeps the slice's bytes and its loans (src/borrow/evaluate.cc).
             break;
         }
-        if (e->kind == Expr::Call &&
-            (memory_intrinsic(e, expected) || atomic_fence(e) || vendor_intrinsic(e) ||
-             fast_math_call(e) || meta_builtin(e))) {
-            break;
+        if (e->kind == Expr::Call) {
+            bool handled = memory_intrinsic(e, expected);
+            if (aborted()) {
+                return;
+            }
+            if (!handled) {
+                handled = atomic_fence(e);
+                if (aborted()) {
+                    return;
+                }
+            }
+            if (!handled) {
+                handled = vendor_intrinsic(e);
+                if (aborted()) {
+                    return;
+                }
+            }
+            if (!handled) {
+                handled = fast_math_call(e);
+                if (aborted()) {
+                    return;
+                }
+            }
+            if (!handled) {
+                handled = meta_builtin(e);
+                if (aborted()) {
+                    return;
+                }
+            }
+            if (handled) {
+                break;
+            }
         }
         if (e->kind == Expr::Call && e->text == "static_assert" && !scopes.HasLocalRoot(e->text)) {
             // D670: a module item or block statement only, never a value.
             if (e.get() != assert_statement) {
-                s.fail("E0102",
-                       "static_assert is a module item or block statement, not an expression",
-                       e->span);
+                fail_nonthrowing(
+                    s, "E0102",
+                    "static_assert is a module item or block statement, not an expression",
+                    e->span);
+                return;
             }
             // c-raw-mem-ed4: keep the folded condition for LSP hover; lowering reads only
             // the `true` constant.
@@ -1054,6 +1394,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         }
         if (e->kind == Expr::Call) {
             refuse_capture(e->text, e->span);
+            if (aborted()) {
+                return;
+            }
         }
         if (e->kind == Expr::Call && e->args.empty() && constant_receiver(e->text)) {
             const auto dot = e->text.find_last_of('.');
@@ -1082,26 +1425,45 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (distinct_conversion(e)) {
             break;
         }
+        if (aborted()) {
+            return;
+        }
         if (backed_enum_eq_method(e)) {
             break;
+        }
+        if (aborted()) {
+            return;
         }
         if (int_method(e)) {
             break; // H7.1 integer bit / byte methods
         }
+        if (aborted()) {
+            return;
+        }
         if (float_method(e)) {
             break; // H7.7 f32 / f64 math methods
+        }
+        if (aborted()) {
+            return;
         }
         if (simd_method(e)) {
             break; // H7.3 Simd lane methods
         }
+        if (aborted()) {
+            return;
+        }
         if (fn_pointer_call(e)) {
             break;
+        }
+        if (aborted()) {
+            return;
         }
         bool instance = e->kind == Expr::MethodCall;
         // A local with this name shadows the module function, but is not callable.
         for (auto i = scopes.ReverseBegin(); i != scopes.ReverseEnd(); ++i) {
             if (!instance && i->contains(e->text)) {
-                s.fail("E0102", "binding '" + e->text + "' is not callable", e->span);
+                fail_nonthrowing(s, "E0102", "binding '" + e->text + "' is not callable", e->span);
+                return;
             }
         }
         if (instance && (e->text == "as_ptr" || e->text == "as_mut_ptr")) {
@@ -1111,25 +1473,40 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 receiver_type && receiver_type->slice()) {
                 const bool mut = e->text == "as_mut_ptr";
                 if (mut && receiver_type->form != Type::MutableReference) {
-                    s.fail("E0102", "as_mut_ptr() needs a SliceMut<T>; use as_ptr()", e->span);
+                    fail_nonthrowing(s, "E0102",
+                                     "as_mut_ptr() needs a SliceMut<T>; use as_ptr()", e->span);
+                    return;
                 }
                 if (e->args.size() != 1 || e->type_args) {
-                    s.fail("E0127", e->text + "() takes no arguments", e->span);
+                    fail_nonthrowing(s, "E0127", e->text + "() takes no arguments", e->span);
+                    return;
                 }
                 array_base(e->args[0]);
+                if (aborted()) {
+                    return;
+                }
                 e->kind = Expr::PointerMethod;
                 e->type = Type::compose(mut ? Type::Pointer : Type::ConstPointer,
                                         *receiver_type->element->element);
                 e->is_place = false;
                 break;
             }
+            if (aborted()) {
+                return;
+            }
         }
         if (instance && atomic_method(e)) {
             break;
         }
+        if (aborted()) {
+            return;
+        }
         if (instance && pointer_method_info(e->text)) {
-            if (auto receiver_type = hint(e->args[0]);
-                receiver_type && receiver_type->pointer()) {
+            auto receiver_type = hint(e->args[0]);
+            if (aborted()) {
+                return;
+            }
+            if (receiver_type && receiver_type->pointer()) {
                 pointer_method(e);
                 break;
             }
@@ -1137,32 +1514,49 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         Function* function = nullptr;
         const auto builtin =
             instance ? array_method(hint(e->args[0]).value_or(Type{}), e->text) : std::nullopt;
+        if (aborted()) {
+            return;
+        }
         if (builtin && e->type_args) {
-            s.fail("E0127", "'" + e->text + "' is not generic; drop the type arguments",
-                   e->span);
+            fail_nonthrowing(s, "E0127",
+                             "'" + e->text + "' is not generic; drop the type arguments", e->span);
+            return;
         }
         if (builtin && e->text == "slice") {
             // L1 (D-C205): one way to slice; the method is gone, no compat.
-            s.fail("E0102", "arrays and views have no method 'slice'; slice with `xs[a..b]`",
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "arrays and views have no method 'slice'; slice with `xs[a..b]`",
+                             e->span);
+            return;
         }
         if (builtin && (e->text == "bytes" || e->text == "byte_len")) {
             // A StringView accessor: a Cast node (no new node kind), lowered as the view
             // itself (`bytes`) or its length field (`byte_len`).
             if (e->args.size() != 1) {
-                s.fail("E0127", e->text + "() takes no arguments", e->span);
+                fail_nonthrowing(s, "E0127", e->text + "() takes no arguments", e->span);
+                return;
             }
             expression(e->args[0]);
+            if (aborted()) {
+                return;
+            }
             dereference(e->args[0]);
+            if (aborted()) {
+                return;
+            }
             e->kind = Expr::Cast;
             e->type = *builtin;
             break;
         }
         if (builtin) {
             if (e->args.size() != 1) {
-                s.fail("E0127", "len() takes no arguments", e->span);
+                fail_nonthrowing(s, "E0127", "len() takes no arguments", e->span);
+                return;
             }
             array_base(e->args[0]);
+            if (aborted()) {
+                return;
+            }
             e->kind = Expr::Length;
             e->type = Type{"usize"};
             break;
@@ -1179,6 +1573,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                        flag != flag_receivers.end() ? std::optional<Type>{flag->second}
                        : self.form == Type::Named && self.numeric() ? std::optional<Type>{self}
                                                                     : std::optional<Type>{});
+            if (aborted()) {
+                return;
+            }
         } else if (instance) {
             {
                 struct MetaRecvGuard {
@@ -1190,6 +1587,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 } guard{allow_meta_receiver, allow_meta_receiver};
                 allow_meta_receiver = true;
                 expression(e->args[0]);
+            }
+            if (aborted()) {
+                return;
             }
             // R9: a reference to an interface reference (`if let r = &mut self.hook` over
             // `(&mut I)?`) calls through the inner one: read it in place, no move.
@@ -1213,14 +1613,20 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                         if (e->args[0]->type.slice()) {
                             const bool mut = e->text == "as_mut_ptr";
                             if (mut && e->args[0]->type.form != Type::MutableReference) {
-                                s.fail("E0102",
-                                       "as_mut_ptr() needs a SliceMut<T>; use as_ptr()",
-                                       e->span);
+                                fail_nonthrowing(
+                                    s, "E0102", "as_mut_ptr() needs a SliceMut<T>; use as_ptr()",
+                                    e->span);
+                                return;
                             }
                             if (e->args.size() != 1 || e->type_args) {
-                                s.fail("E0127", e->text + "() takes no arguments", e->span);
+                                fail_nonthrowing(s, "E0127", e->text + "() takes no arguments",
+                                                 e->span);
+                                return;
                             }
                             array_place(e->args[0]);
+                            if (aborted()) {
+                                return;
+                            }
                             e->kind = Expr::PointerMethod;
                             e->type = Type::compose(mut ? Type::Pointer : Type::ConstPointer,
                                                     *e->args[0]->type.element->element);
@@ -1230,24 +1636,35 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                     }
                     if (const auto post_builtin = array_method(e->args[0]->type, e->text)) {
                         if (e->type_args) {
-                            s.fail("E0127",
-                                   "'" + e->text + "' is not generic; drop the type arguments",
-                                   e->span);
+                            fail_nonthrowing(
+                                s, "E0127",
+                                "'" + e->text + "' is not generic; drop the type arguments",
+                                e->span);
+                            return;
                         }
                         if (e->text == "bytes" || e->text == "byte_len") {
                             if (e->args.size() != 1) {
-                                s.fail("E0127", e->text + "() takes no arguments", e->span);
+                                fail_nonthrowing(s, "E0127", e->text + "() takes no arguments",
+                                                 e->span);
+                                return;
                             }
                             dereference(e->args[0]);
+                            if (aborted()) {
+                                return;
+                            }
                             e->kind = Expr::Cast;
                             e->type = *post_builtin;
                             break;
                         }
                         if (e->text == "len") {
                             if (e->args.size() != 1) {
-                                s.fail("E0127", "len() takes no arguments", e->span);
+                                fail_nonthrowing(s, "E0127", "len() takes no arguments", e->span);
+                                return;
                             }
                             array_place(e->args[0]);
+                            if (aborted()) {
+                                return;
+                            }
                             e->kind = Expr::Length;
                             e->type = Type{"usize"};
                             break;
@@ -1261,23 +1678,41 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                         Type::compose(mut_recv ? Type::MutableReference : Type::SharedReference,
                                       *e->args[0]->type.element);
                     function = dyn_method(recv_ref, e->text, e->span);
+                    if (aborted()) {
+                        return;
+                    }
                     break;
                 }
                 function = method_or_field(e->args[0]->type, e->text, e->span, &callee, false);
+                if (aborted()) {
+                    return;
+                }
                 if (function || callee) {
                     break;
                 }
                 if (deref_steps >= max_deref_steps) {
-                    s.fail("E0102",
-                           "deref recursion limit (" + std::to_string(max_deref_steps) +
-                               ") reached while looking up method '" + e->text + "'",
-                           e->span);
+                    fail_nonthrowing(s, "E0102",
+                                     "deref recursion limit (" + std::to_string(max_deref_steps) +
+                                         ") reached while looking up method '" + e->text + "'",
+                                     e->span);
+                    return;
                 }
-                if (!try_deref_step(e->args[0], e->span) &&
-                    !try_raw_pointer_deref_step(e->args[0], e->span,
-                                                "method call '" + e->text + "'")) {
+                const bool deref_ok = try_deref_step(e->args[0], e->span);
+                if (aborted()) {
+                    return;
+                }
+                const bool raw_ok =
+                    deref_ok || try_raw_pointer_deref_step(e->args[0], e->span,
+                                                           "method call '" + e->text + "'");
+                if (aborted()) {
+                    return;
+                }
+                if (!raw_ok) {
                     function =
                         method_or_field(e->args[0]->type, e->text, e->span, &callee, true);
+                    if (aborted()) {
+                        return;
+                    }
                     break;
                 }
             }
@@ -1293,6 +1728,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 member->span = e->span;
                 member->args.push_back(std::move(e->args[0]));
                 member_of_checked_base(member);
+                if (aborted()) {
+                    return;
+                }
                 e->args[0] = std::move(member);
                 e->kind = Expr::Call;
                 e->text.clear();
@@ -1300,11 +1738,15 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 break;
             }
             if (function && !function->receiver) {
-                s.fail("E0102", "a factory/static method requires a type-qualified call",
-                       e->span);
+                fail_nonthrowing(s, "E0102",
+                                 "a factory/static method requires a type-qualified call", e->span);
+                return;
             }
         } else {
             function = find_function(e->text, e->span);
+            if (aborted()) {
+                return;
+            }
             if (const auto* param = static_bound_param(e->text);
                 param && function && function->link_name.starts_with("crux_bound$")) {
                 e->cast_type = param->type; // R4-1: lowering picks T's fn per instance
@@ -1317,6 +1759,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 ProbeName(program, unit, scopes, symbols_, e->text);
             }
             FailLookup(program, unit, e->text, e->span, MissingLookup::kFunction);
+            return;
         }
         const bool is_meta_std = program.builtin_family(*function) == BuiltinFamily::Meta;
         const bool meta_field_builtin = is_meta_std && function->name.starts_with("Field.");
@@ -1328,38 +1771,46 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             const ConstForHandle handle_kind = const_for_symbols.at(e->args[0]->symbol);
             if (handle_kind == ConstForHandle::Variant) {
                 if (!meta_variant_builtin) {
-                    s.fail("E0805",
-                           "only `meta::Variant` methods may be called on a `meta::variants` "
-                           "loop handle",
-                           e->span);
+                    fail_nonthrowing(
+                        s, "E0805",
+                        "only `meta::Variant` methods may be called on a `meta::variants` "
+                        "loop handle",
+                        e->span);
+                    return;
                 }
                 if (function->name == "Variant.fields") {
-                    s.fail("E0805",
-                           "'v.fields()' can only appear as the iterable of a `const for` "
-                           "statement",
-                           e->span);
+                    fail_nonthrowing(
+                        s, "E0805",
+                        "'v.fields()' can only appear as the iterable of a `const for` statement",
+                        e->span);
+                    return;
                 }
             } else if (handle_kind == ConstForHandle::Method) {
                 if (!meta_method_builtin) {
-                    s.fail("E0805",
-                           "only `meta::Method` methods may be called on a `meta::methods` "
-                           "loop handle",
-                           e->span);
+                    fail_nonthrowing(
+                        s, "E0805",
+                        "only `meta::Method` methods may be called on a `meta::methods` "
+                        "loop handle",
+                        e->span);
+                    return;
                 }
                 if (function->name == "Method.match_fn0" ||
                     function->name == "Method.match_fn1" ||
                     function->name == "Method.match_fn2") {
-                    s.fail("E0805",
-                           "'m.match_fn*()' can only appear as the iterable of a `const for` "
-                           "statement",
-                           e->span);
+                    fail_nonthrowing(
+                        s, "E0805",
+                        "'m.match_fn*()' can only appear as the iterable of a `const for` "
+                        "statement",
+                        e->span);
+                    return;
                 }
             } else {
                 if (!meta_field_builtin) {
-                    s.fail("E0805",
-                           "only `meta::Field` methods may be called on a `const for` loop "
-                           "handle",
-                           e->span);
+                    fail_nonthrowing(
+                        s, "E0805",
+                        "only `meta::Field` methods may be called on a `const for` loop handle",
+                        e->span);
+                    return;
                 }
                 const bool is_in_variant = function->name == "Field.get_in" ||
                                            function->name == "Field.get_mut_in" ||
@@ -1370,18 +1821,22 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                     function->name == "Field.get_if" || function->name == "Field.get_mut_if" ||
                     function->name == "Field.offset";
                 if (handle_kind == ConstForHandle::StructField && is_in_variant) {
-                    s.fail("E0805",
-                           "`meta::" + function->name +
-                               "` is only valid on enum variant payload fields; use `get` / "
-                               "`get_mut` for struct fields",
-                           e->span);
+                    fail_nonthrowing(
+                        s, "E0805",
+                        "`meta::" + function->name +
+                            "` is only valid on enum variant payload fields; use `get` / "
+                            "`get_mut` for struct fields",
+                        e->span);
+                    return;
                 }
                 if (handle_kind == ConstForHandle::VariantField && is_struct_place) {
-                    s.fail("E0805",
-                           "`meta::" + function->name +
-                               "` is only valid on struct fields; use `get_in` / `get_mut_in` "
-                               "for enum variant payload fields",
-                           e->span);
+                    fail_nonthrowing(
+                        s, "E0805",
+                        "`meta::" + function->name +
+                            "` is only valid on struct fields; use `get_in` / `get_mut_in` "
+                            "for enum variant payload fields",
+                        e->span);
+                    return;
                 }
             }
         }
@@ -1390,34 +1845,40 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 !const_for_symbols.contains(e->args[0]->symbol) ||
                 (const_for_symbols.at(e->args[0]->symbol) != ConstForHandle::StructField &&
                  const_for_symbols.at(e->args[0]->symbol) != ConstForHandle::VariantField)) {
-                s.fail("E0805",
-                       "`meta::Field` methods must be called directly on the `const for` loop "
-                       "handle",
-                       e->span);
+                fail_nonthrowing(
+                    s, "E0805",
+                    "`meta::Field` methods must be called directly on the `const for` loop handle",
+                    e->span);
+                return;
             }
         } else if (meta_variant_builtin) {
             if (!instance || e->args.empty() || e->args[0]->kind != Expr::Name ||
                 !const_for_symbols.contains(e->args[0]->symbol) ||
                 const_for_symbols.at(e->args[0]->symbol) != ConstForHandle::Variant) {
-                s.fail(
-                    "E0805",
+                fail_nonthrowing(
+                    s, "E0805",
                     "`meta::Variant` methods must be called directly on the `const for` loop "
                     "handle",
                     e->span);
+                return;
             }
         } else if (meta_method_builtin) {
             if (!instance || e->args.empty() || e->args[0]->kind != Expr::Name ||
                 !const_for_symbols.contains(e->args[0]->symbol) ||
                 const_for_symbols.at(e->args[0]->symbol) != ConstForHandle::Method) {
-                s.fail("E0805",
-                       "`meta::Method` methods must be called directly on the `const for` loop "
-                       "handle",
-                       e->span);
+                fail_nonthrowing(
+                    s, "E0805",
+                    "`meta::Method` methods must be called directly on the `const for` loop handle",
+                    e->span);
+                return;
             }
         } else if (meta_type_builtin) {
             // `Type.{annotation,has,name}` are `@runtime::builtin` methods handled inline.
         } else {
             refuse_builtin_reference(*function, e->span);
+            if (aborted()) {
+                return;
+            }
         }
         links_.IndexCall(*e, *function, instance);
         auto& f = *function;
@@ -1437,13 +1898,20 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             EmitDeprecationWarning(program, unit, s, use_span, f.name, *info, &f);
         }
         if (f.unsafe_function && unsafe_depth == 0) {
-            diagnostic_rules::require_unsafe(
-                s,
-                "call to unsafe function '" + e->text +
-                    "' requires an `unsafe { }` block (the caller upholds its contract)",
-                e->span);
+            record_stop(
+                s, diagnostic_rules::error(
+                       s, diagnostic_rules::missing_unsafe, e->span,
+                       "call to unsafe function '" + e->text +
+                           "' requires an `unsafe { }` block (the caller upholds its contract)",
+                       "unsafe-operation",
+                       "Verify the operation's safety requirements before introducing an unsafe "
+                       "block."));
+            return;
         }
         target_feature_use(f, e->span, "call to");
+        if (aborted()) {
+            return;
+        }
         e->link_name = f.link_name;
         e->dyn_interface = f.dyn_interface;
         e->dyn_slot = f.dyn_slot;
@@ -1461,6 +1929,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (!f.parameters.empty() && f.parameters.back().params &&
             e->args.size() + 1 >= f.parameters.size()) {
             params_arguments(e, f);
+            if (aborted()) {
+                return;
+            }
         } else if (!f.parameters.empty() &&
                    program.is_lang_item(LangItem::Caller, f.parameters.back().type) &&
                    e->args.size() + 1 == f.parameters.size()) {
@@ -1470,9 +1941,15 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             // H9.1a (spec 14): the fixed arguments as usual, the rest by E0870.
             for (size_t i = 0; i < f.parameters.size(); ++i) {
                 site_expression(e->args[i], f.parameters[i].type, &f, i);
+                if (aborted()) {
+                    return;
+                }
             }
             for (size_t i = f.parameters.size(); i < e->args.size(); ++i) {
                 variadic_argument(e->args[i]);
+                if (aborted()) {
+                    return;
+                }
             }
             e->type = f.result;
             e->kind = Expr::Call;
@@ -1481,17 +1958,24 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         }
         if (e->args.size() != f.parameters.size()) {
             probe_arguments(e, instance);
-            s.fail("E0102",
-                   "wrong argument count for '" + e->text + "'" +
-                       (f.c_variadic
-                            ? " (expected at least " + std::to_string(f.parameters.size()) + ")"
-                            : std::string()),
-                   e->span);
+            if (aborted()) {
+                return;
+            }
+            fail_nonthrowing(
+                s, "E0102",
+                "wrong argument count for '" + e->text + "'" +
+                    (f.c_variadic
+                         ? " (expected at least " + std::to_string(f.parameters.size()) + ")"
+                         : std::string()),
+                e->span);
+            return;
         }
         Type result_type = f.result;
         if (e->type_args && f.generics.empty()) {
-            s.fail("E0102", "'" + e->text + "' is not generic; drop the type arguments",
-                   GenericNameSpan(s, *e));
+            fail_nonthrowing(s, "E0102",
+                             "'" + e->text + "' is not generic; drop the type arguments",
+                             GenericNameSpan(s, *e));
+            return;
         }
         if (!f.generics.empty()) {
             // D115: the body checked once at its definition; the call binds each type
@@ -1500,33 +1984,49 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             generic_operator = from_operator;
             result_type = generic_call(e, f, expected, instance);
             generic_operator = outer_operator;
+            if (aborted()) {
+                return;
+            }
             if (meta_field_builtin && (f.name == "Field.annotation" || f.name == "Field.has") &&
                 e->instance_call && e->instance_call->args.size() >= 3) {
                 validate_meta_annotation_type(e->instance_call->args[2], e->span);
+                if (aborted()) {
+                    return;
+                }
             }
             if (meta_variant_builtin &&
                 (f.name == "Variant.annotation" || f.name == "Variant.has") &&
                 e->instance_call && e->instance_call->args.size() >= 2) {
                 validate_meta_annotation_type(e->instance_call->args[1], e->span);
+                if (aborted()) {
+                    return;
+                }
             }
             if (meta_method_builtin &&
                 (f.name == "Method.annotation" || f.name == "Method.has") && e->instance_call &&
                 e->instance_call->args.size() >= 2) {
                 validate_meta_annotation_type(e->instance_call->args[1], e->span);
+                if (aborted()) {
+                    return;
+                }
             }
             if (meta_method_builtin && f.name == "Method.as_fn" && e->instance_call &&
                 e->instance_call->args.size() >= 2) {
                 const Type& f_arg = e->instance_call->args[1];
                 if (!TypeMentionsParameter(f_arg) && f_arg.form != Type::FnPointer) {
-                    s.fail("E0102",
-                           "`meta::Method.as_fn<F>()` requires a function pointer type "
-                           "`fn(..): R`",
-                           e->span);
+                    fail_nonthrowing(
+                        s, "E0102",
+                        "`meta::Method.as_fn<F>()` requires a function pointer type `fn(..): R`",
+                        e->span);
+                    return;
                 }
             }
             if (meta_type_builtin && (f.name == "Type.annotation" || f.name == "Type.has") &&
                 e->instance_call && e->instance_call->args.size() >= 2) {
                 validate_meta_annotation_type(e->instance_call->args[1], e->span);
+                if (aborted()) {
+                    return;
+                }
             }
             const auto role = program.reflect_role(*function);
             if (e->instance_call && e->instance_call->args.size() >= 2 &&
@@ -1536,13 +2036,18 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                     const Type& enum_arg = e->instance_call->args[0];
                     if (!TypeMentionsParameter(enum_arg) &&
                         !is_meta_enum(program, enum_arg)) {
-                        s.fail("E0102",
-                               "type " + display_type(enum_arg) +
-                                   " is not an enum (expected an `enum`)",
-                               e->span);
+                        fail_nonthrowing(
+                            s, "E0102",
+                            "type " + display_type(enum_arg) +
+                                " is not an enum (expected an `enum`)",
+                            e->span);
+                        return;
                     }
                 }
                 validate_meta_annotation_type(e->instance_call->args[1], e->span);
+                if (aborted()) {
+                    return;
+                }
             }
             // R8.3 (S1): the closure literal `thread::scope` runs is a scope body (a closure
             // value from elsewhere is not: it may run under another scope). R8.7: the body is
@@ -1572,14 +2077,24 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 } else if (from_operator && f.parameters[i].type.reference()) {
                     // `a == b` passes `b` as `&b` (ops::Eq takes `other: &Self`).
                     // An already borrowed `b: &V` takes no pointee hint.
-                    if (const auto given = hint(e->args[i]); given && given->reference()) {
+                    const auto given = hint(e->args[i]);
+                    if (aborted()) {
+                        return;
+                    }
+                    if (given && given->reference()) {
                         expression(e->args[i]);
                     } else {
                         expression(e->args[i], *f.parameters[i].type.element);
                     }
+                    if (aborted()) {
+                        return;
+                    }
                     receiver(e->args[i], f.parameters[i].type);
                 } else {
                     site_expression(e->args[i], f.parameters[i].type, &f, i);
+                }
+                if (aborted()) {
+                    return;
                 }
             }
         }
@@ -1609,17 +2124,28 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 message += "' of a value that may hold a Linear value requires an "
                            "`unsafe { }` block (the ";
                 message += "Uninit never drops it; assume_init must take it out)";
-                diagnostic_rules::require_unsafe(s, message, e->span);
+                record_stop(s, diagnostic_rules::error(
+                                   s, diagnostic_rules::missing_unsafe, e->span,
+                                   std::move(message), "unsafe-operation",
+                                   "Verify the operation's safety requirements before introducing "
+                                   "an unsafe block."));
+                return;
             }
         }
         if (!f.async_function && result_type.form == Type::Result &&
             !program.enumerations->contains(result_type.name)) {
             result_type = ResolveResultShape(program, unit, result_type, e->span);
+            if (aborted()) {
+                return;
+            }
         }
         e->type = !f.async_function ? result_type
                   : f.generics.empty() || !e->instance_call
                       ? EnsureAsyncOperation(program, unit, s, f)
                       : InstantiateAsyncOperation(program, unit, s, f, e->instance_call->args, e->span);
+        if (aborted()) {
+            return;
+        }
         e->kind = Expr::Call;
         // H2.1d: a call to a `never` fn has no value (void) and ends reachability.
         e->terminates = f.never_result;
@@ -1643,28 +2169,36 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
     }
     case Expr::Cast: {
         expression(e->args[0]);
+        if (aborted()) {
+            return;
+        }
         e->type = ResolveLocalType(program, unit, scopes, e->cast_type, e->span);
+        if (aborted()) {
+            return;
+        }
         {
             // R6a.7 slice 3 (spec 14): no unchecked `as` into or out of a c enum, nor from
             // one into a closed enum: E.from_raw(v) / e.raw() (+ a validating match).
             const auto* from = DistinctStructure(program, e->args[0]->type);
             const auto* to = DistinctStructure(program, e->type);
             if ((from && from->c_enum) || (to && to->c_enum)) {
-                s.fail(
-                    "E0605",
+                fail_nonthrowing(
+                    s, "E0605",
                     "'as' does not convert a c enum; use " +
                         std::string(to && to->c_enum ? to->name + ".from_raw(v)" : "e.raw()") +
                         " (a closed enum needs a validating match)",
                     e->span);
+                return;
             }
             const auto* from_backed = BackedEnumeration(program, e->args[0]->type);
             const auto* to_backed = BackedEnumeration(program, e->type);
             if (from_backed || to_backed) {
-                s.fail(
-                    "E0605",
+                fail_nonthrowing(
+                    s, "E0605",
                     "'as' does not convert an integer-backed enum; use " +
                         std::string(to_backed ? to_backed->name + ".from_raw(v)" : "e.raw()"),
                     e->span);
+                return;
             }
         }
         if (is_owned_interface_type(e->type) && !e->type.owned_closure()) {
@@ -1674,18 +2208,26 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 break;
             }
             if (inner->type.form != Type::Owner) {
-                s.fail("E0102",
-                       "converting to '" + display(e->type) +
-                           "' requires an owned value ('new ... as " + display(e->type) + "')",
-                       e->span);
+                fail_nonthrowing(s, "E0102",
+                                 "converting to '" + display(e->type) +
+                                     "' requires an owned value ('new ... as " + display(e->type) +
+                                     "')",
+                                 e->span);
+                return;
             }
             owned_interface_coercion(inner, e->type);
+            if (aborted()) {
+                return;
+            }
             e = std::move(inner);
             break;
         }
         if (e->type.interface_reference() && !e->type.element->fn_interface()) {
             auto inner = std::move(e->args[0]);
             coerce(inner, e->type);
+            if (aborted()) {
+                return;
+            }
             e = std::move(inner);
             break;
         }
@@ -1694,24 +2236,29 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             // scalar `as` rules (checked per lane); another lane count is no conversion.
             const auto& from = e->args[0]->type;
             if (!e->type.simd() || !from.simd() || from.length != e->type.length) {
-                s.fail("E0102",
-                       "'as' converts a Simd only to a Simd of the same lane count; found `" +
-                           display_type(from) + "` as `" + display_type(e->type) +
-                           "` (memory::bitcast reinterprets bits)",
-                       e->span);
+                fail_nonthrowing(
+                    s, "E0102",
+                    "'as' converts a Simd only to a Simd of the same lane count; found `" +
+                        display_type(from) + "` as `" + display_type(e->type) +
+                        "` (memory::bitcast reinterprets bits)",
+                    e->span);
+                return;
             }
             break;
         }
         if (e->type.character()) {
-            s.fail("E0102", "'as char' is not a conversion; use char.from_u32(x): char?",
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "'as char' is not a conversion; use char.from_u32(x): char?", e->span);
+            return;
         }
         if (e->args[0]->type.character() && !e->type.integer()) {
-            s.fail("E0102", "a char converts only to integer types with 'as'", e->span);
+            fail_nonthrowing(s, "E0102", "a char converts only to integer types with 'as'", e->span);
+            return;
         }
         if (!e->type.numeric() ||
             !(e->args[0]->type.numeric() || e->args[0]->type.character())) {
-            s.fail("E0102", "'as' requires numeric types", e->span);
+            fail_nonthrowing(s, "E0102", "'as' requires numeric types", e->span);
+            return;
         }
         if (e->args[0]->constant) {
             auto value = *e->args[0]->constant;
@@ -1720,15 +2267,20 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 // u128 reaches it) is out of range, as f64 -> f32 overflow is.
                 if (e->type.name == "f32" &&
                     (value >= f32_overflow_integer() || value <= -f32_overflow_integer())) {
-                    s.fail("E0501", "constant integer-to-float cast is out of range", e->span);
+                    fail_nonthrowing(s, "E0501", "constant integer-to-float cast is out of range",
+                                     e->span);
+                    return;
                 }
                 e->floating_constant = integer_to_floating(value, e->type);
                 if (e->type.half() && std::isinf(*e->floating_constant)) {
-                    s.fail("E0501", "constant integer-to-float cast is out of range", e->span);
+                    fail_nonthrowing(s, "E0501", "constant integer-to-float cast is out of range",
+                                     e->span);
+                    return;
                 }
             } else {
                 if (value < minimum(e->type) || value > maximum(e->type)) {
-                    s.fail("E0501", "constant checked cast is out of range", e->span);
+                    fail_nonthrowing(s, "E0501", "constant checked cast is out of range", e->span);
+                    return;
                 }
                 e->constant = value;
             }
@@ -1736,9 +2288,10 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             double value = *e->args[0]->floating_constant;
             if (e->type.integer()) {
                 if (!floating_in_integer_range(value, e->type)) {
-                    s.fail("E0501",
-                           "constant float-to-integer cast is non-finite or out of range",
-                           e->span);
+                    fail_nonthrowing(s, "E0501",
+                                     "constant float-to-integer cast is non-finite or out of range",
+                                     e->span);
+                    return;
                 }
                 e->constant = static_cast<Wide>(value);
             } else {
@@ -1746,7 +2299,8 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 if ((e->type.name == "f32" || half) && std::isfinite(value) &&
                     std::abs(value) >
                         half.value_or(static_cast<double>(std::numeric_limits<float>::max()))) {
-                    s.fail("E0501", "constant floating cast is out of range", e->span);
+                    fail_nonthrowing(s, "E0501", "constant floating cast is out of range", e->span);
+                    return;
                 }
                 e->floating_constant = round_floating(value, e->type);
             }
@@ -1757,43 +2311,61 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (e->text != "!" && operator_call(e, expected)) {
             break; // R4c c7: ops::Neg / ops::BitNot on a user type
         }
+        if (aborted()) {
+            return;
+        }
+        const auto op_hint = hint(e->args[0]);
+        if (aborted()) {
+            return;
+        }
         Type target =
             e->text == "!" ? Type{"bool"}
             : expected && expected->numeric()
                 ? *expected
-                : hint(e->args[0]).value_or(Type{IsFloatingLiteral(e->args[0]) ? "f64" : "i32"});
+                : op_hint.value_or(Type{IsFloatingLiteral(e->args[0]) ? "f64" : "i32"});
         if (e->text == "-" && e->args[0]->kind == Expr::Integer &&
             e->args[0]->literal == Expr::Literal::Number && target.integer()) {
             e->type = target;
             e->constant = integer(*e->args[0], target, true);
+            if (aborted()) {
+                return;
+            }
             e->args[0]->type = std::move(target);
             break;
         }
         expression(e->args[0], target);
+        if (aborted()) {
+            return;
+        }
         e->type = e->args[0]->type;
         if (e->type.simd()) {
             // H7.3 (spec SIMD rule 3): lane-wise `-` (checked on integer lanes), `-%` and
             // `~` (integer lanes).
             const Type& lane = *e->type.element;
             if (e->text == "!" || ((e->text == "~" || e->text == "-%") && !lane.integer())) {
-                s.fail("E0102",
-                       "operator '" + e->text + "' does not apply to `" +
-                           display_type(e->type) + "` lanes",
-                       e->span);
+                fail_nonthrowing(s, "E0102",
+                                 "operator '" + e->text + "' does not apply to `" +
+                                     display_type(e->type) + "` lanes",
+                                 e->span);
+                return;
             }
             break;
         }
         if (e->text == "!" && e->type.name != "bool") {
-            s.fail("E0102", "logical negation requires bool", e->span);
+            fail_nonthrowing(s, "E0102", "logical negation requires bool", e->span);
+            return;
         }
         if (e->text != "!" && e->text != "-%" && !e->type.numeric()) {
-            s.fail("E0102", "numeric unary operator requires a number", e->span);
+            fail_nonthrowing(s, "E0102", "numeric unary operator requires a number", e->span);
+            return;
         }
         if (e->text == "~" && !e->type.integer()) {
-            s.fail("E0102", "bitwise complement requires an integer", e->span);
+            fail_nonthrowing(s, "E0102", "bitwise complement requires an integer", e->span);
+            return;
         }
         if (e->text == "-%" && !e->type.integer()) {
-            s.fail("E0102", "wrapping operator requires integers", e->span);
+            fail_nonthrowing(s, "E0102", "wrapping operator requires integers", e->span);
+            return;
         }
         if (e->args[0]->floating_constant) {
             e->floating_constant = e->text == "-" ? -*e->args[0]->floating_constant
@@ -1803,6 +2375,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             Wide v = *e->args[0]->constant;
             if (e->text == "-" || e->text == "-%") {
                 v = fold(e->text, 0, v, e->type, e->span);
+                if (aborted()) {
+                    return;
+                }
             } else if (e->text == "!") {
                 v = !v;
             } else if (e->text == "~") {
@@ -1825,22 +2400,34 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 auto payload = expected;
                 if (!payload) {
                     expression(e->args[1]);
+                    if (aborted()) {
+                        return;
+                    }
                     fallback_checked = true;
                     payload = e->args[1]->type;
                 }
                 if (payload->name == "void") {
-                    s.fail("E0102", "null-default requires a payload value", e->span);
+                    fail_nonthrowing(s, "E0102", "null-default requires a payload value", e->span);
+                    return;
                 }
                 expression(e->args[0], Type::compose(Type::Optional, *payload));
             } else {
                 expression(e->args[0]);
             }
+            if (aborted()) {
+                return;
+            }
             if (e->args[0]->type.form != Type::Optional) {
-                s.fail("E0102", "null-default left operand must be optional", e->args[0]->span);
+                fail_nonthrowing(s, "E0102", "null-default left operand must be optional",
+                                 e->args[0]->span);
+                return;
             }
             e->type = *e->args[0]->type.element;
             if (!fallback_checked) {
                 expression(e->args[1], e->type);
+                if (aborted()) {
+                    return;
+                }
             }
             break;
         }
@@ -1848,8 +2435,13 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             (e->args[0]->kind == Expr::Null || e->args[1]->kind == Expr::Null)) {
             size_t value_index = e->args[0]->kind == Expr::Null ? 1 : 0;
             expression(e->args[value_index]);
+            if (aborted()) {
+                return;
+            }
             if (e->args[value_index]->type.form != Type::Optional) {
-                s.fail("E0102", "null comparison requires an optional value", e->span);
+                fail_nonthrowing(s, "E0102", "null comparison requires an optional value",
+                                 e->span);
+                return;
             }
             auto value = std::move(e->args[value_index]);
             invalidate_hint(e->args[0].get());
@@ -1863,11 +2455,21 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (operator_call(e, expected)) {
             break; // R4c c7: a std::ops method call on a user type
         }
+        if (aborted()) {
+            return;
+        }
         bool logical = op == "&&" || op == "||";
         bool compare =
             op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=";
         bool shift = op == "<<" || op == ">>";
-        auto a = hint(e->args[0]), b = hint(e->args[1]);
+        auto a = hint(e->args[0]);
+        if (aborted()) {
+            return;
+        }
+        auto b = hint(e->args[1]);
+        if (aborted()) {
+            return;
+        }
         {
             // fix-distinct-eq nit: look through references like operator_call (`&D == &D`).
             auto pointee = a ? a : b;
@@ -1888,6 +2490,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         }
         if (!compare && !logical && ((a && a->pointer()) || (b && b->pointer()))) {
             pointer_operator(e->span);
+            return;
         }
         Type fallback{IsFloatingLiteral(e->args[0]) || IsFloatingLiteral(e->args[1]) ? "f64"
                                                                                    : "i32"};
@@ -1908,6 +2511,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             if (first != second && checkable_first(e->args[first ? 1 : 0])) {
                 const size_t other = first ? 1 : 0;
                 expression(e->args[other]);
+                if (aborted()) {
+                    return;
+                }
                 checked[other] = true;
                 if (e->args[other]->type.numeric()) {
                     (other == 0 ? a : b) = e->args[other]->type;
@@ -1933,12 +2539,13 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             if (target.simd() && !(h && h->simd())) {
                 if (h && !logical && !compare && !(*h == *target.element)) {
                     // Exactly the lane type: no implicit widening of the scalar either.
-                    s.fail("E0102",
-                           "operator '" + op + "' broadcasts a scalar of the lane type `" +
-                               display_type(*target.element) +
-                               "` only (no implicit conversion); found `" + display_type(*h) +
-                               "`",
-                           e->span);
+                    fail_nonthrowing(
+                        s, "E0102",
+                        "operator '" + op + "' broadcasts a scalar of the lane type `" +
+                            display_type(*target.element) +
+                            "` only (no implicit conversion); found `" + display_type(*h) + "`",
+                        e->span);
+                    return std::nullopt;
                 }
                 return *target.element;
             }
@@ -1948,12 +2555,25 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             // A shifted Simd keeps the Simd target (operand_target gives a shift operand
             // none); a shifted scalar still gets the lane type, so simd_binary names it.
             const bool shifted_simd = shift && a && a->simd();
-            expression(e->args[0], target.simd() && !shifted_simd
-                                       ? operand_target(a)
-                                       : std::optional<Type>{target});
+            const std::optional<Type> lhs_target =
+                target.simd() && !shifted_simd ? operand_target(a) : std::optional<Type>{target};
+            if (aborted()) {
+                return;
+            }
+            expression(e->args[0], lhs_target);
+            if (aborted()) {
+                return;
+            }
         }
         if (!checked[1]) {
-            expression(e->args[1], operand_target(b));
+            const std::optional<Type> rhs_target = operand_target(b);
+            if (aborted()) {
+                return;
+            }
+            expression(e->args[1], rhs_target);
+            if (aborted()) {
+                return;
+            }
         }
         if (e->args[0]->type.pointer() || e->args[1]->type.pointer()) {
             // Pointer compare = address compare (icmp on ptr, unsigned order;
@@ -1961,6 +2581,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             // pointer type.
             if (!compare) {
                 pointer_operator(e->span);
+                return;
             }
             e->type = Type{"bool"};
             break;
@@ -1981,36 +2602,47 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (!logical && target.numeric() &&
             (e->args[0]->type.form == Type::Optional ||
              e->args[1]->type.form == Type::Optional)) {
-            s.fail("E0102", "operator requires numeric operands", e->span);
+            fail_nonthrowing(s, "E0102", "operator requires numeric operands", e->span);
+            return;
         }
         if (shift && !e->args[1]->type.integer()) {
-            s.fail("E0102", "shift count must be an integer", e->args[1]->span);
+            fail_nonthrowing(s, "E0102", "shift count must be an integer", e->args[1]->span);
+            return;
         }
         if (logical && target.name != "bool") {
-            s.fail("E0102", "logical operators require bool", e->span);
+            fail_nonthrowing(s, "E0102", "logical operators require bool", e->span);
+            return;
         }
         const bool wrapping = op == "+%" || op == "-%" || op == "*%";
         // One E0102 per operator: a wrapping operator on a non-integer reports only the
         // wrapping message, not the generic numeric / integers ones as well.
         if (target.character() && !logical) {
             if (!compare) {
-                s.fail("E0102", "char has no arithmetic; convert with 'as u32'", e->span);
+                fail_nonthrowing(s, "E0102", "char has no arithmetic; convert with 'as u32'",
+                                 e->span);
+                return;
             }
         } else if (wrapping && !target.integer()) {
-            s.fail("E0102", "wrapping operator requires integers", e->span);
+            fail_nonthrowing(s, "E0102", "wrapping operator requires integers", e->span);
+            return;
         } else if (!logical &&
                    !(compare && (op == "==" || op == "!=") && target.name == "bool") &&
                    !target.numeric()) {
-            s.fail("E0102", "operator requires numeric operands", e->span);
+            fail_nonthrowing(s, "E0102", "operator requires numeric operands", e->span);
+            return;
         } else if (target.floating() && !compare && op != "+" && op != "-" && op != "*" &&
                    op != "/") {
-            s.fail("E0102", "operator requires integers", e->span);
+            fail_nonthrowing(s, "E0102", "operator requires integers", e->span);
+            return;
         }
         e->type = logical || compare ? Type{"bool"} : target;
         if (e->args[0]->constant && e->args[1]->constant) {
             // A char compare folds as its u32 scalars.
             e->constant = fold(op, *e->args[0]->constant, *e->args[1]->constant,
                                target.character() ? Type{"u32"} : target, e->span);
+            if (aborted()) {
+                return;
+            }
         }
         if (e->args[0]->floating_constant && e->args[1]->floating_constant) {
             double left = *e->args[0]->floating_constant,
@@ -2040,9 +2672,14 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         break;
     }
     }
+    if (aborted()) {
+        return;
+    }
     if (e->type.form == Type::Array && e->type.length == Type::unsized && !unsized_allowed) {
-        s.fail("E0102", "a slice's elements cannot be used as one value; index or borrow it",
-               e->span);
+        fail_nonthrowing(s, "E0102",
+                         "a slice's elements cannot be used as one value; index or borrow it",
+                         e->span);
+        return;
     }
     if (expected) {
         allow_index_widening = index_widening;
@@ -2057,22 +2694,43 @@ void Checker::member_of_checked_base(E& e) {
     size_t index = 0;
     for (size_t deref_steps = 0;; ++deref_steps) {
         dereference(e->args[0]);
+        if (aborted()) {
+            return;
+        }
         std::tie(f, index) = field(e->args[0]->type, e->text, e->span, false);
+        if (aborted()) {
+            return;
+        }
         if (f) {
             break;
         }
         if (deref_steps >= max_deref_steps) {
-            s.fail("E0102",
-                   "deref recursion limit (" + std::to_string(max_deref_steps) +
-                       ") reached while looking up field '" + e->text + "'",
-                   e->span);
+            fail_nonthrowing(s, "E0102",
+                             "deref recursion limit (" + std::to_string(max_deref_steps) +
+                                 ") reached while looking up field '" + e->text + "'",
+                             e->span);
+            return;
         }
-        if (!try_deref_step(e->args[0], e->span) &&
-            !try_raw_pointer_deref_step(e->args[0], e->span,
-                                        "field access '" + e->text + "'")) {
+        const bool deref_ok = try_deref_step(e->args[0], e->span);
+        if (aborted()) {
+            return;
+        }
+        const bool raw_ok =
+            deref_ok || try_raw_pointer_deref_step(e->args[0], e->span,
+                                                   "field access '" + e->text + "'");
+        if (aborted()) {
+            return;
+        }
+        if (!raw_ok) {
             std::tie(f, index) = field(e->args[0]->type, e->text, e->span, true);
+            if (aborted() || !f) {
+                return;
+            }
             break;
         }
+    }
+    if (!f) {
+        return;
     }
     // D2.6 (L-OWN.4b): materialize an rvalue base as a statement temporary so field access
     // produces a real subplace (e.g. `mk().s.view()` borrows `mk()` without copying `s` into
@@ -2105,11 +2763,12 @@ void Checker::member_of_checked_base(E& e) {
     // nothing tracks the active member.
     if (CUnionType(program, e->args[0]->type)) {
         if (unsafe_depth == 0) {
-            s.fail("E0612",
-                   "c union member '" + e->text +
-                       "' access requires an `unsafe { }` block (no active member is "
-                       "tracked)",
-                   e->span);
+            fail_nonthrowing(s, "E0612",
+                             "c union member '" + e->text +
+                                 "' access requires an `unsafe { }` block (no active member is "
+                                 "tracked)",
+                             e->span);
+            return;
         }
         e->union_member = true;
     }
@@ -2147,9 +2806,9 @@ void Checker::probe_arguments(E& e, bool instance) {
         // A Stop mid-argument (a match arm's scope, a loop, a slice base) must not leak
         // into the next argument.
         const Unwind restore(*this);
-        try {
-            expression(e->args[i]);
-        } catch (const Stop&) { // NOLINT(bugprone-empty-catch): errors dropped on purpose
+        (void)recover_nonthrowing(s, [&] { expression(e->args[i]); });
+        if (aborted()) {
+            return;
         }
     }
 }

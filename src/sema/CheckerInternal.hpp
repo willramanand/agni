@@ -807,7 +807,7 @@ class Checker : private FunctionContext {
     size_t qualified_value_end(const std::string& name);
     std::pair<Module*, std::string> qualified(const std::string& name, Span span);
     // A failed signature makes every call silent (D201).
-    static Function* usable(Function* function);
+    Function* usable(Function* function);
     // R4-1 (D946): `T.name(..)` / `T.I.name(..)` with T a type parameter of the current fn
     // (owner params included): its bound param, else nullptr (a local `T` wins).
     const GenericParam* static_bound_param(const std::string& name) const;
@@ -935,7 +935,7 @@ class Checker : private FunctionContext {
     // view). Its std methods are sealed (D778, R5c.1) and answer only once their module is
     // loaded (D-C292): a name the module declares gets the import hint, any other the plain
     // unknown method (a typo).
-    [[noreturn]] void sealed_missing_method(const std::string& shown, std::string_view std_module,
+    void sealed_missing_method(const std::string& shown, std::string_view std_module,
                                             std::initializer_list<std::string_view> owners,
                                             const std::string& name, Span span);
     Function* find_method(const Type& receiver_type, const std::string& name, Span span,
