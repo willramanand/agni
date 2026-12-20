@@ -431,10 +431,31 @@ std::string format_summary_reach(const Digest& secret, const Program& program,
     return std::string(reach_header) + "mac " + to_hex(reach_mac(secret, body)) + '\n' + body;
 }
 
+const SummaryFunctionReach* ReachabilityReplay::Outgoing(size_t unit, const Function& fn) const {
+    if (!edges || unit >= predictions.size()) {
+        return nullptr;
+    }
+    const auto found = edges->units.find(digest_bytes(predictions[unit]));
+    if (found == edges->units.end()) {
+        return nullptr;
+    }
+    const auto entry = found->second.find(fn.link_name);
+    return entry == found->second.end() ? nullptr : &entry->second;
+}
+
+std::span<const ReachabilityReplay::Call> ReachabilityReplay::FunctionCalls(const Function& fn) const {
+    if (by_function) {
+        if (const auto found = by_function->find(&fn); found != by_function->end()) {
+            return found->second;
+        }
+    }
+    return {};
+}
+
 Reachability compute_reachability(const Program& program, Partition& partition,
                                   const ReachabilityOptions& opts,
                                   const ReachabilityExpander& expander,
-                                  const SummaryReachMap* summary_reach) {
+                                  const ReachabilityReplay& replay) {
     Reachability reach;
     if (!reachability_enabled(opts)) {
         reach.pruned = false;
@@ -705,41 +726,27 @@ Reachability compute_reachability(const Program& program, Partition& partition,
             mark_fn(f.async_body);
         }
         if (f.summary_skipped) {
-            if (!summary_reach || !program.body_summaries ||
-                unit_idx >= program.body_summaries->predict.size()) {
+            const auto* outgoing = replay.Outgoing(unit_idx, f);
+            if (!outgoing) {
                 throw SummaryStale{};
             }
-            const auto u_it =
-                summary_reach->units.find(digest_bytes(program.body_summaries->predict[unit_idx]));
-            if (u_it == summary_reach->units.end()) {
-                throw SummaryStale{};
-            }
-            const auto f_it = u_it->second.find(f.link_name);
-            if (f_it == u_it->second.end()) {
-                throw SummaryStale{};
-            }
-            for (const auto& c : f_it->second.callees) {
+            for (const auto& c : outgoing->callees) {
                 mark_link_name(c);
             }
-            for (const auto& t : f_it->second.nominal_types) {
+            for (const auto& t : outgoing->nominal_types) {
                 mark_nominal_name(t);
             }
-            if (const auto r_it = program.body_summaries->replayed_fn_instance_calls.find(&f);
-                r_it != program.body_summaries->replayed_fn_instance_calls.end()) {
-                for (const auto& call : r_it->second) {
+            auto queue_calls = [&](std::span<const ReachabilityReplay::Call> calls) {
+                for (const auto& call : calls) {
                     if (call && call->generic && !call->generic->builtin) {
                         queue_instance(call, call->generic->span, unit_idx);
                     }
                 }
-            }
-            if (!replayed_unit_insts[unit_idx] &&
-                unit_idx < program.body_summaries->replayed_instance_calls.size()) {
+            };
+            queue_calls(replay.FunctionCalls(f));
+            if (!replayed_unit_insts[unit_idx] && unit_idx < replay.by_unit.size()) {
                 replayed_unit_insts[unit_idx] = 1;
-                for (const auto& call : program.body_summaries->replayed_instance_calls[unit_idx]) {
-                    if (call && call->generic && !call->generic->builtin) {
-                        queue_instance(call, call->generic->span, unit_idx);
-                    }
-                }
+                queue_calls(replay.by_unit[unit_idx]);
             }
             return;
         }

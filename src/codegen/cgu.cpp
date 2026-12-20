@@ -275,10 +275,15 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
     mark_conformance_exports(program, result);
 
     result.reachability_pruned = pruning;
+    ReachabilityReplay replay;
+    if (const auto* summaries = program.body_summaries) {
+        replay = {summary_reach, summaries->predict, &summaries->replayed_fn_instance_calls,
+                  summaries->replayed_instance_calls};
+    }
     std::optional<ReachablePlan> plan;
     const Reachability* reach = nullptr;
     if (pruning) {
-        plan.emplace(plan_reachable_instances(program, result, reach_opts, summary_reach));
+        plan.emplace(plan_reachable_instances(program, result, reach_opts, replay));
         reach = &plan->reach;
     }
     for (size_t index = 0; index < program.units.size(); ++index) {
@@ -336,7 +341,7 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
         }
         result.cgus.push_back(std::move(whole));
         if (plan) {
-            finalize_reachable_instances(program, result, *plan, summary_reach, borrow_work);
+            finalize_reachable_instances(program, result, *plan, replay, borrow_work);
         } else {
             place_instances(program, result);
         }
@@ -470,7 +475,7 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
         }
     }
     if (plan) {
-        finalize_reachable_instances(program, result, *plan, summary_reach, borrow_work);
+        finalize_reachable_instances(program, result, *plan, replay, borrow_work);
     } else {
         place_instances(program, result);
     }

@@ -23,6 +23,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -58,6 +59,20 @@ struct SummaryFunctionReach {
 struct SummaryReachMap {
     // Keyed by raw predict digest bytes -> function link_name -> SummaryFunctionReach.
     std::unordered_map<std::string, std::unordered_map<std::string, SummaryFunctionReach>> units;
+};
+
+// Non-owning view of a single build's skipped bodies. The summary records live in
+// the caller throughout reachability and placement. No cache I/O during either pass.
+struct ReachabilityReplay {
+    using Call = std::shared_ptr<const InstanceCall>;
+    using Calls = std::vector<Call>;
+    const SummaryReachMap* edges = nullptr;
+    std::span<const Digest> predictions;
+    const std::unordered_map<const Function*, Calls>* by_function = nullptr;
+    std::span<const Calls> by_unit;
+
+    const SummaryFunctionReach* Outgoing(size_t unit, const Function& fn) const;
+    std::span<const Call> FunctionCalls(const Function& fn) const;
 };
 
 // Verifies MAC/size bounds and parses a `summaries.reach` payload; returns nullopt if malformed.
@@ -109,7 +124,7 @@ void walk_reach_stmt(const Stmt& s, const std::function<void(const Expr&)>& on_e
 Reachability compute_reachability(const Program& program, Partition& partition,
                                   const ReachabilityOptions& opts,
                                   const ReachabilityExpander& expander,
-                                  const SummaryReachMap* summary_reach = nullptr);
+                                  const ReachabilityReplay& replay);
 
 // Extracts direct outgoing reachability targets from a checked function (used for
 // `summaries.reach`).

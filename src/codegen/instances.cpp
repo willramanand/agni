@@ -69,6 +69,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -2068,7 +2069,7 @@ ReachablePlan& ReachablePlan::operator=(ReachablePlan&&) noexcept = default;
 
 ReachablePlan plan_reachable_instances(const Program& program, Partition& result,
                                        const ReachabilityOptions& opts,
-                                       const SummaryReachMap* summary_reach) {
+                                       const ReachabilityReplay& replay) {
     AstArenaScope arena_scope(ensure_arena(result).get());
     ReachablePlan plan;
     mark_generic_unit_exports(program, result);
@@ -2084,7 +2085,7 @@ ReachablePlan plan_reachable_instances(const Program& program, Partition& result
                 (void)plan.state->instantiator->Instantiate(call, span, span_unit);
             },
         };
-        plan.reach = compute_reachability(program, result, opts, expander, summary_reach);
+        plan.reach = compute_reachability(program, result, opts, expander, replay);
     };
     if (program.units.empty()) {
         run();
@@ -2097,7 +2098,7 @@ ReachablePlan plan_reachable_instances(const Program& program, Partition& result
 namespace {
 void collect_generic_destructors_for_fn(
     const Program& program, const Function& f, size_t fn_unit, const Reachability& reach,
-    const SummaryReachMap* summary_reach, Instantiator& instantiator,
+    const ReachabilityReplay& replay, Instantiator& instantiator,
     std::unordered_set<std::string, StringHash, std::equal_to<>>& seen_nominals,
     std::vector<size_t>& roots) {
     if (reach.reachable_generic_destructors.empty()) {
@@ -2121,17 +2122,9 @@ void collect_generic_destructors_for_fn(
         push_type(f.async_op->type);
     }
     if (f.summary_skipped) {
-        if (summary_reach && program.body_summaries &&
-            fn_unit < program.body_summaries->predict.size()) {
-            const auto& pred = program.body_summaries->predict[fn_unit];
-            const std::string pbytes(reinterpret_cast<const char*>(pred.data()), pred.size());
-            if (const auto u_it = summary_reach->units.find(pbytes);
-                u_it != summary_reach->units.end()) {
-                if (const auto f_it = u_it->second.find(f.link_name); f_it != u_it->second.end()) {
-                    for (const auto& nom : f_it->second.nominal_types) {
-                        push_nominal(nom);
-                    }
-                }
+        if (const auto* outgoing = replay.Outgoing(fn_unit, f)) {
+            for (const auto& nom : outgoing->nominal_types) {
+                push_nominal(nom);
             }
         }
     } else if (f.body) {
@@ -2191,7 +2184,7 @@ void collect_generic_destructors_for_fn(
 } // namespace
 
 void finalize_reachable_instances(const Program& program, Partition& result, ReachablePlan& plan,
-                                  const SummaryReachMap* summary_reach, uint64_t* borrow_work) {
+                                  const ReachabilityReplay& replay, uint64_t* borrow_work) {
     if (!plan.state || !plan.state->instantiator) {
         return;
     }
@@ -2216,30 +2209,20 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
             for (size_t i = 0; i < owns[c]; ++i) {
                 const auto [unit, function] = cgu.fns[i];
                 collect_generic_destructors_for_fn(program, *function, unit, plan.reach,
-                                                   summary_reach, instantiator, seen_nominals,
+                                                   replay, instantiator, seen_nominals,
                                                    roots);
                 if (function->summary_skipped) {
-                    if (program.body_summaries) {
-                        if (const auto r_it =
-                                program.body_summaries->replayed_fn_instance_calls.find(function);
-                            r_it != program.body_summaries->replayed_fn_instance_calls.end()) {
-                            for (const auto& call : r_it->second) {
-                                if (call && call->generic && !call->generic->builtin) {
-                                    roots.push_back(
-                                        instantiator.Instantiate(call, call->generic->span, unit));
-                                }
+                    auto place_calls = [&](std::span<const ReachabilityReplay::Call> calls) {
+                        for (const auto& call : calls) {
+                            if (call && call->generic && !call->generic->builtin) {
+                                roots.push_back(
+                                    instantiator.Instantiate(call, call->generic->span, unit));
                             }
                         }
-                        if (unit < program.body_summaries->replayed_instance_calls.size() &&
-                            replayed_units.insert(unit).second) {
-                            for (const auto& call :
-                                 program.body_summaries->replayed_instance_calls[unit]) {
-                                if (call && call->generic && !call->generic->builtin) {
-                                    roots.push_back(
-                                        instantiator.Instantiate(call, call->generic->span, unit));
-                                }
-                            }
-                        }
+                    };
+                    place_calls(replay.FunctionCalls(*function));
+                    if (unit < replay.by_unit.size() && replayed_units.insert(unit).second) {
+                        place_calls(replay.by_unit[unit]);
                     }
                 } else if (function->body) {
                     auto visit = [&](const Expr& e) {
@@ -2288,7 +2271,7 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
                 }
                 collect_generic_destructors_for_fn(
                     program, *result.instances[index], result.instance_units[index], plan.reach,
-                    summary_reach, instantiator, seen_nominals, roots);
+                    replay, instantiator, seen_nominals, roots);
             }
             sort_unique_generic_providers(cgu.generic_providers);
             if (!result.instances_owned) {
