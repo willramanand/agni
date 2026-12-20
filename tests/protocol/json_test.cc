@@ -14,7 +14,9 @@ namespace {
 using crux::lsp::Json;
 using crux::lsp::JsonError;
 using crux::lsp::JsonLimits;
+using crux::lsp::JsonParseOutcome;
 using crux::lsp::ParseJson;
+using crux::lsp::TryParseJson;
 
 void Require(bool pass, const char* message) {
   if (!pass) throw std::runtime_error(message);
@@ -22,6 +24,16 @@ void Require(bool pass, const char* message) {
 
 void RequireRejected(std::string_view input, std::string_view expected,
                      const JsonLimits& limits = {}) {
+  const JsonParseOutcome outcome = TryParseJson(input, limits);
+  if (outcome.value.has_value()) {
+    throw std::runtime_error("TryParseJson expected rejection: " +
+                             std::string(expected));
+  }
+  if (outcome.error != expected) {
+    throw std::runtime_error("TryParseJson unexpected diagnostic: got [" +
+                             outcome.error + "] expected [" +
+                             std::string(expected) + "]");
+  }
   try {
     (void)ParseJson(input, limits);
   } catch (const JsonError& e) {
@@ -198,6 +210,19 @@ void CheckNumbers() {
                   "number lexeme exceeds 64 bytes at byte 65");
 }
 
+void CheckTryParseJson() {
+  const JsonParseOutcome ok = TryParseJson(R"({"ok":true,"items":[1,2]})");
+  Require(ok.value.has_value() && ok.error.empty(),
+          "TryParseJson success outcome");
+  Require(ok.value->Dump() == R"({"ok":true,"items":[1,2]})",
+          "TryParseJson parsed value");
+
+  const JsonParseOutcome bad = TryParseJson(R"({"bad":)");
+  Require(!bad.value.has_value(), "TryParseJson failure has no value");
+  Require(bad.error == "unexpected end of JSON at byte 7",
+          "TryParseJson failure message");
+}
+
 void CheckRecovery() {
   JsonLimits limits;
   limits.max_depth = 2;
@@ -217,6 +242,7 @@ int main() {
     CheckTruncatedAndSyntax();
     CheckEscapesAndUtf8();
     CheckNumbers();
+    CheckTryParseJson();
     CheckRecovery();
   } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());

@@ -66,6 +66,12 @@ class Json {
   std::vector<Json> items_;
   std::vector<std::pair<std::string, Json>> members_;
 };
+struct JsonParseOutcome {
+  std::optional<Json> value;
+  std::string error;
+};
+JsonParseOutcome TryParseJson(std::string_view input,
+                              const JsonLimits& limits = {});
 Json ParseJson(std::string_view input, const JsonLimits& limits = {});
 }  // namespace crux::lsp
 
