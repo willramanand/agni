@@ -154,6 +154,8 @@ src/lint.cpp,src/lint/IntegerBounds.hpp,lint,src/lint/IntegerBounds.hpp,6,all,,i
 src/lint.cpp,src/lint/IntegerBounds.cpp,lint,src/lint/IntegerBounds.cpp,6,all,crux_frontend,integer fit analysis and range/guard interval narrowing for lint rules
 src/lint.cpp,src/lint/SafetyComments.hpp,lint,src/lint/SafetyComments.hpp,6,all,,SAFETY doc comment validation and diagnostics for unsafe constructs
 src/lint.cpp,src/lint/SafetyComments.cpp,lint,src/lint/SafetyComments.cpp,6,all,crux_frontend,SAFETY doc comment validation and diagnostics for unsafe constructs
+src/lint.cpp,src/lint/LocalUses.hpp,lint,src/lint/LocalUses.hpp,6,all,,local symbol usage mutation bounds and inactive span helpers for lint passes
+src/lint.cpp,src/lint/LocalUses.cpp,lint,src/lint/LocalUses.cpp,6,all,crux_frontend,local symbol usage mutation bounds and inactive span helpers for lint passes
 src/lint_idioms.def,src/lint_idioms.def,lint,src/lint/lint_idioms.def,6,all,,relocate or retain
 src/lint_idioms.inc,src/lint_idioms.inc,lint,src/lint/lint_idioms.inc,6,all,,relocate or retain
 src/lint_policy.cpp,src/lint_policy.cpp,lint,src/lint/lint_policy.cc,6,all,crux_frontend,relocate or retain
