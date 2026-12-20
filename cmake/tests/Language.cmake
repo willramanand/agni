@@ -123,6 +123,9 @@ set_tests_properties(lc4-safety-lint PROPERTIES LABELS fast TIMEOUT 300)
 add_test(NAME l7-8-l7-11-ldx4 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_8_l7_11_ldx4.py"
   "$<TARGET_FILE:agni>")
 set_tests_properties(l7-8-l7-11-ldx4 PROPERTIES LABELS fast TIMEOUT 300)
+add_test(NAME specialization-plan COMMAND "${Python3_EXECUTABLE}" -IB
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_specialization_plan.py" "$<TARGET_FILE:agni>")
+set_tests_properties(specialization-plan PROPERTIES LABELS fast TIMEOUT 420)
 add_test(NAME l4-2b-partition-memo COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_2b_partition_memo.py"
   "$<TARGET_FILE:agni>")
 set_tests_properties(l4-2b-partition-memo PROPERTIES LABELS fast TIMEOUT 300)
