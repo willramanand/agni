@@ -1,6 +1,6 @@
 # Compiler architecture and migration
 
-> Status — accepted. Reviewed at `5898a9c87`.
+> Status — accepted. Reviewed at `b78340bdf`.
 
 Baseline revision `431577532c19de3199a405c5878f7e0c41b99ccd`.
 
@@ -13,6 +13,34 @@ owner, primary destination, platform and baseline Windows targets. Multiple
 targets are significant. For a split, add rows for the new files and retain
 the original path as provenance. The [compatibility register](compiler-compatibility.md)
 identifies names and bytes that must remain readable.
+
+## Host standard and rollout
+
+[Agni C++ Engineering Standard 1.1](../../tests/host/STYLE_GUIDE.md)
+supersedes the original Google layout proposal. The guide and its two
+companion files live together in the qualification subtree. The two
+Markdown hard breaks use backslashes so the file passes the whitespace gate.
+The formatter and tidy files retain the supplied bytes.
+
+Use PascalCase `.cpp` and `.hpp` names for new host work, with `#pragma once`
+in ordinary headers. Reserve `.h` for C consumers. Older source-map destinations
+record the previous plan until each component's path migration. Existing
+directory gates continue to check those directories during the transition.
+Keep their negative controls until the new checks cover the same consumers.
+Do not use a style rewrite to change C exports or persisted field values.
+
+The first production target is `agni_abi`. Its test originally linked the
+front end. Now it links only this target and exercises all five byte values,
+accepted spellings, truncated names, wrong case, extra bytes and embedded NUL.
+An unknown name returns an empty optional. Target-specific calling convention
+selection remains in the target implementation. The shared header remains
+usable by C++20 consumers. Only qualified targets use C++23 without exceptions
+or RTTI. `host-standard` checks actual target flags, file roles, two formatter
+passes, naming and result-handling fixtures, header isolation and repeated
+inclusion. Run it with the toolchain selected by
+[the host manifest](../../cmake/HostToolchains.json). The C++23 library probe
+requires `__cpp_lib_expected >= 202211L` and exercises all four monadic
+operations, including a void result. No source-language changes are involved.
 
 ## Starting evidence
 
@@ -54,11 +82,14 @@ agni
   agni_compiler -> crux_codegen, crux_frontend, crux_runtime
   agni_veyl_export -> crux_frontend
   agni_veyl_project -> agni_veyl_symbols, agni_veyl_cache
-  crux_tool -> agni_veyl_navigation -> agni_veyl_cache
+  crux_tool -> agni_lsp -> agni_veyl_navigation -> agni_veyl_cache
+  agni_lsp -> agni_doc, agni_package
+  agni_doc -> crux_frontend, agni_protocol
   crux_tool -> agni_formatter_objects -> agni_bootstrap -> agni_compiler
   agni_bootstrap -> agni_veyl_export
   generated formatter archive
-crux_frontend -> agni_base, agni_platform, crux_blake3
+agni_llvm -> agni_lowering -> crux_frontend
+crux_frontend -> agni_abi, agni_ir, agni_base, agni_platform, crux_blake3
 agni-interner-tests -> agni_base
 ```
 
@@ -129,6 +160,10 @@ retires the worker. A disconnected stream is a valid original state.
 | Filesystem observations scattered across source owners | `source/source_origin.h` keeps metadata with the observed revision. The platform layer supplies the file stat. | `incremental-recheck` verifies that replacing the source drops its previous disk stamp. |
 | Per-body environment reads and thread-local run counters | The check captures diagnostic settings and worker policy. Each invocation reports its own run statistics. | `semantic-options`, `worker-contract` and serial versus parallel body comparisons |
 | Cross-unit decisions inside lowering | `agni_partition_policy` supplies visibility and copy decisions to both lowering and cache keys. The driver chooses instance placement for planning and replay. | Cross-unit tests linked to the policy and base targets, plus transitive graph checks |
+| Calling convention names in target configuration | `agni_abi` owns the spelling and representation. The target maps it to native conventions. | `calling-convention`, type parser, C header round trip and snapshot wire tests |
+| Incremental coordination in the checker | `analysis/BodyRecheck.cpp` schedules semantic and borrow passes. Borrowed counters and the observation sink belong to the current request. | `pass-reporting`, `incremental-recheck` and cancellation after semantic scope exit |
+| Frame layout in the async transform | `sema/types/FrameLayout.cpp` invalidates by-value parents and remeasures completed operations for the transform and specialization. | `frame-layout` exercises a duplicate frame and its enclosing record. |
+| Text, import and definition handling in lowering | `agni_lowering` owns source paths, text emission, callee resolution and definition draining. Each code generation unit owns its copy budget. | `lowering-unit` checks private imports, source remapping, byte cutoffs and stale-summary unwinding. |
 
 The source plan owns the graph borrowed by the no-op request. Keep that plan
 alive through emission and publication. Resolve native CPU details only on a
@@ -177,6 +212,10 @@ These are intermediate results. Repeat the affected checks after integration.
 | Windows Release at `bcdb604ac` | 101 of 103 selections passed. IR sink shards 3 and 5 failed on the diagnostics-version request and the Cell rejection fixture. | The corrected shards passed on Linux at `81d06e833`. Repeat both on Windows. |
 | Windows Release package target | The isolated build exposed missing filesystem qualifications in the COFF, document and lock readers. The rebuilt `package-resolution` test passed with both corrections. | The package executable links independently of editor and backend code. |
 | Dependency policy at `9b4191a4e` | 981 inputs, 42 owners, 5,564 edges and 22 migration exceptions. | All 16 graph tests and seven layer tests passed. The complete build and timing matrix remains open. |
+| Linux Release at `3e5940639` | 51 selected tests and three daemon tests passed. | The installed CLI, compiler and bootstrap had the same 73-byte identity. |
+| Linux C import checkpoint | `c7967a62e` plus the async instance caller from `21bf1c6d0`, formatter callback from `348f7610e` and POSIX reader from `2d948e3f0`. The graph reconciled 557 compiler objects. | 90 of 91 selected tests passed on the first run. The missing editor dependencies matched the baseline lockfiles. Direct editor checks and the skipped grammar test then passed. Three daemon parity tests passed. All three identity records matched. |
+| Host pilot at `64ad9c7e1` | Windows 23.1.1 and Linux 23.1.8 both passed nine fixtures, four checked files and the same 290 enabled tidy checks. | Linux syntax checks covered all 44 changed translation units since `21bf1c6d0`. This is separate from full link verification. |
+| Include boundaries at `bd3f67c8f` | 1,133 inputs, 43 owners and 6,921 include edges. No temporary exemptions remain. | The gate rejects per-file exceptions. Reconcile Ninja dependencies after every full build. |
 
 The archived Windows baseline also timed out on vendor curl, ngtcp2,
 bindings and project shard 2. Conformance shard 2 found the stale architecture table described
@@ -201,7 +240,7 @@ Paired wall-clock samples are pending a quiet host.
 | 5 | Partial | CLI, driver, package and daemon | Typed requests, lock ownership, retries, cancellation, publication and cleanup. |
 | 6 | Partial | Syntax, semantics, borrow, analysis, scheduling | Compare success and error surfaces, incremental facts, dense and sparse results. Move workers last. |
 | 7 | Partial | Storage, layout, specialization, lowering, backends and link | Preserve golden formats, debugger behavior and ABI. Compare fast x64 and LLVM. |
-| 8 | Pending | Compiler maintainers | Retire migration exceptions, review control signals, run the complete matrix and paired timings. |
+| 8 | Partial | Compiler maintainers | Per-file exemptions retired. Finish the host profile rollout, review control signals, run the complete matrix and paired timings. |
 
 Isolate a regression to its move, formatting, naming or extraction commit.
 Revert only that group and its dependent registrations. Preserve the
@@ -220,6 +259,8 @@ touch "$build/.cmake/api/v1/query/codemodel-v2"
 cmake -S . -B "$build" -G Ninja -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
 python3 -IB scripts/check_compiler_graph.py --build-dir "$build" --config Release --report "$build/graph.json"
 cmake --build "$build" --parallel 2
+cmake --build "$build" --target host-standard
+python3 -IB scripts/check_compiler_layers.py --build-dir "$build" --config Release --report "$build/layers.json"
 ctest --test-dir "$build" --show-only=json-v1 > "$build/inventory.json"
 ctest --test-dir "$build" --no-tests=error --output-on-failure --output-junit "$build/results.xml"
 python3 -IB scripts/stage_install.py cmake "$build" "$build/stage" --config Release --native
