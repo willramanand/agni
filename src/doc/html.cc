@@ -26,7 +26,7 @@ using lsp::Json;
 
 // Light / dark tokens shared with the manual site (scripts/build_manual.py
 // STYLE).
-constexpr std::string_view style = R"css(
+constexpr std::string_view kStyle = R"css(
 :root { color-scheme: light dark; --bg:#fbfbf9; --fg:#1d1f21; --muted:#5b6168; --line:#d9dcdf;
   --accent:#1f5fbf; --code-bg:#f1f2f0; --badge-bg:#dfe9f8; --badge-fg:#17407f; --warn-bg:#f8e7d0;
   --warn-fg:#7a4300; }
@@ -70,7 +70,7 @@ header .all { margin-left:1rem; }
 
 // Vanilla search over search-index.js (no deps): prefix matches first, then
 // substring.
-constexpr std::string_view search_script = R"js((function () {
+constexpr std::string_view kSearchScript = R"js((function () {
   var me = document.currentScript, root = (me && me.getAttribute("data-root")) || "";
   var box = document.getElementById("crux-search"), list = document.getElementById("crux-results");
   var rows = window.CRUX_SEARCH;
@@ -108,7 +108,7 @@ constexpr std::string_view search_script = R"js((function () {
 })();
 )js";
 
-std::string escape(std::string_view text) {
+std::string Escape(std::string_view text) {
   std::string out;
   for (char c : text) {
     switch (c) {
@@ -131,8 +131,8 @@ std::string escape(std::string_view text) {
   return out;
 }
 
-std::string str(const Json& value, std::string_view key) {
-  const auto* text = value.string_at(key);
+std::string Str(const Json& value, std::string_view key) {
+  const auto* text = value.StringAt(key);
   return text ? *text : std::string();
 }
 
@@ -164,18 +164,18 @@ struct ModuleDoc {
   std::vector<Item> items;
 };
 
-Block read_block(const Json& value) {
-  Block block{str(value, "summary"), str(value, "doc"), {}, {}};
-  if (const auto* tags = value.get("tags"); tags && tags->is_array()) {
-    for (const auto& tag : tags->items()) {
+Block ReadBlock(const Json& value) {
+  Block block{Str(value, "summary"), Str(value, "doc"), {}, {}};
+  if (const auto* tags = value.Get("tags"); tags && tags->IsArray()) {
+    for (const auto& tag : tags->Items()) {
       block.tags.push_back(
-          {str(tag, "name"), str(tag, "argument"), str(tag, "text")});
+          {Str(tag, "name"), Str(tag, "argument"), Str(tag, "text")});
     }
   }
-  if (const auto* links = value.get("links"); links && links->is_array()) {
-    for (const auto& link : links->items()) {
+  if (const auto* links = value.Get("links"); links && links->IsArray()) {
+    for (const auto& link : links->Items()) {
       block.links.push_back(
-          {str(link, "path"), str(link, "label"), str(link, "target")});
+          {Str(link, "path"), Str(link, "label"), Str(link, "target")});
     }
   }
   return block;
@@ -183,7 +183,7 @@ Block read_block(const Json& value) {
 
 // `a/b.agni` -> a safe relative page path below `src/` (no `..`, no drive or
 // root, plain bytes).
-std::string source_stem(std::string_view file) {
+std::string SourceStem(std::string_view file) {
   std::string out, segment;
   auto flush = [&] {
     if (!segment.empty() && segment != "." && segment != "..") {
@@ -204,7 +204,7 @@ std::string source_stem(std::string_view file) {
   return out.empty() ? "source" : out;
 }
 
-std::string up(std::string_view page) {
+std::string Up(std::string_view page) {
   std::string out;
   for (char c : page) {
     if (c == '/') {
@@ -221,7 +221,7 @@ std::string up(std::string_view page) {
 // `.`, `-`, `_` (every other byte, so `$` and the UTF-8 bytes of `com¹`,
 // becomes `_`): `conin$`, `conout$`, `clock$` and the superscript `com¹-³` /
 // `lpt¹-³` can never reach it, so they need no entry here.
-bool windows_device(std::string_view segment) {
+bool WindowsDevice(std::string_view segment) {
   std::string base(segment.substr(0, segment.find('.')));
   for (auto& c : base) {
     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -234,7 +234,7 @@ bool windows_device(std::string_view segment) {
          base[3] >= '1' && base[3] <= '9';
 }
 
-bool is_type(std::string_view kind) {
+bool IsType(std::string_view kind) {
   return kind == "struct" || kind == "enum" || kind == "interface";
 }
 
@@ -250,16 +250,16 @@ class Renderer {
     // or `a b.agni` / `a_b.agni` never land on one file on a case-insensitive
     // file system.
     for (const auto& module : modules_) {
-      urls_[module.path] = claim("m/", module_stem(module.path));
+      urls_[module.path] = Claim("m/", ModuleStem(module.path));
       for (const auto& item : module.items) {
-        if (is_type(item.kind) && item.name.find('.') == std::string::npos) {
+        if (IsType(item.kind) && item.name.find('.') == std::string::npos) {
           urls_[item.id] =
-              claim("t/", module_stem(module.path) + "." + item.name);
+              Claim("t/", ModuleStem(module.path) + "." + item.name);
         }
       }
     }
     for (const auto& [file, text] : sources_) {
-      source_pages_[file] = claim("src/", source_stem(file));
+      source_pages_[file] = Claim("src/", SourceStem(file));
     }
     // Anchors: free items claim `#name` first; a member takes `#member` unless
     // that is taken on its page (a field and a method of one type, an alias
@@ -272,11 +272,11 @@ class Renderer {
         if (item.name.find('.') != std::string::npos) {
           continue;
         }
-        if (!is_type(item.kind)) {  // types have their own page, claimed above
+        if (!IsType(item.kind)) {  // types have their own page, claimed above
           anchors_[module_url].insert(item.name);
           urls_[item.id] = module_url + "#" + item.name;
         }
-        if (is_type(item.kind) || item.kind == "type") {
+        if (IsType(item.kind) || item.kind == "type") {
           types_by_name_[item.name].push_back(item.id);
           type_ids_.insert(item.id);
         }
@@ -289,7 +289,7 @@ class Renderer {
         const std::string owner = item.name.substr(0, dot);
         const Item* type = find(module, owner);
         const std::string page_url =
-            type && is_type(type->kind) ? type_page(module, owner) : module_url;
+            type && IsType(type->kind) ? TypePage(module, owner) : module_url;
         auto& taken = anchors_[page_url];
         std::string anchor = item.name.substr(dot + 1);
         if (!taken.insert(anchor).second) {
@@ -304,25 +304,25 @@ class Renderer {
     }
   }
 
-  std::vector<SitePage> run() {
+  std::vector<SitePage> Run() {
     std::vector<SitePage> pages;
-    pages.push_back({"index.html", index()});
-    pages.push_back({"all.html", all_page()});
-    pages.push_back({"search-index.js", search_index()});
-    pages.push_back({"search.js", std::string(search_script)});
+    pages.push_back({"index.html", Index()});
+    pages.push_back({"all.html", AllPage()});
+    pages.push_back({"search-index.js", SearchIndex()});
+    pages.push_back({"search.js", std::string(kSearchScript)});
     for (const auto& module : modules_) {
-      pages.push_back({urls_[module.path], module_page(module)});
+      pages.push_back({urls_[module.path], ModulePage(module)});
       for (const auto& item : module.items) {
-        if (is_type(item.kind)) {
-          auto page = type_page(module, item.name);
-          pages.push_back({page, type_page_html(module, item, page)});
+        if (IsType(item.kind)) {
+          auto page = TypePage(module, item.name);
+          pages.push_back({page, TypePageHtml(module, item, page)});
         }
       }
     }
     for (const auto& [file, text] : sources_) {
       if (used_files_.contains(file)) {
         const auto& page = source_pages_.at(file);
-        pages.push_back({page, source_page(file, text, page)});
+        pages.push_back({page, SourcePage(file, text, page)});
       }
     }
     return pages;
@@ -348,7 +348,7 @@ class Renderer {
 
   // `dir + stem + ".html"`, with `-2`, `-3`, ... when the case-folded path is
   // taken.
-  std::string claim(std::string_view dir, const std::string& stem) {
+  std::string Claim(std::string_view dir, const std::string& stem) {
     auto fold = [](std::string text) {
       for (auto& c : text) {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -372,7 +372,7 @@ class Renderer {
     for (size_t start = 0; start <= safe.size();) {
       size_t end = safe.find('/', start);
       end = end == std::string::npos ? safe.size() : end;
-      if (windows_device(std::string_view(safe).substr(start, end - start))) {
+      if (WindowsDevice(std::string_view(safe).substr(start, end - start))) {
         safe.insert(start, 1, '_');
         ++end;
       }
@@ -394,16 +394,16 @@ class Renderer {
     }
     return nullptr;
   }
-  static bool owned_by_type(const ModuleDoc& module, const Item& member) {
+  static bool OwnedByType(const ModuleDoc& module, const Item& member) {
     const Item* owner =
         find(module, member.name.substr(0, member.name.find('.')));
-    return owner && is_type(owner->kind);
+    return owner && IsType(owner->kind);
   }
-  std::string type_page(const ModuleDoc& module, std::string_view name) const {
+  std::string TypePage(const ModuleDoc& module, std::string_view name) const {
     return urls_.at(module.path + "::" + std::string(name));
   }
 
-  std::string anchor_of(std::string_view id) const {
+  std::string AnchorOf(std::string_view id) const {
     const auto& url = urls_.find(id)->second;
     return url.substr(url.find('#') + 1);
   }
@@ -415,33 +415,33 @@ class Renderer {
   // an earlier body on the same page already holds takes `-2`, `-3`, ... D352:
   // the page's taken ids reset when the page starts rendering (begin_page), so
   // a page renders the same however often or in whatever order pages render.
-  std::string rename_headings(std::string html,
+  std::string RenameHeadings(std::string html,
                               std::string_view page_path) const {
-    static const std::set<std::string, std::less<>> none;
+    static const std::set<std::string, std::less<>> kNone;
     auto taken = anchors_.find(page_path);
-    return dedupe_heading_ids(std::move(html),
-                              taken == anchors_.end() ? none : taken->second,
+    return DedupeHeadingIds(std::move(html),
+                              taken == anchors_.end() ? kNone : taken->second,
                               headings_[std::string(page_path)]);
   }
 
-  void begin_page(std::string_view page_path) const {
+  void BeginPage(std::string_view page_path) const {
     headings_[std::string(page_path)].clear();
   }
 
-  std::string href(std::string_view id, std::string_view page) const {
+  std::string Href(std::string_view id, std::string_view page) const {
     auto found = urls_.find(id);
-    return found == urls_.end() ? std::string() : up(page) + found->second;
+    return found == urls_.end() ? std::string() : Up(page) + found->second;
   }
 
-  std::string page(std::string_view title, std::string_view page_path,
+  std::string Page(std::string_view title, std::string_view page_path,
                    std::string_view module, const std::string& body) const {
-    std::string nav = "<a href=\"" + up(page_path) + "index.html\">" +
-                      escape(package_) + "</a>";
+    std::string nav = "<a href=\"" + Up(page_path) + "index.html\">" +
+                      Escape(package_) + "</a>";
     if (!module.empty()) {
-      nav += " :: <a href=\"" + href(module, page_path) + "\">" +
-             escape(module) + "</a>";
+      nav += " :: <a href=\"" + Href(module, page_path) + "\">" +
+             Escape(module) + "</a>";
     }
-    const auto root = up(page_path);
+    const auto root = Up(page_path);
     // Search box stays hidden unless search.js runs (the site works with JS
     // off).
     nav += " <a class=\"all\" href=\"" + root +
@@ -452,8 +452,8 @@ class Renderer {
            "charset=\"utf-8\"><meta "
            "name=\"viewport\" content=\"width=device-width, "
            "initial-scale=1\"><title>" +
-           escape(title) + " - " + escape(package_) + " docs</title><style>" +
-           std::string(style) + "</style></head>\n<body><header>" + nav +
+           Escape(title) + " - " + Escape(package_) + " docs</title><style>" +
+           std::string(kStyle) + "</style></head>\n<body><header>" + nav +
            "</header><main>\n" + body + "</main><script src=\"" + root +
            "search-index.js\"></script><script src=\"" + root +
            "search.js\" data-root=\"" + root + "\"></script></body></html>\n";
@@ -463,7 +463,7 @@ class Renderer {
   // note): links outside fences and code spans (same rule as doc_links) become
   // placeholders, render_markdown runs, then the placeholders become anchors. A
   // body the subset rejects falls back to escaped text (D325).
-  std::string body(std::string_view text, const Block& block,
+  std::string Body(std::string_view text, const Block& block,
                    std::string_view page_path) const {
     std::string source;
     std::vector<std::string> anchors, urls;
@@ -530,13 +530,13 @@ class Renderer {
             break;
           }
         }
-        auto url = href(target, page_path);
+        auto url = Href(target, page_path);
         std::string shown =
-            label.empty() ? "<code>" + escape(path) + "</code>" : escape(label);
+            label.empty() ? "<code>" + Escape(path) + "</code>" : Escape(label);
         anchors.push_back(url.empty() ? shown
-                                      : "<a href=\"" + escape(url) + "\">" +
+                                      : "<a href=\"" + Escape(url) + "\">" +
                                             shown + "</a>");
-        urls.push_back(escape(url));
+        urls.push_back(Escape(url));
         if (source.ends_with("](")) {
           source +=
               '#';  // Markdown link target: `#...` passes the subset's rule
@@ -547,9 +547,9 @@ class Renderer {
       source += '\n';
       line = end + 1;
     }
-    auto rendered = render_markdown(source);
+    auto rendered = RenderMarkdown(source);
     if (rendered.error) {
-      return "<pre class=\"raw\">" + escape(text) + "</pre>\n";
+      return "<pre class=\"raw\">" + Escape(text) + "</pre>\n";
     }
     // Swap markers back by context: in text -> the anchor; inside a tag (a
     // Markdown link target such as `[text]({@link Point})`) -> the bare URL,
@@ -579,13 +579,13 @@ class Renderer {
       in_tag = html[at] == '<' ? true : html[at] == '>' ? false : in_tag;
       out += html[at++];
     }
-    return rename_headings(std::move(out), page_path);
+    return RenameHeadings(std::move(out), page_path);
   }
 
   // One-paragraph text (tag text, summaries) without the `<p>` wrapper.
-  std::string inline_text(std::string_view text, const Block& block,
+  std::string InlineText(std::string_view text, const Block& block,
                           std::string_view page_path) const {
-    auto out = body(text, block, page_path);
+    auto out = Body(text, block, page_path);
     while (out.ends_with('\n')) {
       out.pop_back();
     }
@@ -596,13 +596,13 @@ class Renderer {
     return out;
   }
 
-  std::string tags(const Block& block, std::string_view page_path) const {
+  std::string Tags(const Block& block, std::string_view page_path) const {
     static const std::vector<std::pair<std::string_view, std::string_view>>
-        sections = {{"param", "Parameters"}, {"returns", "Returns"},
+        kSections = {{"param", "Parameters"}, {"returns", "Returns"},
                     {"fails", "Fails"},      {"panics", "Panics"},
                     {"see", "See also"},     {"since", "Since"}};
     std::string out;
-    for (const auto& [name, title] : sections) {
+    for (const auto& [name, title] : kSections) {
       std::string rows;
       for (const auto& tag : block.tags) {
         if (tag.name != name) {
@@ -612,22 +612,22 @@ class Renderer {
           std::string target;
           for (const auto& link : block.links) {
             if (link.path == tag.argument && !link.target.empty()) {
-              target = href(link.target, page_path);
+              target = Href(link.target, page_path);
             }
           }
           bool url = tag.argument.find("://") != std::string::npos;
-          std::string shown = "<code>" + escape(tag.argument) + "</code>";
+          std::string shown = "<code>" + Escape(tag.argument) + "</code>";
           if (url && (tag.argument.starts_with("http://") ||
                       tag.argument.starts_with("https://"))) {
             target = tag.argument;
           }
           rows += "<li>" +
                   (target.empty() ? shown
-                                  : "<a href=\"" + escape(target) + "\">" +
+                                  : "<a href=\"" + Escape(target) + "\">" +
                                         shown + "</a>") +
                   (tag.text.empty()
                        ? ""
-                       : " " + inline_text(tag.text, block, page_path)) +
+                       : " " + InlineText(tag.text, block, page_path)) +
                   "</li>";
         } else {
           auto text = tag.argument.empty() ? tag.text
@@ -635,10 +635,10 @@ class Renderer {
                                            : tag.argument + " " + tag.text;
           std::string lead =
               name == "param" || (name == "fails" && !tag.argument.empty())
-                  ? "<code>" + escape(tag.argument) + "</code> "
+                  ? "<code>" + Escape(tag.argument) + "</code> "
                   : "";
           std::string rest = lead.empty() ? text : tag.text;
-          rows += "<li>" + lead + inline_text(rest, block, page_path) + "</li>";
+          rows += "<li>" + lead + InlineText(rest, block, page_path) + "</li>";
         }
       }
       if (!rows.empty()) {
@@ -648,7 +648,7 @@ class Renderer {
     return out;
   }
 
-  static std::string badges(const Item& item) {
+  static std::string Badges(const Item& item) {
     std::string out =
         item.is_public ? "" : "<span class=\"badge\">private</span>";
     for (const auto& target : item.targets) {
@@ -656,7 +656,7 @@ class Renderer {
       auto shown = open != std::string::npos && target.ends_with("\")")
                        ? target.substr(open + 2, target.size() - open - 4)
                        : target;
-      out += "<span class=\"badge\">" + escape(shown) + "</span>";
+      out += "<span class=\"badge\">" + Escape(shown) + "</span>";
     }
     for (const auto& tag : item.block.tags) {
       if (tag.name == "deprecated") {
@@ -669,7 +669,7 @@ class Renderer {
 
   // Signature with each known type name linked (same module first, else a
   // unique name).
-  std::string signature(const Item& item, std::string_view module,
+  std::string Signature(const Item& item, std::string_view module,
                         std::string_view page_path) const {
     const auto& text = item.signature;
     std::string out;
@@ -679,7 +679,7 @@ class Renderer {
     for (size_t at = 0; at < text.size();) {
       if (!word(text[at]) ||
           std::isdigit(static_cast<unsigned char>(text[at]))) {
-        out += escape(text.substr(at, 1));
+        out += Escape(text.substr(at, 1));
         ++at;
         continue;
       }
@@ -701,17 +701,17 @@ class Renderer {
         id = found->second[0];
       }
       if (!id.empty() && id != item.id) {
-        out += "<a href=\"" + escape(href(id, page_path)) + "\">" +
-               escape(token) + "</a>";
+        out += "<a href=\"" + Escape(Href(id, page_path)) + "\">" +
+               Escape(token) + "</a>";
       } else {
-        out += escape(token);
+        out += Escape(token);
       }
       at = end;
     }
     return out;
   }
 
-  std::string source_link(const Item& item, std::string_view page_path) {
+  std::string SourceLink(const Item& item, std::string_view page_path) {
     if (!sources_.contains(item.file)) {
       return "";
     }
@@ -720,12 +720,12 @@ class Renderer {
       return "";
     }
     used_files_[item.file] = true;
-    return "<a class=\"src-link\" href=\"" + up(page_path) +
-           escape(source->second) + "#L" + std::to_string(item.line) +
+    return "<a class=\"src-link\" href=\"" + Up(page_path) +
+           Escape(source->second) + "#L" + std::to_string(item.line) +
            "\">source</a>";
   }
 
-  static std::string contract_html(const Item& item) {
+  static std::string ContractHtml(const Item& item) {
     if (!item.contract) {
       return "";
     }
@@ -733,23 +733,23 @@ class Renderer {
     return "<div class=\"contract-card\"><span "
            "class=\"contract-label\">Contract</span>"
            "<span class=\"contract-pill\">alloc: " +
-           escape(c.alloc) +
-           "</span><span class=\"contract-pill\">panics: " + escape(c.panics) +
-           "</span><span class=\"contract-pill\">blocks: " + escape(c.blocks) +
-           "</span><span class=\"contract-pill\">thread: " + escape(c.thread) +
+           Escape(c.alloc) +
+           "</span><span class=\"contract-pill\">panics: " + Escape(c.panics) +
+           "</span><span class=\"contract-pill\">blocks: " + Escape(c.blocks) +
+           "</span><span class=\"contract-pill\">thread: " + Escape(c.thread) +
            "</span></div>";
   }
 
-  std::string detail(const Item& item, std::string_view anchor,
+  std::string Detail(const Item& item, std::string_view anchor,
                      std::string_view module, std::string_view page_path) {
-    return "<section class=\"item\" id=\"" + escape(anchor) + "\">" +
-           source_link(item, page_path) + "<pre class=\"sig\"><code>" +
-           signature(item, module, page_path) + "</code></pre>" + badges(item) +
-           contract_html(item) + body(item.block.doc, item.block, page_path) +
-           tags(item.block, page_path) + "</section>\n";
+    return "<section class=\"item\" id=\"" + Escape(anchor) + "\">" +
+           SourceLink(item, page_path) + "<pre class=\"sig\"><code>" +
+           Signature(item, module, page_path) + "</code></pre>" + Badges(item) +
+           ContractHtml(item) + Body(item.block.doc, item.block, page_path) +
+           Tags(item.block, page_path) + "</section>\n";
   }
 
-  std::string table(const std::vector<const Item*>& items,
+  std::string Table(const std::vector<const Item*>& items,
                     std::string_view title, std::string_view page_path) const {
     if (items.empty()) {
       return "";
@@ -757,10 +757,10 @@ class Renderer {
     std::string out = "<h2>" + std::string(title) + "</h2><table>";
     for (const auto* item : items) {
       auto name = item->name.substr(item->name.find('.') + 1);
-      out += "<tr><td><a href=\"" + escape(href(item->id, page_path)) +
-             "\"><code>" + escape(name) + "</code></a>" + badges(*item) +
+      out += "<tr><td><a href=\"" + Escape(Href(item->id, page_path)) +
+             "\"><code>" + Escape(name) + "</code></a>" + Badges(*item) +
              "</td><td>" +
-             inline_text(item->block.summary, item->block, page_path) +
+             InlineText(item->block.summary, item->block, page_path) +
              "</td></tr>";
     }
     return out + "</table>\n";
@@ -772,12 +772,12 @@ class Renderer {
   // Every module + item, sorted by path (the JSON `index[]` order); summary =
   // plain text (plain_text: `{@link X}` -> X, code spans -> their text,
   // emphasis marks dropped).
-  std::vector<Entry> entries() const {
+  std::vector<Entry> Entries() const {
     std::vector<Entry> out;
     for (const auto& module : modules_) {
-      out.push_back({module.path, "module", plain_text(module.block.summary)});
+      out.push_back({module.path, "module", PlainText(module.block.summary)});
       for (const auto& item : module.items) {
-        out.push_back({item.id, item.kind, plain_text(item.block.summary)});
+        out.push_back({item.id, item.kind, PlainText(item.block.summary)});
       }
     }
     std::stable_sort(
@@ -786,98 +786,98 @@ class Renderer {
     return out;
   }
 
-  std::string all_page() const {
-    begin_page("all.html");
+  std::string AllPage() const {
+    BeginPage("all.html");
     std::string out = "<h1>All items</h1><table>";
-    for (const auto& entry : entries()) {
-      out += "<tr><td><a href=\"" + escape(href(entry.path, "all.html")) +
-             "\"><code>" + escape(entry.path) +
-             "</code></a></td><td class=\"muted\">" + escape(entry.kind) +
-             "</td><td>" + escape(entry.summary) + "</td></tr>";
+    for (const auto& entry : Entries()) {
+      out += "<tr><td><a href=\"" + Escape(Href(entry.path, "all.html")) +
+             "\"><code>" + Escape(entry.path) +
+             "</code></a></td><td class=\"muted\">" + Escape(entry.kind) +
+             "</td><td>" + Escape(entry.summary) + "</td></tr>";
     }
-    return page("All items", "all.html", "", out + "</table>\n");
+    return Page("All items", "all.html", "", out + "</table>\n");
   }
 
   // `[path, kind, summary, url]` rows (history.md#crux-doc "HTML site"); url
   // relative to the root. A path without a page is left out (an empty url would
   // link to the site root).
-  std::string search_index() const {
+  std::string SearchIndex() const {
     std::string out = "window.CRUX_SEARCH = [\n";
-    for (const auto& entry : entries()) {
+    for (const auto& entry : Entries()) {
       auto url = urls_.find(entry.path);
       if (url == urls_.end() || url->second.empty()) {
         continue;
       }
-      out += "[" + json_string(entry.path) + "," + json_string(entry.kind) +
-             "," + json_string(entry.summary) + "," + json_string(url->second) +
+      out += "[" + JsonString(entry.path) + "," + JsonString(entry.kind) +
+             "," + JsonString(entry.summary) + "," + JsonString(url->second) +
              "],\n";
     }
     return out + "];\n";
   }
 
-  std::string index() const {
-    begin_page("index.html");
+  std::string Index() const {
+    BeginPage("index.html");
     std::string body_html =
-        "<h1>" + escape(package_) +
+        "<h1>" + Escape(package_) +
         (version_.empty()
              ? ""
-             : " <span class=\"muted\">" + escape(version_) + "</span>") +
+             : " <span class=\"muted\">" + Escape(version_) + "</span>") +
         "</h1>\n";
     if (!modules_.empty()) {
-      body_html += body(modules_[0].block.doc, modules_[0].block, "index.html");
+      body_html += Body(modules_[0].block.doc, modules_[0].block, "index.html");
     }
     body_html += "<h2>Modules</h2><table>";
     for (const auto& module : modules_) {
       body_html +=
-          "<tr><td><a href=\"" + escape(urls_.at(module.path)) + "\"><code>" +
-          escape(module.path) + "</code></a></td><td>" +
-          inline_text(module.block.summary, module.block, "index.html") +
+          "<tr><td><a href=\"" + Escape(urls_.at(module.path)) + "\"><code>" +
+          Escape(module.path) + "</code></a></td><td>" +
+          InlineText(module.block.summary, module.block, "index.html") +
           "</td></tr>";
     }
     body_html += "</table>\n";
-    return page(package_, "index.html", "", body_html);
+    return Page(package_, "index.html", "", body_html);
   }
 
-  std::string module_page(const ModuleDoc& module) {
+  std::string ModulePage(const ModuleDoc& module) {
     const auto& path = urls_.at(module.path);
-    begin_page(path);
+    BeginPage(path);
     std::string out =
-        "<h1>module <code>" + escape(module.path) + "</code></h1>\n" +
-        body(module.block.doc, module.block, path) + tags(module.block, path);
+        "<h1>module <code>" + Escape(module.path) + "</code></h1>\n" +
+        Body(module.block.doc, module.block, path) + Tags(module.block, path);
     static const std::vector<std::pair<std::string_view, std::string_view>>
-        kinds = {{"struct", "Structs"},       {"enum", "Enums"},
+        kInds = {{"struct", "Structs"},       {"enum", "Enums"},
                  {"interface", "Interfaces"}, {"fn", "Functions"},
                  {"const", "Constants"},      {"type", "Type aliases"},
                  {"global", "Globals"}};
-    for (const auto& [kind, title] : kinds) {
+    for (const auto& [kind, title] : kInds) {
       std::vector<const Item*> rows;
       for (const auto& item : module.items) {
         if (item.kind == kind) {
           rows.push_back(&item);
         }
       }
-      out += table(rows, title, path);
+      out += Table(rows, title, path);
     }
     for (const auto& item : module.items) {
       auto dot = item.name.find('.');
       if (dot == std::string::npos
-              ? !is_type(item.kind)
-              : !owned_by_type(module, item)) {  // e.g. alias methods
-        out += detail(item, anchor_of(item.id), module.path, path);
+              ? !IsType(item.kind)
+              : !OwnedByType(module, item)) {  // e.g. alias methods
+        out += Detail(item, AnchorOf(item.id), module.path, path);
       }
     }
-    return page("module " + module.path, path, "", out);
+    return Page("module " + module.path, path, "", out);
   }
 
-  std::string type_page_html(const ModuleDoc& module, const Item& type,
+  std::string TypePageHtml(const ModuleDoc& module, const Item& type,
                              const std::string& path) {
-    begin_page(path);
-    std::string out = "<h1>" + escape(type.kind) + " <code>" + escape(type.id) +
-                      "</code>" + badges(type) + "</h1>\n" +
-                      source_link(type, path) + "<pre class=\"sig\"><code>" +
-                      signature(type, module.path, path) + "</code></pre>" +
-                      body(type.block.doc, type.block, path) +
-                      tags(type.block, path);
+    BeginPage(path);
+    std::string out = "<h1>" + Escape(type.kind) + " <code>" + Escape(type.id) +
+                      "</code>" + Badges(type) + "</h1>\n" +
+                      SourceLink(type, path) + "<pre class=\"sig\"><code>" +
+                      Signature(type, module.path, path) + "</code></pre>" +
+                      Body(type.block.doc, type.block, path) +
+                      Tags(type.block, path);
     std::vector<const Item*> fields, variants, methods;
     std::string prefix = type.name + ".";
     for (const auto& item : module.items) {
@@ -888,20 +888,20 @@ class Renderer {
             .push_back(&item);
       }
     }
-    out += table(fields, "Fields", path) + table(variants, "Variants", path) +
-           table(methods, "Methods", path);
+    out += Table(fields, "Fields", path) + Table(variants, "Variants", path) +
+           Table(methods, "Methods", path);
     for (const auto* list : {&fields, &variants, &methods}) {
       for (const auto* item : *list) {
-        out += detail(*item, anchor_of(item->id), module.path, path);
+        out += Detail(*item, AnchorOf(item->id), module.path, path);
       }
     }
-    return page(type.kind + " " + type.id, path, module.path, out);
+    return Page(type.kind + " " + type.id, path, module.path, out);
   }
 
-  std::string source_page(const std::string& file, std::string_view text,
+  std::string SourcePage(const std::string& file, std::string_view text,
                           const std::string& path) const {
     std::string out =
-        "<h1><code>" + escape(file) + "</code></h1>\n<pre class=\"source\">";
+        "<h1><code>" + Escape(file) + "</code></h1>\n<pre class=\"source\">";
     size_t number = 1;
     for (size_t line = 0; line <= text.size(); ++number) {
       size_t end = std::min(text.find('\n', line), text.size());
@@ -920,17 +920,17 @@ class Renderer {
       out += "\">";
       out += n;
       out += "</a>";
-      out += escape(row);
+      out += Escape(row);
       out += "</span>";
       line = end + 1;
     }
-    return page(file, path, "", out + "</pre>\n");
+    return Page(file, path, "", out + "</pre>\n");
   }
 };
 
 }  // namespace
 
-std::string dedupe_heading_ids(std::string html,
+std::string DedupeHeadingIds(std::string html,
                                const std::set<std::string, std::less<>>& items,
                                std::set<std::string, std::less<>>& used) {
   std::set<std::string, std::less<>> ids;
@@ -965,7 +965,7 @@ std::string dedupe_heading_ids(std::string html,
   return html;
 }
 
-std::string module_stem(std::string_view module_id) {
+std::string ModuleStem(std::string_view module_id) {
   std::string out;
   for (size_t at = 0; at < module_id.size(); ++at) {
     if (module_id.compare(at, 2, "::") == 0) {
@@ -978,57 +978,57 @@ std::string module_stem(std::string_view module_id) {
   return out;
 }
 
-Site render_site(std::string_view doc_json, const SourceTexts& sources) {
+Site RenderSite(std::string_view doc_json, const SourceTexts& sources) {
   Site site;
   try {
     lsp::JsonLimits limits;
     limits.max_array = limits.max_nodes = size_t{1} << 26;
     limits.max_string = size_t{1} << 28;
-    auto root = lsp::parse_json(doc_json, limits);
+    auto root = lsp::ParseJson(doc_json, limits);
     std::string package = "docs", version;
-    if (const auto* info = root.get("package");
-        info && info->string_at("name")) {
-      package = *info->string_at("name");
+    if (const auto* info = root.Get("package");
+        info && info->StringAt("name")) {
+      package = *info->StringAt("name");
     }
-    if (const auto* info = root.get("package");
-        info && info->string_at("version")) {
-      version = *info->string_at("version");
+    if (const auto* info = root.Get("package");
+        info && info->StringAt("version")) {
+      version = *info->StringAt("version");
     }
     std::vector<ModuleDoc> modules;
     std::set<std::string, std::less<>> ids;
-    if (const auto* list = root.get("modules"); list && list->is_array()) {
-      for (const auto& entry : list->items()) {
-        ModuleDoc module{str(entry, "path"), read_block(entry), {}};
-        if (const auto* items = entry.get("items");
-            items && items->is_array()) {
-          for (const auto& value : items->items()) {
-            Item item{str(value, "id"),
-                      str(value, "kind"),
-                      str(value, "name"),
-                      str(value, "signature"),
-                      str(value, "file"),
-                      str(value, "visibility") == "pub",
+    if (const auto* list = root.Get("modules"); list && list->IsArray()) {
+      for (const auto& entry : list->Items()) {
+        ModuleDoc module{Str(entry, "path"), ReadBlock(entry), {}};
+        if (const auto* items = entry.Get("items");
+            items && items->IsArray()) {
+          for (const auto& value : items->Items()) {
+            Item item{Str(value, "id"),
+                      Str(value, "kind"),
+                      Str(value, "name"),
+                      Str(value, "signature"),
+                      Str(value, "file"),
+                      Str(value, "visibility") == "pub",
                       {},
-                      value.integer_at("line").value_or(0),
-                      read_block(value),
+                      value.IntegerAt("line").value_or(0),
+                      ReadBlock(value),
                       std::nullopt};
-            if (const auto* contract = value.get("contract");
-                contract && contract->is_object()) {
+            if (const auto* contract = value.Get("contract");
+                contract && contract->IsObject()) {
               item.contract = ContractInfo{
-                  str(*contract, "alloc"), str(*contract, "panics"),
-                  str(*contract, "blocks"), str(*contract, "thread")};
+                  Str(*contract, "alloc"), Str(*contract, "panics"),
+                  Str(*contract, "blocks"), Str(*contract, "thread")};
             }
-            if (const auto* targets = value.get("targets");
-                targets && targets->is_array()) {
-              for (const auto& target : targets->items()) {
-                if (target.is_string()) {
-                  item.targets.push_back(target.text());
+            if (const auto* targets = value.Get("targets");
+                targets && targets->IsArray()) {
+              for (const auto& target : targets->Items()) {
+                if (target.IsString()) {
+                  item.targets.push_back(target.Text());
                 }
               }
             }
             // Type pages are keyed `module::Type`: any other id would leave the
             // page unnamed, so the JSON is refused, never rendered half-way.
-            if (is_type(item.kind) &&
+            if (IsType(item.kind) &&
                 (item.name.find('.') != std::string::npos ||
                  item.id != module.path + "::" + item.name)) {
               site.error = "malformed doc JSON: type id `" + item.id +
@@ -1056,7 +1056,7 @@ Site render_site(std::string_view doc_json, const SourceTexts& sources) {
     }
     site.pages = Renderer(std::move(package), std::move(version),
                           std::move(modules), sources)
-                     .run();
+                     .Run();
   } catch (const lsp::JsonError& error) {
     site.error = std::string("malformed doc JSON: ") + error.what();
   }

@@ -22,12 +22,12 @@ std::optional<std::string> Server::formatted(const Document& document) {
 Json Server::formatting(const Document& document) {
     auto result = formatted(document);
     if (!result || *result == document.text) {
-        return Json::array();
+        return Json::Array();
     }
     const LineIndex lines(document.text);
-    return Json::array().push(Json::object()
-                                  .set("range", lines.range({0, document.text.size()}, utf8))
-                                  .set("newText", Json::string(*result)));
+    return Json::Array().Push(Json::Object()
+                                  .Set("range", lines.range({0, document.text.size()}, utf8))
+                                  .Set("newText", Json::String(*result)));
 }
 std::vector<std::string> Server::split_lines(const std::string& text) {
     std::vector<std::string> result;
@@ -44,13 +44,13 @@ std::vector<std::string> Server::split_lines(const std::string& text) {
     return result;
 }
 Json Server::range_formatting(const Document& document, const Json& params) {
-    const auto* range = params.get("range");
+    const auto* range = params.Get("range");
     if (!range) {
-        return Json::array();
+        return Json::Array();
     }
     auto result = formatted(document);
     if (!result || *result == document.text) {
-        return Json::array();
+        return Json::Array();
     }
     // The whole document is formatted once; the edit is accepted only when every changed
     // line lies inside the requested range.
@@ -65,8 +65,8 @@ Json Server::range_formatting(const Document& document, const Json& params) {
         ++suffix;
     }
     const LineIndex lines(document.text);
-    const auto first = lines.offset(range->get("start"), utf8);
-    const auto last = lines.offset(range->get("end"), utf8);
+    const auto first = lines.offset(range->Get("start"), utf8);
+    const auto last = lines.offset(range->Get("end"), utf8);
     size_t changed_start = 0;
     for (size_t i = 0; i < prefix; ++i) {
         changed_start += before[i].size();
@@ -83,15 +83,15 @@ Json Server::range_formatting(const Document& document, const Json& params) {
         changed_end > allowed_end(*last)) {
         show_message(3, "Agni range formatting would change lines outside the selection; "
                         "use document formatting");
-        return Json::array();
+        return Json::Array();
     }
     std::string replacement;
     for (size_t i = prefix; i < after.size() - suffix; ++i) {
         replacement += after[i];
     }
-    return Json::array().push(Json::object()
-                                  .set("range", lines.range({changed_start, changed_end}, utf8))
-                                  .set("newText", Json::string(replacement)));
+    return Json::Array().Push(Json::Object()
+                                  .Set("range", lines.range({changed_start, changed_end}, utf8))
+                                  .Set("newText", Json::String(replacement)));
 }
 size_t Server::line_start(const std::string& text, size_t offset) {
     while (offset > 0 && text[offset - 1] != '\n') {

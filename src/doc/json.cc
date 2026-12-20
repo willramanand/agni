@@ -21,7 +21,7 @@ namespace {
 
 // Declaration text from `start` to the first `stops` char outside brackets,
 // `@target::...(..)` prefixes dropped, whitespace runs folded to one space.
-std::string signature(std::string_view text, size_t start,
+std::string Signature(std::string_view text, size_t start,
                       std::string_view stops) {
   size_t at = start;
   while (at < text.size()) {
@@ -59,10 +59,10 @@ std::string signature(std::string_view text, size_t start,
   return out;
 }
 
-std::string targets(const std::vector<TargetPredicate>& conditions) {
+std::string Targets(const std::vector<TargetPredicate>& conditions) {
   std::string out = "[";
   for (size_t i = 0; i < conditions.size(); ++i) {
-    out += (i ? "," : "") + json_string(TargetConditionText(conditions[i]));
+    out += (i ? "," : "") + JsonString(TargetConditionText(conditions[i]));
   }
   return out + "]";
 }
@@ -86,79 +86,79 @@ struct Writer {
   // = empty values). An example carries its own file + fence line, so a
   // doc-test runner needs no other field (history.md#crux-doc "`@example`
   // doc-tests").
-  std::string block(Span doc, std::string& summary) const {
+  std::string Block(Span doc, std::string& summary) const {
     DocComment comment;
     std::vector<DocLink> links;
     std::vector<DocExample> examples;
     if (doc.end != 0) {
-      comment = parse_doc_comment(unit.source->text, doc);
-      links = doc_links(unit.source->text, doc);
-      examples = doc_examples(unit.source->text, doc);
+      comment = ParseDocComment(unit.source->text, doc);
+      links = DocLinks(unit.source->text, doc);
+      examples = DocExamples(unit.source->text, doc);
     }
     summary = comment.summary;
     std::ostringstream out;
-    out << "\"summary\":" << json_string(comment.summary)
-        << ",\"doc\":" << json_string(comment.body) << ",\"tags\":[";
+    out << "\"summary\":" << JsonString(comment.summary)
+        << ",\"doc\":" << JsonString(comment.body) << ",\"tags\":[";
     for (size_t i = 0; i < comment.tags.size(); ++i) {
       const auto& tag = comment.tags[i];
-      out << (i ? "," : "") << "{\"name\":" << json_string(tag.name)
-          << ",\"argument\":" << json_string(tag.argument)
-          << ",\"text\":" << json_string(tag.text) << '}';
+      out << (i ? "," : "") << "{\"name\":" << JsonString(tag.name)
+          << ",\"argument\":" << JsonString(tag.argument)
+          << ",\"text\":" << JsonString(tag.text) << '}';
     }
     out << "],\"links\":[";
     for (size_t i = 0; i < links.size(); ++i) {
-      auto target = resolve_link(program, index, links[i].path);
-      out << (i ? "," : "") << "{\"path\":" << json_string(links[i].path)
-          << ",\"label\":" << json_string(links[i].label)
-          << ",\"target\":" << (target ? json_string(*target) : "null") << '}';
+      auto target = ResolveLink(program, index, links[i].path);
+      out << (i ? "," : "") << "{\"path\":" << JsonString(links[i].path)
+          << ",\"label\":" << JsonString(links[i].label)
+          << ",\"target\":" << (target ? JsonString(*target) : "null") << '}';
     }
     out << "],\"examples\":[";
     for (size_t i = 0; i < examples.size(); ++i) {
       const auto& example = examples[i];
       const auto line =
           unit.source->locate({example.fence, example.fence}).start.first;
-      out << (i ? "," : "") << "{\"file\":" << json_string(file)
-          << ",\"line\":" << line << ",\"attrs\":" << json_string(example.attrs)
-          << ",\"code\":" << json_string(example.code) << ",\"output\":"
-          << (example.output ? json_string(*example.output) : "null") << '}';
+      out << (i ? "," : "") << "{\"file\":" << JsonString(file)
+          << ",\"line\":" << line << ",\"attrs\":" << JsonString(example.attrs)
+          << ",\"code\":" << JsonString(example.code) << ",\"output\":"
+          << (example.output ? JsonString(*example.output) : "null") << '}';
     }
     out << ']';
     return out.str();
   }
 
-  static std::string contract_json(const ContractCard& card) {
+  static std::string ContractJson(const ContractCard& card) {
     return std::string("{\"alloc\":") +
-           json_string(contract_level_name(card.alloc)) +
-           ",\"panics\":" + json_string(contract_level_name(card.panics)) +
-           ",\"blocks\":" + json_string(contract_level_name(card.blocks)) +
-           ",\"thread\":" + json_string(thread_contract_name(card.thread)) +
+           JsonString(ContractLevelName(card.alloc)) +
+           ",\"panics\":" + JsonString(ContractLevelName(card.panics)) +
+           ",\"blocks\":" + JsonString(ContractLevelName(card.blocks)) +
+           ",\"thread\":" + JsonString(ThreadContractName(card.thread)) +
            '}';
   }
 
-  void item(const std::string& kind, const std::string& name, bool is_public,
+  void Item(const std::string& kind, const std::string& name, bool is_public,
             Span span, Span doc, std::string_view stops,
             const std::string& target_json = "[]",
             std::optional<ContractCard> contract = std::nullopt) {
     Entry entry{span.start, module_id + "::" + name, kind, "", ""};
     const auto location = unit.source->locate(span);
     std::ostringstream out;
-    out << "{\"id\":" << json_string(entry.id)
-        << ",\"kind\":" << json_string(kind)
-        << ",\"name\":" << json_string(name)
+    out << "{\"id\":" << JsonString(entry.id)
+        << ",\"kind\":" << JsonString(kind)
+        << ",\"name\":" << JsonString(name)
         << ",\"visibility\":" << (is_public ? "\"pub\"" : "\"private\"")
         << ",\"signature\":"
-        << json_string(signature(unit.source->text, span.start, stops))
-        << ",\"targets\":" << target_json << ",\"file\":" << json_string(file)
+        << JsonString(Signature(unit.source->text, span.start, stops))
+        << ",\"targets\":" << target_json << ",\"file\":" << JsonString(file)
         << ",\"line\":" << location.start.first;
     if (contract) {
-      out << ",\"contract\":" << contract_json(*contract);
+      out << ",\"contract\":" << ContractJson(*contract);
     }
-    out << ',' << block(doc, entry.summary) << '}';
+    out << ',' << Block(doc, entry.summary) << '}';
     entry.json = out.str();
     entries.push_back(std::move(entry));
   }
 
-  void run() {
+  void Run() {
     const Module& module = unit.module;
     // Keep established links when a method has only one spelling. In a
     // collision the inherent method owns the short name regardless of order.
@@ -182,70 +182,70 @@ struct Writer {
     }
     for (const auto& f : module.functions) {
       if (f.destructor_target.empty() && !f.test) {
-        const auto card = derive_contract(program, unit, f, &contracts);
+        const auto card = DeriveContract(program, unit, f, &contracts);
         const bool qualify = f.conformance_qualifier && methods[f.name] > 1;
         auto name = qualify ? qualified_member_name(f) : f.name;
         if (values.contains(name)) {
           name += "()";
         }
-        item(f.name.find('.') == std::string::npos ? "fn" : "method", name,
-             f.public_symbol, f.span, f.doc, "{;", targets(f.target_conditions),
+        Item(f.name.find('.') == std::string::npos ? "fn" : "method", name,
+             f.public_symbol, f.span, f.doc, "{;", Targets(f.target_conditions),
              card);
       }
     }
     for (const auto& c : module.constants) {
-      item("const", c.name, c.public_symbol, c.span, c.doc, "=;",
-           targets(c.target_conditions));
+      Item("const", c.name, c.public_symbol, c.span, c.doc, "=;",
+           Targets(c.target_conditions));
     }
     for (const auto& a : module.aliases) {
-      item("type", a.name, a.public_symbol, a.span, a.doc, ";",
-           targets(a.target_conditions));
+      Item("type", a.name, a.public_symbol, a.span, a.doc, ";",
+           Targets(a.target_conditions));
     }
     for (const auto& g : module.globals) {
-      item("global", g.name, g.public_symbol, g.span, g.doc, "=;",
-           targets(g.target_conditions));
+      Item("global", g.name, g.public_symbol, g.span, g.doc, "=;",
+           Targets(g.target_conditions));
     }
     for (const auto& s : module.structures) {
-      item("struct", s.name, s.public_symbol, s.span, s.doc, "{;",
-           targets(s.target_conditions));
+      Item("struct", s.name, s.public_symbol, s.span, s.doc, "{;",
+           Targets(s.target_conditions));
       for (const auto& field : s.fields) {
-        item("field", s.name + "." + field.name,
+        Item("field", s.name + "." + field.name,
              s.public_symbol && field.public_symbol, field.span, field.doc,
              ",;}");
       }
     }
     for (const auto& e : module.enumerations) {
-      item("enum", e.name, e.public_symbol, e.span, e.doc, "{;",
-           targets(e.target_conditions));
+      Item("enum", e.name, e.public_symbol, e.span, e.doc, "{;",
+           Targets(e.target_conditions));
       for (const auto& variant : e.variants) {
-        item("variant", e.name + "." + variant.name, e.public_symbol,
+        Item("variant", e.name + "." + variant.name, e.public_symbol,
              variant.span, variant.doc, ",;}");
       }
     }
     for (const auto& i : module.interfaces) {
-      item("interface", i.name, i.public_symbol, i.span, i.doc, "{;",
-           targets(i.target_conditions));
+      Item("interface", i.name, i.public_symbol, i.span, i.doc, "{;",
+           Targets(i.target_conditions));
       for (const auto& requirement : i.requirements) {
-        auto card = derive_signature_contract(program, requirement);
+        auto card = DeriveSignatureContract(program, requirement);
         if (i.name == "Allocator") {
-          card.alloc = ContractLevel::May;
+          card.alloc = ContractLevel::kMay;
         } else if (i.name == "Read" || i.name == "Write" || i.name == "Flush" ||
                    i.name == "Seek") {
-          card.blocks = ContractLevel::May;
-          card.panics = ContractLevel::May;
+          card.blocks = ContractLevel::kMay;
+          card.panics = ContractLevel::kMay;
         } else if (i.name != "Eq" && i.name != "Order" && i.name != "Hash" &&
                    i.name != "Describe" && i.name != "Copy" &&
                    i.name != "Operation") {
-          card.panics = ContractLevel::May;
+          card.panics = ContractLevel::kMay;
         }
-        item("method", i.name + "." + requirement.name, i.public_symbol,
+        Item("method", i.name + "." + requirement.name, i.public_symbol,
              requirement.span, requirement.doc, "{;", "[]", card);
       }
       for (const auto& type : i.types) {
         // The signature starts at `[ref] type`, not the name.
         Span head = type.span;
         head.start = type.head == std::string::npos ? head.start : type.head;
-        item("type", i.name + "." + type.name, i.public_symbol, head, type.doc,
+        Item("type", i.name + "." + type.name, i.public_symbol, head, type.doc,
              ";");
       }
     }
@@ -256,7 +256,7 @@ struct Writer {
 
 }  // namespace
 
-std::string doc_json(const Program& program, const SourcePlan* plan,
+std::string DocJson(const Program& program, const SourcePlan* plan,
                      SourceTexts* sources) {
   std::ostringstream out;
   if (program.units.empty()) {
@@ -264,7 +264,7 @@ std::string doc_json(const Program& program, const SourcePlan* plan,
   }
   const auto& package = program.units[0]->package_id;
   std::string name =
-      package.empty() ? spell_module(program.units[0]->module.name) : package;
+      package.empty() ? SpellModule(program.units[0]->module.name) : package;
   std::optional<std::string> version;
   if (plan) {
     if (auto entry = plan->packages.find(plan->entry_package);
@@ -278,10 +278,10 @@ std::string doc_json(const Program& program, const SourcePlan* plan,
   // Versioned only from a project source plan (agni.toml), else null (D319).
   // 1.1 (additive): `examples[]` on every block.
   out << "{\"schema_version\":\"1.1\",\"package\":{\"name\":"
-      << json_string(name) << ",\"version\":"
-      << (version ? json_string(*version) : std::string("null"))
+      << JsonString(name) << ",\"version\":"
+      << (version ? JsonString(*version) : std::string("null"))
       << "},\"modules\":[";
-  ContractIndex contracts = build_contract_index(program);
+  ContractIndex contracts = BuildContractIndex(program);
   std::vector<std::tuple<std::string, std::string, std::string>> index;
   bool first = true;
   const bool entry_is_std = program.units[0]->shipped_std;
@@ -306,12 +306,12 @@ std::string doc_json(const Program& program, const SourcePlan* plan,
     if (sources) {
       sources->emplace(file, unit.source->text);
     }
-    Writer writer{program,   i,  unit,           spell_module(unit.module.name),
+    Writer writer{program,   i,  unit,           SpellModule(unit.module.name),
                   contracts, {}, std::move(file)};
-    writer.run();
+    writer.Run();
     std::string summary;
-    out << (first ? "" : ",") << "{\"path\":" << json_string(writer.module_id)
-        << ',' << writer.block(unit.module.doc, summary) << ",\"items\":[";
+    out << (first ? "" : ",") << "{\"path\":" << JsonString(writer.module_id)
+        << ',' << writer.Block(unit.module.doc, summary) << ",\"items\":[";
     first = false;
     index.emplace_back(writer.module_id, "module", summary);
     for (size_t j = 0; j < writer.entries.size(); ++j) {
@@ -325,9 +325,9 @@ std::string doc_json(const Program& program, const SourcePlan* plan,
   out << "],\"index\":[";
   for (size_t i = 0; i < index.size(); ++i) {
     const auto& [id, kind, summary] = index[i];
-    out << (i ? "," : "") << "{\"path\":" << json_string(id)
-        << ",\"kind\":" << json_string(kind)
-        << ",\"summary\":" << json_string(summary) << '}';
+    out << (i ? "," : "") << "{\"path\":" << JsonString(id)
+        << ",\"kind\":" << JsonString(kind)
+        << ",\"summary\":" << JsonString(summary) << '}';
   }
   out << "]}\n";
   return out.str();

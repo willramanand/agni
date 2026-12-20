@@ -13,7 +13,7 @@ namespace {
 using crux::lsp::Json;
 using crux::lsp::JsonError;
 using crux::lsp::JsonLimits;
-using crux::lsp::parse_json;
+using crux::lsp::ParseJson;
 
 void Require(bool pass, const char* message) {
   if (!pass) throw std::runtime_error(message);
@@ -23,30 +23,30 @@ void CheckStrings() {
   const std::string raw("\0\b\f\n\r\t\"\\\x1f", 9);
   constexpr std::string_view kEscaped =
       R"("\u0000\u0008\u000c\n\r\t\"\\\u001f")";
-  Require(crux::json_string(raw) == kEscaped, "diagnostic escaping");
-  Require(Json::string(raw).dump() == kEscaped, "message escaping");
-  Require(parse_json(kEscaped).text() == raw, "escaped byte recovery");
+  Require(crux::JsonString(raw) == kEscaped, "diagnostic escaping");
+  Require(Json::String(raw).Dump() == kEscaped, "message escaping");
+  Require(ParseJson(kEscaped).Text() == raw, "escaped byte recovery");
   for (int c = 0; c < 128; ++c) {
     const std::string value(1, static_cast<char>(c));
-    const auto encoding = crux::json_string(value);
-    Require(encoding == Json::string(value).dump(), "string encoding mismatch");
-    Require(parse_json(encoding).text() == value, "round trip");
+    const auto encoding = crux::JsonString(value);
+    Require(encoding == Json::String(value).Dump(), "string encoding mismatch");
+    Require(ParseJson(encoding).Text() == value, "round trip");
   }
-  Require(parse_json(R"("\ud83d\ude80")").text() == "\xf0\x9f\x9a\x80",
+  Require(ParseJson(R"("\ud83d\ude80")").Text() == "\xf0\x9f\x9a\x80",
           "surrogate pair");
 }
 
 void CheckObjects() {
-  auto value = parse_json(R"({"id":1,"id":2,"n":-1.50e+3})");
-  Require(value.integer_at("id") == 1, "first occurrence lookup");
-  Require(!value.integer_at("n"), "fraction parsed as integer");
-  value.set("id", Json::number(3));
-  Require(value.dump() == R"({"id":3,"id":2,"n":-1.50e+3})",
+  auto value = ParseJson(R"({"id":1,"id":2,"n":-1.50e+3})");
+  Require(value.IntegerAt("id") == 1, "first occurrence lookup");
+  Require(!value.IntegerAt("n"), "fraction parsed as integer");
+  value.Set("id", Json::Number(3));
+  Require(value.Dump() == R"({"id":3,"id":2,"n":-1.50e+3})",
           "lexemes, order and first occurrence replacement");
-  Require(parse_json("-9223372036854775808").integer() ==
+  Require(ParseJson("-9223372036854775808").Integer() ==
               std::numeric_limits<int64_t>::min(),
           "signed lower bound");
-  Require(!parse_json("9223372036854775808").integer(), "integer overflow");
+  Require(!ParseJson("9223372036854775808").Integer(), "integer overflow");
 }
 
 void CheckLimits() {
@@ -56,11 +56,11 @@ void CheckLimits() {
   limits.max_nodes = 3;
   limits.max_string = 2;
   limits.max_members = 2;
-  Require(parse_json(R"(["ab",1])", limits).dump() == R"(["ab",1])",
+  Require(ParseJson(R"(["ab",1])", limits).Dump() == R"(["ab",1])",
           "inclusive limits");
   auto rejected = [&limits](std::string_view input, std::string_view reason) {
     try {
-      parse_json(input, limits);
+      ParseJson(input, limits);
     } catch (const JsonError& e) {
       Require(std::string_view(e.what()).starts_with(reason),
               "wrong diagnostic");

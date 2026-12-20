@@ -56,31 +56,31 @@ void fixture(const std::string& path) {
     auto tokens = crux::Lex(source, &trivia);
     auto module = crux::Parse(source, tokens);
     require(source.diagnostics.empty(), "fixture parses");
-    auto warnings = crux::doc::attach_doc_comments(source, tokens, trivia, module);
+    auto warnings = crux::doc::AttachDocComments(source, tokens, trivia, module);
 
     // Module doc: block above `module geo;`.
-    auto module_doc = crux::doc::parse_doc_comment(source.text, module.doc);
+    auto module_doc = crux::doc::ParseDocComment(source.text, module.doc);
     require(module_doc.body == "Geometry helpers. Second sentence.\n\nMore detail.", "module body");
     require(module_doc.summary == "Geometry helpers.", "module summary");
 
     // Struct + field (with and without `pub`), enum + variant.
     const auto& point = named(module.structures, "Point");
     require(slice(source, point.doc) == "/// A point on the grid.", "struct doc");
-    require(crux::doc::parse_doc_comment(source.text, named(point.fields, "x").doc).body ==
+    require(crux::doc::ParseDocComment(source.text, named(point.fields, "x").doc).body ==
                 "Horizontal position.",
             "pub field doc");
     require(named(point.fields, "y").doc.end == 0, "undocumented field has no doc");
     const auto& error = named(module.enumerations, "LoadError");
-    require(crux::doc::parse_doc_comment(source.text, error.doc).summary ==
+    require(crux::doc::ParseDocComment(source.text, error.doc).summary ==
                 "Why a point fails to load.",
             "enum doc");
-    require(crux::doc::parse_doc_comment(source.text, named(error.variants, "missing").doc).body ==
+    require(crux::doc::ParseDocComment(source.text, named(error.variants, "missing").doc).body ==
                 "The file is missing.",
             "variant doc");
     require(named(error.variants, "invalid").doc.end == 0, "undocumented variant");
 
     // fn with params / returns / fails / example; a fenced `@` line stays body.
-    auto scale = crux::doc::parse_doc_comment(source.text, named(module.functions, "scale").doc);
+    auto scale = crux::doc::ParseDocComment(source.text, named(module.functions, "scale").doc);
     require(scale.summary == "Scales a value.", "fn summary");
     require(scale.body.find("@not_a_tag inside a fence") != std::string::npos, "fenced @ is body");
     require(scale.tags.size() == 5, "five tags");
@@ -120,7 +120,7 @@ void edge_cases() {
     auto tokens = crux::Lex(source, &trivia);
     auto module = crux::Parse(source, tokens);
     require(source.diagnostics.empty(), "edge parses");
-    auto warnings = crux::doc::attach_doc_comments(source, tokens, trivia, module);
+    auto warnings = crux::doc::AttachDocComments(source, tokens, trivia, module);
     require(named(module.functions, "a").doc.end == 0, "//// is not doc");
     require(named(module.functions, "b").doc.end == 0, "plain comment breaks attachment");
     require(slice(source, named(module.functions, "c").doc) == "/// targeted", "@target item doc");
@@ -139,7 +139,7 @@ void trailing_and_import() {
     auto tokens = crux::Lex(source, &trivia);
     auto module = crux::Parse(source, tokens);
     require(source.diagnostics.empty(), "trail parses");
-    auto warnings = crux::doc::attach_doc_comments(source, tokens, trivia, module);
+    auto warnings = crux::doc::AttachDocComments(source, tokens, trivia, module);
     require(named(module.constants, "B").doc.end == 0, "trailing /// does not document B");
     require(warnings.size() == 2,
             "import + trailing orphans, got " + std::to_string(warnings.size()));
@@ -152,7 +152,7 @@ crux::Module parse_doc(crux::Source& source, std::vector<crux::Diagnostic>& warn
     auto tokens = crux::Lex(source, &trivia);
     auto module = crux::Parse(source, tokens);
     require(source.diagnostics.empty(), source.path + " parses");
-    warnings = crux::doc::attach_doc_comments(source, tokens, trivia, module);
+    warnings = crux::doc::AttachDocComments(source, tokens, trivia, module);
     return module;
 }
 
@@ -166,17 +166,17 @@ void crlf_and_bom() {
     std::vector<crux::Diagnostic> warnings;
     auto module = parse_doc(crlf, warnings);
     require(warnings.empty(), "crlf: no orphan");
-    auto fn = crux::doc::parse_doc_comment(crlf.text, named(module.functions, "a").doc);
+    auto fn = crux::doc::ParseDocComment(crlf.text, named(module.functions, "a").doc);
     require(fn.body == "Adds.\nMore." && fn.summary == "Adds.", "crlf body: " + fn.body);
     require(fn.tags.size() == 1 && fn.tags[0].text == "the sum\n  on two lines", "crlf tag text");
-    require(crux::doc::parse_doc_comment(crlf.text, module.doc).body == "Mod doc.", "crlf module");
+    require(crux::doc::ParseDocComment(crlf.text, module.doc).body == "Mod doc.", "crlf module");
 
     // A UTF-8 BOM before a `///` on the first line: the line still starts the block, so the
     // module doc attaches (it used to be an orphan: the BOM bytes counted as code before it).
     crux::Source bom{"bom.agni", "\xEF\xBB\xBF/// Mod doc.\nmodule m;\n", {}};
     auto bom_module = parse_doc(bom, warnings);
     require(warnings.empty(), "bom: module doc is no orphan");
-    require(crux::doc::parse_doc_comment(bom.text, bom_module.doc).body == "Mod doc.", "bom doc");
+    require(crux::doc::ParseDocComment(bom.text, bom_module.doc).body == "Mod doc.", "bom doc");
 }
 
 void indented_fence() {
@@ -190,10 +190,10 @@ void indented_fence() {
     std::vector<crux::Diagnostic> warnings;
     auto module = parse_doc(source, warnings);
     const auto& doc = named(module.functions, "a").doc;
-    auto parsed = crux::doc::parse_doc_comment(source.text, doc);
+    auto parsed = crux::doc::ParseDocComment(source.text, doc);
     require(parsed.body.find("@example nope") != std::string::npos, "indented fence keeps @ line");
     require(parsed.tags.size() == 1 && parsed.tags[0].argument == "run", "one real tag");
-    auto examples = crux::doc::doc_examples(source.text, doc);
+    auto examples = crux::doc::DocExamples(source.text, doc);
     require(examples.size() == 1 && examples[0].code == "  fn x() {}\n",
             "example in indented fence");
 }
@@ -204,8 +204,8 @@ void editor_markdown() {
                              "/// @fails missing when\n///   absent\n/// @param n the count\n"
                              "/// @deprecated use {@link c label}\n/// @odd skipped\n"
                              "/// @example run\n/// ```agni\n/// module m;\n/// ```\n";
-    auto comment = crux::doc::parse_doc_comment(text, {0, text.size()});
-    auto markdown = crux::doc::editor_markdown(comment);
+    auto comment = crux::doc::ParseDocComment(text, {0, text.size()});
+    auto markdown = crux::doc::EditorMarkdown(comment);
     require(markdown == "Reads `a::b` and `{@link raw}`.\n\n**Parameters**\n\n- `n` the count"
                         "\n\n**Fails**\n\n- `missing` when absent\n\n**Deprecated** use label"
                         "\n\n**Example**\n\n```agni\nmodule m;\n```",
@@ -215,15 +215,15 @@ void editor_markdown() {
 // Search-index summaries (C bench 4): Markdown marks dropped, text kept.
 void plain_text() {
     auto plain =
-        crux::doc::plain_text("Moves *a* **point**; see {@link Point.x} and {@link Side.left the "
+        crux::doc::PlainText("Moves *a* **point**; see {@link Point.x} and {@link Side.left the "
                               "left side}, `a * b`, [the lower one]({@link foo}).");
     require(plain == "Moves a point; see Point.x and the left side, a * b, the lower one.",
             "plain text: " + plain);
-    plain = crux::doc::plain_text("No marks [here] (x) at\nall.");
+    plain = crux::doc::PlainText("No marks [here] (x) at\nall.");
     require(plain == "No marks [here] (x) at all.", "plain text verbatim: " + plain);
     // C bench 5: only paired emphasis delimiters go; literal `*` / `_` (math, snake_case) stay.
     plain =
-        crux::doc::plain_text("Returns a * b or 2*n for snake_case __bold__ _it_ ***both*** *x.");
+        crux::doc::PlainText("Returns a * b or 2*n for snake_case __bold__ _it_ ***both*** *x.");
     require(plain == "Returns a * b or 2*n for snake_case bold it both *x.",
             "plain text literal marks: " + plain);
     // C bench 6 (D340): mixed-length runs pair per CommonMark; only the unpaired mark stays.
@@ -231,7 +231,7 @@ void plain_text() {
                                                          {"x *d**", "x d*"},   {"***e***", "e"},
                                                          {"*f**g**h*", "fgh"}, {"a**b*", "a**b*"}};
     for (const auto& [markdown, want] : mixed) {
-        plain = crux::doc::plain_text(markdown);
+        plain = crux::doc::PlainText(markdown);
         require(plain == want, std::string("plain text mixed runs: ") + markdown + " -> " + plain);
     }
 }
@@ -257,7 +257,7 @@ struct LinksCorpus {
         size_t found = 0;
         const auto begin = std::chrono::steady_clock::now();
         for (const auto& doc : docs) {
-            found += crux::doc::doc_links(text, doc).size();
+            found += crux::doc::DocLinks(text, doc).size();
         }
         const std::chrono::duration<double> took = std::chrono::steady_clock::now() - begin;
         require(found == 0, "links scaling: no links expected");

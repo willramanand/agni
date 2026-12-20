@@ -38,7 +38,7 @@ Json Server::prepare_call_hierarchy(Document& document, const Json& params) {
         return {};
     }
     const LineIndex here(analysis->source->text);
-    const auto offset = here.offset(params.get("position"), utf8);
+    const auto offset = here.offset(params.Get("position"), utf8);
     if (!offset) {
         return {};
     }
@@ -61,22 +61,22 @@ Json Server::prepare_call_hierarchy(Document& document, const Json& params) {
             if (auto open = documents.find(file.key); open != documents.end()) {
                 uri = open->second.uri;
             }
-            return Json::array().push(Json::object()
-                                          .set("name", Json::string(symbol.name))
-                                          .set("kind", Json::number(symbol.kind))
-                                          .set("detail", Json::string(symbol.container))
-                                          .set("uri", Json::string(std::move(uri)))
-                                          .set("range", lines.range(symbol.extent, utf8))
-                                          .set("selectionRange", lines.range(symbol.span, utf8)));
+            return Json::Array().Push(Json::Object()
+                                          .Set("name", Json::String(symbol.name))
+                                          .Set("kind", Json::Number(symbol.kind))
+                                          .Set("detail", Json::String(symbol.container))
+                                          .Set("uri", Json::String(std::move(uri)))
+                                          .Set("range", lines.range(symbol.extent, utf8))
+                                          .Set("selectionRange", lines.range(symbol.span, utf8)));
         }
     }
     return {};
 }
 
 Json Server::call_hierarchy(const Json& params, bool incoming) {
-    auto result = Json::array();
-    const auto* item = params.get("item");
-    const auto path = uri_path(*item->string_at("uri"));
+    auto result = Json::Array();
+    const auto* item = params.Get("item");
+    const auto path = uri_path(*item->StringAt("uri"));
     const auto index = current_workspace();
     if (!path || !index) {
         return result;
@@ -93,7 +93,7 @@ Json Server::call_hierarchy(const Json& params, bool incoming) {
         return result;
     }
     const auto at = LineIndex(*index->files[*file_id].text)
-                        .offset(item->get("selectionRange")->get("start"), utf8);
+                        .offset(item->Get("selectionRange")->Get("start"), utf8);
     std::optional<size_t> subject;
     for (size_t i = 0; i < index->symbols.size() && at && !subject; ++i) {
         const auto& symbol = index->symbols[i];
@@ -170,21 +170,21 @@ Json Server::call_hierarchy(const Json& params, bool incoming) {
             uri = open->second.uri;
         }
         const auto& symbol_lines = lines_of(symbol.file);
-        auto entry = Json::object()
-                         .set("name", Json::string(symbol.name))
-                         .set("kind", Json::number(symbol.kind))
-                         .set("detail", Json::string(symbol.container))
-                         .set("uri", Json::string(std::move(uri)))
-                         .set("range", symbol_lines.range(symbol.extent, utf8))
-                         .set("selectionRange", symbol_lines.range(symbol.span, utf8));
+        auto entry = Json::Object()
+                         .Set("name", Json::String(symbol.name))
+                         .Set("kind", Json::Number(symbol.kind))
+                         .Set("detail", Json::String(symbol.container))
+                         .Set("uri", Json::String(std::move(uri)))
+                         .Set("range", symbol_lines.range(symbol.extent, utf8))
+                         .Set("selectionRange", symbol_lines.range(symbol.span, utf8));
         std::sort(sites.begin(), sites.end());
-        auto ranges = Json::array();
+        auto ranges = Json::Array();
         for (const auto& site : sites) {
-            ranges.push(lines_of(site.file).range(site.span, utf8));
+            ranges.Push(lines_of(site.file).range(site.span, utf8));
         }
-        result.push(Json::object()
-                        .set(incoming ? "from" : "to", std::move(entry))
-                        .set("fromRanges", std::move(ranges)));
+        result.Push(Json::Object()
+                        .Set(incoming ? "from" : "to", std::move(entry))
+                        .Set("fromRanges", std::move(ranges)));
     }
     return result;
 }

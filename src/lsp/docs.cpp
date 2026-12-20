@@ -83,8 +83,8 @@ const Docs::Entry& Docs::entry(const std::string& text, Span declaration) {
         block += content;
         block += '\n';
     }
-    result.comment = doc::parse_doc_comment(block, {0, block.size()});
-    result.markdown = doc::editor_markdown(result.comment);
+    result.comment = doc::ParseDocComment(block, {0, block.size()});
+    result.markdown = doc::EditorMarkdown(result.comment);
     if (cut_block && result.markdown.size() <= max_completion_doc_bytes) {
         result.markdown += "...";
     } else if (result.markdown.size() > max_completion_doc_bytes) {

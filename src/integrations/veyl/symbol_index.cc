@@ -28,7 +28,7 @@ namespace crux::project {
 namespace fs = std::filesystem;
 namespace {
 using lsp::Json;
-using lsp::parse_json;
+using lsp::ParseJson;
 using Names = std::map<std::string, std::string>;
 using Position = std::tuple<std::string, size_t, size_t>;
 
@@ -40,13 +40,13 @@ std::string MemberName(std::string_view owner, std::string_view name) {
 }
 
 std::string Value(const Json& node, std::string_view name) {
-  const auto* text = node.string_at(name);
+  const auto* text = node.StringAt(name);
   return text ? *text : "";
 }
 const std::vector<Json>& List(const Json& node, std::string_view name) {
   static const std::vector<Json> kEmpty;
-  const auto* array = node.get(name);
-  return array && array->is_array() ? array->items() : kEmpty;
+  const auto* array = node.Get(name);
+  return array && array->IsArray() ? array->Items() : kEmpty;
 }
 std::string Leaf(const std::string& name) {
   return name.substr(name.rfind('.') + 1);
@@ -67,18 +67,18 @@ std::string TypeLabel(const Json& node) {
   if (!row.empty()) {
     ty += "<" + row + ">";
   }
-  if (auto* optional = node.get("optional");
-      optional && optional->as_boolean()) {
+  if (auto* optional = node.Get("optional");
+      optional && optional->AsBoolean()) {
     ty += '?';
   }
   return ty;
 }
 Json Location(const Position& position) {
   const auto& [file, start, end] = position;
-  auto result = Json::object();
-  result.set("file", Json::string(file));
-  result.set("start", Json::number(static_cast<int64_t>(start)));
-  result.set("end", Json::number(static_cast<int64_t>(end)));
+  auto result = Json::Object();
+  result.Set("file", Json::String(file));
+  result.Set("start", Json::Number(static_cast<int64_t>(start)));
+  result.Set("end", Json::Number(static_cast<int64_t>(end)));
   return result;
 }
 
@@ -200,8 +200,8 @@ struct File {
   }
   std::optional<Position> Locate(const Json& decl,
                                  const std::string& name) const {
-    const auto start = decl.integer_at("start").value_or(-1);
-    const auto end = decl.integer_at("end").value_or(-1);
+    const auto start = decl.IntegerAt("start").value_or(-1);
+    const auto end = decl.IntegerAt("end").value_or(-1);
     if (start < 0 || end <= start || static_cast<uint64_t>(end) > text.size()) {
       return {};
     }
@@ -307,16 +307,16 @@ struct Index {
       }
       for (const auto& member : List(type, "members")) {
         auto key = Value(member, "name");
-        auto* tag = member.get("tag");
+        auto* tag = member.Get("tag");
         if (tag) {
-          symbols[MemberName(name, key)].detail = key + " = " + tag->text();
+          symbols[MemberName(name, key)].detail = key + " = " + tag->Text();
         }
       }
     }
   }
 
   void Metadata(const fs::path& path) {
-    const auto meta = parse_json(ReadWholeFile(path));
+    const auto meta = ParseJson(ReadWholeFile(path));
     const auto host = Value(meta, "component");
     if (host.empty()) {
       return;
@@ -324,7 +324,7 @@ struct Index {
     BindUnique(components, Leaf(host), host);
     BindUnique(wrappers, path.stem().stem().string(), host);
     Details(meta, host);
-    const auto* source = meta.get("source");
+    const auto* source = meta.Get("source");
     if (!source) {
       return;
     }
@@ -389,7 +389,7 @@ struct Index {
     if (!fs::is_regular_file(map)) {
       return;
     }
-    const auto origins = parse_json(ReadWholeFile(map));
+    const auto origins = ParseJson(ReadWholeFile(map));
     for (const auto& decl : List(origins, "declarations")) {
       const auto key = Value(decl, "id");
       const auto it = symbols.find(key);
@@ -696,9 +696,9 @@ struct Index {
   }
 
   std::string Serialize() const {
-    auto out = Json::object();
-    out.set("format", Json::number(1));
-    auto entries = Json::array();
+    auto out = Json::Object();
+    out.Set("format", Json::Number(1));
+    auto entries = Json::Array();
     std::set<std::string> indexed;
     for (const auto& [key, symbol] : symbols) {
       const auto& file = std::get<0>(symbol.definition);
@@ -707,28 +707,28 @@ struct Index {
       }
       indexed.insert(file);
       Json node = Location(symbol.definition);
-      node.set("name", Json::string(Leaf(key)));
-      node.set("qualified", Json::string(key));
-      node.set("kind", Json::string(symbol.kind));
-      node.set("detail", Json::string(symbol.detail));
-      auto refs = Json::array();
+      node.Set("name", Json::String(Leaf(key)));
+      node.Set("qualified", Json::String(key));
+      node.Set("kind", Json::String(symbol.kind));
+      node.Set("detail", Json::String(symbol.detail));
+      auto refs = Json::Array();
       for (const auto& pos : symbol.uses) {
         if (pos == symbol.definition) {
           continue;
         }
         indexed.insert(std::get<0>(pos));
-        refs.push(Location(pos));
+        refs.Push(Location(pos));
       }
-      node.set("uses", std::move(refs));
-      entries.push(std::move(node));
+      node.Set("uses", std::move(refs));
+      entries.Push(std::move(node));
     }
-    auto hashes = Json::object();
+    auto hashes = Json::Object();
     for (const auto& path : indexed) {
-      hashes.set(path, Json::string(sha256_hex(files.at(path).text)));
+      hashes.Set(path, Json::String(sha256_hex(files.at(path).text)));
     }
-    out.set("sha256", std::move(hashes));
-    out.set("symbols", std::move(entries));
-    return out.dump() + "\n";
+    out.Set("sha256", std::move(hashes));
+    out.Set("symbols", std::move(entries));
+    return out.Dump() + "\n";
   }
 };
 }  // namespace
@@ -736,12 +736,12 @@ struct Index {
 bool IndexSymbols(const Package& owner, std::string_view module,
                   const fs::path& revision, const fs::path& src) {
   Index index(owner, module);
-  auto deps = parse_json(ReadWholeFile(revision / "inputs.json"));
+  auto deps = ParseJson(ReadWholeFile(revision / "inputs.json"));
   for (const auto& dep : List(deps, "inputs")) {
-    if (!dep.is_string()) {
+    if (!dep.IsString()) {
       continue;
     }
-    const fs::path path = dep.text();
+    const fs::path path = dep.Text();
     if (path.extension() == ".uix" && fs::is_regular_file(path)) {
       index.OpenFile(path);
     }
@@ -794,7 +794,7 @@ bool IndexSymbols(const Package& owner, std::string_view module,
 
 std::string BindingNotes(const fs::path& revision, const fs::path& src,
                          std::string_view diagnostics) {
-  const auto index = parse_json(ReadWholeFile(revision / "symbols.json"));
+  const auto index = ParseJson(ReadWholeFile(revision / "symbols.json"));
   std::map<std::string, std::string> texts;
   const auto position = [&](const Json& location) {
     const auto path = Value(location, "file");
@@ -804,7 +804,7 @@ std::string BindingNotes(const fs::path& revision, const fs::path& src,
     }
     const auto& text = it->second;
     const auto start =
-        static_cast<size_t>(location.integer_at("start").value());
+        static_cast<size_t>(location.IntegerAt("start").value());
     if (start >= text.size()) {
       throw std::runtime_error("stale UIX declaration");
     }

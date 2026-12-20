@@ -29,19 +29,19 @@ Json Server::location(const Analysis& analysis, const Location& where,
                     : LineIndex(*text).range(where.bytes, utf8);
     } else {
         auto point = [](std::pair<size_t, size_t> at) {
-            return Json::object()
-                .set("line", Json::number(static_cast<int64_t>(at.first ? at.first - 1 : 0)))
-                .set("character",
-                     Json::number(static_cast<int64_t>(at.second ? at.second - 1 : 0)));
+            return Json::Object()
+                .Set("line", Json::Number(static_cast<int64_t>(at.first ? at.first - 1 : 0)))
+                .Set("character",
+                     Json::Number(static_cast<int64_t>(at.second ? at.second - 1 : 0)));
         };
-        range = Json::object().set("start", point(where.start)).set("end", point(where.end));
+        range = Json::Object().Set("start", point(where.start)).Set("end", point(where.end));
     }
     auto key = path_key(where.file);
     auto uri = path_uri(fs::path(where.file));
     if (auto found = documents.find(key); found != documents.end()) {
         uri = found->second.uri;
     }
-    return Json::object().set("uri", Json::string(uri)).set("range", std::move(range));
+    return Json::Object().Set("uri", Json::String(uri)).Set("range", std::move(range));
 }
 // An error inside another module is shown on the import that reaches it.
 Span Server::foreign_anchor(const Analysis& analysis, const std::string& file) const {
@@ -108,11 +108,11 @@ Json Server::diagnostics(const Analysis& analysis) const {
     // Many origins can share a source file. Index it once per publication.
     LocationLines indices;
     const auto& lines = indices.try_emplace(source.path, source.text).first->second;
-    auto diagnostics = Json::array();
+    auto diagnostics = Json::Array();
     std::optional<std::string> manual; // looked up once, on the first indexed code
     for (const auto& diagnostic : source.diagnostics) {
         const auto where = diagnostic.location.value_or(source.locate(diagnostic.span));
-        auto item = Json::object();
+        auto item = Json::Object();
         // A conservative rejection needs its qualification even when the client
         // cannot display origins. Keep legacy wording on unrelated diagnostics.
         const bool show_details =
@@ -129,11 +129,11 @@ Json Server::diagnostics(const Analysis& analysis) const {
                 message += note;
             });
         }
-        auto related = Json::array();
+        auto related = Json::Array();
         if (where.file == source.path || path_key(where.file) == path_key(source.path)) {
-            item.set("range", lines.range(diagnostic.span, utf8));
+            item.Set("range", lines.range(diagnostic.span, utf8));
         } else {
-            item.set("range", lines.range(foreign_anchor(analysis, where.file), utf8));
+            item.Set("range", lines.range(foreign_anchor(analysis, where.file), utf8));
             if (const auto* reason = refusal(where.file)) {
                 message = "imported module " + where.file +
                           " is open with editor analysis disabled: " + *reason;
@@ -147,22 +147,22 @@ Json Server::diagnostics(const Analysis& analysis) const {
                 prefix += ": ";
                 message.insert(0, prefix);
             }
-            related.push(Json::object()
-                             .set("location", location(analysis, where, &indices))
-                             .set("message", Json::string(summary)));
+            related.Push(Json::Object()
+                             .Set("location", location(analysis, where, &indices))
+                             .Set("message", Json::String(summary)));
         }
         for_each_related(diagnostic, origin_locations,
                          [&](const Location& at, const std::string& note) {
-                             related.push(Json::object()
-                                              .set("location", location(analysis, at, &indices))
-                                              .set("message", Json::string(user_text(note))));
+                             related.Push(Json::Object()
+                                              .Set("location", location(analysis, at, &indices))
+                                              .Set("message", Json::String(user_text(note))));
                          });
-        item.set("severity", Json::number(1))
-            .set("code", Json::string(diagnostic.code))
-            .set("source", Json::string(std::string(tool_name)))
-            .set("message", Json::string(message));
-        if (!related.items().empty()) {
-            item.set("relatedInformation", std::move(related));
+        item.Set("severity", Json::Number(1))
+            .Set("code", Json::String(diagnostic.code))
+            .Set("source", Json::String(std::string(tool_name)))
+            .Set("message", Json::String(message));
+        if (!related.Items().empty()) {
+            item.Set("relatedInformation", std::move(related));
         }
         // D344: only for a client that reads codeDescription.
         if (const auto explanation =
@@ -171,24 +171,24 @@ Json Server::diagnostics(const Analysis& analysis) const {
                 manual = manual_uri(source.path);
             }
             if (!manual->empty()) { // D264: the chapter section that shows the code, else the index
-                item.set(
+                item.Set(
                     "codeDescription",
-                    Json::object().set("href", Json::string(*manual + manual_link(*explanation))));
+                    Json::Object().Set("href", Json::String(*manual + manual_link(*explanation))));
             }
         }
-        diagnostics.push(std::move(item));
+        diagnostics.Push(std::move(item));
     }
     for (const auto& warning : source.warnings) { // D347: own-file doc checks, warning severity
-        auto item = Json::object()
-                        .set("range", lines.range(warning.span, utf8))
-                        .set("severity", Json::number(warning.lint_level == LintLevel::Info    ? 3
+        auto item = Json::Object()
+                        .Set("range", lines.range(warning.span, utf8))
+                        .Set("severity", Json::Number(warning.lint_level == LintLevel::Info    ? 3
                                                       : warning.lint_level >= LintLevel::Error ? 1
                                                                                                : 2))
-                        .set("code", Json::string(warning.code))
-                        .set("source", Json::string(std::string(tool_name)))
-                        .set("message", Json::string(user_text(warning.message)));
+                        .Set("code", Json::String(warning.code))
+                        .Set("source", Json::String(std::string(tool_name)))
+                        .Set("message", Json::String(user_text(warning.message)));
         if (warning.code == diagnostic_rules::deprecated_use.code) {
-            item.set("tags", Json::array().push(Json::number(2)));
+            item.Set("tags", Json::Array().Push(Json::Number(2)));
         }
         // D348: doc warnings link their manual section like errors do (W07xx / E07xx indexed).
         if (const auto explanation =
@@ -197,20 +197,20 @@ Json Server::diagnostics(const Analysis& analysis) const {
                 manual = manual_uri(source.path);
             }
             if (!manual->empty()) {
-                item.set(
+                item.Set(
                     "codeDescription",
-                    Json::object().set("href", Json::string(*manual + manual_link(*explanation))));
+                    Json::Object().Set("href", Json::String(*manual + manual_link(*explanation))));
             }
         }
-        diagnostics.push(std::move(item));
+        diagnostics.Push(std::move(item));
     }
     if (!analysis.context_note.empty()) {
-        diagnostics.push(Json::object()
-                             .set("range", lines.range({0, 0}, utf8))
-                             .set("severity", Json::number(2))
-                             .set("code", Json::string("project-context"))
-                             .set("source", Json::string(std::string(tool_name)))
-                             .set("message", Json::string(analysis.context_note)));
+        diagnostics.Push(Json::Object()
+                             .Set("range", lines.range({0, 0}, utf8))
+                             .Set("severity", Json::Number(2))
+                             .Set("code", Json::String("project-context"))
+                             .Set("source", Json::String(std::string(tool_name)))
+                             .Set("message", Json::String(analysis.context_note)));
     }
     // D361: a standalone file under a workspace folder whose module name disagrees with its
     // path is left out of the workspace index (references, rename, workspace symbols): say so.
@@ -219,41 +219,41 @@ Json Server::diagnostics(const Analysis& analysis) const {
         (analysis.context_note.empty() || analysis.outside_roots)) {
         const auto path = NormalizeProjectPath(fs::path(source.path));
         if (under_folders(path, folders) && analysis.outside_roots) {
-            diagnostics.push(
-                Json::object()
-                    .set("range", lines.range({0, 0}, utf8))
-                    .set("severity", Json::number(2))
-                    .set("code", Json::string("workspace-index"))
-                    .set("source", Json::string(std::string(tool_name)))
-                    .set("message",
-                         Json::string("file is under a package manifest's directory but outside "
+            diagnostics.Push(
+                Json::Object()
+                    .Set("range", lines.range({0, 0}, utf8))
+                    .Set("severity", Json::Number(2))
+                    .Set("code", Json::String("workspace-index"))
+                    .Set("source", Json::String(std::string(tool_name)))
+                    .Set("message",
+                         Json::String("file is under a package manifest's directory but outside "
                                       "its package source roots, so the workspace index "
                                       "(references, rename, workspace symbols) leaves this file "
                                       "out")));
         } else if (under_folders(path, folders)) {
             if (const auto bad = module_path(source.text, path).mismatch) {
-                diagnostics.push(
-                    Json::object()
-                        .set("range", lines.range(*bad, utf8))
-                        .set("severity", Json::number(2))
-                        .set("code", Json::string("workspace-index"))
-                        .set("source", Json::string(std::string(tool_name)))
-                        .set("message",
-                             Json::string("module name does not match the file's path, so the "
+                diagnostics.Push(
+                    Json::Object()
+                        .Set("range", lines.range(*bad, utf8))
+                        .Set("severity", Json::Number(2))
+                        .Set("code", Json::String("workspace-index"))
+                        .Set("source", Json::String(std::string(tool_name)))
+                        .Set("message",
+                             Json::String("module name does not match the file's path, so the "
                                           "workspace index (references, rename, workspace "
                                           "symbols) leaves this file out")));
             }
         }
     }
     for (const auto& span : analysis.inactive) {
-        diagnostics.push(
-            Json::object()
-                .set("range", lines.range(span, utf8))
-                .set("severity", Json::number(4))
-                .set("code", Json::string("inactive-target"))
-                .set("source", Json::string(std::string(tool_name)))
-                .set("message", Json::string("inactive for target '" + analysis.target + "'"))
-                .set("tags", Json::array().push(Json::number(1))));
+        diagnostics.Push(
+            Json::Object()
+                .Set("range", lines.range(span, utf8))
+                .Set("severity", Json::Number(4))
+                .Set("code", Json::String("inactive-target"))
+                .Set("source", Json::String(std::string(tool_name)))
+                .Set("message", Json::String("inactive for target '" + analysis.target + "'"))
+                .Set("tags", Json::Array().Push(Json::Number(1))));
     }
     return diagnostics;
 }
@@ -305,24 +305,24 @@ void Server::publish(Document& document) {
     document.published = document.version;
     const PackageSpellingScope spelling(document.analysis->spellings); // D237
     send(notification("textDocument/publishDiagnostics",
-                      Json::object()
-                          .set("uri", Json::string(document.uri))
-                          .set("version", Json::number(document.version))
-                          .set("diagnostics", diagnostics(*document.analysis))));
+                      Json::Object()
+                          .Set("uri", Json::String(document.uri))
+                          .Set("version", Json::Number(document.version))
+                          .Set("diagnostics", diagnostics(*document.analysis))));
 }
 void Server::publish_refused(Document& document) {
     document.published = document.version;
     send(notification(
         "textDocument/publishDiagnostics",
-        Json::object()
-            .set("uri", Json::string(document.uri))
-            .set("version", Json::number(document.version))
-            .set("diagnostics",
-                 Json::array().push(Json::object()
-                                        .set("range", LineIndex(document.text).range({0, 0}, utf8))
-                                        .set("severity", Json::number(1))
-                                        .set("code", Json::string("E0002"))
-                                        .set("source", Json::string(std::string(tool_name)))
-                                        .set("message", Json::string(document.refused))))));
+        Json::Object()
+            .Set("uri", Json::String(document.uri))
+            .Set("version", Json::Number(document.version))
+            .Set("diagnostics",
+                 Json::Array().Push(Json::Object()
+                                        .Set("range", LineIndex(document.text).range({0, 0}, utf8))
+                                        .Set("severity", Json::Number(1))
+                                        .Set("code", Json::String("E0002"))
+                                        .Set("source", Json::String(std::string(tool_name)))
+                                        .Set("message", Json::String(document.refused))))));
 }
 } // namespace crux::lsp

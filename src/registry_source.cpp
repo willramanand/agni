@@ -518,12 +518,12 @@ std::string body_error_hint(const HttpResponse& resp) {
     const std::string text(reinterpret_cast<const char*>(resp.body.data()),
                            std::min(resp.body.size(), size_t{4096}));
     try {
-        const auto j = crux::lsp::parse_json(text);
-        if (j.is_object()) {
-            if (const auto* m = j.string_at("message"); m && !m->empty()) {
+        const auto j = crux::lsp::ParseJson(text);
+        if (j.IsObject()) {
+            if (const auto* m = j.StringAt("message"); m && !m->empty()) {
                 return shown(*m);
             }
-            if (const auto* e = j.string_at("error"); e && !e->empty()) {
+            if (const auto* e = j.StringAt("error"); e && !e->empty()) {
                 return shown(*e);
             }
         }
@@ -552,12 +552,12 @@ void hydrate_config_json(RegistryConfig& cfg, bool offline, bool allow_remote, b
 
     const auto apply_json = [&](const std::string& raw) -> bool {
         try {
-            const auto j = crux::lsp::parse_json(raw);
-            if (!j.is_object()) {
+            const auto j = crux::lsp::ParseJson(raw);
+            if (!j.IsObject()) {
                 return false;
             }
             if (fill_api) {
-                if (const auto* api = j.string_at("api"); api && !api->empty()) {
+                if (const auto* api = j.StringAt("api"); api && !api->empty()) {
                     if (!valid_registry_url(*api)) {
                         fail("PKG0001", "registry config.json contains invalid api URL");
                     }
@@ -565,7 +565,7 @@ void hydrate_config_json(RegistryConfig& cfg, bool offline, bool allow_remote, b
                 }
             }
             if (fill_index) {
-                if (const auto* idx = j.string_at("index"); idx && !idx->empty()) {
+                if (const auto* idx = j.StringAt("index"); idx && !idx->empty()) {
                     if (!valid_registry_url(*idx)) {
                         fail("PKG0001", "registry config.json contains invalid index URL");
                     }
@@ -573,7 +573,7 @@ void hydrate_config_json(RegistryConfig& cfg, bool offline, bool allow_remote, b
                 }
             }
             if (fill_dl) {
-                if (const auto* dl = j.string_at("dl"); dl && !dl->empty()) {
+                if (const auto* dl = j.StringAt("dl"); dl && !dl->empty()) {
                     if (!valid_registry_url(*dl)) {
                         fail("PKG0001", "registry config.json contains invalid dl URL");
                     }
@@ -1321,18 +1321,18 @@ std::vector<RegistryIndexVersion> parse_sparse_ndjson(std::string_view raw,
         }
         crux::lsp::Json obj;
         try {
-            obj = crux::lsp::parse_json(line);
+            obj = crux::lsp::ParseJson(line);
         } catch (...) {
             fail("PKG0007", "invalid JSON in registry sparse index for " + shown(expected_pkg));
         }
-        if (!obj.is_object()) {
+        if (!obj.IsObject()) {
             fail("PKG0007", "sparse index line is not a JSON object");
         }
         RegistryIndexVersion ver;
-        const auto* name = obj.string_at("name");
-        const auto* vers = obj.string_at("vers");
-        const auto* cksum = obj.string_at("cksum");
-        const auto* tree = obj.string_at("tree_blake3");
+        const auto* name = obj.StringAt("name");
+        const auto* vers = obj.StringAt("vers");
+        const auto* cksum = obj.StringAt("cksum");
+        const auto* tree = obj.StringAt("tree_blake3");
         if (!name || !vers || !cksum || !tree || *name != expected_pkg || !parse_semver(*vers) ||
             !is_lower_hex64(*cksum) || !is_lower_hex64(*tree)) {
             fail("PKG0007", "corrupt sparse index metadata entry for " + shown(expected_pkg));
@@ -1341,52 +1341,52 @@ std::vector<RegistryIndexVersion> parse_sparse_ndjson(std::string_view raw,
         ver.vers = *vers;
         ver.cksum = *cksum;
         ver.tree_blake3 = *tree;
-        if (const auto* yanked = obj.get("yanked"); yanked && yanked->is_boolean()) {
-            ver.yanked = yanked->as_boolean();
+        if (const auto* yanked = obj.Get("yanked"); yanked && yanked->IsBoolean()) {
+            ver.yanked = yanked->AsBoolean();
         }
-        if (const auto* deps = obj.get("deps"); deps && deps->is_array()) {
-            for (const auto& d : deps->items()) {
-                if (!d.is_object()) {
+        if (const auto* deps = obj.Get("deps"); deps && deps->IsArray()) {
+            for (const auto& d : deps->Items()) {
+                if (!d.IsObject()) {
                     fail("PKG0007", "invalid dependency record in sparse index");
                 }
                 RegistryIndexDep dep;
-                const auto* dn = d.string_at("name");
-                const auto* dr = d.string_at("req");
+                const auto* dn = d.StringAt("name");
+                const auto* dr = d.StringAt("req");
                 if (!dn || !dr) {
                     fail("PKG0007", "missing dependency name/req in sparse index");
                 }
                 dep.name = *dn;
-                if (const auto* pkg = d.string_at("package"); pkg && !pkg->empty()) {
+                if (const auto* pkg = d.StringAt("package"); pkg && !pkg->empty()) {
                     dep.package = *pkg;
                 } else {
                     dep.package = dep.name;
                 }
                 dep.req = *dr;
-                if (const auto* reg = d.string_at("registry"); reg && !reg->empty()) {
+                if (const auto* reg = d.StringAt("registry"); reg && !reg->empty()) {
                     dep.registry = *reg;
                 }
-                if (const auto* df = d.get("default_features"); df && df->is_boolean()) {
-                    dep.default_features = df->as_boolean();
+                if (const auto* df = d.Get("default_features"); df && df->IsBoolean()) {
+                    dep.default_features = df->AsBoolean();
                 }
-                if (const auto* feats = d.get("features"); feats && feats->is_array()) {
-                    for (const auto& f : feats->items()) {
-                        if (f.is_string()) {
-                            dep.features.push_back(f.text());
+                if (const auto* feats = d.Get("features"); feats && feats->IsArray()) {
+                    for (const auto& f : feats->Items()) {
+                        if (f.IsString()) {
+                            dep.features.push_back(f.Text());
                         }
                     }
                 }
                 ver.deps.push_back(std::move(dep));
             }
         }
-        if (const auto* feats = obj.get("features"); feats && feats->is_object()) {
-            for (const auto& [fk, fv] : feats->members()) {
-                if (!fv.is_array()) {
+        if (const auto* feats = obj.Get("features"); feats && feats->IsObject()) {
+            for (const auto& [fk, fv] : feats->Members()) {
+                if (!fv.IsArray()) {
                     continue;
                 }
                 auto& dst = ver.features[fk];
-                for (const auto& item : fv.items()) {
-                    if (item.is_string()) {
-                        dst.push_back(item.text());
+                for (const auto& item : fv.Items()) {
+                    if (item.IsString()) {
+                        dst.push_back(item.Text());
                     }
                 }
             }
@@ -2450,11 +2450,11 @@ std::string registry_whoami(const RegistryConfig& cfg, const std::string& token)
     try {
         crux::lsp::Json j;
         try {
-            j = crux::lsp::parse_json(json_text_view(resp.body));
+            j = crux::lsp::ParseJson(json_text_view(resp.body));
         } catch (const crux::lsp::JsonError& err) {
             fail("PKG0002", std::string("malformed JSON from registry owners: ") + err.what());
         }
-        if (const auto* login = j.string_at("github_login"); login && !login->empty()) {
+        if (const auto* login = j.StringAt("github_login"); login && !login->empty()) {
             return *login;
         }
     } catch (...) {
@@ -2619,17 +2619,17 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
     ::send(cli, ok_html.data(), ok_html.size(), 0);
 #endif
 
-    auto body = crux::lsp::Json::object();
-    body.set("code", crux::lsp::Json::string(code));
-    body.set("code_verifier", crux::lsp::Json::string(verifier));
-    body.set("loopback_port", crux::lsp::Json::number(port));
-    body.set("token_name", crux::lsp::Json::string("agni-cli"));
-    auto scopes = crux::lsp::Json::array();
-    scopes.push(crux::lsp::Json::string("publish"));
-    scopes.push(crux::lsp::Json::string("yank"));
-    scopes.push(crux::lsp::Json::string("owner"));
-    body.set("scopes", std::move(scopes));
-    const std::string body_s = body.dump();
+    auto body = crux::lsp::Json::Object();
+    body.Set("code", crux::lsp::Json::String(code));
+    body.Set("code_verifier", crux::lsp::Json::String(verifier));
+    body.Set("loopback_port", crux::lsp::Json::Number(port));
+    body.Set("token_name", crux::lsp::Json::String("agni-cli"));
+    auto scopes = crux::lsp::Json::Array();
+    scopes.Push(crux::lsp::Json::String("publish"));
+    scopes.Push(crux::lsp::Json::String("yank"));
+    scopes.Push(crux::lsp::Json::String("owner"));
+    body.Set("scopes", std::move(scopes));
+    const std::string body_s = body.Dump();
     const std::vector<uint8_t> body_bytes(body_s.begin(), body_s.end());
 
     const auto ex =
@@ -2641,16 +2641,16 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
     }
     crux::lsp::Json parsed;
     try {
-        parsed = crux::lsp::parse_json(json_text_view(ex.body));
+        parsed = crux::lsp::ParseJson(json_text_view(ex.body));
     } catch (const crux::lsp::JsonError& err) {
         fail("PKG0002", std::string("malformed JSON from registry exchange: ") + err.what());
     }
-    const auto* tok = parsed.string_at("token");
+    const auto* tok = parsed.StringAt("token");
     if (!tok || tok->empty()) {
         fail("PKG0002", "registry exchange response did not contain token");
     }
     save_registry_token(cfg, *tok);
-    if (const auto* login = parsed.string_at("github_login"); login && !login->empty()) {
+    if (const auto* login = parsed.StringAt("github_login"); login && !login->empty()) {
         return *login;
     }
     return registry_whoami(cfg, *tok);
@@ -2667,25 +2667,25 @@ std::string registry_login_device(const RegistryConfig& cfg) {
     }
     crux::lsp::Json sj;
     try {
-        sj = crux::lsp::parse_json(json_text_view(start.body));
+        sj = crux::lsp::ParseJson(json_text_view(start.body));
     } catch (const crux::lsp::JsonError& err) {
         fail("PKG0002",
              std::string("malformed JSON from registry device flow start: ") + err.what());
     }
-    const auto* dev_code = sj.string_at("device_code");
-    const auto* user_code = sj.string_at("user_code");
-    const auto* verify_uri = sj.string_at("verification_uri");
+    const auto* dev_code = sj.StringAt("device_code");
+    const auto* user_code = sj.StringAt("user_code");
+    const auto* verify_uri = sj.StringAt("verification_uri");
     if (!dev_code || !user_code || !verify_uri) {
         fail("PKG0002", "malformed device flow start response from registry");
     }
-    const int64_t interval_s = std::max<int64_t>(1, sj.integer_at("interval").value_or(5));
+    const int64_t interval_s = std::max<int64_t>(1, sj.IntegerAt("interval").value_or(5));
     std::cerr << "Visit " << shown(*verify_uri) << " and enter code: " << shown(*user_code) << "\n";
 
     for (int attempt = 0; attempt < 60; ++attempt) {
-        auto pj = crux::lsp::Json::object();
-        pj.set("device_code", crux::lsp::Json::string(*dev_code));
-        pj.set("token_name", crux::lsp::Json::string("agni-cli"));
-        const std::string p_str = pj.dump();
+        auto pj = crux::lsp::Json::Object();
+        pj.Set("device_code", crux::lsp::Json::String(*dev_code));
+        pj.Set("token_name", crux::lsp::Json::String("agni-cli"));
+        const std::string p_str = pj.Dump();
         const std::vector<uint8_t> p_bytes(p_str.begin(), p_str.end());
 
         const auto poll =
@@ -2694,19 +2694,19 @@ std::string registry_login_device(const RegistryConfig& cfg) {
         if (poll.status == 200) {
             crux::lsp::Json res;
             try {
-                res = crux::lsp::parse_json(json_text_view(poll.body));
+                res = crux::lsp::ParseJson(json_text_view(poll.body));
             } catch (const crux::lsp::JsonError& err) {
                 fail("PKG0002",
                      std::string("malformed JSON from registry device flow poll: ") + err.what());
             }
-            if (const auto* tok = res.string_at("token"); tok && !tok->empty()) {
+            if (const auto* tok = res.StringAt("token"); tok && !tok->empty()) {
                 save_registry_token(cfg, *tok);
-                if (const auto* login = res.string_at("github_login"); login && !login->empty()) {
+                if (const auto* login = res.StringAt("github_login"); login && !login->empty()) {
                     return *login;
                 }
                 return registry_whoami(cfg, *tok);
             }
-            const auto* status = res.string_at("status");
+            const auto* status = res.StringAt("status");
             if (!status || (*status != "pending" && *status != "authorization_pending")) {
                 fail("PKG0002", "device flow poll failed: " + body_error_hint(poll));
             }
@@ -2861,11 +2861,11 @@ void registry_yank(const RegistryConfig& cfg, const std::string& pkg_name,
     }
     const std::string url = cfg.api_url + "/packages/" + url_encode(pkg_name) + "/" +
                             url_encode(version) + (undo ? "/unyank" : "/yank");
-    auto body = crux::lsp::Json::object();
+    auto body = crux::lsp::Json::Object();
     if (!reason.empty() && !undo) {
-        body.set("reason", crux::lsp::Json::string(reason));
+        body.Set("reason", crux::lsp::Json::String(reason));
     }
-    const std::string body_s = body.dump();
+    const std::string body_s = body.Dump();
     const std::vector<uint8_t> body_bytes(body_s.begin(), body_s.end());
     const auto resp = http_request(
         "POST", url, {{"Authorization", "Bearer " + *tok}, {"Content-Type", "application/json"}},
@@ -2893,17 +2893,17 @@ std::vector<std::pair<std::string, std::string>> registry_owners(const RegistryC
     }
     crux::lsp::Json j;
     try {
-        j = crux::lsp::parse_json(json_text_view(resp.body));
+        j = crux::lsp::ParseJson(json_text_view(resp.body));
     } catch (const crux::lsp::JsonError& err) {
         fail("PKG0002", std::string("malformed JSON from registry owners: ") + err.what());
     }
     std::vector<std::pair<std::string, std::string>> out;
-    const auto* arr = j.is_array() ? &j : j.get("owners");
-    if (arr && arr->is_array()) {
-        for (const auto& item : arr->items()) {
-            if (item.is_object()) {
-                const auto* login = item.string_at("github_login");
-                const auto* added = item.string_at("added_at");
+    const auto* arr = j.IsArray() ? &j : j.Get("owners");
+    if (arr && arr->IsArray()) {
+        for (const auto& item : arr->Items()) {
+            if (item.IsObject()) {
+                const auto* login = item.StringAt("github_login");
+                const auto* added = item.StringAt("added_at");
                 if (login) {
                     out.emplace_back(*login, added ? *added : std::string{});
                 }
@@ -2924,9 +2924,9 @@ void registry_owner_mutate(const RegistryConfig& cfg, const std::string& pkg_nam
         fail("PKG0002", "not logged in to " + cfg.canonical_url + "; run `agni login`");
     }
     if (add) {
-        auto body = crux::lsp::Json::object();
-        body.set("github_login", crux::lsp::Json::string(github_login));
-        const std::string body_s = body.dump();
+        auto body = crux::lsp::Json::Object();
+        body.Set("github_login", crux::lsp::Json::String(github_login));
+        const std::string body_s = body.Dump();
         const std::vector<uint8_t> body_bytes(body_s.begin(), body_s.end());
         const auto resp = http_request(
             "POST", cfg.api_url + "/packages/" + url_encode(pkg_name) + "/owners",

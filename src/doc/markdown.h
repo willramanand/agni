@@ -31,7 +31,7 @@ struct Markdown {
   std::optional<std::string> error;
 };
 
-Markdown render_markdown(std::string_view text,
+Markdown RenderMarkdown(std::string_view text,
                          const MarkdownOptions& options = {});
 
 }  // namespace crux::doc

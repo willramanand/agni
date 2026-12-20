@@ -14,28 +14,28 @@
 namespace crux::doc {
 namespace {
 
-bool blank(char c) { return c == ' ' || c == '\t' || c == '\r'; }
+bool Blank(char c) { return c == ' ' || c == '\t' || c == '\r'; }
 
-std::string_view trim(std::string_view text) {
-  while (!text.empty() && blank(text.front())) {
+std::string_view Trim(std::string_view text) {
+  while (!text.empty() && Blank(text.front())) {
     text.remove_prefix(1);
   }
-  while (!text.empty() && blank(text.back())) {
+  while (!text.empty() && Blank(text.back())) {
     text.remove_suffix(1);
   }
   return text;
 }
 
 // One word starting at `at` of `text` (stops at a blank, newline or `stop`).
-size_t word_end(std::string_view text, size_t at, char stop) {
-  while (at < text.size() && !blank(text[at]) && text[at] != '\n' &&
+size_t WordEnd(std::string_view text, size_t at, char stop) {
+  while (at < text.size() && !Blank(text[at]) && text[at] != '\n' &&
          text[at] != stop) {
     ++at;
   }
   return at;
 }
 
-bool has_item(const Module& module, std::string_view name) {
+bool HasItem(const Module& module, std::string_view name) {
   auto named = [&](const auto& items) {
     return std::any_of(items.begin(), items.end(),
                        [&](const auto& item) { return item.name == name; });
@@ -45,7 +45,7 @@ bool has_item(const Module& module, std::string_view name) {
          named(module.aliases) || named(module.globals);
 }
 
-bool has_data_member(const Module& module, const std::string& owner,
+bool HasDataMember(const Module& module, const std::string& owner,
                      std::string_view member) {
   for (const auto& structure : module.structures) {
     if (structure.name == owner &&
@@ -65,7 +65,7 @@ bool has_data_member(const Module& module, const std::string& owner,
   return false;
 }
 
-std::optional<std::string> member_name(const Module& module,
+std::optional<std::string> MemberName(const Module& module,
                                        const std::string& owner,
                                        std::string_view member) {
   const bool call = member.ends_with("()");
@@ -78,7 +78,7 @@ std::optional<std::string> member_name(const Module& module,
       std::string(member.substr(dot == std::string_view::npos ? 0 : dot + 1));
   const bool qualified = dot != std::string_view::npos;
   const bool data =
-      has_data_member(module, owner, method.substr(owner.size() + 1));
+      HasDataMember(module, owner, method.substr(owner.size() + 1));
   if (data && !call && !qualified) {
     return std::string(member);
   }
@@ -109,7 +109,7 @@ std::optional<std::string> member_name(const Module& module,
   return std::nullopt;
 }
 
-std::optional<size_t> unit_named(const Program& program,
+std::optional<size_t> UnitNamed(const Program& program,
                                  std::string_view dotted) {
   for (size_t i = 0; i < program.units.size(); ++i) {
     if (program.units[i]->module.name == dotted) {
@@ -121,13 +121,13 @@ std::optional<size_t> unit_named(const Program& program,
 
 }  // namespace
 
-std::string spell_module(std::string_view dotted) {
+std::string SpellModule(std::string_view dotted) {
   // User spelling (D328): a source plan's internal package identity -> ``
   // (entry) or `label::`.
   return display_name(dotted);
 }
 
-std::vector<DocLink> doc_links(std::string_view text, Span doc) {
+std::vector<DocLink> DocLinks(std::string_view text, Span doc) {
   std::vector<DocLink> links;
   bool fence = false;
   bool code =
@@ -147,7 +147,7 @@ std::vector<DocLink> doc_links(std::string_view text, Span doc) {
     }
     at += 3;
     std::string_view content = text.substr(at, end - at);
-    std::string_view stripped = trim(content);
+    std::string_view stripped = Trim(content);
     if (stripped.starts_with("```")) {
       fence = !fence;
       code = false;
@@ -157,13 +157,13 @@ std::vector<DocLink> doc_links(std::string_view text, Span doc) {
     }
     if (!fence && !stripped.starts_with("```")) {
       if (stripped.starts_with("@see") && stripped.size() > 4 &&
-          blank(stripped[4])) {
+          Blank(stripped[4])) {
         size_t start =
             at + static_cast<size_t>(stripped.data() - content.data()) + 4;
-        while (start < end && blank(text[start])) {
+        while (start < end && Blank(text[start])) {
           ++start;
         }
-        size_t stop = word_end(text, start, '\0');
+        size_t stop = WordEnd(text, start, '\0');
         auto target = text.substr(start, stop - start);
         if (!target.empty() && target.find("://") == std::string_view::npos) {
           links.push_back({std::string(target), "", {start, stop}});
@@ -173,22 +173,22 @@ std::vector<DocLink> doc_links(std::string_view text, Span doc) {
            open != std::string_view::npos && open < end;
            open = upto.find("{@link", open + 6)) {
         size_t start = open + 6;
-        if (start < end && !blank(text[start]) && text[start] != '}') {
+        if (start < end && !Blank(text[start]) && text[start] != '}') {
           continue;  // `{@linkx`
         }
         if (code !=
             (std::count(text.data() + at, text.data() + open, '`') % 2 == 1)) {
           continue;  // inside an inline code span
         }
-        while (start < end && blank(text[start])) {
+        while (start < end && Blank(text[start])) {
           ++start;
         }
-        size_t stop = word_end(text, start, '}');
+        size_t stop = WordEnd(text, start, '}');
         size_t close = upto.find('}', stop);
         size_t label_end =
             close == std::string_view::npos || close > end ? end : close;
         links.push_back({std::string(text.substr(start, stop - start)),
-                         std::string(trim(text.substr(stop, label_end - stop))),
+                         std::string(Trim(text.substr(stop, label_end - stop))),
                          {start, stop}});
       }
       code = code !=
@@ -199,7 +199,7 @@ std::vector<DocLink> doc_links(std::string_view text, Span doc) {
   return links;
 }
 
-std::optional<std::string> resolve_link(const Program& program, size_t from,
+std::optional<std::string> ResolveLink(const Program& program, size_t from,
                                         std::string_view path) {
   std::string_view head = path, member;
   if (auto dot = path.find('.'); dot != std::string_view::npos) {
@@ -226,9 +226,9 @@ std::optional<std::string> resolve_link(const Program& program, size_t from,
   // (modules.cpp), so a written `geo::shift` also looks for `<package id>.geo`
   // of the linking unit's package.
   auto module_unit = [&](std::string_view dotted) {
-    auto found = unit_named(program, dotted);
+    auto found = UnitNamed(program, dotted);
     if (!found && !unit.package_id.empty()) {
-      found = unit_named(program, unit.package_id + "." + std::string(dotted));
+      found = UnitNamed(program, unit.package_id + "." + std::string(dotted));
     }
     return found;
   };
@@ -236,7 +236,7 @@ std::optional<std::string> resolve_link(const Program& program, size_t from,
   std::string name;  // empty = the module itself
   if (segments.size() == 1) {
     const auto& only = segments[0];
-    if (has_item(unit.module, only)) {
+    if (HasItem(unit.module, only)) {
       found = from, name = only;
     } else if (auto symbol = unit.imported_symbols.find(only);
                symbol != unit.imported_symbols.end()) {
@@ -261,7 +261,7 @@ std::optional<std::string> resolve_link(const Program& program, size_t from,
       auto dot = full.find_last_of('.');
       auto owner = module_unit(std::string_view(full).substr(0, dot));
       if (owner &&
-          has_item(program.units[*owner]->module, full.substr(dot + 1))) {
+          HasItem(program.units[*owner]->module, full.substr(dot + 1))) {
         found = owner, name = full.substr(dot + 1);
       }
     }
@@ -270,12 +270,12 @@ std::optional<std::string> resolve_link(const Program& program, size_t from,
     return std::nullopt;
   }
   const Module& module = program.units[*found]->module;
-  std::string id = spell_module(module.name);
+  std::string id = SpellModule(module.name);
   if (!name.empty()) {
     id += "::" + name;
   }
   if (!member.empty()) {
-    auto target = member_name(module, name, member);
+    auto target = MemberName(module, name, member);
     if (name.empty() || !target) {
       return std::nullopt;
     }
@@ -286,23 +286,23 @@ std::optional<std::string> resolve_link(const Program& program, size_t from,
 
 namespace {
 
-ContractLevel max_level(ContractLevel a, ContractLevel b) {
+ContractLevel MaxLevel(ContractLevel a, ContractLevel b) {
   return static_cast<uint8_t>(a) >= static_cast<uint8_t>(b) ? a : b;
 }
 
-ContractLevel escalate(ContractLevel inner, bool conditional) {
-  if (inner == ContractLevel::No) {
-    return ContractLevel::No;
+ContractLevel Escalate(ContractLevel inner, bool conditional) {
+  if (inner == ContractLevel::kNo) {
+    return ContractLevel::kNo;
   }
-  return conditional && inner == ContractLevel::Yes ? ContractLevel::May
+  return conditional && inner == ContractLevel::kYes ? ContractLevel::kMay
                                                     : inner;
 }
 
-void merge_level(ContractLevel& dst, ContractLevel found, bool conditional) {
-  dst = max_level(dst, escalate(found, conditional));
+void MergeLevel(ContractLevel& dst, ContractLevel found, bool conditional) {
+  dst = MaxLevel(dst, Escalate(found, conditional));
 }
 
-bool has_annotation(const std::vector<BuiltinAnnotation>& annotations,
+bool HasAnnotation(const std::vector<BuiltinAnnotation>& annotations,
                     std::string_view space, std::string_view name) {
   return std::any_of(annotations.begin(), annotations.end(),
                      [&](const BuiltinAnnotation& ann) {
@@ -310,7 +310,7 @@ bool has_annotation(const std::vector<BuiltinAnnotation>& annotations,
                      });
 }
 
-bool has_user_annotation(const std::vector<UserAnnotation>& annotations,
+bool HasUserAnnotation(const std::vector<UserAnnotation>& annotations,
                          std::string_view space, std::string_view name) {
   const std::string dotted = std::string(space) + "." + std::string(name);
   const std::string scoped = std::string(space) + "::" + std::string(name);
@@ -320,7 +320,7 @@ bool has_user_annotation(const std::vector<UserAnnotation>& annotations,
                      });
 }
 
-std::optional<int> integer_bit_width(const Type& t) {
+std::optional<int> IntegerBitWidth(const Type& t) {
   if (t.form != Type::Named || t.args) {
     return std::nullopt;
   }
@@ -345,27 +345,27 @@ std::optional<int> integer_bit_width(const Type& t) {
   return std::nullopt;
 }
 
-bool is_signed_int_name(std::string_view n) {
+bool IsSignedIntName(std::string_view n) {
   return n == "i8" || n == "i16" || n == "i32" || n == "i64" || n == "i128" ||
          n == "isize" || n == "c_int" || n == "c_long" || n == "c_longlong" ||
          n == "c_short" || n == "c_schar";
 }
 
-bool is_float_name(std::string_view n) {
+bool IsFloatName(std::string_view n) {
   return n == "f16" || n == "bf16" || n == "f32" || n == "f64";
 }
 
-bool is_integer_type(const Type& t) {
+bool IsIntegerType(const Type& t) {
   if (t.form != Type::Named || t.args) {
     return false;
   }
   const auto n = t.name.str();
-  return integer_bit_width(t).has_value() || n == "c_short" ||
+  return IntegerBitWidth(t).has_value() || n == "c_short" ||
          n == "c_ushort" || n == "c_schar" || n == "c_uchar" || n == "c_char";
 }
 
-bool is_panicking_binary_op(std::string_view op, const Type& operand_type) {
-  if (!is_integer_type(operand_type)) {
+bool IsPanickingBinaryOp(std::string_view op, const Type& operand_type) {
+  if (!IsIntegerType(operand_type)) {
     return false;
   }
   return op == "+" || op == "-" || op == "*" || op == "/" || op == "%" ||
@@ -373,7 +373,7 @@ bool is_panicking_binary_op(std::string_view op, const Type& operand_type) {
          op == "/=" || op == "%=" || op == "<<=" || op == ">>=";
 }
 
-bool binary_cannot_panic(const Expr& e) {
+bool BinaryCannotPanic(const Expr& e) {
   if (e.args.size() < 2) {
     return false;
   }
@@ -384,14 +384,14 @@ bool binary_cannot_panic(const Expr& e) {
       return false;
     }
     const bool signed_lhs =
-        lhs.type.form == Type::Named && is_signed_int_name(lhs.type.name.str());
+        lhs.type.form == Type::Named && IsSignedIntName(lhs.type.name.str());
     if (signed_lhs && *rhs.constant == -1) {
       return static_cast<bool>(lhs.constant);
     }
     return true;
   }
   if (e.text == "<<" || e.text == ">>") {
-    const auto bits = integer_bit_width(lhs.type);
+    const auto bits = IntegerBitWidth(lhs.type);
     if (!bits || !rhs.constant) {
       return false;
     }
@@ -400,7 +400,7 @@ bool binary_cannot_panic(const Expr& e) {
   return false;
 }
 
-bool cast_may_panic(const Expr& e) {
+bool CastMayPanic(const Expr& e) {
   if (e.args.empty()) {
     return false;
   }
@@ -415,14 +415,14 @@ bool cast_may_panic(const Expr& e) {
     if (sn == dn) {
       return false;
     }
-    if (is_float_name(sn) && is_integer_type(dst)) {
+    if (IsFloatName(sn) && IsIntegerType(dst)) {
       return true;
     }
-    const auto sb = integer_bit_width(src);
-    const auto db = integer_bit_width(dst);
+    const auto sb = IntegerBitWidth(src);
+    const auto db = IntegerBitWidth(dst);
     if (sb && db) {
-      const bool ss = is_signed_int_name(sn);
-      const bool ds = is_signed_int_name(dn);
+      const bool ss = IsSignedIntName(sn);
+      const bool ds = IsSignedIntName(dn);
       if (*db > *sb && (ss == ds || (!ss && ds))) {
         return false;
       }
@@ -435,7 +435,7 @@ bool cast_may_panic(const Expr& e) {
   return false;
 }
 
-std::string normalize_symbol_name(std::string_view raw) {
+std::string NormalizeSymbolName(std::string_view raw) {
   if (raw.starts_with("crux_fn_")) {
     raw.remove_prefix(8);
   }
@@ -451,7 +451,7 @@ std::string normalize_symbol_name(std::string_view raw) {
   return out;
 }
 
-bool is_allocating_symbol(std::string_view name) {
+bool IsAllocatingSymbol(std::string_view name) {
   return name == "crux_allocate" || name == "malloc" || name == "calloc" ||
          name == "realloc" || name == "HeapAlloc" ||
          name == "std.memory.core.alloc" || name == "std.memory.core.realloc" ||
@@ -465,13 +465,13 @@ bool is_allocating_symbol(std::string_view name) {
          name.ends_with(".Allocator.realloc");
 }
 
-bool is_explicit_panic_symbol(std::string_view name) {
+bool IsExplicitPanicSymbol(std::string_view name) {
   return name == "crux_panic" || name == "std.panic.panic" ||
          name == "std.panic.unreachable" || name == "panic" ||
          name == "unreachable" || name == "assert" || name == "debug_assert";
 }
 
-bool is_blocking_extern_symbol(std::string_view name) {
+bool IsBlockingExternSymbol(std::string_view name) {
   // Linux waits through syscall, which also serves nonblocking operations. Mark
   // the stdlib wait boundary so callers inherit the contract without flagging
   // wakes.
@@ -497,7 +497,7 @@ bool is_blocking_extern_symbol(std::string_view name) {
          name == "std.sync.Once.call_once";
 }
 
-const Type* strip_wrappers(const Type* type) {
+const Type* StripWrappers(const Type* type) {
   while (type && (type->reference() || type->form == Type::Optional ||
                   type->form == Type::Owner)) {
     type = type->element.get();
@@ -505,25 +505,25 @@ const Type* strip_wrappers(const Type* type) {
   return type;
 }
 
-ThreadContract thread_from_signature(const Function& fn) {
-  if (has_annotation(fn.annotations, "task", "local") ||
-      has_user_annotation(fn.user_annotations, "task", "local")) {
-    return ThreadContract::Local;
+ThreadContract ThreadFromSignature(const Function& fn) {
+  if (HasAnnotation(fn.annotations, "task", "local") ||
+      HasUserAnnotation(fn.user_annotations, "task", "local")) {
+    return ThreadContract::kLocal;
   }
   bool transfer_only =
-      has_annotation(fn.annotations, "task", "no_share") ||
-      has_user_annotation(fn.user_annotations, "task", "no_share");
+      HasAnnotation(fn.annotations, "task", "no_share") ||
+      HasUserAnnotation(fn.user_annotations, "task", "no_share");
   if (fn.async_op) {
     const auto op_caps = fn.async_op->type.caps();
     if (!op_caps.transfer) {
-      return ThreadContract::Local;
+      return ThreadContract::kLocal;
     }
     if (!op_caps.share) {
       transfer_only = true;
     }
   }
   auto inspect_type = [&](const Type& raw) {
-    const Type* unwrapped = strip_wrappers(&raw);
+    const Type* unwrapped = StripWrappers(&raw);
     if (!unwrapped) {
       return false;
     }
@@ -540,14 +540,14 @@ ThreadContract thread_from_signature(const Function& fn) {
     return false;
   };
   if (inspect_type(fn.result)) {
-    return ThreadContract::Local;
+    return ThreadContract::kLocal;
   }
   for (const auto& param : fn.parameters) {
     if (inspect_type(param.type)) {
-      return ThreadContract::Local;
+      return ThreadContract::kLocal;
     }
   }
-  return transfer_only ? ThreadContract::Transfer : ThreadContract::Any;
+  return transfer_only ? ThreadContract::kTransfer : ThreadContract::kAny;
 }
 
 class ContractAnalyzer {
@@ -555,12 +555,12 @@ class ContractAnalyzer {
   ContractAnalyzer(const Program& program, ContractIndex& index)
       : program_(program), index_(index) {}
 
-  ContractCard analyze(const Function& fn) {
+  ContractCard Analyze(const Function& fn) {
     if (auto it = index_.memo.find(&fn); it != index_.memo.end()) {
       return it->second;
     }
     if (!active_.empty()) {
-      return analyze_in_pass(fn);
+      return AnalyzeInPass(fn);
     }
 
     // Run a monotonic fixpoint over any recursive/mutually recursive call cycle
@@ -571,7 +571,7 @@ class ContractAnalyzer {
       hit_cycle_ = false;
       changed_ = false;
       done_in_pass_.clear();
-      (void)analyze_in_pass(fn);
+      (void)AnalyzeInPass(fn);
       if (!hit_cycle_ || !changed_) {
         break;
       }
@@ -582,8 +582,8 @@ class ContractAnalyzer {
     const auto found = index_.memo.find(&fn);
     return found != index_.memo.end()
                ? found->second
-               : ContractCard{ContractLevel::No, ContractLevel::No,
-                              ContractLevel::No, thread_from_signature(fn)};
+               : ContractCard{ContractLevel::kNo, ContractLevel::kNo,
+                              ContractLevel::kNo, ThreadFromSignature(fn)};
   }
 
  private:
@@ -595,7 +595,7 @@ class ContractAnalyzer {
   bool hit_cycle_ = false;
   bool changed_ = false;
 
-  ContractCard analyze_in_pass(const Function& fn) {
+  ContractCard AnalyzeInPass(const Function& fn) {
     if (auto it = index_.memo.find(&fn); it != index_.memo.end()) {
       return it->second;
     }
@@ -604,8 +604,8 @@ class ContractAnalyzer {
       if (auto it = pass_cards_.find(&fn); it != pass_cards_.end()) {
         return it->second;
       }
-      return ContractCard{ContractLevel::No, ContractLevel::No,
-                          ContractLevel::No, thread_from_signature(fn)};
+      return ContractCard{ContractLevel::kNo, ContractLevel::kNo,
+                          ContractLevel::kNo, ThreadFromSignature(fn)};
     }
     if (done_in_pass_.contains(&fn)) {
       active_.erase(&fn);
@@ -613,36 +613,36 @@ class ContractAnalyzer {
     }
 
     ContractCard card;
-    card.thread = thread_from_signature(fn);
+    card.thread = ThreadFromSignature(fn);
 
-    const std::string sym = normalize_symbol_name(
+    const std::string sym = NormalizeSymbolName(
         fn.link_name.empty() ? std::string_view(fn.name)
                              : std::string_view(fn.link_name));
-    if (is_allocating_symbol(sym)) {
-      merge_level(card.alloc, ContractLevel::Yes, false);
+    if (IsAllocatingSymbol(sym)) {
+      MergeLevel(card.alloc, ContractLevel::kYes, false);
     }
-    if (is_explicit_panic_symbol(sym)) {
+    if (IsExplicitPanicSymbol(sym)) {
       const bool is_assert =
           sym == "assert" || sym == "debug_assert" || sym.ends_with(".assert");
-      merge_level(card.panics,
-                  is_assert ? ContractLevel::May : ContractLevel::Yes, false);
+      MergeLevel(card.panics,
+                  is_assert ? ContractLevel::kMay : ContractLevel::kYes, false);
     }
-    if (is_blocking_extern_symbol(sym)) {
-      merge_level(card.blocks, ContractLevel::May, false);
+    if (IsBlockingExternSymbol(sym)) {
+      MergeLevel(card.blocks, ContractLevel::kMay, false);
     }
 
     if (fn.builtin) {
       const auto family = program_.builtin_family(fn);
       if (family == BuiltinFamily::Memory &&
           (fn.name == "alloc" || fn.name == "realloc")) {
-        card.alloc = ContractLevel::Yes;
+        card.alloc = ContractLevel::kYes;
       }
     } else if (fn.c_abi != Function::CAbi::Extern) {
       if (fn.body) {
-        walk_stmt(*fn.body, card, false);
+        WalkStmt(*fn.body, card, false);
       }
       if (fn.async_poll && fn.async_poll->body) {
-        walk_stmt(*fn.async_poll->body, card, true);
+        WalkStmt(*fn.async_poll->body, card, true);
       }
     }
 
@@ -660,38 +660,38 @@ class ContractAnalyzer {
     return card;
   }
 
-  void walk_expr(const Expr& e, ContractCard& card, bool conditional) {
+  void WalkExpr(const Expr& e, ContractCard& card, bool conditional) {
     switch (e.kind) {
       case Expr::New:
-        merge_level(card.alloc, ContractLevel::Yes, conditional);
+        MergeLevel(card.alloc, ContractLevel::kYes, conditional);
         break;
       case Expr::Binary:
-        if (is_panicking_binary_op(e.text,
+        if (IsPanickingBinaryOp(e.text,
                                    e.args.empty() ? e.type : e.args[0]->type) &&
-            !binary_cannot_panic(e)) {
-          merge_level(card.panics, ContractLevel::May, conditional);
+            !BinaryCannotPanic(e)) {
+          MergeLevel(card.panics, ContractLevel::kMay, conditional);
         }
         break;
       case Expr::Unary:
         if (e.text == "-" && e.type.form == Type::Named &&
-            is_signed_int_name(e.type.name.str())) {
-          merge_level(card.panics, ContractLevel::May, conditional);
+            IsSignedIntName(e.type.name.str())) {
+          MergeLevel(card.panics, ContractLevel::kMay, conditional);
         }
         break;
       case Expr::Cast:
-        if (cast_may_panic(e)) {
-          merge_level(card.panics, ContractLevel::May, conditional);
+        if (CastMayPanic(e)) {
+          MergeLevel(card.panics, ContractLevel::kMay, conditional);
         }
         break;
       case Expr::Index:
       case Expr::Subslice:
-        merge_level(card.panics, ContractLevel::May, conditional);
+        MergeLevel(card.panics, ContractLevel::kMay, conditional);
         break;
       case Expr::PointerMethod:
         if (e.text == "alloc" || e.text == "realloc") {
-          merge_level(card.alloc, ContractLevel::Yes, conditional);
+          MergeLevel(card.alloc, ContractLevel::kYes, conditional);
         } else if (e.text == "assert" || e.text == "debug_assert") {
-          merge_level(card.panics, ContractLevel::May, conditional);
+          MergeLevel(card.panics, ContractLevel::kMay, conditional);
         }
         break;
       case Expr::Call:
@@ -699,39 +699,39 @@ class ContractAnalyzer {
         const std::string_view link =
             e.link_name.empty() ? std::string_view{} : e.link_name.str();
         if (!link.empty()) {
-          const std::string sym = normalize_symbol_name(link);
-          if (is_allocating_symbol(sym)) {
-            merge_level(card.alloc, ContractLevel::Yes, conditional);
+          const std::string sym = NormalizeSymbolName(link);
+          if (IsAllocatingSymbol(sym)) {
+            MergeLevel(card.alloc, ContractLevel::kYes, conditional);
           }
-          if (is_explicit_panic_symbol(sym)) {
+          if (IsExplicitPanicSymbol(sym)) {
             const bool is_assert = sym == "assert" || sym == "debug_assert" ||
                                    sym.ends_with(".assert");
-            merge_level(card.panics,
-                        is_assert ? ContractLevel::May : ContractLevel::Yes,
+            MergeLevel(card.panics,
+                        is_assert ? ContractLevel::kMay : ContractLevel::kYes,
                         conditional);
           }
-          if (is_blocking_extern_symbol(sym)) {
-            merge_level(card.blocks, ContractLevel::May, conditional);
+          if (IsBlockingExternSymbol(sym)) {
+            MergeLevel(card.blocks, ContractLevel::kMay, conditional);
           }
         }
 
         if (e.dyn_slot == Expr::fn_pointer_slot) {
-          merge_level(card.alloc, ContractLevel::May, conditional);
-          merge_level(card.panics, ContractLevel::May, conditional);
+          MergeLevel(card.alloc, ContractLevel::kMay, conditional);
+          MergeLevel(card.panics, ContractLevel::kMay, conditional);
         } else if (e.bound_interface || e.dyn_interface) {
           const Interface* iface =
               e.bound_interface ? e.bound_interface : e.dyn_interface;
           const std::string_view iname = iface->name;
           if (iname == "Allocator") {
-            merge_level(card.alloc, ContractLevel::May, conditional);
+            MergeLevel(card.alloc, ContractLevel::kMay, conditional);
           } else if (iname == "Read" || iname == "Write" || iname == "Flush" ||
                      iname == "Seek") {
-            merge_level(card.blocks, ContractLevel::May, conditional);
-            merge_level(card.panics, ContractLevel::May, conditional);
+            MergeLevel(card.blocks, ContractLevel::kMay, conditional);
+            MergeLevel(card.panics, ContractLevel::kMay, conditional);
           } else if (iname != "Eq" && iname != "Order" && iname != "Hash" &&
                      iname != "Describe" && iname != "Copy" &&
                      iname != "Operation") {
-            merge_level(card.panics, ContractLevel::May, conditional);
+            MergeLevel(card.panics, ContractLevel::kMay, conditional);
           }
         }
 
@@ -776,33 +776,33 @@ class ContractAnalyzer {
                   call_text.ends_with("::alloc") ||
                   call_text.ends_with(".realloc") ||
                   call_text.ends_with("::realloc");
-              merge_level(
+              MergeLevel(
                   card.alloc,
-                  direct_alloc ? ContractLevel::Yes : ContractLevel::May,
+                  direct_alloc ? ContractLevel::kYes : ContractLevel::kMay,
                   conditional);
             }
             if (call_text == "panic" || call_text == "unreachable" ||
                 call_text == "assert" || call_text == "debug_assert") {
-              merge_level(card.panics,
+              MergeLevel(card.panics,
                           (call_text == "panic" || call_text == "unreachable")
-                              ? ContractLevel::Yes
-                              : ContractLevel::May,
+                              ? ContractLevel::kYes
+                              : ContractLevel::kMay,
                           conditional);
             }
           }
         }
         if (target) {
-          const ContractCard sub = analyze(*target);
-          merge_level(card.alloc, sub.alloc, conditional);
-          merge_level(card.panics, sub.panics, conditional);
-          merge_level(card.blocks, sub.blocks, conditional);
+          const ContractCard sub = Analyze(*target);
+          MergeLevel(card.alloc, sub.alloc, conditional);
+          MergeLevel(card.panics, sub.panics, conditional);
+          MergeLevel(card.blocks, sub.blocks, conditional);
         }
         break;
       }
       case Expr::Match:
         for (const auto& arg : e.args) {
           if (arg) {
-            walk_expr(*arg, card, conditional);
+            WalkExpr(*arg, card, conditional);
           }
         }
         for (const auto& arm : e.arms) {
@@ -810,20 +810,20 @@ class ContractAnalyzer {
             continue;
           }
           if (arm->guard) {
-            walk_expr(*arm->guard, card, true);
+            WalkExpr(*arm->guard, card, true);
           }
           if (arm->expr) {
-            walk_expr(*arm->expr, card, true);
+            WalkExpr(*arm->expr, card, true);
           }
           if (arm->body) {
-            walk_stmt(*arm->body, card, true);
+            WalkStmt(*arm->body, card, true);
           }
         }
         return;
       case Expr::Try:
         for (const auto& arg : e.args) {
           if (arg) {
-            walk_expr(*arg, card, conditional);
+            WalkExpr(*arg, card, conditional);
           }
         }
         return;
@@ -832,7 +832,7 @@ class ContractAnalyzer {
     }
     for (const auto& arg : e.args) {
       if (arg) {
-        walk_expr(*arg, card, conditional);
+        WalkExpr(*arg, card, conditional);
       }
     }
     for (const auto& arm : e.arms) {
@@ -840,18 +840,18 @@ class ContractAnalyzer {
         continue;
       }
       if (arm->guard) {
-        walk_expr(*arm->guard, card, true);
+        WalkExpr(*arm->guard, card, true);
       }
       if (arm->expr) {
-        walk_expr(*arm->expr, card, true);
+        WalkExpr(*arm->expr, card, true);
       }
       if (arm->body) {
-        walk_stmt(*arm->body, card, true);
+        WalkStmt(*arm->body, card, true);
       }
     }
   }
 
-  static bool has_try_or_early_return(const Stmt& st) {
+  static bool HasTryOrEarlyReturn(const Stmt& st) {
     if (st.kind == Stmt::Return || st.kind == Stmt::Break ||
         st.kind == Stmt::Continue) {
       return true;
@@ -859,19 +859,19 @@ class ContractAnalyzer {
     return st.expr && st.expr->kind == Expr::Try;
   }
 
-  void walk_stmt(const Stmt& st, ContractCard& card, bool conditional) {
+  void WalkStmt(const Stmt& st, ContractCard& card, bool conditional) {
     if (st.place) {
-      walk_expr(*st.place, card, conditional);
+      WalkExpr(*st.place, card, conditional);
     }
     if (st.expr) {
-      walk_expr(*st.expr, card, conditional);
+      WalkExpr(*st.expr, card, conditional);
     }
     if (st.condition) {
-      walk_expr(*st.condition, card, conditional);
+      WalkExpr(*st.condition, card, conditional);
     }
     if (st.kind == Stmt::Assign && st.place &&
-        is_panicking_binary_op(st.op.str(), st.place->type)) {
-      merge_level(card.panics, ContractLevel::May, conditional);
+        IsPanickingBinaryOp(st.op.str(), st.place->type)) {
+      MergeLevel(card.panics, ContractLevel::kMay, conditional);
     }
     switch (st.kind) {
       case Stmt::Block: {
@@ -880,8 +880,8 @@ class ContractAnalyzer {
           if (!child) {
             continue;
           }
-          walk_stmt(*child, card, saw_exit);
-          if (has_try_or_early_return(*child)) {
+          WalkStmt(*child, card, saw_exit);
+          if (HasTryOrEarlyReturn(*child)) {
             saw_exit = true;
           }
         }
@@ -890,40 +890,40 @@ class ContractAnalyzer {
       case Stmt::If:
       case Stmt::IfLet:
         if (st.body) {
-          walk_stmt(*st.body, card, true);
+          WalkStmt(*st.body, card, true);
         }
         if (st.otherwise) {
-          walk_stmt(*st.otherwise, card, true);
+          WalkStmt(*st.otherwise, card, true);
         }
         return;
       case Stmt::While:
       case Stmt::For:
       case Stmt::ConstFor:
         if (st.init) {
-          walk_stmt(*st.init, card, conditional);
+          WalkStmt(*st.init, card, conditional);
         }
         if (st.increment) {
-          walk_stmt(*st.increment, card, true);
+          WalkStmt(*st.increment, card, true);
         }
         if (st.body) {
-          walk_stmt(*st.body, card, true);
+          WalkStmt(*st.body, card, true);
         }
         return;
       case Stmt::Defer:
         if (st.body) {
-          walk_stmt(*st.body, card, conditional);
+          WalkStmt(*st.body, card, conditional);
         }
         return;
       default:
         if (st.body) {
-          walk_stmt(*st.body, card, conditional);
+          WalkStmt(*st.body, card, conditional);
         }
         if (st.otherwise) {
-          walk_stmt(*st.otherwise, card, true);
+          WalkStmt(*st.otherwise, card, true);
         }
         for (const auto& child : st.statements) {
           if (child) {
-            walk_stmt(*child, card, conditional);
+            WalkStmt(*child, card, conditional);
           }
         }
         return;
@@ -933,7 +933,7 @@ class ContractAnalyzer {
 
 }  // namespace
 
-ContractIndex build_contract_index(const Program& program) {
+ContractIndex BuildContractIndex(const Program& program) {
   ContractIndex index;
   for (const auto& unit : program.units) {
     if (!unit) {
@@ -953,51 +953,51 @@ ContractIndex build_contract_index(const Program& program) {
   return index;
 }
 
-ContractCard derive_contract(const Program& program, const Unit& /*unit*/,
+ContractCard DeriveContract(const Program& program, const Unit& /*unit*/,
                              const Function& fn, ContractIndex* cache) {
   if (cache) {
-    return ContractAnalyzer(program, *cache).analyze(fn);
+    return ContractAnalyzer(program, *cache).Analyze(fn);
   }
-  ContractIndex local = build_contract_index(program);
-  return ContractAnalyzer(program, local).analyze(fn);
+  ContractIndex local = BuildContractIndex(program);
+  return ContractAnalyzer(program, local).Analyze(fn);
 }
 
-ContractCard derive_signature_contract(const Program& /*program*/,
+ContractCard DeriveSignatureContract(const Program& /*program*/,
                                        const Function& fn) {
   ContractCard card;
-  card.thread = thread_from_signature(fn);
+  card.thread = ThreadFromSignature(fn);
   return card;
 }
 
-const char* contract_level_name(ContractLevel level) {
+const char* ContractLevelName(ContractLevel level) {
   switch (level) {
-    case ContractLevel::No:
+    case ContractLevel::kNo:
       return "no";
-    case ContractLevel::May:
+    case ContractLevel::kMay:
       return "may";
-    case ContractLevel::Yes:
+    case ContractLevel::kYes:
       return "yes";
   }
   return "no";
 }
 
-const char* thread_contract_name(ThreadContract thread) {
+const char* ThreadContractName(ThreadContract thread) {
   switch (thread) {
-    case ThreadContract::Any:
+    case ThreadContract::kAny:
       return "any";
-    case ThreadContract::Transfer:
+    case ThreadContract::kTransfer:
       return "transfer";
-    case ThreadContract::Local:
+    case ThreadContract::kLocal:
       return "local";
   }
   return "any";
 }
 
-std::string contract_summary_text(const ContractCard& card) {
-  return std::string("`alloc=") + contract_level_name(card.alloc) +
-         "` · `panics=" + contract_level_name(card.panics) +
-         "` · `blocks=" + contract_level_name(card.blocks) +
-         "` · `thread=" + thread_contract_name(card.thread) + "`";
+std::string ContractSummaryText(const ContractCard& card) {
+  return std::string("`alloc=") + ContractLevelName(card.alloc) +
+         "` · `panics=" + ContractLevelName(card.panics) +
+         "` · `blocks=" + ContractLevelName(card.blocks) +
+         "` · `thread=" + ThreadContractName(card.thread) + "`";
 }
 
 }  // namespace crux::doc

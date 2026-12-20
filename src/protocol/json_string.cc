@@ -7,7 +7,7 @@
 
 namespace crux {
 
-std::string json_string(const std::string& value) {
+std::string JsonString(const std::string& value) {
   std::ostringstream out;
   out << '"';
   for (char raw : value) {

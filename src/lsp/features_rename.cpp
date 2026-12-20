@@ -133,7 +133,7 @@ std::optional<Server::RenameTarget> Server::rename_target(Document& document, co
     renamed.analysis = document.analysis; // held: waiting for the index may install another
     const auto& analysis = *renamed.analysis;
     const LineIndex lines(analysis.source->text);
-    const auto offset = lines.offset(params.get("position"), utf8);
+    const auto offset = lines.offset(params.Get("position"), utf8);
     if (!offset) {
         return refuse("the position is outside the document");
     }
@@ -185,14 +185,14 @@ Json Server::prepare_rename(Document& document, const Json& params) {
         return {};
     }
     const LineIndex lines(renamed->analysis->source->text);
-    return Json::object()
-        .set("range", lines.range(renamed->found.span, utf8))
-        .set("placeholder", Json::string(renamed->name));
+    return Json::Object()
+        .Set("range", lines.range(renamed->found.span, utf8))
+        .Set("placeholder", Json::String(renamed->name));
 }
 // D214 / D250: every site spelled like the renamed name, after the collision check over every
 // affected file (each file holding an edited site; for a local, its item only).
 Json Server::rename(Document& document, const Json& params) {
-    const auto& name = *params.string_at("newName");
+    const auto& name = *params.StringAt("newName");
     const auto refuse = [&](std::string why) -> Json {
         failure.emplace(RequestFailed, "cannot rename: " + std::move(why));
         return {};
@@ -251,8 +251,8 @@ Json Server::rename(Document& document, const Json& params) {
         }
     }
     if (name == renamed->name) {
-        return document_changes ? Json::object().set("documentChanges", Json::array())
-                                : Json::object().set("changes", Json::object());
+        return document_changes ? Json::Object().Set("documentChanges", Json::Array())
+                                : Json::Object().Set("changes", Json::Object());
     }
     // Collision (D250): another declaration's site spelled `name` in an affected file. A local
     // only looks inside its own item (from the item's start to the next item's start).
@@ -370,8 +370,8 @@ Json Server::rename(Document& document, const Json& params) {
     }
     // Versioned documentChanges: open documents carry their version, other files null. A client
     // without workspaceEdit.documentChanges gets the unversioned `changes` map (uri -> edits).
-    auto changes = Json::array();
-    auto by_uri = Json::object();
+    auto changes = Json::Array();
+    auto by_uri = Json::Object();
     LineIndex* lines = nullptr;
     std::unique_ptr<LineIndex> owned;
     Json edits;
@@ -381,17 +381,17 @@ Json Server::rename(Document& document, const Json& params) {
         Json version;
         if (auto open = documents.find(last.key); open != documents.end()) {
             uri = open->second.uri;
-            version = Json::number(open->second.version);
+            version = Json::Number(open->second.version);
         }
         if (!document_changes) {
-            by_uri.set(std::move(uri), std::move(edits));
+            by_uri.Set(std::move(uri), std::move(edits));
             return;
         }
-        changes.push(Json::object()
-                         .set("textDocument", Json::object()
-                                                  .set("uri", Json::string(std::move(uri)))
-                                                  .set("version", std::move(version)))
-                         .set("edits", std::move(edits)));
+        changes.Push(Json::Object()
+                         .Set("textDocument", Json::Object()
+                                                  .Set("uri", Json::String(std::move(uri)))
+                                                  .Set("version", std::move(version)))
+                         .Set("edits", std::move(edits)));
     };
     for (size_t i = 0; i < sites.size(); ++i) {
         const auto& site = sites[i];
@@ -402,20 +402,20 @@ Json Server::rename(Document& document, const Json& params) {
             current_key = site.key;
             owned = std::make_unique<LineIndex>(*site.text);
             lines = owned.get();
-            edits = Json::array();
+            edits = Json::Array();
         }
-        edits.push(Json::object()
-                       .set("range", lines->range(site.span, utf8))
-                       .set("newText", Json::string(name)));
+        edits.Push(Json::Object()
+                       .Set("range", lines->range(site.span, utf8))
+                       .Set("newText", Json::String(name)));
     }
     flush(sites.back());
     if (document_changes) {
-        auto result = Json::object();
-        result.set("documentChanges", std::move(changes));
+        auto result = Json::Object();
+        result.Set("documentChanges", std::move(changes));
         return result;
     }
-    auto result = Json::object();
-    result.set("changes", std::move(by_uri));
+    auto result = Json::Object();
+    result.Set("changes", std::move(by_uri));
     return result;
 }
 } // namespace crux::lsp

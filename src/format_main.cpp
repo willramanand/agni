@@ -235,38 +235,38 @@ std::vector<fs::path> response_file(const std::string& name) {
 void report(int code, bool check, const std::vector<FileEdit>& files,
             const std::string& diagnostic = {}, const std::string& message = {},
             const std::vector<Diagnostic>& syntax_diagnostics = {}, bool stdin_mode = false) {
-    std::cout << "{\"schema_version\":\"1.0\",\"component\":" << json_string(std::string(tool_name))
+    std::cout << "{\"schema_version\":\"1.0\",\"component\":" << JsonString(std::string(tool_name))
               << ",\"tool_version\":"
                  "\"" CRUX_COMPILER_VERSION "\",\"command\":\"fmt\",\"status\":"
-              << json_string(code == 0   ? "success"
+              << JsonString(code == 0   ? "success"
                              : code == 1 ? "needs_formatting"
                                          : "error")
               << ",\"exit_code\":" << code << ",\"check\":" << (check ? "true" : "false")
               << ",\"phases\":[],\"packages\":[],\"files\":[";
     for (size_t i = 0; i < files.size(); ++i) {
         const auto& file = files[i];
-        std::cout << (i ? "," : "") << "{\"path\":" << json_string(file.logical.string())
+        std::cout << (i ? "," : "") << "{\"path\":" << JsonString(file.logical.string())
                   << ",\"changed\":" << (file.changed() ? "true" : "false")
                   << ",\"written\":" << (file.written ? "true" : "false") << ",\"config\":"
-                  << (file.config.empty() ? "null" : json_string(file.config.string())) << '}';
+                  << (file.config.empty() ? "null" : JsonString(file.config.string())) << '}';
     }
     std::cout << ']';
     if (stdin_mode && !check && code == 0 && files.size() == 1) {
-        std::cout << ",\"formatted_source\":" << json_string(files[0].formatted);
+        std::cout << ",\"formatted_source\":" << JsonString(files[0].formatted);
     }
     std::cout << ",\"diagnostics\":[";
     bool first = true;
     if (!diagnostic.empty()) {
-        std::cout << "{\"code\":" << json_string(diagnostic)
-                  << ",\"message\":" << json_string(message) << '}';
+        std::cout << "{\"code\":" << JsonString(diagnostic)
+                  << ",\"message\":" << JsonString(message) << '}';
         first = false;
     }
     for (const auto& item : syntax_diagnostics) {
-        std::cout << (first ? "" : ",") << "{\"code\":" << json_string(item.code)
-                  << ",\"message\":" << json_string(item.message);
+        std::cout << (first ? "" : ",") << "{\"code\":" << JsonString(item.code)
+                  << ",\"message\":" << JsonString(item.message);
         if (item.location) {
             const auto& location = *item.location;
-            std::cout << ",\"file\":" << json_string(location.file)
+            std::cout << ",\"file\":" << JsonString(location.file)
                       << ",\"start_byte\":" << location.bytes.start
                       << ",\"end_byte\":" << location.bytes.end
                       << ",\"line\":" << location.start.first

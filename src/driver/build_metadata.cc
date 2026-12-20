@@ -122,13 +122,13 @@ void BuildMetadata::AppendUnits(
       metadata.push_back(',');
     }
     metadata += "{\"name\":";
-    metadata += json_string(unit.module.name);
+    metadata += JsonString(unit.module.name);
     metadata += ",\"file\":";
-    metadata += json_string(unit.source->path);
+    metadata += JsonString(unit.source->path);
     metadata += ",\"source_fingerprint\":";
-    metadata += json_string(source_fingerprints[i]);
+    metadata += JsonString(source_fingerprints[i]);
     metadata += ",\"public_interface_fingerprint\":";
-    metadata += json_string(std::string(surface_fingerprint));
+    metadata += JsonString(std::string(surface_fingerprint));
     metadata += ",\"inactive_spans\":[";
     for (size_t j = 0; j < unit.inactive_spans.size(); ++j) {
       if (j) {
@@ -167,7 +167,7 @@ void BuildMetadata::AppendObjects(
       metadata.push_back(',');
     }
     metadata += "{\"name\":";
-    metadata += json_string(name);
+    metadata += JsonString(name);
     metadata += ",\"key\":\"";
     metadata += key_hex;
     metadata += "\",\"digest\":\"";
@@ -208,18 +208,18 @@ std::vector<std::string> BuildMetadata::Write(const Source& source,
   std::string metadata;
   metadata.reserve(4096 + program.units.size() * 256 + cgu_count * 256);
   metadata += "{\"schema_version\":\"0.2\",\"source_fingerprint\":";
-  metadata += json_string(content_fingerprint(source.text));
+  metadata += JsonString(content_fingerprint(source.text));
   metadata += ",\"public_interface_fingerprint\":";
-  metadata += json_string(
+  metadata += JsonString(
       content_fingerprint(interface_text(program.units[0]->module)));
   metadata += ",\"target\":";
-  metadata += json_string(file_plan.triple);
+  metadata += JsonString(file_plan.triple);
   metadata += ",\"target_model\":";
   metadata += target_description_json(*file_plan.selected);
   metadata += ",\"optimization\":";
-  metadata += json_string(file_plan.option);
+  metadata += JsonString(file_plan.option);
   metadata += ",\"llvm_version\":\"" CRUX_LLVM_VERSION "\",\"output\":";
-  metadata += json_string(file_request.output.string());
+  metadata += JsonString(file_request.output.string());
   metadata += ",\"modules\":[";
   auto source_fingerprints = FingerprintSources(warm);
   AppendUnits(metadata, source_fingerprints);

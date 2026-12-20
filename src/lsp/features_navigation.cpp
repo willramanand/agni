@@ -946,10 +946,10 @@ std::string ownership_hover_notes(const Analysis& analysis, const SymbolReferenc
                 lines.push_back("Allocation: returns heap-allocated `own " +
                                 display_type(*fn.result.element) + "`");
             } else if (!fn.public_symbol) {
-                const auto card = doc::derive_contract(program, *unit, fn);
-                if (card.alloc != doc::ContractLevel::No) {
+                const auto card = doc::DeriveContract(program, *unit, fn);
+                if (card.alloc != doc::ContractLevel::kNo) {
                     lines.push_back(std::string("Allocation: alloc=") +
-                                    doc::contract_level_name(card.alloc));
+                                    doc::ContractLevelName(card.alloc));
                 }
             }
             break;
@@ -2105,7 +2105,7 @@ Json Server::hover(Document& document, const Json& params) {
         return {};
     }
     const LineIndex lines(analysis->source->text);
-    const auto offset = lines.offset(params.get("position"), utf8);
+    const auto offset = lines.offset(params.Get("position"), utf8);
     if (!offset) {
         return {};
     }
@@ -2161,11 +2161,11 @@ Json Server::hover(Document& document, const Json& params) {
         if (note.empty()) {
             return {};
         }
-        return Json::object()
-            .set("contents", Json::object()
-                                 .set("kind", Json::string("markdown"))
-                                 .set("value", Json::string(note)))
-            .set("range", lines.range(at, utf8));
+        return Json::Object()
+            .Set("contents", Json::Object()
+                                 .Set("kind", Json::String("markdown"))
+                                 .Set("value", Json::String(note)))
+            .Set("range", lines.range(at, utf8));
     }
     // A method of a generic struct at a call site: the instance's signature (c-generic-methods).
     const auto instance_call = method_instance_note(
@@ -2267,7 +2267,7 @@ Json Server::hover(Document& document, const Json& params) {
                     continue;
                 }
                 if (!hovered_contract && function.public_symbol) {
-                    hovered_contract = doc::derive_contract(*analysis->program, *unit, function);
+                    hovered_contract = doc::DeriveContract(*analysis->program, *unit, function);
                 }
                 for (const auto& text :
                      satisfied_requirements(*analysis->program, *unit, function)) {
@@ -2283,17 +2283,17 @@ Json Server::hover(Document& document, const Json& params) {
                         const auto at = describe(*unit, req).declaration;
                         if (at.start == found->declaration.start &&
                             at.end == found->declaration.end) {
-                            auto card = doc::derive_signature_contract(*analysis->program, req);
+                            auto card = doc::DeriveSignatureContract(*analysis->program, req);
                             if (iface.name == "Allocator") {
-                                card.alloc = doc::ContractLevel::May;
+                                card.alloc = doc::ContractLevel::kMay;
                             } else if (iface.name == "Read" || iface.name == "Write" ||
                                        iface.name == "Flush" || iface.name == "Seek") {
-                                card.blocks = doc::ContractLevel::May;
-                                card.panics = doc::ContractLevel::May;
+                                card.blocks = doc::ContractLevel::kMay;
+                                card.panics = doc::ContractLevel::kMay;
                             } else if (iface.name != "Eq" && iface.name != "Order" &&
                                        iface.name != "Hash" && iface.name != "Describe" &&
                                        iface.name != "Copy" && iface.name != "Operation") {
-                                card.panics = doc::ContractLevel::May;
+                                card.panics = doc::ContractLevel::kMay;
                             }
                             hovered_contract = card;
                             break;
@@ -2306,7 +2306,7 @@ Json Server::hover(Document& document, const Json& params) {
             }
         }
         if (hovered_contract) {
-            const std::string line = "Contract: " + doc::contract_summary_text(*hovered_contract);
+            const std::string line = "Contract: " + doc::ContractSummaryText(*hovered_contract);
             documentation = line + (documentation.empty() ? "" : "\n\n" + documentation);
         }
         if (!met.empty()) {
@@ -2363,13 +2363,13 @@ Json Server::hover(Document& document, const Json& params) {
         detail.resize(cut);
         detail += "\n// ... hover truncated at " + std::to_string(max_hover_bytes) + " bytes";
     }
-    return Json::object()
-        .set("contents",
-             Json::object()
-                 .set("kind", Json::string("markdown"))
-                 .set("value", Json::string("```agni\n" + detail + "\n```" +
+    return Json::Object()
+        .Set("contents",
+             Json::Object()
+                 .Set("kind", Json::String("markdown"))
+                 .Set("value", Json::String("```agni\n" + detail + "\n```" +
                                             (documentation.empty() ? "" : "\n\n" + documentation))))
-        .set("range", lines.range(found->span, utf8));
+        .Set("range", lines.range(found->span, utf8));
 }
 namespace {
 // The conformance methods (`fn X.m` for `X impl I`) implementing the interface requirement `found`
@@ -2430,7 +2430,7 @@ Json Server::definition(Document& document, const Json& params) {
         return {};
     }
     const LineIndex lines(analysis->source->text);
-    const auto offset = lines.offset(params.get("position"), utf8);
+    const auto offset = lines.offset(params.Get("position"), utf8);
     if (!offset) {
         return {};
     }
@@ -2445,9 +2445,9 @@ Json Server::definition(Document& document, const Json& params) {
             if (conformed->targets.size() == 1) {
                 return location(*analysis, conformed->targets.front());
             }
-            auto all = Json::array();
+            auto all = Json::Array();
             for (const auto& where : conformed->targets) {
-                all.push(location(*analysis, where));
+                all.Push(location(*analysis, where));
             }
             return all;
         }
@@ -2486,9 +2486,9 @@ Json Server::definition(Document& document, const Json& params) {
     if (impls.empty()) {
         return location(*analysis, where);
     }
-    auto all = Json::array().push(location(*analysis, where));
+    auto all = Json::Array().Push(location(*analysis, where));
     for (const auto& impl : impls) {
-        all.push(location(*analysis, impl));
+        all.Push(location(*analysis, impl));
     }
     return all;
 }
@@ -2537,7 +2537,7 @@ Json Server::type_definition(Document& document, const Json& params) {
         return {};
     }
     const LineIndex lines(analysis->source->text);
-    const auto offset = lines.offset(params.get("position"), utf8);
+    const auto offset = lines.offset(params.Get("position"), utf8);
     if (!offset) {
         return {};
     }

@@ -153,7 +153,7 @@ Json Server::folding_ranges(Document& document) {
     });
     // Json only for the first max_folding_ranges folds: the cap bounds the work and memory, not
     // just the response, so a million one-line folds never build a million objects.
-    auto result = Json::array();
+    auto result = Json::Array();
     size_t previous = SIZE_MAX, total = 0;
     for (const auto& fold : folds) {
         if (fold.start == previous) {
@@ -163,13 +163,13 @@ Json Server::folding_ranges(Document& document) {
         if (++total > max_folding_ranges) {
             continue;
         }
-        auto item = Json::object()
-                        .set("startLine", Json::number(static_cast<int64_t>(fold.start)))
-                        .set("endLine", Json::number(static_cast<int64_t>(fold.end)));
+        auto item = Json::Object()
+                        .Set("startLine", Json::Number(static_cast<int64_t>(fold.start)))
+                        .Set("endLine", Json::Number(static_cast<int64_t>(fold.end)));
         if (fold.kind) {
-            item.set("kind", Json::string(fold.kind));
+            item.Set("kind", Json::String(fold.kind));
         }
-        result.push(std::move(item));
+        result.Push(std::move(item));
     }
     if (total > max_folding_ranges) {
         ++stats.truncated_responses;
@@ -183,7 +183,7 @@ Json Server::selection_ranges(Document& document, const Json& params) const {
     const auto& text = document.text;
     const LineIndex lines(text);
     std::vector<size_t> offsets;
-    for (const auto& position : params.get("positions")->items()) {
+    for (const auto& position : params.Get("positions")->Items()) {
         // Positions were validated; a past-the-end one clamps to the text end, never to 0.
         offsets.push_back(
             std::min(lines.offset(&position, utf8).value_or(text.size()), text.size()));
@@ -192,7 +192,7 @@ Json Server::selection_ranges(Document& document, const Json& params) const {
     std::sort(sorted.begin(), sorted.end());
     const auto scan = scan_text(text, sorted);
     const BlankRuns blanks(text);
-    auto result = Json::array();
+    auto result = Json::Array();
     for (const auto offset : offsets) {
         const auto rank = static_cast<size_t>(
             std::lower_bound(sorted.begin(), sorted.end(), offset) - sorted.begin());
@@ -272,13 +272,13 @@ Json Server::selection_ranges(Document& document, const Json& params) const {
         // Nested objects, outermost level first.
         Json parent;
         for (auto level = chain.rbegin(); level != chain.rend(); ++level) {
-            auto node = Json::object().set("range", lines.range(*level, utf8));
-            if (!parent.is_null()) {
-                node.set("parent", std::move(parent));
+            auto node = Json::Object().Set("range", lines.range(*level, utf8));
+            if (!parent.IsNull()) {
+                node.Set("parent", std::move(parent));
             }
             parent = std::move(node);
         }
-        result.push(std::move(parent));
+        result.Push(std::move(parent));
     }
     return result;
 }

@@ -24,48 +24,48 @@ struct JsonError : std::runtime_error {
 };
 class Json {
  public:
-  enum Kind { Null, Boolean, Number, String, Array, Object };
+  enum Kind { kNull, kBoolean, kNumber, kString, kArray, kObject };
 
   Json() = default;
-  static Json boolean(bool value);
-  static Json number(int64_t value);
-  static Json string(std::string value);
-  static Json array();
-  static Json object();
+  static Json Boolean(bool value);
+  static Json Number(int64_t value);
+  static Json String(std::string value);
+  static Json Array();
+  static Json Object();
 
-  Kind kind() const { return kind_; }
-  bool is_null() const { return kind_ == Null; }
-  bool is_string() const { return kind_ == String; }
-  bool is_object() const { return kind_ == Object; }
-  bool is_array() const { return kind_ == Array; }
-  bool is_number() const { return kind_ == Number; }
-  bool is_boolean() const { return kind_ == Boolean; }
-  bool as_boolean() const { return kind_ == Boolean && boolean_; }
+  Kind GetKind() const { return kind_; }
+  bool IsNull() const { return kind_ == kNull; }
+  bool IsString() const { return kind_ == kString; }
+  bool IsObject() const { return kind_ == kObject; }
+  bool IsArray() const { return kind_ == kArray; }
+  bool IsNumber() const { return kind_ == kNumber; }
+  bool IsBoolean() const { return kind_ == kBoolean; }
+  bool AsBoolean() const { return kind_ == kBoolean && boolean_; }
   // String payload, or the exact lexeme of a number.
-  const std::string& text() const { return text_; }
-  std::optional<int64_t> integer() const;
-  const std::vector<Json>& items() const { return items_; }
-  const std::vector<std::pair<std::string, Json>>& members() const {
+  const std::string& Text() const { return text_; }
+  std::optional<int64_t> Integer() const;
+  const std::vector<Json>& Items() const { return items_; }
+  const std::vector<std::pair<std::string, Json>>& Members() const {
     return members_;
   }
-  const Json* get(std::string_view key) const;
-  const std::string* string_at(std::string_view key) const;
-  std::optional<int64_t> integer_at(std::string_view key) const;
+  const Json* Get(std::string_view key) const;
+  const std::string* StringAt(std::string_view key) const;
+  std::optional<int64_t> IntegerAt(std::string_view key) const;
 
-  Json& set(std::string key, Json value);
-  Json& push(Json value);
-  std::string dump() const;
-  void dump(std::string& out) const;
+  Json& Set(std::string key, Json value);
+  Json& Push(Json value);
+  std::string Dump() const;
+  void Dump(std::string& out) const;
 
  private:
   friend class JsonParser;
-  Kind kind_ = Null;
+  Kind kind_ = kNull;
   bool boolean_ = false;
   std::string text_;
   std::vector<Json> items_;
   std::vector<std::pair<std::string, Json>> members_;
 };
-Json parse_json(std::string_view input, const JsonLimits& limits = {});
+Json ParseJson(std::string_view input, const JsonLimits& limits = {});
 }  // namespace crux::lsp
 
 #endif  // AGNI_SRC_PROTOCOL_JSON_H_

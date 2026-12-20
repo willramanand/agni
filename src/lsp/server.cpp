@@ -11,10 +11,10 @@ namespace crux::lsp {
 // Only ids a request may carry (integer, or a string of at most 256 bytes) are remembered;
 // any other id could never match, and long ones would hold up to 4096 x 16 MiB.
 void Server::remember_cancellation(const Json& id) {
-    if (!(id.integer() || (id.is_string() && id.text().size() <= max_cancel_id_bytes))) {
+    if (!(id.Integer() || (id.IsString() && id.Text().size() <= max_cancel_id_bytes))) {
         return;
     }
-    auto key = id.dump();
+    auto key = id.Dump();
     if (cancelled.insert(key).second) {
         cancelled_order.push_back(std::move(key));
         if (cancelled_order.size() > max_remembered_cancellations) {
@@ -34,15 +34,15 @@ void Server::pull(bool wait, std::optional<std::chrono::steady_clock::time_point
         item.fatal = std::move(frame.fatal);
         if (!item.eof && item.fatal.empty()) {
             try {
-                item.message = parse_json(frame.body);
+                item.message = ParseJson(frame.body);
             } catch (const JsonError& error) {
                 item.error = error.what();
             }
-            if (item.message.is_object()) {
-                const auto* method = item.message.string_at("method");
+            if (item.message.IsObject()) {
+                const auto* method = item.message.StringAt("method");
                 if (method && *method == "$/cancelRequest") {
-                    if (const auto* params = item.message.get("params")) {
-                        if (const auto* id = params->get("id")) {
+                    if (const auto* params = item.message.Get("params")) {
+                        if (const auto* id = params->Get("id")) {
                             remember_cancellation(*id);
                         }
                     }
@@ -56,7 +56,7 @@ void Server::pull(bool wait, std::optional<std::chrono::steady_clock::time_point
 }
 bool Server::take_cancellation(const Json& id) {
     pull(false);
-    auto key = id.dump();
+    auto key = id.Dump();
     if (!cancelled.erase(key)) {
         return false;
     }
@@ -65,13 +65,13 @@ bool Server::take_cancellation(const Json& id) {
 }
 bool Server::change_pending(const std::string& uri) const {
     for (const auto& item : pending) {
-        const auto* method = item.message.string_at("method");
+        const auto* method = item.message.StringAt("method");
         if (!method || *method != "textDocument/didChange") {
             continue;
         }
-        const auto* params = item.message.get("params");
-        const auto* document = params ? params->get("textDocument") : nullptr;
-        const auto* changed = document ? document->string_at("uri") : nullptr;
+        const auto* params = item.message.Get("params");
+        const auto* document = params ? params->Get("textDocument") : nullptr;
+        const auto* changed = document ? document->StringAt("uri") : nullptr;
         if (changed && *changed == uri) {
             return true;
         }
@@ -80,42 +80,42 @@ bool Server::change_pending(const std::string& uri) const {
 }
 Json Server::initialize(const Json& params) {
     bool offers_utf8 = false;
-    if (const auto* capabilities = params.get("capabilities")) {
-        if (const auto* general = capabilities->get("general")) {
-            if (const auto* encodings = general->get("positionEncodings")) {
-                for (const auto& encoding : encodings->items()) {
+    if (const auto* capabilities = params.Get("capabilities")) {
+        if (const auto* general = capabilities->Get("general")) {
+            if (const auto* encodings = general->Get("positionEncodings")) {
+                for (const auto& encoding : encodings->Items()) {
                     offers_utf8 =
-                        offers_utf8 || (encoding.is_string() && encoding.text() == "utf-8");
+                        offers_utf8 || (encoding.IsString() && encoding.Text() == "utf-8");
                 }
             }
         }
     }
     utf8 = offers_utf8;
     snippets = false;
-    if (const auto* capabilities = params.get("capabilities")) {
-        const auto* document = capabilities->get("textDocument");
-        const auto* completion = document ? document->get("completion") : nullptr;
-        const auto* item = completion ? completion->get("completionItem") : nullptr;
-        const auto* support = item ? item->get("snippetSupport") : nullptr;
-        snippets = support && support->as_boolean();
-        const auto* client = capabilities->get("workspace");
-        const auto* watched = client ? client->get("didChangeWatchedFiles") : nullptr;
-        const auto* dynamic = watched ? watched->get("dynamicRegistration") : nullptr;
-        watch_files = dynamic && dynamic->as_boolean();
-        const auto* hints = client ? client->get("inlayHint") : nullptr;
-        const auto* refresh = hints ? hints->get("refreshSupport") : nullptr;
-        hint_refresh = refresh && refresh->as_boolean();
-        const auto* workspace_edit = client ? client->get("workspaceEdit") : nullptr;
-        const auto* versioned = workspace_edit ? workspace_edit->get("documentChanges") : nullptr;
-        document_changes = versioned && versioned->as_boolean();
-        const auto* published = document ? document->get("publishDiagnostics") : nullptr;
-        const auto* described = published ? published->get("codeDescriptionSupport") : nullptr;
-        code_descriptions = described && described->as_boolean();
-        const auto* related = published ? published->get("relatedInformation") : nullptr;
-        origin_locations = related && related->as_boolean();
+    if (const auto* capabilities = params.Get("capabilities")) {
+        const auto* document = capabilities->Get("textDocument");
+        const auto* completion = document ? document->Get("completion") : nullptr;
+        const auto* item = completion ? completion->Get("completionItem") : nullptr;
+        const auto* support = item ? item->Get("snippetSupport") : nullptr;
+        snippets = support && support->AsBoolean();
+        const auto* client = capabilities->Get("workspace");
+        const auto* watched = client ? client->Get("didChangeWatchedFiles") : nullptr;
+        const auto* dynamic = watched ? watched->Get("dynamicRegistration") : nullptr;
+        watch_files = dynamic && dynamic->AsBoolean();
+        const auto* hints = client ? client->Get("inlayHint") : nullptr;
+        const auto* refresh = hints ? hints->Get("refreshSupport") : nullptr;
+        hint_refresh = refresh && refresh->AsBoolean();
+        const auto* workspace_edit = client ? client->Get("workspaceEdit") : nullptr;
+        const auto* versioned = workspace_edit ? workspace_edit->Get("documentChanges") : nullptr;
+        document_changes = versioned && versioned->AsBoolean();
+        const auto* published = document ? document->Get("publishDiagnostics") : nullptr;
+        const auto* described = published ? published->Get("codeDescriptionSupport") : nullptr;
+        code_descriptions = described && described->AsBoolean();
+        const auto* related = published ? published->Get("relatedInformation") : nullptr;
+        origin_locations = related && related->AsBoolean();
     }
-    apply_hint_settings(params.get("initializationOptions"));
-    if (const auto* name = target_setting(params.get("initializationOptions"))) {
+    apply_hint_settings(params.Get("initializationOptions"));
+    if (const auto* name = target_setting(params.Get("initializationOptions"))) {
         if (const auto* selected = name->empty() ? &host_target() : find_target(*name)) {
             target = selected;
         } else {
@@ -123,29 +123,29 @@ Json Server::initialize(const Json& params) {
                                 "'");
         }
     }
-    testing = testing_setting(params.get("initializationOptions"));
+    testing = testing_setting(params.Get("initializationOptions"));
     // D341: initializationOptions `agni.prewarm` overrides the default
     // (off when testing).
     {
-        const auto* options = params.get("initializationOptions");
-        const auto* agni = options && options->is_object() ? options->get("agni") : nullptr;
+        const auto* options = params.Get("initializationOptions");
+        const auto* agni = options && options->IsObject() ? options->Get("agni") : nullptr;
         const Json* value = nullptr;
-        if (options && options->is_object()) {
-            value = options->get("agni.prewarm");
+        if (options && options->IsObject()) {
+            value = options->Get("agni.prewarm");
         }
-        if (!value && agni && agni->is_object()) {
-            value = agni->get("prewarm");
+        if (!value && agni && agni->IsObject()) {
+            value = agni->Get("prewarm");
         }
-        prewarm = value && value->is_boolean() ? value->as_boolean() : !testing;
+        prewarm = value && value->IsBoolean() ? value->AsBoolean() : !testing;
         // D343: test-only lower semantic token cap, agni.semanticTokenCap
         // in [1, max_semantic_tokens], read only with testing enabled.
         std::optional<int64_t> cap;
         if (testing) {
-            if (options && options->is_object()) {
-                cap = options->integer_at("agni.semanticTokenCap");
+            if (options && options->IsObject()) {
+                cap = options->IntegerAt("agni.semanticTokenCap");
             }
-            if (!cap && agni && agni->is_object()) {
-                cap = agni->integer_at("semanticTokenCap");
+            if (!cap && agni && agni->IsObject()) {
+                cap = agni->IntegerAt("semanticTokenCap");
             }
         }
         semantic_token_cap = cap && *cap >= 1 && static_cast<uint64_t>(*cap) <= max_semantic_tokens
@@ -154,56 +154,56 @@ Json Server::initialize(const Json& params) {
     }
     set_folders(params);
     initialized = true;
-    auto sync = Json::object()
-                    .set("openClose", Json::boolean(true))
-                    .set("change", Json::number(2))
-                    .set("save", Json::object().set("includeText", Json::boolean(false)));
+    auto sync = Json::Object()
+                    .Set("openClose", Json::Boolean(true))
+                    .Set("change", Json::Number(2))
+                    .Set("save", Json::Object().Set("includeText", Json::Boolean(false)));
     auto capabilities =
-        Json::object()
-            .set("positionEncoding", Json::string(utf8 ? "utf-8" : "utf-16"))
-            .set("textDocumentSync", std::move(sync))
-            .set("hoverProvider", Json::boolean(true))
-            .set("definitionProvider", Json::boolean(true))
-            .set("typeDefinitionProvider", Json::boolean(true))
-            .set("completionProvider",
-                 Json::object()
-                     .set("triggerCharacters",
-                          Json::array().push(Json::string(".")).push(Json::string(":")))
-                     .set("resolveProvider", Json::boolean(false)))
-            .set("signatureHelpProvider",
-                 Json::object()
-                     .set("triggerCharacters",
-                          Json::array().push(Json::string("(")).push(Json::string(",")))
-                     .set("retriggerCharacters", Json::array().push(Json::string(","))))
-            .set("foldingRangeProvider", Json::boolean(true))
-            .set("selectionRangeProvider", Json::boolean(true))
-            .set("documentSymbolProvider", Json::boolean(true))
-            .set("documentFormattingProvider", Json::boolean(true))
-            .set("documentRangeFormattingProvider", Json::boolean(true))
-            .set("referencesProvider", Json::boolean(true))
-            .set("documentHighlightProvider", Json::boolean(true))
-            .set("workspaceSymbolProvider", Json::boolean(true))
-            .set("renameProvider", Json::object().set("prepareProvider", Json::boolean(true)))
-            .set("semanticTokensProvider",
-                 Json::object()
-                     .set("legend", semantic_tokens_legend())
-                     .set("range", Json::boolean(true))
-                     .set("full", Json::object().set("delta", Json::boolean(true))))
-            .set("inlayHintProvider", Json::object().set("resolveProvider", Json::boolean(false)))
-            .set("callHierarchyProvider", Json::boolean(true))
-            .set(
+        Json::Object()
+            .Set("positionEncoding", Json::String(utf8 ? "utf-8" : "utf-16"))
+            .Set("textDocumentSync", std::move(sync))
+            .Set("hoverProvider", Json::Boolean(true))
+            .Set("definitionProvider", Json::Boolean(true))
+            .Set("typeDefinitionProvider", Json::Boolean(true))
+            .Set("completionProvider",
+                 Json::Object()
+                     .Set("triggerCharacters",
+                          Json::Array().Push(Json::String(".")).Push(Json::String(":")))
+                     .Set("resolveProvider", Json::Boolean(false)))
+            .Set("signatureHelpProvider",
+                 Json::Object()
+                     .Set("triggerCharacters",
+                          Json::Array().Push(Json::String("(")).Push(Json::String(",")))
+                     .Set("retriggerCharacters", Json::Array().Push(Json::String(","))))
+            .Set("foldingRangeProvider", Json::Boolean(true))
+            .Set("selectionRangeProvider", Json::Boolean(true))
+            .Set("documentSymbolProvider", Json::Boolean(true))
+            .Set("documentFormattingProvider", Json::Boolean(true))
+            .Set("documentRangeFormattingProvider", Json::Boolean(true))
+            .Set("referencesProvider", Json::Boolean(true))
+            .Set("documentHighlightProvider", Json::Boolean(true))
+            .Set("workspaceSymbolProvider", Json::Boolean(true))
+            .Set("renameProvider", Json::Object().Set("prepareProvider", Json::Boolean(true)))
+            .Set("semanticTokensProvider",
+                 Json::Object()
+                     .Set("legend", semantic_tokens_legend())
+                     .Set("range", Json::Boolean(true))
+                     .Set("full", Json::Object().Set("delta", Json::Boolean(true))))
+            .Set("inlayHintProvider", Json::Object().Set("resolveProvider", Json::Boolean(false)))
+            .Set("callHierarchyProvider", Json::Boolean(true))
+            .Set(
                 "codeActionProvider",
-                Json::object().set("codeActionKinds", Json::array().push(Json::string("quickfix"))))
-            .set("workspace",
-                 Json::object().set("workspaceFolders",
-                                    Json::object()
-                                        .set("supported", Json::boolean(true))
-                                        .set("changeNotifications", Json::boolean(true))));
-    return Json::object()
-        .set("capabilities", std::move(capabilities))
-        .set("serverInfo", Json::object()
-                               .set("name", Json::string("agni-lsp"))
-                               .set("version", Json::string(CRUX_COMPILER_VERSION)));
+                Json::Object().Set("codeActionKinds", Json::Array().Push(Json::String("quickfix"))))
+            .Set("workspace",
+                 Json::Object().Set("workspaceFolders",
+                                    Json::Object()
+                                        .Set("supported", Json::Boolean(true))
+                                        .Set("changeNotifications", Json::Boolean(true))));
+    return Json::Object()
+        .Set("capabilities", std::move(capabilities))
+        .Set("serverInfo", Json::Object()
+                               .Set("name", Json::String("agni-lsp"))
+                               .Set("version", Json::String(CRUX_COMPILER_VERSION)));
 }
 namespace {
 // What a request's params must hold before its handler runs (security: every method declares
@@ -219,11 +219,11 @@ enum class ParamShape {
     Item,      // item: {uri: string, selectionRange: {start, end}} (no textDocument)
 };
 bool valid_position(const Json* position) {
-    if (!position || !position->is_object()) {
+    if (!position || !position->IsObject()) {
         return false;
     }
     for (const auto* key : {"line", "character"}) {
-        const auto value = position->integer_at(key);
+        const auto value = position->IntegerAt(key);
         if (!value || *value < 0 || *value > max_position_value) {
             return false;
         }
@@ -235,7 +235,7 @@ std::string params_problem(ParamShape shape, const Json& params) {
         return {};
     }
     if (shape == ParamShape::Query) {
-        const auto* query = params.string_at("query");
+        const auto* query = params.StringAt("query");
         if (!query || query->size() > max_workspace_query_bytes) {
             return "params.query must be a string of at most " +
                    std::to_string(max_workspace_query_bytes) + " bytes";
@@ -243,25 +243,25 @@ std::string params_problem(ParamShape shape, const Json& params) {
         return {};
     }
     if (shape == ParamShape::Item) {
-        const auto* item = params.get("item");
-        const auto* range = item && item->is_object() ? item->get("selectionRange") : nullptr;
-        if (!item || !item->is_object() || !item->string_at("uri") || !range ||
-            !range->is_object() || !valid_position(range->get("start")) ||
-            !valid_position(range->get("end"))) {
+        const auto* item = params.Get("item");
+        const auto* range = item && item->IsObject() ? item->Get("selectionRange") : nullptr;
+        if (!item || !item->IsObject() || !item->StringAt("uri") || !range ||
+            !range->IsObject() || !valid_position(range->Get("start")) ||
+            !valid_position(range->Get("end"))) {
             return "params.item must hold uri: string and selectionRange: {start, end}";
         }
         return {};
     }
-    const auto* document = params.get("textDocument");
-    if (!document || !document->is_object() || !document->string_at("uri")) {
+    const auto* document = params.Get("textDocument");
+    if (!document || !document->IsObject() || !document->StringAt("uri")) {
         return "params.textDocument.uri must be a string";
     }
     if ((shape == ParamShape::Position || shape == ParamShape::Rename) &&
-        !valid_position(params.get("position"))) {
+        !valid_position(params.Get("position"))) {
         return "params.position must be {line, character} with integers 0 .. 2^31 - 1";
     }
     if (shape == ParamShape::Rename) {
-        const auto* name = params.string_at("newName");
+        const auto* name = params.StringAt("newName");
         if (!name || name->size() > max_rename_name_bytes) {
             return "params.newName must be a string of at most " +
                    std::to_string(max_rename_name_bytes) + " bytes";
@@ -269,22 +269,22 @@ std::string params_problem(ParamShape shape, const Json& params) {
         return {};
     }
     if (shape == ParamShape::Positions) {
-        const auto* positions = params.get("positions");
-        if (!positions || !positions->is_array() ||
-            positions->items().size() > max_selection_positions) {
+        const auto* positions = params.Get("positions");
+        if (!positions || !positions->IsArray() ||
+            positions->Items().size() > max_selection_positions) {
             return "params.positions must be an array of at most " +
                    std::to_string(max_selection_positions) + " positions";
         }
-        for (const auto& position : positions->items()) {
+        for (const auto& position : positions->Items()) {
             if (!valid_position(&position)) {
                 return "params.positions must hold {line, character} with integers 0 .. 2^31 - 1";
             }
         }
     }
     if (shape == ParamShape::Range) {
-        const auto* range = params.get("range");
-        if (!range || !range->is_object() || !valid_position(range->get("start")) ||
-            !valid_position(range->get("end"))) {
+        const auto* range = params.Get("range");
+        if (!range || !range->IsObject() || !valid_position(range->Get("start")) ||
+            !valid_position(range->Get("end"))) {
             return "params.range must be {start, end} positions with integers 0 .. 2^31 - 1";
         }
     }
@@ -304,25 +304,25 @@ std::string echoed(const std::string& method) {
 // The first `budget` nodes of a DocumentSymbol tree in preorder; children of a kept node that
 // do not fit are dropped.
 Json first_symbols(const Json& symbols, size_t& budget) {
-    auto kept = Json::array();
-    for (const auto& symbol : symbols.items()) {
+    auto kept = Json::Array();
+    for (const auto& symbol : symbols.Items()) {
         if (budget == 0) {
             break;
         }
         --budget;
-        auto copy = Json::object();
-        for (const auto& [key, value] : symbol.members()) {
-            copy.set(key, key == "children" ? first_symbols(value, budget) : value);
+        auto copy = Json::Object();
+        for (const auto& [key, value] : symbol.Members()) {
+            copy.Set(key, key == "children" ? first_symbols(value, budget) : value);
         }
-        kept.push(std::move(copy));
+        kept.Push(std::move(copy));
     }
     return kept;
 }
 size_t count_symbols(const Json& symbols) {
     size_t total = 0;
-    for (const auto& symbol : symbols.items()) {
+    for (const auto& symbol : symbols.Items()) {
         total += 1;
-        if (const auto* children = symbol.get("children"); children && children->is_array()) {
+        if (const auto* children = symbol.Get("children"); children && children->IsArray()) {
             total += count_symbols(*children);
         }
     }
@@ -481,7 +481,7 @@ const std::vector<Server::RequestSpec>& Server::request_table() {
     return table;
 }
 Json Server::capped(const RequestSpec& spec, Json result) {
-    if (!spec.max_symbols || !result.is_array()) {
+    if (!spec.max_symbols || !result.IsArray()) {
         return result;
     }
     const auto total = count_symbols(result);
@@ -495,63 +495,63 @@ Json Server::capped(const RequestSpec& spec, Json result) {
     return first_symbols(result, budget);
 }
 Json Server::stats_result(const Json&) {
-    auto requests = Json::object();
+    auto requests = Json::Object();
     for (const auto& [method, count] : stats.requests) {
-        requests.set(method, Json::number(count));
+        requests.Set(method, Json::Number(count));
     }
     size_t analyzed = 0;
     for (const auto& [key, document] : documents) {
         analyzed += document.analysis ? 1 : 0;
     }
-    auto fallbacks = Json::object();
+    auto fallbacks = Json::Object();
     for (const auto& [reason, count] : stats.fallbacks) {
-        fallbacks.set(reason, Json::number(count));
+        fallbacks.Set(reason, Json::Number(count));
     }
     int64_t manual_walks = 0;
     {
         const std::lock_guard guard(manual_lock);
         manual_walks = manual_lookups;
     }
-    auto probe_fallbacks = Json::object();
+    auto probe_fallbacks = Json::Object();
     for (const auto& [reason, count] : stats.probe_fallbacks) {
-        probe_fallbacks.set(reason, Json::number(count));
+        probe_fallbacks.Set(reason, Json::Number(count));
     }
-    return Json::object()
-        .set("finished_analyses", Json::number(stats.finished_analyses))
-        .set("full_analyses", Json::number(stats.full_analyses))
-        .set("incremental_analyses", Json::number(stats.incremental_analyses))
-        .set("units_rechecked", Json::number(stats.units_rechecked))
-        .set("fallbacks", std::move(fallbacks))
-        .set("interned_type_name_bytes", Json::number(stats.interned_type_name_bytes))
-        .set("analyses_started", Json::number(stats.analyses_started))
-        .set("cancelled_analyses", Json::number(stats.cancelled_analyses))
-        .set("superseded_analyses", Json::number(stats.superseded_analyses))
-        .set("project_resolutions", Json::number(ProjectResolutions()))
-        .set("manual_lookups", Json::number(manual_walks))
-        .set("analysis_holds", Json::number(analysis_holds()))
-        .set("analyzing", Json::boolean(in_flight.has_value()))
-        .set("position_indexes", Json::number(stats.position_indexes))
-        .set("hint_references", Json::number(stats.hint_references))
-        .set("truncated_responses", Json::number(stats.truncated_responses))
-        .set("probe_analyses", Json::number(stats.probe_analyses))
-        .set("probe_hits", Json::number(stats.probe_hits))
-        .set("probe_rechecks", Json::number(stats.probe_rechecks))
-        .set("probe_body_rechecks", Json::number(stats.probe_body_rechecks))
-        .set("probe_disk_trusted", Json::number(stats.probe_disk_trusted))
-        .set("probe_fallbacks", std::move(probe_fallbacks))
-        .set("prewarms", Json::number(stats.prewarms))
-        .set("prewarms_kept", Json::number(stats.prewarms_kept))
-        .set("prewarms_cancelled", Json::number(stats.prewarms_cancelled))
-        .set("workspace_builds", Json::number(stats.workspace_builds))
-        .set("cancelled_workspace_builds", Json::number(stats.cancelled_workspace_builds))
-        .set("workspace_holds", Json::number(stats.workspace_holds))
-        .set("workspace_programs", Json::number(stats.workspace_programs))
-        .set("workspace_files", Json::number(stats.workspace_files))
-        .set("workspace_fresh", Json::boolean(workspace_fresh()))
-        .set("requests", std::move(requests))
-        .set("open_documents", Json::number(static_cast<int64_t>(documents.size())))
-        .set("analyzed_documents", Json::number(static_cast<int64_t>(analyzed)))
-        .set("open_bytes", Json::number(static_cast<int64_t>(open_bytes())));
+    return Json::Object()
+        .Set("finished_analyses", Json::Number(stats.finished_analyses))
+        .Set("full_analyses", Json::Number(stats.full_analyses))
+        .Set("incremental_analyses", Json::Number(stats.incremental_analyses))
+        .Set("units_rechecked", Json::Number(stats.units_rechecked))
+        .Set("fallbacks", std::move(fallbacks))
+        .Set("interned_type_name_bytes", Json::Number(stats.interned_type_name_bytes))
+        .Set("analyses_started", Json::Number(stats.analyses_started))
+        .Set("cancelled_analyses", Json::Number(stats.cancelled_analyses))
+        .Set("superseded_analyses", Json::Number(stats.superseded_analyses))
+        .Set("project_resolutions", Json::Number(ProjectResolutions()))
+        .Set("manual_lookups", Json::Number(manual_walks))
+        .Set("analysis_holds", Json::Number(analysis_holds()))
+        .Set("analyzing", Json::Boolean(in_flight.has_value()))
+        .Set("position_indexes", Json::Number(stats.position_indexes))
+        .Set("hint_references", Json::Number(stats.hint_references))
+        .Set("truncated_responses", Json::Number(stats.truncated_responses))
+        .Set("probe_analyses", Json::Number(stats.probe_analyses))
+        .Set("probe_hits", Json::Number(stats.probe_hits))
+        .Set("probe_rechecks", Json::Number(stats.probe_rechecks))
+        .Set("probe_body_rechecks", Json::Number(stats.probe_body_rechecks))
+        .Set("probe_disk_trusted", Json::Number(stats.probe_disk_trusted))
+        .Set("probe_fallbacks", std::move(probe_fallbacks))
+        .Set("prewarms", Json::Number(stats.prewarms))
+        .Set("prewarms_kept", Json::Number(stats.prewarms_kept))
+        .Set("prewarms_cancelled", Json::Number(stats.prewarms_cancelled))
+        .Set("workspace_builds", Json::Number(stats.workspace_builds))
+        .Set("cancelled_workspace_builds", Json::Number(stats.cancelled_workspace_builds))
+        .Set("workspace_holds", Json::Number(stats.workspace_holds))
+        .Set("workspace_programs", Json::Number(stats.workspace_programs))
+        .Set("workspace_files", Json::Number(stats.workspace_files))
+        .Set("workspace_fresh", Json::Boolean(workspace_fresh()))
+        .Set("requests", std::move(requests))
+        .Set("open_documents", Json::Number(static_cast<int64_t>(documents.size())))
+        .Set("analyzed_documents", Json::Number(static_cast<int64_t>(analyzed)))
+        .Set("open_bytes", Json::Number(static_cast<int64_t>(open_bytes())));
 }
 void Server::request(const Json& id, const std::string& method, const Json& params) {
     if (method == "initialize") {
@@ -689,30 +689,30 @@ void Server::dispatch(Pending& item) {
         return;
     }
     const auto& message = item.message;
-    const auto* method = message.is_object() ? message.get("method") : nullptr;
-    const auto* id = message.is_object() ? message.get("id") : nullptr;
-    if (id && !id->is_string() && !id->integer()) {
+    const auto* method = message.IsObject() ? message.Get("method") : nullptr;
+    const auto* id = message.IsObject() ? message.Get("id") : nullptr;
+    if (id && !id->IsString() && !id->Integer()) {
         send(error_response(Json{}, InvalidRequest, "request id must be an integer or string"));
         return;
     }
-    if (!method || !method->is_string()) {
-        if (!id || !message.is_object()) {
+    if (!method || !method->IsString()) {
+        if (!id || !message.IsObject()) {
             send(error_response(Json{}, InvalidRequest, "message is not a JSON-RPC request"));
         }
         return; // responses to server requests are not expected; ignore them
     }
-    static const Json empty = Json::object();
-    const auto* params = message.get("params");
-    const auto& arguments = params && params->is_object() ? *params : empty;
+    static const Json empty = Json::Object();
+    const auto* params = message.Get("params");
+    const auto& arguments = params && params->IsObject() ? *params : empty;
     if (!id) {
-        notify(method->text(), arguments);
+        notify(method->Text(), arguments);
         return;
     }
     if (take_cancellation(*id)) {
         send(error_response(*id, RequestCancelled, "request cancelled"));
         return;
     }
-    request(*id, method->text(), arguments);
+    request(*id, method->Text(), arguments);
 }
 int Server::run() {
     while (!exit_code) {
@@ -757,8 +757,8 @@ int Server::run() {
             if (transport_hooks.internal_error) {
                 transport_hooks.internal_error(error.what());
             }
-            const auto* id = item.message.is_object() ? item.message.get("id") : nullptr;
-            if (id && item.message.get("method")) {
+            const auto* id = item.message.IsObject() ? item.message.Get("id") : nullptr;
+            if (id && item.message.Get("method")) {
                 send(error_response(*id, -32603, std::string("internal error: ") + error.what()));
             }
         }

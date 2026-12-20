@@ -493,12 +493,12 @@ std::string body_error_hint(const fs::path& body_path) {
     in.read(text.data(), static_cast<std::streamsize>(n));
     text.resize(static_cast<size_t>(in.gcount()));
     try {
-        const auto j = crux::lsp::parse_json(text);
-        if (j.is_object()) {
-            if (const auto* m = j.string_at("message"); m && !m->empty()) {
+        const auto j = crux::lsp::ParseJson(text);
+        if (j.IsObject()) {
+            if (const auto* m = j.StringAt("message"); m && !m->empty()) {
                 return shown(*m);
             }
-            if (const auto* e = j.string_at("error"); e && !e->empty()) {
+            if (const auto* e = j.StringAt("error"); e && !e->empty()) {
                 return shown(*e);
             }
         }
@@ -1052,15 +1052,15 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
     const std::string release_body = read_file_bounded(json_path, max_api_response_bytes);
     crux::lsp::Json rel_json;
     try {
-        rel_json = crux::lsp::parse_json(release_body);
+        rel_json = crux::lsp::ParseJson(release_body);
     } catch (...) {
         fail("PKG0007", "malformed JSON in release metadata from " + shown(api_url));
     }
-    if (!rel_json.is_object()) {
+    if (!rel_json.IsObject()) {
         fail("PKG0007", "release metadata response is not a JSON object");
     }
 
-    const auto* tag_ptr = rel_json.string_at("tag_name");
+    const auto* tag_ptr = rel_json.StringAt("tag_name");
     if (!tag_ptr || tag_ptr->empty()) {
         fail("PKG0007", "release metadata is missing tag_name");
     }
@@ -1097,20 +1097,20 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
         return result;
     }
 
-    const auto* assets = rel_json.get("assets");
-    if (!assets || !assets->is_array()) {
+    const auto* assets = rel_json.Get("assets");
+    if (!assets || !assets->IsArray()) {
         fail("PKG0007", "release " + tag_name + " contains no assets");
     }
 
     std::string asset_url;
     std::string alt_asset_url;
     std::string sums_url;
-    for (const auto& item : assets->items()) {
-        if (!item.is_object()) {
+    for (const auto& item : assets->Items()) {
+        if (!item.IsObject()) {
             continue;
         }
-        const auto* name = item.string_at("name");
-        const auto* dl = item.string_at("browser_download_url");
+        const auto* name = item.StringAt("name");
+        const auto* dl = item.StringAt("browser_download_url");
         if (!name || !dl) {
             continue;
         }

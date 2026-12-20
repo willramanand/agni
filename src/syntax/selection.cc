@@ -88,7 +88,7 @@ std::string TargetConditionText(const TargetPredicate& condition) {
     if (condition.predicate == "build::test") {
       return "build::test";
     }
-    return condition.predicate + "(" + json_string(condition.value) + ")";
+    return condition.predicate + "(" + JsonString(condition.value) + ")";
   }
   std::string text = condition.kind == TargetPredicate::Any   ? "any("
                      : condition.kind == TargetPredicate::All ? "all("

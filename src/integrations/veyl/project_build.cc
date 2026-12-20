@@ -33,7 +33,7 @@ namespace crux::project {
 namespace fs = std::filesystem;
 namespace {
 using lsp::Json;
-using lsp::parse_json;
+using lsp::ParseJson;
 
 struct Sdk {
   fs::path cli, runtime, veneer, version;
@@ -154,22 +154,22 @@ std::string Inputs(const Package& package, const ProjectInputs& options,
       Watch(key, file);
     }
   }
-  auto deps = parse_json(ReadWholeFile(revision / "inputs.json"));
-  auto paths = deps.get("inputs");
-  if (deps.integer_at("format") != 1 || !paths || !paths->is_array() ||
-      paths->items().empty()) {
+  auto deps = ParseJson(ReadWholeFile(revision / "inputs.json"));
+  auto paths = deps.Get("inputs");
+  if (deps.IntegerAt("format") != 1 || !paths || !paths->IsArray() ||
+      paths->Items().empty()) {
     throw Error("PKG0002", "invalid Veyl input report");
   }
-  for (const auto& path : paths->items()) {
-    if (!path.is_string() || !fs::path(path.text()).is_absolute()) {
+  for (const auto& path : paths->Items()) {
+    if (!path.IsString() || !fs::path(path.Text()).is_absolute()) {
       throw Error("PKG0002", "expected absolute Veyl input path");
     }
     // The model export is a derived artifact covered by tree_hash. Its numbered
     // directory must not change the identity of otherwise equal input sets.
-    const auto relative = fs::path(path.text()).lexically_relative(revision);
+    const auto relative = fs::path(path.Text()).lexically_relative(revision);
     if (options.models.empty() || relative.empty() ||
         *relative.begin() != "models") {
-      Watch(key, path.text());
+      Watch(key, path.Text());
     }
   }
   return key.hex_digest();
@@ -205,19 +205,19 @@ std::string Facade(const fs::path& revision, bool embed) {
       continue;
     }
     name.resize(name.size() - std::string_view(".meta.json").size());
-    auto meta = parse_json(ReadWholeFile(file.path()));
-    auto component = meta.string_at("component");
+    auto meta = ParseJson(ReadWholeFile(file.path()));
+    auto component = meta.StringAt("component");
     if (!component ||
         !fs::is_regular_file(revision / "src" / (name + ".agni"))) {
       throw Error("PKG0002", "missing generated Agni component for " + name);
     }
     const auto type = component->substr(component->rfind('.') + 1);
     components[type].push_back(name);
-    if (auto slots = meta.get("slots"); slots && slots->is_array()) {
-      for (const auto& slot : slots->items()) {
-        auto kind = slot.string_at("kind");
-        const auto writable = slot.get("writable");
-        if (kind && *kind == "prop" && writable && writable->as_boolean()) {
+    if (auto slots = meta.Get("slots"); slots && slots->IsArray()) {
+      for (const auto& slot : slots->Items()) {
+        auto kind = slot.StringAt("kind");
+        const auto writable = slot.Get("writable");
+        if (kind && *kind == "prop" && writable && writable->AsBoolean()) {
           props.insert(name);
         }
       }
@@ -409,7 +409,7 @@ ProjectArtifacts PrepareProjectInputs(Graph& graph, bool release,
   std::optional<fs::path> revision;
   if (fs::is_regular_file(pointer)) {
     try {
-      current = parse_json(ReadWholeFile(pointer, 16384));
+      current = ParseJson(ReadWholeFile(pointer, 16384));
       revision = veyl_cache::Generation(cache, current, "revision");
       previous = veyl_cache::Generation(cache, current, "sources");
       if (revision) {
@@ -431,7 +431,7 @@ ProjectArtifacts PrepareProjectInputs(Graph& graph, bool release,
     IndexSymbols(owner, options.module, *revision, *previous / "src");
     return artifacts(*revision, true);
   }
-  auto next = current.integer_at("revision").value_or(0);
+  auto next = current.IntegerAt("revision").value_or(0);
   if (next < 0 || next == std::numeric_limits<int64_t>::max()) {
     next = 0;
   }
@@ -475,7 +475,7 @@ ProjectArtifacts PrepareProjectInputs(Graph& graph, bool release,
     fs::create_directory(fresh);
     Generate(owner, options, sdk, fresh, embed, true);
   }
-  const auto signature = reuse ? *current.string_at("bindings")
+  const auto signature = reuse ? *current.StringAt("bindings")
                                : veyl_cache::TreeHash(fresh / "src");
   const bool same =
       reuse || (previous && fs::is_directory(*previous / "src") &&
@@ -484,21 +484,21 @@ ProjectArtifacts PrepareProjectInputs(Graph& graph, bool release,
   IndexSymbols(owner, options.module, fresh, src);
   AttachAndVerify(graph, sdk.package_version, src,
                   !same || !options.models.empty() ? fresh : fs::path{});
-  auto update = Json::object();
-  update.set("revision", Json::number(next));
-  update.set("sdk_version", Json::string(sdk.package_version));
-  update.set("sources",
-             Json::number(same ? *current.integer_at("sources") : next));
-  update.set("generator", Json::string(generator));
+  auto update = Json::Object();
+  update.Set("revision", Json::Number(next));
+  update.Set("sdk_version", Json::String(sdk.package_version));
+  update.Set("sources",
+             Json::Number(same ? *current.IntegerAt("sources") : next));
+  update.Set("generator", Json::String(generator));
   if (GeneratorKey(options, sdk, target, embed) != generator ||
       Inputs(owner, options, fresh, generator) != discovered) {
     throw Error("PKG0002",
                 "Veyl inputs changed during generation. Run the build again.");
   }
-  update.set("inputs", Json::string(discovered));
-  update.set("outputs", Json::string(veyl_cache::TreeHash(fresh)));
-  update.set("bindings", Json::string(signature));
-  ReplaceFileContents(pointer, update.dump());
+  update.Set("inputs", Json::String(discovered));
+  update.Set("outputs", Json::String(veyl_cache::TreeHash(fresh)));
+  update.Set("bindings", Json::String(signature));
+  ReplaceFileContents(pointer, update.Dump());
   cleanup.path.clear();
   return artifacts(fresh, false);
 }

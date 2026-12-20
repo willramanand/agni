@@ -121,7 +121,7 @@ void read_messages(Inbox& inbox) {
 }
 TransportHooks transport_hooks;
 void send(const Json& message) {
-    const auto body = message.dump();
+    const auto body = message.Dump();
     if (transport_hooks.output) {
         transport_hooks.output(body);
         return;

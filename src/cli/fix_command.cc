@@ -338,17 +338,17 @@ ParsedMigrationDiagnostics CollectMigrationDiagnostics(
   std::set<std::tuple<std::string, std::size_t, std::size_t, std::string,
                       std::string>>
       seen_deferred;
-  for (const auto& diag : diagnostics.items()) {
+  for (const auto& diag : diagnostics.Items()) {
     const auto code =
-        diag.string_at("code") ? *diag.string_at("code") : std::string();
-    const auto severity = diag.string_at("severity")
-                              ? *diag.string_at("severity")
+        diag.StringAt("code") ? *diag.StringAt("code") : std::string();
+    const auto severity = diag.StringAt("severity")
+                              ? *diag.StringAt("severity")
                               : std::string();
     const auto msg =
-        diag.string_at("message") ? *diag.string_at("message") : std::string();
+        diag.StringAt("message") ? *diag.StringAt("message") : std::string();
     const auto rule =
-        diag.string_at("rule") ? *diag.string_at("rule") : std::string();
-    const auto* explicit_mig = diag.string_at("migration_id");
+        diag.StringAt("rule") ? *diag.StringAt("rule") : std::string();
+    const auto* explicit_mig = diag.StringAt("migration_id");
     const auto* guide =
         (explicit_mig && !explicit_mig->empty())
             ? crux::diagnostic_rules::find_migration_guide(*explicit_mig)
@@ -359,24 +359,24 @@ ParsedMigrationDiagnostics CollectMigrationDiagnostics(
     if (migrate_target != "all" && diag_mig_id != migrate_target) {
       continue;
     }
-    const auto* primary_span = diag.get("primary_span");
+    const auto* primary_span = diag.Get("primary_span");
     const auto primary_file_raw =
-        (primary_span && primary_span->string_at("file"))
-            ? *primary_span->string_at("file")
+        (primary_span && primary_span->StringAt("file"))
+            ? *primary_span->StringAt("file")
             : std::string();
     const std::size_t primary_line = static_cast<std::size_t>(
-        primary_span ? primary_span->integer_at("start_line").value_or(0) : 0);
+        primary_span ? primary_span->IntegerAt("start_line").value_or(0) : 0);
     const std::size_t primary_col = static_cast<std::size_t>(
-        primary_span ? primary_span->integer_at("start_column").value_or(0)
+        primary_span ? primary_span->IntegerAt("start_column").value_or(0)
                      : 0);
 
-    const auto* fixes = diag.get("fixes");
+    const auto* fixes = diag.Get("fixes");
     bool has_any_fix = false;
     bool has_review = false;
-    if (fixes && fixes->is_array()) {
-      for (const auto& fix : fixes->items()) {
+    if (fixes && fixes->IsArray()) {
+      for (const auto& fix : fixes->Items()) {
         has_any_fix = true;
-        const auto* applicability = fix.string_at("applicability");
+        const auto* applicability = fix.StringAt("applicability");
         if (applicability && *applicability == "requires_review") {
           has_review = true;
           continue;
@@ -387,9 +387,9 @@ ParsedMigrationDiagnostics CollectMigrationDiagnostics(
                                "unsupported applicability for " +
                                    code);
         }
-        const auto* edit_list = fix.get("edits");
-        if (!edit_list || !edit_list->is_array() ||
-            edit_list->items().empty()) {
+        const auto* edit_list = fix.Get("edits");
+        if (!edit_list || !edit_list->IsArray() ||
+            edit_list->Items().empty()) {
           throw project::Error(
               "PKG0011",
               "malformed machine_applicable fix without edits for " + code);
@@ -404,12 +404,12 @@ ParsedMigrationDiagnostics CollectMigrationDiagnostics(
         std::vector<PendingResolvedEdit> pending_group;
         bool touched_workspace = false;
         bool skipped_external = false;
-        for (const auto& edit : edit_list->items()) {
-          const auto* file = edit.string_at("file");
-          const auto* repl = edit.string_at("replacement");
-          const auto* orig_sha = edit.string_at("original_sha256");
-          const auto start = edit.integer_at("start_byte");
-          const auto end = edit.integer_at("end_byte");
+        for (const auto& edit : edit_list->Items()) {
+          const auto* file = edit.StringAt("file");
+          const auto* repl = edit.StringAt("replacement");
+          const auto* orig_sha = edit.StringAt("original_sha256");
+          const auto start = edit.IntegerAt("start_byte");
+          const auto end = edit.IntegerAt("end_byte");
           if (!file || !repl || !start || !end || *start < 0 || *end < *start) {
             throw project::Error(
                 "PKG0011", "malformed diagnostic edit payload for " + code);
@@ -561,14 +561,14 @@ int FixRequest::RunMigration(const ProjectFixOptions& options,
       throw project::Error(
           "PKG0002", "cannot read diagnostics json: " + abs_diag.string());
     }
-    parsed = crux::lsp::parse_json(read.text);
+    parsed = crux::lsp::ParseJson(read.text);
   } else {
     auto checked = Check(graph, feature_sets, "1.2");
     report.compiler = std::move(checked);
-    parsed = crux::lsp::parse_json(report.compiler->out);
+    parsed = crux::lsp::ParseJson(report.compiler->out);
   }
-  const auto* diagnostics = parsed.get("diagnostics");
-  if (!diagnostics || !diagnostics->is_array()) {
+  const auto* diagnostics = parsed.Get("diagnostics");
+  if (!diagnostics || !diagnostics->IsArray()) {
     if (!report.json) {
       report.compiler.reset();
     }
@@ -654,9 +654,9 @@ int FixRequest::RunMigration(const ProjectFixOptions& options,
     if (diagnostics_json_path.empty()) {
       if (!planned_files.empty()) {
         auto recheck = Check(graph, feature_sets, "1.2");
-        const auto recheck_parsed = crux::lsp::parse_json(recheck.out);
-        const auto* recheck_diags = recheck_parsed.get("diagnostics");
-        if (!recheck_diags || !recheck_diags->is_array()) {
+        const auto recheck_parsed = crux::lsp::ParseJson(recheck.out);
+        const auto* recheck_diags = recheck_parsed.Get("diagnostics");
+        if (!recheck_diags || !recheck_diags->IsArray()) {
           throw project::Error(
               "PKG0011",
               "post-apply verification failed: invalid compiler report");
@@ -728,15 +728,15 @@ int FixRequest::RunFix(bool dry_run, const std::set<std::string>& code_filters,
   std::map<fs::path, std::vector<FixEdit>> by_file;
   auto collect_from_check = [&](const crux::ProcessOutput& checked) -> bool {
     report.compiler = checked;
-    const auto parsed = crux::lsp::parse_json(checked.out);
-    const auto* status = parsed.string_at("status");
-    const auto* diagnostics = parsed.get("diagnostics");
+    const auto parsed = crux::lsp::ParseJson(checked.out);
+    const auto* status = parsed.StringAt("status");
+    const auto* diagnostics = parsed.Get("diagnostics");
     // Strict findings still carry the same machine-applicable edits. Never
     // continue after a compiler, configuration or exception error.
     const bool only_lints =
         status && *status == "error" && diagnostics &&
-        diagnostics->is_array() && !diagnostics->items().empty() &&
-        std::all_of(diagnostics->items().begin(), diagnostics->items().end(),
+        diagnostics->IsArray() && !diagnostics->Items().empty() &&
+        std::all_of(diagnostics->Items().begin(), diagnostics->Items().end(),
                     [](const auto& d) {
                       const auto* severity = d.string_at("severity");
                       const auto* code = d.string_at("code");
@@ -745,22 +745,22 @@ int FixRequest::RunFix(bool dry_run, const std::set<std::string>& code_filters,
                               !crux::lint_rule_name(*code).empty());
                     });
     if (!status || (*status != "success" && !only_lints) || !diagnostics ||
-        !diagnostics->is_array()) {
-      if (!report.json && diagnostics && diagnostics->is_array()) {
+        !diagnostics->IsArray()) {
+      if (!report.json && diagnostics && diagnostics->IsArray()) {
         const auto p = crux::ansi_palette(report.color);
-        for (const auto& diag : diagnostics->items()) {
-          const auto* sev = diag.string_at("severity");
+        for (const auto& diag : diagnostics->Items()) {
+          const auto* sev = diag.StringAt("severity");
           if (!sev || *sev != "error") {
             continue;
           }
-          const auto* code = diag.string_at("code");
-          const auto* msg = diag.string_at("message");
-          const auto* span = diag.get("primary_span");
-          const auto* file = span ? span->string_at("file") : nullptr;
+          const auto* code = diag.StringAt("code");
+          const auto* msg = diag.StringAt("message");
+          const auto* span = diag.Get("primary_span");
+          const auto* file = span ? span->StringAt("file") : nullptr;
           const auto line =
-              span ? span->integer_at("start_line").value_or(0) : 0;
+              span ? span->IntegerAt("start_line").value_or(0) : 0;
           const auto col =
-              span ? span->integer_at("start_column").value_or(0) : 0;
+              span ? span->IntegerAt("start_column").value_or(0) : 0;
           std::cerr << (file ? *file : std::string()) << ':' << line << ':'
                     << col << ": " << p.red_bold << "error "
                     << (code ? *code : std::string()) << p.reset << ": "
@@ -774,40 +774,40 @@ int FixRequest::RunFix(bool dry_run, const std::set<std::string>& code_filters,
                   "cannot apply fixes while compilation errors exist");
       return false;
     }
-    for (const auto& diag : diagnostics->items()) {
+    for (const auto& diag : diagnostics->Items()) {
       const auto code =
-          diag.string_at("code") ? *diag.string_at("code") : std::string();
+          diag.StringAt("code") ? *diag.StringAt("code") : std::string();
       if (!code_filters.empty() && !code_filters.contains(code)) {
         continue;
       }
-      const auto* fixes = diag.get("fixes");
-      if (!fixes || !fixes->is_array()) {
+      const auto* fixes = diag.Get("fixes");
+      if (!fixes || !fixes->IsArray()) {
         continue;
       }
-      const auto msg = diag.string_at("message") ? *diag.string_at("message")
+      const auto msg = diag.StringAt("message") ? *diag.StringAt("message")
                                                  : std::string();
-      const auto* primary_span = diag.get("primary_span");
+      const auto* primary_span = diag.Get("primary_span");
       const std::size_t primary_line = static_cast<std::size_t>(
-          primary_span ? primary_span->integer_at("start_line").value_or(0)
+          primary_span ? primary_span->IntegerAt("start_line").value_or(0)
                        : 0);
       const std::size_t primary_col = static_cast<std::size_t>(
-          primary_span ? primary_span->integer_at("start_column").value_or(0)
+          primary_span ? primary_span->IntegerAt("start_column").value_or(0)
                        : 0);
-      for (const auto& fix : fixes->items()) {
-        const auto* applicability = fix.string_at("applicability");
+      for (const auto& fix : fixes->Items()) {
+        const auto* applicability = fix.StringAt("applicability");
         if (!applicability || *applicability != "machine_applicable") {
           continue;
         }
-        const auto* edit_list = fix.get("edits");
-        if (!edit_list || !edit_list->is_array()) {
+        const auto* edit_list = fix.Get("edits");
+        if (!edit_list || !edit_list->IsArray()) {
           continue;
         }
-        for (const auto& edit : edit_list->items()) {
-          const auto* file = edit.string_at("file");
-          const auto* repl = edit.string_at("replacement");
-          const auto* orig_sha = edit.string_at("original_sha256");
-          const auto start = edit.integer_at("start_byte");
-          const auto end = edit.integer_at("end_byte");
+        for (const auto& edit : edit_list->Items()) {
+          const auto* file = edit.StringAt("file");
+          const auto* repl = edit.StringAt("replacement");
+          const auto* orig_sha = edit.StringAt("original_sha256");
+          const auto start = edit.IntegerAt("start_byte");
+          const auto end = edit.IntegerAt("end_byte");
           if (!file || !repl || !start || !end || *start < 0 || *end < *start) {
             continue;
           }

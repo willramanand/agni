@@ -69,11 +69,11 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
     return;
   }
   std::cout << "{\"schema_version\":\"1.0\",\"component\":"
-            << crux::json_string(std::string(crux::tool_name))
+            << crux::JsonString(std::string(crux::tool_name))
             << ",\"tool_version\":"
                "\"" CRUX_COMPILER_VERSION "\",\"command\":"
-            << crux::json_string(command) << ",\"status\":"
-            << crux::json_string(code == 0 ? "success" : "error")
+            << crux::JsonString(command) << ",\"status\":"
+            << crux::JsonString(code == 0 ? "success" : "error")
             << ",\"exit_code\":" << code
             << ",\"offline\":" << (offline ? "true" : "false")
             << ",\"target_model\":" << crux::target_description_json(*target)
@@ -84,7 +84,7 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
       std::cout << ',';
     }
     first = false;
-    std::cout << "{\"name\":" << crux::json_string(phase.name)
+    std::cout << "{\"name\":" << crux::JsonString(phase.name)
               << ",\"milliseconds\":" << phase.milliseconds << ",\"cache_hit\":"
               << (phase.cache_hit ? (*phase.cache_hit ? "true" : "false")
                                   : "null")
@@ -94,14 +94,14 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
             << (graph ? project::RenderGraphJson(*graph) : "[]");
   if (compiler) {
     std::cout << ",\"compiler_report_json\":"
-              << crux::json_string(compiler->out)
-              << ",\"compiler_stderr\":" << crux::json_string(compiler->err)
+              << crux::JsonString(compiler->out)
+              << ",\"compiler_stderr\":" << crux::JsonString(compiler->err)
               << ",\"compiler_output_truncated\":"
               << (compiler->truncated ? "true" : "false");
   }
   if (program) {
-    std::cout << ",\"program_stdout\":" << crux::json_string(program->out)
-              << ",\"program_stderr\":" << crux::json_string(program->err)
+    std::cout << ",\"program_stdout\":" << crux::JsonString(program->out)
+              << ",\"program_stderr\":" << crux::JsonString(program->err)
               << ",\"program_output_truncated\":"
               << (program->truncated ? "true" : "false");
   }
@@ -112,12 +112,12 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
       std::cout << ',';
     }
     first = false;
-    std::cout << "{\"path\":" << crux::json_string(test.path)
+    std::cout << "{\"path\":" << crux::JsonString(test.path)
               << ",\"exit_code\":" << test.exit_code
               << ",\"compiler_report_json\":"
-              << crux::json_string(test.compiler_json)
-              << ",\"stdout\":" << crux::json_string(test.out)
-              << ",\"stderr\":" << crux::json_string(test.err)
+              << crux::JsonString(test.compiler_json)
+              << ",\"stdout\":" << crux::JsonString(test.out)
+              << ",\"stderr\":" << crux::JsonString(test.err)
               << ",\"output_truncated\":"
               << (test.output_truncated ? "true" : "false") << '}';
   }
@@ -131,21 +131,21 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
       passed += test.status == "pass" ? 1 : 0;
       skipped += test.status == "skipped" ? 1 : 0;  // L-3 (D1049)
       std::cout << (first ? "" : ",")
-                << "{\"module\":" << crux::json_string(test.module)
-                << ",\"name\":" << crux::json_string(test.name)
+                << "{\"module\":" << crux::JsonString(test.module)
+                << ",\"name\":" << crux::JsonString(test.name)
                 << ",\"expected_panic\":"
                 << (test.expected_panic.empty()
                         ? "null"
-                        : crux::json_string(test.expected_panic))
+                        : crux::JsonString(test.expected_panic))
                 << ",\"serial\":" << (test.serial ? "true" : "false")
                 << ",\"tags\":[";
       for (std::size_t ti = 0; ti < test.tags.size(); ++ti) {
-        std::cout << (ti ? "," : "") << crux::json_string(test.tags[ti]);
+        std::cout << (ti ? "," : "") << crux::JsonString(test.tags[ti]);
       }
-      std::cout << "],\"status\":" << crux::json_string(test.status)
-                << ",\"message\":" << crux::json_string(test.message)
-                << ",\"stdout\":" << crux::json_string(test.out)
-                << ",\"stderr\":" << crux::json_string(test.err) << '}';
+      std::cout << "],\"status\":" << crux::JsonString(test.status)
+                << ",\"message\":" << crux::JsonString(test.message)
+                << ",\"stdout\":" << crux::JsonString(test.out)
+                << ",\"stderr\":" << crux::JsonString(test.err) << '}';
       first = false;
     }
     std::cout << "],\"test_summary\":{\"passed\":" << passed
@@ -166,8 +166,8 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
     first = true;
     for (const auto& b : bench_cases) {
       std::cout << (first ? "" : ",")
-                << "{\"module\":" << crux::json_string(b.module)
-                << ",\"name\":" << crux::json_string(b.name)
+                << "{\"module\":" << crux::JsonString(b.module)
+                << ",\"name\":" << crux::JsonString(b.name)
                 << ",\"samples\":" << b.samples
                 << ",\"iters_per_sample\":" << b.iters_per_sample
                 << ",\"median_ns\":" << b.median_ns
@@ -185,33 +185,33 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
   if (!copied_artifacts.empty()) {
     std::cout << ",\"copied_artifacts\":[";
     for (std::size_t i = 0; i < copied_artifacts.size(); ++i) {
-      std::cout << (i ? "," : "") << crux::json_string(copied_artifacts[i]);
+      std::cout << (i ? "," : "") << crux::JsonString(copied_artifacts[i]);
     }
     std::cout << ']';
   }
   if (graph && !graph->warnings.empty()) {
     std::cout << ",\"warnings\":[";
     for (std::size_t i = 0; i < graph->warnings.size(); ++i) {
-      std::cout << (i ? "," : "") << crux::json_string(graph->warnings[i]);
+      std::cout << (i ? "," : "") << crux::JsonString(graph->warnings[i]);
     }
     std::cout << ']';
   }
   if (publish_summary) {
     std::cout
-        << ",\"publish\":{\"name\":" << crux::json_string(publish_summary->name)
-        << ",\"version\":" << crux::json_string(publish_summary->version)
-        << ",\"registry\":" << crux::json_string(publish_summary->registry)
+        << ",\"publish\":{\"name\":" << crux::JsonString(publish_summary->name)
+        << ",\"version\":" << crux::JsonString(publish_summary->version)
+        << ",\"registry\":" << crux::JsonString(publish_summary->registry)
         << ",\"archive_sha256\":"
-        << crux::json_string(publish_summary->archive_sha256)
+        << crux::JsonString(publish_summary->archive_sha256)
         << ",\"tree_blake3\":"
-        << crux::json_string(publish_summary->tree_blake3)
+        << crux::JsonString(publish_summary->tree_blake3)
         << ",\"uncompressed_bytes\":" << publish_summary->uncompressed_bytes
         << ",\"compressed_bytes\":" << publish_summary->compressed_bytes
         << ",\"dry_run\":" << (publish_summary->dry_run ? "true" : "false")
         << ",\"files\":[";
     for (std::size_t i = 0; i < publish_summary->files.size(); ++i) {
       std::cout << (i ? "," : "")
-                << crux::json_string(publish_summary->files[i]);
+                << crux::JsonString(publish_summary->files[i]);
     }
     std::cout << "]}";
   }
@@ -219,22 +219,22 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
     std::cout << ",\"owners\":[";
     for (std::size_t i = 0; i < owners_list.size(); ++i) {
       std::cout << (i ? "," : "") << "{\"github_login\":"
-                << crux::json_string(owners_list[i].first)
-                << ",\"added_at\":" << crux::json_string(owners_list[i].second)
+                << crux::JsonString(owners_list[i].first)
+                << ",\"added_at\":" << crux::JsonString(owners_list[i].second)
                 << '}';
     }
     std::cout << ']';
   }
   if (upgrade_result) {
     std::cout << ",\"upgrade\":{\"current_version\":"
-              << crux::json_string(upgrade_result->current_version)
+              << crux::JsonString(upgrade_result->current_version)
               << ",\"target_version\":"
-              << crux::json_string(upgrade_result->target_version)
-              << ",\"tag_name\":" << crux::json_string(upgrade_result->tag_name)
-              << ",\"repo\":" << crux::json_string(upgrade_result->repo)
-              << ",\"asset\":" << crux::json_string(upgrade_result->asset_name)
+              << crux::JsonString(upgrade_result->target_version)
+              << ",\"tag_name\":" << crux::JsonString(upgrade_result->tag_name)
+              << ",\"repo\":" << crux::JsonString(upgrade_result->repo)
+              << ",\"asset\":" << crux::JsonString(upgrade_result->asset_name)
               << ",\"install_root\":"
-              << crux::json_string(upgrade_result->install_root)
+              << crux::JsonString(upgrade_result->install_root)
               << ",\"check_only\":"
               << (upgrade_result->check_only ? "true" : "false")
               << ",\"update_available\":"
@@ -246,31 +246,31 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
   }
   if (migration.active) {
     std::cout << ",\"migrate_id\":"
-              << crux::json_string(migration.migrate_target)
+              << crux::JsonString(migration.migrate_target)
               << ",\"dry_run\":" << (migration.dry_run ? "true" : "false")
               << ",\"applied_files\":" << migration.files_changed
               << ",\"applied_fixes\":" << migration.edits_applied
               << ",\"verified_empty_second_diff\":"
               << (migration.verified_empty_second_diff ? "true" : "false")
-              << ",\"diff\":" << crux::json_string(migration.unified_diff)
+              << ",\"diff\":" << crux::JsonString(migration.unified_diff)
               << ",\"deferred\":[";
     for (std::size_t i = 0; i < migration.deferred.size(); ++i) {
       const auto& item = migration.deferred[i];
       std::cout << (i ? "," : "")
-                << "{\"file\":" << crux::json_string(item.file)
+                << "{\"file\":" << crux::JsonString(item.file)
                 << ",\"line\":" << item.line << ",\"column\":" << item.column
-                << ",\"code\":" << crux::json_string(item.code)
-                << ",\"rule\":" << crux::json_string(item.rule)
-                << ",\"migration_id\":" << crux::json_string(item.migration_id)
-                << ",\"guide\":" << crux::json_string(item.guide)
-                << ",\"message\":" << crux::json_string(item.message) << '}';
+                << ",\"code\":" << crux::JsonString(item.code)
+                << ",\"rule\":" << crux::JsonString(item.rule)
+                << ",\"migration_id\":" << crux::JsonString(item.migration_id)
+                << ",\"guide\":" << crux::JsonString(item.guide)
+                << ",\"message\":" << crux::JsonString(item.message) << '}';
     }
     std::cout << ']';
   }
   std::cout << ",\"diagnostics\":[";
   if (!diagnostic.empty()) {
-    std::cout << "{\"code\":" << crux::json_string(diagnostic)
-              << ",\"message\":" << crux::json_string(message) << '}';
+    std::cout << "{\"code\":" << crux::JsonString(diagnostic)
+              << ",\"message\":" << crux::JsonString(message) << '}';
   }
   std::cout << "]}\n";
 }

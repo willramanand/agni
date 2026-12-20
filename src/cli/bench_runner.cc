@@ -262,8 +262,8 @@ int RunBenchmarks(ProjectReport& report, const ProjectBuild& build,
       if (i) {
         saved << ',';
       }
-      saved << "{\"module\":" << crux::json_string(b.module)
-            << ",\"name\":" << crux::json_string(b.name)
+      saved << "{\"module\":" << crux::JsonString(b.module)
+            << ",\"name\":" << crux::JsonString(b.name)
             << ",\"samples\":" << b.samples
             << ",\"iters_per_sample\":" << b.iters_per_sample
             << ",\"median_ns\":" << b.median_ns << ",\"p95_ns\":" << b.p95_ns

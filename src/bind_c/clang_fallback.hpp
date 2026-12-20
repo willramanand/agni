@@ -839,9 +839,9 @@ class FallbackTranslator {
         jlim.max_array = 500000;
         jlim.max_members = 16384;
         jlim.max_nodes = 5000000;
-        const crux::lsp::Json tu = crux::lsp::parse_json(ast_proc.out, jlim);
-        const crux::lsp::Json* inner = tu.get("inner");
-        if (!inner || !inner->is_array()) {
+        const crux::lsp::Json tu = crux::lsp::ParseJson(ast_proc.out, jlim);
+        const crux::lsp::Json* inner = tu.Get("inner");
+        if (!inner || !inner->IsArray()) {
             throw std::runtime_error("clang AST JSON missing top-level inner array");
         }
 
@@ -1017,13 +1017,13 @@ class FallbackTranslator {
     }
 
     void update_loc_file(const crux::lsp::Json& node) {
-        const crux::lsp::Json* loc = node.get("loc");
-        if (!loc || !loc->is_object()) {
+        const crux::lsp::Json* loc = node.Get("loc");
+        if (!loc || !loc->IsObject()) {
             return;
         }
-        const crux::lsp::Json* expansion = loc->get("expansionLoc");
-        const crux::lsp::Json* target_loc = (expansion && expansion->is_object()) ? expansion : loc;
-        if (const std::string* file = target_loc->string_at("file")) {
+        const crux::lsp::Json* expansion = loc->Get("expansionLoc");
+        const crux::lsp::Json* target_loc = (expansion && expansion->IsObject()) ? expansion : loc;
+        if (const std::string* file = target_loc->StringAt("file")) {
             cur_file_ = canonical_confined_path(fs::path(*file));
         }
     }
@@ -1194,15 +1194,15 @@ class FallbackTranslator {
     }
 
     std::string fn_proto_from_node(const crux::lsp::Json& proto, std::string& reason_out) const {
-        const crux::lsp::Json* inner = proto.get("inner");
-        if (!inner || !inner->is_array() || inner->items().empty()) {
+        const crux::lsp::Json* inner = proto.Get("inner");
+        if (!inner || !inner->IsArray() || inner->Items().empty()) {
             reason_out = "function prototype missing return type";
             return {};
         }
-        const crux::lsp::Json& ret_node = inner->items()[0];
+        const crux::lsp::Json& ret_node = inner->Items()[0];
         const std::string* ret_qt = nullptr;
-        if (const crux::lsp::Json* ty = ret_node.get("type")) {
-            ret_qt = ty->string_at("qualType");
+        if (const crux::lsp::Json* ty = ret_node.Get("type")) {
+            ret_qt = ty->StringAt("qualType");
         }
         if (!ret_qt) {
             reason_out = "function prototype missing return qualType";
@@ -1213,12 +1213,12 @@ class FallbackTranslator {
             return {};
         }
         std::string out = "extern C fn(";
-        for (size_t i = 1; i < inner->items().size(); ++i) {
+        for (size_t i = 1; i < inner->Items().size(); ++i) {
             if (i > 1) {
                 out += ", ";
             }
-            const crux::lsp::Json* pty = inner->items()[i].get("type");
-            const std::string* pqt = pty ? pty->string_at("qualType") : nullptr;
+            const crux::lsp::Json* pty = inner->Items()[i].Get("type");
+            const std::string* pqt = pty ? pty->StringAt("qualType") : nullptr;
             if (!pqt) {
                 reason_out = "function prototype parameter missing type";
                 return {};
@@ -1237,18 +1237,18 @@ class FallbackTranslator {
     }
 
     void collect_ast(const crux::lsp::Json& nodes) {
-        for (const crux::lsp::Json& node : nodes.items()) {
-            if (!node.is_object()) {
+        for (const crux::lsp::Json& node : nodes.Items()) {
+            if (!node.IsObject()) {
                 continue;
             }
             update_loc_file(node);
-            if (node.get("isImplicit") && node.get("isImplicit")->as_boolean()) {
+            if (node.Get("isImplicit") && node.Get("isImplicit")->AsBoolean()) {
                 continue;
             }
             if (!cur_is_bound()) {
                 continue;
             }
-            const std::string* kind = node.string_at("kind");
+            const std::string* kind = node.StringAt("kind");
             if (!kind) {
                 continue;
             }
@@ -1265,19 +1265,19 @@ class FallbackTranslator {
     }
 
     void handle_record(const crux::lsp::Json& node, std::string_view typedef_alias = {}) {
-        const std::string* name_ptr = node.string_at("name");
+        const std::string* name_ptr = node.StringAt("name");
         const std::string name = (!typedef_alias.empty()) ? std::string(typedef_alias)
                                                           : (name_ptr ? *name_ptr : std::string{});
         if (name.empty()) {
-            if (const std::string* id_ptr = node.string_at("id")) {
+            if (const std::string* id_ptr = node.StringAt("id")) {
                 anon_records_.emplace(*id_ptr, node);
             }
             return;
         }
-        const std::string* tag = node.string_at("tagUsed");
+        const std::string* tag = node.StringAt("tagUsed");
         const std::string tag_kw = (tag && *tag == "union") ? "union" : "struct";
         const bool is_def =
-            node.get("completeDefinition") && node.get("completeDefinition")->as_boolean();
+            node.Get("completeDefinition") && node.Get("completeDefinition")->AsBoolean();
         if (!is_def) {
             if (!complete_records_.contains(name) &&
                 std::find(opaque_order_.begin(), opaque_order_.end(), name) ==
@@ -1296,9 +1296,9 @@ class FallbackTranslator {
             os << " impl Copy";
         }
         os << " {\n";
-        if (const crux::lsp::Json* inner = node.get("inner"); inner && inner->is_array()) {
-            for (const crux::lsp::Json& member : inner->items()) {
-                const std::string* mkind = member.string_at("kind");
+        if (const crux::lsp::Json* inner = node.Get("inner"); inner && inner->IsArray()) {
+            for (const crux::lsp::Json& member : inner->Items()) {
+                const std::string* mkind = member.StringAt("kind");
                 if (!mkind) {
                     continue;
                 }
@@ -1309,13 +1309,13 @@ class FallbackTranslator {
                 if (*mkind != "FieldDecl") {
                     continue;
                 }
-                if (member.get("isBitfield") && member.get("isBitfield")->as_boolean()) {
+                if (member.Get("isBitfield") && member.Get("isBitfield")->AsBoolean()) {
                     add_skip(tag_kw, name, "bit-field records unsupported in clang AST fallback");
                     return;
                 }
-                const std::string* fname = member.string_at("name");
-                const crux::lsp::Json* fty = member.get("type");
-                const std::string* fqt = fty ? fty->string_at("qualType") : nullptr;
+                const std::string* fname = member.StringAt("name");
+                const crux::lsp::Json* fty = member.Get("type");
+                const std::string* fqt = fty ? fty->StringAt("qualType") : nullptr;
                 if (!fname || fname->empty() || !fqt) {
                     add_skip(tag_kw, name, "anonymous or untyped record member");
                     return;
@@ -1336,11 +1336,11 @@ class FallbackTranslator {
     }
 
     void handle_enum(const crux::lsp::Json& node) {
-        const std::string* name_ptr = node.string_at("name");
+        const std::string* name_ptr = node.StringAt("name");
         const std::string raw_name = name_ptr ? *name_ptr : "";
         std::string underlying = windows_ ? "c_int" : "c_uint";
-        if (const crux::lsp::Json* fut = node.get("fixedUnderlyingType")) {
-            if (const std::string* fqt = fut->string_at("qualType")) {
+        if (const crux::lsp::Json* fut = node.Get("fixedUnderlyingType")) {
+            if (const std::string* fqt = fut->StringAt("qualType")) {
                 std::string r;
                 const std::string mapped = map_qual_type(*fqt, false, r);
                 if (!mapped.empty()) {
@@ -1350,20 +1350,20 @@ class FallbackTranslator {
         }
         std::vector<std::pair<std::string, std::string>> entries;
         int64_t next_val = 0;
-        if (const crux::lsp::Json* inner = node.get("inner"); inner && inner->is_array()) {
-            for (const crux::lsp::Json& ec : inner->items()) {
-                const std::string* ekind = ec.string_at("kind");
+        if (const crux::lsp::Json* inner = node.Get("inner"); inner && inner->IsArray()) {
+            for (const crux::lsp::Json& ec : inner->Items()) {
+                const std::string* ekind = ec.StringAt("kind");
                 if (!ekind || *ekind != "EnumConstantDecl") {
                     continue;
                 }
-                const std::string* ename = ec.string_at("name");
+                const std::string* ename = ec.StringAt("name");
                 if (!ename || ename->empty()) {
                     continue;
                 }
                 std::string val_text = std::to_string(next_val);
-                if (const crux::lsp::Json* c_inner = ec.get("inner");
-                    c_inner && c_inner->is_array() && !c_inner->items().empty()) {
-                    if (const std::string* ev = c_inner->items()[0].string_at("value")) {
+                if (const crux::lsp::Json* c_inner = ec.Get("inner");
+                    c_inner && c_inner->IsArray() && !c_inner->Items().empty()) {
+                    if (const std::string* ev = c_inner->Items()[0].StringAt("value")) {
                         val_text = *ev;
                         int64_t parsed = 0;
                         const auto [p, err] =
@@ -1414,29 +1414,29 @@ class FallbackTranslator {
     }
 
     void handle_typedef(const crux::lsp::Json& node) {
-        const std::string* name_ptr = node.string_at("name");
-        const crux::lsp::Json* ty = node.get("type");
-        const std::string* qt = ty ? ty->string_at("qualType") : nullptr;
+        const std::string* name_ptr = node.StringAt("name");
+        const crux::lsp::Json* ty = node.Get("type");
+        const std::string* qt = ty ? ty->StringAt("qualType") : nullptr;
         if (!name_ptr || name_ptr->empty() || !qt) {
             return;
         }
         const std::string raw_name = *name_ptr;
         const std::string cname = fb_crux_name(raw_name);
         // Check PointerType -> ParenType -> FunctionProtoType inside `inner` for fn pointers.
-        if (const crux::lsp::Json* inner = node.get("inner");
-            inner && inner->is_array() && !inner->items().empty()) {
-            const crux::lsp::Json* cur = &inner->items()[0];
-            if (cur->string_at("kind") && *cur->string_at("kind") == "PointerType") {
-                if (const crux::lsp::Json* pi = cur->get("inner");
-                    pi && pi->is_array() && !pi->items().empty()) {
-                    const crux::lsp::Json* p0 = &pi->items()[0];
-                    if (p0->string_at("kind") && *p0->string_at("kind") == "ParenType") {
-                        if (const crux::lsp::Json* ppi = p0->get("inner");
-                            ppi && ppi->is_array() && !ppi->items().empty() &&
-                            ppi->items()[0].string_at("kind") &&
-                            *ppi->items()[0].string_at("kind") == "FunctionProtoType") {
+        if (const crux::lsp::Json* inner = node.Get("inner");
+            inner && inner->IsArray() && !inner->Items().empty()) {
+            const crux::lsp::Json* cur = &inner->Items()[0];
+            if (cur->StringAt("kind") && *cur->StringAt("kind") == "PointerType") {
+                if (const crux::lsp::Json* pi = cur->Get("inner");
+                    pi && pi->IsArray() && !pi->Items().empty()) {
+                    const crux::lsp::Json* p0 = &pi->Items()[0];
+                    if (p0->StringAt("kind") && *p0->StringAt("kind") == "ParenType") {
+                        if (const crux::lsp::Json* ppi = p0->Get("inner");
+                            ppi && ppi->IsArray() && !ppi->Items().empty() &&
+                            ppi->Items()[0].StringAt("kind") &&
+                            *ppi->Items()[0].StringAt("kind") == "FunctionProtoType") {
                             std::string reason;
-                            const std::string fn_sig = fn_proto_from_node(ppi->items()[0], reason);
+                            const std::string fn_sig = fn_proto_from_node(ppi->Items()[0], reason);
                             if (fn_sig.empty()) {
                                 add_skip("typedef", raw_name, reason);
                                 return;
@@ -1453,12 +1453,12 @@ class FallbackTranslator {
         }
 
         // Bind `typedef struct { ... } Name;` anonymous record if inner RecordType refers to one.
-        if (const crux::lsp::Json* inner = node.get("inner");
-            inner && inner->is_array() && !inner->items().empty()) {
-            const crux::lsp::Json& first = inner->items()[0];
-            if (first.string_at("kind") && *first.string_at("kind") == "RecordType") {
-                if (const crux::lsp::Json* decl = first.get("decl")) {
-                    if (const std::string* did = decl->string_at("id")) {
+        if (const crux::lsp::Json* inner = node.Get("inner");
+            inner && inner->IsArray() && !inner->Items().empty()) {
+            const crux::lsp::Json& first = inner->Items()[0];
+            if (first.StringAt("kind") && *first.StringAt("kind") == "RecordType") {
+                if (const crux::lsp::Json* decl = first.Get("decl")) {
+                    if (const std::string* did = decl->StringAt("id")) {
                         if (const auto anon_it = anon_records_.find(*did);
                             anon_it != anon_records_.end()) {
                             handle_record(anon_it->second, raw_name);
@@ -1498,28 +1498,28 @@ class FallbackTranslator {
     }
 
     void handle_function(const crux::lsp::Json& node) {
-        const std::string* name_ptr = node.string_at("name");
+        const std::string* name_ptr = node.StringAt("name");
         if (!name_ptr || name_ptr->empty()) {
             return;
         }
         const std::string raw_name = *name_ptr;
-        if (const std::string* sc = node.string_at("storageClass"); sc && *sc == "static") {
+        if (const std::string* sc = node.StringAt("storageClass"); sc && *sc == "static") {
             add_skip("function", raw_name, "no external linkage (static / inline)");
             return;
         }
-        if (node.get("inline") && node.get("inline")->as_boolean()) {
+        if (node.Get("inline") && node.Get("inline")->AsBoolean()) {
             add_skip("function", raw_name, "no external linkage (static / inline)");
             return;
         }
-        if (node.get("variadic") && node.get("variadic")->as_boolean()) {
+        if (node.Get("variadic") && node.Get("variadic")->AsBoolean()) {
             add_skip("function", raw_name, "variadic functions are not supported by bind-c");
             return;
         }
         if (!seen_fns_.insert(raw_name).second) {
             return;
         }
-        const crux::lsp::Json* ty = node.get("type");
-        const std::string* qt = ty ? ty->string_at("qualType") : nullptr;
+        const crux::lsp::Json* ty = node.Get("type");
+        const std::string* qt = ty ? ty->StringAt("qualType") : nullptr;
         if (!qt) {
             add_skip("function", raw_name, "missing function type spelling");
             return;
@@ -1544,15 +1544,15 @@ class FallbackTranslator {
             return;
         }
         std::vector<std::pair<std::string, std::string>> params;
-        if (const crux::lsp::Json* inner = node.get("inner"); inner && inner->is_array()) {
+        if (const crux::lsp::Json* inner = node.Get("inner"); inner && inner->IsArray()) {
             size_t arg_idx = 0;
-            for (const crux::lsp::Json& child : inner->items()) {
-                if (!child.string_at("kind") || *child.string_at("kind") != "ParmVarDecl") {
+            for (const crux::lsp::Json& child : inner->Items()) {
+                if (!child.StringAt("kind") || *child.StringAt("kind") != "ParmVarDecl") {
                     continue;
                 }
-                const std::string* pname = child.string_at("name");
-                const crux::lsp::Json* pty = child.get("type");
-                const std::string* pqt = pty ? pty->string_at("qualType") : nullptr;
+                const std::string* pname = child.StringAt("name");
+                const crux::lsp::Json* pty = child.Get("type");
+                const std::string* pqt = pty ? pty->StringAt("qualType") : nullptr;
                 if (!pqt) {
                     add_skip("function", raw_name, "parameter missing type");
                     return;

@@ -33,12 +33,12 @@ std::string TargetCapabilities() {
       result += ',';
     }
     result +=
-        description + ",\"triple\":" + json_string(ordered[i]->llvm_triple) +
+        description + ",\"triple\":" + JsonString(ordered[i]->llvm_triple) +
         ",\"code_generation\":" +
-        json_string(native_target_available(*ordered[i]) ? "host_only"
+        JsonString(native_target_available(*ordered[i]) ? "host_only"
                                                          : "codegen_only") +
         ",\"native_execution\":" +
-        json_string(native_target_available(*ordered[i])
+        JsonString(native_target_available(*ordered[i])
                         ? "available_requires_host_C_toolchain"
                         : "unavailable") +
         ",\"standard_library\":\"source_modules\"}";
@@ -54,7 +54,7 @@ void PrintCapabilities(const TargetDescription& selected) {
                "\",\"language_version\":\"" CRUX_LANGUAGE_VERSION
                "\",\"syntax_addendum_version\":\"" CRUX_SYNTAX_ADDENDUM_VERSION
                "\",\"llvm_version\":\"" CRUX_LLVM_VERSION "\",\"host\":"
-            << json_string(host_target().name)
+            << JsonString(host_target().name)
             << ",\"formatter\":{\"command\":\"agni "
                "fmt\",\"engine\":\"shared_frontend\","
                "\"syntax\":\"implemented_parser_subset\",\"semantic_checking\":"

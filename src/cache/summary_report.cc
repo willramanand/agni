@@ -37,7 +37,7 @@ std::string HistogramJson(const Histogram& counts) {
     if (out.size() > 1) {
       out += ',';
     }
-    out += json_string(std::string(name)) + ":" + std::to_string(count);
+    out += JsonString(std::string(name)) + ":" + std::to_string(count);
   }
   return out + "}";
 }

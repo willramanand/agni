@@ -60,14 +60,14 @@ class LineIndex {
             units += utf8 ? width : (width == 4 ? 2 : 1);
             at += width;
         }
-        return Json::object()
-            .set("line", Json::number(static_cast<int64_t>(line)))
-            .set("character", Json::number(static_cast<int64_t>(units)));
+        return Json::Object()
+            .Set("line", Json::Number(static_cast<int64_t>(line)))
+            .Set("character", Json::Number(static_cast<int64_t>(units)));
     }
     Json range(Span span, bool utf8) const {
-        return Json::object()
-            .set("start", position(span.start, utf8))
-            .set("end", position(std::max(span.start, span.end), utf8));
+        return Json::Object()
+            .Set("start", position(span.start, utf8))
+            .Set("end", position(std::max(span.start, span.end), utf8));
     }
     // Clamps past-the-end lines/characters and rounds positions inside a scalar down.
     size_t offset(int64_t line, int64_t character, bool utf8) const {
@@ -93,11 +93,11 @@ class LineIndex {
         return at;
     }
     std::optional<size_t> offset(const Json* position, bool utf8) const {
-        if (!position || !position->is_object()) {
+        if (!position || !position->IsObject()) {
             return {};
         }
-        const auto line = position->integer_at("line");
-        const auto character = position->integer_at("character");
+        const auto line = position->IntegerAt("line");
+        const auto character = position->IntegerAt("character");
         if (!line || !character) {
             return {};
         }

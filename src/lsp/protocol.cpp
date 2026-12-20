@@ -3,78 +3,78 @@
 
 namespace crux::lsp {
 Json error_response(const Json& id, int code, const std::string& message) {
-    return Json::object()
-        .set("jsonrpc", Json::string("2.0"))
-        .set("id", id)
-        .set("error",
-             Json::object().set("code", Json::number(code)).set("message", Json::string(message)));
+    return Json::Object()
+        .Set("jsonrpc", Json::String("2.0"))
+        .Set("id", id)
+        .Set("error",
+             Json::Object().Set("code", Json::Number(code)).Set("message", Json::String(message)));
 }
 Json result_response(const Json& id, Json result) {
-    return Json::object()
-        .set("jsonrpc", Json::string("2.0"))
-        .set("id", id)
-        .set("result", std::move(result));
+    return Json::Object()
+        .Set("jsonrpc", Json::String("2.0"))
+        .Set("id", id)
+        .Set("result", std::move(result));
 }
 Json notification(const std::string& method, Json params) {
-    return Json::object()
-        .set("jsonrpc", Json::string("2.0"))
-        .set("method", Json::string(method))
-        .set("params", std::move(params));
+    return Json::Object()
+        .Set("jsonrpc", Json::String("2.0"))
+        .Set("method", Json::String(method))
+        .Set("params", std::move(params));
 }
 void show_message(int type, const std::string& message) {
     send(notification(
         "window/showMessage",
-        Json::object().set("type", Json::number(type)).set("message", Json::string(message))));
+        Json::Object().Set("type", Json::Number(type)).Set("message", Json::String(message))));
 }
 const std::string* target_setting(const Json* settings) {
-    if (!settings || !settings->is_object()) {
+    if (!settings || !settings->IsObject()) {
         return nullptr;
     }
-    if (const auto* flat = settings->string_at("agni.target")) {
+    if (const auto* flat = settings->StringAt("agni.target")) {
         return flat;
     }
-    if (const auto* agni = settings->get("agni"); agni && agni->is_object()) {
-        if (const auto* nested = agni->string_at("target")) {
+    if (const auto* agni = settings->Get("agni"); agni && agni->IsObject()) {
+        if (const auto* nested = agni->StringAt("target")) {
             return nested;
         }
     }
-    return settings->string_at("target");
+    return settings->StringAt("target");
 }
 bool testing_setting(const Json* settings) {
-    if (!settings || !settings->is_object()) {
+    if (!settings || !settings->IsObject()) {
         return false;
     }
-    if (const auto* flat = settings->get("agni.testing")) {
-        return flat->as_boolean();
+    if (const auto* flat = settings->Get("agni.testing")) {
+        return flat->AsBoolean();
     }
-    if (const auto* agni = settings->get("agni"); agni && agni->is_object()) {
-        if (const auto* nested = agni->get("testing")) {
-            return nested->as_boolean();
+    if (const auto* agni = settings->Get("agni"); agni && agni->IsObject()) {
+        if (const auto* nested = agni->Get("testing")) {
+            return nested->AsBoolean();
         }
     }
     return false;
 }
 std::optional<bool> inlay_hint_setting(const Json* settings, const std::string& key) {
-    if (!settings || !settings->is_object()) {
+    if (!settings || !settings->IsObject()) {
         return {};
     }
     const auto boolean = [](const Json* value) -> std::optional<bool> {
-        if (value && value->is_boolean()) {
-            return value->as_boolean();
+        if (value && value->IsBoolean()) {
+            return value->AsBoolean();
         }
         return {};
     };
-    if (const auto flat = boolean(settings->get("agni.inlayHints." + key))) {
+    if (const auto flat = boolean(settings->Get("agni.inlayHints." + key))) {
         return flat;
     }
-    if (const auto* agni = settings->get("agni"); agni && agni->is_object()) {
-        if (const auto* nested = agni->get("inlayHints"); nested && nested->is_object()) {
-            if (const auto result = boolean(nested->get(key))) {
+    if (const auto* agni = settings->Get("agni"); agni && agni->IsObject()) {
+        if (const auto* nested = agni->Get("inlayHints"); nested && nested->IsObject()) {
+            if (const auto result = boolean(nested->Get(key))) {
                 return result;
             }
         }
     }
-    const auto* hints = settings->get("inlayHints");
-    return hints && hints->is_object() ? boolean(hints->get(key)) : std::nullopt;
+    const auto* hints = settings->Get("inlayHints");
+    return hints && hints->IsObject() ? boolean(hints->Get(key)) : std::nullopt;
 }
 } // namespace crux::lsp

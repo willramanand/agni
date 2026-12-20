@@ -4182,7 +4182,7 @@ std::string layout_report(const Program& program) {
                            ",\"bit_width\":" + std::to_string(place.bit_width);
                 }
                 fields += std::string(fields.empty() ? "" : ",") +
-                          "{\"name\":" + json_string(field.name) +
+                          "{\"name\":" + JsonString(field.name) +
                           ",\"offset\":" + std::to_string(place.offset) + bits +
                           ",\"size\":" + std::to_string(place.storage.size) +
                           ",\"align\":" + std::to_string(place.storage.align) + "}";
@@ -4191,7 +4191,7 @@ std::string layout_report(const Program& program) {
                                : structure.c_layout ? "c struct"
                                : structure.distinct ? "distinct"
                                                     : "struct";
-            records[key] = "{\"name\":" + json_string(key) + ",\"kind\":\"" + kind +
+            records[key] = "{\"name\":" + JsonString(key) + ",\"kind\":\"" + kind +
                            "\",\"size\":" + std::to_string(whole.size) +
                            ",\"align\":" + std::to_string(whole.align) + ",\"fields\":[" + fields +
                            "]}";

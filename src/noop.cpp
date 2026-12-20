@@ -130,10 +130,10 @@ std::string Timings::json(bool llvm_loaded) const {
     size_t i = 0;
     std::string nested;
     for (const auto& [name, ms] : stages) {
-        out << (i++ ? "," : "") << json_string(name) << ':' << ms;
+        out << (i++ ? "," : "") << JsonString(name) << ':' << ms;
         if (nested_stage(name)) {
             // Listed so readers sum the top-level stages without copying nested_stage().
-            nested += (nested.empty() ? "" : ",") + json_string(name);
+            nested += (nested.empty() ? "" : ",") + JsonString(name);
         } else {
             timed += ms;
         }
@@ -601,7 +601,7 @@ std::vector<std::string> buildable_sanitizers(const TargetDescription& target) {
 std::string sanitizers_json(const TargetDescription& target) {
     std::string json = "[";
     for (const auto& set : buildable_sanitizers(target)) {
-        json += (json.size() > 1 ? "," : "") + json_string(set);
+        json += (json.size() > 1 ? "," : "") + JsonString(set);
     }
     return json + "]";
 }

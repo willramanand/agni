@@ -602,15 +602,15 @@ Json Server::code_actions(Document& document, const Json& params) {
     auto* analysis = current(document);
     // A syntax error (E0006) leaves no program: its text-only fixes still apply.
     if (!analysis || !analysis->source) {
-        return Json::array();
+        return Json::Array();
     }
     const auto& source = *analysis->source;
     const auto& text = source.text;
     const LineIndex lines(text);
-    const auto* range = params.get("range");
-    const auto from = lines.offset(range->get("start"), utf8);
-    const auto to = lines.offset(range->get("end"), utf8);
-    auto actions = Json::array();
+    const auto* range = params.Get("range");
+    const auto from = lines.offset(range->Get("start"), utf8);
+    const auto to = lines.offset(range->Get("end"), utf8);
+    auto actions = Json::Array();
     if (!from || !to || *to < *from) {
         return actions;
     }
@@ -632,46 +632,46 @@ Json Server::code_actions(Document& document, const Json& params) {
         Json version;
         if (auto open = documents.find(key); open != documents.end()) {
             uri = open->second.uri;
-            version = Json::number(open->second.version);
+            version = Json::Number(open->second.version);
         }
         const LineIndex file_lines(file_text);
-        auto list = Json::array();
+        auto list = Json::Array();
         for (auto& [span, replacement] : edits) {
-            list.push(Json::object()
-                          .set("range", file_lines.range(span, utf8))
-                          .set("newText", Json::string(std::move(replacement))));
+            list.Push(Json::Object()
+                          .Set("range", file_lines.range(span, utf8))
+                          .Set("newText", Json::String(std::move(replacement))));
         }
         // A client without workspaceEdit.documentChanges gets the unversioned `changes` map
         // (uri -> edits), as rename answers (D346, D355).
         Json edit;
         if (document_changes) {
-            auto change = Json::object()
-                              .set("textDocument", Json::object()
-                                                       .set("uri", Json::string(std::move(uri)))
-                                                       .set("version", std::move(version)))
-                              .set("edits", std::move(list));
-            edit = Json::object().set("documentChanges", Json::array().push(std::move(change)));
+            auto change = Json::Object()
+                              .Set("textDocument", Json::Object()
+                                                       .Set("uri", Json::String(std::move(uri)))
+                                                       .Set("version", std::move(version)))
+                              .Set("edits", std::move(list));
+            edit = Json::Object().Set("documentChanges", Json::Array().Push(std::move(change)));
         } else {
             edit =
-                Json::object().set("changes", Json::object().set(std::move(uri), std::move(list)));
+                Json::Object().Set("changes", Json::Object().Set(std::move(uri), std::move(list)));
         }
-        auto item = Json::object()
-                        .set("title", Json::string(std::move(title)))
-                        .set("kind", Json::string("quickfix"))
-                        .set("edit", std::move(edit));
+        auto item = Json::Object()
+                        .Set("title", Json::String(std::move(title)))
+                        .Set("kind", Json::String("quickfix"))
+                        .Set("edit", std::move(edit));
         if (preferred) {
-            item.set("isPreferred", Json::boolean(true));
+            item.Set("isPreferred", Json::Boolean(true));
         }
-        actions.push(std::move(item));
+        actions.Push(std::move(item));
     };
     // A quick fix that is a client command (no edit).
     const auto action_command = [&](std::string title, std::string command) {
-        actions.push(Json::object()
-                         .set("title", Json::string(title))
-                         .set("kind", Json::string("quickfix"))
-                         .set("command", Json::object()
-                                             .set("title", Json::string(std::move(title)))
-                                             .set("command", Json::string(std::move(command)))));
+        actions.Push(Json::Object()
+                         .Set("title", Json::String(title))
+                         .Set("kind", Json::String("quickfix"))
+                         .Set("command", Json::Object()
+                                             .Set("title", Json::String(std::move(title)))
+                                             .Set("command", Json::String(std::move(command)))));
     };
     ReviewedEdits reviewed(source.path, document.text);
     for (const auto& diagnostic : source.diagnostics) {

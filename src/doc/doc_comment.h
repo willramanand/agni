@@ -31,14 +31,14 @@ struct DocBlock {
   Span span;
   size_t target;
 };
-std::vector<DocBlock> doc_blocks(const std::string& text,
+std::vector<DocBlock> DocBlocks(const std::string& text,
                                  const std::vector<Trivia>& trivia);
 
 // Sets `doc` on the module (block above `module x;`) and on every fn, method,
 // const, type alias, struct, field, enum, variant and global whose first token
 // sits directly below a block. Returns a W0701 warning per block that attaches
 // to nothing (not followed by an item).
-std::vector<Diagnostic> attach_doc_comments(const Source& source,
+std::vector<Diagnostic> AttachDocComments(const Source& source,
                                             const std::vector<Token>& tokens,
                                             const std::vector<Trivia>& trivia,
                                             Module& module);
@@ -60,7 +60,7 @@ struct DocComment {
 // Splits the block at `span` of `text` (as found by doc_blocks) into body +
 // tags. A line starting with `@` inside a ``` fence is body / tag text, not a
 // tag.
-DocComment parse_doc_comment(std::string_view text, Span span);
+DocComment ParseDocComment(std::string_view text, Span span);
 
 // One `@example` doc-test (history.md#crux-doc "`@example` doc-tests"): the
 // first ```agni fence after the tag, before the next tag. `attrs` = tag
@@ -72,14 +72,14 @@ struct DocExample {
   size_t fence;  // byte offset of the opening ```agni line
 };
 // An `@example` with no ```agni fence yields nothing.
-std::vector<DocExample> doc_examples(std::string_view text, Span span);
+std::vector<DocExample> DocExamples(std::string_view text, Span span);
 // Info string of a fence line: `line` with leading spaces / tabs, the backtick
 // run and surrounding whitespace removed (`  ``` agni run` -> `agni run`).
 // Empty when `line` is no ``` fence.
-std::string_view fence_info(std::string_view line);
+std::string_view FenceInfo(std::string_view line);
 // `agni` or `agni attrs`: the info of a fence doc_examples runs.
-bool agni_info(std::string_view info);
-std::string summary_of(std::string_view body);
+bool AgniInfo(std::string_view info);
+std::string SummaryOf(std::string_view body);
 
 }  // namespace crux::doc
 

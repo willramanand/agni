@@ -287,10 +287,10 @@ bool native_target_available(const TargetDescription& target) {
 }
 std::string target_description_json(const TargetDescription& target) {
     std::ostringstream output;
-    output << "{\"name\":" << json_string(target.name) << ",\"os\":" << json_string(target.os)
-           << ",\"arch\":" << json_string(target.arch) << ",\"abi\":" << json_string(target.abi)
-           << ",\"environment\":" << json_string(target.environment)
-           << ",\"llvm_triple\":" << json_string(target.llvm_triple)
+    output << "{\"name\":" << JsonString(target.name) << ",\"os\":" << JsonString(target.os)
+           << ",\"arch\":" << JsonString(target.arch) << ",\"abi\":" << JsonString(target.abi)
+           << ",\"environment\":" << JsonString(target.environment)
+           << ",\"llvm_triple\":" << JsonString(target.llvm_triple)
            << ",\"pointer_bits\":" << target.pointer_bits << ",\"families\":[";
     if (target.family("posix")) {
         output << "\"posix\"";

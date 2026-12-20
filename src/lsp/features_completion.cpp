@@ -1392,9 +1392,9 @@ std::vector<Candidate> annotation_candidates(const Program& program, const Unit&
 Json Server::completion(Document& document, const Json& params) {
     const auto& text = document.text;
     const LineIndex lines(text);
-    const auto offset = lines.offset(params.get("position"), utf8);
+    const auto offset = lines.offset(params.Get("position"), utf8);
     auto empty =
-        Json::object().set("isIncomplete", Json::boolean(false)).set("items", Json::array());
+        Json::Object().Set("isIncomplete", Json::Boolean(false)).Set("items", Json::Array());
     if (!offset) {
         return empty;
     }
@@ -1430,25 +1430,25 @@ Json Server::completion(Document& document, const Json& params) {
         if (!base || !base->program || base->program->units.empty()) {
             return empty;
         }
-        auto items = Json::array();
+        auto items = Json::Array();
         for (auto& candidate : annotation_candidates(*base->program, *base->program->units.front(),
                                                      ann->first, ann->second)) {
-            auto item = Json::object()
-                            .set("label", Json::string(candidate.label))
-                            .set("kind", Json::number(candidate.kind))
-                            .set("sortText",
-                                 Json::string(std::string(1, candidate.group) + candidate.label))
-                            .set("detail", Json::string(candidate.detail));
+            auto item = Json::Object()
+                            .Set("label", Json::String(candidate.label))
+                            .Set("kind", Json::Number(candidate.kind))
+                            .Set("sortText",
+                                 Json::String(std::string(1, candidate.group) + candidate.label))
+                            .Set("detail", Json::String(candidate.detail));
             if (!candidate.documentation.empty()) {
-                item.set("documentation", Json::object()
-                                              .set("kind", Json::string("markdown"))
-                                              .set("value", Json::string(candidate.documentation)));
+                item.Set("documentation", Json::Object()
+                                              .Set("kind", Json::String("markdown"))
+                                              .Set("value", Json::String(candidate.documentation)));
             }
-            items.push(std::move(item));
+            items.Push(std::move(item));
         }
-        return Json::object()
-            .set("isIncomplete", Json::boolean(false))
-            .set("items", std::move(items));
+        return Json::Object()
+            .Set("isIncomplete", Json::Boolean(false))
+            .Set("items", std::move(items));
     }
     // IS1 C3: a conformance list / statement interface or `fn S.` method name, answered from
     // the current analysis (no probe: the slot is item-level text the checker skips).
@@ -1460,18 +1460,18 @@ Json Server::completion(Document& document, const Json& params) {
         if (!base || !base->program || base->program->units.empty()) {
             return empty;
         }
-        auto items = Json::array();
+        auto items = Json::Array();
         for (auto& candidate : conformance_candidates(*base, slot, slot_owner)) {
-            items.push(Json::object()
-                           .set("label", Json::string(candidate.label))
-                           .set("kind", Json::number(candidate.kind))
-                           .set("sortText",
-                                Json::string(std::string(1, candidate.group) + candidate.label))
-                           .set("detail", Json::string(candidate.detail)));
+            items.Push(Json::Object()
+                           .Set("label", Json::String(candidate.label))
+                           .Set("kind", Json::Number(candidate.kind))
+                           .Set("sortText",
+                                Json::String(std::string(1, candidate.group) + candidate.label))
+                           .Set("detail", Json::String(candidate.detail)));
         }
-        return Json::object()
-            .set("isIncomplete", Json::boolean(false))
-            .set("items", std::move(items));
+        return Json::Object()
+            .Set("isIncomplete", Json::Boolean(false))
+            .Set("items", std::move(items));
     }
     // Probe analyses (D207): a text that already spells the probe gets scope completion only.
     std::shared_ptr<Analysis> analyzed;
@@ -1690,41 +1690,41 @@ Json Server::completion(Document& document, const Json& params) {
         candidates.resize(max_completion_items);
         ++stats.truncated_responses;
     }
-    auto items = Json::array();
+    auto items = Json::Array();
     const LineIndex edit_lines(text);
     for (auto& candidate : candidates) {
         auto item =
-            Json::object()
-                .set("label", Json::string(candidate.label))
-                .set("kind", Json::number(candidate.kind))
-                .set("sortText", Json::string(std::string(1, candidate.group) + candidate.label));
+            Json::Object()
+                .Set("label", Json::String(candidate.label))
+                .Set("kind", Json::Number(candidate.kind))
+                .Set("sortText", Json::String(std::string(1, candidate.group) + candidate.label));
         if (!candidate.detail.empty()) {
-            item.set("detail", Json::string(std::move(candidate.detail)));
+            item.Set("detail", Json::String(std::move(candidate.detail)));
         }
         if (!candidate.documentation.empty()) {
-            item.set("documentation", Json::object()
-                                          .set("kind", Json::string("markdown"))
-                                          .set("value", Json::string(candidate.documentation)));
+            item.Set("documentation", Json::Object()
+                                          .Set("kind", Json::String("markdown"))
+                                          .Set("value", Json::String(candidate.documentation)));
         }
         if (!candidate.snippet.empty()) {
-            item.set("insertText", Json::string(std::move(candidate.snippet)));
-            item.set("insertTextFormat", Json::number(2));
+            item.Set("insertText", Json::String(std::move(candidate.snippet)));
+            item.Set("insertTextFormat", Json::Number(2));
         } else if (!candidate.insert.empty()) {
-            item.set("filterText", Json::string(candidate.label));
-            item.set("insertText", Json::string(std::move(candidate.insert)));
+            item.Set("filterText", Json::String(candidate.label));
+            item.Set("insertText", Json::String(std::move(candidate.insert)));
         }
         if (!candidate.import_line.empty()) {
             const Span at{candidate.import_at, candidate.import_at};
-            item.set("additionalTextEdits",
-                     Json::array().push(
-                         Json::object()
-                             .set("range", edit_lines.range(at, utf8))
-                             .set("newText", Json::string(std::move(candidate.import_line)))));
+            item.Set("additionalTextEdits",
+                     Json::Array().Push(
+                         Json::Object()
+                             .Set("range", edit_lines.range(at, utf8))
+                             .Set("newText", Json::String(std::move(candidate.import_line)))));
         }
-        items.push(std::move(item));
+        items.Push(std::move(item));
     }
-    return Json::object()
-        .set("isIncomplete", Json::boolean(incomplete))
-        .set("items", std::move(items));
+    return Json::Object()
+        .Set("isIncomplete", Json::Boolean(incomplete))
+        .Set("items", std::move(items));
 }
 } // namespace crux::lsp

@@ -134,11 +134,11 @@ Json Server::inlay_hints(Document& document, const Json& params) {
     }
     const auto& text = analysis->source->text;
     const LineIndex lines(text);
-    const auto* range = params.get("range");
-    const auto range_from = lines.offset(range->get("start"), utf8);
-    const auto range_to = lines.offset(range->get("end"), utf8);
+    const auto* range = params.Get("range");
+    const auto range_from = lines.offset(range->Get("start"), utf8);
+    const auto range_to = lines.offset(range->Get("end"), utf8);
     if (!range_from || !range_to || *range_to < *range_from) {
-        return Json::array();
+        return Json::Array();
     }
     const auto collect = [&](size_t from, size_t to) {
         const auto inside = [&](size_t offset) { return from <= offset && offset <= to; };
@@ -505,24 +505,24 @@ Json Server::inlay_hints(Document& document, const Json& params) {
         show_message(2, "Agni inlay hints cut at " + std::to_string(max_inlay_hints) +
                             " hints for " + document.uri);
     }
-    auto result = Json::array();
+    auto result = Json::Array();
     for (auto& hint : hints) {
-        auto item = Json::object()
-                        .set("position", lines.position(hint.offset, utf8))
-                        .set("label", Json::string(std::move(hint.label)));
+        auto item = Json::Object()
+                        .Set("position", lines.position(hint.offset, utf8))
+                        .Set("label", Json::String(std::move(hint.label)));
         if (hint.kind != 0) {
-            item.set("kind", Json::number(hint.kind));
+            item.Set("kind", Json::Number(hint.kind));
         }
         if (!hint.tooltip.empty()) {
-            item.set("tooltip", Json::string(std::move(hint.tooltip)));
+            item.Set("tooltip", Json::String(std::move(hint.tooltip)));
         }
         if (hint.pad_left) {
-            item.set("paddingLeft", Json::boolean(true));
+            item.Set("paddingLeft", Json::Boolean(true));
         }
         if (hint.pad_right) {
-            item.set("paddingRight", Json::boolean(true));
+            item.Set("paddingRight", Json::Boolean(true));
         }
-        result.push(std::move(item));
+        result.Push(std::move(item));
     }
     return result;
 }

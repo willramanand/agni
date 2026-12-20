@@ -20,7 +20,7 @@
 namespace crux::doc {
 namespace {
 
-bool is_doc_line(const std::string& text, const Trivia& trivia) {
+bool IsDocLine(const std::string& text, const Trivia& trivia) {
   if (trivia.kind != Trivia::kLineComment) {
     return false;
   }
@@ -33,7 +33,7 @@ bool is_doc_line(const std::string& text, const Trivia& trivia) {
 // line is a trailing comment, never the start of a block (it would document the
 // next line's item). A UTF-8 byte order mark at the file start is not code:
 // `\xEF\xBB\xBF/// x` on line 1 starts a block.
-bool starts_line(const std::string& text, size_t at) {
+bool StartsLine(const std::string& text, size_t at) {
   while (at > 0 && (text[at - 1] == ' ' || text[at - 1] == '\t')) {
     --at;
   }
@@ -41,13 +41,13 @@ bool starts_line(const std::string& text, size_t at) {
          (at == 3 && text.starts_with("\xEF\xBB\xBF"));
 }
 
-size_t newlines(const std::string& text, Span span) {
+size_t Newlines(const std::string& text, Span span) {
   return static_cast<size_t>(
       std::count(text.begin() + static_cast<std::ptrdiff_t>(span.start),
                  text.begin() + static_cast<std::ptrdiff_t>(span.end), '\n'));
 }
 
-std::string_view trim_right(std::string_view text) {
+std::string_view TrimRight(std::string_view text) {
   while (!text.empty() &&
          (text.back() == '\r' || text.back() == ' ' || text.back() == '\t')) {
     text.remove_suffix(1);
@@ -55,7 +55,7 @@ std::string_view trim_right(std::string_view text) {
   return text;
 }
 
-std::string_view trim_left(std::string_view text) {
+std::string_view TrimLeft(std::string_view text) {
   while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
     text.remove_prefix(1);
   }
@@ -63,12 +63,12 @@ std::string_view trim_left(std::string_view text) {
 }
 
 // Joins lines and drops leading / trailing blank lines.
-std::string join(const std::vector<std::string_view>& lines) {
+std::string Join(const std::vector<std::string_view>& lines) {
   size_t first = 0, last = lines.size();
-  while (first < last && trim_left(lines[first]).empty()) {
+  while (first < last && TrimLeft(lines[first]).empty()) {
     ++first;
   }
-  while (last > first && trim_left(lines[last - 1]).empty()) {
+  while (last > first && TrimLeft(lines[last - 1]).empty()) {
     --last;
   }
   std::string out;
@@ -81,23 +81,23 @@ std::string join(const std::vector<std::string_view>& lines) {
   return out;
 }
 
-bool is_tag_name_char(char c) {
+bool IsTagNameChar(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 }
 
 }  // namespace
 
-std::vector<DocBlock> doc_blocks(const std::string& text,
+std::vector<DocBlock> DocBlocks(const std::string& text,
                                  const std::vector<Trivia>& trivia) {
   std::vector<DocBlock> blocks;
   for (size_t i = 0; i < trivia.size();) {
-    if (!is_doc_line(text, trivia[i])) {
+    if (!IsDocLine(text, trivia[i])) {
       ++i;
       continue;
     }
     DocBlock block{trivia[i].span, std::string::npos};
     size_t next = i + 1;
-    if (!starts_line(text, trivia[i].span.start)) {
+    if (!StartsLine(text, trivia[i].span.start)) {
       blocks.push_back(block);  // trailing `///`: documents nothing (W0701)
       i = next;
       continue;
@@ -105,9 +105,9 @@ std::vector<DocBlock> doc_blocks(const std::string& text,
     // Extend over `///` lines one newline apart.
     while (next + 1 < trivia.size() &&
            trivia[next].kind == Trivia::kWhitespace &&
-           newlines(text, trivia[next].span) == 1 &&
+           Newlines(text, trivia[next].span) == 1 &&
            trivia[next + 1].span.start == trivia[next].span.end &&
-           is_doc_line(text, trivia[next + 1])) {
+           IsDocLine(text, trivia[next + 1])) {
       block.span.end = trivia[next + 1].span.end;
       next += 2;
     }
@@ -115,7 +115,7 @@ std::vector<DocBlock> doc_blocks(const std::string& text,
     // further trivia.
     if (next < trivia.size() && trivia[next].kind == Trivia::kWhitespace &&
         trivia[next].span.start == block.span.end &&
-        newlines(text, trivia[next].span) <= 1) {
+        Newlines(text, trivia[next].span) <= 1) {
       auto end = trivia[next].span.end;
       bool trivia_follows =
           next + 1 < trivia.size() && trivia[next + 1].span.start == end;
@@ -129,7 +129,7 @@ std::vector<DocBlock> doc_blocks(const std::string& text,
   return blocks;
 }
 
-std::vector<Diagnostic> attach_doc_comments(const Source& source,
+std::vector<Diagnostic> AttachDocComments(const Source& source,
                                             const std::vector<Token>& tokens,
                                             const std::vector<Trivia>& trivia,
                                             Module& module) {
@@ -216,7 +216,7 @@ std::vector<Diagnostic> attach_doc_comments(const Source& source,
     }
   }
   std::vector<Diagnostic> warnings;
-  for (const auto& block : doc_blocks(source.text, trivia)) {
+  for (const auto& block : DocBlocks(source.text, trivia)) {
     auto item = block.target == std::string::npos ? items.end()
                                                   : items.find(block.target);
     if (item == items.end() || item->second->end != 0) {
@@ -226,7 +226,7 @@ std::vector<Diagnostic> attach_doc_comments(const Source& source,
                          .substr(block.span.start + 3,
                                  block.span.end - block.span.start - 3);
       if (block.target != std::string::npos &&
-          trim_left(comment).starts_with("SAFETY(")) {
+          TrimLeft(comment).starts_with("SAFETY(")) {
         auto it = std::lower_bound(
             tokens.begin(), tokens.end(), block.target,
             [](const Token& t, size_t at) { return t.span.start < at; });
@@ -249,14 +249,14 @@ std::vector<Diagnostic> attach_doc_comments(const Source& source,
   return warnings;
 }
 
-DocComment parse_doc_comment(std::string_view text, Span span) {
+DocComment ParseDocComment(std::string_view text, Span span) {
   DocComment out;
   std::vector<std::string_view> body;
   std::vector<std::string_view> tag_lines;
   bool in_fence = false;
   auto finish_tag = [&] {
     if (!out.tags.empty()) {
-      out.tags.back().text = join(tag_lines);
+      out.tags.back().text = Join(tag_lines);
     }
     tag_lines.clear();
   };
@@ -264,42 +264,42 @@ DocComment parse_doc_comment(std::string_view text, Span span) {
   while (pos < span.end) {
     auto end = std::min(text.find('\n', pos), static_cast<size_t>(span.end));
     auto full = text.substr(pos, end - pos);
-    auto raw = trim_left(full);
+    auto raw = TrimLeft(full);
     size_t line_start = pos + (full.size() - raw.size());
     pos = end + 1;
     if (!raw.starts_with("///")) {
       continue;  // the whitespace between block lines
     }
-    auto line = trim_right(raw.substr(3));
+    auto line = TrimRight(raw.substr(3));
     size_t offset = line_start + 3;
     if (line.starts_with(' ')) {
       line.remove_prefix(1);
       ++offset;
     }
-    auto stripped = trim_left(line);
+    auto stripped = TrimLeft(line);
     if (stripped.starts_with("```")) {
       in_fence = !in_fence;
     }
     bool tag = !in_fence && stripped.size() > 1 && stripped[0] == '@' &&
-               is_tag_name_char(stripped[1]);
+               IsTagNameChar(stripped[1]);
     if (!tag) {
       (out.tags.empty() ? body : tag_lines).push_back(line);
       continue;
     }
     finish_tag();
     size_t name_end = 1;
-    while (name_end < stripped.size() && is_tag_name_char(stripped[name_end])) {
+    while (name_end < stripped.size() && IsTagNameChar(stripped[name_end])) {
       ++name_end;
     }
     DocTag next;
     next.name = std::string(stripped.substr(1, name_end - 1));
     size_t at = offset + static_cast<size_t>(line.size() - stripped.size());
     next.span = {at, at + stripped.size()};
-    auto rest = trim_left(stripped.substr(name_end));
+    auto rest = TrimLeft(stripped.substr(name_end));
     if (next.name == "param" || next.name == "fails" || next.name == "see") {
       auto word_end = std::min(rest.find_first_of(" \t"), rest.size());
       next.argument = std::string(rest.substr(0, word_end));
-      rest = trim_left(rest.substr(word_end));
+      rest = TrimLeft(rest.substr(word_end));
     } else if (next.name == "example") {
       next.argument = std::string(rest);
       rest = {};
@@ -308,27 +308,27 @@ DocComment parse_doc_comment(std::string_view text, Span span) {
     tag_lines.push_back(rest);
   }
   finish_tag();
-  out.body = join(body);
-  out.summary = summary_of(out.body);
+  out.body = Join(body);
+  out.summary = SummaryOf(out.body);
   return out;
 }
 
-std::string_view fence_info(std::string_view line) {
-  line = trim_left(line);
+std::string_view FenceInfo(std::string_view line) {
+  line = TrimLeft(line);
   if (!line.starts_with("```")) {
     return {};
   }
   const size_t info_at = line.find_first_not_of('`');
   return info_at == std::string_view::npos
              ? std::string_view()
-             : trim_left(trim_right(line.substr(info_at)));
+             : TrimLeft(TrimRight(line.substr(info_at)));
 }
 
-bool agni_info(std::string_view info) {
+bool AgniInfo(std::string_view info) {
   return info == "agni" || info.starts_with("agni ");
 }
 
-std::vector<DocExample> doc_examples(std::string_view text, Span span) {
+std::vector<DocExample> DocExamples(std::string_view text, Span span) {
   // stage: 0 = after `@example`, waiting for ```agni; 1 = in it; 2 = waiting
   // for ```output; 3 = in it; -1 = outside an example.
   std::vector<DocExample> out;
@@ -346,22 +346,22 @@ std::vector<DocExample> doc_examples(std::string_view text, Span span) {
   while (pos < span.end) {
     auto end = std::min(text.find('\n', pos), static_cast<size_t>(span.end));
     auto full = text.substr(pos, end - pos);
-    auto raw = trim_left(full);
+    auto raw = TrimLeft(full);
     size_t line_start = pos + (full.size() - raw.size());
     pos = end + 1;
     if (!raw.starts_with("///")) {
       continue;
     }
-    auto line = trim_right(raw.substr(3));
+    auto line = TrimRight(raw.substr(3));
     if (line.starts_with(' ')) {
       line.remove_prefix(1);
     }
-    auto stripped = trim_left(line);
+    auto stripped = TrimLeft(line);
     if (stripped.starts_with("```")) {
       in_fence = !in_fence;
-      auto info = fence_info(stripped);
-      if (stage == 0 && in_fence && agni_info(info)) {
-        auto extra = trim_left(info.substr(4));
+      auto info = FenceInfo(stripped);
+      if (stage == 0 && in_fence && AgniInfo(info)) {
+        auto extra = TrimLeft(info.substr(4));
         auto& attrs = pending.back().attrs;
         attrs += attrs.empty() || extra.empty() ? "" : " ";
         attrs += extra;
@@ -378,16 +378,16 @@ std::vector<DocExample> doc_examples(std::string_view text, Span span) {
       continue;
     }
     if (!in_fence && stripped.size() > 1 && stripped[0] == '@' &&
-        is_tag_name_char(stripped[1])) {
+        IsTagNameChar(stripped[1])) {
       flush();
       size_t name_end = 1;
       while (name_end < stripped.size() &&
-             is_tag_name_char(stripped[name_end])) {
+             IsTagNameChar(stripped[name_end])) {
         ++name_end;
       }
       if (stripped.substr(1, name_end - 1) == "example") {
         pending.push_back(
-            {std::string(trim_left(stripped.substr(name_end))), "", {}, 0});
+            {std::string(TrimLeft(stripped.substr(name_end))), "", {}, 0});
         stage = 0;
       }
       continue;
@@ -402,7 +402,7 @@ std::vector<DocExample> doc_examples(std::string_view text, Span span) {
   return out;
 }
 
-std::string summary_of(std::string_view body) {
+std::string SummaryOf(std::string_view body) {
   std::string out;
   for (size_t i = 0; i < body.size(); ++i) {
     char c = body[i];

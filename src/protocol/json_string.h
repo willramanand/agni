@@ -5,7 +5,7 @@
 
 namespace crux {
 
-std::string json_string(const std::string& value);
+std::string JsonString(const std::string& value);
 
 }  // namespace crux
 

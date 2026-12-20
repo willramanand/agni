@@ -20,8 +20,8 @@
 namespace crux::lsp {
 namespace {
 std::optional<Span> VeylSpan(const Json& site) {
-  auto first = site.integer_at("start");
-  auto last = site.integer_at("end");
+  auto first = site.IntegerAt("start");
+  auto last = site.IntegerAt("end");
   if (!first || !last || *first < 0 || *last <= *first) {
     return {};
   }
@@ -67,10 +67,10 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
     return std::nullopt;
   };
   try {
-    auto data = parse_json(ReadWholeFile(index, 16 * size_t{1024} * 1024));
-    const auto* symbols = data.get("symbols");
-    const auto* hashes = data.get("sha256");
-    if (data.integer_at("format") != 1 || !symbols || !symbols->is_array() ||
+    auto data = ParseJson(ReadWholeFile(index, 16 * size_t{1024} * 1024));
+    const auto* symbols = data.Get("symbols");
+    const auto* hashes = data.Get("sha256");
+    if (data.IntegerAt("format") != 1 || !symbols || !symbols->IsArray() ||
         !hashes) {
       return std::nullopt;
     }
@@ -79,16 +79,16 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
       return std::nullopt;
     }
     const LineIndex lines(saved);
-    const auto cursor = lines.offset(params.get("position"), utf8);
+    const auto cursor = lines.offset(params.Get("position"), utf8);
     if (!cursor) {
       return std::nullopt;
     }
     const Json* match = nullptr;
     Span hit;
-    for (const auto& symbol : symbols->items()) {
+    for (const auto& symbol : symbols->Items()) {
       const auto test = [&](const Json& site) {
         auto span = VeylSpan(site);
-        auto file = site.string_at("file");
+        auto file = site.StringAt("file");
         if (file && span && *cursor >= span->start && *cursor <= span->end &&
             path_key(*file) == query.key) {
           match = &symbol;
@@ -96,8 +96,8 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
         }
       };
       test(symbol);
-      if (const auto* uses = symbol.get("uses")) {
-        for (const auto& use : uses->items()) {
+      if (const auto* uses = symbol.Get("uses")) {
+        for (const auto& use : uses->Items()) {
           test(use);
         }
       }
@@ -108,19 +108,19 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
     if (!match) {
       return std::nullopt;
     }
-    const auto* name = match->string_at("name");
-    const auto* detail = match->string_at("detail");
-    const auto* qualified = match->string_at("qualified");
-    const auto* uses = match->get("uses");
-    if (!name || !detail || !qualified || !uses || !uses->is_array()) {
+    const auto* name = match->StringAt("name");
+    const auto* detail = match->StringAt("detail");
+    const auto* qualified = match->StringAt("qualified");
+    const auto* uses = match->Get("uses");
+    if (!name || !detail || !qualified || !uses || !uses->IsArray()) {
       return reject("invalid index");
     }
-    const auto* next = params.string_at("newName");
+    const auto* next = params.StringAt("newName");
     if (next && *name != *next) {
       const auto sibling =
           qualified->substr(0, qualified->rfind('.') + 1) + *next;
-      for (const auto& symbol : symbols->items()) {
-        if (auto other = symbol.string_at("qualified");
+      for (const auto& symbol : symbols->Items()) {
+        if (auto other = symbol.StringAt("qualified");
             other && *other == sibling) {
           return reject("a sibling already has this name");
         }
@@ -134,11 +134,11 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
     const auto root = cache.parent_path().parent_path();
     std::map<std::string, IndexedFile> files;
     Json definition;
-    const auto* context = params.get("context");
-    const bool include = context && context->get("includeDeclaration") &&
-                         context->get("includeDeclaration")->as_boolean();
+    const auto* context = params.Get("context");
+    const bool include = context && context->Get("includeDeclaration") &&
+                         context->Get("includeDeclaration")->AsBoolean();
     const auto collect = [&](const Json& site, bool declaration) {
-      auto path = site.string_at("file");
+      auto path = site.StringAt("file");
       auto span = VeylSpan(site);
       if (!path || !span || !fs::path(*path).is_absolute()) {
         return false;
@@ -165,12 +165,12 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
             return false;
           }
           entry.uri = open->uri;
-          entry.version = Json::number(open->version);
+          entry.version = Json::Number(open->version);
         } else {
           entry.text = ReadWholeFile(file, 16 * size_t{1024} * 1024);
           entry.uri = path_uri(file);
         }
-        const auto* hash = hashes->string_at(*path);
+        const auto* hash = hashes->StringAt(*path);
         if (!hash || sha256_hex(entry.text) != *hash) {
           return false;
         }
@@ -182,9 +182,9 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
       }
       if (declaration) {
         definition =
-            Json::object()
-                .set("uri", Json::string(entry.uri))
-                .set("range", LineIndex(entry.text).range(*span, utf8));
+            Json::Object()
+                .Set("uri", Json::String(entry.uri))
+                .Set("range", LineIndex(entry.text).range(*span, utf8));
       }
       if (!declaration || include || rename) {
         entry.spans.emplace(span->start, span->end);
@@ -194,7 +194,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
     if (!collect(*match, true)) {
       return reject("source changed or outside the workspace, run agni check");
     }
-    for (const auto& site : uses->items()) {
+    for (const auto& site : uses->Items()) {
       if (!collect(site, false)) {
         return reject(
             "reference changed or outside the workspace, run agni check");
@@ -204,52 +204,52 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
       return definition;
     }
     if (kind == NavigationKind::kHover) {
-      return Json::object()
-          .set("range", lines.range(hit, utf8))
-          .set("contents",
-               Json::object()
-                   .set("kind", Json::string("plaintext"))
-                   .set("value", Json::string(*qualified + "\n" + *detail)));
+      return Json::Object()
+          .Set("range", lines.range(hit, utf8))
+          .Set("contents",
+               Json::Object()
+                   .Set("kind", Json::String("plaintext"))
+                   .Set("value", Json::String(*qualified + "\n" + *detail)));
     }
     if (kind == NavigationKind::kPrepareRename) {
-      return Json::object()
-          .set("range", lines.range(hit, utf8))
-          .set("placeholder", Json::string(*name));
+      return Json::Object()
+          .Set("range", lines.range(hit, utf8))
+          .Set("placeholder", Json::String(*name));
     }
-    auto results = Json::array();
-    auto by_uri = Json::object();
+    auto results = Json::Array();
+    auto by_uri = Json::Object();
     for (const auto& [key, entry] : files) {
       const LineIndex source(entry.text);
-      auto edits = Json::array();
+      auto edits = Json::Array();
       for (const auto& [start, end] : entry.spans) {
         auto range = source.range({start, end}, utf8);
         if (!rename) {
-          results.push(Json::object()
-                           .set("uri", Json::string(entry.uri))
-                           .set("range", std::move(range)));
+          results.Push(Json::Object()
+                           .Set("uri", Json::String(entry.uri))
+                           .Set("range", std::move(range)));
         } else if (next) {
-          edits.push(Json::object()
-                         .set("range", std::move(range))
-                         .set("newText", Json::string(*next)));
+          edits.Push(Json::Object()
+                         .Set("range", std::move(range))
+                         .Set("newText", Json::String(*next)));
         }
       }
       if (rename && document_changes) {
-        results.push(
-            Json::object()
-                .set("textDocument", Json::object()
-                                         .set("uri", Json::string(entry.uri))
-                                         .set("version", entry.version))
-                .set("edits", std::move(edits)));
+        results.Push(
+            Json::Object()
+                .Set("textDocument", Json::Object()
+                                         .Set("uri", Json::String(entry.uri))
+                                         .Set("version", entry.version))
+                .Set("edits", std::move(edits)));
       } else if (rename) {
-        by_uri.set(entry.uri, std::move(edits));
+        by_uri.Set(entry.uri, std::move(edits));
       }
     }
     if (!rename) {
       return results;
     }
     return document_changes
-               ? Json::object().set("documentChanges", std::move(results))
-               : Json::object().set("changes", std::move(by_uri));
+               ? Json::Object().Set("documentChanges", std::move(results))
+               : Json::Object().Set("changes", std::move(by_uri));
   } catch (const std::exception&) {
     return reject("index unavailable, run agni check");
   }

@@ -8,7 +8,7 @@
 
 namespace crux::doc {
 namespace {
-std::string_view trim(std::string_view text) {
+std::string_view Trim(std::string_view text) {
   auto first = text.find_first_not_of(" \t\r\n");
   if (first == std::string_view::npos) {
     return {};
@@ -18,16 +18,16 @@ std::string_view trim(std::string_view text) {
 }
 
 // `{@link path label}` inner text (after `{@link`, before `}`) -> editor text.
-std::string link_label(std::string_view inner) {
-  inner = trim(inner);
+std::string LinkLabel(std::string_view inner) {
+  inner = Trim(inner);
   auto split = inner.find_first_of(" \t");
   if (split == std::string_view::npos) {
     return "`" + std::string(inner) + "`";
   }
-  return std::string(trim(inner.substr(split)));
+  return std::string(Trim(inner.substr(split)));
 }
 
-void section(std::string& out, std::string_view title,
+void Section(std::string& out, std::string_view title,
              const std::string& text) {
   out += out.empty() ? "" : "\n\n";
   out += "**";
@@ -39,12 +39,12 @@ void section(std::string& out, std::string_view title,
   }
 }
 
-void list(std::string& out, std::string_view title,
+void List(std::string& out, std::string_view title,
           const std::vector<std::string>& items) {
   if (items.empty()) {
     return;
   }
-  section(out, title, "");
+  Section(out, title, "");
   out += '\n';
   for (const auto& item : items) {
     out += "\n- ";
@@ -53,13 +53,13 @@ void list(std::string& out, std::string_view title,
 }
 }  // namespace
 
-std::string link_text(std::string_view body) {
+std::string LinkText(std::string_view body) {
   std::string out;
   bool fence = false, code = false;
   for (size_t line = 0; line <= body.size();) {
     size_t end = std::min(body.find('\n', line), body.size());
     auto row = body.substr(line, end - line);
-    auto stripped = trim(row);
+    auto stripped = Trim(row);
     if (stripped.starts_with("```")) {
       fence = !fence;
       code = false;
@@ -89,7 +89,7 @@ std::string link_text(std::string_view body) {
         at = start;
         continue;
       }
-      out += link_label(row.substr(start, close - start));
+      out += LinkLabel(row.substr(start, close - start));
       at = close + 1;
     }
     if (end < body.size()) {
@@ -101,8 +101,8 @@ std::string link_text(std::string_view body) {
 }
 
 namespace {
-bool blank(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
-bool punct(char c) { return std::ispunct(static_cast<unsigned char>(c)) != 0; }
+bool Blank(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+bool Punct(char c) { return std::ispunct(static_cast<unsigned char>(c)) != 0; }
 
 // Emphasis delimiter runs (`*` / `_`) outside code spans, paired by
 // CommonMark's delimiter rules: a run opens when left-flanking and closes when
@@ -112,7 +112,7 @@ bool punct(char c) { return std::ispunct(static_cast<unsigned char>(c)) != 0; }
 // b**`); the rule of 3 refuses a pair when either run both opens and closes and
 // the lengths sum to a multiple of 3 unless both are. Unpaired marks (`a * b`,
 // `2*n`, the first `*` of `**a*`) stay literal (D340).
-std::vector<bool> emphasis_marks(const std::string& text) {
+std::vector<bool> EmphasisMarks(const std::string& text) {
   struct Run {
     size_t at, size,
         length;  // remaining marks [at, at + size); `length` = the whole run
@@ -138,11 +138,11 @@ std::vector<bool> emphasis_marks(const std::string& text) {
     const char before = at > 0 ? text[at - 1] : ' ',
                after = end < text.size() ? text[end] : ' ';
     const bool left =
-        !blank(after) && (!punct(after) || blank(before) || punct(before));
+        !Blank(after) && (!Punct(after) || Blank(before) || Punct(before));
     const bool right =
-        !blank(before) && (!punct(before) || blank(after) || punct(after));
-    const bool opens = c == '*' ? left : left && (!right || punct(before));
-    const bool closes = c == '*' ? right : right && (!left || punct(after));
+        !Blank(before) && (!Punct(before) || Blank(after) || Punct(after));
+    const bool opens = c == '*' ? left : left && (!right || Punct(before));
+    const bool closes = c == '*' ? right : right && (!left || Punct(after));
     const size_t length = end - at;
     size_t from = at;
     while (closes && from < end) {
@@ -177,9 +177,9 @@ std::vector<bool> emphasis_marks(const std::string& text) {
 }
 }  // namespace
 
-std::string plain_text(std::string_view text) {
-  const std::string linked = link_text(text);
-  const std::vector<bool> drop = emphasis_marks(linked);
+std::string PlainText(std::string_view text) {
+  const std::string linked = LinkText(text);
+  const std::vector<bool> drop = EmphasisMarks(linked);
   std::string out;
   bool code = false;
   size_t label_end = std::string::npos, target_end = std::string::npos;
@@ -214,26 +214,26 @@ std::string plain_text(std::string_view text) {
   return out;
 }
 
-std::string tag_line(std::string_view text) {
+std::string TagLine(std::string_view text) {
   std::string folded;
   for (size_t line = 0; line <= text.size();) {
     size_t end = std::min(text.find('\n', line), text.size());
-    auto part = trim(text.substr(line, end - line));
+    auto part = Trim(text.substr(line, end - line));
     if (!part.empty()) {
       folded += folded.empty() ? "" : " ";
       folded += part;
     }
     line = end + 1;
   }
-  return link_text(folded);
+  return LinkText(folded);
 }
 
-std::string editor_markdown(const DocComment& comment) {
-  std::string out = link_text(trim(comment.body));
+std::string EditorMarkdown(const DocComment& comment) {
+  std::string out = LinkText(Trim(comment.body));
   std::vector<std::string> params, fails, see, examples;
   std::optional<std::string> returns, panics, deprecated, since;
   auto entry = [](const DocTag& tag) {
-    auto text = tag_line(tag.text);
+    auto text = TagLine(tag.text);
     if (tag.argument.empty()) {
       return text;
     }
@@ -249,26 +249,26 @@ std::string editor_markdown(const DocComment& comment) {
                         ? "<" + tag.argument + ">"
                         : "`" + tag.argument + "`");
     } else if (tag.name == "example") {
-      examples.emplace_back(trim(tag.text));
+      examples.emplace_back(Trim(tag.text));
     } else if (tag.name == "returns") {
-      returns = tag_line(tag.text);
+      returns = TagLine(tag.text);
     } else if (tag.name == "panics") {
-      panics = tag_line(tag.text);
+      panics = TagLine(tag.text);
     } else if (tag.name == "deprecated") {
-      deprecated = tag_line(tag.text);
+      deprecated = TagLine(tag.text);
     } else if (tag.name == "since") {
-      since = tag_line(tag.text);
+      since = TagLine(tag.text);
     }
   }
   auto single = [&](std::string_view title,
                     const std::optional<std::string>& text) {
     if (text) {
-      section(out, title, *text);
+      Section(out, title, *text);
     }
   };
-  list(out, "Parameters", params);
+  List(out, "Parameters", params);
   single("Returns", returns);
-  list(out, "Fails", fails);
+  List(out, "Fails", fails);
   single("Panics", panics);
   single("Deprecated", deprecated);
   single("Since", since);
@@ -277,10 +277,10 @@ std::string editor_markdown(const DocComment& comment) {
     for (const auto& item : see) {
       joined += (joined.empty() ? "" : ", ") + item;
     }
-    section(out, "See", joined);
+    Section(out, "See", joined);
   }
   for (const auto& example : examples) {
-    section(out, "Example", "");
+    Section(out, "Example", "");
     if (!example.empty()) {
       out += "\n\n";
       out += example;

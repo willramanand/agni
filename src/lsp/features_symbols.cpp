@@ -14,13 +14,13 @@ Json Server::symbol(const std::string& name, int kind, const std::string& detail
         selection.end > range.end) {
         selection = {range.start, range.start};
     }
-    auto result = Json::object()
-                      .set("name", Json::string(name))
-                      .set("kind", Json::number(kind))
-                      .set("range", lines.range(range, utf8_positions))
-                      .set("selectionRange", lines.range(selection, utf8_positions));
+    auto result = Json::Object()
+                      .Set("name", Json::String(name))
+                      .Set("kind", Json::Number(kind))
+                      .Set("range", lines.range(range, utf8_positions))
+                      .Set("selectionRange", lines.range(selection, utf8_positions));
     if (!detail.empty()) {
-        result.set("detail", Json::string(detail));
+        result.Set("detail", Json::String(detail));
     }
     return result;
 }
@@ -34,23 +34,23 @@ Json Server::document_symbols(Document& document) const {
     } catch (const Stop&) {
         // No syntax tree for this text: keep the outline of the last text that parsed, so
         // it does not flicker away mid-edit (D227; its ranges may trail the edit).
-        return document.symbols ? *document.symbols : Json::array();
+        return document.symbols ? *document.symbols : Json::Array();
     }
     const auto& text = document.text;
     const LineIndex lines(text);
     std::map<std::string, Json> structures;
     std::vector<std::string> structure_order;
-    auto symbols = Json::array();
+    auto symbols = Json::Array();
     for (const auto& structure : module.structures) {
         const auto names = KeywordPath(text, structure.span, "struct");
         auto item = symbol(structure.name, 23, "", lines, structure.span,
                            names.empty() ? Span{} : names.front(), utf8);
-        auto children = Json::array();
+        auto children = Json::Array();
         for (const auto& field : structure.fields) {
-            children.push(symbol(field.name, 8, display_type(field.type), lines, field.span,
+            children.Push(symbol(field.name, 8, display_type(field.type), lines, field.span,
                                  IdentifierSpan(text, field.span, field.name), utf8));
         }
-        item.set("children", std::move(children));
+        item.Set("children", std::move(children));
         structure_order.push_back(structure.name);
         structures.emplace(structure.name, std::move(item));
     }
@@ -62,12 +62,12 @@ Json Server::document_symbols(Document& document) const {
         const auto names = KeywordPath(text, enumeration.span, "enum");
         auto item = symbol(enumeration.name, 10, "", lines, enumeration.span,
                            names.empty() ? Span{} : names.front(), utf8);
-        auto children = Json::array();
+        auto children = Json::Array();
         for (const auto& variant : enumeration.variants) {
-            children.push(symbol(variant.name, 22, "", lines, variant.span,
+            children.Push(symbol(variant.name, 22, "", lines, variant.span,
                                  IdentifierSpan(text, variant.span, variant.name), utf8));
         }
-        item.set("children", std::move(children));
+        item.Set("children", std::move(children));
         enumeration_order.push_back(enumeration.name);
         enumerations.emplace(enumeration.name, std::move(item));
     }
@@ -75,7 +75,7 @@ Json Server::document_symbols(Document& document) const {
         if (function.test) {
             // L3 (D637): the outline shows `test "name"`, selected at the `test` keyword.
             const Span keyword{function.span.start, function.span.start + 4};
-            symbols.push(symbol(
+            symbols.Push(symbol(
                 "test \"" + function.test_name + '"', 12,
                 function.test_panics.empty() ? "test" : "test panics " + function.test_panics,
                 lines, function.span, keyword, utf8));
@@ -92,15 +92,15 @@ Json Server::document_symbols(Document& document) const {
                     continue;
                 }
             }
-            auto rebuilt = Json::array();
-            if (const auto* existing = owner->second.get("children")) {
-                for (const auto& child : existing->items()) {
-                    rebuilt.push(child);
+            auto rebuilt = Json::Array();
+            if (const auto* existing = owner->second.Get("children")) {
+                for (const auto& child : existing->Items()) {
+                    rebuilt.Push(child);
                 }
             }
-            rebuilt.push(symbol("drop", 6, "drop fn " + function.destructor_target, lines,
+            rebuilt.Push(symbol("drop", 6, "drop fn " + function.destructor_target, lines,
                                 function.span, names.empty() ? Span{} : names.back(), utf8));
-            owner->second.set("children", std::move(rebuilt));
+            owner->second.Set("children", std::move(rebuilt));
             continue;
         }
         const auto dot = function.name.find('.');
@@ -112,33 +112,33 @@ Json Server::document_symbols(Document& document) const {
                                names.empty() ? Span{} : names.back(), utf8);
             if (owner != structures.end()) {
                 // Children are rebuilt below; Json exposes no mutable element access.
-                auto rebuilt = Json::array();
-                if (const auto* existing = owner->second.get("children")) {
-                    for (const auto& child : existing->items()) {
-                        rebuilt.push(child);
+                auto rebuilt = Json::Array();
+                if (const auto* existing = owner->second.Get("children")) {
+                    for (const auto& child : existing->Items()) {
+                        rebuilt.Push(child);
                     }
                 }
-                rebuilt.push(std::move(item));
-                owner->second.set("children", std::move(rebuilt));
+                rebuilt.Push(std::move(item));
+                owner->second.Set("children", std::move(rebuilt));
             } else {
                 item = symbol(function.name, 6, detail, lines, function.span,
                               names.empty() ? Span{} : names.back(), utf8);
-                symbols.push(std::move(item));
+                symbols.Push(std::move(item));
             }
             continue;
         }
-        symbols.push(symbol(function.name, 12, detail, lines, function.span,
+        symbols.Push(symbol(function.name, 12, detail, lines, function.span,
                             names.empty() ? Span{} : names.back(), utf8));
     }
     for (const auto& name : enumeration_order) {
-        symbols.push(std::move(enumerations.at(name)));
+        symbols.Push(std::move(enumerations.at(name)));
     }
     for (const auto& constant : module.constants) {
         if (constant.name.starts_with('$')) {
             continue; // RF1.a: a field default's hidden constant
         }
         const auto names = KeywordPath(text, constant.span, "const");
-        symbols.push(symbol(constant.name, 14, display_type(constant.type), lines, constant.span,
+        symbols.Push(symbol(constant.name, 14, display_type(constant.type), lines, constant.span,
                             names.empty() ? Span{} : names.front(), utf8));
     }
     // Module storage (`static`, `thread_local static`, module / extern `let` / `var`): Variable.
@@ -146,7 +146,7 @@ Json Server::document_symbols(Document& document) const {
         const char* keyword = global.is_static ? "static" : global.mutable_binding ? "var" : "let";
         const auto names = KeywordPath(text, global.span, keyword);
         const auto& shown = global.annotation ? *global.annotation : global.type;
-        symbols.push(symbol(global.name, 13, display_type(shown), lines, global.span,
+        symbols.Push(symbol(global.name, 13, display_type(shown), lines, global.span,
                             names.empty() ? Span{} : names.front(), utf8));
     }
     // IS1 C3: conformance statements (`u32 impl Hash;`, kind Interface, named by the line) and
@@ -158,7 +158,7 @@ Json Server::document_symbols(Document& document) const {
         const auto semicolon = text.find(';', c.span.end);
         const Span range{c.target_span.start,
                          semicolon == std::string::npos ? c.span.end : semicolon + 1};
-        symbols.push(symbol(display_type(c.target) + " impl " + display_type(c.interface_type), 11,
+        symbols.Push(symbol(display_type(c.target) + " impl " + display_type(c.interface_type), 11,
                             "", lines, range, c.target_span, utf8));
     }
     for (const auto& definition : module.associated_definitions) {
@@ -172,7 +172,7 @@ Json Server::document_symbols(Document& document) const {
             }
             name = {stop - std::min(stop - definition.span.start, definition.name.size()), stop};
         }
-        symbols.push(symbol(display_type(definition.owner) + "." + definition.name, 26,
+        symbols.Push(symbol(display_type(definition.owner) + "." + definition.name, 26,
                             "= " + display_type(definition.type), lines, definition.span, name,
                             utf8));
     }
@@ -191,18 +191,18 @@ Json Server::document_symbols(Document& document) const {
         const auto start = assertion->span.start;
         const Span keyword = text.compare(start, 13, "static_assert") == 0 ? Span{start, start + 13}
                                                                            : Span{start, start};
-        symbols.push(symbol("static_assert", 14, detail, lines, assertion->span, keyword, utf8));
+        symbols.Push(symbol("static_assert", 14, detail, lines, assertion->span, keyword, utf8));
     }
     for (const auto& name : structure_order) {
-        symbols.push(std::move(structures.at(name)));
+        symbols.Push(std::move(structures.at(name)));
     }
     const auto module_names = KeywordPath(text, {0, text.size()}, "module");
     const Span module_name =
         module_names.empty() ? Span{} : Span{module_names.front().start, module_names.back().end};
     auto root =
         symbol(display_type(Type{module.name}), 2, "", lines, {0, text.size()}, module_name, utf8);
-    root.set("children", std::move(symbols));
-    document.symbols = Json::array().push(std::move(root));
+    root.Set("children", std::move(symbols));
+    document.symbols = Json::Array().Push(std::move(root));
     return *document.symbols;
 }
 } // namespace crux::lsp

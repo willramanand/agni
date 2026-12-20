@@ -172,28 +172,28 @@ class BorrowLog {
                               ? source.diagnostics.size() - first
                               : 0;
     std::string line =
-        "{\"hash\":" + json_string(found->second) +
-        ",\"function\":" + json_string(function.name) +
+        "{\"hash\":" + JsonString(found->second) +
+        ",\"function\":" + JsonString(function.name) +
         ",\"start\":" + std::to_string(function.span.start) +
         ",\"verdict\":" + (errors ? "\"reject\"" : "\"accept\"") +
         ",\"errors\":" + std::to_string(errors);
     if (errors) {
       const auto& d = source.diagnostics[first];
-      line += ",\"code\":" + json_string(d.code) + ",\"span\":[" +
+      line += ",\"code\":" + JsonString(d.code) + ",\"span\":[" +
               std::to_string(d.span.start) + "," + std::to_string(d.span.end) +
-              "],\"message\":" + json_string(d.message) + ",\"related\":[";
+              "],\"message\":" + JsonString(d.message) + ",\"related\":[";
       for (size_t i = 0; i < d.related.size(); ++i) {
         const auto& [at, message] = d.related[i];
         line += (i ? "," : "") + std::string("{\"span\":[") +
                 std::to_string(at.bytes.start) + "," +
                 std::to_string(at.bytes.end) +
-                "],\"message\":" + json_string(message) + "}";
+                "],\"message\":" + JsonString(message) + "}";
       }
       line += ']';
     }
     if (replay.sparse_first) {
       const auto& d = *replay.sparse_first;
-      line += ",\"replay\":{\"code\":" + json_string(d.code) + ",\"span\":[" +
+      line += ",\"replay\":{\"code\":" + JsonString(d.code) + ",\"span\":[" +
               std::to_string(d.span.start) + "," + std::to_string(d.span.end) +
               "],\"units\":" + std::to_string(units - replay.sparse_units) +
               ",\"us\":" + std::to_string(replay.micros) +

@@ -20,7 +20,7 @@
 namespace crux::project {
 namespace fs = std::filesystem;
 using lsp::Json;
-using lsp::parse_json;
+using lsp::ParseJson;
 namespace veyl_cache {
 bool CompatibleVersion(const std::string& version) {
   const auto parsed = parse_semver(version);
@@ -75,7 +75,7 @@ std::string Attach(Graph& graph, const std::string& sdk_version,
 }
 std::optional<fs::path> Generation(const fs::path& cache, const Json& current,
                                    const char* key) {
-  const auto n = current.integer_at(key);
+  const auto n = current.IntegerAt(key);
   if (!n || *n < 1) {
     return std::nullopt;
   }
@@ -88,7 +88,7 @@ std::optional<fs::path> Generation(const fs::path& cache, const Json& current,
 }
 
 bool Matches(const Json& current, const char* field, const std::string& value) {
-  auto previous = current.string_at(field);
+  auto previous = current.StringAt(field);
   return previous && *previous == value;
 }
 
@@ -111,10 +111,10 @@ std::filesystem::path AttachProjectCache(
     }
     RequireNoLinks(owner.root, pointer.lexically_relative(owner.root),
                    "Veyl build cache");
-    const auto published = parse_json(ReadWholeFile(pointer, 16384));
+    const auto published = ParseJson(ReadWholeFile(pointer, 16384));
     const auto revision = veyl_cache::Generation(cache, published, "revision");
     const auto sources = veyl_cache::Generation(cache, published, "sources");
-    const auto sdk_version = published.string_at("sdk_version");
+    const auto sdk_version = published.StringAt("sdk_version");
     if (revision && sources && sdk_version &&
         veyl_cache::CompatibleVersion(*sdk_version) &&
         veyl_cache::Matches(published, "bindings",

@@ -112,20 +112,20 @@ bool readable(const fs::path& path) {
 }
 // True when a message names a file URI or an absolute path the server must not read.
 bool outside(const Json& value) {
-    if (value.is_string()) {
-        const auto& text = value.text();
+    if (value.IsString()) {
+        const auto& text = value.Text();
         if (const auto path = crux::lsp::uri_path(text)) {
             return !readable(*path);
         }
         const fs::path path(text);
         return path.is_absolute() && !readable(path);
     }
-    for (const auto& item : value.items()) {
+    for (const auto& item : value.Items()) {
         if (outside(item)) {
             return true;
         }
     }
-    for (const auto& [key, member] : value.members()) {
+    for (const auto& [key, member] : value.Members()) {
         if (outside(member)) {
             return true;
         }
@@ -134,7 +134,7 @@ bool outside(const Json& value) {
 }
 bool names_outside(const std::string& body) {
     try {
-        return outside(crux::lsp::parse_json(body));
+        return outside(crux::lsp::ParseJson(body));
     } catch (const crux::lsp::JsonError&) {
         return false; // the server rejects it unread
     }
@@ -181,67 +181,67 @@ class Session {
     std::vector<std::string> uris;
 
     void frame(const Json& message) {
-        const auto body = message.dump();
+        const auto body = message.Dump();
         stream += "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
     }
     static Json position(Cursor& in) {
         // Mostly inside the fixture texts, sometimes far outside them.
         const bool wild = in.small(16) == 0;
-        return Json::object()
-            .set("line", Json::number(wild ? in.small(256) * 1000003 : in.small(9)))
-            .set("character", Json::number(wild ? in.small(256) * 7919 : in.small(48)));
+        return Json::Object()
+            .Set("line", Json::Number(wild ? in.small(256) * 1000003 : in.small(9)))
+            .Set("character", Json::Number(wild ? in.small(256) * 7919 : in.small(48)));
     }
     static Json range(Cursor& in) {
         auto start = position(in);
-        return Json::object().set("start", std::move(start)).set("end", position(in));
+        return Json::Object().Set("start", std::move(start)).Set("end", position(in));
     }
     Json document(Cursor& in, size_t* which = nullptr) {
         const auto index = static_cast<size_t>(in.small(3));
         if (which) {
             *which = index;
         }
-        return Json::object().set("uri", Json::string(uris[index]));
+        return Json::Object().Set("uri", Json::String(uris[index]));
     }
     Json located(Cursor& in) {
         auto document_id = document(in);
-        return Json::object()
-            .set("textDocument", std::move(document_id))
-            .set("position", position(in));
+        return Json::Object()
+            .Set("textDocument", std::move(document_id))
+            .Set("position", position(in));
     }
     void request(const char* method, Json params) {
-        frame(Json::object()
-                  .set("jsonrpc", Json::string("2.0"))
-                  .set("id", Json::number(next_id++))
-                  .set("method", Json::string(method))
-                  .set("params", std::move(params)));
+        frame(Json::Object()
+                  .Set("jsonrpc", Json::String("2.0"))
+                  .Set("id", Json::Number(next_id++))
+                  .Set("method", Json::String(method))
+                  .Set("params", std::move(params)));
     }
     void notify(const char* method, Json params) {
-        frame(Json::object()
-                  .set("jsonrpc", Json::string("2.0"))
-                  .set("method", Json::string(method))
-                  .set("params", std::move(params)));
+        frame(Json::Object()
+                  .Set("jsonrpc", Json::String("2.0"))
+                  .Set("method", Json::String(method))
+                  .Set("params", std::move(params)));
     }
     Json hierarchy_item(Cursor& in) {
         auto document_id = document(in);
-        auto item = Json::object()
-                        .set("name", Json::string(in.text()))
-                        .set("kind", Json::number(in.small(30)))
-                        .set("uri", Json::string(*document_id.string_at("uri")))
-                        .set("range", range(in))
-                        .set("selectionRange", range(in));
+        auto item = Json::Object()
+                        .Set("name", Json::String(in.text()))
+                        .Set("kind", Json::Number(in.small(30)))
+                        .Set("uri", Json::String(*document_id.StringAt("uri")))
+                        .Set("range", range(in))
+                        .Set("selectionRange", range(in));
         if (in.small(2)) {
-            item.set("data", Json::string(in.text())); // never trusted: re-resolved
+            item.Set("data", Json::String(in.text())); // never trusted: re-resolved
         }
         return item;
     }
 
     void watched(const fs::path& path, int64_t type) {
         notify("workspace/didChangeWatchedFiles",
-               Json::object().set(
+               Json::Object().Set(
                    "changes",
-                   Json::array().push(Json::object()
-                                          .set("uri", Json::string(crux::lsp::path_uri(path)))
-                                          .set("type", Json::number(type)))));
+                   Json::Array().Push(Json::Object()
+                                          .Set("uri", Json::String(crux::lsp::path_uri(path)))
+                                          .Set("type", Json::Number(type)))));
     }
     // Opcode 31: package changes on disk, applied before the session runs (decode only builds
     // the stream), then announced as watched-file events.
@@ -283,17 +283,17 @@ class Session {
             // A second package opened as its own workspace folder.
             dirty = true;
             put_lib();
-            const auto folder = Json::object()
-                                    .set("uri", Json::string(crux::lsp::path_uri(root / "lib")))
-                                    .set("name", Json::string("lib"));
+            const auto folder = Json::Object()
+                                    .Set("uri", Json::String(crux::lsp::path_uri(root / "lib")))
+                                    .Set("name", Json::String("lib"));
             notify("workspace/didChangeWorkspaceFolders",
-                   Json::object().set("event", Json::object()
-                                                   .set("added", Json::array().push(folder))
-                                                   .set("removed", Json::array())));
+                   Json::Object().Set("event", Json::Object()
+                                                   .Set("added", Json::Array().Push(folder))
+                                                   .Set("removed", Json::Array())));
             break;
         }
         default:
-            request("agni/stats", Json::object());
+            request("agni/stats", Json::Object());
             break;
         }
     }
@@ -305,27 +305,27 @@ class Session {
                 crux::lsp::path_uri(root / "src" / "util.agni"),
                 crux::lsp::path_uri(root / "src" / "extra.agni")}; // never on disk
         const auto capabilities =
-            Json::object()
-                .set("textDocument",
-                     Json::object().set(
-                         "completion", Json::object().set("completionItem",
-                                                          Json::object().set("snippetSupport",
-                                                                             Json::boolean(true)))))
-                .set(
+            Json::Object()
+                .Set("textDocument",
+                     Json::Object().Set(
+                         "completion", Json::Object().Set("completionItem",
+                                                          Json::Object().Set("snippetSupport",
+                                                                             Json::Boolean(true)))))
+                .Set(
                     "workspace",
-                    Json::object()
-                        .set("inlayHint", Json::object().set("refreshSupport", Json::boolean(true)))
-                        .set("didChangeWatchedFiles",
-                             Json::object().set("dynamicRegistration", Json::boolean(true))));
+                    Json::Object()
+                        .Set("inlayHint", Json::Object().Set("refreshSupport", Json::Boolean(true)))
+                        .Set("didChangeWatchedFiles",
+                             Json::Object().Set("dynamicRegistration", Json::Boolean(true))));
         request("initialize",
-                Json::object()
-                    .set("processId", Json{})
-                    .set("rootUri", Json::string(crux::lsp::path_uri(root)))
-                    .set("capabilities", capabilities)
-                    .set("initializationOptions",
-                         Json::object().set("agni",
-                                            Json::object().set("testing", Json::boolean(true)))));
-        notify("initialized", Json::object());
+                Json::Object()
+                    .Set("processId", Json{})
+                    .Set("rootUri", Json::String(crux::lsp::path_uri(root)))
+                    .Set("capabilities", capabilities)
+                    .Set("initializationOptions",
+                         Json::Object().Set("agni",
+                                            Json::Object().Set("testing", Json::Boolean(true)))));
+        notify("initialized", Json::Object());
     }
     // False (input skipped) when a raw message names a path outside the scratch package.
     bool raw(const uint8_t* data, size_t size) {
@@ -347,33 +347,33 @@ class Session {
             case 0: {
                 size_t which = 0;
                 auto document_id = document(in, &which);
-                document_id.set("languageId", Json::string("agni"))
-                    .set("version", Json::number(++versions[which]))
-                    .set("text", Json::string(bases[which] + in.text()));
+                document_id.Set("languageId", Json::String("agni"))
+                    .Set("version", Json::Number(++versions[which]))
+                    .Set("text", Json::String(bases[which] + in.text()));
                 notify("textDocument/didOpen",
-                       Json::object().set("textDocument", std::move(document_id)));
+                       Json::Object().Set("textDocument", std::move(document_id)));
                 break;
             }
             case 1:
             case 2: {
                 size_t which = 0;
                 auto document_id = document(in, &which);
-                document_id.set("version", Json::number(++versions[which]));
-                auto change = Json::object().set("text", Json::string(in.text()));
+                document_id.Set("version", Json::Number(++versions[which]));
+                auto change = Json::Object().Set("text", Json::String(in.text()));
                 if (in.small(4)) {
-                    change.set("range", range(in));
+                    change.Set("range", range(in));
                 }
                 notify("textDocument/didChange",
-                       Json::object()
-                           .set("textDocument", std::move(document_id))
-                           .set("contentChanges", Json::array().push(std::move(change))));
+                       Json::Object()
+                           .Set("textDocument", std::move(document_id))
+                           .Set("contentChanges", Json::Array().Push(std::move(change))));
                 break;
             }
             case 3:
-                notify("textDocument/didClose", Json::object().set("textDocument", document(in)));
+                notify("textDocument/didClose", Json::Object().Set("textDocument", document(in)));
                 break;
             case 4:
-                notify("textDocument/didSave", Json::object().set("textDocument", document(in)));
+                notify("textDocument/didSave", Json::Object().Set("textDocument", document(in)));
                 break;
             case 5:
                 request("textDocument/hover", located(in));
@@ -389,8 +389,8 @@ class Session {
                 break;
             case 9: {
                 auto params = located(in);
-                params.set("context", Json::object().set("includeDeclaration",
-                                                         Json::boolean(in.small(2) != 0)));
+                params.Set("context", Json::Object().Set("includeDeclaration",
+                                                         Json::Boolean(in.small(2) != 0)));
                 request("textDocument/references", std::move(params));
                 break;
             }
@@ -402,22 +402,22 @@ class Session {
                 break;
             case 12: {
                 auto params = located(in);
-                params.set("newName", Json::string(in.small(2) ? "renamed" : in.text()));
+                params.Set("newName", Json::String(in.small(2) ? "renamed" : in.text()));
                 request("textDocument/rename", std::move(params));
                 break;
             }
             case 13:
                 request("textDocument/semanticTokens/full",
-                        Json::object().set("textDocument", document(in)));
+                        Json::Object().Set("textDocument", document(in)));
                 break;
             case 14: {
                 auto document_id = document(in);
                 request(
                     "textDocument/semanticTokens/full/delta",
-                    Json::object()
-                        .set("textDocument", std::move(document_id))
-                        .set("previousResultId",
-                             Json::string(in.small(2) ? std::to_string(in.small(8)) : in.text())));
+                    Json::Object()
+                        .Set("textDocument", std::move(document_id))
+                        .Set("previousResultId",
+                             Json::String(in.small(2) ? std::to_string(in.small(8)) : in.text())));
                 break;
             }
             case 15:
@@ -425,26 +425,26 @@ class Session {
                 const bool hints = in.small(2) != 0;
                 auto document_id = document(in);
                 request(hints ? "textDocument/inlayHint" : "textDocument/semanticTokens/range",
-                        Json::object()
-                            .set("textDocument", std::move(document_id))
-                            .set("range", range(in)));
+                        Json::Object()
+                            .Set("textDocument", std::move(document_id))
+                            .Set("range", range(in)));
                 break;
             }
             case 17: {
                 auto document_id = document(in);
                 auto where = range(in);
                 // Client diagnostics are never trusted: the server re-derives its own.
-                auto diagnostic = Json::object()
-                                      .set("range", range(in))
-                                      .set("message", Json::string(in.text()))
-                                      .set("code", Json::string(in.small(2) ? "E0101" : in.text()));
+                auto diagnostic = Json::Object()
+                                      .Set("range", range(in))
+                                      .Set("message", Json::String(in.text()))
+                                      .Set("code", Json::String(in.small(2) ? "E0101" : in.text()));
                 request("textDocument/codeAction",
-                        Json::object()
-                            .set("textDocument", std::move(document_id))
-                            .set("range", std::move(where))
-                            .set("context",
-                                 Json::object().set("diagnostics",
-                                                    Json::array().push(std::move(diagnostic)))));
+                        Json::Object()
+                            .Set("textDocument", std::move(document_id))
+                            .Set("range", std::move(where))
+                            .Set("context",
+                                 Json::Object().Set("diagnostics",
+                                                    Json::Array().Push(std::move(diagnostic)))));
                 break;
             }
             case 18:
@@ -453,88 +453,88 @@ class Session {
             case 19:
             case 20:
                 request(in.small(2) ? "callHierarchy/incomingCalls" : "callHierarchy/outgoingCalls",
-                        Json::object().set("item", hierarchy_item(in)));
+                        Json::Object().Set("item", hierarchy_item(in)));
                 break;
             case 21:
-                request("workspace/symbol", Json::object().set("query", Json::string(in.text())));
+                request("workspace/symbol", Json::Object().Set("query", Json::String(in.text())));
                 break;
             case 22:
                 request("textDocument/documentSymbol",
-                        Json::object().set("textDocument", document(in)));
+                        Json::Object().Set("textDocument", document(in)));
                 break;
             case 23:
                 request("textDocument/foldingRange",
-                        Json::object().set("textDocument", document(in)));
+                        Json::Object().Set("textDocument", document(in)));
                 break;
             case 24: {
                 auto document_id = document(in);
                 request("textDocument/selectionRange",
-                        Json::object()
-                            .set("textDocument", std::move(document_id))
-                            .set("positions", Json::array().push(position(in))));
+                        Json::Object()
+                            .Set("textDocument", std::move(document_id))
+                            .Set("positions", Json::Array().Push(position(in))));
                 break;
             }
             case 25:
                 request("textDocument/formatting",
-                        Json::object()
-                            .set("textDocument", document(in))
-                            .set("options", Json::object()
-                                                .set("tabSize", Json::number(4))
-                                                .set("insertSpaces", Json::boolean(true))));
+                        Json::Object()
+                            .Set("textDocument", document(in))
+                            .Set("options", Json::Object()
+                                                .Set("tabSize", Json::Number(4))
+                                                .Set("insertSpaces", Json::Boolean(true))));
                 break;
             case 26: {
                 auto document_id = document(in);
                 request("textDocument/rangeFormatting",
-                        Json::object()
-                            .set("textDocument", std::move(document_id))
-                            .set("range", range(in))
-                            .set("options", Json::object()
-                                                .set("tabSize", Json::number(4))
-                                                .set("insertSpaces", Json::boolean(true))));
+                        Json::Object()
+                            .Set("textDocument", std::move(document_id))
+                            .Set("range", range(in))
+                            .Set("options", Json::Object()
+                                                .Set("tabSize", Json::Number(4))
+                                                .Set("insertSpaces", Json::Boolean(true))));
                 break;
             }
             case 27:
                 notify("$/cancelRequest",
-                       Json::object().set("id", Json::number(next_id + in.small(3) - 1)));
+                       Json::Object().Set("id", Json::Number(next_id + in.small(3) - 1)));
                 break;
             case 28: {
                 auto document_id = document(in);
                 notify(
                     "workspace/didChangeWatchedFiles",
-                    Json::object().set(
-                        "changes", Json::array().push(
-                                       Json::object()
-                                           .set("uri", Json::string(*document_id.string_at("uri")))
-                                           .set("type", Json::number(1 + in.small(3))))));
+                    Json::Object().Set(
+                        "changes", Json::Array().Push(
+                                       Json::Object()
+                                           .Set("uri", Json::String(*document_id.StringAt("uri")))
+                                           .Set("type", Json::Number(1 + in.small(3))))));
                 break;
             }
             case 29:
                 notify("workspace/didChangeConfiguration",
-                       Json::object().set(
+                       Json::Object().Set(
                            "settings",
-                           Json::object().set(
+                           Json::Object().Set(
                                "agni",
-                               Json::object().set(
+                               Json::Object().Set(
                                    "inlayHints",
-                                   Json::object()
-                                       .set("bindingTypes", Json::boolean(in.small(2) != 0))
-                                       .set("parameterNames", Json::boolean(in.small(2) != 0))
-                                       .set("borrowSources", Json::boolean(in.small(2) != 0))))));
+                                   Json::Object()
+                                       .Set("bindingTypes", Json::Boolean(in.small(2) != 0))
+                                       .Set("parameterNames", Json::Boolean(in.small(2) != 0))
+                                       .Set("borrowSources", Json::Boolean(in.small(2) != 0))))));
                 break;
             case 30: {
                 // Remove or re-add the package root (an outside folder is never touched).
                 const auto folder =
-                    Json::object()
-                        .set("uri", Json::string(crux::lsp::path_uri(workspace_root())))
-                        .set("name", Json::string("demo"));
+                    Json::Object()
+                        .Set("uri", Json::String(crux::lsp::path_uri(workspace_root())))
+                        .Set("name", Json::String("demo"));
                 const bool remove = in.small(2) != 0;
                 notify(
                     "workspace/didChangeWorkspaceFolders",
-                    Json::object().set(
+                    Json::Object().Set(
                         "event",
-                        Json::object()
-                            .set("added", remove ? Json::array() : Json::array().push(folder))
-                            .set("removed", remove ? Json::array().push(folder) : Json::array())));
+                        Json::Object()
+                            .Set("added", remove ? Json::Array() : Json::Array().Push(folder))
+                            .Set("removed", remove ? Json::Array().Push(folder) : Json::Array())));
                 break;
             }
             default:
@@ -545,7 +545,7 @@ class Session {
     }
     std::vector<crux::lsp::Frame> finish() {
         request("shutdown", Json{});
-        notify("exit", Json::object());
+        notify("exit", Json::Object());
         std::vector<crux::lsp::Frame> frames;
         const auto fatal = crux::lsp::take_frames(stream, frames);
         if (!fatal.empty()) {

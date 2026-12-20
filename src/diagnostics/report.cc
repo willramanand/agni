@@ -37,7 +37,7 @@ std::optional<DiagnosticVersion> diagnostic_version(std::string_view value) {
 
 namespace {
 void write_span(std::ostream& out, const Location& at) {
-  out << "{\"file\":" << json_string(at.file)
+  out << "{\"file\":" << JsonString(at.file)
       << ",\"start_byte\":" << at.bytes.start
       << ",\"end_byte\":" << at.bytes.end
       << ",\"start_line\":" << at.start.first
@@ -47,17 +47,17 @@ void write_span(std::ostream& out, const Location& at) {
 }
 
 void write_facts(std::ostream& out, const DiagnosticFacts& facts) {
-  out << ",\"kind\":" << json_string(facts.kind)
-      << ",\"rule\":" << json_string(facts.rule)
-      << ",\"attempted\":{\"operation\":" << json_string(facts.operation);
+  out << ",\"kind\":" << JsonString(facts.kind)
+      << ",\"rule\":" << JsonString(facts.rule)
+      << ",\"attempted\":{\"operation\":" << JsonString(facts.operation);
   if (!facts.place.empty()) {
-    out << ",\"place\":" << json_string(user_text(facts.place));
+    out << ",\"place\":" << JsonString(user_text(facts.place));
   }
   out << "},\"origin\":[";
   for (size_t i = 0; i < facts.origin.size(); ++i) {
     const auto& origin = facts.origin[i];
-    out << (i ? "," : "") << "{\"role\":" << json_string(origin.role)
-        << ",\"message\":" << json_string(user_text(origin.message))
+    out << (i ? "," : "") << "{\"role\":" << JsonString(origin.role)
+        << ",\"message\":" << JsonString(user_text(origin.message))
         << ",\"span\":";
     write_span(out, origin.location);
     out << '}';
@@ -102,15 +102,15 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
   out << "{\"schema_version\":\"" << (structured ? "1.2" : "1.1")
       << "\",\"language_version\":\"" CRUX_LANGUAGE_VERSION
          "\",\"compiler_version\":\"" CRUX_COMPILER_VERSION "\",\"command\":"
-      << json_string(command) << ",\"status\":"
-      << json_string(diagnostics.empty() && !denied_warnings ? "success"
+      << JsonString(command) << ",\"status\":"
+      << JsonString(diagnostics.empty() && !denied_warnings ? "success"
                      : unsupported                           ? "unsupported"
                                                              : "error")
-      << ",\"target\":" << json_string(target) << ",\"checks\":{";
+      << ",\"target\":" << JsonString(target) << ",\"checks\":{";
   size_t count = 0;
   for (const auto& [name, status] : checks) {
-    out << (count++ ? "," : "") << json_string(name) << ':'
-        << json_string(status);
+    out << (count++ ? "," : "") << JsonString(name) << ':'
+        << JsonString(status);
   }
   out << "},\"diagnostics\":[";
   std::unordered_map<std::string, std::string> file_sha_cache;
@@ -143,11 +143,11 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
     auto location = d.location.value_or(locate(d.span));
     auto [line, col] = location.start;
     auto [endline, endcol] = location.end;
-    out << (i ? "," : "") << "{\"code\":" << json_string(d.code)
+    out << (i ? "," : "") << "{\"code\":" << JsonString(d.code)
         << ",\"severity\":\"" << all[i].second << "\",\"message\":"
-        << json_string(
+        << JsonString(
                user_text(diagnostic_rules::display_message(d, structured)))
-        << ",\"primary_span\":{\"file\":" << json_string(location.file)
+        << ",\"primary_span\":{\"file\":" << JsonString(location.file)
         << ",\"start_byte\":" << d.span.start << ",\"end_byte\":" << d.span.end
         << ",\"start_line\":" << line << ",\"start_column\":" << col
         << ",\"end_line\":" << endline << ",\"end_column\":" << endcol
@@ -156,7 +156,7 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
     const auto write_related = [&](const Location& at,
                                    const std::string& message) {
       out << (related_count++ ? "," : "")
-          << "{\"message\":" << json_string(user_text(message)) << ",\"span\":";
+          << "{\"message\":" << JsonString(user_text(message)) << ",\"span\":";
       write_span(out, at);
       out << '}';
     };
@@ -165,7 +165,7 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
     out << "],\"notes\":[";
     if (facts) {
       for (size_t j = 0; j < facts->notes.size(); ++j) {
-        out << (j ? "," : "") << json_string(user_text(facts->notes[j]));
+        out << (j ? "," : "") << JsonString(user_text(facts->notes[j]));
       }
     }
     out << "],\"fixes\":[";
@@ -173,15 +173,15 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
       size_t alternatives = 0;
       for (const auto& fix : facts->reviews) {
         out << (alternatives++ ? "," : "")
-            << "{\"title\":" << json_string(fix.title)
+            << "{\"title\":" << JsonString(fix.title)
             << ",\"applicability\":\"requires_review\",\"edits\":[";
         size_t edits = 0;
         for (const auto& [bytes, replacement] : fix.edits) {
-          out << (edits++ ? "," : "") << "{\"file\":" << json_string(fix.file)
-              << ",\"original_sha256\":" << json_string(fix.original_sha256)
+          out << (edits++ ? "," : "") << "{\"file\":" << JsonString(fix.file)
+              << ",\"original_sha256\":" << JsonString(fix.original_sha256)
               << ",\"start_byte\":" << bytes.start
               << ",\"end_byte\":" << bytes.end
-              << ",\"replacement\":" << json_string(replacement) << '}';
+              << ",\"replacement\":" << JsonString(replacement) << '}';
         }
         out << "]}";
       }
@@ -191,13 +191,13 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
             d.edit_range((location.bytes.start != 0 || location.bytes.end != 0)
                              ? location.bytes
                              : d.span);
-        out << "{\"title\":" << json_string(user_text(d.message))
+        out << "{\"title\":" << JsonString(user_text(d.message))
             << ",\"applicability\":\"machine_applicable\",\"edits\":[{\"file\":"
-            << json_string(location.file)
-            << ",\"original_sha256\":" << json_string(*sha)
+            << JsonString(location.file)
+            << ",\"original_sha256\":" << JsonString(*sha)
             << ",\"start_byte\":" << fix_span.start
             << ",\"end_byte\":" << fix_span.end
-            << ",\"replacement\":" << json_string(*d.fix) << "}]}";
+            << ",\"replacement\":" << JsonString(*d.fix) << "}]}";
       }
     }
     out << ']';
@@ -209,7 +209,7 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
           facts ? std::string_view(facts->rule) : std::string_view{};
       if (const auto* guide =
               diagnostic_rules::migration_guide_for(rule, d.code)) {
-        out << ",\"migration_id\":" << json_string(guide->id());
+        out << ",\"migration_id\":" << JsonString(guide->id());
       }
     }
     out << '}';

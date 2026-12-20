@@ -158,18 +158,18 @@ bool Server::workspace_due(std::chrono::steady_clock::time_point now,
 void Server::set_folders(const Json& params) {
     std::vector<std::string> uris;
     std::optional<fs::path> root_path;
-    const auto* list = params.get("workspaceFolders");
-    if (list && list->is_null()) {
+    const auto* list = params.Get("workspaceFolders");
+    if (list && list->IsNull()) {
         // no folder open
-    } else if (list && list->is_array()) {
-        for (const auto& folder : list->items()) {
-            if (const auto* uri = folder.is_object() ? folder.string_at("uri") : nullptr) {
+    } else if (list && list->IsArray()) {
+        for (const auto& folder : list->Items()) {
+            if (const auto* uri = folder.IsObject() ? folder.StringAt("uri") : nullptr) {
                 uris.push_back(*uri);
             }
         }
-    } else if (const auto* uri = params.string_at("rootUri")) {
+    } else if (const auto* uri = params.StringAt("rootUri")) {
         uris.push_back(*uri);
-    } else if (const auto* path = params.string_at("rootPath")) {
+    } else if (const auto* path = params.StringAt("rootPath")) {
         root_path = fs::path(*path);
     }
     std::vector<fs::path> paths;
@@ -201,17 +201,17 @@ void Server::set_folders(const Json& params) {
     }
 }
 void Server::did_change_workspace_folders(const Json& params) {
-    const auto* event = params.get("event");
-    if (!event || !event->is_object()) {
+    const auto* event = params.Get("event");
+    if (!event || !event->IsObject()) {
         return;
     }
     const auto each = [&](const char* name, auto&& action) {
-        const auto* list = event->get(name);
-        if (!list || !list->is_array()) {
+        const auto* list = event->Get(name);
+        if (!list || !list->IsArray()) {
             return;
         }
-        for (const auto& folder : list->items()) {
-            const auto* uri = folder.is_object() ? folder.string_at("uri") : nullptr;
+        for (const auto& folder : list->Items()) {
+            const auto* uri = folder.IsObject() ? folder.StringAt("uri") : nullptr;
             if (const auto path = uri ? uri_path(*uri) : std::nullopt) {
                 action(NormalizeProjectPath(*path));
             }
@@ -302,7 +302,7 @@ Json Server::references(Document& document, const Json& params) {
     }
     const auto analysis = document.analysis; // held: waiting for the index may install another
     const LineIndex here(analysis->source->text);
-    const auto offset = here.offset(params.get("position"), utf8);
+    const auto offset = here.offset(params.Get("position"), utf8);
     if (!offset) {
         return {};
     }
@@ -313,10 +313,10 @@ Json Server::references(Document& document, const Json& params) {
         (!found || found->target.empty() || found->declaration.end <= found->declaration.start)) {
         return {};
     }
-    const auto* context = params.get("context");
+    const auto* context = params.Get("context");
     const auto* flag =
-        context && context->is_object() ? context->get("includeDeclaration") : nullptr;
-    const bool include_declaration = flag && flag->as_boolean();
+        context && context->IsObject() ? context->Get("includeDeclaration") : nullptr;
+    const bool include_declaration = flag && flag->AsBoolean();
     const auto index = current_workspace();
     std::vector<Site> hits;
     if (found && !found->target.empty() && found->declaration.end > found->declaration.start) {
@@ -341,15 +341,15 @@ Json Server::references(Document& document, const Json& params) {
         hits.resize(max_references);
     }
     Lines lines;
-    auto result = Json::array();
+    auto result = Json::Array();
     for (const auto& hit : hits) {
         auto uri = path_uri(fs::path(hit.path));
         if (auto open = documents.find(hit.key); open != documents.end()) {
             uri = open->second.uri;
         }
-        result.push(Json::object()
-                        .set("uri", Json::string(std::move(uri)))
-                        .set("range", lines(hit.key, *hit.text).range(hit.span, utf8)));
+        result.Push(Json::Object()
+                        .Set("uri", Json::String(std::move(uri)))
+                        .Set("range", lines(hit.key, *hit.text).range(hit.span, utf8)));
     }
     return result;
 }
@@ -401,11 +401,11 @@ std::optional<Json> Server::loan_region(const Analysis& analysis, size_t offset,
     if (spans.size() > max_references) {
         spans.resize(max_references);
     }
-    auto result = Json::array();
+    auto result = Json::Array();
     for (const auto span : spans) {
-        result.push(Json::object()
-                        .set("range", lines.range(span, utf8))
-                        .set("kind", Json::number(mut ? 3 : 2))); // Write / Read
+        result.Push(Json::Object()
+                        .Set("range", lines.range(span, utf8))
+                        .Set("kind", Json::Number(mut ? 3 : 2))); // Write / Read
     }
     return result;
 }
@@ -416,7 +416,7 @@ Json Server::document_highlight(Document& document, const Json& params) {
         return {};
     }
     const LineIndex lines(analysis->source->text);
-    const auto offset = lines.offset(params.get("position"), utf8);
+    const auto offset = lines.offset(params.Get("position"), utf8);
     if (!offset) {
         return {};
     }
@@ -449,19 +449,19 @@ Json Server::document_highlight(Document& document, const Json& params) {
                             " results, showing the first " + std::to_string(max_references));
         spans.resize(max_references);
     }
-    auto result = Json::array();
+    auto result = Json::Array();
     for (const auto span : spans) {
-        result.push(Json::object()
-                        .set("range", lines.range(span, utf8))
-                        .set("kind", Json::number(1))); // Text
+        result.Push(Json::Object()
+                        .Set("range", lines.range(span, utf8))
+                        .Set("kind", Json::Number(1))); // Text
     }
     return result;
 }
 // D248: declarations under the folders whose name matches the query, best rank first.
 Json Server::workspace_symbols(const Json& params) {
-    const auto query = lowered(*params.string_at("query"));
+    const auto query = lowered(*params.StringAt("query"));
     const auto index = current_workspace();
-    auto result = Json::array();
+    auto result = Json::Array();
     if (!index) {
         return result;
     }
@@ -493,15 +493,15 @@ Json Server::workspace_symbols(const Json& params) {
         if (auto open = documents.find(file.key); open != documents.end()) {
             uri = open->second.uri;
         }
-        result.push(
-            Json::object()
-                .set("name", Json::string(symbol.name))
-                .set("kind", Json::number(symbol.kind))
-                .set("location",
-                     Json::object()
-                         .set("uri", Json::string(std::move(uri)))
-                         .set("range", lines(file.key, *file.text).range(symbol.span, utf8)))
-                .set("containerName", Json::string(symbol.container)));
+        result.Push(
+            Json::Object()
+                .Set("name", Json::String(symbol.name))
+                .Set("kind", Json::Number(symbol.kind))
+                .Set("location",
+                     Json::Object()
+                         .Set("uri", Json::String(std::move(uri)))
+                         .Set("range", lines(file.key, *file.text).range(symbol.span, utf8)))
+                .Set("containerName", Json::String(symbol.container)));
     }
     return result;
 }

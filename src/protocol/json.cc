@@ -6,36 +6,36 @@
 #include "utf8.h"
 
 namespace crux::lsp {
-Json Json::boolean(bool value) {
+Json Json::Boolean(bool value) {
   Json result;
-  result.kind_ = Boolean;
+  result.kind_ = kBoolean;
   result.boolean_ = value;
   return result;
 }
-Json Json::number(int64_t value) {
+Json Json::Number(int64_t value) {
   Json result;
-  result.kind_ = Number;
+  result.kind_ = kNumber;
   result.text_ = std::to_string(value);
   return result;
 }
-Json Json::string(std::string value) {
+Json Json::String(std::string value) {
   Json result;
-  result.kind_ = String;
+  result.kind_ = kString;
   result.text_ = std::move(value);
   return result;
 }
-Json Json::array() {
+Json Json::Array() {
   Json result;
-  result.kind_ = Array;
+  result.kind_ = kArray;
   return result;
 }
-Json Json::object() {
+Json Json::Object() {
   Json result;
-  result.kind_ = Object;
+  result.kind_ = kObject;
   return result;
 }
-std::optional<int64_t> Json::integer() const {
-  if (kind_ != Number) {
+std::optional<int64_t> Json::Integer() const {
+  if (kind_ != kNumber) {
     return {};
   }
   int64_t value = 0;
@@ -46,8 +46,8 @@ std::optional<int64_t> Json::integer() const {
   }
   return value;
 }
-const Json* Json::get(std::string_view key) const {
-  if (kind_ != Object) {
+const Json* Json::Get(std::string_view key) const {
+  if (kind_ != kObject) {
     return nullptr;
   }
   for (const auto& [name, value] : members_) {
@@ -57,15 +57,15 @@ const Json* Json::get(std::string_view key) const {
   }
   return nullptr;
 }
-const std::string* Json::string_at(std::string_view key) const {
-  const auto* value = get(key);
-  return value && value->kind_ == String ? &value->text_ : nullptr;
+const std::string* Json::StringAt(std::string_view key) const {
+  const auto* value = Get(key);
+  return value && value->kind_ == kString ? &value->text_ : nullptr;
 }
-std::optional<int64_t> Json::integer_at(std::string_view key) const {
-  const auto* value = get(key);
-  return value ? value->integer() : std::nullopt;
+std::optional<int64_t> Json::IntegerAt(std::string_view key) const {
+  const auto* value = Get(key);
+  return value ? value->Integer() : std::nullopt;
 }
-Json& Json::set(std::string key, Json value) {
+Json& Json::Set(std::string key, Json value) {
   for (auto& [name, existing] : members_) {
     if (name == key) {
       existing = std::move(value);
@@ -75,13 +75,13 @@ Json& Json::set(std::string key, Json value) {
   members_.emplace_back(std::move(key), std::move(value));
   return *this;
 }
-Json& Json::push(Json value) {
+Json& Json::Push(Json value) {
   items_.push_back(std::move(value));
   return *this;
 }
 namespace {
-void dump_string(std::string& out, const std::string& value) {
-  static constexpr std::array<char, 16> hex = {'0', '1', '2', '3', '4', '5',
+void DumpString(std::string& out, const std::string& value) {
+  static constexpr std::array<char, 16> kHex = {'0', '1', '2', '3', '4', '5',
                                                '6', '7', '8', '9', 'a', 'b',
                                                'c', 'd', 'e', 'f'};
   out += '"';
@@ -99,8 +99,8 @@ void dump_string(std::string& out, const std::string& value) {
       out += "\\t";
     } else if (c < 0x20) {
       out += "\\u00";
-      out += hex[c >> 4U];
-      out += hex[c & 0xfU];
+      out += kHex[c >> 4U];
+      out += kHex[c & 0xfU];
     } else {
       out += raw;
     }
@@ -108,78 +108,78 @@ void dump_string(std::string& out, const std::string& value) {
   out += '"';
 }
 }  // namespace
-void Json::dump(std::string& out) const {
+void Json::Dump(std::string& out) const {
   switch (kind_) {
-    case Null:
+    case kNull:
       out += "null";
       break;
-    case Boolean:
+    case kBoolean:
       out += boolean_ ? "true" : "false";
       break;
-    case Number:
+    case kNumber:
       out += text_;
       break;
-    case String:
-      dump_string(out, text_);
+    case kString:
+      DumpString(out, text_);
       break;
-    case Array:
+    case kArray:
       out += '[';
       for (size_t i = 0; i < items_.size(); ++i) {
         if (i) {
           out += ',';
         }
-        items_[i].dump(out);
+        items_[i].Dump(out);
       }
       out += ']';
       break;
-    case Object:
+    case kObject:
       out += '{';
       for (size_t i = 0; i < members_.size(); ++i) {
         if (i) {
           out += ',';
         }
-        dump_string(out, members_[i].first);
+        DumpString(out, members_[i].first);
         out += ':';
-        members_[i].second.dump(out);
+        members_[i].second.Dump(out);
       }
       out += '}';
       break;
   }
 }
-std::string Json::dump() const {
+std::string Json::Dump() const {
   std::string out;
-  dump(out);
+  Dump(out);
   return out;
 }
 
 class JsonParser {
-  std::string_view input;
-  const JsonLimits& limits;
-  size_t at = 0, nodes = 0;
+  std::string_view input_;
+  const JsonLimits& limits_;
+  size_t at_ = 0, nodes_ = 0;
 
-  [[noreturn]] void fail(const std::string& message) const {
-    throw JsonError(message + " at byte " + std::to_string(at));
+  [[noreturn]] void Fail(const std::string& message) const {
+    throw JsonError(message + " at byte " + std::to_string(at_));
   }
-  void space() {
-    while (at < input.size() && (input[at] == ' ' || input[at] == '\t' ||
-                                 input[at] == '\n' || input[at] == '\r')) {
-      ++at;
+  void Space() {
+    while (at_ < input_.size() && (input_[at_] == ' ' || input_[at_] == '\t' ||
+                                 input_[at_] == '\n' || input_[at_] == '\r')) {
+      ++at_;
     }
   }
-  bool literal(std::string_view word) {
-    if (input.substr(at, word.size()) == word) {
-      at += word.size();
+  bool Literal(std::string_view word) {
+    if (input_.substr(at_, word.size()) == word) {
+      at_ += word.size();
       return true;
     }
     return false;
   }
-  uint32_t hex4() {
-    if (at + 4 > input.size()) {
-      fail("truncated unicode escape");
+  uint32_t Hex4() {
+    if (at_ + 4 > input_.size()) {
+      Fail("truncated unicode escape");
     }
     uint32_t value = 0;
     for (size_t i = 0; i < 4; ++i) {
-      const char c = input[at++];
+      const char c = input_[at_++];
       uint32_t digit = 0;
       if (c >= '0' && c <= '9') {
         digit = static_cast<uint32_t>(c - '0');
@@ -188,36 +188,36 @@ class JsonParser {
       } else if (c >= 'A' && c <= 'F') {
         digit = static_cast<uint32_t>(c - 'A' + 10);
       } else {
-        fail("invalid unicode escape");
+        Fail("invalid unicode escape");
       }
       value = value * 16 + digit;
     }
     return value;
   }
-  std::string string_value() {
-    ++at;  // opening quote
+  std::string StringValue() {
+    ++at_;  // opening quote
     std::string result;
     while (true) {
-      if (at >= input.size()) {
-        fail("unterminated string");
+      if (at_ >= input_.size()) {
+        Fail("unterminated string");
       }
-      const char c = input[at];
+      const char c = input_[at_];
       if (c == '"') {
-        ++at;
+        ++at_;
         break;
       }
       if (static_cast<unsigned char>(c) < 0x20) {
-        fail("control character in string");
+        Fail("control character in string");
       }
       if (c != '\\') {
         result += c;
-        ++at;
+        ++at_;
       } else {
-        ++at;
-        if (at >= input.size()) {
-          fail("unterminated escape");
+        ++at_;
+        if (at_ >= input_.size()) {
+          Fail("unterminated escape");
         }
-        const char e = input[at++];
+        const char e = input_[at_++];
         switch (e) {
           case '"':
           case '\\':
@@ -240,18 +240,18 @@ class JsonParser {
             result += '\t';
             break;
           case 'u': {
-            uint32_t point = hex4();
+            uint32_t point = Hex4();
             if (point >= 0xd800 && point <= 0xdbff) {
-              if (!literal("\\u")) {
-                fail("unpaired surrogate escape");
+              if (!Literal("\\u")) {
+                Fail("unpaired surrogate escape");
               }
-              const uint32_t low = hex4();
+              const uint32_t low = Hex4();
               if (low < 0xdc00 || low > 0xdfff) {
-                fail("unpaired surrogate escape");
+                Fail("unpaired surrogate escape");
               }
               point = 0x10000 + ((point - 0xd800) << 10U) + (low - 0xdc00);
             } else if (point >= 0xdc00 && point <= 0xdfff) {
-              fail("unpaired surrogate escape");
+              Fail("unpaired surrogate escape");
             }
             std::array<unsigned char, 4> encoded{};
             const auto width = crux_utf8_encode(point, encoded.data());
@@ -259,169 +259,169 @@ class JsonParser {
             break;
           }
           default:
-            fail("invalid escape");
+            Fail("invalid escape");
         }
       }
-      if (result.size() > limits.max_string) {
-        fail("string exceeds " + std::to_string(limits.max_string) + " bytes");
+      if (result.size() > limits_.max_string) {
+        Fail("string exceeds " + std::to_string(limits_.max_string) + " bytes");
       }
     }
     return result;
   }
-  void number_value(Json& value) {
-    const auto start = at;
-    if (at < input.size() && input[at] == '-') {
-      ++at;
+  void NumberValue(Json& value) {
+    const auto start = at_;
+    if (at_ < input_.size() && input_[at_] == '-') {
+      ++at_;
     }
     auto digits = [&] {
-      const auto first = at;
-      while (at < input.size() && input[at] >= '0' && input[at] <= '9') {
-        ++at;
+      const auto first = at_;
+      while (at_ < input_.size() && input_[at_] >= '0' && input_[at_] <= '9') {
+        ++at_;
       }
-      return at - first;
+      return at_ - first;
     };
-    const auto integral_start = at;
+    const auto integral_start = at_;
     const auto integral = digits();
-    if (integral == 0 || (integral > 1 && input[integral_start] == '0')) {
-      fail("invalid number");
+    if (integral == 0 || (integral > 1 && input_[integral_start] == '0')) {
+      Fail("invalid number");
     }
-    if (at < input.size() && input[at] == '.') {
-      ++at;
+    if (at_ < input_.size() && input_[at_] == '.') {
+      ++at_;
       if (digits() == 0) {
-        fail("invalid number");
+        Fail("invalid number");
       }
     }
-    if (at < input.size() && (input[at] == 'e' || input[at] == 'E')) {
-      ++at;
-      if (at < input.size() && (input[at] == '+' || input[at] == '-')) {
-        ++at;
+    if (at_ < input_.size() && (input_[at_] == 'e' || input_[at_] == 'E')) {
+      ++at_;
+      if (at_ < input_.size() && (input_[at_] == '+' || input_[at_] == '-')) {
+        ++at_;
       }
       if (digits() == 0) {
-        fail("invalid number");
+        Fail("invalid number");
       }
     }
-    if (at - start > 64) {
-      fail("number lexeme exceeds 64 bytes");
+    if (at_ - start > 64) {
+      Fail("number lexeme exceeds 64 bytes");
     }
-    value.kind_ = Json::Number;
-    value.text_ = std::string(input.substr(start, at - start));
+    value.kind_ = Json::kNumber;
+    value.text_ = std::string(input_.substr(start, at_ - start));
   }
-  void node(Json& value, size_t depth) {
-    if (++nodes > limits.max_nodes) {
-      fail("JSON value count exceeds " + std::to_string(limits.max_nodes));
+  void Node(Json& value, size_t depth) {
+    if (++nodes_ > limits_.max_nodes) {
+      Fail("JSON value count exceeds " + std::to_string(limits_.max_nodes));
     }
-    if (depth > limits.max_depth) {
-      fail("JSON nesting exceeds depth " + std::to_string(limits.max_depth));
+    if (depth > limits_.max_depth) {
+      Fail("JSON nesting exceeds depth " + std::to_string(limits_.max_depth));
     }
-    space();
-    if (at >= input.size()) {
-      fail("unexpected end of JSON");
+    Space();
+    if (at_ >= input_.size()) {
+      Fail("unexpected end of JSON");
     }
-    const char c = input[at];
+    const char c = input_[at_];
     if (c == '{') {
-      ++at;
-      value.kind_ = Json::Object;
-      space();
-      if (at < input.size() && input[at] == '}') {
-        ++at;
+      ++at_;
+      value.kind_ = Json::kObject;
+      Space();
+      if (at_ < input_.size() && input_[at_] == '}') {
+        ++at_;
         return;
       }
       while (true) {
-        space();
-        if (at >= input.size() || input[at] != '"') {
-          fail("expected object key");
+        Space();
+        if (at_ >= input_.size() || input_[at_] != '"') {
+          Fail("expected object key");
         }
-        auto key = string_value();
-        space();
-        if (at >= input.size() || input[at] != ':') {
-          fail("expected ':'");
+        auto key = StringValue();
+        Space();
+        if (at_ >= input_.size() || input_[at_] != ':') {
+          Fail("expected ':'");
         }
-        ++at;
-        if (value.members_.size() >= limits.max_members) {
-          fail("object exceeds " + std::to_string(limits.max_members) +
+        ++at_;
+        if (value.members_.size() >= limits_.max_members) {
+          Fail("object exceeds " + std::to_string(limits_.max_members) +
                " members");
         }
         value.members_.emplace_back(std::move(key), Json{});
-        node(value.members_.back().second, depth + 1);
-        space();
-        if (at < input.size() && input[at] == ',') {
-          ++at;
+        Node(value.members_.back().second, depth + 1);
+        Space();
+        if (at_ < input_.size() && input_[at_] == ',') {
+          ++at_;
           continue;
         }
-        if (at < input.size() && input[at] == '}') {
-          ++at;
+        if (at_ < input_.size() && input_[at_] == '}') {
+          ++at_;
           return;
         }
-        fail("expected ',' or '}'");
+        Fail("expected ',' or '}'");
       }
     }
     if (c == '[') {
-      ++at;
-      value.kind_ = Json::Array;
-      space();
-      if (at < input.size() && input[at] == ']') {
-        ++at;
+      ++at_;
+      value.kind_ = Json::kArray;
+      Space();
+      if (at_ < input_.size() && input_[at_] == ']') {
+        ++at_;
         return;
       }
       while (true) {
-        if (value.items_.size() >= limits.max_array) {
-          fail("array exceeds " + std::to_string(limits.max_array) +
+        if (value.items_.size() >= limits_.max_array) {
+          Fail("array exceeds " + std::to_string(limits_.max_array) +
                " elements");
         }
         value.items_.emplace_back();
-        node(value.items_.back(), depth + 1);
-        space();
-        if (at < input.size() && input[at] == ',') {
-          ++at;
+        Node(value.items_.back(), depth + 1);
+        Space();
+        if (at_ < input_.size() && input_[at_] == ',') {
+          ++at_;
           continue;
         }
-        if (at < input.size() && input[at] == ']') {
-          ++at;
+        if (at_ < input_.size() && input_[at_] == ']') {
+          ++at_;
           return;
         }
-        fail("expected ',' or ']'");
+        Fail("expected ',' or ']'");
       }
     }
     if (c == '"') {
-      value.kind_ = Json::String;
-      value.text_ = string_value();
+      value.kind_ = Json::kString;
+      value.text_ = StringValue();
       return;
     }
-    if (literal("true")) {
-      value.kind_ = Json::Boolean;
+    if (Literal("true")) {
+      value.kind_ = Json::kBoolean;
       value.boolean_ = true;
       return;
     }
-    if (literal("false")) {
-      value.kind_ = Json::Boolean;
+    if (Literal("false")) {
+      value.kind_ = Json::kBoolean;
       return;
     }
-    if (literal("null")) {
+    if (Literal("null")) {
       return;
     }
-    number_value(value);
+    NumberValue(value);
   }
 
  public:
   JsonParser(std::string_view input, const JsonLimits& limits)
-      : input(input), limits(limits) {}
-  Json run() {
+      : input_(input), limits_(limits) {}
+  Json Run() {
     const auto validation = crux_utf8_validate(
-        reinterpret_cast<const unsigned char*>(input.data()), input.size());
+        reinterpret_cast<const unsigned char*>(input_.data()), input_.size());
     if (!validation.valid) {
-      at = validation.error_offset;
-      fail("JSON text is not valid UTF-8");
+      at_ = validation.error_offset;
+      Fail("JSON text is not valid UTF-8");
     }
     Json result;
-    node(result, 1);
-    space();
-    if (at != input.size()) {
-      fail("trailing data after JSON value");
+    Node(result, 1);
+    Space();
+    if (at_ != input_.size()) {
+      Fail("trailing data after JSON value");
     }
     return result;
   }
 };
-Json parse_json(std::string_view input, const JsonLimits& limits) {
-  return JsonParser(input, limits).run();
+Json ParseJson(std::string_view input, const JsonLimits& limits) {
+  return JsonParser(input, limits).Run();
 }
 }  // namespace crux::lsp

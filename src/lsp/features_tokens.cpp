@@ -85,17 +85,17 @@ struct Token {
 } // namespace
 
 Json Server::semantic_tokens_legend() {
-    auto types = Json::array();
+    auto types = Json::Array();
     for (const auto name : token_types) {
-        types.push(Json::string(std::string(name)));
+        types.Push(Json::String(std::string(name)));
     }
-    auto modifiers = Json::array();
+    auto modifiers = Json::Array();
     for (const auto name : token_modifiers) {
-        modifiers.push(Json::string(std::string(name)));
+        modifiers.Push(Json::String(std::string(name)));
     }
-    return Json::object()
-        .set("tokenTypes", std::move(types))
-        .set("tokenModifiers", std::move(modifiers));
+    return Json::Object()
+        .Set("tokenTypes", std::move(types))
+        .Set("tokenModifiers", std::move(modifiers));
 }
 // The encoded token stream of the document's analysis over [from, to) bytes, at most
 // semantic_token_cap tokens (max_semantic_tokens; more -> cut, counted, announced).
@@ -300,12 +300,12 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document, s
         }
         const auto start = lines.position(token.start, utf8);
         const auto end = lines.position(token.end, utf8);
-        const auto at_line = *start.integer_at("line");
-        const auto at_character = *start.integer_at("character");
-        if (*end.integer_at("line") != at_line) {
+        const auto at_line = *start.IntegerAt("line");
+        const auto at_character = *start.IntegerAt("character");
+        if (*end.IntegerAt("line") != at_line) {
             continue; // identifiers never span lines; defensive
         }
-        const auto length = *end.integer_at("character") - at_character;
+        const auto length = *end.IntegerAt("character") - at_character;
         data.push_back(static_cast<uint32_t>(at_line - line));
         data.push_back(
             static_cast<uint32_t>(at_line == line ? at_character - character : at_character));
@@ -330,9 +330,9 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document, s
 }
 namespace {
 Json encoded(const std::vector<uint32_t>& data, size_t from = 0, size_t to = SIZE_MAX) {
-    auto result = Json::array();
+    auto result = Json::Array();
     for (size_t i = from; i < std::min(to, data.size()); ++i) {
-        result.push(Json::number(static_cast<int64_t>(data[i])));
+        result.Push(Json::Number(static_cast<int64_t>(data[i])));
     }
     return result;
 }
@@ -345,12 +345,12 @@ Json Server::semantic_tokens_full(Document& document) {
     // One resultId per document (D251): the latest full / delta answer replaces the last.
     document.tokens_id = std::to_string(++token_results);
     document.tokens = std::move(*data);
-    return Json::object()
-        .set("resultId", Json::string(document.tokens_id))
-        .set("data", encoded(document.tokens));
+    return Json::Object()
+        .Set("resultId", Json::String(document.tokens_id))
+        .Set("data", encoded(document.tokens));
 }
 Json Server::semantic_tokens_delta(Document& document, const Json& params) {
-    const auto* previous = params.string_at("previousResultId");
+    const auto* previous = params.StringAt("previousResultId");
     // Client ids are only compared, never trusted (history.md#editor-tooling-r3 "Security"): an
     // unknown or older id answers the full stream.
     if (!previous || document.tokens_id.empty() || *previous != document.tokens_id) {
@@ -370,19 +370,19 @@ Json Server::semantic_tokens_delta(Document& document, const Json& params) {
            old[old.size() - 1 - suffix] == (*data)[data->size() - 1 - suffix]) {
         ++suffix;
     }
-    auto edits = Json::array();
+    auto edits = Json::Array();
     if (prefix != old.size() || prefix != data->size()) {
-        edits.push(Json::object()
-                       .set("start", Json::number(static_cast<int64_t>(prefix)))
-                       .set("deleteCount",
-                            Json::number(static_cast<int64_t>(old.size() - prefix - suffix)))
-                       .set("data", encoded(*data, prefix, data->size() - suffix)));
+        edits.Push(Json::Object()
+                       .Set("start", Json::Number(static_cast<int64_t>(prefix)))
+                       .Set("deleteCount",
+                            Json::Number(static_cast<int64_t>(old.size() - prefix - suffix)))
+                       .Set("data", encoded(*data, prefix, data->size() - suffix)));
     }
     document.tokens_id = std::to_string(++token_results);
     document.tokens = std::move(*data);
-    return Json::object()
-        .set("resultId", Json::string(document.tokens_id))
-        .set("edits", std::move(edits));
+    return Json::Object()
+        .Set("resultId", Json::String(document.tokens_id))
+        .Set("edits", std::move(edits));
 }
 Json Server::semantic_tokens_range(Document& document, const Json& params) {
     auto* analysis = current(document);
@@ -390,16 +390,16 @@ Json Server::semantic_tokens_range(Document& document, const Json& params) {
         return {};
     }
     const LineIndex lines(analysis->source->text);
-    const auto* range = params.get("range");
-    const auto from = lines.offset(range->get("start"), utf8);
-    const auto to = lines.offset(range->get("end"), utf8);
+    const auto* range = params.Get("range");
+    const auto from = lines.offset(range->Get("start"), utf8);
+    const auto to = lines.offset(range->Get("end"), utf8);
     if (!from || !to || *to < *from) {
-        return Json::object().set("data", Json::array());
+        return Json::Object().Set("data", Json::Array());
     }
     auto data = semantic_data(document, *from, *to);
     if (!data) {
         return {};
     }
-    return Json::object().set("data", encoded(*data));
+    return Json::Object().Set("data", encoded(*data));
 }
 } // namespace crux::lsp

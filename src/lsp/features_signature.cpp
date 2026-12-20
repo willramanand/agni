@@ -128,7 +128,7 @@ std::optional<CalleeTarget> function_at(const Program& program, const SymbolRefe
 Json Server::signature_help(Document& document, const Json& params) {
     const auto& text = document.text;
     const LineIndex lines(text);
-    const auto at = lines.offset(params.get("position"), utf8);
+    const auto at = lines.offset(params.Get("position"), utf8);
     if (!at) {
         return {};
     }
@@ -230,16 +230,16 @@ Json Server::signature_help(Document& document, const Json& params) {
     Docs docs;
     const auto& text_of_owner = resolved->owner->source->text;
     const auto& comment = docs.comment(text_of_owner, resolved->declaration);
-    auto parameters = Json::array();
+    auto parameters = Json::Array();
     Utf16Cursor units{label};
     for (size_t i = 0; i < ranges.size(); ++i) {
         const auto [from, to] = ranges[i];
         const auto start = units.advance(from);
         const auto end = units.advance(to);
         auto parameter =
-            Json::object().set("label", Json::array()
-                                            .push(Json::number(static_cast<int64_t>(start)))
-                                            .push(Json::number(static_cast<int64_t>(end))));
+            Json::Object().Set("label", Json::Array()
+                                            .Push(Json::Number(static_cast<int64_t>(start)))
+                                            .Push(Json::Number(static_cast<int64_t>(end))));
         // The parameter's `@param` text (D310): the client shows it for the active parameter.
         const auto& name = function.parameters[i + first_argument].name;
         const auto tag = std::find_if(comment.tags.begin(), comment.tags.end(), [&](const auto& t) {
@@ -247,7 +247,7 @@ Json Server::signature_help(Document& document, const Json& params) {
         });
         if (tag != comment.tags.end()) {
             auto value = "`" + name + "`";
-            if (auto line = doc::tag_line(tag->text); !line.empty()) {
+            if (auto line = doc::TagLine(tag->text); !line.empty()) {
                 value += " " + line;
             }
             if (value.size() > max_completion_doc_bytes) {
@@ -258,23 +258,23 @@ Json Server::signature_help(Document& document, const Json& params) {
                 value.resize(cut);
                 value += "...";
             }
-            parameter.set("documentation", Json::object()
-                                               .set("kind", Json::string("markdown"))
-                                               .set("value", Json::string(std::move(value))));
+            parameter.Set("documentation", Json::Object()
+                                               .Set("kind", Json::String("markdown"))
+                                               .Set("value", Json::String(std::move(value))));
         }
-        parameters.push(std::move(parameter));
+        parameters.Push(std::move(parameter));
     }
     auto signature =
-        Json::object().set("label", Json::string(label)).set("parameters", std::move(parameters));
+        Json::Object().Set("label", Json::String(label)).Set("parameters", std::move(parameters));
     const auto& documentation = docs(text_of_owner, resolved->declaration);
     if (!documentation.empty()) {
-        signature.set("documentation", Json::object()
-                                           .set("kind", Json::string("markdown"))
-                                           .set("value", Json::string(documentation)));
+        signature.Set("documentation", Json::Object()
+                                           .Set("kind", Json::String("markdown"))
+                                           .Set("value", Json::String(documentation)));
     }
-    return Json::object()
-        .set("signatures", Json::array().push(std::move(signature)))
-        .set("activeSignature", Json::number(0))
-        .set("activeParameter", Json::number(static_cast<int64_t>(active)));
+    return Json::Object()
+        .Set("signatures", Json::Array().Push(std::move(signature)))
+        .Set("activeSignature", Json::Number(0))
+        .Set("activeParameter", Json::Number(static_cast<int64_t>(active)));
 }
 } // namespace crux::lsp

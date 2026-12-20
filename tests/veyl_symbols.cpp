@@ -20,8 +20,8 @@ void expect(bool condition, const std::string& message) {
 }
 
 const Json& symbol(const Json& report, const std::string& key) {
-    for (const auto& item : report.get("symbols")->items()) {
-        if (item.string_at("qualified") && *item.string_at("qualified") == key) {
+    for (const auto& item : report.Get("symbols")->Items()) {
+        if (item.StringAt("qualified") && *item.StringAt("qualified") == key) {
             return item;
         }
     }
@@ -30,9 +30,9 @@ const Json& symbol(const Json& report, const std::string& key) {
 
 std::set<size_t> offsets(const Json& item, const fs::path& path) {
     std::set<size_t> result;
-    for (const auto& ref : item.get("uses")->items()) {
-        if (*ref.string_at("file") == fs::canonical(path).string()) {
-            result.insert(static_cast<size_t>(ref.integer_at("start").value()));
+    for (const auto& ref : item.Get("uses")->Items()) {
+        if (*ref.StringAt("file") == fs::canonical(path).string()) {
+            result.insert(static_cast<size_t>(ref.IntegerAt("start").value()));
         }
     }
     return result;
@@ -88,28 +88,28 @@ fn change(view: &Settings) {
     WriteWholeFile(wrapper, generated);
     WriteWholeFile(native, native_text);
     WriteWholeFile(model, model_text);
-    auto deps = Json::array();
+    auto deps = Json::Array();
     for (const auto& path : {input, model}) {
-        deps.push(Json::string(path.string()));
+        deps.Push(Json::String(path.string()));
     }
-    WriteWholeFile(revision / "inputs.json", Json::object().set("inputs", std::move(deps)).dump());
-    auto metadata = lsp::parse_json(R"({
+    WriteWholeFile(revision / "inputs.json", Json::Object().Set("inputs", std::move(deps)).Dump());
+    auto metadata = lsp::ParseJson(R"({
         "format":2,"component":"demo.Settings",
         "slots":[{"name":"selected","kind":"state","type":"i64"},{"name":"title","kind":"prop","type":"string"}],
         "events":[{"name":"changed","args":[{"name":"id","type":"i64"}]}],
         "types":[{"name":"app.types.Mode","kind":"enum","members":[{"name":"light","tag":8}]}]
     })");
     const auto text = ReadWholeFile(input);
-    auto decls = Json::array();
+    auto decls = Json::Array();
     auto declare = [&](const std::string& kind, const std::string& suffix, const std::string& name,
                        size_t pos, const std::string& unit = "demo.Settings") {
-        auto d = Json::object();
-        d.set("kind", Json::string(kind))
-            .set("name", Json::string(unit + suffix))
-            .set("unit", Json::string(unit));
-        d.set("start", Json::number(static_cast<int64_t>(pos)));
-        d.set("end", Json::number(static_cast<int64_t>(pos + name.size())));
-        decls.push(std::move(d));
+        auto d = Json::Object();
+        d.Set("kind", Json::String(kind))
+            .Set("name", Json::String(unit + suffix))
+            .Set("unit", Json::String(unit));
+        d.Set("start", Json::Number(static_cast<int64_t>(pos)));
+        d.Set("end", Json::Number(static_cast<int64_t>(pos + name.size())));
+        decls.Push(std::move(d));
     };
     declare("component", "", "demo.Settings", text.find("demo.Settings"));
     declare("slot", ".selected", "selected", text.find("selected"));
@@ -119,8 +119,8 @@ fn change(view: &Settings) {
     declare("parameter", ".choose.id", "id", text.find("id:", text.find("choose")));
     declare("enum", ".Mode", "Mode", model_text.find("Mode"), "app.types");
     declare("member", ".Mode.light", "light", model_text.find("light"), "app.types");
-    metadata.set("source", Json::object().set("declarations", std::move(decls)));
-    WriteWholeFile(revision / "meta/demo_settings.meta.json", metadata.dump());
+    metadata.Set("source", Json::Object().Set("declarations", std::move(decls)));
+    WriteWholeFile(revision / "meta/demo_settings.meta.json", metadata.Dump());
     WriteWholeFile(revision / "models/types.origin.json", R"({"schema":1,"declarations":[
         {"id":"app.types.Mode","file":"app/types.agni","native":"app::types::Mode","start":19,"end":52},
         {"id":"app.types.Mode.light","file":"app/types.agni","native":"app::types::Mode.light","start":40,"end":49}
@@ -137,25 +137,25 @@ fn change(view: &Settings) {
            "unrelated diagnostic");
     auto stamp = fs::last_write_time(file);
     expect(!refresh() && fs::last_write_time(file) == stamp, "no-op rewrote index");
-    const auto result = lsp::parse_json(ReadWholeFile(file));
-    expect(result.integer_at("format") == 1, "index format");
-    for (const auto& item : result.get("symbols")->items()) {
+    const auto result = lsp::ParseJson(ReadWholeFile(file));
+    expect(result.IntegerAt("format") == 1, "index format");
+    for (const auto& item : result.Get("symbols")->Items()) {
         auto check = [&](const Json& pos) {
-            const auto& path = *pos.string_at("file");
+            const auto& path = *pos.StringAt("file");
             const auto body = ReadWholeFile(path);
-            const auto start = static_cast<size_t>(pos.integer_at("start").value());
-            const auto end = static_cast<size_t>(pos.integer_at("end").value());
-            expect(body.substr(start, end - start) == *item.string_at("name"),
+            const auto start = static_cast<size_t>(pos.IntegerAt("start").value());
+            const auto end = static_cast<size_t>(pos.IntegerAt("end").value());
+            expect(body.substr(start, end - start) == *item.StringAt("name"),
                    "imprecise byte range");
-            expect(*result.get("sha256")->string_at(path) == sha256_hex(body), "stale digest");
+            expect(*result.Get("sha256")->StringAt(path) == sha256_hex(body), "stale digest");
         };
         check(item);
-        for (const auto& ref : item.get("uses")->items()) {
+        for (const auto& ref : item.Get("uses")->Items()) {
             check(ref);
         }
     }
     const auto& selected = symbol(result, "demo.Settings.selected");
-    expect(*selected.string_at("detail") == "state selected: i64", "slot signature");
+    expect(*selected.StringAt("detail") == "state selected: i64", "slot signature");
     expect(offsets(selected, input) == std::set<size_t>{text.find("selected ="),
                                                         text.find("selected)"),
                                                         text.rfind("selected")},
@@ -166,22 +166,22 @@ fn change(view: &Settings) {
            "missing wrapper accessor");
     expect(offsets(symbol(result, "demo.Settings.title"), input).empty(),
            "native attribute mistaken for prop");
-    expect(*symbol(result, "demo.Settings.changed").string_at("detail") == "event changed(id: i64)",
+    expect(*symbol(result, "demo.Settings.changed").StringAt("detail") == "event changed(id: i64)",
            "event signature");
     const auto& fn = symbol(result, "demo.Settings.choose");
-    expect(*fn.string_at("detail") == "fn choose(id: i64)" &&
+    expect(*fn.StringAt("detail") == "fn choose(id: i64)" &&
                offsets(fn, input).contains(text.rfind("choose")),
            "named handler");
     expect(offsets(symbol(result, "demo.Settings.choose.id"), input).contains(text.find("id\n")),
            "handler parameter");
     const auto& item = symbol(result, "app.types.Mode.light");
-    expect(*item.string_at("file") == fs::canonical(native).string(), "native declaration");
+    expect(*item.StringAt("file") == fs::canonical(native).string(), "native declaration");
     for (const auto& path : {model, owner.entry, input}) {
         expect(offsets(item, path).size() == 1, "enum reference");
     }
     WriteWholeFile(owner.entry, "// shifted\n" + consumer);
     expect(refresh(), "consumer-only edit ignored");
-    const auto next = lsp::parse_json(ReadWholeFile(file));
+    const auto next = lsp::ParseJson(ReadWholeFile(file));
     expect(offsets(symbol(next, "demo.Settings.selected"), owner.entry)
                .contains(consumer.find("selected(1);") + 11),
            "stale location after edit");

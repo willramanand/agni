@@ -95,7 +95,7 @@ void CheckDocumentation(FileSession& session, Program& program) {
   if (file_request.doc_check) {
     // Opt-in (D309): plain checks and builds never build doc data.
     active = "docs";
-    for (auto& d : doc::check_docs(program, file_request.std_root)) {
+    for (auto& d : doc::CheckDocs(program, file_request.std_root)) {
       (d.code.starts_with('W') ? source.warnings : source.diagnostics)
           .push_back(std::move(d));
     }
@@ -107,7 +107,7 @@ void CheckDocumentation(FileSession& session, Program& program) {
   }
   if (file_request.check_conventions) {
     active = "conventions";
-    for (auto& d : doc::check_conventions(program, file_request.std_root)) {
+    for (auto& d : doc::CheckConventions(program, file_request.std_root)) {
       (d.code.starts_with('W') ? source.warnings : source.diagnostics)
           .push_back(std::move(d));
     }
@@ -126,7 +126,7 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
   auto& checks = session.checks;
   doc::SourceTexts sources;
   const auto text =
-      doc::doc_json(program, file_plan.source_plan.get(),
+      doc::DocJson(program, file_plan.source_plan.get(),
                     file_request.html_format ? &sources : nullptr);
   progress::stop();
   source.report(false, checks, "check",
@@ -134,7 +134,7 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
   if (file_request.html_format) {
     // Site pages from the same JSON (one source of truth, history.md#crux-doc
     // step 6).
-    auto site = doc::render_site(text, sources);
+    auto site = doc::RenderSite(text, sources);
     if (site.error) {
       source.fail("E0005", *site.error, {0, 0});
     }

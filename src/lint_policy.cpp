@@ -471,13 +471,13 @@ std::string describe_lint_policy(const LintPolicy& policy, const fs::path& file,
     const auto formatter = format_configuration(file).path;
     const std::string profile(profile_name(policy.profile));
     if (json) {
-        out << "{\"profile\":" << json_string(profile)
+        out << "{\"profile\":" << JsonString(profile)
             << ",\"build_checks\":" << (policy.build_checks() ? "true" : "false")
             << ",\"generated\":" << (policy.generated ? "true" : "false")
-            << ",\"file\":" << json_string(file.generic_string())
-            << ",\"root\":" << json_string(policy.root.generic_string())
-            << ",\"member\":" << json_string(policy.member.generic_string()) << ",\"formatter\":"
-            << (formatter.empty() ? "null" : json_string(formatter.generic_string()))
+            << ",\"file\":" << JsonString(file.generic_string())
+            << ",\"root\":" << JsonString(policy.root.generic_string())
+            << ",\"member\":" << JsonString(policy.member.generic_string()) << ",\"formatter\":"
+            << (formatter.empty() ? "null" : JsonString(formatter.generic_string()))
             << ",\"rules\":{";
     } else {
         out << "Profile " << profile << "\nBuild checks " << (policy.build_checks() ? "on" : "off")
@@ -489,10 +489,10 @@ std::string describe_lint_policy(const LintPolicy& policy, const fs::path& file,
         const auto& setting = policy.settings[i];
         const auto level = levels[static_cast<size_t>(setting.level)];
         if (json) {
-            out << (i ? "," : "") << json_string(std::string(rules[i].name)) << ":{\"code\":\""
+            out << (i ? "," : "") << JsonString(std::string(rules[i].name)) << ":{\"code\":\""
                 << rules[i].code << "\",\"level\":\"" << level
                 << "\",\"locked\":" << (setting.level == LintLevel::Forbid ? "true" : "false")
-                << ",\"origin\":" << json_string(setting.origin) << '}';
+                << ",\"origin\":" << JsonString(setting.origin) << '}';
         } else {
             out << rules[i].name << " (" << rules[i].code << ") " << level << "  " << setting.origin
                 << "  " << rules[i].description << '\n';

@@ -395,7 +395,7 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
                      {0, 0},
                      std::nullopt});
             }
-            for (auto& d : doc::check_docs(*result->program, {}, &source)) {
+            for (auto& d : doc::CheckDocs(*result->program, {}, &source)) {
                 if (d.code != "W0700") {
                     source.warnings.push_back(std::move(d));
                 }
@@ -438,8 +438,8 @@ std::shared_ptr<Analysis> analyze(const fs::path& path, const std::string& text,
     return result;
 }
 Document* Server::find(const Json* params) {
-    const auto* document = params ? params->get("textDocument") : nullptr;
-    const auto* uri = document ? document->string_at("uri") : nullptr;
+    const auto* document = params ? params->Get("textDocument") : nullptr;
+    const auto* uri = document ? document->StringAt("uri") : nullptr;
     if (!uri) {
         return nullptr;
     }
@@ -767,7 +767,7 @@ std::shared_ptr<Analysis> Server::await(uint64_t ticket) {
             }
             continue;
         }
-        if (serving && cancelled.contains(serving->dump())) {
+        if (serving && cancelled.contains(serving->Dump())) {
             if (in_flight && in_flight->probing) {
                 in_flight->cancel->store(true);
             }
@@ -910,10 +910,10 @@ Document* Server::next_stale(std::chrono::steady_clock::time_point now,
     return ready;
 }
 void Server::did_open(const Json& params) {
-    const auto* document = params.get("textDocument");
-    const auto* uri = document ? document->string_at("uri") : nullptr;
-    const auto* text = document ? document->string_at("text") : nullptr;
-    const auto version = document ? document->integer_at("version") : std::nullopt;
+    const auto* document = params.Get("textDocument");
+    const auto* uri = document ? document->StringAt("uri") : nullptr;
+    const auto* text = document ? document->StringAt("text") : nullptr;
+    const auto version = document ? document->IntegerAt("version") : std::nullopt;
     if (!uri || !text || !version) {
         log("didOpen ignored: invalid parameters");
         return;
@@ -950,10 +950,10 @@ void Server::did_open(const Json& params) {
 }
 void Server::did_change(const Json& params) {
     auto* document = find(&params);
-    const auto* identifier = params.get("textDocument");
-    const auto version = identifier ? identifier->integer_at("version") : std::nullopt;
-    const auto* changes = params.get("contentChanges");
-    if (!document || !version || !changes || !changes->is_array()) {
+    const auto* identifier = params.Get("textDocument");
+    const auto version = identifier ? identifier->IntegerAt("version") : std::nullopt;
+    const auto* changes = params.Get("contentChanges");
+    if (!document || !version || !changes || !changes->IsArray()) {
         log("didChange ignored: unknown document or invalid parameters");
         return;
     }
@@ -965,17 +965,17 @@ void Server::did_change(const Json& params) {
     document->version = *version;
     invalidate(*document, true);
     document->text_changed();
-    if (changes->items().size() > max_content_changes) {
+    if (changes->Items().size() > max_content_changes) {
         refuse(*document, "a change carried more than 1024 edits; reopen the document");
         return;
     }
-    for (const auto& change : changes->items()) {
-        const auto* text = change.string_at("text");
+    for (const auto& change : changes->Items()) {
+        const auto* text = change.StringAt("text");
         if (!text) {
             refuse(*document, "invalid content change; reopen the document");
             return;
         }
-        const auto* range = change.get("range");
+        const auto* range = change.Get("range");
         if (!range) {
             if (text->size() > max_document_bytes) {
                 refuse(*document, "document exceeds the 4 MiB analysis limit; editor "
@@ -990,8 +990,8 @@ void Server::did_change(const Json& params) {
             continue; // incremental edits cannot restore a discarded state
         }
         const LineIndex lines(document->text);
-        auto start = lines.offset(range->get("start"), utf8);
-        auto end = lines.offset(range->get("end"), utf8);
+        auto start = lines.offset(range->Get("start"), utf8);
+        auto end = lines.offset(range->Get("end"), utf8);
         if (!start || !end || *start > *end) {
             refuse(*document, "invalid content change range; reopen the document");
             return;
@@ -1029,19 +1029,19 @@ void Server::did_close(const Json& params) {
     mark_dependents_stale(key);
     send(notification(
         "textDocument/publishDiagnostics",
-        Json::object().set("uri", Json::string(uri)).set("diagnostics", Json::array())));
+        Json::Object().Set("uri", Json::String(uri)).Set("diagnostics", Json::Array())));
 }
 void Server::did_change_configuration(const Json& params) {
     // Hint switches the settings name apply at once; the client re-asks when it supports it.
-    if (apply_hint_settings(params.get("settings")) && hint_refresh) {
-        send(Json::object()
-                 .set("jsonrpc", Json::string("2.0"))
-                 .set("id",
-                      Json::string("agni-inlay-hint-refresh-" + std::to_string(++hint_refreshes)))
-                 .set("method", Json::string("workspace/inlayHint/refresh")));
+    if (apply_hint_settings(params.Get("settings")) && hint_refresh) {
+        send(Json::Object()
+                 .Set("jsonrpc", Json::String("2.0"))
+                 .Set("id",
+                      Json::String("agni-inlay-hint-refresh-" + std::to_string(++hint_refreshes)))
+                 .Set("method", Json::String("workspace/inlayHint/refresh")));
     }
     // Settings without a target keep the current one; an empty target selects the host.
-    const auto* name = target_setting(params.get("settings"));
+    const auto* name = target_setting(params.Get("settings"));
     if (!name) {
         return;
     }
@@ -1064,8 +1064,8 @@ void Server::did_change_configuration(const Json& params) {
 // The manual chapter (docs/manual/13-diagnostics.md, watched for its D264 links) changing only
 // drops the manual lookups and republishes; any non-`.agni` event drops them too (D357).
 void Server::did_change_watched_files(const Json& params) {
-    const auto* changes = params.get("changes");
-    if (!changes || !changes->is_array() || changes->items().size() > max_watched_changes) {
+    const auto* changes = params.Get("changes");
+    if (!changes || !changes->IsArray() || changes->Items().size() > max_watched_changes) {
         forget_manual_uris();
         ForgetProjectContexts();
         forget_bases();
@@ -1073,8 +1073,8 @@ void Server::did_change_watched_files(const Json& params) {
         return;
     }
     bool manual = false;
-    for (const auto& change : changes->items()) {
-        const auto* uri = change.is_object() ? change.string_at("uri") : nullptr;
+    for (const auto& change : changes->Items()) {
+        const auto* uri = change.IsObject() ? change.StringAt("uri") : nullptr;
         const auto path = uri ? uri_path(*uri) : std::nullopt;
         if (!path) {
             continue;
@@ -1121,30 +1121,30 @@ void Server::register_watchers() {
     if (!watch_files) {
         return;
     }
-    auto watchers = Json::array();
+    auto watchers = Json::Array();
     for (const auto* pattern : {"**/*.agni", "**/agni.toml", "**/agni.lock", "**/agni-lint.toml",
                                 "**/agni-fmt.toml", "**/docs/manual/13-diagnostics.md"}) {
-        watchers.push(Json::object().set("globPattern", Json::string(pattern)));
+        watchers.Push(Json::Object().Set("globPattern", Json::String(pattern)));
     }
     auto registration =
-        Json::object()
-            .set("id", Json::string("agni-watched-files"))
-            .set("method", Json::string("workspace/didChangeWatchedFiles"))
-            .set("registerOptions", Json::object().set("watchers", std::move(watchers)));
-    send(Json::object()
-             .set("jsonrpc", Json::string("2.0"))
-             .set("id", Json::string("agni-register-watchers"))
-             .set("method", Json::string("client/registerCapability"))
-             .set("params", Json::object().set("registrations",
-                                               Json::array().push(std::move(registration)))));
+        Json::Object()
+            .Set("id", Json::String("agni-watched-files"))
+            .Set("method", Json::String("workspace/didChangeWatchedFiles"))
+            .Set("registerOptions", Json::Object().Set("watchers", std::move(watchers)));
+    send(Json::Object()
+             .Set("jsonrpc", Json::String("2.0"))
+             .Set("id", Json::String("agni-register-watchers"))
+             .Set("method", Json::String("client/registerCapability"))
+             .Set("params", Json::Object().Set("registrations",
+                                               Json::Array().Push(std::move(registration)))));
 }
 // Everything a later request can observe of one analysis, ordered so that an incremental and
 // a full analysis of the same text compare equal (D244). Shapes are compared by name and
 // spellings: their creator unit may differ when the spellings agree (D242).
 Json Server::dump_analysis(Document& document, const Json& params) {
     std::shared_ptr<Analysis> analysis;
-    const auto* full = params.get("full");
-    if (full && full->as_boolean()) {
+    const auto* full = params.Get("full");
+    if (full && full->AsBoolean()) {
         if (!document.refused.empty()) {
             return Json{};
         }
@@ -1171,16 +1171,16 @@ Json Server::dump_analysis(Document& document, const Json& params) {
     };
     const auto sorted = [](std::vector<std::string> lines) {
         std::sort(lines.begin(), lines.end());
-        auto out = Json::array();
+        auto out = Json::Array();
         for (auto& line : lines) {
-            out.push(Json::string(std::move(line)));
+            out.Push(Json::String(std::move(line)));
         }
         return out;
     };
-    auto state = Json::object();
-    state.set("version", Json::number(analysis->version))
-        .set("complete", Json::boolean(analysis->complete))
-        .set("diagnostics", diagnostics(*analysis));
+    auto state = Json::Object();
+    state.Set("version", Json::Number(analysis->version))
+        .Set("complete", Json::Boolean(analysis->complete))
+        .Set("diagnostics", diagnostics(*analysis));
     std::vector<std::string> raw, references, imports;
     for (const auto& diagnostic : analysis->source->diagnostics) {
         raw.push_back(diagnostic.code + ' ' + span(diagnostic.span) + ' ' + diagnostic.message);
@@ -1193,13 +1193,13 @@ Json Server::dump_analysis(Document& document, const Json& params) {
     for (const auto& [path, at] : analysis->imports) {
         imports.push_back(path + ' ' + span(at));
     }
-    auto raw_json = Json::array(); // report order matters (D202)
+    auto raw_json = Json::Array(); // report order matters (D202)
     for (auto& line : raw) {
-        raw_json.push(Json::string(std::move(line)));
+        raw_json.Push(Json::String(std::move(line)));
     }
-    state.set("raw_diagnostics", std::move(raw_json))
-        .set("references", sorted(std::move(references)))
-        .set("imports", sorted(std::move(imports)));
+    state.Set("raw_diagnostics", std::move(raw_json))
+        .Set("references", sorted(std::move(references)))
+        .Set("imports", sorted(std::move(imports)));
     if (analysis->program && !analysis->program->units.empty()) {
         const auto& program = *analysis->program;
         std::vector<std::string> units, nominal, layouts, functions, inactive;
@@ -1239,24 +1239,24 @@ Json Server::dump_analysis(Document& document, const Json& params) {
         for (const auto& at : root.inactive_spans) {
             inactive.push_back(span(at));
         }
-        auto units_json = Json::array(); // load order is part of the state
+        auto units_json = Json::Array(); // load order is part of the state
         for (auto& unit : units) {
-            units_json.push(Json::string(std::move(unit)));
+            units_json.Push(Json::String(std::move(unit)));
         }
-        state.set("units", std::move(units_json))
-            .set("nominal", sorted(std::move(nominal)))
-            .set("layouts", sorted(std::move(layouts)))
-            .set("functions", sorted(std::move(functions)))
-            .set("inactive", sorted(std::move(inactive)))
-            .set("alias_result_positions",
-                 Json::number(static_cast<int64_t>(program.alias_result_positions)));
+        state.Set("units", std::move(units_json))
+            .Set("nominal", sorted(std::move(nominal)))
+            .Set("layouts", sorted(std::move(layouts)))
+            .Set("functions", sorted(std::move(functions)))
+            .Set("inactive", sorted(std::move(inactive)))
+            .Set("alias_result_positions",
+                 Json::Number(static_cast<int64_t>(program.alias_result_positions)));
     }
-    return Json::object()
-        .set("state", std::move(state))
-        .set("document_version", Json::number(analysis->version))
-        .set("generation", Json::number(static_cast<int64_t>(analysis->generation)))
-        .set("incremental", Json::boolean(analysis->incremental))
-        .set("units_checked", Json::number(static_cast<int64_t>(analysis->units_checked)))
-        .set("fallback", Json::string(analysis->fallback));
+    return Json::Object()
+        .Set("state", std::move(state))
+        .Set("document_version", Json::Number(analysis->version))
+        .Set("generation", Json::Number(static_cast<int64_t>(analysis->generation)))
+        .Set("incremental", Json::Boolean(analysis->incremental))
+        .Set("units_checked", Json::Number(static_cast<int64_t>(analysis->units_checked)))
+        .Set("fallback", Json::String(analysis->fallback));
 }
 } // namespace crux::lsp

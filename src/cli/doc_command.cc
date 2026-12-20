@@ -98,7 +98,7 @@ bool EmitConventionViolations(const ProjectBuild& build,
   crux::check(prog, false);
   uint64_t borrow_work = 0;
   crux::check_borrows(prog, borrow_work);
-  const auto findings = crux::doc::check_conventions(prog);
+  const auto findings = crux::doc::CheckConventions(prog);
   if (findings.empty()) {
     return false;
   }

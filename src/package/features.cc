@@ -172,10 +172,10 @@ std::string RenderGraphJson(const Graph& graph) {
         !package.logical_root.empty() && !graph.logical_root.empty()
             ? internal::PortablePath(package.logical_root, graph.logical_root)
             : internal::PortablePath(package.root, graph.root);
-    result += "{\"id\":" + json_string(id) +
-              ",\"name\":" + json_string(package.name) +
-              ",\"version\":" + json_string(package.version) +
-              ",\"source\":\"path\",\"path\":" + json_string(pkg_path) + '}';
+    result += "{\"id\":" + JsonString(id) +
+              ",\"name\":" + JsonString(package.name) +
+              ",\"version\":" + JsonString(package.version) +
+              ",\"source\":\"path\",\"path\":" + JsonString(pkg_path) + '}';
   }
   return result + ']';
 }
