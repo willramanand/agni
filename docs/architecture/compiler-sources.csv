@@ -1145,3 +1145,5 @@ src/checker.cpp,src/sema/passes/InterfaceSignatures.hpp,sema,src/sema/passes/Int
 src/checker.cpp,src/sema/passes/InterfaceSignatures.cpp,sema,src/sema/passes/InterfaceSignatures.cpp,6,all,crux_frontend,resolve interface requirements and transfer default bodies into their method templates
 src/checker.cpp,src/sema/passes/ResultBorrows.hpp,sema,src/sema/passes/ResultBorrows.hpp,6,all,,validate returned loan sources and assign declared and inferred borrow paths
 src/checker.cpp,src/sema/passes/ResultBorrows.cpp,sema,src/sema/passes/ResultBorrows.cpp,6,all,crux_frontend,validate returned loan sources and assign declared and inferred borrow paths
+src/checker.cpp,src/sema/passes/RuntimeSignatures.hpp,sema,src/sema/passes/RuntimeSignatures.hpp,6,all,,validate runtime roles and scope entry callbacks and prepare declared store plans
+src/checker.cpp,src/sema/passes/RuntimeSignatures.cpp,sema,src/sema/passes/RuntimeSignatures.cpp,6,all,crux_frontend,validate runtime roles and scope entry callbacks and prepare declared store plans
