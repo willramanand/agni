@@ -216,7 +216,7 @@ EmitResult EmitObject(LLVMModuleRef module, const EmitOptions& options,
   return result;
 }
 LlvmFatalScope::LlvmFatalScope(const LlvmApi& llvm) : api_(llvm) {
-  api_.LLVMInstallFatalErrorHandler(crash_fatal_error);
+  api_.LLVMInstallFatalErrorHandler(CrashFatalError);
 }
 LlvmFatalScope::~LlvmFatalScope() { api_.LLVMResetFatalErrorHandler(); }
 

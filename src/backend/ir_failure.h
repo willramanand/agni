@@ -16,7 +16,7 @@ namespace crux {
 // mistyped instruction (type_fault), ir-width a producer return a value of the
 // wrong width (width_fault); llvm-fatal makes LLVM report a fatal error
 // (fatal_fault), llvm-crash makes the driver fault inside the crash guard
-// (raise_crash_for_test, platform/crash.h), llvm-abort makes it call abort() there
+// (RaiseCrashForTest, platform/crash.h), llvm-abort makes it call abort() there
 // (abort_for_test); llvm-fatal-refault is llvm-fatal whose report then faults
 // (CrashEnvelope::refault_for_test). Any other value (or none) injects nothing.
 enum class IrFault {

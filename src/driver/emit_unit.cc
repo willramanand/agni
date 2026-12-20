@@ -15,13 +15,13 @@
 #include "backend/llvm/ownership.h"
 #include "backend/llvm/sink_check.h"
 #include "cache/products.h"
-#include "platform/crash.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/ir_fault_plan.h"
 #include "driver/llvm_session.h"
 #include "lowering/api/emit.h"
 #include "noop.hpp"
+#include "platform/crash.h"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "target.hpp"
@@ -138,10 +138,10 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
   }
   started = std::chrono::steady_clock::now();
   if (fault == IrFault::LlvmCrash && cgu == crash_cgu) {
-    raise_crash_for_test();
+    RaiseCrashForTest();
   }
   if (fault == IrFault::LlvmAbort && cgu == crash_cgu) {
-    abort_for_test();
+    AbortForTest();
   }
   const auto emitted = EmitObject(
       built->module,

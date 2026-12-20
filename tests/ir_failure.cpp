@@ -95,7 +95,7 @@ std::string escaped(const char* reason, bool json, size_t* largest = nullptr) {
         std::string text;
         size_t largest = 0;
     } collect;
-    crux::escape_fatal_reason(
+    crux::EscapeFatalReason(
         reason, json,
         [](void* context, const char* data, size_t size) {
             auto& into = *static_cast<Collect*>(context);

@@ -57,13 +57,13 @@ int main(int argc, char** argv) {
       const auto caller = std::this_thread::get_id();
       crux::run_pool_unthrottled(2, 2, [&](std::size_t i) {
         if (i == 0 && std::this_thread::get_id() != caller)
-          crux::raise_crash_for_test();
+          crux::RaiseCrashForTest();
         return true;
       });
       return 1;
     }
-    if (mode == "guarded") crux::crash_fatal_error("a\nb");
+    if (mode == "guarded") crux::CrashFatalError("a\nb");
   }
-  if (mode == "restored") crux::crash_fatal_error("a\nb");
+  if (mode == "restored") crux::CrashFatalError("a\nb");
   return 2;
 }

@@ -92,8 +92,8 @@ src/const_eval.cpp,src/const_eval.cpp,sema,src/sema/const_eval.cc,6,all,crux_fro
 src/const_eval.hpp,src/const_eval.hpp,sema,src/sema/const_eval.h,6,all,,relocate or retain
 src/progress.cpp,src/platform/fault_line.cc,platform,src/platform/fault_line.cc,3,all,agni_platform,signal-safe terminal cleanup
 src/progress.hpp,src/platform/fault_line.h,platform,src/platform/fault_line.h,3,all,,signal-safe terminal cleanup
-src/crash.cpp,src/platform/crash.cc,platform,src/platform/crash.cc,3,all,crux_frontend,relocate or retain
-src/crash.hpp,src/platform/crash.h,platform,src/platform/crash.h,3,all,,relocate or retain
+src/crash.cpp,src/platform/crash.cc,platform,src/platform/crash.cc,3,all,agni_platform,worker crash handlers
+src/crash.hpp,src/platform/crash.h,platform,src/platform/crash.h,3,all,,worker crash handlers
 src/cruxc.manifest,src/cruxc.manifest,driver,src/driver/agni.manifest,5,windows,,Windows linker input
 src/daemon.cpp,src/daemon.cpp,daemon,src/daemon/daemon.cc,5,all,crux_frontend,split by responsibility
 src/daemon.hpp,src/daemon.hpp,daemon,src/daemon/daemon.h,5,all,,split by responsibility
