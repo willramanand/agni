@@ -145,7 +145,8 @@ class Style(unittest.TestCase):
                  "src/backend/x64/sample.cc", "tests/backend/x64/sample_test.cc",
                  "src/link/sample.cc", "tests/link/sample_test.cc", "src/partition/sample.cc",
                  "tests/partition/sample_test.cc", "src/daemon/sample.cc", "tests/daemon/sample_test.cc",
-                 "src/cache/sample.cc", "src/cache/snapshot/sample.cc", "tests/cache/sample_test.cc")
+                 "src/cache/sample.cc", "src/cache/snapshot/sample.cc", "tests/cache/sample_test.cc",
+                 "src/doc/sample.cc", "src/protocol/sample.cc", "tests/protocol/sample_test.cc")
         sources = [self.source, self.test]
         for relative in extra:
             source = self.root / relative
@@ -233,7 +234,8 @@ class Style(unittest.TestCase):
                    "src/backend/llvm", "tests/backend/llvm",
                    "src/backend/x64", "tests/backend/x64", "src/link", "tests/link", "src/partition",
                    "tests/partition", "src/daemon", "tests/daemon",
-                   "src/cache", "tests/cache")
+                   "src/cache", "tests/cache",
+                   "src/doc", "src/protocol", "tests/protocol")
         for i, directory in enumerate(headers):
             header = self.root / directory / "sample.h"
             header.parent.mkdir(parents=True)
