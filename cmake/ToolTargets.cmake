@@ -64,6 +64,7 @@ add_library(agni_lsp STATIC
   src/lsp/features_hints.cc
   src/lsp/features_navigation.cc
   src/lsp/NavigationConformance.cpp
+  src/lsp/NavigationGenerics.cpp
   src/lsp/NavigationOwnership.cpp
   src/lsp/features_rename.cc
   src/lsp/features_signature.cc

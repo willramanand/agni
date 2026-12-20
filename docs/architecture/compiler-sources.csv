@@ -210,6 +210,8 @@ src/lsp/features_hints.cpp,src/lsp/features_hints.cc,lsp,src/lsp/features_hints.
 src/lsp/features_navigation.cpp,src/lsp/features_navigation.cc,lsp,src/lsp/features_navigation.cc,3,all,crux_tool,relocated
 src/lsp/features_navigation.cpp,src/lsp/NavigationConformance.hpp,lsp,src/lsp/NavigationConformance.hpp,6,all,,interface conformance associated type and requirement navigation
 src/lsp/features_navigation.cpp,src/lsp/NavigationConformance.cpp,lsp,src/lsp/NavigationConformance.cpp,6,all,crux_tool,interface conformance associated type and requirement navigation
+src/lsp/features_navigation.cpp,src/lsp/NavigationGenerics.hpp,lsp,src/lsp/NavigationGenerics.hpp,6,all,,generic parameter instance projection and method hover navigation
+src/lsp/features_navigation.cpp,src/lsp/NavigationGenerics.cpp,lsp,src/lsp/NavigationGenerics.cpp,6,all,crux_tool,generic parameter instance projection and method hover navigation
 src/lsp/features_navigation.cpp,src/lsp/NavigationOwnership.hpp,lsp,src/lsp/NavigationOwnership.hpp,6,all,,ownership and capability hover notes
 src/lsp/features_navigation.cpp,src/lsp/NavigationOwnership.cpp,lsp,src/lsp/NavigationOwnership.cpp,6,all,crux_tool,ownership and capability hover notes
 src/lsp/features_rename.cpp,src/lsp/features_rename.cc,lsp,src/lsp/features_rename.cc,3,all,crux_tool,relocated
