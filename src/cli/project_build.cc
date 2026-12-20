@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -24,6 +25,7 @@
 #include "cli/project_report.h"
 #include "compiler_identity.hpp"
 #include "diagnostics/diagnostic.h"
+#include "diagnostics/stop.h"
 #include "driver/identity_record.h"
 #include "modules/SourcePlan.hpp"
 #include "native_tools.hpp"
@@ -406,105 +408,105 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
     const std::string& option, const std::string& backend_key) {
   noop_missed = false;
   noop_explain.clear();
-  // Wave R6: remove once callees switch to Try*
-  try {
-    if (crux::TryEnvironmentValue("AGNI_INTERNAL_NOOP")
-            .value_or(std::nullopt) == std::optional<std::string>("spawn")) {
-      return std::nullopt;
-    }
-    crux::NoopRequest request;
-    request.toolchain =
-        crux::noop_toolchain(build.transport.compiler, crux::kCompilerBuildId);
-    // As the compiler derives them from `build <entry> --source-plan P
-    // --cache-root C -o D`.
-    std::error_code ec;
-    const auto abs_entry = fs::absolute(entry.entry, ec);
-    if (ec) {
-      return std::nullopt;
-    }
-    request.source_path = abs_entry.lexically_normal().string();
-    request.module_root = fs::path(request.source_path).parent_path();
-    const auto abs_output = fs::absolute(task.destination, ec);
-    if (ec) {
-      return std::nullopt;
-    }
-    request.requested_output = abs_output.lexically_normal();
-    request.cache_root = cache_root;
-    request.timings_path = report_path;
-    crux::Source diagnostics{"<source plan>", "", {}};
-    const auto plan =
-        crux::read_source_plan(diagnostics, "inputs.toml", &plan_text);
-    request.source_plan = plan.get();
-    request.target = &build.selected;
-    request.option = option;
-    request.debug = debug_level;
-    request.sanitize = sanitize_key;
-    request.library = library_kind;
-    request.header = header;
-    request.link_archives = link_archives;
-    // C++ linkage has its own manifest field. The compiler omits it from
-    // the sanitizer key used to locate the manifest and runtime sidecar.
-    request.link_cpp = build.cs_build.used_cpp;
-    request.lto = effective_lto;
-    request.backend = backend_key;
-    request.dev_shared_deps = effective_dev_shared_deps;
-    const auto& jobs = options.build.jobs;
-    const auto& borrow_scale = options.build.borrow_scale;
-    request.jobs = jobs.empty() ? 0 : Agni::ParseCount(jobs).value_or(0);
-    if (!borrow_scale.empty()) {
-      const auto scale = Agni::ParseCount(borrow_scale);
-      if (!scale) {
-        return std::nullopt;
-      }
-      request.borrow_work_scale = *scale;
-    }
-    if (!crux::noop_allowed(request)) {
-      return std::nullopt;
-    }
-    crux::Timings timings;
-    timings.origin =
-        build.transport
-            .started;  // P2 a0: a hit's total_ms covers the driver too
-    std::optional<crux::Digest> secret;
-    std::optional<crux::BoundedRead> entry_read;
-    const auto hit =
-        crux::check_noop(request, timings, secret, entry_read,
-                         options.build.explain_cache ? &noop_explain : nullptr);
-    if (!hit) {
-      noop_missed = true;
-      return std::nullopt;
-    }
-    if (!report_path.empty()) {
-      if (const auto written = crux::TryWriteWholeFile(
-              report_path, timings.json(crux::native_tools::IsLlvmMapped()));
-          !written) {
-        return std::nullopt;
-      }
-    }
-    auto [out, err] = crux::noop_hit_report(
-        request, build.json, build.selected.name, hit->output,
-        options.diagnostics.value_or(crux::DiagnosticVersion::v11));
-    if (options.build.explain_cache && !noop_explain.empty()) {
-      err += noop_explain;
-    }
-#ifdef _WIN32
-    // The compiler writes its report through text-mode stdout / stderr:
-    // captured, lines end CRLF.
-    for (auto* text : {&out, &err}) {
-      std::string translated;
-      for (char c : *text) {
-        if (c == '\n') {
-          translated += '\r';
-        }
-        translated += c;
-      }
-      *text = std::move(translated);
-    }
-#endif
-    return InProcessHit{{0, std::move(out), std::move(err)}, hit->output};
-  } catch (...) {
+  if (crux::TryEnvironmentValue("AGNI_INTERNAL_NOOP")
+          .value_or(std::nullopt) == std::optional<std::string>("spawn")) {
     return std::nullopt;
   }
+  crux::NoopRequest request;
+  request.toolchain =
+      crux::noop_toolchain(build.transport.compiler, crux::kCompilerBuildId);
+  // As the compiler derives them from `build <entry> --source-plan P
+  // --cache-root C -o D`.
+  std::error_code ec;
+  const auto abs_entry = fs::absolute(entry.entry, ec);
+  if (ec) {
+    return std::nullopt;
+  }
+  request.source_path = abs_entry.lexically_normal().string();
+  request.module_root = fs::path(request.source_path).parent_path();
+  const auto abs_output = fs::absolute(task.destination, ec);
+  if (ec) {
+    return std::nullopt;
+  }
+  request.requested_output = abs_output.lexically_normal();
+  request.cache_root = cache_root;
+  request.timings_path = report_path;
+  crux::Source diagnostics{"<source plan>", "", {}};
+  std::unique_ptr<crux::SourcePlan> plan;
+  // Wave R6b: remove once read_source_plan eliminates Stop
+  try {
+    plan = crux::read_source_plan(diagnostics, "inputs.toml", &plan_text);
+  } catch (const crux::Stop&) {
+    return std::nullopt;
+  }
+  request.source_plan = plan.get();
+  request.target = &build.selected;
+  request.option = option;
+  request.debug = debug_level;
+  request.sanitize = sanitize_key;
+  request.library = library_kind;
+  request.header = header;
+  request.link_archives = link_archives;
+  // C++ linkage has its own manifest field. The compiler omits it from
+  // the sanitizer key used to locate the manifest and runtime sidecar.
+  request.link_cpp = build.cs_build.used_cpp;
+  request.lto = effective_lto;
+  request.backend = backend_key;
+  request.dev_shared_deps = effective_dev_shared_deps;
+  const auto& jobs = options.build.jobs;
+  const auto& borrow_scale = options.build.borrow_scale;
+  request.jobs = jobs.empty() ? 0 : Agni::ParseCount(jobs).value_or(0);
+  if (!borrow_scale.empty()) {
+    const auto scale = Agni::ParseCount(borrow_scale);
+    if (!scale) {
+      return std::nullopt;
+    }
+    request.borrow_work_scale = *scale;
+  }
+  if (!crux::noop_allowed(request)) {
+    return std::nullopt;
+  }
+  crux::Timings timings;
+  timings.origin =
+      build.transport
+          .started;  // P2 a0: a hit's total_ms covers the driver too
+  std::optional<crux::Digest> secret;
+  std::optional<crux::BoundedRead> entry_read;
+  const auto hit =
+      crux::check_noop(request, timings, secret, entry_read,
+                       options.build.explain_cache ? &noop_explain : nullptr);
+  if (!hit) {
+    noop_missed = true;
+    return std::nullopt;
+  }
+  if (!report_path.empty()) {
+    if (const auto written = crux::TryWriteWholeFile(
+            report_path, timings.json(crux::native_tools::IsLlvmMapped()));
+        !written) {
+      return std::nullopt;
+    }
+  }
+  auto [out, err] = crux::noop_hit_report(
+      request, build.json, build.selected.name, hit->output,
+      options.diagnostics.value_or(crux::DiagnosticVersion::v11));
+  if (options.build.explain_cache && !noop_explain.empty()) {
+    err += noop_explain;
+  }
+#ifdef _WIN32
+  // The compiler writes its report through text-mode stdout / stderr:
+  // captured, lines end CRLF.
+  for (auto* text : {&out, &err}) {
+    std::string translated;
+    for (char c : *text) {
+      if (c == '\n') {
+        translated += '\r';
+      }
+      translated += c;
+    }
+    *text = std::move(translated);
+  }
+#endif
+  return InProcessHit{{0, std::move(out), std::move(err)}, hit->output};
 }
 
 std::expected<void, project::Error> BuildPlan::ProbeCache(CompileResult& out) {

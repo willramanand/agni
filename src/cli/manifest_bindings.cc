@@ -216,12 +216,7 @@ int RunProjectBinding(std::span<std::string> arguments) {
     std::streambuf* saved;
     ~CoutRestore() { std::cout.rdbuf(saved); }
   } restore{std::cout.rdbuf(std::cerr.rdbuf())};
-  // Wave R6: remove once callees switch to Try*
-  try {
-    return crux::bind_c::RunBindC(static_cast<int>(argv.size()), argv.data());
-  } catch (...) {
-    return 1;
-  }
+  return crux::bind_c::RunBindC(static_cast<int>(argv.size()), argv.data());
 }
 
 // R6a.9e (D-C236): runs `agni bind-c` in process for each `[c-import.*]` of the

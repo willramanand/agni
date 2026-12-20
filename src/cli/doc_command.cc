@@ -2,7 +2,6 @@
 
 #include <chrono>
 #include <cstdint>
-#include <exception>
 #include <expected>
 #include <filesystem>
 #include <iostream>
@@ -25,6 +24,7 @@
 #include "cli/project_build.h"
 #include "cli/project_options.h"
 #include "cli/project_report.h"
+#include "diagnostics/stop.h"
 #include "doc/check.h"
 #include "modules/load.h"
 #include "modules/SourcePlan.hpp"
@@ -100,7 +100,7 @@ std::expected<bool, project::Error> EmitConventionViolations(
   }
   const std::string& plan_text = *plan_text_res;
   std::vector<crux::Diagnostic> findings;
-  // Wave R6: remove once frontend/doc checkers switch to Try*
+  // Wave R6b: remove once frontend/doc checkers eliminate Stop
   try {
     crux::Source src{entry_pkg.entry.string(), read.text, {}};
     src.validate();
@@ -114,9 +114,7 @@ std::expected<bool, project::Error> EmitConventionViolations(
     uint64_t borrow_work = 0;
     crux::check_borrows(prog, borrow_work);
     findings = crux::doc::CheckConventions(prog);
-  } catch (const project::Error& e) {
-    return std::unexpected(e);
-  } catch (const std::exception& e) {
+  } catch (const crux::Stop& e) {
     return std::unexpected(project::Error("PKG0002", e.what()));
   }
   if (findings.empty()) {

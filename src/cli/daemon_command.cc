@@ -2,7 +2,6 @@
 
 #include <chrono>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -48,22 +47,16 @@ int RunDaemonCommand(int argc, const char* const* argv) {
       }
     }
     if (sibling) {
-      // Wave R6: remove once daemon helpers switch to Try*
-      try {
-        const auto workers =
-            crux::daemon_query_all_status(crux::kCompilerBuildId, compiler);
-        if (json) {
-          std::cout << crux::format_daemon_status_json(
-              workers, crux::kCompilerBuildId,
-              crux::daemon_endpoint_address(crux::kCompilerBuildId, compiler));
-        } else {
-          std::cout << crux::format_daemon_status_human(workers);
-        }
-        return workers.empty() ? 1 : 0;
-      } catch (const std::exception& error) {
-        std::cerr << crux::tool_name << ": error: " << error.what() << '\n';
-        return 1;
+      const auto workers =
+          crux::daemon_query_all_status(crux::kCompilerBuildId, compiler);
+      if (json) {
+        std::cout << crux::format_daemon_status_json(
+            workers, crux::kCompilerBuildId,
+            crux::daemon_endpoint_address(crux::kCompilerBuildId, compiler));
+      } else {
+        std::cout << crux::format_daemon_status_human(workers);
       }
+      return workers.empty() ? 1 : 0;
     }
     std::vector<std::string> cmd{compiler.string(), "--daemon-status"};
     for (int i = 3; i < argc; ++i) {
@@ -80,15 +73,8 @@ int RunDaemonCommand(int argc, const char* const* argv) {
   }
   if (sub == "stop") {
     if (sibling) {
-      std::uint32_t stopped = 0;
-      // Wave R6: remove once daemon helpers switch to Try*
-      try {
-        stopped =
-            crux::daemon_request_stop_all(crux::kCompilerBuildId, compiler);
-      } catch (const std::exception& error) {
-        std::cerr << crux::tool_name << ": error: " << error.what() << '\n';
-        return 1;
-      }
+      const std::uint32_t stopped =
+          crux::daemon_request_stop_all(crux::kCompilerBuildId, compiler);
       if (stopped == 0) {
         std::cout << "Daemon not running\n";
       } else if (stopped == 1) {
@@ -134,22 +120,16 @@ int RunDaemonCommand(int argc, const char* const* argv) {
     }
   }
   if (sibling) {
-    // Wave R6: remove once daemon helpers switch to Try*
-    try {
-      if (!crux::daemon_start_detached(compiler, crux::kCompilerBuildId,
-                                       idle_secs, max_rss_mib, 0)) {
-        std::cerr << crux::tool_name
-                  << ": error: compiler daemon did not become ready in time\n";
-        return 1;
-      }
-      const auto workers =
-          crux::daemon_query_all_status(crux::kCompilerBuildId, compiler);
-      std::cout << crux::format_daemon_status_human(workers);
-      return 0;
-    } catch (const std::exception& error) {
-      std::cerr << crux::tool_name << ": error: " << error.what() << '\n';
+    if (!crux::daemon_start_detached(compiler, crux::kCompilerBuildId,
+                                     idle_secs, max_rss_mib, 0)) {
+      std::cerr << crux::tool_name
+                << ": error: compiler daemon did not become ready in time\n";
       return 1;
     }
+    const auto workers =
+        crux::daemon_query_all_status(crux::kCompilerBuildId, compiler);
+    std::cout << crux::format_daemon_status_human(workers);
+    return 0;
   }
   // Unverified pair: use the selected compiler's own management CLI.
   auto check_running = [&]() {
@@ -159,15 +139,8 @@ int RunDaemonCommand(int argc, const char* const* argv) {
     Relay(std::cout, st->out);
     return 0;
   }
-  bool spawned = false;
-  // Wave R6: remove once daemon helpers switch to Try*
-  try {
-    spawned = crux::daemon_spawn_server_process(compiler, idle_secs,
-                                                max_rss_mib, 0);
-  } catch (const std::exception& error) {
-    std::cerr << crux::tool_name << ": error: " << error.what() << '\n';
-    return 1;
-  }
+  const bool spawned = crux::daemon_spawn_server_process(compiler, idle_secs,
+                                                       max_rss_mib, 0);
   if (!spawned) {
     std::cerr << crux::tool_name
               << ": error: failed to start compiler daemon\n";

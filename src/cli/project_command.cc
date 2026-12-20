@@ -1,6 +1,5 @@
 #include <cctype>
 #include <cstddef>
-#include <exception>
 #include <expected>
 #include <filesystem>
 #include <iostream>
@@ -55,43 +54,35 @@ struct ProjectEnvironment {
           cp::Error("PKG0001", "--quiet and --verbose cannot be combined"));
     }
     ProjectEnvironment env;
-    bool use_color = false;
-    // Wave R6: remove once callees switch to Try*
-    try {
-      use_color = crux::resolve_color(options.color_flag, report.json);
-      report.style = crux::resolve_diagnostic_style(
-          options.diagnostic_style_flag, options.color_flag, report.json);
-      const auto* style_name = crux::diagnostic_style_name(*report.style);
-      report.color = use_color;
-      report.quiet = options.quiet;
-      if (report.command != "bench" || !options.priority_flag.empty()) {
-        crux::SetProcessPriority(
-            crux::ResolveProcessPriority(options.priority_flag));
-      }
-      // The terminal line is drawn on the console device: while a child runs,
-      // this process's stderr points at the capture file (capture_process).
-      const auto progress_mode =
-          (options.quiet && options.progress_flag.empty())
-              ? crux::progress::Mode::off
-              : crux::progress::resolve(options.progress_flag, report.json)
-                    .value_or(crux::progress::Mode::off);
-      if (!crux::progress::start(progress_mode,
-                                 progress_mode == crux::progress::Mode::tty)) {
-        crux::progress::start(crux::progress::Mode::off);
-      }
-      // Compiler child inherits the decision (its stderr is captured, so it
-      // cannot see the terminal).
-      env.progress_environment = {
-          {"AGNI_PROGRESS", crux::progress::enabled() ? "always" : "never"},
-          {"AGNI_INTERNAL_PROGRESS_CONSOLE",
-           crux::progress::mode() == crux::progress::Mode::tty ? "1" : ""}};
-      env.diag_environment = {{"AGNI_COLOR", use_color ? "always" : "never"},
-                              {"AGNI_DIAGNOSTIC_STYLE", style_name}};
-    } catch (const cp::Error& e) {
-      return std::unexpected(e);
-    } catch (const std::exception& e) {
-      return std::unexpected(cp::Error("PKG0002", e.what()));
+    const bool use_color = crux::resolve_color(options.color_flag, report.json);
+    report.style = crux::resolve_diagnostic_style(
+        options.diagnostic_style_flag, options.color_flag, report.json);
+    const auto* style_name = crux::diagnostic_style_name(*report.style);
+    report.color = use_color;
+    report.quiet = options.quiet;
+    if (report.command != "bench" || !options.priority_flag.empty()) {
+      crux::SetProcessPriority(
+          crux::ResolveProcessPriority(options.priority_flag));
     }
+    // The terminal line is drawn on the console device: while a child runs,
+    // this process's stderr points at the capture file (capture_process).
+    const auto progress_mode =
+        (options.quiet && options.progress_flag.empty())
+            ? crux::progress::Mode::off
+            : crux::progress::resolve(options.progress_flag, report.json)
+                  .value_or(crux::progress::Mode::off);
+    if (!crux::progress::start(progress_mode,
+                               progress_mode == crux::progress::Mode::tty)) {
+      crux::progress::start(crux::progress::Mode::off);
+    }
+    // Compiler child inherits the decision (its stderr is captured, so it
+    // cannot see the terminal).
+    env.progress_environment = {
+        {"AGNI_PROGRESS", crux::progress::enabled() ? "always" : "never"},
+        {"AGNI_INTERNAL_PROGRESS_CONSOLE",
+         crux::progress::mode() == crux::progress::Mode::tty ? "1" : ""}};
+    env.diag_environment = {{"AGNI_COLOR", use_color ? "always" : "never"},
+                            {"AGNI_DIAGNOSTIC_STYLE", style_name}};
     return env;
   }
 
