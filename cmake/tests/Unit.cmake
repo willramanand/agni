@@ -260,6 +260,12 @@ target_compile_options(agni-declaration-recovery-tests PRIVATE -Wall -Wextra -Wc
 add_test(NAME declaration-recovery COMMAND agni-declaration-recovery-tests)
 set_tests_properties(declaration-recovery PROPERTIES LABELS fast)
 
+add_executable(agni-layout-tests tests/sema/layouts_test.cc)
+target_link_libraries(agni-layout-tests PRIVATE crux_frontend)
+target_compile_options(agni-layout-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME checker-layouts COMMAND agni-layout-tests)
+set_tests_properties(checker-layouts PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
