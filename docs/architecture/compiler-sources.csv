@@ -1127,3 +1127,5 @@ src/checker.cpp,src/sema/conformance/Rules.hpp,sema,src/sema/conformance/Rules.h
 src/checker.cpp,src/sema/conformance/Rules.cpp,sema,src/sema/conformance/Rules.cpp,6,all,crux_frontend,validate conditional requirements and associated ownership for both conformance syntaxes
 src/checker.cpp,src/sema/conformance/AssociatedConstants.hpp,sema,src/sema/conformance/AssociatedConstants.hpp,6,all,,track associated constant claims and resolve their declared types in the declaring interface scope
 src/checker.cpp,src/sema/conformance/AssociatedConstants.cpp,sema,src/sema/conformance/AssociatedConstants.cpp,6,all,crux_frontend,track associated constant claims and resolve their declared types in the declaring interface scope
+src/checker.cpp,src/sema/conformance/Registration.hpp,sema,src/sema/conformance/Registration.hpp,6,all,,register statement and listed conformances in declaration order with shared coherence checks
+src/checker.cpp,src/sema/conformance/Registration.cpp,sema,src/sema/conformance/Registration.cpp,6,all,crux_frontend,register statement and listed conformances in declaration order with shared coherence checks
