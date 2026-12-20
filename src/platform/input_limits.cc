@@ -1,6 +1,5 @@
 #include "platform/input_limits.h"
 
-#include <algorithm>
 #include <cstddef>
 #include <string>
 
@@ -14,12 +13,17 @@ size_t ReadLoweredLimit(const char* name, size_t ceiling) {
   }
   size_t value = 0;
   for (char c : *raw) {
-    if (c < '0' || c > '9' || value > ceiling / 10) {
+    if (c < '0' || c > '9') {
       return ceiling;
     }
-    value = value * 10 + static_cast<size_t>(c - '0');
+    const auto digit = static_cast<size_t>(c - '0');
+    if (value > ceiling / 10 ||
+        (value == ceiling / 10 && digit > ceiling % 10)) {
+      return ceiling;
+    }
+    value = value * 10 + digit;
   }
-  return std::min(value, ceiling);
+  return value;
 }
 size_t MetadataSizeLimit() {
   static const size_t kLimit =

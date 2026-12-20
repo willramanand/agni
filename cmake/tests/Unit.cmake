@@ -1,3 +1,9 @@
+add_executable(agni-input-limits-tests tests/platform/input_limits_test.cc)
+target_link_libraries(agni-input-limits-tests PRIVATE agni_platform)
+target_compile_options(agni-input-limits-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME input-limits COMMAND agni-input-limits-tests)
+set_tests_properties(input-limits PROPERTIES LABELS fast)
+
 add_executable(agni-package-resolution-tests tests/package/resolution_test.cc)
 target_link_libraries(agni-package-resolution-tests PRIVATE crux_tool)
 target_compile_options(agni-package-resolution-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
