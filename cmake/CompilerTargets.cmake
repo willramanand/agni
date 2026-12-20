@@ -67,6 +67,7 @@ target_sources(crux_frontend PRIVATE src/borrow/access.cc src/borrow/result_path
 target_sources(crux_frontend PRIVATE src/borrow/replay.cc)
 target_link_libraries(crux_frontend PRIVATE agni_snapshot_format)
 target_sources(crux_frontend PRIVATE src/cache/snapshot/pointer_lookup.cc src/cache/snapshot/model_writer.cc src/cache/snapshot/model_reader.cc)
+target_sources(crux_frontend PRIVATE src/cache/snapshot/package_surface.cc src/cache/snapshot/hydrate.cc)
 target_link_libraries(crux_frontend PUBLIC agni_base agni_platform Threads::Threads crux_blake3)
 if(WIN32)
   target_sources(crux_frontend PRIVATE src/windows_sdk.cpp)
