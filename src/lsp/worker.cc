@@ -2,7 +2,6 @@
 #include "lsp/worker.h"
 
 #include <cstddef>
-#include <cstdio>
 #include <exception>
 #include <functional>
 #include <mutex>
@@ -14,7 +13,6 @@
 #include "lsp/transport.h"
 #include "lsp/workspace.h"
 #include "stack.hpp"
-#include "support/tool_name.h"
 
 namespace crux::lsp {
 AnalysisWorker::AnalysisWorker(std::function<void()> done_hook)
@@ -24,14 +22,8 @@ AnalysisWorker::AnalysisWorker(std::function<void()> done_hook)
   // under its smaller budget (the depth guards shrink, as for
   // run_on_frontend_stack).
   thread_ = std::thread([this] {
-    try {
-      if (run_on_frontend_threads(1, [this](size_t) { Loop(); }) == 0) {
-        Loop();
-      }
-    } catch (const std::exception& error) {
-      const auto cli = tool_name;
-      std::fprintf(stderr, "%.*s lsp: analysis worker stopped: %s\n",
-                   static_cast<int>(cli.size()), cli.data(), error.what());
+    if (run_on_frontend_threads(1, [this](size_t) { Loop(); }) == 0) {
+      Loop();
     }
   });
 }

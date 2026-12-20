@@ -8,11 +8,12 @@
 #endif
 
 #include <array>
+#include <charconv>
 #include <cstddef>
 #include <cstdio>
-#include <cstdlib>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -67,7 +68,12 @@ std::variant<size_t, std::string> ContentLength(const std::string& headers) {
         value.find_first_not_of("0123456789") != std::string::npos) {
       return std::string("invalid Content-Length value");
     }
-    const auto parsed = std::stoull(value);
+    unsigned long long parsed = 0;
+    const auto [end_ptr, ec] =
+        std::from_chars(value.data(), value.data() + value.size(), parsed);
+    if (ec != std::errc{} || end_ptr != value.data() + value.size()) {
+      return std::string("invalid Content-Length value");
+    }
     if (parsed > kMaxMessageBytes) {
       return "Content-Length " + value + " exceeds the 16 MiB message limit";
     }
@@ -108,32 +114,24 @@ std::string TakeFrames(std::string& buffer, std::vector<Frame>& batch) {
   }
 }
 void ReadMessages(Inbox& inbox) {
-  try {
-    std::string buffer;
-    std::array<char, 65536> chunk{};
-    while (true) {
-      const auto count = ReadInput(chunk.data(), chunk.size());
-      if (count == 0) {
-        inbox.Push({Frame{{}, true, {}}});
-        return;
-      }
-      buffer.append(chunk.data(), count);
-      std::vector<Frame> batch;
-      const auto fatal = TakeFrames(buffer, batch);
-      if (!fatal.empty()) {
-        batch.push_back({{}, false, fatal});
-        inbox.Push(std::move(batch));
-        return;
-      }
-      if (!batch.empty()) {
-        inbox.Push(std::move(batch));
-      }
+  std::string buffer;
+  std::array<char, 65536> chunk{};
+  while (true) {
+    const auto count = ReadInput(chunk.data(), chunk.size());
+    if (count == 0) {
+      inbox.Push({Frame{{}, true, {}}});
+      return;
     }
-  } catch (...) {
-    try {
-      inbox.Push({Frame{{}, false, "transport failure"}});
-    } catch (...) {
-      std::_Exit(kExitProtocolError);
+    buffer.append(chunk.data(), count);
+    std::vector<Frame> batch;
+    const auto fatal = TakeFrames(buffer, batch);
+    if (!fatal.empty()) {
+      batch.push_back({{}, false, fatal});
+      inbox.Push(std::move(batch));
+      return;
+    }
+    if (!batch.empty()) {
+      inbox.Push(std::move(batch));
     }
   }
 }

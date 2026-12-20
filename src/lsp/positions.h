@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -112,6 +113,9 @@ class LineIndex {
 };
 std::string LowerAscii(std::string text);
 std::string FromU8(const std::u8string& text);
+// Converts `path` to its narrow native string without throwing (Windows code
+// page failures return an error message).
+std::expected<std::string, std::string> TryPathString(const fs::path& path);
 // Display name for syntax-only work (symbols, formatting); never used to locate
 // files.
 std::string DisplayPath(const fs::path& path);

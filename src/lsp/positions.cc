@@ -2,13 +2,24 @@
 #include "lsp/positions.h"
 
 #include <array>
+#include <climits>
 #include <cstddef>
-#include <exception>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 namespace crux::lsp {
 namespace {
@@ -48,14 +59,65 @@ std::string LowerAscii(std::string text) {
 std::string FromU8(const std::u8string& text) {
   return {text.begin(), text.end()};
 }
+std::expected<std::string, std::string> TryPathString(const fs::path& path) {
+#ifdef _WIN32
+  const std::wstring& wide = path.native();
+  if (wide.empty()) {
+    return std::string();
+  }
+  if (wide.size() > static_cast<size_t>(INT_MAX)) {
+    return std::unexpected(
+        std::string("path length exceeds Windows conversion limit"));
+  }
+  for (size_t i = 0; i < wide.size(); ++i) {
+    const wchar_t c = wide[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= wide.size() || wide[i + 1] < 0xdc00 ||
+          wide[i + 1] > 0xdfff) {
+        return std::unexpected(std::string(
+            "No mapping for the Unicode character exists in the target "
+            "multi-byte code page."));
+      }
+      ++i;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return std::unexpected(std::string(
+          "No mapping for the Unicode character exists in the target "
+          "multi-byte code page."));
+    }
+  }
+  const UINT codepage = AreFileApisANSI() ? GetACP() : GetOEMCP();
+  const bool is_utf8 = codepage == CP_UTF8;
+  const DWORD flags = is_utf8 ? WC_ERR_INVALID_CHARS : WC_NO_BEST_FIT_CHARS;
+  BOOL unmapped = FALSE;
+  BOOL* used_default = is_utf8 ? nullptr : &unmapped;
+  const int size = WideCharToMultiByte(codepage, flags, wide.data(),
+                                       static_cast<int>(wide.size()), nullptr,
+                                       0, nullptr, used_default);
+  if (size <= 0 || unmapped) {
+    return std::unexpected(std::string(
+        "No mapping for the Unicode character exists in the target "
+        "multi-byte code page."));
+  }
+  std::string out(static_cast<size_t>(size), '\0');
+  const int written =
+      WideCharToMultiByte(codepage, flags, wide.data(),
+                          static_cast<int>(wide.size()), out.data(), size,
+                          nullptr, used_default);
+  if (written <= 0 || unmapped) {
+    return std::unexpected(std::string(
+        "No mapping for the Unicode character exists in the target "
+        "multi-byte code page."));
+  }
+  return out;
+#else
+  return path.string();
+#endif
+}
 // Display name for syntax-only work (symbols, formatting); never used to locate
 // files.
 std::string DisplayPath(const fs::path& path) {
-  try {
-    return path.string();
-  } catch (const std::exception&) {
-    return FromU8(path.generic_u8string());
-  }
+  auto converted = TryPathString(path);
+  return converted ? std::move(*converted) : FromU8(path.generic_u8string());
 }
 std::string PathKey(const fs::path& path) {
   std::error_code error;
