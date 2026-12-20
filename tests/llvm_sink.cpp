@@ -1,6 +1,6 @@
 // LlvmSink (fast-builds P1b 10a-2): every op group goes through the typed builder twice, once
 // into a TextSink and once into an LlvmSink; the built module must verify and say what the text
-// says (sink_mismatch, D22). Unit tests pin the D22 normalisation itself.
+// says (SinkMismatch, D22). Unit tests pin the D22 normalisation itself.
 #include "backend/llvm/llvm_sink.h"
 
 #include "backend/llvm/sink_check.h"
@@ -75,13 +75,13 @@ std::string both(const std::string& what, const Emit& emit,
         if (instructions) {
             instructions->second = module.counts().instructions;
         }
-        built = sink.take();
+        built = sink.TakeModule();
     }
     char* error = nullptr;
     const bool broken = api.LLVMVerifyModule(built, LLVMReturnStatusAction, &error) != 0;
     const std::string verify = error ? error : "";
     api.LLVMDisposeMessage(error);
-    auto mismatch = broken ? "verify: " + verify : sink_mismatch(api, text.finish(), built);
+    auto mismatch = broken ? "verify: " + verify : SinkMismatch(api, text.finish(), built);
     api.LLVMDisposeModule(built);
     api.LLVMContextDispose(context);
     return mismatch;
@@ -140,7 +140,7 @@ void discarded_names() {
         FunctionBuilder fn{types, module};
         declare_runtime(types, module);
         emit_memory(types, module, fn);
-        built = sink.take();
+        built = sink.TakeModule();
     }
     char* error = nullptr;
     const bool broken = api.LLVMVerifyModule(built, LLVMReturnStatusAction, &error) != 0;
@@ -183,7 +183,7 @@ void unbegun_label() {
                 }
             }
             // Taken before the sink dies: on the mid-function path its destructor adopts.
-            built = sink.take();
+            built = sink.TakeModule();
         }
         // The never-begun block now belongs to @f (entry + `never`), so disposing the module
         // frees it; a detached block would leak and its branch would dangle.
@@ -475,17 +475,17 @@ void constant_gep_on_global() {
         "mismatch in @user_main: text '  %v1 = load i32, ptr getelementptr inbounds nuw (i8, ptr "
         "@crux_user_g, i64 4), align 4' vs llvm '  %v1 = load i32, ptr getelementptr ({ i32, i32 "
         "}, ptr @crux_user_g, i32 0, i32 1), align 4'";
-    require(known_sink_difference(mismatch) == "W1b (constant GEP on a global)",
+    require(KnownSinkDifference(mismatch) == "W1b (constant GEP on a global)",
             "w1b not classified: " + mismatch);
     // Only the same global on both sides: a GEP on another global is a new class.
     std::string other = mismatch;
     other.replace(other.find("@crux_user_g", other.find("' vs llvm '")), 12, "@crux_user_h");
-    require(known_sink_difference(other).empty(), "w1b classified across globals: " + other);
+    require(KnownSinkDifference(other).empty(), "w1b classified across globals: " + other);
     // A name that only starts with the text side's global is another global (`@g` is not `@g2`).
     std::string prefixed = mismatch;
     prefixed.replace(prefixed.find("@crux_user_g", prefixed.find("' vs llvm '")), 12,
                      "@crux_user_g2");
-    require(known_sink_difference(prefixed).empty(), "w1b classified on a prefix: " + prefixed);
+    require(KnownSinkDifference(prefixed).empty(), "w1b classified on a prefix: " + prefixed);
 }
 
 // D22 normalisation on hand-written modules.
@@ -494,7 +494,7 @@ void normalisation() {
     const auto check = [&](const std::string& text, const std::string& other) {
         auto* context = api.LLVMContextCreate();
         auto* module = parse(api, context, other);
-        auto result = sink_mismatch(api, text, module);
+        auto result = SinkMismatch(api, text, module);
         api.LLVMDisposeModule(module);
         api.LLVMContextDispose(context);
         return result;
@@ -525,7 +525,7 @@ void normalisation() {
     require(differs.find("@f") != std::string::npos && differs.find("add") != std::string::npos &&
                 differs.find("sub") != std::string::npos,
             "add vs sub: " + differs);
-    require(known_sink_difference(differs).empty(), "add vs sub classified: " + differs);
+    require(KnownSinkDifference(differs).empty(), "add vs sub classified: " + differs);
     require(check(g, "@a = internal global i32 1\n").find("@b") != std::string::npos,
             "missing global is reported");
     // Metadata numbering differences (e.g. from debug module flags) match when bodies match,

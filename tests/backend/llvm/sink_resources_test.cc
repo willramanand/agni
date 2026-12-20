@@ -55,7 +55,7 @@ bool Transfer() {
     {
       crux::LlvmSink sink(api, owner.context, "transfer", crux::host_target(),
                           true);
-      owner.module = sink.take();
+      owner.module = sink.TakeModule();
     }
     if (!owner.module || events != "bb") {
       return false;

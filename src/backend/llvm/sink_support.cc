@@ -1,0 +1,22 @@
+#include "backend/llvm/sink_support.h"
+
+#include <stdexcept>
+#include <string>
+
+namespace crux {
+
+namespace llvm_internal {
+[[noreturn]] void SinkError(const std::string& message) {
+  throw std::logic_error("internal error: LlvmSink: " + message);
+}
+// `%name` / `@name` / `%"name"` -> `name`.
+std::string Unsigiled(const std::string& spelled) {
+  std::string out = spelled.empty() ? spelled : spelled.substr(1);
+  if (out.size() >= 2 && out.front() == '"' && out.back() == '"') {
+    out = out.substr(1, out.size() - 2);
+  }
+  return out;
+}
+}  // namespace llvm_internal
+
+}  // namespace crux

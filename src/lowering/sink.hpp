@@ -350,7 +350,7 @@ class TextSink final : public Sink {
 };
 
 // Lowers CGU `cgu` of `partition` (codegen/cgu.hpp) into `sink` (crux::llvm_ir passes a
-// TextSink, lower_to_llvm an LlvmSink); `types` (fresh per CGU) owns every IR type the sink
+// TextSink, LowerToLlvm an LlvmSink); `types` (fresh per CGU) owns every IR type the sink
 // sees. Returns what was emitted (IrCounts).
 IrCounts lower(const Program& program, const Partition& partition, size_t cgu,
                const LoweringOptions& options, IrTypes& types, Sink& sink);

@@ -341,7 +341,7 @@ void EmissionBatch::Run(FileSession& session,
       if (!outcome.sink_mismatch.empty()) {
         // A disagreement is a compiler bug whatever its class; a class the
         // audit already knows is named so it never reads as a new one.
-        const auto known = known_sink_difference(outcome.sink_mismatch);
+        const auto known = KnownSinkDifference(outcome.sink_mismatch);
         std::string message = "internal compiler error: IR sinks disagree: ";
         if (!known.empty()) {
           message += "known " + known + ": ";

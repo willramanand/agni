@@ -14,7 +14,7 @@
 #include "build_cache.hpp"
 #include "codegen/cgu.hpp"
 #include "codegen/emit.hpp"
-#include "backend/llvm/llvm_sink.h"
+#include "backend/llvm/lower.h"
 #include "driver/dependencies.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
@@ -109,7 +109,7 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
     }
     ensure_llvm_ready();
     LlvmModule built(GetLlvmApi());
-    built.module = lower_to_llvm(program, cgus, cgu, lowering_options,
+    built.module = LowerToLlvm(program, cgus, cgu, lowering_options,
                                  built.context, false, nullptr);
     char* message = nullptr;
     if (built.api.LLVMVerifyModule(built.module, LLVMReturnStatusAction,

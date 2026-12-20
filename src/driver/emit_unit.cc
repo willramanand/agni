@@ -13,7 +13,7 @@
 #include "backend/llvm/ownership.h"
 #include "cache/products.h"
 #include "codegen/emit.hpp"
-#include "backend/llvm/llvm_sink.h"
+#include "backend/llvm/lower.h"
 #include "backend/llvm/sink_check.h"
 #include "crash.hpp"
 #include "driver/file_plan.h"
@@ -75,7 +75,7 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
       fault_plan.ParseText(cgu, program, cgus, options, staged_ir, *built,
                            outcome.faulted_text, outcome.parse_error);
     } else {
-      built->module = lower_to_llvm(program, cgus, cgu, options, built->context,
+      built->module = LowerToLlvm(program, cgus, cgu, options, built->context,
                                     false, &outcome.counts);
     }
     // Once per build: in the first CGU it rebuilds (reused ones never lower).
@@ -128,7 +128,7 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
                               std::to_string(outcome.counts.instructions);
     } else {
       inject_sink_fault(text, fault);
-      outcome.sink_mismatch = check_sinks(program, cgus, cgu, options, text);
+      outcome.sink_mismatch = CheckSinks(program, cgus, cgu, options, text);
     }
     outcome.sink_check_ms = ElapsedMs(started);
     if (!outcome.sink_mismatch.empty()) {
