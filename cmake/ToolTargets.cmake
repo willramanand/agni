@@ -53,7 +53,7 @@ if(WIN32)
   target_link_libraries(agni_package PUBLIC ws2_32 shell32)
 endif()
 
-target_link_libraries(crux_tool PUBLIC agni_package agni_veyl_navigation)
+target_link_libraries(crux_tool PUBLIC agni_doc agni_package agni_veyl_navigation)
 add_dependencies(crux_tool agni_formatter_objects)
 target_include_directories(crux_tool PRIVATE "${AGNI_FMT_DIR}")
 target_link_libraries(crux_tool PUBLIC crux_frontend crux_noop crux_codegen agni_formatter)
