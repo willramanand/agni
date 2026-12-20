@@ -179,6 +179,42 @@ def check_platform(graph, owners):
         require(owners[path] == ["agni_platform"], f"{path} must belong only to agni_platform: {owners[path]}")
 
 
+def check_fast_x64(graph, owners, rows):
+    target = "agni_fast_x64"
+    fixtures = "agni_x64_fixtures"
+    probe = "agni-fast-x64-tests"
+    archive = graph.get(target)
+    require(archive and archive["type"] == "STATIC_LIBRARY", "missing fast x64 static library")
+    units = {path for path in owners if path.startswith("src/backend/x64/")}
+    require(units, "empty fast x64 implementation inventory")
+    compare(set(archive["sources"]), units, "fast x64 sources")
+    for path in units:
+        require(owners[path] == [target], f"{path} must belong only to {target}")
+    require(target in graph["agni_compiler"]["dependencies"], "compiler missing fast x64 backend")
+    for name in ("agni", "agni_bootstrap", probe, "crux-hash-tests"):
+        libraries = {lib.replace("\\", "/").strip('"').split("/")[-1].lower()
+                     for lib in graph[name]["libraries"]}
+        require(target in closure(graph, name) and
+                libraries.intersection({"agni_fast_x64.lib", "libagni_fast_x64.a"}),
+                f"{name} missing fast x64 archive")
+
+    # The isolated object oracle exercises the entire encoder without the
+    # LLVM implementation, linker, project tool or Veyl adapters.
+    frontend = closure(graph, "crux_frontend")
+    require(not frontend.intersection({target, fixtures, probe}), "frontend reaches fast x64")
+    compare(closure(graph, target), frontend | {target}, "fast x64 dependencies")
+    compare(closure(graph, probe), frontend | {target, fixtures, probe}, "fast x64 test dependencies")
+    blocked = {r["current"] for r in rows if r["owner"] in
+               {"backend/llvm", "link", "integrations/veyl", "cli", "package"}}
+    for node in closure(graph, probe):
+        require(not blocked.intersection(graph[node]["sources"]), f"{node} mixes backend sources")
+        for lib in graph[node]["libraries"]:
+            name = lib.replace("\\", "/").strip('"').split("/")[-1]
+            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|crux_codegen|agni_veyl_\w+)"
+                                     r"(?:\.(?:lib|a|so))?", name, re.I),
+                    f"{node} links {name} in fast x64 oracle")
+
+
 def check_veyl(graph, owners, rows):
     # The exporter is a file-driver feature in both executables. Only the
     # installed CLI prepares projects. Editor queries consume published data.
@@ -221,7 +257,7 @@ def check_veyl(graph, owners, rows):
         frontend_only = consumer in {"crux_frontend", "crux-cancel-tests", "agni_veyl_navigation",
                                      "veyl-symbol-tests"}
         if frontend_only:
-            require(not reachable.intersection({"crux_codegen", "agni_compiler", "crux_tool"}),
+            require(not reachable.intersection({"crux_codegen", "agni_fast_x64", "agni_compiler", "crux_tool"}),
                     f"{consumer} reaches a backend or driver")
         for target in reachable:
             if frontend_only:
@@ -229,7 +265,7 @@ def check_veyl(graph, owners, rows):
                         f"{consumer} reaches LLVM via {target}")
             for library in graph[target]["libraries"]:
                 name = library.replace("\\", "/").strip('"').split("/")[-1]
-                match = re.fullmatch(r"(?:-l:?)?(?:lib)?(agni_veyl_\w+|crux_codegen|llvm\w*)"
+                match = re.fullmatch(r"(?:-l:?)?(?:lib)?(agni_veyl_\w+|crux_codegen|agni_fast_x64|llvm\w*)"
                                      r"(?:\.(?:lib|a|so))?", name, re.I)
                 if match:
                     key = match[1].lower()
@@ -267,6 +303,7 @@ def audit(build, config, src, tests, rows, windows):
     owners, graph, generated = inspect_targets(targets, entries)
     check_boundaries(graph, paths["build"], config, windows)
     check_platform(graph, owners)
+    check_fast_x64(graph, owners, rows)
     check_veyl(graph, owners, rows)
     check_generated(graph, paths, config, multi, windows)
     manifest = build / "generated/identity-inputs.txt"

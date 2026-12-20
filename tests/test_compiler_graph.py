@@ -76,6 +76,58 @@ class GraphTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_veyl(graph, owners, rows)
 
+    def test_fast_x64_boundary(self):
+        unit = "src/backend/x64/elf.cc"
+        archive = "agni_fast_x64"
+        fixtures = "agni_x64_fixtures"
+        probe = "agni-fast-x64-tests"
+
+        def fixture():
+            graph = graph_fixture()
+            for node in graph.values():
+                node["sources"] = []
+            graph[archive] = dict(type="STATIC_LIBRARY", sources=[unit],
+                                  dependencies=["crux_frontend"], libraries=[])
+            graph["crux_frontend"] = dict(dependencies=[], sources=[], libraries=[])
+            graph["crux_codegen"] = dict(dependencies=[], sources=[], libraries=[])
+            graph["agni_compiler"]["dependencies"].append(archive)
+            graph[fixtures] = dict(dependencies=[archive], sources=[], libraries=[])
+            for name in (probe, "crux-hash-tests"):
+                graph[name] = dict(dependencies=[fixtures, archive], sources=[], libraries=[])
+            for name in ("agni", "agni_bootstrap", probe, "crux-hash-tests"):
+                graph[name]["libraries"].append("Release/agni_fast_x64.lib")
+            graph["agni"]["libraries"][-1] = '"path with spaces/libagni_fast_x64.a"'
+            return graph, {unit: [archive]}, [dict(owner="backend/llvm", current="src/lto.cc")]
+
+        gate.check_fast_x64(*fixture())
+        for name, field, addition in (
+                (archive, "dependencies", "crux_codegen"),
+                (fixtures, "dependencies", "crux_codegen"),
+                ("crux_frontend", "dependencies", archive),
+                (archive, "sources", "tests/extra.cc"),
+                ("crux_frontend", "sources", "src/lto.cc"),
+                (probe, "libraries", "-l:libcrux_codegen.a"),
+                (probe, "libraries", "/lib/libLLVM-23.so.1"),
+                (probe, "libraries", r"C:\bin\LLVM-C.lib"),
+                (probe, "libraries", "-lagni_veyl_project")):
+            graph, owners, rows = fixture()
+            graph[name][field].append(addition)
+            with self.subTest(name=name, addition=addition), self.assertRaises(ValueError):
+                gate.check_fast_x64(graph, owners, rows)
+        for name in ("agni", "agni_bootstrap", probe, "crux-hash-tests"):
+            graph, owners, rows = fixture()
+            graph[name]["libraries"].clear()
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "missing fast x64 archive"):
+                gate.check_fast_x64(graph, owners, rows)
+        graph, owners, rows = fixture()
+        owners[unit].append("crux_codegen")
+        with self.assertRaisesRegex(ValueError, "must belong only"):
+            gate.check_fast_x64(graph, owners, rows)
+        graph, owners, rows = fixture()
+        del graph[archive]
+        with self.assertRaisesRegex(ValueError, "missing fast x64 static library"):
+            gate.check_fast_x64(graph, owners, rows)
+
     def test_platform_boundary(self):
         def fixture():
             graph = graph_fixture()

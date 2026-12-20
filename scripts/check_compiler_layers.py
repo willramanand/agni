@@ -71,6 +71,8 @@ def enforce(owners, edges, allowed, debt):
         if group in {"syntax", "language", "model", "lsp", "lsp/internal", "analysis",
                      "base", "platform", "source", "diagnostics", "target", "base/concurrency"}:
             blocked.update({"backend", "backend/llvm", "backend/x64", "link"})
+        if group == "backend/x64":
+            blocked.update({"backend/llvm", "link", "cli", "driver", "package"})
         if group == "model":
             blocked.update({"cache", "cache/snapshot"})
         # Allow only the reviewed endpoint. Always inspect its descendants.
