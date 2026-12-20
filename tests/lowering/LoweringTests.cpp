@@ -3,6 +3,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "base/string_hash.h"
 #include "ir/builder.h"
 #include "ir/text_sink.h"
 #include "lowering/api/emit.h"
@@ -10,7 +11,9 @@
 #include "lowering/api/options.h"
 #include "model/arena.h"
 #include "model/ast.h"
+#include "model/declarations.h"
 #include "model/function.h"
+#include "model/link_name.h"
 #include "model/program.h"
 #include "model/summary_stale.h"
 #include "model/type.h"
@@ -23,6 +26,10 @@ namespace
 {
 auto AddFunction(crux::Program& program, crux::Partition& partition, const std::string& name) -> crux::Function&
 {
+    if (!program.structures)
+    {
+        program.structures = std::make_unique<crux::StringUnorderedMap<crux::Structure*>>();
+    }
     const auto k_Index = program.units.size();
     auto& unit = *program.units.emplace_back(std::make_unique<crux::Unit>());
     unit.storage = std::make_unique<crux::Source>();
@@ -213,6 +220,81 @@ auto CheckImports() -> bool
 }
 
 [[nodiscard]]
+auto CheckDropQueue() -> bool
+{
+    crux::Program program;
+    crux::Partition partition;
+    auto& root = AddFunction(program, partition, "release");
+    partition.cgus.emplace_back().fns.push_back({0, &root});
+    // The array helper creates another drop request while the queue is
+    // being drained. Its element helper owns the erased payload pointer.
+    auto& parameter = root.parameters.emplace_back();
+    parameter.symbol = 0;
+    parameter.name = "items";
+    parameter.type = crux::Type::array(crux::Type::compose(crux::Type::Owner, crux::Type("i32")), 2);
+
+    const auto& target = *program.target;
+    crux::lowering::IrTypes types;
+    crux::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
+    const auto k_Counts = crux::lowering::Lower(program, partition, 0, {}, types, sink);
+    const auto k_Text = sink.finish();
+    if (k_Counts.functions != 3 || k_Text.find("call void @crux_deallocate(") == std::string::npos ||
+        k_Text.find(R"ir(call void @"crux_drop$(own (i32))[2]")ir") == std::string::npos ||
+        k_Text.find(R"ir(call void @"crux_drop$own (i32)")ir") == std::string::npos)
+    {
+        std::fputs(k_Text.c_str(), stderr);
+        return false;
+    }
+    return true;
+}
+
+[[nodiscard]]
+auto CheckPointerThunk() -> bool
+{
+    using crux::Type;
+    crux::Program program;
+    crux::Partition partition;
+    auto& root = AddFunction(program, partition, "adapt");
+    partition.cgus.emplace_back().fns.push_back({0, &root});
+    // Coercing the same pointer twice must register one thunk. Its
+    // signature forwards both the scalar and the indirectly passed array.
+    const std::vector<Type> k_Parameters{Type("i32"), Type::array(Type("u8"), 36)};
+    auto& parameter = root.parameters.emplace_back();
+    parameter.symbol = 0;
+    parameter.name = "callback";
+    parameter.type = Type::compose(Type::SharedReference, Type::function_pointer(k_Parameters, Type("i32")));
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& statement = *root.body->statements.emplace_back(crux::make_stmt());
+        statement.kind = crux::Stmt::Discard;
+        statement.expr = crux::make_expr();
+        auto& cast = *statement.expr;
+        cast.kind = crux::Expr::Cast;
+        cast.type = Type::compose(Type::SharedReference, Type::fn_interface_type("Fn", k_Parameters, Type("i32")));
+        cast.link_name = std::string(crux::fn_pointer_vtable);
+        auto& local = *cast.args.emplace_back(crux::make_expr());
+        local.kind = crux::Expr::Name;
+        local.type = parameter.type;
+        local.symbol = parameter.symbol;
+        local.is_place = true;
+    }
+
+    const auto& target = *program.target;
+    crux::lowering::IrTypes types;
+    crux::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
+    const auto k_Counts = crux::lowering::Lower(program, partition, 0, {}, types, sink);
+    const auto k_Text = sink.finish();
+    if (k_Counts.functions != 2 || k_Text.find("crux_fnthunk$") == std::string::npos ||
+        k_Text.find("call i32 %") == std::string::npos ||
+        k_Text.find("(i32 %a0, ptr nonnull noundef dereferenceable(36) %a1)") == std::string::npos)
+    {
+        std::fputs(k_Text.c_str(), stderr);
+        return false;
+    }
+    return true;
+}
+
+[[nodiscard]]
 auto CheckFaultRouting() -> bool
 {
     crux::Program program;
@@ -251,6 +333,16 @@ auto main() -> int
     if (!CheckImports())
     {
         std::fputs("Cross-unit copy or stale summary mismatch\n", stderr);
+        return 1;
+    }
+    if (!CheckDropQueue())
+    {
+        std::fputs("Nested drop helper mismatch\n", stderr);
+        return 1;
+    }
+    if (!CheckPointerThunk())
+    {
+        std::fputs("Function pointer thunk forwarding mismatch\n", stderr);
         return 1;
     }
     if (!CheckFaultRouting())
