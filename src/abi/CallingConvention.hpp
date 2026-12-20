@@ -18,6 +18,8 @@ enum class Abi : std::uint8_t
 };
 
 // The source spelling (`C`, `sysv64`, ..), and back (nullopt for an unknown name).
-const char* AbiName(Abi abi);
-std::optional<Abi> ParseAbi(std::string_view name);
+[[nodiscard]]
+auto AbiName(Abi abi) noexcept -> const char*;
+[[nodiscard]]
+auto ParseAbi(std::string_view name) noexcept -> std::optional<Abi>;
 } // namespace Agni

@@ -3,7 +3,8 @@
 #include <initializer_list>
 
 namespace Agni {
-const char* AbiName(Abi abi) {
+[[nodiscard]]
+auto AbiName(Abi abi) noexcept -> const char* {
     switch (abi) {
     case Abi::C:
         return "C";
@@ -18,10 +19,11 @@ const char* AbiName(Abi abi) {
     }
     return "C";
 }
-std::optional<Abi> ParseAbi(std::string_view name) {
-    for (const Abi abi : {Abi::C, Abi::SysV64, Abi::Win64, Abi::EfiApi, Abi::VectorCall}) {
-        if (name == AbiName(abi)) {
-            return abi;
+[[nodiscard]]
+auto ParseAbi(std::string_view name) noexcept -> std::optional<Abi> {
+    for (const Abi k_Convention : {Abi::C, Abi::SysV64, Abi::Win64, Abi::EfiApi, Abi::VectorCall}) {
+        if (name == AbiName(k_Convention)) {
+            return k_Convention;
         }
     }
     return std::nullopt;
