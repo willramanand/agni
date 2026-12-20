@@ -56,7 +56,7 @@ target_compile_options(agni_veyl_navigation PRIVATE -fno-exceptions -fno-rtti -W
 target_include_directories(agni_package SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_features(agni_package PRIVATE cxx_std_23)
 set_target_properties(agni_package PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_package PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni_package PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 target_link_libraries(agni_package PUBLIC crux_frontend PRIVATE crux_noop agni_veyl_cache agni_cache_key)
 if(WIN32)
   target_link_libraries(agni_package PUBLIC ws2_32 shell32 bcrypt advapi32)
