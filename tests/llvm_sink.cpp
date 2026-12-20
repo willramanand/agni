@@ -110,7 +110,7 @@ void emit_memory(IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn) {
     fn.store(fn.load(x), fn.element(array, fn.integer(t.i64(), "2"), true));
     auto index = fn.cast(CastOp::Sext, fn.load(x), t.i64());
     fn.store(fn.integer(t.i32(), "-1"), fn.element(array, index, false));
-    auto heap = Addr::assume(fn.load(pointer), t.i32());
+    auto heap = Addr::assume(t, fn.load(pointer), t.i32());
     fn.store(fn.integer(t.i32(), "3"), fn.offset(heap, index));
     fn.memcpy(copy, s);
     fn.memset0(s);
