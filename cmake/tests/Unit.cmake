@@ -224,6 +224,12 @@ target_compile_options(agni-signatures-tests PRIVATE -Wall -Wextra -Wconversion 
 add_test(NAME declaration-signatures COMMAND agni-signatures-tests)
 set_tests_properties(declaration-signatures PROPERTIES LABELS fast)
 
+add_executable(agni-phase-units-tests tests/sema/units_test.cc)
+target_link_libraries(agni-phase-units-tests PRIVATE crux_frontend)
+target_compile_options(agni-phase-units-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME phase-units COMMAND agni-phase-units-tests)
+set_tests_properties(phase-units PROPERTIES LABELS fast)
+
 # BLAKE3 vectors, streaming, cache secret, deep interface hash (fast-builds P1c 14a).
 add_executable(crux-hash-tests tests/hash.cpp)
 target_link_libraries(crux-hash-tests PRIVATE crux_frontend crux_codegen crux_noop)

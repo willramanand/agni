@@ -70,6 +70,8 @@
 #include "sema/linear.h"
 #include "sema/name_lookup.h"
 #include "sema/passes/c_symbols.h"
+#include "sema/passes/prepare.h"
+#include "sema/passes/units.h"
 #include "sema/receiver_view.h"
 #include "sema/reflection.h"
 #include "sema/substitution.h"
@@ -33223,20 +33225,12 @@ static void check_concrete_calls_deferred_ref_results(
     });
 }
 
-enum class CheckScope { Full, RootOnly, DependencySnapshot };
-
 // The semantic phases of check(), in order. Each walks every unit (declaration order or
 // dependency order) before the next starts.
 class Phases {
     Program& program;
     bool executable;
-    // Editor root recheck (D241): every phase visits units[0] only.
-    bool root_only;
-    // The package entry becomes a dependency of the consuming program. Its
-    // generic checks must survive just like those in its sibling modules.
-    bool retain_entry_checks;
-    // Phase 8A: true when at least one `shipped_std` unit was hydrated from `std.cxmod`.
-    bool has_hydrated = false;
+    const PhaseUnits phase_units;
     // Declaration and signature passes share the same module functions. A lifted
     // literal references its lexical binder, it does not declare a new bound.
     struct LexicalBinder {
@@ -33247,52 +33241,6 @@ class Phases {
     std::vector<std::unique_ptr<Checker>> checkers;
     // Owning indirection breaks layout recursion; direct by-value cycles remain invalid.
     std::set<std::string> active;
-    // The units a phase visits, in declaration (index) order or in dependency order.
-    std::vector<size_t> units_in_index_order() const {
-        std::vector<size_t> indices;
-        const size_t limit =
-            root_only ? std::min<size_t>(1, program.units.size()) : program.units.size();
-        for (size_t i = 0; i < limit; ++i) {
-            if (!root_only && program.units[i]->snapshot_hydrated) {
-                continue;
-            }
-            indices.push_back(i);
-        }
-        return indices;
-    }
-    std::vector<size_t> units_in_order() const {
-        if (root_only) {
-            return std::vector<size_t>{0};
-        }
-        if (!has_hydrated) {
-            return program.order;
-        }
-        std::vector<size_t> out;
-        out.reserve(program.order.size());
-        for (const size_t idx : program.order) {
-            if (!program.units[idx]->snapshot_hydrated) {
-                out.push_back(idx);
-            }
-        }
-        return out;
-    }
-    // Program::checking_unit for one unit loop iteration (instances' root_made).
-    struct Visiting {
-        Program& program;
-        const Unit* outer;
-        AstArenaScope arena_scope;
-        Visiting(Program& p, Unit* unit)
-            : program(p), outer(p.checking_unit),
-              arena_scope(unit ? ensure_arena(unit->module).get() : nullptr) {
-            program.checking_unit = unit;
-        }
-        Visiting(const Visiting&) = delete;
-        Visiting& operator=(const Visiting&) = delete;
-        ~Visiting() {
-            program.checking_unit = outer;
-        }
-    };
-
     // Declarations poisoned so far, and how many propagate() has seen.
     size_t poisonings = 0, propagated = 0;
     CSymbolTable c_symbols;
@@ -33557,11 +33505,7 @@ class Phases {
         propagated = poisonings;
     }
     Phases(Program& program, bool executable, CheckScope scope)
-        : program(program), executable(executable), root_only(scope == CheckScope::RootOnly),
-          retain_entry_checks(scope == CheckScope::DependencySnapshot),
-          has_hydrated(!root_only &&
-                       std::ranges::any_of(
-                           program.units, [](const auto& u) { return u && u->snapshot_hydrated; })),
+        : program(program), executable(executable), phase_units(program, scope),
           checkers(program.units.size()) {
         program.executable_build = executable;
     }
@@ -33609,49 +33553,7 @@ class Phases {
             }
         }
     }
-    void prepare() {
-        size_t source_bytes = 0;
-        for (const auto& unit : program.units) {
-            source_bytes += unit->source->text.size();
-        }
-        program.reclaim_failed = false;
-        program.root_rechecking = root_only;
-        if (root_only) {
-            // D243: the budgets follow the new program's size; the spend restarts from the last
-            // full check's (the other units' names plus the old root's, forget_root_checking
-            // gave back the root's result positions). The interning table is reset, as a full
-            // check does: the composites built on the old root's nominal types are keyed by
-            // names the new root replaces, so a table kept across rechecks grows with every
-            // edit. Equality falls back to the type text, so a Type built before the reset
-            // still compares equal to one built after.
-            reset_type_interning();
-            program.type_name_budget =
-                std::max(Program::minimum_type_name_budget,
-                         source_bytes > SIZE_MAX / type_name_bytes_per_source_byte
-                             ? SIZE_MAX
-                             : source_bytes * type_name_bytes_per_source_byte);
-            program.alias_result_budget =
-                std::max(Program::minimum_alias_result_budget, source_bytes);
-            program.type_name_bytes_prior = program.type_name_bytes_full;
-            program.type_name_bytes_start = interned_type_name_bytes();
-            return;
-        }
-        // Allocate semantic lookup state after loading. Moving a Program remains allocation-free.
-        if (!has_hydrated || !program.structures || !program.enumerations) {
-            program.structures = std::make_unique<StringUnorderedMap<Structure*>>();
-            program.enumerations = std::make_unique<StringUnorderedMap<Enumeration*>>();
-        }
-        program.type_name_budget = std::max(
-            program.type_name_budget, source_bytes > SIZE_MAX / type_name_bytes_per_source_byte
-                                          ? SIZE_MAX
-                                          : source_bytes * type_name_bytes_per_source_byte);
-        // One compilation's types per thread: a long-lived thread (fuzzer, editor service) must not
-        // keep every earlier compilation's interned types.
-        reset_type_interning();
-        program.type_name_bytes_start = interned_type_name_bytes();
-        program.type_name_bytes_prior = has_hydrated ? program.type_name_bytes_full : 0;
-        program.alias_result_budget = std::max(program.alias_result_budget, source_bytes);
-    }
+    void prepare() { PrepareCheck(program, phase_units); }
     void declare() {
         size_t struct_count = 0, enum_count = 0;
         program.lang_structs.fill(nullptr);
@@ -33702,7 +33604,7 @@ class Phases {
         program.structures->reserve(program.structures->size() + struct_count);
         program.enumerations->reserve(program.enumerations->size() + enum_count);
         for (size_t index = 0; index < program.units.size(); ++index) {
-            if (root_only && index != 0) {
+            if (phase_units.RootOnly() && index != 0) {
                 continue;
             }
             auto& unit = program.units[index];
@@ -33710,7 +33612,7 @@ class Phases {
             // Phase 8A: register hydrated `shipped_std` units' C symbols in exact `0..N-1` index
             // order so `units[0]` registers first and `E0611` first/twin ordering matches full
             // check.
-            if (has_hydrated && unit->snapshot_hydrated) {
+            if (phase_units.HasHydrated() && unit->snapshot_hydrated) {
                 for (size_t fi = 0; fi < unit->module.functions.size(); ++fi) {
                     const auto& f = unit->module.functions[fi];
                     if (f.c_abi == Function::CAbi::Extern || f.c_abi == Function::CAbi::Export) {
@@ -33728,7 +33630,7 @@ class Phases {
                 }
                 continue;
             }
-            const Visiting visiting(program, unit.get());
+            const ScopedUnitVisit visiting(program, unit.get());
             // name -> registered only by a parser placeholder (D227).
             std::map<std::string, bool> names;
             auto declare = [&](const std::string& name, Span span, bool placeholder) {
@@ -34046,8 +33948,8 @@ class Phases {
     // them. Each unit's checker keeps its constant bindings for the body pass.
     void constants() {
         program.checking_phase = Program::phase_constants;
-        for (size_t index : units_in_order()) {
-            const Visiting visiting(program, program.units[index].get());
+        for (size_t index : phase_units.DependencyOrder()) {
+            const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = *program.units[index];
             checkers[index] = std::make_unique<Checker>(program, unit);
             checkers[index]->register_functions();
@@ -34057,8 +33959,8 @@ class Phases {
     // D671: const items holding a layout query, once struct fields and instances resolve.
     void layout_constants() {
         program.checking_phase = Program::phase_other;
-        for (size_t index : units_in_order()) {
-            const Visiting visiting(program, program.units[index].get());
+        for (size_t index : phase_units.DependencyOrder()) {
+            const ScopedUnitVisit visiting(program, program.units[index].get());
             if (checkers[index]) {
                 checkers[index]->layout_constants();
             }
@@ -34073,8 +33975,8 @@ class Phases {
         program.deferred_copy.clear();
         program.deferred_bounds.clear();
         // D478: every template's bounds resolve before any field / signature makes an instance.
-        for (size_t index : units_in_index_order()) {
-            const Visiting visiting(program, program.units[index].get());
+        for (size_t index : phase_units.DeclarationOrder()) {
+            const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = program.units[index];
             for (auto& structure : unit->module.structures) {
                 if (!structure.generics.empty()) {
@@ -34104,16 +34006,16 @@ class Phases {
         }
         // RF2.d.7 (F-048): module aliases resolve after the template bounds above (dependencies
         // first, as constants did).
-        for (size_t index : units_in_order()) {
-            const Visiting visiting(program, program.units[index].get());
+        for (size_t index : phase_units.DependencyOrder()) {
+            const ScopedUnitVisit visiting(program, program.units[index].get());
             if (checkers[index]) {
                 checkers[index]->resolve_module_aliases();
             }
         }
         // H3.1b3 (D702): named const directive arguments, before any field resolves (a generic
         // instance copies its template's directives then).
-        for (size_t index : units_in_index_order()) {
-            const Visiting visiting(program, program.units[index].get());
+        for (size_t index : phase_units.DeclarationOrder()) {
+            const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = program.units[index];
             for (auto& structure : unit->module.structures) {
                 each(*unit->source, structure, [&] {
@@ -34124,8 +34026,8 @@ class Phases {
                 });
             }
         }
-        for (size_t index : units_in_index_order()) {
-            const Visiting visiting(program, program.units[index].get());
+        for (size_t index : phase_units.DeclarationOrder()) {
+            const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = program.units[index];
             for (auto& structure : unit->module.structures) {
                 each(*unit->source, structure, [&] {
@@ -34411,8 +34313,8 @@ class Phases {
         // Requirement types and default body templates resolve across every unit BEFORE any
         // unit's functions, statements, or conformances run (units_in_index_order starts at unit
         // 0).
-        for (size_t index : units_in_index_order()) {
-            const Visiting visiting(program, program.units[index].get());
+        for (size_t index : phase_units.DeclarationOrder()) {
+            const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = program.units[index];
             for (size_t iface_idx = 0; iface_idx < unit->module.interfaces.size(); ++iface_idx) {
                 auto& interface = unit->module.interfaces[iface_idx];
@@ -34519,8 +34421,8 @@ class Phases {
                 }
             }
         }
-        for (size_t index : units_in_index_order()) {
-            const Visiting visiting(program, program.units[index].get());
+        for (size_t index : phase_units.DeclarationOrder()) {
+            const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = program.units[index];
             // Impl targets first: their methods' signatures need the implementing type.
             for (auto& impl : unit->module.statement_records) {
@@ -35331,8 +35233,8 @@ class Phases {
         }
         // Conformances (including default-body method synthesis) run after every unit's
         // function and default-body template signatures are resolved.
-        for (size_t index : units_in_index_order()) {
-            const Visiting visiting(program, program.units[index].get());
+        for (size_t index : phase_units.DeclarationOrder()) {
+            const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = program.units[index];
             check_statements(*unit);
             check_conformances(*unit);
@@ -35342,7 +35244,7 @@ class Phases {
         c_symbols.CheckSignatures();
         {
             const Function* seen_panic_hook = nullptr;
-            for (size_t index : units_in_index_order()) {
+            for (size_t index : phase_units.DeclarationOrder()) {
                 auto& unit = *program.units[index];
                 for (const auto& f : unit.module.functions) {
                     if (f.panic_hook) {
@@ -35360,9 +35262,9 @@ class Phases {
         }
         // HX1.4: `import m::NAME` of a static, once every static has its type (units above run
         // in index order, not dependency order).
-        for (size_t index : units_in_index_order()) {
+        for (size_t index : phase_units.DeclarationOrder()) {
             auto& unit = *program.units[index];
-            const Visiting visiting(program, &unit);
+            const ScopedUnitVisit visiting(program, &unit);
             for (const auto& [name, symbol] : unit.imported_symbols) {
                 if (symbol.kind != Unit::ImportedSymbol::Static || !checkers[index]) {
                     continue;
@@ -38647,7 +38549,7 @@ class Phases {
     }
     void layouts() {
         program.checking_phase = Program::phase_other;
-        if ((!root_only && !has_hydrated) || !program.nominal_layouts || !program.nominal_depths) {
+        if ((!phase_units.RootOnly() && !phase_units.HasHydrated()) || !program.nominal_layouts || !program.nominal_depths) {
             program.nominal_layouts = std::make_unique<StringUnorderedMap<StorageLayout>>();
             program.nominal_depths = std::make_unique<StringUnorderedMap<size_t>>();
             if (program.structures && program.enumerations) {
@@ -38670,8 +38572,8 @@ class Phases {
                 }
             });
         };
-        for (size_t index : units_in_order()) {
-            const Visiting visiting(program, program.units[index].get());
+        for (size_t index : phase_units.DependencyOrder()) {
+            const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = *program.units[index];
             for (auto& structure : unit.module.structures) {
                 measure(*unit.source, structure);
@@ -38681,8 +38583,8 @@ class Phases {
             }
         }
         // H3.4a: `@layout::gpu` checks the measured layout (E0841, src/sema/gpu_layout.cc GpuCheck).
-        for (size_t index : units_in_order()) {
-            const Visiting visiting(program, program.units[index].get());
+        for (size_t index : phase_units.DependencyOrder()) {
+            const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = *program.units[index];
             for (auto& structure : unit.module.structures) {
                 if (structure.c_layout && !structure.poisoned) {
@@ -38693,7 +38595,7 @@ class Phases {
         }
         // R4c c5: instances the signatures made (fields resolved, traits settle next).
         const auto instance = [&](const auto& made) {
-            if (has_hydrated && program.nominal_layouts->contains(made->type.name.str())) {
+            if (phase_units.HasHydrated() && program.nominal_layouts->contains(made->type.name.str())) {
                 return;
             }
             auto& source =
@@ -38756,9 +38658,9 @@ class Phases {
             program.cap_formulas = std::make_shared<CapFormulaGraph>();
         }
         graph.set_formula_graph(program.cap_formulas);
-        for (size_t index : units_in_index_order()) {
+        for (size_t index : phase_units.DeclarationOrder()) {
             auto& unit = program.units[index];
-            const Visiting visiting(program, unit.get());
+            const ScopedUnitVisit visiting(program, unit.get());
             for (auto& structure : unit->module.structures) {
                 if (!structure.poisoned && !structure.snapshot_hydrated) {
                     graph.add(structure, program.is_lang_item(LangItem::InteriorMut, &structure),
@@ -38793,7 +38695,7 @@ class Phases {
         }
         graph.settle();
         program.traits_final = true;
-        for (size_t index : units_in_index_order()) {
+        for (size_t index : phase_units.DeclarationOrder()) {
             auto& unit = program.units[index];
             if (unit->shipped_std) {
                 for (auto& decl : unit->module.conformances) {
@@ -38918,7 +38820,7 @@ class Phases {
         check_instance_arrays();
         // H3.2a (spec section 15 rule 2): packed fields are cleanup-free (dropping one would
         // need a reference to an under-aligned place).
-        for (size_t index : units_in_index_order()) {
+        for (size_t index : phase_units.DeclarationOrder()) {
             auto& unit = program.units[index];
             for (auto& structure : unit->module.structures) {
                 if (structure.c_union || layout::PackedCap(structure.annotations) == 0) {
@@ -38948,7 +38850,7 @@ class Phases {
         }
         // H3.1c slice 1: a distinct carries a Copy representation (handles, ids, scalars);
         // moves / drops through `from_repr` / `repr` land later (history.md#hardening-debt H3.1c).
-        for (size_t index : units_in_index_order()) {
+        for (size_t index : phase_units.DeclarationOrder()) {
             auto& unit = program.units[index];
             for (auto& structure : unit->module.structures) {
                 if (!structure.distinct) {
@@ -39100,7 +39002,7 @@ class Phases {
             reason = display_type(t);
             return false;
         };
-        for (size_t index : units_in_index_order()) {
+        for (size_t index : phase_units.DeclarationOrder()) {
             auto& unit = program.units[index];
             for (auto& structure : unit->module.structures) {
                 const BuiltinAnnotation* meta_ann = nullptr;
@@ -39720,7 +39622,7 @@ class Phases {
                 return ctx->replay(fx);
             };
         }
-        const auto order = units_in_order();
+        const auto& order = phase_units.DependencyOrder();
         progress::reset_counts(order.size());
         bool any_focused = false;
         for (size_t index : order) {
@@ -39740,7 +39642,7 @@ class Phases {
         }
         if (planned_workers <= 1) {
             for (size_t index : order) {
-                const Visiting visiting(program, program.units[index].get());
+                const ScopedUnitVisit visiting(program, program.units[index].get());
                 auto& unit = *program.units[index];
                 const progress::Step step(&unit.module.name);
                 for (auto& structure : unit.module.structures) {
@@ -39929,7 +39831,7 @@ class Phases {
                 }
                 bool any_prefix_stopped = false;
                 for (size_t index : batch) {
-                    const Visiting visiting(program, program.units[index].get());
+                    const ScopedUnitVisit visiting(program, program.units[index].get());
                     auto& unit = *program.units[index];
                     const progress::Step step(&unit.module.name);
                     const size_t diag_start = unit.source->diagnostics.size();
@@ -40228,7 +40130,7 @@ class Phases {
                                 if (materialized_keys.insert(req_key).second) {
                                     const auto& req = *out.miss_request;
                                     auto& u = *program.units[ui];
-                                    const Visiting visiting(program, &u);
+                                    const ScopedUnitVisit visiting(program, &u);
                                     for (size_t k = 0; k < program.units.size(); ++k) {
                                         const auto* src =
                                             program.units[k] ? program.units[k]->source : nullptr;
@@ -40347,7 +40249,7 @@ class Phases {
                 }
 
                 for (size_t index : batch) {
-                    const Visiting visiting(program, program.units[index].get());
+                    const ScopedUnitVisit visiting(program, program.units[index].get());
                     auto& unit = *program.units[index];
                     if (program.body_summaries) {
                         program.body_summaries->current = index;
@@ -40439,9 +40341,9 @@ class Phases {
         std::vector<std::unique_ptr<Checker::StaticAssertReq>> spec_static_asserts;
         std::vector<Checker::StaticAssertReq> pending_spec_static_asserts;
         std::shared_ptr<NonRootBodyChecksData> saved_non_root;
-        if (!root_only) {
+        if (!phase_units.RootOnly()) {
             saved_non_root = std::make_shared<NonRootBodyChecksData>();
-            if (has_hydrated && program.non_root_body_checks) {
+            if (phase_units.HasHydrated() && program.non_root_body_checks) {
                 *saved_non_root = *program.non_root_body_checks;
                 for (const auto& req : saved_non_root->const_for_reqs) {
                     reqs_by_fn[req.fn].push_back(req);
@@ -40463,10 +40365,10 @@ class Phases {
             }
         }
         const auto retain_checks = [&](const Unit* unit) {
-            return !root_only && saved_non_root &&
-                   (retain_entry_checks || unit != program.units.front().get());
+            return !phase_units.RootOnly() && saved_non_root &&
+                   (phase_units.RetainEntryChecks() || unit != program.units.front().get());
         };
-        for (size_t index : units_in_order()) {
+        for (size_t index : phase_units.DependencyOrder()) {
             if (!checkers[index]) {
                 continue;
             }
@@ -40491,7 +40393,7 @@ class Phases {
                 }
             }
         }
-        if (!root_only && saved_non_root) {
+        if (!phase_units.RootOnly() && saved_non_root) {
             // Populate `asserts_by_fn` from `saved_non_root->static_assert_reqs` ONLY after the
             // append loop completes so vector reallocation never invalidates pointers.
             for (const auto& req : saved_non_root->static_assert_reqs) {
@@ -40922,7 +40824,7 @@ class Phases {
                 }
             }
         }
-        if (!root_only && saved_non_root) {
+        if (!phase_units.RootOnly() && saved_non_root) {
             program.non_root_body_checks = saved_non_root;
         }
         // UA2: a deferred `static_assert` of `fn`, evaluated as its instance for `args`; the
@@ -40992,7 +40894,7 @@ class Phases {
             return false;
         };
         std::set<std::pair<const Function*, std::string>> recorded_self_hits;
-        for (size_t index : units_in_order()) {
+        for (size_t index : phase_units.DependencyOrder()) {
             if (!checkers[index]) {
                 continue;
             }
@@ -41413,7 +41315,7 @@ class Phases {
             }
             const VerdictBypassContext assert_bypass_ctx(program);
             std::set<std::pair<const Function*, std::string>> visited;
-            for (size_t index : units_in_order()) {
+            for (size_t index : phase_units.DependencyOrder()) {
                 if (!checkers[index]) {
                     continue;
                 }
@@ -41469,12 +41371,12 @@ class Phases {
             }
         }
         check_concrete_calls_const_for(program, reqs_by_fn, edges_by_fn, [&](auto&& emit) {
-            for (size_t index : units_in_order()) {
+            for (size_t index : phase_units.DependencyOrder()) {
                 emit(checkers[index].get());
             }
         });
         check_concrete_calls_deferred_ref_results(program, edges_by_fn, [&](auto&& emit) {
-            for (size_t index : units_in_order()) {
+            for (size_t index : phase_units.DependencyOrder()) {
                 emit(checkers[index].get());
             }
         });
@@ -41482,7 +41384,7 @@ class Phases {
         // uninstantiated ones cleanly with E0609.
         {
             std::unordered_set<const Function*> generic_c_exports;
-            for (size_t index : units_in_order()) {
+            for (size_t index : phase_units.DependencyOrder()) {
                 for (const auto& f : program.units[index]->module.functions) {
                     if (f.c_abi == Function::CAbi::Export && !f.generics.empty() && !f.poisoned) {
                         generic_c_exports.insert(&f);
@@ -41508,7 +41410,7 @@ class Phases {
                     }
                 }
                 std::unordered_set<const Function*> seen_c_exports;
-                for (size_t index : units_in_order()) {
+                for (size_t index : phase_units.DependencyOrder()) {
                     if (!checkers[index]) {
                         continue;
                     }
@@ -41582,7 +41484,7 @@ class Phases {
                         });
                     }
                 }
-                for (size_t index : units_in_order()) {
+                for (size_t index : phase_units.DependencyOrder()) {
                     if (!checkers[index]) {
                         continue;
                     }
@@ -41602,7 +41504,7 @@ class Phases {
                 }
             }
         }
-        if (!root_only && saved_non_root && !pending_spec_static_asserts.empty()) {
+        if (!phase_units.RootOnly() && saved_non_root && !pending_spec_static_asserts.empty()) {
             saved_non_root->static_assert_reqs.insert(
                 saved_non_root->static_assert_reqs.end(),
                 std::make_move_iterator(pending_spec_static_asserts.begin()),
@@ -41754,7 +41656,7 @@ void spell_item_paths(const Program& program, Source& root, size_t start) {
 }
 namespace {
 void run_phases(Program& program, bool executable, CheckScope scope) {
-    const bool root_only = scope == CheckScope::RootOnly;
+    const bool root_only = scope == CheckScope::kRootOnly;
     // Every unit keeps checking after an error (D201); its diagnostics reach the entry source
     // once, in report order, so the first is the one a stop-at-first checker would report (D202).
     auto& root = *program.units[0]->source;
@@ -41820,11 +41722,11 @@ void run_phases(Program& program, bool executable, CheckScope scope) {
 } // namespace
 void check(Program& program, bool executable) {
     program.borrows_checked = false;
-    run_phases(program, executable, CheckScope::Full);
+    run_phases(program, executable, CheckScope::kFull);
 }
 void check_package_for_snapshot(Program& program) {
     program.borrows_checked = false;
-    run_phases(program, false, CheckScope::DependencySnapshot);
+    run_phases(program, false, CheckScope::kDependencySnapshot);
 }
 void forget_root_checking(Program& program) {
     if (program.units.empty() || !program.structures || !program.enumerations) {
@@ -42063,7 +41965,7 @@ void recheck_root(Program& program, bool executable, bool& needs_full) {
     };
     const bool forgot = std::exchange(program.instances_forgotten, false);
     try {
-        run_phases(program, executable, CheckScope::RootOnly);
+        run_phases(program, executable, CheckScope::kRootOnly);
     } catch (const Stop&) {
         needs_full = forgot || !reclaimed();
         throw;
@@ -42895,18 +42797,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
             for (const size_t u : ordered_dirty) {
                 auto& unit = *program.units[u];
                 auto& parsed_dirty = parsed[parsed_pos.at(u)];
-                struct UnitVisit {
-                    Program& p;
-                    const Unit* outer;
-                    AstArenaScope arena_scope;
-                    UnitVisit(Program& pr, const Unit* cur, AstArena* arena)
-                        : p(pr), outer(pr.checking_unit), arena_scope(arena) {
-                        p.checking_unit = cur;
-                    }
-                    ~UnitVisit() {
-                        p.checking_unit = outer;
-                    }
-                } const visiting(program, &unit, ensure_arena(parsed_dirty.module).get());
+                const ScopedUnitVisit visiting(program, &unit, ensure_arena(parsed_dirty.module).get());
                 auto checker = std::make_unique<Checker>(program, unit);
                 checker->prepare_for_body_recheck();
                 const auto& repl = parsed_dirty.replaceable_fns;
