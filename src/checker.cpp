@@ -60,6 +60,7 @@
 #include "progress.hpp"
 #include "protocol/json_string.h"
 #include "sema/associated_types.h"
+#include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
 #include "sema/check_program.h"
 #include "sema/context.h"
@@ -17094,217 +17095,6 @@ class Checker {
                    span);
         }
     }
-    // The environment parameter must be by value before we check a body that returns
-    // an owned capture. Only a noncopyable projection consumes it. A closure returning
-    // x.id from an owned x can still be called repeatedly when id is Copy.
-    void returned_capture(Structure& env, const Expr& value) {
-        const Expr* root = &value;
-        std::vector<std::string> suffix;
-        while (root->kind == Expr::Member) {
-            suffix.push_back(root->text);
-            root = root->args[0].get();
-        }
-        if (root->kind != Expr::Name) {
-            return;
-        }
-        // Before expand_name, x.a is usually a dotted Name, (x).a a Member.
-        auto dot = root->text.find('.');
-        auto& captures = env.closure->closure_captures;
-        auto capture =
-            std::ranges::find(captures, root->text.substr(0, dot), &Function::Capture::name);
-        if (capture == captures.end() || !capture->moved || capture->consumed) {
-            return;
-        }
-        const Type* type = &env.fields[static_cast<size_t>(capture - captures.begin())].type;
-        if (type->copyable()) {
-            return;
-        }
-        const auto project = [&](const std::string& name) {
-            if (type->reference() || type->form == Type::Owner) {
-                return false;
-            }
-            const auto [member, _] = field(*type, name, value.span, false);
-            if (!member) {
-                return false;
-            }
-            type = &member->type;
-            return true;
-        };
-        while (dot != std::string::npos) {
-            const auto begin = dot + 1;
-            dot = root->text.find('.', begin);
-            if (!project(root->text.substr(begin, dot - begin))) {
-                return;
-            }
-        }
-        for (auto it = suffix.rbegin(); it != suffix.rend(); ++it) {
-            if (!project(*it)) {
-                return;
-            }
-        }
-        if (!type->copyable()) {
-            capture->consumed = true;
-            env.closure_once = true;
-        }
-    }
-    // R4d d3: rewrites each captured `x` in a closure body to `*$env.x` (`x.f` / `x.m(..)` to
-    // `$env.x.f` / `$env.x.m(..)`, which read through the field's reference; `x(..)` calls
-    // `(*$env.x)(..)`).
-    void rewrite_closure(Function& f, Structure& env, ExpectedType output) {
-        const auto captured = [&](const std::string& text) {
-            const auto root = text.substr(0, text.find('.'));
-            return std::ranges::any_of(f.closure_captures,
-                                       [&](const auto& c) { return c.name == root; });
-        };
-        // d3 slice 3: a by-copy capture (a shared borrow) is the field itself: `x` -> `$env.x`.
-        const auto copied = [&](const std::string& text) {
-            const auto root = text.substr(0, text.find('.'));
-            return std::ranges::any_of(f.closure_captures,
-                                       [&](const auto& c) { return c.name == root && c.by_copy; });
-        };
-        const auto reborrowed = [&](const std::string& text) {
-            const auto root = text.substr(0, text.find('.'));
-            return std::ranges::any_of(f.closure_captures, [&](const auto& c) {
-                return c.name == root && c.reborrow == 2;
-            });
-        };
-        const auto env_read = [&](const std::string& name, Span span) -> E {
-            auto field = make_expr();
-            field->kind = Expr::Name;
-            field->text = "$env." + name;
-            field->span = span;
-            if (copied(name)) {
-                return field;
-            }
-            auto deref = make_expr();
-            deref->kind = Expr::Dereference;
-            deref->text = "*";
-            deref->span = span;
-            deref->args.push_back(std::move(field));
-            return deref;
-        };
-        std::function<void(S&)> walk_stmt;
-        const auto expr = [&](const auto& self, E& e, ExpectedType returning = {}) -> void {
-            if (!e) {
-                return;
-            }
-            ExpectedType payload;
-            if (returning && !env.closure_once) {
-                returned_capture(env, *e);
-                // Only result contexts turn an unqualified ok/err into a constructor.
-                if (e->kind == Expr::Call && (e->text == "ok" || e->text == "err")) {
-                    const Type* target = returning.ptr;
-                    while (target->form == Type::Optional) {
-                        target = target->element.get();
-                    }
-                    if (target->form == Type::Result) {
-                        payload = e->text == "ok" ? target->element.get() : target->error.get();
-                    }
-                }
-            }
-            if (e->kind == Expr::Call) {
-                // H4.6: `g(x)` with an exclusive `&mut T` capture x -> `g(&mut *$env.x)` (a
-                // reborrow; `$env.x` itself would copy the field's `&mut` out = a move).
-                for (auto& a : e->args) {
-                    if (a && a->kind == Expr::Name && a->text.find('.') == std::string::npos &&
-                        reborrowed(a->text)) {
-                        auto place = make_expr();
-                        place->kind = Expr::Dereference;
-                        place->text = "*";
-                        place->span = a->span;
-                        place->args.push_back(env_read(a->text, a->span));
-                        auto borrow = make_expr();
-                        borrow->kind = Expr::Borrow;
-                        borrow->text = "&mut";
-                        borrow->span = a->span;
-                        borrow->args.push_back(std::move(place));
-                        a = std::move(borrow);
-                    }
-                }
-            }
-            if (e->kind == Expr::Name && captured(e->text)) {
-                if (e->text.find('.') != std::string::npos) {
-                    e->text = "$env." + e->text;
-                } else {
-                    e = env_read(e->text, e->span);
-                    return;
-                }
-            } else if (e->kind == Expr::Call && !e->text.empty() && captured(e->text)) {
-                const auto dot = e->text.find('.');
-                if (dot != std::string::npos && e->text.find('.', dot + 1) == std::string::npos &&
-                    reborrowed(e->text)) {
-                    // d3 slice 4: `x.m(..)` on an exclusive `&mut T` capture -> `(*$env.x).m(..)`
-                    // (the field's `&mut` reborrows; copying it out would move it).
-                    auto field = make_expr();
-                    field->kind = Expr::Name;
-                    field->text = "$env." + e->text.substr(0, dot);
-                    field->span = e->span;
-                    auto deref = make_expr();
-                    deref->kind = Expr::Dereference;
-                    deref->text = "*";
-                    deref->span = e->span;
-                    deref->args.push_back(std::move(field));
-                    e->args.insert(e->args.begin(), std::move(deref));
-                    e->text = e->text.substr(dot + 1);
-                    e->kind = Expr::MethodCall;
-                    for (size_t i = 1; i < e->args.size(); ++i) {
-                        self(self, e->args[i]);
-                    }
-                    return;
-                }
-                if (dot != std::string::npos && e->text.find('.', dot + 1) == std::string::npos &&
-                    !copied(e->text)) {
-                    // `x.m(..)` -> `(*$env.x).m(..)`: the receiver is the captured place (a
-                    // reborrow), not a copy of the field's reference.
-                    e->args.insert(e->args.begin(), env_read(e->text.substr(0, dot), e->span));
-                    e->text = e->text.substr(dot + 1);
-                    e->kind = Expr::MethodCall;
-                    for (size_t i = 1; i < e->args.size(); ++i) {
-                        self(self, e->args[i]);
-                    }
-                    return;
-                }
-                if (dot != std::string::npos) {
-                    e->text = "$env." + e->text;
-                } else {
-                    e->args.insert(e->args.begin(), env_read(e->text, e->span));
-                    e->text.clear();
-                    for (size_t i = 1; i < e->args.size(); ++i) {
-                        self(self, e->args[i]);
-                    }
-                    return;
-                }
-            }
-            for (auto& a : e->args) {
-                self(self, a, payload);
-            }
-            for (auto& arm : e->arms) {
-                self(self, arm->guard);
-                self(self, arm->expr, returning);
-                walk_stmt(arm->body);
-            }
-        };
-        const auto stmt = [&](const auto& self, S& st) -> void {
-            if (!st) {
-                return;
-            }
-            const bool returned = st->kind == Stmt::Return ||
-                                  (f.infer_closure_result && st == f.body->statements.front());
-            expr(expr, st->expr,
-                 returned ? (f.infer_closure_result && output ? output.ptr : &f.result) : nullptr);
-            expr(expr, st->condition);
-            expr(expr, st->place);
-            for (auto& child : st->statements) {
-                self(self, child);
-            }
-            self(self, st->body);
-            self(self, st->otherwise);
-            self(self, st->init);
-            self(self, st->increment);
-        };
-        walk_stmt = [&](S& st) { stmt(stmt, st); };
-        stmt(stmt, f.body);
-    }
     // RF2.d.7 (Veyl): a non-capturing literal generic over the enclosing fn's parameters (the
     // parser gave it them, D755).
     bool parametric_closure(const Function& f) const {
@@ -17921,7 +17711,11 @@ class Checker {
         }
         if (!closure.closure_rewritten) {
             closure.closure_rewritten = true;
-            rewrite_closure(closure, env, inferred_out);
+            RewriteClosure(closure, env, inferred_out.ptr,
+                           [this](const Type& type, const std::string& member_name, Span span) {
+                               const auto* member = field(type, member_name, span, false).first;
+                               return member ? &member->type : nullptr;
+                           });
         }
         // d4 (D751): an env of only owned (moved) captures borrows nothing: an ordinary struct
         // (may outlive the frame, drops its captures once).
