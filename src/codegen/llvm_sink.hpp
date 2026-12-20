@@ -5,7 +5,7 @@
 #pragma once
 
 #include "base/string_hash.h"
-#include "codegen/llvm_api.hpp"
+#include "backend/llvm/llvm_api.h"
 #include "lowering/api/options.h"
 #include "lowering/sink.hpp"
 #include "model/program.h"

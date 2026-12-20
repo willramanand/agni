@@ -1,7 +1,8 @@
 // Run-time binding of the LLVM C API (fast-builds P1b D19). Agni never links LLVM: it loads the
 // selected absolute LLVM 23 library on first use, resolves every entry point listed in
-// llvm_api.def, and checks the version. A build that never reaches LLVM (cache hit) never loads it.
-#pragma once
+// llvm_api.inc, and checks the version. A build that never reaches LLVM (cache hit) never loads it.
+#ifndef AGNI_SRC_BACKEND_LLVM_LLVM_API_H_
+#define AGNI_SRC_BACKEND_LLVM_LLVM_API_H_
 
 #include <filesystem>
 #include <llvm-c/Analysis.h>
@@ -28,7 +29,7 @@ struct LlvmApi {
 #define CRUX_LLVM_FN(name) decltype(&::name) name = nullptr;
 // NOLINTNEXTLINE(bugprone-macro-parentheses)
 #define CRUX_LLVM_INIT(name) void (*name)() = nullptr;
-#include "codegen/llvm_api.def"
+#include "backend/llvm/llvm_api.inc"
 };
 
 // Loads `library` (an absolute path; no PATH / cwd search) and resolves every symbol of the
@@ -42,3 +43,5 @@ std::string check_llvm_version(unsigned major, unsigned minor, unsigned patch);
 // Throws std::runtime_error with the load / version message on failure.
 const LlvmApi& llvm_api();
 } // namespace crux
+
+#endif  // AGNI_SRC_BACKEND_LLVM_LLVM_API_H_

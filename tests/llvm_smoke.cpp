@@ -5,7 +5,7 @@
 // for the parity check against `clang -c` (plan "8c").
 #include "codegen/emit.hpp"
 #include "codegen/link.hpp"
-#include "codegen/llvm_api.hpp"
+#include "backend/llvm/llvm_api.h"
 #include "config.hpp"
 #include "native_tools.hpp"
 #include "platform/environment.h"

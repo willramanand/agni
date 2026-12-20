@@ -1,4 +1,4 @@
-#include "codegen/llvm_api.hpp"
+#include "backend/llvm/llvm_api.h"
 
 #include "config.hpp"
 #include "native_tools.hpp"
@@ -55,7 +55,7 @@ std::string load_llvm_api(const std::filesystem::path& library, LlvmApi& api) {
         return "LLVM library " + shown + " lacks " #name;                                          \
     }
 #define CRUX_LLVM_INIT(name) CRUX_LLVM_FN(name)
-#include "codegen/llvm_api.def"
+#include "backend/llvm/llvm_api.inc"
     handle.KeepLoaded();
     api = loaded;
     return "";

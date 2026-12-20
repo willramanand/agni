@@ -3,7 +3,7 @@
 // text does not), print, and compare as sorted entities.
 #pragma once
 
-#include "codegen/llvm_api.hpp"
+#include "backend/llvm/llvm_api.h"
 #include "lowering/api/options.h"
 #include "model/program.h"
 

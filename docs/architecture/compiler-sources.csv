@@ -66,9 +66,9 @@ src/codegen/instances.cpp,src/codegen/instances.cpp,partition,src/partition/inst
 src/codegen/instances.hpp,src/codegen/instances.hpp,partition,src/partition/instance_plan.h,7,all,,split by responsibility
 src/codegen/link.cpp,src/codegen/link.cpp,link,src/link/link_plan.cc,7,all,crux_codegen,split by responsibility
 src/codegen/link.hpp,src/codegen/link.hpp,link,src/link/link_plan.h,7,all,,split by responsibility
-src/codegen/llvm_api.cpp,src/codegen/llvm_api.cpp,backend/llvm,src/backend/llvm/llvm_api.cc,7,all,crux_codegen,relocate or retain
-src/codegen/llvm_api.def,src/codegen/llvm_api.def,backend/llvm,src/backend/llvm/llvm_api.inc,7,all,,change input and consumers together
-src/codegen/llvm_api.hpp,src/codegen/llvm_api.hpp,backend/llvm,src/backend/llvm/llvm_api.h,7,all,,relocate or retain
+src/codegen/llvm_api.cpp,src/backend/llvm/llvm_api.cc,backend/llvm,src/backend/llvm/llvm_api.cc,7,all,crux_codegen,relocate or retain
+src/codegen/llvm_api.def,src/backend/llvm/llvm_api.inc,backend/llvm,src/backend/llvm/llvm_api.inc,7,all,,change input and consumers together
+src/codegen/llvm_api.hpp,src/backend/llvm/llvm_api.h,backend/llvm,src/backend/llvm/llvm_api.h,7,all,,relocate or retain
 src/codegen/llvm_sink.cpp,src/codegen/llvm_sink.cpp,backend/llvm,src/backend/llvm/llvm_sink.cc,7,all,crux_codegen,relocate or retain
 src/codegen/llvm_sink.hpp,src/codegen/llvm_sink.hpp,backend/llvm,src/backend/llvm/llvm_sink.h,7,all,,relocate or retain
 src/codegen/lto.cpp,src/codegen/lto.cpp,backend/llvm,src/backend/llvm/lto.cc,7,all,crux_codegen,relocate or retain

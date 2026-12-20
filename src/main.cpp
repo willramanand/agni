@@ -13,7 +13,7 @@
 #include "codegen/fast_x64.hpp"
 #include "codegen/instances.hpp"
 #include "codegen/link.hpp"
-#include "codegen/llvm_api.hpp"
+#include "backend/llvm/llvm_api.h"
 #include "codegen/llvm_sink.hpp"
 #include "codegen/lto.hpp"
 #include "codegen/panic_gate.hpp"
