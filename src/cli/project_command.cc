@@ -26,7 +26,7 @@
 #include "cli/relay.h"
 #include "cli/test_command.h"
 #include "cli/test_inputs.h"
-#include "cli_help.hpp"
+#include "cli/cli_help.h"
 #include "config.hpp"
 #include "diagnostic_render.hpp"
 #include "lint_policy.hpp"

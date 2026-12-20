@@ -1,5 +1,5 @@
 # Project commands and the generated formatter are installed-tool concerns.
-add_library(crux_tool STATIC src/c_source.cpp src/upgrade.cpp src/format_main.cpp)
+add_library(crux_tool STATIC src/c_source.cpp src/upgrade.cpp src/format/format_command.cc)
 
 # Package resolution needs manifest adapters, with no formatter generation,
 # editor navigation or code generation in its build closure.
@@ -119,7 +119,7 @@ add_executable(agni src/cli/main.cc src/cli/daemon_command.cc src/cli/symbolize_
   src/cli/doc_command.cc
   src/cli/project_plan.cc
   src/cli/project_command.cc
-  src/terminal_menu.cpp src/cli/symbolize_support.cc src/bind_c/bind_c.cpp src/bind_c/libclang.cpp src/bind_c/manifest.cpp src/bind_c/overlay.cpp)
+  src/cli/terminal_menu.cc src/cli/symbolize_support.cc src/bind_c/bind_c.cpp src/bind_c/libclang.cpp src/bind_c/manifest.cpp src/bind_c/overlay.cpp)
 target_link_libraries(agni PRIVATE agni_cache_key crux_tool agni_compiler agni_veyl_export agni_veyl_project agni_cli_route)
 target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(agni PRIVATE -Wall -Wextra -Wconversion -Wshadow)

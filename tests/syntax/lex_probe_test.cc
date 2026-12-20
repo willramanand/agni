@@ -26,7 +26,7 @@
 #include "syntax/trivia.h"
 
 namespace {
-// Copy of the formatter's `statement_ends` walk (src/formatter.cpp, file-local
+// Copy of the formatter's `statement_ends` walk (src/format/formatter.cc, file-local
 // there): statement `match` ends + `@target` annotation ends, the bytes after
 // which the Writer breaks the line.
 void StatementEnds(const crux::Stmt& statement, std::vector<size_t>& ends);

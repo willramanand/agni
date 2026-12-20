@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-#include "cli_help.hpp"
+#include "cli/cli_help.h"
 #include "config.hpp"
 #include "driver/file_request.h"
 #include "language/feature_inventory.inc"

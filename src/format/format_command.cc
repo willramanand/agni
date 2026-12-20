@@ -1,7 +1,7 @@
 #include "agni_fmt.h"
 #include "config.hpp"
 #include "diagnostics/stop.h"
-#include "formatter.hpp"
+#include "format/formatter.h"
 #include "lint_policy.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"

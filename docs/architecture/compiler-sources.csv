@@ -25,7 +25,7 @@ src/body_result.hpp,src/sema/body/result.h,sema,src/sema/body/result.h,6,all,,Pe
 src/body_result.hpp,src/sema/body/merge.h,sema,src/sema/body/merge.h,6,all,,Per function merge
 src/body_result.hpp,src/sema/body/merge.cc,sema,src/sema/body/merge.cc,6,all,crux_frontend,Per function merge
 src/body_result.hpp,src/sema/body/dispatch.h,sema,src/sema/body/dispatch.h,6,all,,Per function dispatch
-src/bootstrap.cpp,src/bootstrap.cpp,cli,src/cli/bootstrap_main.cc,5,all,agni_bootstrap,relocate or retain
+src/bootstrap.cpp,src/cli/bootstrap_main.cc,cli,src/cli/bootstrap_main.cc,5,all,agni_bootstrap,relocated
 src/builtin_roles.hpp,src/language/builtin_roles.h,language,src/language/builtin_roles.h,3,all,,relocate or retain
 src/c_header.cpp,src/c_header.cpp,ffi,src/ffi/c_header.cc,3,all,crux_frontend,relocate or retain
 src/c_header.hpp,src/c_header.hpp,ffi,src/ffi/c_header.h,3,all,,relocate or retain
@@ -40,8 +40,8 @@ src/checker.cpp,src/sema/context.h,sema,src/sema/context.h,6,all,,separate decla
 src/checker.cpp,src/sema/context.cc,sema,src/sema/context.cc,6,all,crux_frontend,separate declaration lookup from check lifetime
 src/checker.cpp,src/sema/declaration_index.h,sema,src/sema/declaration_index.h,6,all,,separate declaration lookup from check lifetime
 src/checker.cpp,src/sema/declaration_index.cc,sema,src/sema/declaration_index.cc,6,all,crux_frontend,separate declaration lookup from check lifetime
-src/cli_help.cpp,src/cli_help.cpp,cli,src/cli/cli_help.cc,5,all,agni_compiler,relocate or retain
-src/cli_help.hpp,src/cli_help.hpp,cli,src/cli/cli_help.h,5,all,,relocate or retain
+src/cli_help.cpp,src/cli/cli_help.cc,cli,src/cli/cli_help.cc,5,all,agni_compiler,relocated
+src/cli_help.hpp,src/cli/cli_help.h,cli,src/cli/cli_help.h,5,all,,relocated
 src/codegen/instances.cpp,src/partition/expanding_generics.h,partition,src/partition/expanding_generics.h,7,all,,generic specialization
 src/codegen/instances.cpp,src/partition/instance_queries.h,partition,src/partition/instance_queries.h,7,all,,generic specialization
 src/codegen/instances.cpp,src/partition/instance_walk.h,partition,src/partition/instance_walk.h,7,all,,generic specialization
@@ -125,10 +125,10 @@ src/doc/nonprintable.inc,src/doc/nonprintable.inc,doc,src/doc/nonprintable.inc,3
 src/doc/source_texts.hpp,src/doc/source_texts.h,doc,src/doc/source_texts.h,3,all,,relocated
 src/feature_inventory.inc,src/language/feature_inventory.inc,language,src/language/feature_inventory.inc,3,all,,move generator output and regenerate
 src/file_system.cpp,src/platform/files.cc,platform,src/platform/files.cc,3,all,crux-type-tests crux_frontend,relocate or retain
-src/format_main.cpp,src/format_main.cpp,format,src/format/format_command.cc,5,all,crux_tool,relocate or retain
-src/formatter.cpp,src/formatter.cpp,format,src/format/formatter.cc,5,all,crux_frontend,relocate or retain
-src/formatter.hpp,src/formatter.hpp,format,src/format/formatter.h,5,all,,relocate or retain
-src/formatter_config.cpp,src/formatter_config.cpp,format,src/format/formatter_config.cc,5,all,crux_frontend,relocate or retain
+src/format_main.cpp,src/format/format_command.cc,format,src/format/format_command.cc,5,all,crux_tool,relocated
+src/formatter.cpp,src/format/formatter.cc,format,src/format/formatter.cc,5,all,crux_frontend,relocated
+src/formatter.hpp,src/format/formatter.h,format,src/format/formatter.h,5,all,,relocated
+src/formatter_config.cpp,src/format/formatter_config.cc,format,src/format/formatter_config.cc,5,all,crux_frontend,relocated
 src/git_source.cpp,src/git_source.cpp,package,src/package/git_source.cc,5,all,agni_package,relocate or retain
 src/git_source.hpp,src/git_source.hpp,package,src/package/git_source.h,5,all,,relocate or retain
 src/import_insertion.hpp,src/import_insertion.hpp,analysis,src/analysis/import_insertion.h,6,all,,relocate or retain
@@ -267,8 +267,8 @@ src/stack.hpp,src/stack.hpp,base/concurrency,src/base/concurrency/stack.h,3,all,
 src/stage_timer.hpp,src/stage_timer.hpp,driver,src/driver/stage_timer.h,5,all,,relocate or retain
 src/target.cpp,src/target.cpp,target,src/target/target.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/target.hpp,src/target.hpp,target,src/target/target.h,3,all,,relocate or retain
-src/terminal_menu.cpp,src/terminal_menu.cpp,cli,src/cli/terminal_menu.cc,5,all,agni,relocate or retain
-src/terminal_menu.hpp,src/terminal_menu.hpp,cli,src/cli/terminal_menu.h,5,all,,relocate or retain
+src/terminal_menu.cpp,src/cli/terminal_menu.cc,cli,src/cli/terminal_menu.cc,5,all,agni,relocated
+src/terminal_menu.hpp,src/cli/terminal_menu.h,cli,src/cli/terminal_menu.h,5,all,,relocated
 src/toml_include.hpp,src/toml_include.hpp,support,src/support/toml_include.h,3,all,,relocate or retain
 src/typed_walk.hpp,src/typed_walk.hpp,model,src/model/typed_walk.h,3,all,,relocate or retain
 src/upgrade.cpp,src/upgrade.cpp,package,src/package/upgrade.cc,5,all,crux_tool,relocate or retain

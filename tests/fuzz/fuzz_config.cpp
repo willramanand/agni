@@ -15,7 +15,7 @@
 // valid manifest / lock / plan / formatter seeds the scratch package produces.
 
 #include "diagnostics/stop.h"
-#include "formatter.hpp"
+#include "format/formatter.h"
 #include "modules/source_plan.h"
 #include "platform/files.h"
 #include "package/c_imports.h"

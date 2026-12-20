@@ -10,16 +10,16 @@
 #include "cli/daemon_command.h"
 #include "cli/project_request.h"
 #include "cli/symbolize_command.h"
-#include "cli_help.hpp"
+#include "cli/cli_help.h"
 #include "diagnostic_index.hpp"
 #include "driver/file_invocation.h"
-#include "formatter.hpp"
+#include "format/formatter.h"
 #include "integrations/veyl/model_export.h"
 #include "lsp/language_server.h"
 #include "platform/process_tuning.h"
 #include "stack.hpp"
 #include "support/tool_name.h"
-#include "terminal_menu.hpp"
+#include "cli/terminal_menu.h"
 
 int main(int argc, char** argv) {
   if (const auto result = crux::try_cli_help(argc, argv)) {

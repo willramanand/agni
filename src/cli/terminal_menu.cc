@@ -1,4 +1,4 @@
-#include "terminal_menu.hpp"
+#include "cli/terminal_menu.h"
 
 #include "diagnostic_render.hpp"
 #include "platform/environment.h"

@@ -51,7 +51,7 @@ borrow = "src/borrow/check_borrows.cc"
 snapshot = "src/std_snapshot.cpp"
 lsp = "src/lsp/diagnostics.cc"
 lowering = "src/lowering/expressions.cpp"
-formatter = "src/formatter.cpp"
+formatter = "src/format/formatter.cc"
 
 [stages.driver]
 driver = "src/main.cpp"
@@ -84,7 +84,7 @@ milestone = "M0"
 status = "stable"
 targets = ["*"]
 stages = "project"
-owner = "src/format_main.cpp"
+owner = "src/format/format_command.cc"
 diagnostics = ["E0003", "E0005", "E0004", "FMT0003"]
 evidence = ["@formatter"]
 negative = [

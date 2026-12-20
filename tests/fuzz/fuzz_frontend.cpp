@@ -4,7 +4,7 @@
 // harness over files and directories so the corpus doubles as a portable regression test.
 #include "borrow/check.h"
 #include "diagnostics/stop.h"
-#include "formatter.hpp"
+#include "format/formatter.h"
 #include "model/type.h"
 #include "modules/load.h"
 #include "platform/files.h"

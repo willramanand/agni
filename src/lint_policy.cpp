@@ -1,7 +1,7 @@
 #include "lint_policy.hpp"
 
 #include "diagnostics/stop.h"
-#include "formatter.hpp"
+#include "format/formatter.h"
 #include "platform/files.h"
 #include "protocol/json_string.h"
 #include "toml_include.hpp"

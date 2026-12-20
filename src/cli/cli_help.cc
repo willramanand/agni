@@ -1,4 +1,4 @@
-#include "cli_help.hpp"
+#include "cli/cli_help.h"
 
 #include "config.hpp"
 #include "diagnostic_render.hpp"
