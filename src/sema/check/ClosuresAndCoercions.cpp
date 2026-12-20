@@ -2103,7 +2103,7 @@ Wide Checker::integer(const Expr& e, const Type& t, bool negative) {
     if (const auto value = IntegerLiteralValue(e, t, negative, &s)) {
         return *value;
     }
-    bail_ = BailKind::kStop;
+    SetThreadBail(BailKind::kStop);
     return Wide{0};
 }
 // c7 slice 5 (D738): may `e` be checked before its sibling literal, with no expected type?
@@ -2143,7 +2143,7 @@ double Checker::floating(const Expr& e, const Type& target) {
     if (const auto value = FloatingLiteralValue(program, e, target, &s)) {
         return *value;
     }
-    bail_ = BailKind::kStop;
+    SetThreadBail(BailKind::kStop);
     return 0.0;
 }
 

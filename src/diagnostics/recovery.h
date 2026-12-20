@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -25,6 +26,27 @@ struct FailureMark {
   Source* source = nullptr;
 };
 FailureMark last_failure();
+
+// Non-throwing per-thread bailout channel shared by Checker methods and
+// free-function helpers across sema/{types,generics,body,passes}. Mirrors the
+// thread-local lifetime of `last_failure()`.
+enum class ThreadBailKind : uint8_t {
+  kNone,
+  kStop,
+  kPoisoned,
+  kDeferred,
+  kCancelled,
+};
+ThreadBailKind CurrentThreadBail() noexcept;
+bool HasThreadBail() noexcept;
+void SetThreadBail(ThreadBailKind kind) noexcept;
+void ClearThreadBail() noexcept;
+void RecordThreadStop(Source& source, Diagnostic&& diagnostic);
+void RecordThreadStop(Source& source, std::string code, std::string message,
+                      Span span);
+void RecordThreadPoisoned() noexcept;
+void RecordThreadDeferred() noexcept;
+void RecordThreadCancelled() noexcept;
 
 #if defined(__cpp_exceptions)
 // Per-declaration recovery (D201, D204). Normal completion returns true even

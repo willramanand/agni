@@ -18,24 +18,17 @@ struct Program;
 struct Source;
 struct Type;
 
-enum class SemaBailKind : uint8_t {
-  kNone,
-  kStop,
-  kPoisoned,
-  kDeferred,
-  kCancelled,
-};
+using SemaBailKind = ThreadBailKind;
 
 inline SemaBailKind RecordStop(Source& source, Diagnostic&& diagnostic) {
-  RecordFailure(source, std::move(diagnostic));
+  RecordThreadStop(source, std::move(diagnostic));
   return SemaBailKind::kStop;
 }
 
 inline SemaBailKind FailNonThrowing(Source& source, std::string code,
                                     std::string message, Span span) {
-  return RecordStop(
-      source, Diagnostic{std::move(code), std::move(message), span,
-                         source.locate(span)});
+  RecordThreadStop(source, std::move(code), std::move(message), span);
+  return SemaBailKind::kStop;
 }
 
 struct RecoverOutcome {
@@ -47,9 +40,11 @@ template <typename Body>
 RecoverOutcome RecoverNonThrowing(Source& source, Body&& body) {
   PollCancellation();
   const auto before = last_failure().count;
+  const ThreadBailKind saved = CurrentThreadBail();
+  ClearThreadBail();
   SemaBailKind bail = SemaBailKind::kNone;
 #if defined(__cpp_exceptions)
-  // Wave R6e: remove catch once inner sema stops throwing
+  // Wave R6g: remove catch once inner sema stops throwing
   try {
     if constexpr (std::is_same_v<std::invoke_result_t<Body&>, SemaBailKind>) {
       bail = body();
@@ -69,9 +64,14 @@ RecoverOutcome RecoverNonThrowing(Source& source, Body&& body) {
   }
 #endif
   if (bail == SemaBailKind::kNone) {
+    bail = CurrentThreadBail();
+  }
+  if (bail == SemaBailKind::kNone) {
+    SetThreadBail(saved);
     return {true, SemaBailKind::kNone};
   }
   if (bail == SemaBailKind::kPoisoned) {
+    ClearThreadBail();
     return {false, SemaBailKind::kNone};
   }
   if (bail == SemaBailKind::kStop) {
@@ -79,6 +79,7 @@ RecoverOutcome RecoverNonThrowing(Source& source, Body&& body) {
     if (mark.count == before || mark.source != &source ||
         source.diagnostics.empty() ||
         source.diagnostics.back().code == "E0002") {
+      SetThreadBail(SemaBailKind::kStop);
       return {false, SemaBailKind::kStop};
     }
     if (const size_t limit = error_limit();
@@ -87,8 +88,10 @@ RecoverOutcome RecoverNonThrowing(Source& source, Body&& body) {
                       source.diagnostics.back().span);
       return {false, SemaBailKind::kStop};
     }
+    ClearThreadBail();
     return {false, SemaBailKind::kNone};
   }
+  SetThreadBail(bail);
   return {false, bail};
 }
 

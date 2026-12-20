@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
+#include "diagnostics/recovery.h"
 #include "ir/data_layout.h"
 #include "language/lang_items.h"
 #include "model/annotation.h"
@@ -286,11 +287,15 @@ E Instantiator::FinishClone(const Expr& e, E c) {
           RequestSerialBail("unsafe");
           return c;
         }
-        diagnostic_rules::require_unsafe(*program_.units[current_unit_]->source,
-                                         "storing a value whose cleanup may "
-                                         "release a Linear value in Uninit "
-                                         "requires an `unsafe { }` block",
-                                         e.span);
+        RecordFailure(*program_.units[current_unit_]->source,
+                      diagnostic_rules::make_unsafe_diagnostic(
+                          *program_.units[current_unit_]->source,
+                          "storing a value whose cleanup may "
+                          "release a Linear value in Uninit "
+                          "requires an `unsafe { }` block",
+                          e.span));
+        RequestSerialBail("fail");
+        return c;
       }
     }
     // L-7 slice 2: a table loader called from a generic body checks its table

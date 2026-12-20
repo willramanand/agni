@@ -300,57 +300,52 @@ class Checker : private FunctionContext {
     int if_form_locals = 0; // D1121: `$ifN` locals of `return if ..;` statement forms
 
   public:
-    enum class BailKind : uint8_t { kNone, kStop, kPoisoned, kDeferred, kCancelled };
+    using BailKind = ThreadBailKind;
 
-  protected:
-    BailKind bail_ = BailKind::kNone;
-
-  public:
-    bool aborted() const noexcept { return bail_ != BailKind::kNone; }
-    BailKind bail_kind() const noexcept { return bail_; }
-    void clear_bail() noexcept { bail_ = BailKind::kNone; }
+    bool aborted() const noexcept { return HasThreadBail(); }
+    BailKind bail_kind() const noexcept { return CurrentThreadBail(); }
+    void clear_bail() noexcept { ClearThreadBail(); }
     void record_stop(Source& source, Diagnostic diagnostic) {
-        RecordFailure(source, std::move(diagnostic));
-        bail_ = BailKind::kStop;
+        RecordThreadStop(source, std::move(diagnostic));
     }
     void fail_nonthrowing(Source& source, std::string code, std::string msg, Span span) {
-        Diagnostic diagnostic{std::move(code), std::move(msg), span, source.locate(span)};
-        record_stop(source, std::move(diagnostic));
+        RecordThreadStop(source, std::move(code), std::move(msg), span);
     }
-    void record_poisoned() noexcept { bail_ = BailKind::kPoisoned; }
-    void record_deferred() noexcept { bail_ = BailKind::kDeferred; }
-    void record_cancelled() noexcept { bail_ = BailKind::kCancelled; }
+    void record_poisoned() noexcept { RecordThreadPoisoned(); }
+    void record_deferred() noexcept { RecordThreadDeferred(); }
+    void record_cancelled() noexcept { RecordThreadCancelled(); }
 
     // Mirrors recover(source, body)'s error_limit(), E0002, last_failure(), and Poisoned
     // absorption semantics without throwing. A propagating stop (bare, foreign source, E0002),
-    // deferred task, or cancellation leaves bail_ set for callers to check aborted().
+    // deferred task, or cancellation leaves thread bail set for callers to check aborted().
     template <typename Body>
     bool recover_nonthrowing(Source& source, Body&& body) {
         PollCancellation();
         const auto before = last_failure().count;
-        const BailKind saved = bail_;
-        bail_ = BailKind::kNone;
+        const BailKind saved = CurrentThreadBail();
+        ClearThreadBail();
 #if defined(__cpp_exceptions)
-        // Wave R6e: remove catch once inner sema stops throwing
+        // Wave R6g: remove catch once inner sema stops throwing
         try {
             body();
         } catch (const Poisoned&) {
-            bail_ = BailKind::kPoisoned;
+            RecordThreadPoisoned();
         } catch (const Stop&) {
-            bail_ = BailKind::kStop;
+            SetThreadBail(BailKind::kStop);
         }
 #else
         body();
 #endif
-        if (bail_ == BailKind::kNone) {
-            bail_ = saved;
+        const BailKind bail = CurrentThreadBail();
+        if (bail == BailKind::kNone) {
+            SetThreadBail(saved);
             return true;
         }
-        if (bail_ == BailKind::kPoisoned) {
-            bail_ = BailKind::kNone;
+        if (bail == BailKind::kPoisoned) {
+            ClearThreadBail();
             return false;
         }
-        if (bail_ == BailKind::kStop) {
+        if (bail == BailKind::kStop) {
             const auto mark = last_failure();
             if (mark.count == before || mark.source != &source ||
                 source.diagnostics.empty() ||
@@ -363,7 +358,7 @@ class Checker : private FunctionContext {
                                  source.diagnostics.back().span);
                 return false;
             }
-            bail_ = BailKind::kNone;
+            ClearThreadBail();
             return false;
         }
         return false;
@@ -1611,8 +1606,8 @@ class Checker : private FunctionContext {
     template <typename MaskText> void check_user_annotations(const MaskText& mask_text) {
         const auto bridge_bail = [&]() {
 #if defined(__cpp_exceptions)
-            // Wave R6e: remove once BodyScheduling.cpp checks aborted()
-            if (bail_ == BailKind::kStop) {
+            // Wave R6g: remove once Stop is eliminated globally
+            if (bail_kind() == BailKind::kStop) {
                 clear_bail();
                 throw Stop{};
             }

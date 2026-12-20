@@ -689,6 +689,7 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
                 RejectMarkerBound(program, s, e->span, argument, p,
                                     FindDeclarationOwner(program, f), bound_name, "call",
                                     std::move(message), hint + DeclaredBoundHelp(program, f));
+                return;
             }
             message += BoundFailureTail(program, bound_name, argument);
             message += hint;
@@ -856,6 +857,7 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
             RejectBorrowedArgument(program, s, e->span, p, argument, e->text,
                                      FindDeclarationOwner(program, f), true,
                                      callable_argument_span(*e, f, p));
+            return {};
         } else if (!p.ref && p.fn_signature && p.transfer_bound && stores_borrow(argument)) {
             // D861: a Transfer closure bound takes owned closures only.
             std::string message = "closure for '";
