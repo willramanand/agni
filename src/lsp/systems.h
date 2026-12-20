@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_LSP_SYSTEMS_H_
+#define AGNI_SRC_LSP_SYSTEMS_H_
+
 // Systems hover (R3d.4, D262): layout, folded constants, `@target` state, `new` allocation sizes,
 // all for the configured target only.
 #include "analysis/resolution_index.h"
@@ -16,3 +18,5 @@ std::string systems_block(const Analysis& analysis, const SymbolReference& found
 std::string new_allocation(const Analysis& analysis, const SymbolReference& type,
                            std::string_view spelled = {});
 } // namespace crux::lsp
+
+#endif  // AGNI_SRC_LSP_SYSTEMS_H_

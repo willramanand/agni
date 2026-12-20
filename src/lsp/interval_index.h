@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_LSP_INTERVAL_INDEX_H_
+#define AGNI_SRC_LSP_INTERVAL_INDEX_H_
+
 // Static stabbing index over byte intervals: which intervals contain an offset, in O(k log n)
 // worst case (k = hits) instead of a scan of every resolution-index entry per hover /
 // definition (R3b.5).
@@ -40,3 +42,5 @@ template <class Rank> size_t lowest_rank(const std::vector<size_t>& ids, Rank ra
     return best;
 }
 } // namespace crux::lsp
+
+#endif  // AGNI_SRC_LSP_INTERVAL_INDEX_H_

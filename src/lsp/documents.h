@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_LSP_DOCUMENTS_H_
+#define AGNI_SRC_LSP_DOCUMENTS_H_
+
 // Documents and analysis.
 #include "analysis/resolution_index.h"
 #include "analysis_session.hpp"
@@ -171,3 +173,5 @@ std::shared_ptr<Analysis> analyze(const fs::path& path, const std::string& text,
                                   std::optional<size_t> focus = std::nullopt,
                                   bool trust_disk = false, bool test_build = true);
 } // namespace crux::lsp
+
+#endif  // AGNI_SRC_LSP_DOCUMENTS_H_

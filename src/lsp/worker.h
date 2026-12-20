@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_LSP_WORKER_H_
+#define AGNI_SRC_LSP_WORKER_H_
+
 // The analysis worker (D212): one thread on the frontend stack runs every
 // analysis. The main thread owns documents and output, hands the worker an immutable job and
 // gets an immutable Analysis back; nothing else is shared between the two.
@@ -67,3 +69,5 @@ class AnalysisWorker {
     std::thread thread;
 };
 } // namespace crux::lsp
+
+#endif  // AGNI_SRC_LSP_WORKER_H_

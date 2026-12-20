@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_LSP_WORKSPACE_H_
+#define AGNI_SRC_LSP_WORKSPACE_H_
+
 // The workspace index (history.md#editor-tooling-r3 R3c.3, D245-D249): one background Program per
 // package source root under the open folders (plus one per standalone module root), each entered
 // by a synthetic module that imports every `.agni` file of that root. Its references and
@@ -92,3 +94,5 @@ bool under_folders(const fs::path& file, const std::vector<fs::path>& folders);
 // Runs on the analysis worker: stops with AnalysisCancelled when the thread's flag is set.
 std::shared_ptr<WorkspaceIndex> build_workspace(const WorkspaceJob& job);
 } // namespace crux::lsp
+
+#endif  // AGNI_SRC_LSP_WORKSPACE_H_

@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_LSP_SERVER_H_
+#define AGNI_SRC_LSP_SERVER_H_
+
 // The language server: inbox, documents, diagnostics, requests and dispatch.
 #include "analysis/resolution_index.h"
 #include "lsp/documents.h"
@@ -323,3 +325,5 @@ ImportInsertion import_insertion(const std::string& text,
 // package name alone), or nullopt when only an internal label spells it.
 std::optional<std::string> import_module_path(const std::string& module, bool package_entry);
 } // namespace crux::lsp
+
+#endif  // AGNI_SRC_LSP_SERVER_H_

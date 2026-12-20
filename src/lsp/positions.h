@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_LSP_POSITIONS_H_
+#define AGNI_SRC_LSP_POSITIONS_H_
+
 // Text positions (compiler spans are UTF-8 bytes; LSP positions use the negotiated
 // encoding), paths and URIs.
 #include "protocol/json.h"
@@ -112,3 +114,5 @@ std::string path_key(const fs::path& path);
 std::optional<fs::path> uri_path(const std::string& uri);
 std::string path_uri(const fs::path& path);
 } // namespace crux::lsp
+
+#endif  // AGNI_SRC_LSP_POSITIONS_H_

@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_LSP_REVIEWED_EDIT_H_
+#define AGNI_SRC_LSP_REVIEWED_EDIT_H_
+
 
 #include "diagnostic_render.hpp"
 
@@ -39,3 +41,5 @@ class ReviewedEdits {
     }
 };
 } // namespace crux::lsp
+
+#endif  // AGNI_SRC_LSP_REVIEWED_EDIT_H_

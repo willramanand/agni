@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_LSP_TEXT_SCAN_H_
+#define AGNI_SRC_LSP_TEXT_SCAN_H_
+
 // A tolerant lexical scan of a document's text (history.md#editor-tooling-r3 R3b.7, D236): bracket
 // pairs, text literals, comments and `import` statements, found without a parser so folding,
 // selection and signature help keep working on text that does not parse (mid-edit).
@@ -55,3 +57,5 @@ struct TextScan {
 // `probes` ascending. Scanning stops after max_scan_items frames, cuts and tokens (`truncated`).
 TextScan scan_text(const std::string& text, const std::vector<size_t>& probes = {});
 } // namespace crux::lsp
+
+#endif  // AGNI_SRC_LSP_TEXT_SCAN_H_

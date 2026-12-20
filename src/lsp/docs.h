@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_LSP_DOCS_H_
+#define AGNI_SRC_LSP_DOCS_H_
+
 // `///` documentation above a declaration, shared by completion, hover and signatureHelp. The
 // block is found by a live line scan of the (possibly unsaved) text and formatted through
 // src/doc/ (D310: body + tag sections, the same parse as `agni doc`).
@@ -34,3 +36,5 @@ class Docs {
     }
 };
 } // namespace crux::lsp
+
+#endif  // AGNI_SRC_LSP_DOCS_H_

@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_LSP_PROTOCOL_H_
+#define AGNI_SRC_LSP_PROTOCOL_H_
+
 // Protocol helpers.
 #include "lsp/transport.h"
 
@@ -23,3 +25,5 @@ bool testing_setting(const Json* settings);
 // `inlayHints` object. Empty when the settings do not name it (the current value stays).
 std::optional<bool> inlay_hint_setting(const Json* settings, const std::string& key);
 } // namespace crux::lsp
+
+#endif  // AGNI_SRC_LSP_PROTOCOL_H_

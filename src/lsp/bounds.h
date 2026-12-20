@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_LSP_BOUNDS_H_
+#define AGNI_SRC_LSP_BOUNDS_H_
+
 // Every input bound of the language server in one table (docs/history.md#lsp "Bounds").
 #include <chrono>
 #include <cstddef>
@@ -72,3 +74,5 @@ constexpr auto workspace_debounce = std::chrono::milliseconds(200);
 // change before its background analysis starts; its own edits and requests never wait.
 constexpr auto dependent_debounce = std::chrono::milliseconds(200);
 } // namespace crux::lsp
+
+#endif  // AGNI_SRC_LSP_BOUNDS_H_

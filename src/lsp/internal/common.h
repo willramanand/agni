@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_LSP_INTERNAL_COMMON_H_
+#define AGNI_SRC_LSP_INTERNAL_COMMON_H_
+
 // Shared includes and namespace aliases of the language server (src/lsp/*).
 #include "config.hpp"
 #include "formatter.hpp"
@@ -37,3 +39,5 @@
 namespace crux::lsp {
 namespace fs = std::filesystem;
 } // namespace crux::lsp
+
+#endif  // AGNI_SRC_LSP_INTERNAL_COMMON_H_
