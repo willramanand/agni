@@ -99,9 +99,9 @@
 #define CRUX_NO_FAST_EXIT 0
 #endif
 
+namespace crux {
 namespace fs = std::filesystem;
-using namespace crux;
-int crux::FileSession::Execute(FileAttempt attempt) {
+int FileSession::Execute(FileAttempt attempt) {
   const bool retry = attempt == FileAttempt::kWithoutSummaries;
   const auto& exporter = file_request.file_export.exporter;
   CHeader library_header;
@@ -473,3 +473,4 @@ int crux::FileSession::Execute(FileAttempt attempt) {
   std::_Exit(0);
 #endif
 }
+}  // namespace crux
