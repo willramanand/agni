@@ -27,7 +27,7 @@ lsp = "analysis base/concurrency borrow diagnostics doc ffi/bind_c lint lsp/inte
 "integrations/veyl" = "driver/exports source base diagnostics lsp model package protocol support platform target modules syntax"
 ir = "base model target source"
 lowering = "base ir partition target model language source"
-partition = "base base/concurrency diagnostics model sema platform ir language source support"
+partition = "base base/concurrency diagnostics model sema platform ir language source support transform"
 link = "base/concurrency cache/products platform support base"
 backend = "backend/llvm model platform target lowering support"
 "backend/llvm" = "base/concurrency ir model platform support target base lowering"
@@ -56,7 +56,7 @@ driver = "cache/products driver/exports driver/link analysis backend backend/llv
 "borrow/check_borrows.cc" = { "progress.hpp" = "Supply reporting observer", "summary.hpp" = "Separate borrow facts from storage", "work_counts.hpp" = "Inject counters" }
 "checker.cpp" = { "platform/environment.h" = "Move diagnostic switches into the check request", "progress.hpp" = "Supply reporting observer", "stage_timer.hpp" = "Pass timing observer", "summary.hpp" = "Separate surface facts from storage", "work_counts.hpp" = "Inject counters", "platform/file_stat.h" = "Move disk reuse facts into the analysis session", "borrow/check.h" = "Move borrow scheduling into the pass coordinator", "transform/async_transform.h" = "Move async scheduling into the pass coordinator" }
 "codegen/cgu.cpp" = { "cache/partition_memo.h" = "Move cache lookup to the driver", "summary.hpp" = "Pass partition facts" }
-"codegen/instances.cpp" = { "cache/instance_verdict.h" = "Move specialization reuse to the session", "cache/partition_memo.h" = "Move specialization reuse to the session", "summary.hpp" = "Pass partition facts", "work_counts.hpp" = "Inject counters", "borrow/check.h" = "Move borrow scheduling into the pass coordinator", "transform/async_transform.h" = "Move async scheduling into the pass coordinator" }
+"codegen/instances.cpp" = { "cache/instance_verdict.h" = "Move specialization reuse to the session", "cache/partition_memo.h" = "Move specialization reuse to the session", "summary.hpp" = "Pass partition facts", "work_counts.hpp" = "Inject counters", "borrow/check.h" = "Move borrow scheduling into the pass coordinator" }
 "codegen/reachability.cpp" = { "summary.hpp" = "Pass reachability facts" }
 "capability_graph.cpp" = { "platform/environment.h" = "Pass capability options from the checking session" }
 "model/unit.h" = { "platform/file_stat.h" = "Move disk reuse facts into the analysis session" }

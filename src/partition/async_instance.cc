@@ -1,0 +1,75 @@
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "codegen/cgu.hpp"
+#include "ir/data_layout.h"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/display.h"
+#include "model/function.h"
+#include "model/generic_param.h"
+#include "model/link_name.h"
+#include "model/program.h"
+#include "model/storage_layout.h"
+#include "model/type.h"
+#include "model/type_encoding.h"
+#include "model/unit.h"
+#include "model/wide_constant.h"
+#include "partition/instantiator.h"
+#include "sema/associated_types.h"
+#include "sema/instance_types.h"
+#include "sema/receiver_view.h"
+#include "sema/reflection.h"
+#include "sema/substitution.h"
+#include "source/span.h"
+#include "transform/async_transform.h"
+
+namespace crux {
+
+std::unique_ptr<Function> Instantiator::MakeAsyncInstance(
+    Function& f, const Structure& op_template, const Function& poll,
+    const std::vector<Type>& args) {
+  auto& mutable_program = const_cast<Program&>(program_);
+  mutable_program.partition_mutated_async = true;
+  const Type op_type =
+      operation_instance_type(mutable_program, op_template, args);
+  auto& op = const_cast<Structure&>(*program_.structures->at(op_type.name));
+  auto made = std::make_unique<Function>();
+  auto& p = *made;
+  p.name = poll.name;
+  p.link_name = instance_link_name(poll.link_name, args);
+  p.span = poll.span;
+  p.public_symbol = poll.public_symbol;
+  p.receiver = poll.receiver;
+  p.method_type = op.type;
+  p.instance = true;
+  p.parameters = poll.parameters;
+  p.parameters[0].type = Type::compose(Type::MutableReference, op.type);
+  p.result = Substitute(poll.result);
+  p.async_body = &f;
+  f.async_function = true;
+  f.async_op = &op;
+  f.async_poll = &p;
+  op.async_fn = &f;
+  async_transform_instance(mutable_program,
+                           *program_.units[current_unit_]->source, f);
+  frames_.push_back(&op);
+  return made;
+}
+
+void Instantiator::FinishFrameLayouts() {
+  if (frames_.empty()) {
+    return;
+  }
+  auto& mutable_program = const_cast<Program&>(program_);
+  mutable_program.partition_mutated_async = true;
+  remeasure_async_frames(mutable_program, frames_);
+  for (const auto& [name, storage] : structural_storage_) {
+    CheckStorage(storage.type, storage.unit, storage.span);
+  }
+}
+
+}  // namespace crux

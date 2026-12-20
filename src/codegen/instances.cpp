@@ -7,19 +7,19 @@
 #include "codegen/instances.hpp"
 
 #include "associated_projection.hpp"
+#include "base/concurrency/worker_limits.h"
+#include "base/concurrency/worker_pool.h"
 #include "base/depth_limits.h"
 #include "base/digest.h"
 #include "base/string_hash.h"
 #include "borrow/check.h"
 #include "cache/instance_verdict.h"
 #include "cache/partition_memo.h"
-#include "hash.hpp"
-#include "base/concurrency/worker_limits.h"
-#include "base/concurrency/worker_pool.h"
 #include "const_eval.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/recovery.h"
+#include "hash.hpp"
 #include "ir/data_layout.h"
 #include "language/builtin_roles.h"
 #include "language/lang_items.h"
@@ -40,6 +40,9 @@
 #include "model/type_name.h"
 #include "model/unit.h"
 #include "model/wide_constant.h"
+#include "partition/instance_queries.h"
+#include "partition/instance_walk.h"
+#include "partition/instantiator.h"
 #include "platform/environment.h"
 #include "sema/associated_types.h"
 #include "sema/instance_types.h"
@@ -50,7 +53,6 @@
 #include "source/span.h"
 #include "summary.hpp"
 #include "support/fingerprint.h"
-#include "transform/async_transform.h"
 #include "work_counts.hpp"
 
 #include <algorithm>
@@ -79,3263 +81,11 @@
 
 namespace crux {
 namespace {
-// HX1.4 (L924 / L878): `Instantiator::clone` copies Expr / Stmt fields by hand and `create`
-// copies the generic's Function fields, so a new field silently drops from every instance
-// (fresh_loan did: L1437). The sizes pin the field lists on the Windows x64 Debug MSVC STL
-// build (the dev / gate host; other layouts skip the pin): a size change fails here, so the new
-// field gets copied (or knowingly skipped) and the size updated.
-#if defined(_MSVC_STL_VERSION) && defined(_WIN64) && _ITERATOR_DEBUG_LEVEL == 2
-// Phase 9: hybrid 8-byte TypeName, 4-byte CompactString/InternedString, link_name/Stmt::name
-// -> 4-byte InternedString, and E/S -> 8-byte AstPtr (Expr 672 -> 624, Stmt 368 -> 312, Function
-// 1512 -> 1496).
-static_assert(sizeof(Expr) == 624, "Expr changed: copy the new field in Instantiator::clone");
-static_assert(sizeof(Stmt) == 312, "Stmt changed: copy the new field in Instantiator::clone");
-// H7.4 slice 2: inherited_target_features is checker-only (skipped). R9 s5: async_function /
-// async_op / async_poll are set per instance by async_instance (async_body on its poll).
-// P2 b4 slice 2: lazy_body / body_portable are skipped (a generic body is never lazy).
-// D1106: package_only is checker-only visibility (skipped, like public_symbol).
-// UA.1: user_annotations (+32 bytes) copied in create().
-// test_serial / test_tags (+32 bytes) are only on non-generic `test` declarations (skipped).
-// GE.2: receiver_view_* + exported/inferred_receiver_view copied in create() (+128 bytes).
-// LC2: builtin_slot belongs to the declaration. create() rejects bodiless builtins,
-// so instances keep the unbound sentinel. reflect_slot is also declaration-only.
-static_assert(sizeof(Function) == 1504,
-              "Function changed: copy the new field in Instantiator::create if the borrow "
-              "check or lowering reads it on instances");
-#endif
-
-bool can_query_storage_layout(const Program& program, const Type& t, int depth = 0);
-
-static std::optional<bool> eval_meta_const_bool(const Expr& e) {
-    if (e.kind == Expr::Boolean && e.constant) {
-        return *e.constant != 0;
-    }
-    if (e.kind == Expr::Unary && e.text == "!" && e.args.size() == 1 && e.args[0]) {
-        if (const auto inner = eval_meta_const_bool(*e.args[0])) {
-            return !*inner;
-        }
-        return std::nullopt;
-    }
-    if (e.kind == Expr::Binary && e.args.size() == 2 && e.args[0] && e.args[1]) {
-        if (e.text == "&&") {
-            const auto l = eval_meta_const_bool(*e.args[0]);
-            if (l && !*l) {
-                return false;
-            }
-            const auto r = eval_meta_const_bool(*e.args[1]);
-            if (l && r) {
-                return *l && *r;
-            }
-            return std::nullopt;
-        }
-        if (e.text == "||") {
-            const auto l = eval_meta_const_bool(*e.args[0]);
-            if (l && *l) {
-                return true;
-            }
-            const auto r = eval_meta_const_bool(*e.args[1]);
-            if (l && r) {
-                return *l || *r;
-            }
-            return std::nullopt;
-        }
-        const auto is_int_or_bool = [](const Expr& x) {
-            return (x.kind == Expr::Integer || x.kind == Expr::Boolean) && x.constant;
-        };
-        if (is_int_or_bool(*e.args[0]) && is_int_or_bool(*e.args[1])) {
-            const Wide& l = *e.args[0]->constant;
-            const Wide& r = *e.args[1]->constant;
-            if (e.text == "==") {
-                return l == r;
-            }
-            if (e.text == "!=") {
-                return l != r;
-            }
-            if (e.text == "<") {
-                return l < r;
-            }
-            if (e.text == "<=") {
-                return l <= r;
-            }
-            if (e.text == ">") {
-                return l > r;
-            }
-            if (e.text == ">=") {
-                return l >= r;
-            }
-        }
-    }
-    return std::nullopt;
-}
-// AGNI_INTERNAL_RECHECK_INSTANCES: default = on (L4.3 verdict-cache gated); "off"/"0" = disable
-// recheck; "1"/"fault" = force recheck bypassing partition memo/noop ("fault" also breaks the
-// first instance's substitution so tests see the recheck fire).
-const std::string& recheck_mode() {
-    static const std::string mode = [] {
-        auto value = EnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
-        return value == "1" || value == "fault" ? value : std::string();
-    }();
-    return mode;
-}
-bool recheck_disabled() {
-    static const bool disabled = [] {
-        auto value = EnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
-        return value == "off" || value == "0";
-    }();
-    return disabled;
-}
-size_t type_depth(const Type& t) {
-    size_t depth = 1;
-    if (t.element) {
-        depth = std::max(depth, 1 + type_depth(*t.element));
-    }
-    if (t.error) {
-        depth = std::max(depth, 1 + type_depth(*t.error));
-    }
-    if (t.params) {
-        for (const auto& p : *t.params) {
-            depth = std::max(depth, 1 + type_depth(p));
-        }
-    }
-    return depth;
-}
-template <class F> void walk_expr(const Expr& e, F& visit);
-template <class F> void walk_stmt(const Stmt& s, F& visit) {
-    // A visitor that also takes statements sees each one (declared types: `let x: T`).
-    if constexpr (requires { visit(s); }) {
-        visit(s);
-    }
-    for (const E* e : {&s.expr, &s.condition, &s.place}) {
-        if (*e) {
-            walk_expr(**e, visit);
-        }
-    }
-    for (const auto& child : s.statements) {
-        walk_stmt(*child, visit);
-    }
-    for (const S* child : {&s.body, &s.otherwise, &s.init, &s.increment}) {
-        if (*child) {
-            walk_stmt(**child, visit);
-        }
-    }
-}
-int max_symbol_in_stmt(const Stmt& s);
-int max_symbol_in_expr(const Expr& e) {
-    int m = e.kind == Expr::Variant ? -1 : e.symbol;
-    for (const auto& a : e.args) {
-        if (a) {
-            m = std::max(m, max_symbol_in_expr(*a));
-        }
-    }
-    for (const auto& arm : e.arms) {
-        for (int sym : arm->symbols) {
-            m = std::max(m, sym);
-        }
-        if (arm->guard) {
-            m = std::max(m, max_symbol_in_expr(*arm->guard));
-        }
-        if (arm->expr) {
-            m = std::max(m, max_symbol_in_expr(*arm->expr));
-        }
-        if (arm->body) {
-            m = std::max(m, max_symbol_in_stmt(*arm->body));
-        }
-    }
-    return m;
-}
-int max_symbol_in_stmt(const Stmt& s) {
-    int m = s.symbol;
-    for (const E* e : {&s.expr, &s.condition, &s.place}) {
-        if (*e) {
-            m = std::max(m, max_symbol_in_expr(**e));
-        }
-    }
-    for (const auto& child : s.statements) {
-        if (child) {
-            m = std::max(m, max_symbol_in_stmt(*child));
-        }
-    }
-    for (const S* child : {&s.body, &s.otherwise, &s.init, &s.increment}) {
-        if (*child) {
-            m = std::max(m, max_symbol_in_stmt(**child));
-        }
-    }
-    if (s.expr) {
-        for (const auto& arm : s.expr->arms) {
-            if (arm->body) {
-                m = std::max(m, max_symbol_in_stmt(*arm->body));
-            }
-        }
-    }
-    return m;
-}
-int max_symbol_in_fn(const Function& f) {
-    int m = -1;
-    for (const auto& p : f.parameters) {
-        m = std::max(m, p.symbol);
-    }
-    if (f.body) {
-        m = std::max(m, max_symbol_in_stmt(*f.body));
-    }
-    return m;
-}
-template <class F> void walk_expr(const Expr& e, F& visit) {
-    visit(e);
-    for (const auto& a : e.args) {
-        walk_expr(*a, visit);
-    }
-    for (const auto& arm : e.arms) {
-        for (const auto& v : arm->values) {
-            if (v.low) {
-                walk_expr(*v.low, visit);
-            }
-            if (v.high) {
-                walk_expr(*v.high, visit);
-            }
-        }
-        if (arm->guard) {
-            walk_expr(*arm->guard, visit);
-        }
-        if (arm->expr) {
-            walk_expr(*arm->expr, visit);
-        }
-        if (arm->body) {
-            walk_stmt(*arm->body, visit);
-        }
-    }
+InstanceCounters CurrentInstanceCounters() {
+    return active_work ? InstanceCounters{&active_work->user, &active_work->standard}
+                       : InstanceCounters{};
 }
 
-// One pending instance: the call (args concrete), where its span lives, its chain depth.
-struct Request {
-    std::shared_ptr<const InstanceCall> call;
-    Span span;
-    size_t span_unit;
-    size_t depth;
-    // UA2: the concrete call outside every generic body that started this chain (the site a
-    // deferred `static_assert` failure is reported at); unset = this request is that call.
-    std::optional<std::pair<Span, size_t>> root = std::nullopt;
-};
-
-void collect_parameters(const Function& f, const Type& t, std::set<size_t>& out) {
-    if (t.form == Type::Parameter) {
-        for (size_t i = 0; i < f.generics.size(); ++i) {
-            if (f.generics[i].name == t.name) {
-                out.insert(i);
-            }
-        }
-    }
-    if (t.element) {
-        collect_parameters(f, *t.element, out);
-    }
-    if (t.error) {
-        collect_parameters(f, *t.error, out);
-    }
-    if (t.params) {
-        for (const auto& p : *t.params) {
-            collect_parameters(f, p, out);
-        }
-    }
-}
-// D117 fast path: the generic fns on an expanding cycle (ECMA-335 II.9.2): nodes are (fn, type
-// parameter); a call `g<.., A_j, ..>` in f's body links (f, i) -> (g, j) for each parameter i that
-// A_j mentions, expanding when A_j is not the bare parameter. A cycle through an expanding edge
-// instantiates forever (every call in a body is instantiated), so its fns fail at once (E0002)
-// instead of after type_nesting_limit clones.
-std::unordered_set<const Function*> expanding_generics(const Program& program) {
-    using Node = std::pair<const Function*, size_t>;
-    std::map<Node, std::vector<std::pair<Node, bool>>> edges;
-    for (const auto& unit : program.units) {
-        auto add_edges = [&](const Function& f) {
-            if (f.generics.empty() || !f.body) {
-                return;
-            }
-            auto visit = [&](const Expr& e) {
-                if (!e.instance_call) {
-                    return;
-                }
-                const auto& call = *e.instance_call;
-                for (size_t j = 0; j < call.args.size(); ++j) {
-                    std::set<size_t> mentioned;
-                    collect_parameters(f, call.args[j], mentioned);
-                    for (size_t i : mentioned) {
-                        edges[{&f, i}].push_back(
-                            {{call.generic, j}, call.args[j].form != Type::Parameter});
-                    }
-                }
-            };
-            walk_stmt(*f.body, visit);
-        };
-        for (const auto& f : unit->module.functions) {
-            add_edges(f);
-        }
-        for (const auto& fp : unit->module.synthesized_methods) {
-            add_edges(*fp);
-        }
-    }
-    std::unordered_set<const Function*> expanding;
-    for (const auto& [from, out] : edges) {
-        for (const auto& [to, grows] : out) {
-            if (!grows) {
-                continue;
-            }
-            // Does `to` reach `from`?
-            std::set<Node> seen{to};
-            std::vector<Node> stack{to};
-            bool cycle = false;
-            while (!stack.empty() && !cycle) {
-                const Node at = stack.back();
-                stack.pop_back();
-                cycle = at == from;
-                if (const auto next = edges.find(at); !cycle && next != edges.end()) {
-                    for (const auto& edge : next->second) {
-                        if (seen.insert(edge.first).second) {
-                            stack.push_back(edge.first);
-                        }
-                    }
-                }
-            }
-            if (cycle) {
-                expanding.insert(from.first);
-            }
-        }
-    }
-    return expanding;
-}
-
-class Instantiator {
-  public:
-    struct MemoNeedsSerial : std::exception {
-        const char* why = "";
-        explicit MemoNeedsSerial(const char* why = "") noexcept : why(why) {}
-        const char* what() const noexcept override {
-            return why;
-        }
-    };
-    Instantiator(const Program& program, Partition& result, bool memo_replay = false,
-                 bool memo_bail_on_write = false)
-        : program(program), result(result),
-          expanding(memo_replay ? std::unordered_set<const Function*>{}
-                                : expanding_generics(program)),
-          memo_replay(memo_replay), memo_bail_on_write(memo_bail_on_write) {
-        if (memo_replay) {
-            return;
-        }
-        for (size_t u = 0; u < program.units.size(); ++u) {
-            const auto register_fn = [&](const Function& f) {
-                unit_of.emplace(&f, u);
-                unit_of_link.emplace(f.link_name, u);
-                if (f.async_poll) {
-                    // R9 step 4: an async fn's poll belongs to the fn's unit.
-                    has_generic_frames = has_generic_frames || !f.generics.empty();
-                    unit_of.emplace(f.async_poll, u);
-                    unit_of_link.emplace(f.async_poll->link_name, u);
-                }
-            };
-            for (const auto& f : program.units[u]->module.functions) {
-                register_fn(f);
-            }
-            for (const auto& fp : program.units[u]->module.synthesized_methods) {
-                register_fn(*fp);
-            }
-        }
-    }
-    void set_has_generic_frames(bool v) {
-        has_generic_frames = v;
-    }
-    bool get_has_generic_frames() const {
-        return has_generic_frames;
-    }
-    struct ParamWarmSpec {
-        const Type* type = nullptr;
-        const void* owner_decl = nullptr;
-        int single_arg_idx = -1;
-    };
-    void prewarm_memo_types(
-        const Function& g, const std::vector<Type>& args, size_t owner_unit,
-        const std::vector<ParamWarmSpec>& specs, const std::vector<std::string>& encoded_args,
-        std::unordered_map<const void*, std::unordered_set<std::string_view>>& warmed_single) {
-        if (specs.empty()) {
-            return;
-        }
-        bool ctx_set = false;
-        for (const auto& sw : specs) {
-            if (!sw.type) {
-                continue;
-            }
-            if (sw.owner_decl && sw.single_arg_idx >= 0) {
-                const size_t arg_idx = static_cast<size_t>(sw.single_arg_idx);
-                if (arg_idx < encoded_args.size() &&
-                    !warmed_single[sw.owner_decl].emplace(encoded_args[arg_idx]).second) {
-                    continue;
-                }
-            }
-            if (!ctx_set) {
-                generic = &g;
-                arguments = &args;
-                current = 0;
-                request_span = g.span;
-                request_unit = owner_unit;
-                root_request = {g.span, owner_unit};
-                current_depth = 1;
-                current_unit = owner_unit;
-                ctx_set = true;
-            }
-            (void)substitute(*sw.type);
-        }
-    }
-    const Structure* find_structure(const TypeName& name) const {
-        if (!program.structures) {
-            return nullptr;
-        }
-        const auto it = program.structures->find(name);
-        return it != program.structures->end() ? it->second : nullptr;
-    }
-    const Structure* find_structure_sv(std::string_view name) const {
-        if (!program.structures) {
-            return nullptr;
-        }
-        const auto it = program.structures->find(name);
-        return it != program.structures->end() ? it->second : nullptr;
-    }
-    const Enumeration* find_enumeration(const TypeName& name) const {
-        if (!program.enumerations) {
-            return nullptr;
-        }
-        const auto it = program.enumerations->find(name);
-        return it != program.enumerations->end() ? it->second : nullptr;
-    }
-    const Enumeration* find_enumeration_sv(std::string_view name) const {
-        if (!program.enumerations) {
-            return nullptr;
-        }
-        const auto it = program.enumerations->find(name);
-        return it != program.enumerations->end() ? it->second : nullptr;
-    }
-    std::optional<size_t> create_memoized(const Function* tmpl, std::vector<Type> args,
-                                          size_t owner_unit, std::string_view expected_link) {
-        auto call = std::make_shared<InstanceCall>();
-        call->generic = tmpl;
-        call->args = std::move(args);
-        unit_of[tmpl] = owner_unit;
-        const size_t idx = create({call, tmpl->span, owner_unit, 1});
-        if (idx >= result.instances.size() || result.instances[idx]->link_name != expected_link) {
-            return std::nullopt;
-        }
-        return idx;
-    }
-    std::unique_ptr<Function> create_memo_shell(const Function& g, const std::vector<Type>& args,
-                                                size_t owner_unit, std::string_view link_name) {
-        generic = &g;
-        arguments = &args;
-        current = 0;
-        request_span = g.span;
-        request_unit = owner_unit;
-        root_request = {g.span, owner_unit};
-        current_depth = 1;
-        current_unit = owner_unit;
-        auto f = std::make_unique<Function>();
-        f->name = g.name;
-        f->link_name = std::string(link_name);
-        f->inline_hint = g.inline_hint;
-        f->borrow_from = g.borrow_from;
-        f->borrow_source = g.borrow_source;
-        f->borrow_from_fields = g.borrow_from_fields;
-        f->borrow_from_more = g.borrow_from_more;
-        f->borrow_sources_more = g.borrow_sources_more;
-        f->borrow_field = g.borrow_field;
-        f->borrow_carried = g.borrow_carried;
-        f->store_into = g.store_into;
-        f->store_result = g.store_result;
-        f->receiver_view_written = g.receiver_view_written;
-        f->receiver_view_span = g.receiver_view_span;
-        f->receiver_view_entries = g.receiver_view_entries;
-        f->exported_receiver_view = g.exported_receiver_view;
-        f->inferred_receiver_view = g.inferred_receiver_view;
-        f->span = g.span;
-        f->receiver = g.receiver;
-        f->unsafe_function = g.unsafe_function;
-        f->user_annotations = g.user_annotations;
-        f->target_features = g.target_features;
-        f->c_abi = g.c_abi;
-        f->abi = g.abi;
-        f->never_result = g.never_result;
-        f->fresh_loan = g.fresh_loan;
-        f->carried_view = g.carried_view;
-        f->linear_consumer = g.linear_consumer;
-        f->scope_body = g.scope_body;
-        f->instance = true;
-        f->result = substitute(g.result);
-        f->parameters.reserve(g.parameters.size());
-        for (const auto& p : g.parameters) {
-            auto copy = p;
-            copy.type = substitute(p.type);
-            f->parameters.push_back(std::move(copy));
-        }
-        if (!f->linear_consumer && g.receiver && g.owner_generics && !f->parameters.empty()) {
-            const auto& self = f->parameters.front().type;
-            if (self.form == Type::Named && self.traits && self.traits->linear_root) {
-                if (const Structure* owner = find_structure(self.name);
-                    owner && owner->instance_of) {
-                    const auto& decl = *owner->instance_of;
-                    f->linear_consumer =
-                        !decl.linear && !decl.ref_struct &&
-                        decl.module_name == program.units[current_unit]->module.name;
-                }
-            }
-        }
-        if (f->receiver_view_written) {
-            if (memo_bail_on_write) {
-                throw MemoNeedsSerial{"rcv"};
-            }
-            resolve_receiver_view(*program.units[current_unit]->source, program, *f);
-        }
-        f->replaces_parameters = g.replaces_parameters;
-        f->replacement_spans = g.replacement_spans;
-        f->replacement_calls = g.replacement_calls;
-        f->partial_moves = g.partial_moves;
-        return f;
-    }
-    void clone_memo_body(Function& f, const Function& g, const std::vector<Type>& args,
-                         size_t owner_unit, int next_sym_val) {
-        generic = &g;
-        arguments = &args;
-        current = 0;
-        request_span = g.span;
-        request_unit = owner_unit;
-        root_request = {g.span, owner_unit};
-        current_depth = 1;
-        current_unit = owner_unit;
-        next_symbol = next_sym_val;
-        active_partial_moves = &f.partial_moves;
-        f.body = clone(*g.body);
-        active_partial_moves = nullptr;
-    }
-    void merge_storage(const Instantiator& other) {
-        for (const auto& [k, v] : other.structural_storage) {
-            structural_storage.try_emplace(k, v);
-        }
-    }
-    size_t instance(const std::shared_ptr<const InstanceCall>& call, Span span, size_t span_unit) {
-        const size_t index = create({call, span, span_unit, 1});
-        while (!pending.empty()) {
-            auto [parent, request] = std::move(pending.back());
-            pending.pop_back();
-            const size_t callee = create(request);
-            callees[parent].push_back(callee);
-        }
-        return index;
-    }
-    std::vector<std::vector<size_t>> callees;   // per instance: the instances it calls
-    std::vector<std::set<size_t>> callee_units; // per instance: units of every function it calls
-    std::vector<size_t> owners;                 // per instance: the unit declaring the generic
-    std::vector<const Function*> templates;     // per instance: the generic template Function*
-    std::vector<std::vector<Type>> args_of;     // per instance: its concrete type arguments
-    size_t unit_declaring(const Function* f) const {
-        return unit_of.at(f);
-    }
-    std::optional<size_t> maybe_unit_of(const Function* f) const {
-        if (const auto it = unit_of.find(f); it != unit_of.end()) {
-            return it->second;
-        }
-        return std::nullopt;
-    }
-    std::optional<size_t> maybe_unit_of_link(std::string_view link) const {
-        if (const auto it = unit_of_link.find(link); it != unit_of_link.end()) {
-            return it->second;
-        }
-        return std::nullopt;
-    }
-    const Function* expand_concrete(const Function& g, size_t unit) {
-        generic = nullptr;
-        arguments = nullptr;
-        current = 0;
-        current_depth = 1;
-        current_unit = unit;
-        request_span = g.span;
-        request_unit = unit;
-        struct ConcreteGuard {
-            bool& flag;
-            bool prev;
-            ~ConcreteGuard() {
-                flag = prev;
-            }
-        } concrete_guard{expanding_concrete, expanding_concrete};
-        expanding_concrete = true;
-        auto f = std::make_unique<Function>();
-        f->name = g.name;
-        f->link_name = g.link_name;
-        f->inline_hint = g.inline_hint;
-        f->borrow_from = g.borrow_from;
-        f->borrow_source = g.borrow_source;
-        f->borrow_from_fields = g.borrow_from_fields;
-        f->borrow_from_more = g.borrow_from_more;
-        f->borrow_sources_more = g.borrow_sources_more;
-        f->borrow_field = g.borrow_field;
-        f->borrow_carried = g.borrow_carried;
-        f->store_into = g.store_into;
-        f->store_result = g.store_result;
-        f->receiver_view_written = g.receiver_view_written;
-        f->receiver_view_span = g.receiver_view_span;
-        f->receiver_view_entries = g.receiver_view_entries;
-        f->exported_receiver_view = g.exported_receiver_view;
-        f->inferred_receiver_view = g.inferred_receiver_view;
-        f->span = g.span;
-        f->receiver = g.receiver;
-        f->unsafe_function = g.unsafe_function;
-        f->user_annotations = g.user_annotations;
-        f->target_features = g.target_features;
-        f->c_abi = g.c_abi;
-        f->abi = g.abi;
-        f->never_result = g.never_result;
-        f->fresh_loan = g.fresh_loan;
-        f->carried_view = g.carried_view;
-        f->linear_consumer = g.linear_consumer;
-        f->scope_body = g.scope_body;
-        f->test = g.test;
-        f->bench = g.bench;
-        f->result = g.result;
-        f->parameters = g.parameters;
-        f->replaces_parameters = g.replaces_parameters;
-        f->replacement_spans = g.replacement_spans;
-        f->replacement_calls = g.replacement_calls;
-        f->partial_moves = g.partial_moves;
-        next_symbol = cached_max_symbol(g) + 1;
-        active_partial_moves = &f->partial_moves;
-        f->body = clone(*g.body);
-        active_partial_moves = nullptr;
-        const Function* ptr = f.get();
-        result.expanded_functions.push_back(std::move(f));
-        result.expanded_units.push_back(unit);
-        return ptr;
-    }
-
-  private:
-    const Program& program;
-    Partition& result;
-    std::unordered_set<const Function*> expanding;
-    std::unordered_map<const Function*, size_t> unit_of;
-    std::unordered_map<std::string_view, size_t> unit_of_link;
-    std::unordered_map<std::string, size_t> by_name;
-    std::vector<std::pair<size_t, Request>> pending;
-    // The instance being cloned (substitution context).
-    const Function* generic = nullptr;
-    const std::vector<Type>* arguments = nullptr;
-    size_t current = 0, current_depth = 0, current_unit = 0;
-    // The call site that asked for the instance being cloned (E0860 span).
-    Span request_span{};
-    size_t request_unit = 0;
-    std::pair<Span, size_t> root_request{};
-    bool expanding_concrete = false;
-    bool memo_replay = false;
-    bool memo_bail_on_write = false;
-    bool preserve_place = false;
-    bool in_unsafe_block = false;
-    std::unordered_map<const Function*, int> max_sym_cache;
-    int cached_max_symbol(const Function& g) {
-        if (const auto it = max_sym_cache.find(&g); it != max_sym_cache.end()) {
-            return it->second;
-        }
-        const int val = max_symbol_in_fn(g);
-        max_sym_cache.emplace(&g, val);
-        return val;
-    }
-    std::map<int, const Expr*> const_struct_bindings;
-    // UA.2 / UA.5 / M3: active `const for` expansion scopes and per-iteration symbol remapping.
-    struct MetaScope {
-        enum class Kind : uint8_t { StructField, Variant, VariantField, Method, MethodSig };
-        Kind kind = Kind::StructField;
-        int var_symbol = -1;
-        std::string param_name;
-        Type target_type;
-        const Structure* structure = nullptr;
-        const Enumeration* enumeration = nullptr;
-        size_t variant_index = 0;
-        size_t field_index = 0;
-        Type field_type;
-        std::string site_module;
-        GenericParam bound_param;
-        const Function* method = nullptr;
-        size_t method_index = 0;
-        std::string method_short_name;
-        size_t method_unit = 0;
-        std::vector<std::pair<std::string, Type>> type_bindings;
-        std::vector<GenericParam> bound_params;
-    };
-    std::vector<MetaScope> meta_scopes;
-    std::vector<std::unordered_map<int, int>> symbol_remaps;
-    int next_symbol = 0;
-    std::vector<std::pair<int, std::vector<size_t>>>* active_partial_moves = nullptr;
-    std::vector<std::string> instantiation_stack;
-
-    int remap_symbol(int sym) const {
-        if (sym < 0) {
-            return sym;
-        }
-        for (auto it = symbol_remaps.rbegin(); it != symbol_remaps.rend(); ++it) {
-            if (const auto found = it->find(sym); found != it->end()) {
-                return found->second;
-            }
-        }
-        return sym;
-    }
-    int declare_remapped_symbol(int sym) {
-        if (symbol_remaps.empty() || sym < 0) {
-            return sym;
-        }
-        const int fresh = next_symbol++;
-        symbol_remaps.back()[sym] = fresh;
-        if (active_partial_moves) {
-            const size_t n = active_partial_moves->size();
-            for (size_t i = 0; i < n; ++i) {
-                if ((*active_partial_moves)[i].first == sym) {
-                    active_partial_moves->emplace_back(fresh, (*active_partial_moves)[i].second);
-                }
-            }
-        }
-        return fresh;
-    }
-
-    Type substitute(const Type& t) const {
-        return substitute_in(t, generic, arguments, true);
-    }
-    // A standalone T[N] or T? has no entry in the nominal layout graph.
-    // Retain one site per concrete type until generic frames have their fields.
-    struct StructuralStorage {
-        Type type;
-        size_t unit;
-        Span span;
-    };
-    mutable std::map<std::string, StructuralStorage> structural_storage;
-    bool has_generic_frames = false;
-    void remember_storage(const Type& type) const {
-        if (!has_generic_frames) {
-            return;
-        }
-        const auto* child = &type;
-        while (child->form == Type::Array || child->form == Type::Optional) {
-            child = child->element.get();
-        }
-        if (child->traits && !child->traits->parametric) {
-            structural_storage.try_emplace(type.name.str(), type, request_unit, request_span);
-        }
-    }
-    void check_storage(const Type& type, size_t unit, Span span) const {
-        if (storage_layout(program, type).size > storage_limit) {
-            fail(unit, "E0002",
-                 "implementation limit: a value may occupy at most 1 MiB (" +
-                     std::to_string(storage_limit) + " bytes)",
-                 span);
-        }
-    }
-    Type substitute_projection(const GenericParam& owner, const Type& argument, const Type& t,
-                               const std::string& path) const {
-        if (memo_bail_on_write) {
-            throw MemoNeedsSerial{"proj"};
-        }
-        const auto step = [&](const GenericParam& bound, const Type& receiver,
-                              const std::string& member) {
-            if (receiver.form == Type::Parameter) {
-                return projection_type(receiver, member, t.borrow_parameter(), t.copyable());
-            }
-            Type projected = member == path
-                                 ? project_associated(program, bound, receiver, t)
-                                 : project_associated(program, bound, receiver,
-                                                      projection_type(owner.type, member));
-            // D1014: check template-dependent definitions at each concrete step.
-            if (const auto why = associated_bound_miss(program, bound, receiver, member, projected);
-                !why.empty()) {
-                fail(request_unit, "E0414", why, request_span);
-            }
-            return projected;
-        };
-        if (argument.form != Type::Parameter) {
-            for (const auto& [_, interface] : owner.interfaces) {
-                if (!interface) {
-                    continue;
-                }
-                for (const auto& r : interface->requirements) {
-                    if (!r.async_function) {
-                        continue;
-                    }
-                    const std::string op_member = r.name + ".Op";
-                    if (path == op_member) {
-                        return project_associated(program, owner, argument, t);
-                    }
-                    if (path.starts_with(op_member + ".")) {
-                        const Type op_type =
-                            project_associated(program, owner, argument,
-                                               projection_type(owner.type, op_member,
-                                                               t.borrow_parameter(), t.copyable()));
-                        if (op_type.form == Type::Parameter) {
-                            return projection_type(op_type, path.substr(op_member.size() + 1),
-                                                   t.borrow_parameter(), t.copyable());
-                        }
-                        if (const auto* operation = program.lang_interface(LangItem::Operation)) {
-                            GenericParam op_bound;
-                            op_bound.name = "O";
-                            op_bound.interfaces.push_back({nullptr, operation});
-                            return project_members(op_bound, op_type,
-                                                   path.substr(op_member.size() + 1), step)
-                                .value_or(t);
-                        }
-                    }
-                }
-            }
-        }
-        return project_members(owner, argument, path, step).value_or(t);
-    }
-    Type substitute_in(const Type& t, const Function* g, const std::vector<Type>* args,
-                       bool use_meta_scopes) const {
-        if (t.form == Type::Parameter) {
-            // D475: a projection `T.Name` maps through T's argument's impl.
-            const auto parts = projection_parts(t);
-            if (use_meta_scopes) {
-                for (auto it = meta_scopes.rbegin(); it != meta_scopes.rend(); ++it) {
-                    if (it->kind == MetaScope::Kind::Variant ||
-                        it->kind == MetaScope::Kind::Method) {
-                        continue;
-                    }
-                    if (it->kind == MetaScope::Kind::MethodSig) {
-                        for (size_t k = 0; k < it->type_bindings.size(); ++k) {
-                            if (parts && it->type_bindings[k].first == parts->first) {
-                                return substitute_projection(it->bound_params[k],
-                                                             it->type_bindings[k].second, t,
-                                                             parts->second);
-                            }
-                            if (it->type_bindings[k].first == t.name) {
-                                return it->type_bindings[k].second;
-                            }
-                        }
-                        continue;
-                    }
-                    if (parts && it->param_name == parts->first) {
-                        return substitute_projection(it->bound_param, it->field_type, t,
-                                                     parts->second);
-                    }
-                    if (it->param_name == t.name) {
-                        return it->field_type;
-                    }
-                }
-            }
-            if (g && args) {
-                for (size_t i = 0; i < g->generics.size() && i < args->size(); ++i) {
-                    if (parts && g->generics[i].name == parts->first) {
-                        return substitute_projection(g->generics[i], (*args)[i], t, parts->second);
-                    }
-                    if (g->generics[i].name == t.name) {
-                        return (*args)[i];
-                    }
-                }
-            }
-            return t;
-        }
-        if (!type_mentions_any_parameter(t)) {
-            return t;
-        }
-        if (t.traits && t.traits->parametric) {
-            if (memo_bail_on_write) {
-                auto try_read_only = [&]() -> std::optional<Type> {
-                    const auto try_existing_args = [&](const std::vector<Type>& inst_args,
-                                                       std::string_view base,
-                                                       bool tuple) -> std::optional<Type> {
-                        if (tuple && inst_args.size() < 2) {
-                            return std::nullopt;
-                        }
-                        std::string name;
-                        if (tuple) {
-                            name = "(";
-                        } else {
-                            name = std::string(base) + "<";
-                        }
-                        for (size_t i = 0; i < inst_args.size(); ++i) {
-                            const Type c = substitute_in(inst_args[i], g, args, use_meta_scopes);
-                            if (type_mentions_any_parameter(c)) {
-                                return std::nullopt;
-                            }
-                            if (i > 0) {
-                                name += ", ";
-                            }
-                            name += c.name.str();
-                        }
-                        name += tuple ? ")" : ">";
-                        if (tuple) {
-                            if (const Structure* found = find_structure_sv(name);
-                                found && found->tuple) {
-                                return found->type;
-                            }
-                            return std::nullopt;
-                        }
-                        return Type{name};
-                    };
-                    if (const Structure* st = find_structure(t.name);
-                        st && (st->tuple || st->instance_of)) {
-                        const std::string_view base =
-                            st->instance_of ? std::string_view(st->instance_of->type.name.str())
-                                            : std::string_view{};
-                        if (const auto probe =
-                                try_existing_args(st->instance_args, base, st->tuple)) {
-                            if (st->tuple) {
-                                return *probe;
-                            }
-                            if (const Structure* found = find_structure(probe->name);
-                                found && atomic_instance_lock_free(program, found->type).empty()) {
-                                return found->type;
-                            }
-                        }
-                    } else if (const Enumeration* en = find_enumeration(t.name);
-                               en && en->instance_of) {
-                        if (const auto probe = try_existing_args(
-                                en->instance_args, en->instance_of->type.name.str(), false)) {
-                            if (const Enumeration* found = find_enumeration(probe->name)) {
-                                return found->type;
-                            }
-                        }
-                    }
-                    return std::nullopt;
-                };
-                if (const auto fast = try_read_only()) {
-                    return *fast;
-                }
-                throw MemoNeedsSerial{"param_miss"};
-            }
-            // R4c c5 (D473): `Pair<T, u8>` -> the concrete instance (the checker makes it once;
-            // partition runs on one thread before lowering reads the type maps).
-            Type made =
-                substitute_instance_type(const_cast<Program&>(program), t, [&](const Type& arg) {
-                    return substitute_in(arg, g, args, use_meta_scopes);
-                });
-            // H4.2: `Atomic<T>` formed in a generic body, T bound to a non-lock-free type.
-            if (const auto why = atomic_instance_lock_free(program, made); !why.empty()) {
-                fail(request_unit, "E0860", why, request_span);
-            }
-            return made;
-        }
-        if (t.signature_leaf()) { // RF2.d.2 (F-035): `fn(&mut Boxed<T>)` / `Fn(T): R`
-            return t.map_signature(
-                [&](const Type& p) { return substitute_in(p, g, args, use_meta_scopes); });
-        }
-        auto element = substitute_in(*t.element, g, args, use_meta_scopes);
-        if (t.form == Type::Result) {
-            Type made =
-                Type::result(std::move(element), substitute_in(*t.error, g, args, use_meta_scopes));
-            if (memo_bail_on_write) {
-                if (!type_mentions_any_parameter(made)) {
-                    if (const Enumeration* found = find_enumeration(made.name)) {
-                        return found->type;
-                    }
-                    throw MemoNeedsSerial{"res_miss"};
-                }
-                return made;
-            }
-            if (!type_mentions_any_parameter(made)) {
-                made = instance_result_shape(const_cast<Program&>(program), request_unit, made);
-            }
-            return made;
-        }
-        if (t.form == Type::Array) {
-            Type made =
-                !t.length_expr ? Type::array(std::move(element), t.length, t.length_text) : [&] {
-                    if (memo_bail_on_write) {
-                        throw MemoNeedsSerial{"arr"};
-                    }
-                    return substitute_array_length(
-                        program, std::move(element), t,
-                        [&](std::string_view param_name) -> const Type* {
-                            if (g && args) {
-                                for (size_t i = 0; i < g->generics.size() && i < args->size();
-                                     ++i) {
-                                    if (g->generics[i].name == param_name) {
-                                        return &(*args)[i];
-                                    }
-                                }
-                            }
-                            return nullptr;
-                        },
-                        program.units[request_unit]->source, request_span);
-                }();
-            if (!made.length_expr && made.length != Type::unsized) {
-                check_storage(made, request_unit, request_span);
-                remember_storage(made);
-            }
-            return made;
-        }
-        auto made = Type::compose(t.form, std::move(element));
-        if (made.form == Type::Optional) {
-            check_storage(made, request_unit, request_span);
-            remember_storage(made);
-        }
-        return made;
-    }
-    [[noreturn]] void fail(size_t unit, const std::string& code, const std::string& message,
-                           Span span) const {
-        if (memo_bail_on_write) {
-            throw MemoNeedsSerial{};
-        }
-        program.units[unit]->source->fail(code, message, span);
-    }
-    size_t create(const Request& request) {
-        const auto& call = *request.call;
-        if (call.generic->builtin) {
-            // SA.6 slice 3: the checker binds a builtin by its direct call only; no body to clone.
-            fail(request.span_unit, "E9000",
-                 "internal compiler error: instance of @runtime::builtin fn '" +
-                     call.generic->name + "' requested; please report",
-                 request.span);
-        }
-        const auto link = instance_link_name(call.generic->link_name, call.args);
-        // A request includes cache hits. Attribute it to the template, even when called
-        // by another module. Async construction can create a second instance for poll.
-        auto* counts =
-            active_work
-                ? &active_work->for_unit(program.units[unit_of.at(call.generic)]->shipped_std)
-                : nullptr;
-        if (counts) {
-            ++counts->instances_requested;
-        }
-        if (const auto found = by_name.find(link); found != by_name.end()) {
-            return found->second;
-        }
-        if (const Function* body = call.generic->async_body; body && !body->generics.empty()) {
-            // R9 s5: `await` on a generic async fn's operation instance names the template's
-            // poll; the async fn's instance makes that poll beside itself.
-            auto owner = std::make_shared<InstanceCall>();
-            owner->generic = body;
-            owner->args = call.args;
-            create({owner, request.span, request.span_unit, request.depth});
-            return by_name.at(link);
-        }
-        // D117: bounded by the representation limits only; polymorphic recursion (`f<&T>` from
-        // `f<T>`) grows the argument types until the type nesting limit stops it: E0002.
-        const size_t limit = GetDepthLimits().type;
-        for (const auto& argument : call.args) {
-            if (expanding.contains(call.generic) || request.depth > limit ||
-                type_depth(argument) > limit) {
-                fail(request.span_unit, "E0002",
-                     "generic instantiation of '" + call.generic->name +
-                         "' nests too deeply (polymorphic recursion?): type nesting exceeds the "
-                         "compiler's stack-derived limit of " +
-                         std::to_string(limit) + " levels",
-                     request.span);
-            }
-        }
-        // c4 slice 2 (D465): arguments with cleanup need no instance-side facts: lowering drops
-        // and moves by the substituted types (runtime live / moved flags), and the generic body's
-        // borrow check already treated each unbounded parameter as a move-only value.
-        const size_t owner_unit = unit_of.at(call.generic);
-        const size_t index = result.instances.size();
-        if (!memo_replay) {
-            by_name.emplace(link, index);
-            callees.emplace_back();
-            callee_units.emplace_back();
-            owners.push_back(owner_unit);
-            templates.push_back(call.generic);
-            args_of.push_back(call.args);
-        }
-        generic = call.generic;
-        arguments = &call.args;
-        current = index;
-        request_span = request.span;
-        request_unit = request.span_unit;
-        root_request = request.root.value_or(std::pair{request.span, request.span_unit});
-        current_depth = request.depth;
-        current_unit = owner_unit;
-        const auto& g = *call.generic;
-        auto f = std::make_unique<Function>();
-        f->name = g.name;
-        f->link_name = link;
-        f->inline_hint = g.inline_hint;
-        f->borrow_from = g.borrow_from;
-        f->borrow_source = g.borrow_source;
-        f->borrow_from_fields = g.borrow_from_fields;
-        f->borrow_from_more = g.borrow_from_more;
-        f->borrow_sources_more = g.borrow_sources_more;
-        f->borrow_field = g.borrow_field;
-        f->borrow_carried = g.borrow_carried;
-        f->store_into = g.store_into;
-        f->store_result = g.store_result;
-        f->receiver_view_written = g.receiver_view_written;
-        f->receiver_view_span = g.receiver_view_span;
-        f->receiver_view_entries = g.receiver_view_entries;
-        f->exported_receiver_view = g.exported_receiver_view;
-        f->inferred_receiver_view = g.inferred_receiver_view;
-        f->span = g.span;
-        f->receiver = g.receiver;
-        f->unsafe_function = g.unsafe_function;
-        f->user_annotations = g.user_annotations;
-        f->target_features = g.target_features; // H7.4
-        f->c_abi = g.c_abi; // H6.1: generic C fns are refused today; keep the convention
-        f->abi = g.abi;
-        f->never_result = g.never_result;
-        // HX1.4 (L1437 / L1438): the borrow check reads these on the instance too (recheck).
-        f->fresh_loan = g.fresh_loan;
-        f->carried_view = g.carried_view;
-        f->linear_consumer = g.linear_consumer;
-        f->scope_body = g.scope_body;
-        f->instance = true;
-        // Fault injection (D466 test): the first instance keeps its generic result type.
-        f->result = recheck_mode() == "fault" && index == 0 ? g.result : substitute(g.result);
-        for (const auto& p : g.parameters) {
-            auto copy = p;
-            copy.type = substitute(p.type);
-            f->parameters.push_back(std::move(copy));
-        }
-        // A <linear T> argument can make its owner a linear root only after
-        // substitution. A by-value method in the defining module consumes that
-        // root. The borrow checker still tracks obligations inside its fields.
-        if (!f->linear_consumer && g.receiver && g.owner_generics && !f->parameters.empty()) {
-            const auto& self = f->parameters.front().type;
-            if (self.form == Type::Named && self.traits && self.traits->linear_root) {
-                const auto owner = program.structures->find(self.name);
-                if (owner != program.structures->end() && owner->second->instance_of) {
-                    const auto& decl = *owner->second->instance_of;
-                    f->linear_consumer =
-                        !decl.linear && !decl.ref_struct &&
-                        decl.module_name == program.units[current_unit]->module.name;
-                }
-            }
-        }
-        if (f->receiver_view_written) {
-            if (memo_bail_on_write) {
-                throw MemoNeedsSerial{"rcv"};
-            }
-            resolve_receiver_view(*program.units[current_unit]->source, program, *f);
-        }
-        f->replaces_parameters = g.replaces_parameters;
-        f->replacement_spans = g.replacement_spans;
-        f->replacement_calls = g.replacement_calls;
-        f->partial_moves = g.partial_moves;
-        next_symbol = cached_max_symbol(g) + 1;
-        active_partial_moves = &f->partial_moves;
-        instantiation_stack.push_back(g.name);
-        struct StackPop {
-            std::vector<std::string>& stack;
-            ~StackPop() {
-                stack.pop_back();
-            }
-        } stack_pop{instantiation_stack};
-        f->body = clone(*g.body);
-        active_partial_moves = nullptr;
-        auto async_poll = g.async_function && g.async_op && g.async_poll
-                              ? async_instance(*f, *g.async_op, *g.async_poll, call.args)
-                              : nullptr;
-        result.instances.push_back(std::move(f));
-        result.instance_units.push_back(current_unit);
-        if (counts) {
-            ++counts->instances_created;
-        }
-        if (async_poll) {
-            // The poll is an instance of its own (lowering emits `<f>$op<A..>.poll` from the
-            // instance body); placing either places both.
-            if (!memo_replay) {
-                const size_t poll_index = result.instances.size();
-                by_name.emplace(async_poll->link_name, poll_index);
-                callees.push_back({index});
-                callees[index].push_back(poll_index);
-                callee_units.push_back(callee_units[index]);
-                owners.push_back(owners[index]);
-                templates.push_back(templates[index]);
-                args_of.push_back(call.args);
-            }
-            result.instances.push_back(std::move(async_poll));
-            result.instance_units.push_back(current_unit);
-            if (counts) {
-                ++counts->instances_created;
-            }
-        }
-        return index;
-    }
-    // R9 s5: an instance of a generic `async fn` constructs the instance of its operation
-    // template (`run$op<Tag>`), whose frame the async transform lays out from the substituted
-    // body, and gets a poll over that frame.
-    std::unique_ptr<Function> async_instance(Function& f, const Structure& op_template,
-                                             const Function& poll, const std::vector<Type>& args) {
-        auto& mutable_program = const_cast<Program&>(program);
-        mutable_program.partition_mutated_async = true;
-        const Type op_type = operation_instance_type(mutable_program, op_template, args);
-        auto& op = const_cast<Structure&>(*program.structures->at(op_type.name));
-        auto made = std::make_unique<Function>();
-        auto& p = *made;
-        p.name = poll.name;
-        p.link_name = instance_link_name(poll.link_name, args);
-        p.span = poll.span;
-        p.public_symbol = poll.public_symbol;
-        p.receiver = poll.receiver;
-        p.method_type = op.type;
-        p.instance = true;
-        p.parameters = poll.parameters;
-        p.parameters[0].type = Type::compose(Type::MutableReference, op.type);
-        p.result = substitute(poll.result);
-        p.async_body = &f;
-        f.async_function = true;
-        f.async_op = &op;
-        f.async_poll = &p;
-        op.async_fn = &f;
-        async_transform_instance(mutable_program, *program.units[current_unit]->source, f);
-        frames.push_back(&op);
-        return made;
-    }
-
-    std::vector<const Structure*> frames; // R9 s5: the operation instances laid out here
-
-  public:
-    void finish_frame_layouts() {
-        if (frames.empty()) {
-            return;
-        }
-        auto& mutable_program = const_cast<Program&>(program);
-        mutable_program.partition_mutated_async = true;
-        remeasure_async_frames(mutable_program, frames);
-        for (const auto& [name, storage] : structural_storage) {
-            check_storage(storage.type, storage.unit, storage.span);
-        }
-    }
-
-  private:
-    void note_callee(const std::string& link) {
-        if (expanding_concrete || memo_replay) {
-            return;
-        }
-        if (const auto found = unit_of_link.find(link); found != unit_of_link.end()) {
-            callee_units[current].insert(found->second);
-        }
-    }
-    void queue_callee(const std::shared_ptr<const InstanceCall>& call, Span span) {
-        if (expanding_concrete || memo_replay) {
-            return;
-        }
-        pending.emplace_back(current,
-                             Request{call, span, current_unit, current_depth + 1, root_request});
-        callee_units[current].insert(unit_of.at(call->generic));
-    }
-    // A bound method (`x.area()` on `x: &T`, D455) on the substituted receiver: the concrete
-    // type's method of that name (inherent or impl, D118: one name per receiver type).
-    // A bound method on a generic struct / enum instance: its template's method (inherent or
-    // local impl, D479) with the instance's args; nullptr for any other receiver.
-    std::shared_ptr<InstanceCall> template_method(const Expr& e, const Type& receiver) const {
-        Type type = receiver;
-        while (type.reference() || type.form == Type::Owner) {
-            type = *type.element;
-        }
-        std::string module_name, qualified, key;
-        const std::vector<Type>* args = nullptr;
-        std::vector<Type> opt_args;
-        if (type.form == Type::Optional && type.element) {
-            key = "Option";
-            opt_args.push_back(*type.element);
-            args = &opt_args;
-        } else if (type.form == Type::Result && type.element && type.error) {
-            key = "Result";
-            opt_args.push_back(*type.element);
-            opt_args.push_back(*type.error);
-            args = &opt_args;
-        } else if (const Structure* s = find_structure(type.name); s && s->instance_of) {
-            // R9 s5: a generic async fn's operation instance polls through its template's
-            // poll (no declared `fn run$op.poll` to find), instantiated with the instance's args.
-            if (const Function* body = s->instance_of->async_fn;
-                body && body->async_poll && e.text == "poll") {
-                auto call = std::make_shared<InstanceCall>();
-                call->generic = body->async_poll;
-                call->args = s->instance_args;
-                return call;
-            }
-            module_name = s->instance_of->module_name;
-            qualified = s->instance_of->name + '.' + e.text;
-            key = s->instance_of->type.name.str();
-            args = &s->instance_args;
-        } else if (const Enumeration* en = find_enumeration(type.name); en && en->instance_of) {
-            module_name = en->instance_of->module_name;
-            qualified = en->instance_of->name + '.' + e.text;
-            key = en->instance_of->type.name.str();
-            args = &en->instance_args;
-        } else {
-            return nullptr;
-        }
-        if (e.bound_interface && !key.empty()) {
-            auto met = program.conformance_methods.find({e.bound_interface, key, "", e.text});
-            if (met == program.conformance_methods.end() && !e.bound_interface->generics.empty()) {
-                static const std::vector<Type> none;
-                met = program.conformance_methods.find(
-                    {e.bound_interface, key,
-                     bound_arguments_text(*e.bound_interface,
-                                          e.bound_arguments ? *e.bound_arguments : none, type),
-                     e.text});
-            }
-            if (met != program.conformance_methods.end() && met->second.first) {
-                const Function* f = met->second.first;
-                if (f->owner_generics == f->generics.size() && f->owner_generics == args->size()) {
-                    auto call = std::make_shared<InstanceCall>();
-                    call->generic = f;
-                    call->args = *args;
-                    return call;
-                }
-            }
-        }
-        if (module_name.empty()) {
-            return nullptr;
-        }
-        for (const auto& unit : program.units) {
-            if (unit->module.name != module_name) {
-                continue;
-            }
-            for (const auto& f : unit->module.functions) {
-                if (f.name == qualified && f.owner_generics == f.generics.size() &&
-                    f.owner_generics == args->size()) {
-                    auto call = std::make_shared<InstanceCall>();
-                    call->generic = &f;
-                    call->args = *args;
-                    return call;
-                }
-            }
-            for (const auto& fp : unit->module.synthesized_methods) {
-                const auto& f = *fp;
-                if (f.name == qualified && f.owner_generics == f.generics.size() &&
-                    f.owner_generics == args->size()) {
-                    auto call = std::make_shared<InstanceCall>();
-                    call->generic = &f;
-                    call->args = *args;
-                    return call;
-                }
-            }
-        }
-        return nullptr;
-    }
-    // R4-11 (D1011): `T.NAME` in an instance = the constant T's argument's conformance gives
-    // (checker check_associated_consts), folded like any constant read.
-    void associated_constant(Expr& c) const {
-        const auto dot = c.text.find('.');
-        Type parameter{c.text.substr(0, dot)};
-        parameter.form = Type::Parameter;
-        const Type self = substitute(parameter);
-        std::string key = self.name.str();
-        if (const Structure* s = find_structure(self.name); s && s->instance_of) {
-            key = s->instance_of->type.name.str();
-        } else if (const Enumeration* en = find_enumeration(self.name); en && en->instance_of) {
-            key = en->instance_of->type.name.str();
-        }
-        const auto table = program.associated_consts.find({c.bound_interface, key});
-        const auto name = c.text.substr(dot + 1);
-        const auto given = table == program.associated_consts.end() ? nullptr
-                           : table->second.contains(name)           ? table->second.at(name)
-                                                                    : nullptr;
-        if (!given) {
-            fail(current_unit, "E0412",
-                 "no associated constant '" + name + "' of " +
-                     display_diagnostic_type(program, self) + " found for this generic instance",
-                 c.span);
-        }
-        c.link_name = given->link_name;
-        c.symbol = -1;
-        c.constant = given->expr->constant;
-        c.floating_constant = given->expr->floating_constant;
-        c.bound_interface = nullptr;
-    }
-    std::string concrete_method(const Expr& e, const Type& receiver) const {
-        Type type = receiver;
-        while (type.reference() || type.form == Type::Owner) {
-            type = *type.element;
-        }
-        // IS1 A6 slice 2: the method meeting the bound's requirement for this conformance
-        // (bounds never name a generic interface, so the args text is empty); this reaches a
-        // qualified member `fn T.I.m`, which no `T.m` link name would. A generic instance's
-        // conformance is keyed by its template (D479, checker conformance_key).
-        if (e.bound_interface) {
-            std::string key = type.name.str();
-            if (type.form == Type::Optional) {
-                key = "Option";
-            } else if (type.form == Type::Result) {
-                key = "Result";
-            } else if (const Structure* s = find_structure(type.name); s && s->instance_of) {
-                key = s->instance_of->type.name.str();
-            } else if (const Enumeration* en = find_enumeration(type.name); en && en->instance_of) {
-                key = en->instance_of->type.name.str();
-            }
-            auto met = program.conformance_methods.find({e.bound_interface, key, "", e.text});
-            if (met == program.conformance_methods.end() && !e.bound_interface->generics.empty()) {
-                static const std::vector<Type> none;
-                met = program.conformance_methods.find(
-                    {e.bound_interface, key,
-                     bound_arguments_text(*e.bound_interface,
-                                          e.bound_arguments ? *e.bound_arguments : none, type),
-                     e.text});
-            }
-            if (met != program.conformance_methods.end() && met->second.first &&
-                result.functions.contains(met->second.first->link_name)) {
-                return met->second.first->link_name;
-            }
-        }
-        const Structure* structure = find_structure(type.name);
-        if (!structure) {
-            return impl_method(e, type);
-        }
-        // An impl written in the interface's module (foreign type, c2 slice 2) links under that
-        // module; otherwise the method lives in the type's own module (inherent or impl).
-        std::string link;
-        const auto* methods = structure->interface_methods.get();
-        if (methods && methods->contains(e.text)) {
-            link = methods->at(e.text).first->link_name;
-        } else {
-            link = "crux_fn_" + structure->module_name + '$' + structure->name + '.' + e.text;
-        }
-        if (!result.functions.contains(link)) {
-            fail(current_unit, "E0901",
-                 "no method '" + e.text + "' of " + display_diagnostic_type(program, type) +
-                     " found for a bound call in a generic instance",
-                 e.span);
-        }
-        return link;
-    }
-    // R4d d1b: a `&T` -> `&I` Cast in an instance. One the checker left open (T mentioned a
-    // type parameter: empty link_name, "?" slots) takes the substituted type's vtable: its
-    // conformance methods, or a generic instance's template methods instantiated with the
-    // instance's args. Every slot instance is requested (placed with this instance).
-    void dyn_vtable(Expr& c) {
-        if (c.link_name.empty()) {
-            const Interface& interface = *c.dyn_interface;
-            const Type type = *c.args[0]->type.element;
-            auto calls = std::make_shared<std::vector<std::shared_ptr<const InstanceCall>>>();
-            bool any = false;
-            for (size_t i = 0; i < c.field_names.size(); ++i) {
-                calls->emplace_back();
-                if (c.field_names[i].empty()) {
-                    continue;
-                }
-                Expr probe;
-                probe.span = c.span;
-                probe.text = interface.requirements[i].name;
-                probe.bound_interface = &interface;
-                if (auto call = template_method(probe, type)) {
-                    c.field_names[i] = instance_link_name(call->generic->link_name, call->args);
-                    calls->back() = std::move(call);
-                    any = true;
-                } else {
-                    c.field_names[i] = concrete_method(probe, type);
-                    note_callee(c.field_names[i]);
-                }
-            }
-            c.link_name =
-                "crux_vt$" + type.name.str() + '$' + interface.module_name + '.' + interface.name;
-            if (any) {
-                c.dyn_slot_calls = std::move(calls);
-            }
-        }
-        if (c.dyn_slot_calls) {
-            for (const auto& call : *c.dyn_slot_calls) {
-                if (call) {
-                    queue_callee(call, c.span);
-                }
-            }
-        }
-    }
-    // c4 slice 2 (D467): an enum's or a primitive's methods all come from impls (D570), written
-    // in the type's or the interface's module (coherence) and linked `crux_fn_<module>$<T>.<m>`.
-    // The one whose receiver is this type is the method (D118: one name per receiver type).
-    std::string impl_method(const Expr& e, const Type& type) const {
-        // Only a named leaf (enum / primitive) has impl methods: arrays, references and
-        // pointers fail at once instead of scanning every unit.
-        if (type.form != Type::Named) {
-            fail(current_unit, "E0901",
-                 "no method '" + e.text + "' of " + display_diagnostic_type(program, type) +
-                     " found for a bound call in a generic instance",
-                 e.span);
-        }
-        const std::string& name = type.name;
-        const auto dot = name.rfind('.');
-        // The impl's link keeps the target as written: bare in the type's own module, qualified
-        // (`col.Color`) in the interface's module.
-        std::vector<std::string> suffixes{'$' + name + '.' + e.text};
-        if (dot != std::string::npos) {
-            suffixes.push_back('$' + name.substr(dot + 1) + '.' + e.text);
-        }
-        std::string found;
-        for (const auto& unit : program.units) {
-            for (const auto& suffix : suffixes) {
-                const auto link = "crux_fn_" + unit->module.name + suffix;
-                const auto f = result.functions.find(link);
-                if (f == result.functions.end() || f->second->parameters.empty()) {
-                    continue;
-                }
-                Type receiver = f->second->parameters[0].type;
-                while (receiver.reference()) {
-                    receiver = *receiver.element;
-                }
-                if (receiver == type) {
-                    found = link;
-                    break;
-                }
-            }
-            if (!found.empty()) {
-                break;
-            }
-        }
-        if (found.empty()) {
-            fail(current_unit, "E0901",
-                 "no method '" + e.text + "' of " + display_diagnostic_type(program, type) +
-                     " found for a bound call in a generic instance",
-                 e.span);
-        }
-        return found;
-    }
-    // c7 slice 3 (D735): an operator on a type parameter became a bound std::ops call
-    // (`a + b` -> `T.add(a, b)`, `a == b` -> `T.eq(&a, &b)`, `a < b` -> `is_lt(T.compare(&a,
-    // &b))`); with a builtin scalar for T it turns back into the built-in operator.
-    bool std_ops_call(const Expr& e) const {
-        // The checker resolves the method call to a Call node.
-        return (e.kind == Expr::Call || e.kind == Expr::MethodCall) &&
-               e.link_name.starts_with("crux_bound$") &&
-               program.operator_role(e.bound_interface) != LangItem::Count;
-    }
-    static bool scalar_receiver(const Expr& c) {
-        if (c.args.empty()) {
-            return false;
-        }
-        Type type = c.args[0]->type;
-        while (type.reference()) {
-            type = *type.element;
-        }
-        return type.form == Type::Named &&
-               (type.numeric() || type.name == "bool" || type.character());
-    }
-    // c7 slice 5 review: a scalar T under a bound with args naming another type (`T: ops::Mul<V>`
-    // met by `f32 impl ops::Mul<V>;`) calls that conformance's method, not the built-in operator.
-    static bool statement_conformance(const Expr& e, const Expr& c) {
-        if (!e.bound_arguments) {
-            return false;
-        }
-        Type self = c.args[0]->type;
-        while (self.reference()) {
-            self = *self.element;
-        }
-        return std::ranges::any_of(*e.bound_arguments, [&](const Type& a) { return a != self; });
-    }
-    // The operand value of a by-reference operator argument (`&a` / a borrowed temporary).
-    static E operand_value(E e) {
-        if (e->kind == Expr::Borrow) {
-            e = std::move(e->args[0]);
-            if (e->kind == Expr::Temporary) {
-                e = std::move(e->args[0]);
-            }
-            return e;
-        }
-        while (e->type.reference()) {
-            auto deref = make_expr();
-            deref->kind = Expr::Dereference;
-            deref->span = e->span;
-            deref->type = *e->type.element;
-            deref->is_place = true;
-            deref->args.push_back(std::move(e));
-            e = std::move(deref);
-        }
-        return e;
-    }
-    static E builtin_operator(E& call, const std::string& op, bool compare) {
-        auto b = make_expr();
-        b->span = call->span;
-        b->text = op;
-        for (auto& a : call->args) {
-            b->args.push_back(operand_value(std::move(a)));
-        }
-        b->kind = b->args.size() == 1 ? Expr::Unary : Expr::Binary;
-        b->type = compare ? Type{"bool"} : b->args[0]->type;
-        return b;
-    }
-    // The `compare` call an ordering test (`is_lt` ..) of this clone wraps, if any.
-    const Expr* ordering_compare = nullptr;
-    const MetaScope* find_meta_scope(int symbol) const {
-        for (auto it = meta_scopes.rbegin(); it != meta_scopes.rend(); ++it) {
-            if (it->var_symbol == symbol) {
-                return &*it;
-            }
-        }
-        return nullptr;
-    }
-    E rewrite_meta_variant_call(const Expr& e, const std::string& method, const MetaScope& scope) {
-        const Variant& var = scope.enumeration->variants[scope.variant_index];
-        auto make_bool = [&](bool val) {
-            auto b = make_expr();
-            b->kind = Expr::Boolean;
-            b->span = e.span;
-            b->text = val ? "true" : "false";
-            b->constant = Wide{val ? 1 : 0};
-            b->type = Type{"bool"};
-            return b;
-        };
-        if (method == "Variant.name") {
-            auto s = make_expr();
-            s->kind = Expr::Integer;
-            s->literal = Expr::Literal::Text;
-            s->span = e.span;
-            s->text = var.name;
-            s->type = substitute(e.type);
-            return s;
-        }
-        if (method == "Variant.tag") {
-            auto u = make_expr();
-            u->kind = Expr::Integer;
-            u->literal = Expr::Literal::Number;
-            u->span = e.span;
-            u->text = std::to_string(scope.variant_index);
-            u->constant = Wide{scope.variant_index};
-            u->type = Type{"usize"};
-            return u;
-        }
-        if (method == "Variant.has") {
-            const Type ann = substitute(e.instance_call->args[1]);
-            const bool found =
-                std::ranges::any_of(var.user_annotations, [&](const UserAnnotation& ua) {
-                    return ua.resolved_struct == ann.name.str();
-                });
-            return make_bool(found);
-        }
-        if (method == "Variant.annotation") {
-            const Type ann = substitute(e.instance_call->args[1]);
-            const Type opt_type = substitute(e.type);
-            for (const auto& ua : var.user_annotations) {
-                if (ua.resolved_struct == ann.name.str() && ua.evaluated) {
-                    auto p = make_expr();
-                    p->kind = Expr::Present;
-                    p->span = e.span;
-                    p->type = opt_type;
-                    p->args.push_back(clone_constant_expr(*ua.evaluated, e.span));
-                    return p;
-                }
-            }
-            auto n = make_expr();
-            n->kind = Expr::Null;
-            n->span = e.span;
-            n->type = opt_type;
-            return n;
-        }
-        // Variant.is(e: &E): bool
-        auto p = make_expr();
-        p->kind = Expr::PointerMethod;
-        p->span = e.span;
-        p->text = "meta_variant_is";
-        p->type = Type{"bool"};
-        p->symbol = static_cast<int>(scope.variant_index);
-        p->cast_type = scope.target_type;
-        p->args.push_back(clone(*e.args[1]));
-        return p;
-    }
-    E rewrite_meta_field_call(const Expr& e, const std::string& method, const MetaScope& scope) {
-        const Field& fld =
-            scope.kind == MetaScope::Kind::VariantField
-                ? scope.enumeration->variants[scope.variant_index].fields[scope.field_index]
-                : scope.structure->fields[scope.field_index];
-        auto make_bool = [&](bool val) {
-            auto b = make_expr();
-            b->kind = Expr::Boolean;
-            b->span = e.span;
-            b->text = val ? "true" : "false";
-            b->constant = Wide{val ? 1 : 0};
-            b->type = Type{"bool"};
-            return b;
-        };
-        auto make_usize = [&](uint64_t val) {
-            auto u = make_expr();
-            u->kind = Expr::Integer;
-            u->literal = Expr::Literal::Number;
-            u->span = e.span;
-            u->text = std::to_string(val);
-            u->constant = Wide{val};
-            u->type = Type{"usize"};
-            return u;
-        };
-        auto make_borrow = [&](bool is_mut, const Type& ref_type) {
-            auto deref = make_expr();
-            deref->kind = Expr::Dereference;
-            deref->span = e.span;
-            deref->type = scope.target_type;
-            deref->is_place = true;
-            deref->mutable_place = is_mut;
-            deref->args.push_back(clone(*e.args[1]));
-            auto mem = make_expr();
-            mem->kind = Expr::Member;
-            mem->span = e.span;
-            mem->text = fld.name;
-            mem->type = scope.field_type;
-            mem->field_indices = {scope.field_index};
-            mem->is_place = true;
-            mem->mutable_place = is_mut;
-            mem->args.push_back(std::move(deref));
-            auto brw = make_expr();
-            brw->kind = Expr::Borrow;
-            brw->span = e.span;
-            brw->text = is_mut ? "&mut" : "&";
-            brw->type = ref_type;
-            brw->mutable_place = is_mut;
-            brw->args.push_back(std::move(mem));
-            return brw;
-        };
-        if (method == "Field.name") {
-            auto s = make_expr();
-            s->kind = Expr::Integer;
-            s->literal = Expr::Literal::Text;
-            s->span = e.span;
-            s->text = fld.name;
-            s->type = substitute(e.type);
-            return s;
-        }
-        if (method == "Field.index") {
-            return make_usize(scope.field_index);
-        }
-        if (method == "Field.offset") {
-            return make_usize(meta_field_offset(program, scope.target_type, scope.field_index));
-        }
-        if (method == "Field.has") {
-            const Type ann = substitute(e.instance_call->args[2]);
-            const bool found =
-                std::ranges::any_of(fld.user_annotations, [&](const UserAnnotation& ua) {
-                    return ua.resolved_struct == ann.name.str();
-                });
-            return make_bool(found);
-        }
-        if (method == "Field.annotation") {
-            const Type ann = substitute(e.instance_call->args[2]);
-            const Type opt_type = substitute(e.type);
-            for (const auto& ua : fld.user_annotations) {
-                if (ua.resolved_struct == ann.name.str() && ua.evaluated) {
-                    auto p = make_expr();
-                    p->kind = Expr::Present;
-                    p->span = e.span;
-                    p->type = opt_type;
-                    p->args.push_back(clone_constant_expr(*ua.evaluated, e.span));
-                    return p;
-                }
-            }
-            auto n = make_expr();
-            n->kind = Expr::Null;
-            n->span = e.span;
-            n->type = opt_type;
-            return n;
-        }
-        if (method == "Field.is") {
-            const Type want = substitute(e.instance_call->args[2]);
-            return make_bool(scope.field_type == want);
-        }
-        if (method == "Field.has_default" || method == "Field.default") {
-            const Structure* own =
-                scope.structure ? (scope.structure->instance_of ? scope.structure->instance_of
-                                                                : scope.structure)
-                                : nullptr;
-            const bool has_def = scope.kind == MetaScope::Kind::StructField && own != nullptr &&
-                                 scope.field_index < own->fields.size() &&
-                                 own->fields[scope.field_index].has_default;
-            if (method == "Field.has_default") {
-                return make_bool(has_def);
-            }
-            if (!has_def) {
-                fail(current_unit, "E0102",
-                     "`meta::Field.default` called on field '" + fld.name +
-                         "' which has no default value",
-                     e.span);
-            }
-            const std::string cname = default_constant_name(own->name, fld.name);
-            for (const auto& u : program.units) {
-                if (u->module.name != own->module_name) {
-                    continue;
-                }
-                for (const auto& c : u->module.constants) {
-                    if (c.name == cname && c.expr) {
-                        auto out = clone_constant_expr(*c.expr, e.span);
-                        out->type = substitute(e.type);
-                        return out;
-                    }
-                }
-            }
-            fail(current_unit, "E0102",
-                 "`meta::Field.default` could not resolve default value for field '" + fld.name +
-                     "'",
-                 e.span);
-        }
-        if (method == "Field.get" || method == "Field.get_mut") {
-            const bool is_mut = method == "Field.get_mut";
-            return make_borrow(is_mut, substitute(e.type));
-        }
-        if (method == "Field.get_in" || method == "Field.get_mut_in") {
-            auto pm = make_expr();
-            pm->kind = Expr::PointerMethod;
-            pm->span = e.span;
-            pm->text =
-                method == "Field.get_mut_in" ? "meta_variant_field_mut" : "meta_variant_field";
-            pm->type = substitute(e.type);
-            pm->symbol = static_cast<int>(scope.variant_index);
-            pm->field_indices = {scope.field_index};
-            pm->cast_type = scope.target_type;
-            pm->args.push_back(clone(*e.args[1]));
-            return pm;
-        }
-        if (method == "Field.get_if_in" || method == "Field.get_mut_if_in") {
-            const Type want = substitute(e.instance_call->args[2]);
-            const Type opt_type = substitute(e.type);
-            if (scope.field_type == want) {
-                auto pm = make_expr();
-                pm->kind = Expr::PointerMethod;
-                pm->span = e.span;
-                pm->text = method == "Field.get_mut_if_in" ? "meta_variant_field_mut"
-                                                           : "meta_variant_field";
-                pm->type = opt_type;
-                pm->symbol = static_cast<int>(scope.variant_index);
-                pm->field_indices = {scope.field_index};
-                pm->cast_type = scope.target_type;
-                pm->args.push_back(clone(*e.args[1]));
-                return pm;
-            }
-            auto n = make_expr();
-            n->kind = Expr::Null;
-            n->span = e.span;
-            n->type = opt_type;
-            return n;
-        }
-        const bool is_mut = method == "Field.get_mut_if";
-        const Type want = substitute(e.instance_call->args[2]);
-        const Type opt_type = substitute(e.type);
-        if (scope.field_type == want) {
-            auto p = make_expr();
-            p->kind = Expr::Present;
-            p->span = e.span;
-            p->type = opt_type;
-            p->args.push_back(make_borrow(is_mut, *opt_type.element));
-            return p;
-        }
-        auto n = make_expr();
-        n->kind = Expr::Null;
-        n->span = e.span;
-        n->type = opt_type;
-        return n;
-    }
-    void resolve_meta_method_sig(const MetaScope& scope, std::vector<Type>& out_params,
-                                 Type& out_ret, std::shared_ptr<const InstanceCall>& out_call) {
-        const Function* m = scope.method;
-        const std::vector<Type>* owner_args = (scope.structure && scope.structure->instance_of &&
-                                               !scope.structure->instance_args.empty())
-                                                  ? &scope.structure->instance_args
-                                                  : nullptr;
-        out_params.clear();
-        out_params.reserve(m->parameters.size());
-        for (const auto& p : m->parameters) {
-            out_params.push_back(owner_args ? substitute_in(p.type, m, owner_args, false) : p.type);
-        }
-        out_ret = owner_args ? substitute_in(m->result, m, owner_args, false) : m->result;
-        if (!m->generics.empty() && owner_args) {
-            auto c = std::make_shared<InstanceCall>();
-            c->generic = m;
-            c->args = *owner_args;
-            out_call = std::move(c);
-        } else {
-            out_call.reset();
-        }
-    }
-    E make_fn_ptr_expr(const MetaScope& scope, const Type& fn_ptr_type,
-                       const std::shared_ptr<const InstanceCall>& call, Span span) {
-        auto fn_expr = make_expr();
-        fn_expr->kind = Expr::Name;
-        fn_expr->span = span;
-        fn_expr->text = scope.method_short_name;
-        fn_expr->type = fn_ptr_type;
-        fn_expr->symbol = -1;
-        fn_expr->dyn_slot = Expr::fn_pointer_slot;
-        if (call) {
-            fn_expr->link_name = instance_link_name(call->generic->link_name, call->args);
-            fn_expr->instance_call = call;
-            queue_callee(call, span);
-        } else {
-            fn_expr->link_name = scope.method->link_name;
-            note_callee(fn_expr->link_name);
-        }
-        return fn_expr;
-    }
-    bool method_can_become_fn_ptr(const Function& fn, const Type& ret) const {
-        if (fn.unsafe_function || fn.store_into || fn.borrow_source || ret.contains_borrow() ||
-            std::ranges::find(fn.replaces_parameters, true) != fn.replaces_parameters.end()) {
-            return false;
-        }
-        return true;
-    }
-    E rewrite_meta_method_call(const Expr& e, const std::string& method, const MetaScope& scope) {
-        const Function* m = scope.method;
-        auto make_bool = [&](bool val) {
-            auto b = make_expr();
-            b->kind = Expr::Boolean;
-            b->span = e.span;
-            b->text = val ? "true" : "false";
-            b->constant = Wide{val ? 1 : 0};
-            b->type = Type{"bool"};
-            return b;
-        };
-        auto make_usize = [&](uint64_t val) {
-            auto u = make_expr();
-            u->kind = Expr::Integer;
-            u->literal = Expr::Literal::Number;
-            u->span = e.span;
-            u->text = std::to_string(val);
-            u->constant = Wide{val};
-            u->type = Type{"usize"};
-            return u;
-        };
-        if (method == "Method.name") {
-            auto s = make_expr();
-            s->kind = Expr::Integer;
-            s->literal = Expr::Literal::Text;
-            s->span = e.span;
-            s->text = scope.method_short_name;
-            s->type = substitute(e.type);
-            return s;
-        }
-        if (method == "Method.index") {
-            return make_usize(scope.method_index);
-        }
-        if (method == "Method.arity") {
-            return make_usize(m->parameters.size());
-        }
-        if (method == "Method.has_receiver") {
-            return make_bool(m->receiver);
-        }
-        if (method == "Method.has") {
-            const Type ann = substitute(e.instance_call->args[1]);
-            const bool found =
-                std::ranges::any_of(m->user_annotations, [&](const UserAnnotation& ua) {
-                    return ua.resolved_struct == ann.name.str();
-                });
-            return make_bool(found);
-        }
-        if (method == "Method.annotation") {
-            const Type ann = substitute(e.instance_call->args[1]);
-            const Type opt_type = substitute(e.type);
-            for (const auto& ua : m->user_annotations) {
-                if (ua.resolved_struct == ann.name.str() && ua.evaluated) {
-                    auto p = make_expr();
-                    p->kind = Expr::Present;
-                    p->span = e.span;
-                    p->type = opt_type;
-                    p->args.push_back(clone_constant_expr(*ua.evaluated, e.span));
-                    return p;
-                }
-            }
-            auto n = make_expr();
-            n->kind = Expr::Null;
-            n->span = e.span;
-            n->type = opt_type;
-            return n;
-        }
-        // Method.as_fn<F>(): F?
-        const Type want_fn = substitute(e.instance_call->args[1]);
-        const Type opt_type = substitute(e.type);
-        std::vector<Type> params;
-        Type ret;
-        std::shared_ptr<const InstanceCall> call;
-        resolve_meta_method_sig(scope, params, ret, call);
-        const Type actual_fn = Type::function_pointer(std::move(params), ret);
-        if (want_fn.form == Type::FnPointer && actual_fn == want_fn &&
-            method_can_become_fn_ptr(*m, ret)) {
-            auto p = make_expr();
-            p->kind = Expr::Present;
-            p->span = e.span;
-            p->type = opt_type;
-            p->args.push_back(make_fn_ptr_expr(scope, actual_fn, call, e.span));
-            return p;
-        }
-        auto n = make_expr();
-        n->kind = Expr::Null;
-        n->span = e.span;
-        n->type = opt_type;
-        return n;
-    }
-    // UA2 / P1: a block `static_assert` the checker deferred (its condition asks
-    // `meta::has_hidden`, a `meta::Type` query, or a generic `const fn` call over a type
-    // parameter) holds per instance: the cloned condition folds here with a real callee
-    // resolver and generic hooks, however the instance was reached (a generic conformance, a
-    // generic caller forwarding its parameter, an interface call through a bound). A failure is
-    // reported at the concrete call that started the chain.
-    void check_deferred_assert(const Expr& e) {
-        if (memo_bail_on_write) {
-            throw MemoNeedsSerial{};
-        }
-        struct ConcreteGuard {
-            bool& flag;
-            bool saved;
-            ~ConcreteGuard() {
-                flag = saved;
-            }
-        } concrete_guard{expanding_concrete, expanding_concrete};
-        expanding_concrete = true;
-        const E condition = clone(*e.args[0]);
-        const const_eval::Generics hooks{
-            [this](const Function& f, const std::vector<Type>& args, const Type& t) {
-                return substitute_type_params(const_cast<Program&>(program), f.generics, args, t);
-            },
-            [this](const std::string& query, const Type& t) -> std::optional<Wide> {
-                if (t.name == "void" || (t.form == Type::Array && t.length == Type::unsized) ||
-                    !can_query_storage_layout(program, t)) {
-                    return std::nullopt;
-                }
-                const StorageLayout lay = storage_layout(program, t);
-                return Wide(query == "size_of" ? lay.size : lay.align);
-            },
-            &program,
-            current_unit < program.units.size() ? program.units[current_unit]->module.name
-                                                : std::string{}};
-        const auto outcome = const_eval::expression(
-            *condition, [this](const Expr& call) { return const_callee_of(program, call, false); },
-            &hooks);
-        std::string where = "in instance '";
-        if (generic) {
-            where += generic->name;
-            if (arguments && !arguments->empty()) {
-                where += '<';
-                for (size_t i = 0; i < arguments->size(); ++i) {
-                    where += (i ? ", " : "") + display_diagnostic_type(program, (*arguments)[i]);
-                }
-                where += '>';
-            }
-        }
-        where += '\'';
-        const std::string message = e.args[1] ? e.args[1]->text : std::string();
-        if (!outcome.error.empty() || !outcome.value) {
-            fail(root_request.second, "E0835",
-                 where + ": static_assert condition is not a constant: " + message,
-                 root_request.first);
-        }
-        if (*outcome.value == 0) {
-            fail(root_request.second, "E0835", where + ": static_assert failed: " + message,
-                 root_request.first);
-        }
-    }
-    E clone(const Expr& e) {
-        const bool keep_place = preserve_place;
-        preserve_place = false;
-        if (e.kind == Expr::PointerMethod && e.text == "meta_has_hidden") {
-            const Type sub_t = substitute(e.cast_type);
-            const bool hidden =
-                meta_has_hidden(program, sub_t, program.units[current_unit]->module.name);
-            auto b = make_expr();
-            b->kind = Expr::Boolean;
-            b->span = e.span;
-            b->text = hidden ? "true" : "false";
-            b->constant = Wide{hidden ? 1 : 0};
-            b->type = Type{"bool"};
-            return b;
-        }
-        if (e.kind == Expr::Boolean && e.link_name == deferred_static_assert_mark &&
-            e.args.size() == 2 && e.args[0]) {
-            check_deferred_assert(e);
-            auto b = make_expr();
-            b->kind = Expr::Boolean;
-            b->span = e.span;
-            b->text = "true";
-            b->constant = Wide{1};
-            b->type = Type{"bool"};
-            return b;
-        }
-        if (e.kind == Expr::PointerMethod &&
-            (e.text == "meta_fn_annotation" || e.text == "meta_fn_has_annotation")) {
-            const Type ann = substitute(e.cast_type);
-            const Structure* found_st =
-                ann.form == Type::Named ? find_structure(ann.name) : nullptr;
-            if (!found_st || found_st->meta_annotation_targets == 0) {
-                fail(current_unit, "E0801",
-                     "type " + display_diagnostic_type(program, ann) +
-                         " is not a `@meta::annotation` struct",
-                     e.span);
-            }
-            const UserAnnotation* hit = nullptr;
-            for (const auto& u : program.units) {
-                for (const auto& fn_item : u->module.functions) {
-                    if (fn_item.link_name == e.link_name) {
-                        for (const auto& ua : fn_item.user_annotations) {
-                            if (ua.resolved_struct == ann.name.str()) {
-                                hit = &ua;
-                                break;
-                            }
-                        }
-                        break;
-                    }
-                }
-                if (hit) {
-                    break;
-                }
-            }
-            if (e.text == "meta_fn_has_annotation") {
-                const bool found_ann = hit != nullptr;
-                auto b = make_expr();
-                b->kind = Expr::Boolean;
-                b->span = e.span;
-                b->text = found_ann ? "true" : "false";
-                b->constant = Wide{found_ann ? 1 : 0};
-                b->type = Type{"bool"};
-                return b;
-            }
-            const Type opt_type = Type::compose(Type::Optional, ann);
-            if (hit && hit->evaluated) {
-                auto p = make_expr();
-                p->kind = Expr::Present;
-                p->span = e.span;
-                p->type = opt_type;
-                p->args.push_back(clone_constant_expr(*hit->evaluated, e.span));
-                return p;
-            }
-            auto n = make_expr();
-            n->kind = Expr::Null;
-            n->span = e.span;
-            n->type = opt_type;
-            return n;
-        }
-        if (e.kind == Expr::PointerMethod &&
-            (e.text == "reflect_type_annotation" || e.text == "reflect_field_annotation" ||
-             e.text == "reflect_variant_annotation")) {
-            const Type target = substitute(e.cast_type);
-            const Type opt_type = substitute(e.type);
-            const Type& ann = *opt_type.element;
-            const Structure* found_st =
-                ann.form == Type::Named ? find_structure(ann.name) : nullptr;
-            if (!found_st || found_st->meta_annotation_targets == 0) {
-                fail(current_unit, "E0801",
-                     "type " + display_diagnostic_type(program, ann) +
-                         " is not a `@meta::annotation` struct",
-                     e.span);
-            }
-            if (e.text == "reflect_field_annotation") {
-                std::string why;
-                if (!reflect_descriptor(program, target, why)) {
-                    fail(current_unit, "E0102", why, e.span);
-                }
-            } else if (e.text == "reflect_variant_annotation" && !is_meta_enum(program, target)) {
-                fail(current_unit, "E0102",
-                     "type " + display_diagnostic_type(program, target) +
-                         " is not an enum (expected an `enum`)",
-                     e.span);
-            }
-        }
-        if (e.kind == Expr::Call && e.instance_call && e.instance_call->generic &&
-            e.instance_call->generic->builtin) {
-            if (program.builtin_family(*e.instance_call->generic) == BuiltinFamily::Meta) {
-                if (e.instance_call->generic->name.starts_with("Field.")) {
-                    const MetaScope* scope =
-                        e.args.empty() ? nullptr : find_meta_scope(e.args[0]->symbol);
-                    if (!scope || scope->kind == MetaScope::Kind::Variant) {
-                        fail(current_unit, "E0805",
-                             "`meta::Field` method has no enclosing `const for` iteration", e.span);
-                    }
-                    const MetaScope scope_copy = *scope;
-                    return rewrite_meta_field_call(e, e.instance_call->generic->name, scope_copy);
-                }
-                if (e.instance_call->generic->name.starts_with("Variant.")) {
-                    const MetaScope* scope =
-                        e.args.empty() ? nullptr : find_meta_scope(e.args[0]->symbol);
-                    if (!scope || scope->kind != MetaScope::Kind::Variant) {
-                        fail(current_unit, "E0805",
-                             "`meta::Variant` method has no enclosing `const for` iteration",
-                             e.span);
-                    }
-                    const MetaScope scope_copy = *scope;
-                    return rewrite_meta_variant_call(e, e.instance_call->generic->name, scope_copy);
-                }
-                if (e.instance_call->generic->name.starts_with("Method.")) {
-                    const MetaScope* scope =
-                        e.args.empty() ? nullptr : find_meta_scope(e.args[0]->symbol);
-                    if (!scope || scope->kind != MetaScope::Kind::Method || !scope->method) {
-                        fail(current_unit, "E0805",
-                             "`meta::Method` method has no enclosing `const for` iteration",
-                             e.span);
-                    }
-                    const MetaScope scope_copy = *scope;
-                    return rewrite_meta_method_call(e, e.instance_call->generic->name, scope_copy);
-                }
-                if (e.instance_call->generic->name.starts_with("Type.") && !e.args.empty()) {
-                    const std::string& method = e.instance_call->generic->name;
-                    const Type recv_type = substitute(e.args[0]->type);
-                    Type target = recv_type;
-                    if (recv_type.form == Type::Named) {
-                        if (const Structure* st = find_structure(recv_type.name);
-                            st && !st->instance_args.empty()) {
-                            target = st->instance_args[0];
-                        }
-                    }
-                    if (method == "Type.name") {
-                        auto s = make_expr();
-                        s->kind = Expr::Integer;
-                        s->literal = Expr::Literal::Text;
-                        s->span = e.span;
-                        if (target.form == Type::Named) {
-                            if (const Structure* st = find_structure(target.name)) {
-                                s->text = st->name;
-                            } else if (const Enumeration* en = find_enumeration(target.name)) {
-                                s->text = en->name;
-                            }
-                        }
-                        if (s->text.empty()) {
-                            s->text = display_type(target);
-                        }
-                        s->type = substitute(e.type);
-                        return s;
-                    }
-                    const Type ann = substitute(e.instance_call->args[1]);
-                    const Structure* found_st =
-                        ann.form == Type::Named ? find_structure(ann.name) : nullptr;
-                    if (!found_st || found_st->meta_annotation_targets == 0) {
-                        fail(current_unit, "E0801",
-                             "type " + display_diagnostic_type(program, ann) +
-                                 " is not a `@meta::annotation` struct",
-                             e.span);
-                    }
-                    const std::vector<UserAnnotation>* list = nullptr;
-                    if (target.form == Type::Named) {
-                        if (const Structure* st = find_structure(target.name)) {
-                            list = &st->user_annotations;
-                        } else if (const Enumeration* en = find_enumeration(target.name)) {
-                            list = &en->user_annotations;
-                        }
-                    }
-                    const UserAnnotation* hit = nullptr;
-                    if (list) {
-                        for (const auto& ua : *list) {
-                            if (ua.resolved_struct == ann.name.str()) {
-                                hit = &ua;
-                                break;
-                            }
-                        }
-                    }
-                    if (method == "Type.has") {
-                        const bool found_ann = hit != nullptr;
-                        auto b = make_expr();
-                        b->kind = Expr::Boolean;
-                        b->span = e.span;
-                        b->text = found_ann ? "true" : "false";
-                        b->constant = Wide{found_ann ? 1 : 0};
-                        b->type = Type{"bool"};
-                        return b;
-                    }
-                    const Type opt_type = substitute(e.type);
-                    if (hit && hit->evaluated) {
-                        auto p = make_expr();
-                        p->kind = Expr::Present;
-                        p->span = e.span;
-                        p->type = opt_type;
-                        p->args.push_back(clone_constant_expr(*hit->evaluated, e.span));
-                        return p;
-                    }
-                    auto n = make_expr();
-                    n->kind = Expr::Null;
-                    n->span = e.span;
-                    n->type = opt_type;
-                    return n;
-                }
-            }
-        }
-        if (e.kind == Expr::Member && !keep_place && e.args.size() == 1 &&
-            e.args[0]->kind == Expr::Name) {
-            const int bound_sym = remap_symbol(e.args[0]->symbol);
-            if (const auto found = const_struct_bindings.find(bound_sym);
-                found != const_struct_bindings.end()) {
-                const Expr* init = found->second;
-                std::optional<size_t> idx;
-                if (!e.field_indices.empty() && e.field_indices[0] < init->args.size()) {
-                    idx = e.field_indices[0];
-                } else {
-                    for (size_t i = 0; i < init->field_names.size() && i < init->args.size(); ++i) {
-                        if (init->field_names[i] == e.text) {
-                            idx = i;
-                            break;
-                        }
-                    }
-                }
-                if (idx) {
-                    return clone_constant_expr(*init->args[*idx], e.span);
-                }
-            }
-        }
-        static const std::map<std::string, std::string, std::less<>> ordering_tests = {
-            {"is_lt", "<"}, {"is_le", "<="}, {"is_gt", ">"}, {"is_ge", ">="}};
-        const auto test = (e.kind == Expr::Call || e.kind == Expr::MethodCall) &&
-                                  e.args.size() == 1 && std_ops_call(*e.args[0]) &&
-                                  e.args[0]->text == "compare"
-                              ? ordering_tests.find(e.text)
-                              : ordering_tests.end();
-        if (test != ordering_tests.end()) {
-            ordering_compare = e.args[0].get();
-            auto inner = clone(*e.args[0]);
-            ordering_compare = nullptr;
-            if (inner->link_name.starts_with("crux_bound$")) { // a scalar T: kept for here
-                return builtin_operator(inner, test->second, true);
-            }
-            // A user type: the ordering test call on its compare result, as written.
-            auto c = clone_node(e);
-            c->args.push_back(std::move(inner));
-            return finish_clone(e, std::move(c));
-        }
-        const bool wrapped_compare = &e == ordering_compare;
-        auto c = clone_node(e);
-        for (size_t i = 0; i < e.args.size(); ++i) {
-            if (i == 0 && (e.kind == Expr::Borrow ||
-                           (keep_place && (e.kind == Expr::Member || e.kind == Expr::Index)))) {
-                preserve_place = true;
-            }
-            c->args.push_back(clone(*e.args[i]));
-            preserve_place = false;
-        }
-        if (std_ops_call(e) && !statement_conformance(e, *c)) {
-            const bool is_eq =
-                program.is_lang_item(LangItem::Eq, e.bound_interface) && e.text == "eq";
-            const bool backed_eq = [&] {
-                if (!is_eq || c->args.empty() || !program.enumerations) {
-                    return false;
-                }
-                Type t = c->args[0]->type;
-                while (t.reference()) {
-                    t = *t.element;
-                }
-                if (t.form != Type::Named) {
-                    return false;
-                }
-                const Enumeration* en = find_enumeration(t.name);
-                return en != nullptr && en->has_backing_int();
-            }();
-            if (scalar_receiver(*c) || backed_eq) {
-                static const std::map<std::string, std::string, std::less<>> operators = {
-                    {"add", "+"},    {"sub", "-"},   {"mul", "*"},    {"div", "/"},  {"rem", "%"},
-                    {"bitand", "&"}, {"bitor", "|"}, {"bitxor", "^"}, {"shl", "<<"}, {"shr", ">>"},
-                    {"eq", "=="},    {"neg", "-"},   {"bitnot", "~"}};
-                if (const auto op = operators.find(e.text); op != operators.end()) {
-                    return builtin_operator(c, op->second, e.text == "eq");
-                }
-                if (scalar_receiver(*c)) {
-                    if (e.text == "compare" && wrapped_compare) {
-                        c->link_name = e.link_name; // the enclosing ordering test lowers it
-                        return c;
-                    }
-                    if (e.text == "compare") {
-                        Type self = c->args[0]->type;
-                        while (self.reference()) {
-                            self = *self.element;
-                        }
-                        const std::string target_name = self.name.str() + ".compare";
-                        for (const auto& u : program.units) {
-                            if (std::ranges::none_of(u->module.interfaces, [&](const Interface& i) {
-                                    return &i == e.bound_interface;
-                                })) {
-                                continue;
-                            }
-                            for (const auto& fn : u->module.functions) {
-                                if (fn.name == target_name) {
-                                    c->kind = Expr::Call;
-                                    c->link_name = fn.link_name;
-                                    c->bound_interface = nullptr;
-                                    c->bound_arguments.reset();
-                                    return finish_clone(e, std::move(c));
-                                }
-                            }
-                        }
-                    }
-                    fail(current_unit, "E0901",
-                         "'" + e.text + "' on builtin " +
-                             display_diagnostic_type(program, c->args[0]->type) +
-                             " in a generic instance is not implemented; use the operator",
-                         e.span);
-                }
-            }
-        }
-        return finish_clone(e, std::move(c));
-    }
-    // R4d d3 slice 2 (D747): `f(a)` on a Fn-bounded `f: F` (args[0] = `&f` / `&mut f`) with F
-    // substituted: a closure type -> a direct call of its fn with the env reference (static
-    // dispatch, inlinable); a `fn(A): R` -> a call through the pointer value.
-    void closure_call(Expr& c, Span span) {
-        // d4 slice 2 (D752): an FnOnce-bounded call passes `move f` (args[0] typed F itself).
-        const bool by_value = c.args[0]->kind == Expr::Move;
-        const Type target = by_value ? c.args[0]->type : *c.args[0]->type.element;
-        // d3 slice 5 (D750): F = `&Fn(A): R` / `&mut FnMut(A): R` -> a vtable slot 0 call on
-        // the fat reference (as the checker shapes a direct `&Fn` call).
-        const bool fn_reference = target.interface_reference() && target.element->fn_interface();
-        if (target.fn_pointer() || fn_reference) {
-            // By value (`&f` / `move f` here) -> `f`; d3 slice 3 `f: &F` -> `*f`.
-            if (c.args[0]->kind == Expr::Borrow || by_value) {
-                auto callee = std::move(c.args[0]->args[0]);
-                c.args[0] = std::move(callee);
-            } else {
-                auto deref = make_expr();
-                deref->kind = Expr::Dereference;
-                deref->span = c.args[0]->span;
-                deref->type = target;
-                deref->is_place = true;
-                deref->args.push_back(std::move(c.args[0]));
-                c.args[0] = std::move(deref);
-            }
-            c.link_name.clear();
-            c.dyn_slot = fn_reference ? 0 : Expr::fn_pointer_slot;
-            c.dyn_interface = nullptr;
-            return;
-        }
-        const Structure* found =
-            target.form == Type::Named ? find_structure_sv(target.name.str()) : nullptr;
-        if (!found || !found->closure) {
-            fail(current_unit, "E0102",
-                 "internal: a closure-bound call in a generic instance got " +
-                     display_diagnostic_type(program, target),
-                 span);
-        }
-        const Function& closure = *found->closure;
-        // `move f` on an Fn / FnMut closure type: its fn takes the env by reference, so the call
-        // borrows `f` (dropped at its scope end as usual); an FnOnce env stays by value.
-        if (by_value && !found->closure_once) {
-            c.args[0]->kind = Expr::Borrow;
-            c.args[0]->text = found->closure_mutable ? "&mut" : "&";
-            c.args[0]->type = found->closure_mutable ? Type::compose(Type::MutableReference, target)
-                                                     : Type::compose(Type::SharedReference, target);
-            // The FnOnce bound gave up `f` (owned here, its last use), so an FnMut env's
-            // `&mut f` is fine on an immutable binding (`f: F`): the D115 recheck borrows it.
-            if (found->closure_mutable) {
-                for (Expr* place = c.args[0]->args[0].get(); place;
-                     place = place->kind == Expr::Member ? place->args[0].get() : nullptr) {
-                    place->mutable_place = true;
-                }
-            }
-        }
-        c.text = closure.name;
-        c.link_name = closure_link(*found, span, &c);
-        c.dyn_slot = -1;
-    }
-    // d3 slice 7 (D755): the closure fn of a (substituted) env: a closure of a generic fn is
-    // generic over its parameters, so its env instance's args name the fn instance (queued).
-    std::string closure_link(const Structure& env, Span span, Expr* call_site = nullptr) {
-        const Function& closure = *env.closure;
-        if (closure.generics.empty() || !env.instance_of) {
-            note_callee(closure.link_name);
-            return closure.link_name;
-        }
-        auto call = std::make_shared<InstanceCall>();
-        call->generic = &closure;
-        call->args = env.instance_args;
-        auto link = instance_link_name(closure.link_name, call->args);
-        if (call_site) {
-            call_site->instance_call = call;
-        }
-        queue_callee(call, span);
-        return link;
-    }
-    // d3 slice 6 (D754): a bounded `&F` -> `&Fn(A): R` Cast the checker left open, with F
-    // substituted: a closure env -> its one-slot vtable (as the checker builds it); a `fn(A): R`
-    // -> the lowering thunk vtable; F = the same `&Fn` / `&mut FnMut` -> `*f` itself.
-    E fn_vtable(E c) {
-        const Type concrete = *c->args[0]->type.element;
-        const Type& sig = *c->type.element;
-        if (concrete.owned_closure()) {
-            // A borrow of an erased owner loads the existing vtable at runtime.
-            return c;
-        }
-        if (concrete.fn_pointer()) {
-            c->link_name = std::string(fn_pointer_vtable);
-            return c;
-        }
-        if (concrete.interface_reference()) {
-            if (concrete != c->type) {
-                fail(current_unit, "E0901",
-                     "a `" + display_diagnostic_type(program, concrete) +
-                         "` through a bounded `&F` as `" +
-                         display_diagnostic_type(program, c->type) +
-                         "` is not implemented yet; pass it as `f: F`",
-                     c->span);
-            }
-            auto deref = make_expr();
-            deref->kind = Expr::Dereference;
-            deref->span = c->span;
-            deref->type = concrete;
-            deref->is_place = true;
-            deref->args.push_back(std::move(c->args[0]));
-            return deref;
-        }
-        const Structure* found =
-            concrete.form == Type::Named ? find_structure_sv(concrete.name.str()) : nullptr;
-        if (!found || !found->closure) {
-            fail(current_unit, "E0102",
-                 "internal: a bounded `&F` as `&Fn` in a generic instance got " +
-                     display_diagnostic_type(program, concrete),
-                 c->span);
-        }
-        c->link_name = "crux_vt$" + concrete.name.str() + '$' +
-                       sig.name.str().substr(0, sig.name.str().find('('));
-        c->field_names = {closure_link(*found, c->span)};
-        return c;
-    }
-    static E clone_node(const Expr& e) {
-        auto c = make_expr();
-        c->kind = e.kind;
-        c->span = e.span;
-        c->text = e.text;
-        return c;
-    }
-    // The rest of a clone once its args are cloned into `c`.
-    E finish_clone(const Expr& e, E c) {
-        for (const auto& arm : e.arms) {
-            c->arms.push_back(clone(*arm));
-        }
-        c->count = e.count;
-        c->type = substitute(e.type);
-        c->cast_type = substitute(e.cast_type);
-        if (e.kind == Expr::ArrayRepeat && e.count && !c->type.length_expr &&
-            c->type.form == Type::Array && c->type.length != Type::unsized) {
-            AstArenaPauseGuard pause;
-            auto count_expr = make_expr();
-            count_expr->kind = Expr::Integer;
-            count_expr->span = e.count->span;
-            count_expr->text = std::to_string(c->type.length);
-            count_expr->type = Type{"usize"};
-            count_expr->constant = Wide(c->type.length);
-            c->count = to_shared_expr(std::move(count_expr));
-        }
-        // D1092: an ordinary generic T can conceal a frame or a holder that
-        // needs its drop glue. Recheck both no-drop sinks after substitution.
-        if (e.kind == Expr::PointerMethod && e.text == "forget" && c->args.size() == 1 &&
-            c->args[0]->type.contains_released_linear()) {
-            fail(current_unit, "E0102",
-                 "memory::forget cannot end a value whose cleanup may release a Linear "
-                 "value; let it drop",
-                 e.span);
-        }
-        // The checker saw `T*`, not `void*`: an instance with T = void must not reach the GEP.
-        if (e.kind == Expr::PointerMethod && pointer_arithmetic_method(e.text) &&
-            c->args[0]->type.pointer() && *c->args[0]->type.element == Type{"void"}) {
-            fail(current_unit, "E0102",
-                 "pointer arithmetic needs a sized pointee; this generic instance makes '" +
-                     e.text + "' act on `" +
-                     (c->args[0]->type.form == Type::ConstPointer ? "const void*" : "void*") +
-                     "`; cast to a sized type with cast<u8>() first",
-                 e.span);
-        }
-        // D665: the checker saw `T`, not a borrow; T = &U (or a view) would copy a loan out of
-        // raw memory with no lifetime.
-        if (e.kind == Expr::PointerMethod && pointer_read_method(e.text) &&
-            c->args[0]->type.pointer() && stores_borrow(*c->args[0]->type.element)) {
-            fail(current_unit, "E0102",
-                 "'" + e.text + "' copies `" +
-                     display_diagnostic_type(program, *c->args[0]->type.element) +
-                     "` out of raw memory with no lifetime; this generic instance reads a "
-                     "pointee holding a borrow",
-                 e.span);
-        }
-        // RF1.d (D1027): a generic-side transmute / bitcast, sized now that T is concrete.
-        if (e.kind == Expr::PointerMethod && (e.text == "transmute" || e.text == "bitcast") &&
-            c->args.size() == 1 &&
-            (type_mentions_any_parameter(e.args[0]->type) || type_mentions_any_parameter(e.type))) {
-            if (const auto why =
-                    byte_cast_instance_error(program, e.text, c->args[0]->type, c->type);
-                !why.empty()) {
-                fail(current_unit,
-                     e.text == "bitcast" && why.find("Plain") != std::string::npos ? "E0832"
-                                                                                   : "E0831",
-                     why, e.span);
-            }
-        }
-        // D667: `*p` (or `(*p)[i]`, `(*p).f`) read as a value with T = a borrow copies a loan
-        // out of raw memory, like `p.read()` above.
-        if (e.raw_value_read && stores_borrow(c->type)) {
-            fail(current_unit, "E0102",
-                 "`*p` copies `" + display_diagnostic_type(program, c->type) +
-                     "` out of raw memory with no lifetime; this generic instance reads a "
-                     "pointee holding a borrow by value",
-                 e.span);
-        }
-        c->raw_value_read = e.raw_value_read;
-        c->range_index = e.range_index;
-        c->autoref = e.autoref;
-        c->constant = e.constant;
-        c->floating_constant = e.floating_constant;
-        c->symbol = e.kind == Expr::Temporary ? declare_remapped_symbol(e.symbol)
-                    : e.kind == Expr::Name    ? remap_symbol(e.symbol)
-                                              : e.symbol;
-        c->parenthesized = e.parenthesized;
-        c->literal = e.literal;
-        c->tree_depth = e.tree_depth;
-        c->module_segments = e.module_segments;
-        c->type_args = e.type_args;
-        c->type_args_on_type = e.type_args_on_type;
-        c->link_name = e.link_name;
-        c->bound_interface = e.bound_interface;
-        c->dyn_interface = e.dyn_interface;
-        c->dyn_slot = e.dyn_slot;
-        c->bound_arguments = e.bound_arguments;
-        c->borrow_source = e.borrow_source;
-        c->borrow_field = e.borrow_field;
-        c->borrow_carried = e.borrow_carried;
-        c->borrow_sources_more = e.borrow_sources_more;
-        // Store plans use argument indices, which substitution preserves.
-        c->store_into = e.store_into;
-        c->store_result = e.store_result;
-        c->moves_opaque_inputs = e.moves_opaque_inputs;
-        c->is_place = e.is_place;
-        c->mutable_place = e.mutable_place;
-        c->terminates = e.terminates;
-        c->statement_match = e.statement_match;
-        c->operands_first = e.operands_first;
-        c->fresh_loan = e.fresh_loan;
-        c->carried_view = e.carried_view;
-        c->scoped_spawn = e.scoped_spawn;
-        c->params_pack = e.params_pack;
-        c->inferred_capture = e.inferred_capture;
-        c->rest_defaults = e.rest_defaults;
-        c->redundant_cast = e.redundant_cast;
-        c->union_member = e.union_member;
-        c->prechecked = e.prechecked;
-        c->interpolation = e.interpolation;
-        c->result_constructor = e.result_constructor;
-        c->wrap = e.wrap;
-        c->layout_query = e.layout_query;
-        c->field_names = e.field_names;
-        c->field_indices = e.field_indices;
-        c->dyn_slot_calls = e.dyn_slot_calls;
-        if (e.kind == Expr::Cast && e.dyn_interface) {
-            dyn_vtable(*c);
-        }
-        if (e.kind == Expr::Name && e.bound_interface) {
-            associated_constant(*c);
-        }
-        if (e.kind == Expr::Name && e.symbol == -1 && e.dyn_slot != Expr::fn_pointer_slot &&
-            !e.bound_interface && e.link_name.empty() && generic && arguments) {
-            for (size_t i = 0; i < generic->generics.size() && i < arguments->size(); ++i) {
-                const auto& gp = generic->generics[i];
-                if (gp.const_type && gp.name == e.text && const_argument((*arguments)[i])) {
-                    const Wide value = const_argument_value((*arguments)[i]);
-                    c->constant = value;
-                    c->literal = Expr::Literal::Number;
-                    if (value >= 0) {
-                        c->kind = Expr::Integer;
-                        c->text = const_argument_text(value);
-                    } else {
-                        c->kind = Expr::Unary;
-                        c->text = "-";
-                        auto pos = make_expr();
-                        pos->kind = Expr::Integer;
-                        pos->span = e.span;
-                        pos->text = const_argument_text(-value);
-                        pos->type = c->type;
-                        pos->literal = Expr::Literal::Number;
-                        c->args.clear();
-                        c->args.push_back(std::move(pos));
-                    }
-                    break;
-                }
-            }
-        }
-        // d4 slice 4 (D756): `own Fn(..)` of a generic fn's closure fills its vtable here too.
-        if (e.kind == Expr::Cast && e.link_name.empty() &&
-            (c->type.interface_reference() || c->type.owned_closure()) &&
-            c->type.element->fn_interface()) {
-            return fn_vtable(std::move(c));
-        }
-        if (e.link_name == closure_bound_call) {
-            closure_call(*c, e.span);
-            return c;
-        }
-        // SO.2 slice 2 (D-B8): a `&T` / `&mut T` argument meets a bound whose requirements read
-        // only through `self: &Self` (checker reads_through_shared_self); its bound calls get
-        // `&P` = `& &T`, so the receiver is read once to reach the `&T` the method takes.
-        if (e.link_name.starts_with("crux_bound$") && !c->args.empty() &&
-            c->args[0]->type.reference() && c->args[0]->type.element &&
-            c->args[0]->type.element->reference() && c->args[0]->type.element->element &&
-            c->args[0]->type.element->element->form == Type::Named) {
-            auto dereference = make_expr();
-            dereference->kind = Expr::Dereference;
-            dereference->span = c->args[0]->span;
-            dereference->type = *c->args[0]->type.element;
-            dereference->is_place = true;
-            dereference->args.push_back(std::move(c->args[0]));
-            // Reading through &&mut T cannot copy the unique reference. Reborrow its
-            // pointee as &T, the receiver required by this shared-only bound.
-            if (dereference->type.form == Type::MutableReference) {
-                auto pointee = make_expr();
-                pointee->kind = Expr::Dereference;
-                pointee->span = dereference->span;
-                pointee->type = *dereference->type.element;
-                pointee->is_place = true;
-                // Fold *(&place) before borrowing so the loan follows the original place.
-                auto& receiver = dereference->args[0];
-                if (receiver->kind == Expr::Borrow) {
-                    pointee->args.push_back(operand_value(std::move(receiver)));
-                } else {
-                    pointee->args.push_back(std::move(dereference));
-                }
-                auto shared = make_expr();
-                shared->kind = Expr::Borrow;
-                shared->span = pointee->span;
-                shared->text = "&";
-                shared->type = Type::compose(Type::SharedReference, pointee->type);
-                shared->args.push_back(std::move(pointee));
-                c->args[0] = std::move(shared);
-            } else {
-                c->args[0] = std::move(dereference);
-            }
-        }
-        if (e.instance_call) {
-            auto call = std::make_shared<InstanceCall>();
-            call->generic = e.instance_call->generic;
-            for (const auto& argument : e.instance_call->args) {
-                call->args.push_back(substitute(argument));
-            }
-            if (!in_unsafe_block && e.kind == Expr::Call && c->args.size() > 1 &&
-                !call->generic->parameters.empty() && call->generic->parameters[0].name == "self") {
-                const Type* base = &c->args[0]->type;
-                while (base->reference() || base->form == Type::Owner) {
-                    base = base->element.get();
-                }
-                if (base->traits && base->traits->never_drops &&
-                    std::any_of(c->args.begin() + 1, c->args.end(), [](const E& arg) {
-                        return arg->type.contains_released_linear();
-                    })) {
-                    if (memo_bail_on_write) {
-                        throw MemoNeedsSerial{"unsafe"};
-                    }
-                    diagnostic_rules::require_unsafe(
-                        *program.units[current_unit]->source,
-                        "storing a value whose cleanup may release a Linear value in Uninit "
-                        "requires an `unsafe { }` block",
-                        e.span);
-                }
-            }
-            // L-7 slice 2: a table loader called from a generic body checks its table type
-            // here, once the instance makes it concrete (the checker skipped a parameter).
-            if (call->generic->foreign_table && !call->args.empty() &&
-                !type_mentions_any_parameter(call->args[0])) {
-                std::string why;
-                if (!symbol_table_shape(program, call->args[0], why)) {
-                    fail(current_unit, "E0872", why + " ('" + call->generic->name + "')", e.span);
-                }
-            }
-            c->link_name = instance_link_name(call->generic->link_name, call->args);
-            c->instance_call = call;
-            queue_callee(call, e.span);
-        } else if (e.link_name.starts_with("crux_bound$") && e.kind == Expr::Call &&
-                   e.cast_type->form == Type::Parameter) {
-            // R4-1 (D946): `T.name(..)` names its Self type (cast_type) instead of a receiver:
-            // the instance's T picks the concrete fn, a direct call (no table).
-            Expr probe;
-            probe.span = e.span;
-            probe.text = e.text.substr(e.text.rfind('.') + 1);
-            probe.bound_interface = e.bound_interface;
-            probe.bound_arguments = e.bound_arguments;
-            if (auto call = template_method(probe, c->cast_type)) {
-                c->link_name = instance_link_name(call->generic->link_name, call->args);
-                c->instance_call = call;
-                queue_callee(call, e.span);
-            } else {
-                c->link_name = concrete_method(probe, c->cast_type);
-                note_callee(c->link_name);
-            }
-        } else if (auto call = e.link_name.starts_with("crux_bound$") && !c->args.empty()
-                                   ? template_method(e, c->args[0]->type)
-                                   : nullptr) {
-            // D479: a bound call on a generic struct / enum instance -> its template's method
-            // (generic over the template params), instantiated with the instance's args.
-            c->link_name = instance_link_name(call->generic->link_name, call->args);
-            c->instance_call = call;
-            queue_callee(call, e.span);
-        } else if (e.link_name.starts_with("crux_bound$") && !c->args.empty()) {
-            c->link_name = concrete_method(e, c->args[0]->type);
-            note_callee(c->link_name);
-        } else if (e.kind == Expr::Await && e.link_name.empty() && !e.instance_call &&
-                   !c->args.empty()) {
-            const Type& op_type = c->args[0]->type;
-            if (const Structure* s =
-                    op_type.form == Type::Named ? find_structure(op_type.name) : nullptr) {
-                if (s->instance_of && s->instance_of->async_fn &&
-                    s->instance_of->async_fn->async_poll) {
-                    auto poll_call = std::make_shared<InstanceCall>();
-                    poll_call->generic = s->instance_of->async_fn->async_poll;
-                    poll_call->args = s->instance_args;
-                    c->link_name =
-                        instance_link_name(poll_call->generic->link_name, poll_call->args);
-                    c->instance_call = poll_call;
-                    queue_callee(poll_call, e.span);
-                } else if (s->async_fn && s->async_fn->async_poll) {
-                    c->link_name = s->async_fn->async_poll->link_name;
-                    note_callee(c->link_name);
-                } else if (const auto* op_iface = program.lang_interface(LangItem::Operation)) {
-                    Expr probe;
-                    probe.span = e.span;
-                    probe.text = "poll";
-                    probe.bound_interface = op_iface;
-                    if (auto op_call = template_method(probe, op_type)) {
-                        c->link_name =
-                            instance_link_name(op_call->generic->link_name, op_call->args);
-                        c->instance_call = op_call;
-                        queue_callee(op_call, e.span);
-                    } else {
-                        c->link_name = concrete_method(probe, op_type);
-                        note_callee(c->link_name);
-                    }
-                }
-            }
-        } else if (e.kind == Expr::Call || e.kind == Expr::MethodCall) {
-            note_callee(e.link_name);
-        }
-        return c;
-    }
-    static std::shared_ptr<MatchPattern>
-    clone_pattern(const std::shared_ptr<MatchPattern>& pat,
-                  const std::function<Type(const Type&)>& sub,
-                  const std::function<E(const Expr&)>& clone_expr) {
-        if (!pat) {
-            return nullptr;
-        }
-        auto copy = std::make_shared<MatchPattern>();
-        copy->kind = pat->kind;
-        copy->span = pat->span;
-        copy->name = pat->name;
-        if (pat->struct_type) {
-            copy->struct_type = sub(*pat->struct_type);
-        }
-        copy->bool_val = pat->bool_val;
-        copy->arity = pat->arity;
-        copy->rest = pat->rest;
-        for (const auto& entry : pat->entries) {
-            copy->entries.push_back(
-                {entry.key, entry.span, clone_pattern(entry.sub, sub, clone_expr)});
-        }
-        for (const auto& v : pat->values) {
-            copy->values.push_back({v.low ? clone_expr(*v.low) : nullptr,
-                                    v.high ? clone_expr(*v.high) : nullptr, v.span, v.exclusive});
-        }
-        return copy;
-    }
-    AstPtr<MatchArm> clone(const MatchArm& arm) {
-        auto c = make_match_arm();
-        c->span = arm.span;
-        c->variant = arm.variant;
-        c->fields = arm.fields;
-        c->bindings = arm.bindings;
-        c->field_indices = arm.field_indices;
-        c->field_paths = arm.field_paths;
-        for (int sym : arm.symbols) {
-            c->symbols.push_back(declare_remapped_symbol(sym));
-        }
-        for (const auto& t : arm.types) {
-            c->types.push_back(substitute(t));
-        }
-        c->variant_index = arm.variant_index;
-        c->or_group = arm.or_group;
-        c->target_conditions = arm.target_conditions;
-        c->wildcard = arm.wildcard;
-        c->terminates = arm.terminates;
-        c->positional = arm.positional;
-        c->is_struct_pattern = arm.is_struct_pattern;
-        const auto sub_fn = [this](const Type& t) { return substitute(t); };
-        const auto clone_fn = [this](const Expr& ex) { return clone(ex); };
-        c->pattern = clone_pattern(arm.pattern, sub_fn, clone_fn);
-        for (const auto& pp : arm.payload_patterns) {
-            c->payload_patterns.push_back(clone_pattern(pp, sub_fn, clone_fn));
-        }
-        for (const auto& ft : arm.field_tests) {
-            MatchArm::FieldTest copy_ft;
-            copy_ft.path = ft.path;
-            copy_ft.ranges = ft.ranges;
-            copy_ft.type = substitute(ft.type);
-            copy_ft.is_bool = ft.is_bool;
-            copy_ft.bool_val = ft.bool_val;
-            copy_ft.span = ft.span;
-            copy_ft.is_tag = ft.is_tag;
-            copy_ft.tag = ft.tag;
-            c->field_tests.push_back(std::move(copy_ft));
-        }
-        for (const auto& dp : arm.drop_paths) {
-            c->drop_paths.emplace_back(dp.first, substitute(dp.second));
-        }
-        for (const auto& v : arm.values) {
-            c->values.push_back({v.low ? clone(*v.low) : nullptr, v.high ? clone(*v.high) : nullptr,
-                                 v.span, v.exclusive});
-        }
-        if (arm.guard) {
-            c->guard = clone(*arm.guard);
-        }
-        if (arm.expr) {
-            c->expr = clone(*arm.expr);
-        }
-        if (arm.body) {
-            c->body = clone(*arm.body);
-        }
-        return c;
-    }
-    S clone(const Stmt& s) {
-        if (s.kind == Stmt::ConstFor && s.const_for && s.body) {
-            const std::string& site_module = program.units[current_unit]->module.name;
-            auto out = make_stmt();
-            out->kind = Stmt::ConstFor;
-            out->span = s.span;
-            out->name = s.name;
-            out->label = s.label;
-            out->type = Type{"void"};
-            out->symbol = s.symbol;
-            if (s.const_for->kind == Stmt::ConstForInfo::Kind::Variants) {
-                const Type target = substitute(s.const_for->target_type);
-                if (!is_meta_enum(program, target)) {
-                    fail(request_unit, "E0102",
-                         "type " + display_diagnostic_type(program, target) +
-                             " does not implement meta::Enum (expected an `enum`)",
-                         s.span);
-                }
-                const Enumeration* en = find_enumeration(target.name);
-                if (!en) {
-                    fail(request_unit, "E0102",
-                         "type " + display_diagnostic_type(program, target) +
-                             " is not a concrete enum",
-                         s.span);
-                }
-                for (size_t i = 0; i < en->variants.size(); ++i) {
-                    if (en->variants[i].inactive) {
-                        continue;
-                    }
-                    MetaScope scope;
-                    scope.kind = MetaScope::Kind::Variant;
-                    scope.var_symbol = s.symbol;
-                    scope.target_type = target;
-                    scope.enumeration = en;
-                    scope.variant_index = i;
-                    scope.site_module = site_module;
-                    meta_scopes.push_back(std::move(scope));
-                    symbol_remaps.emplace_back();
-                    out->statements.push_back(clone(*s.body));
-                    symbol_remaps.pop_back();
-                    meta_scopes.pop_back();
-                }
-                return out;
-            }
-            if (s.const_for->kind == Stmt::ConstForInfo::Kind::VariantFields) {
-                const MetaScope* parent = find_meta_scope(s.const_for->parent_variant_symbol);
-                if (!parent || parent->kind != MetaScope::Kind::Variant || !parent->enumeration) {
-                    fail(request_unit, "E0805",
-                         "`v.fields()` has no enclosing `meta::variants<E>()` iteration", s.span);
-                }
-                const Enumeration* parent_enum = parent->enumeration;
-                const size_t parent_variant_index = parent->variant_index;
-                const Type parent_target = parent->target_type;
-                const Variant& var = parent_enum->variants[parent_variant_index];
-                for (size_t i = 0; i < var.fields.size(); ++i) {
-                    const Field& field = var.fields[i];
-                    if (!s.const_for->bounds.empty()) {
-                        if (const auto why =
-                                const_for_bound_miss(program, s.const_for->bounds[0], field.type);
-                            !why.empty()) {
-                            std::string chain;
-                            for (const auto& step : instantiation_stack) {
-                                chain +=
-                                    (chain.empty() ? " (instantiation chain: " : " -> ") + step;
-                            }
-                            if (!chain.empty()) {
-                                chain += ')';
-                            }
-                            std::string message = "variant '" + var.name;
-                            message.append("' field '").append(field.name).append("' of ");
-                            message.append(display_diagnostic_type(program, parent_target));
-                            message.append(" does not satisfy `const for` bound '");
-                            message.append(s.const_for->bounds[0].name).append("': ");
-                            message.append(why).append(chain);
-                            fail(request_unit, "E0806", message, request_span);
-                        }
-                    }
-                    MetaScope scope;
-                    scope.kind = MetaScope::Kind::VariantField;
-                    scope.var_symbol = s.symbol;
-                    scope.param_name = s.const_for->param_name;
-                    scope.target_type = parent_target;
-                    scope.enumeration = parent_enum;
-                    scope.variant_index = parent_variant_index;
-                    scope.field_index = i;
-                    scope.field_type = field.type;
-                    scope.site_module = site_module;
-                    if (!s.const_for->bounds.empty()) {
-                        scope.bound_param = s.const_for->bounds[0];
-                    }
-                    meta_scopes.push_back(std::move(scope));
-                    symbol_remaps.emplace_back();
-                    out->statements.push_back(clone(*s.body));
-                    symbol_remaps.pop_back();
-                    meta_scopes.pop_back();
-                }
-                return out;
-            }
-            if (s.const_for->kind == Stmt::ConstForInfo::Kind::MethodSig) {
-                out->symbol = -1;
-                const MetaScope* parent = find_meta_scope(s.const_for->parent_variant_symbol);
-                if (!parent || parent->kind != MetaScope::Kind::Method || !parent->method) {
-                    fail(request_unit, "E0805",
-                         "`m.match_fn*()` has no enclosing `meta::methods<T>()` iteration", s.span);
-                }
-                const MetaScope parent_copy = *parent;
-                std::vector<Type> m_params;
-                Type m_ret;
-                std::shared_ptr<const InstanceCall> m_call;
-                resolve_meta_method_sig(parent_copy, m_params, m_ret, m_call);
-                const size_t prefix_n = s.const_for->prefix_types.size();
-                const size_t bounds_n = s.const_for->bounds.size();
-                if (bounds_n == 0) {
-                    return out;
-                }
-                const size_t trailing_n = bounds_n - 1;
-                if (m_params.size() != prefix_n + trailing_n) {
-                    return out;
-                }
-                for (size_t k = 0; k < prefix_n; ++k) {
-                    if (substitute(s.const_for->prefix_types[k]) != m_params[k]) {
-                        return out;
-                    }
-                }
-                if (!method_can_become_fn_ptr(*parent_copy.method, m_ret)) {
-                    fail(request_unit, "E0901",
-                         "method '" + parent_copy.method_short_name +
-                             "' cannot become a function pointer",
-                         s.span);
-                }
-                auto build_chain = [&]() {
-                    std::string chain;
-                    for (const auto& step : instantiation_stack) {
-                        chain += (chain.empty() ? " (instantiation chain: " : " -> ") + step;
-                    }
-                    if (!chain.empty()) {
-                        chain += ')';
-                    }
-                    return chain;
-                };
-                for (size_t j = 0; j < trailing_n; ++j) {
-                    if (const auto why = const_for_bound_miss(program, s.const_for->bounds[j],
-                                                              m_params[prefix_n + j]);
-                        !why.empty()) {
-                        std::string message =
-                            "method '" + parent_copy.method_short_name + "' parameter " +
-                            std::to_string(prefix_n + j) + " of " +
-                            display_diagnostic_type(program, parent_copy.target_type) +
-                            " does not satisfy `const for` bound '" + s.const_for->bounds[j].name +
-                            "': " + why + build_chain();
-                        fail(request_unit, "E0806", message, request_span);
-                    }
-                }
-                if (const auto why =
-                        const_for_bound_miss(program, s.const_for->bounds.back(), m_ret);
-                    !why.empty()) {
-                    std::string message =
-                        "method '" + parent_copy.method_short_name + "' return type of " +
-                        display_diagnostic_type(program, parent_copy.target_type) +
-                        " does not satisfy `const for` bound '" + s.const_for->bounds.back().name +
-                        "': " + why + build_chain();
-                    fail(request_unit, "E0806", message, request_span);
-                }
-                MetaScope scope;
-                scope.kind = MetaScope::Kind::MethodSig;
-                scope.var_symbol = s.symbol;
-                scope.target_type = parent_copy.target_type;
-                scope.structure = parent_copy.structure;
-                scope.method = parent_copy.method;
-                scope.method_index = parent_copy.method_index;
-                scope.method_short_name = parent_copy.method_short_name;
-                scope.method_unit = parent_copy.method_unit;
-                scope.site_module = site_module;
-                for (size_t j = 0; j < trailing_n; ++j) {
-                    scope.type_bindings.emplace_back(s.const_for->bounds[j].name,
-                                                     m_params[prefix_n + j]);
-                    scope.bound_params.push_back(s.const_for->bounds[j]);
-                }
-                scope.type_bindings.emplace_back(s.const_for->bounds.back().name, m_ret);
-                scope.bound_params.push_back(s.const_for->bounds.back());
-                meta_scopes.push_back(std::move(scope));
-                symbol_remaps.emplace_back();
-                const Type concrete_fn = Type::function_pointer(std::move(m_params), m_ret);
-                const int f_sym = declare_remapped_symbol(s.symbol);
-                auto bind_stmt = make_stmt();
-                bind_stmt->kind = Stmt::Binding;
-                bind_stmt->span = s.span;
-                bind_stmt->name = s.name;
-                bind_stmt->type = concrete_fn;
-                bind_stmt->symbol = f_sym;
-                bind_stmt->expr = make_fn_ptr_expr(parent_copy, concrete_fn, m_call, s.span);
-                auto iter_block = make_stmt();
-                iter_block->kind = Stmt::Block;
-                iter_block->span = s.span;
-                iter_block->type = Type{"void"};
-                iter_block->statements.push_back(std::move(bind_stmt));
-                iter_block->statements.push_back(clone(*s.body));
-                out->statements.push_back(std::move(iter_block));
-                symbol_remaps.pop_back();
-                meta_scopes.pop_back();
-                return out;
-            }
-            const Type target = substitute(s.const_for->target_type);
-            if (!is_meta_record(program, target)) {
-                fail(request_unit, "E0102",
-                     "type " + display_diagnostic_type(program, target) +
-                         " does not implement meta::Record (expected a `struct` or `c struct`)",
-                     s.span);
-            }
-            const Structure* st = find_structure(target.name);
-            if (!st) {
-                fail(request_unit, "E0102",
-                     "type " + display_diagnostic_type(program, target) +
-                         " is not a concrete struct",
-                     s.span);
-            }
-            if (s.const_for->kind == Stmt::ConstForInfo::Kind::Methods) {
-                const auto methods = meta_collect_methods(program, *st, site_module);
-                for (size_t i = 0; i < methods.size(); ++i) {
-                    MetaScope scope;
-                    scope.kind = MetaScope::Kind::Method;
-                    scope.var_symbol = s.symbol;
-                    scope.target_type = target;
-                    scope.structure = st;
-                    scope.method = methods[i].fn;
-                    scope.method_index = i;
-                    scope.method_short_name = methods[i].short_name;
-                    scope.method_unit = methods[i].unit_index;
-                    scope.site_module = site_module;
-                    meta_scopes.push_back(std::move(scope));
-                    symbol_remaps.emplace_back();
-                    out->statements.push_back(clone(*s.body));
-                    symbol_remaps.pop_back();
-                    meta_scopes.pop_back();
-                }
-                return out;
-            }
-            for (size_t i = 0; i < st->fields.size(); ++i) {
-                const Field& field = st->fields[i];
-                if (!meta_field_visible(*st, field, site_module)) {
-                    continue;
-                }
-                if (!s.const_for->bounds.empty()) {
-                    if (const auto why =
-                            const_for_bound_miss(program, s.const_for->bounds[0], field.type);
-                        !why.empty()) {
-                        std::string chain;
-                        for (const auto& step : instantiation_stack) {
-                            chain += (chain.empty() ? " (instantiation chain: " : " -> ") + step;
-                        }
-                        if (!chain.empty()) {
-                            chain += ')';
-                        }
-                        std::string message = "field '" + field.name;
-                        message.append("' of ").append(display_diagnostic_type(program, target));
-                        message.append(" does not satisfy `const for` bound '");
-                        message.append(s.const_for->bounds[0].name).append("': ");
-                        message.append(why).append(chain);
-                        fail(request_unit, "E0806", message, request_span);
-                    }
-                }
-                MetaScope scope;
-                scope.kind = MetaScope::Kind::StructField;
-                scope.var_symbol = s.symbol;
-                scope.param_name = s.const_for->param_name;
-                scope.target_type = target;
-                scope.structure = st;
-                scope.field_index = i;
-                scope.field_type = field.type;
-                scope.site_module = site_module;
-                if (!s.const_for->bounds.empty()) {
-                    scope.bound_param = s.const_for->bounds[0];
-                }
-                meta_scopes.push_back(std::move(scope));
-                symbol_remaps.emplace_back();
-                out->statements.push_back(clone(*s.body));
-                symbol_remaps.pop_back();
-                meta_scopes.pop_back();
-            }
-            return out;
-        }
-        E precloned_cond;
-        if (!meta_scopes.empty() && (s.kind == Stmt::If || s.kind == Stmt::IfLet) && s.condition) {
-            precloned_cond = clone(*s.condition);
-            if (s.kind == Stmt::If && precloned_cond) {
-                if (const auto b = eval_meta_const_bool(*precloned_cond)) {
-                    if (!*b) {
-                        if (s.otherwise) {
-                            return clone(*s.otherwise);
-                        }
-                    } else if (s.body) {
-                        return clone(*s.body);
-                    }
-                    auto empty = make_stmt();
-                    empty->kind = Stmt::Block;
-                    empty->span = s.span;
-                    empty->type = Type{"void"};
-                    return empty;
-                }
-            }
-            if (s.kind == Stmt::IfLet && precloned_cond && precloned_cond->kind == Expr::Null) {
-                if (s.otherwise) {
-                    return clone(*s.otherwise);
-                }
-                auto empty = make_stmt();
-                empty->kind = Stmt::Block;
-                empty->span = s.span;
-                empty->type = Type{"void"};
-                return empty;
-            }
-        }
-        auto c = make_stmt();
-        c->kind = s.kind;
-        c->span = s.span;
-        c->name = s.name;
-        c->op = s.op;
-        c->label = s.label;
-        c->loop_depth = s.loop_depth;
-        c->mutable_binding = s.mutable_binding;
-        c->unsafe_block = s.unsafe_block;
-        c->range_for = s.range_for;
-        c->for_in = s.for_in;
-        c->for_exclusive = s.for_exclusive;
-        c->for_enumerate = s.for_enumerate;
-        c->destructure_part = s.destructure_part;
-        c->destructure_end = s.destructure_end;
-        c->consume_self = s.consume_self;
-        c->async_let = s.async_let;
-        if (s.destructure) {
-            auto pat = std::make_shared<Stmt::Destructure>(*s.destructure);
-            pat->type = substitute(pat->type);
-            c->destructure = std::move(pat);
-        }
-        c->const_for = s.const_for;
-        c->value_first = s.value_first;
-        if (s.annotation) {
-            c->annotation = substitute(*s.annotation);
-        }
-        c->type = substitute(s.type);
-        c->symbol = (s.kind == Stmt::Binding || s.kind == Stmt::IfLet)
-                        ? declare_remapped_symbol(s.symbol)
-                        : s.symbol;
-        c->expr = s.expr ? clone(*s.expr) : nullptr;
-        c->condition = precloned_cond ? std::move(precloned_cond)
-                                      : (s.condition ? clone(*s.condition) : nullptr);
-        if (s.place) {
-            preserve_place = (s.kind == Stmt::Assign);
-            c->place = clone(*s.place);
-            preserve_place = false;
-        }
-        const bool surrounding_unsafe = in_unsafe_block;
-        in_unsafe_block = in_unsafe_block || s.unsafe_block;
-        for (const auto& child : s.statements) {
-            c->statements.push_back(clone(*child));
-        }
-        in_unsafe_block = surrounding_unsafe;
-        if (s.body) {
-            bool bound_const_struct = false;
-            std::optional<const Expr*> prev_binding;
-            if (s.kind == Stmt::IfLet && !s.mutable_binding && c->condition &&
-                c->condition->kind == Expr::Present && !c->condition->type.reference() &&
-                c->condition->args.size() == 1 &&
-                c->condition->args[0]->kind == Expr::Initializer) {
-                if (const auto prev = const_struct_bindings.find(c->symbol);
-                    prev != const_struct_bindings.end()) {
-                    prev_binding = prev->second;
-                }
-                const_struct_bindings[c->symbol] = c->condition->args[0].get();
-                bound_const_struct = true;
-            }
-            c->body = clone(*s.body);
-            if (bound_const_struct) {
-                if (prev_binding) {
-                    const_struct_bindings[c->symbol] = *prev_binding;
-                } else {
-                    const_struct_bindings.erase(c->symbol);
-                }
-            }
-        }
-        c->otherwise = s.otherwise ? clone(*s.otherwise) : nullptr;
-        c->init = s.init ? clone(*s.init) : nullptr;
-        c->increment = s.increment ? clone(*s.increment) : nullptr;
-        return c;
-    }
-};
 // PF1.a (P-008): the nominal types `t` names, so a CGU's key folds their transitive layout (a
 // private struct in `ArrayList<S>` changes the clone's code).
 void named_types(const Type& t, std::set<std::string>& out) {
@@ -3499,7 +249,7 @@ std::vector<bool> classify_pure_std_instances(const Program& program,
                     if (s->tuple) {
                         // Structural tuple: pure iff every field is pure.
                     } else if (s->closure != nullptr) {
-                        const auto u = instantiator.maybe_unit_of(s->closure);
+                        const auto u = instantiator.MaybeUnitOf(s->closure);
                         ok = u && is_std_unit(*u);
                     } else if (s->instance_of != nullptr) {
                         ok = std_structs.contains(s->instance_of);
@@ -3517,7 +267,7 @@ std::vector<bool> classify_pure_std_instances(const Program& program,
                     }
                 }
                 if (ok && s->destructor) {
-                    const auto u = instantiator.maybe_unit_of(s->destructor);
+                    const auto u = instantiator.MaybeUnitOf(s->destructor);
                     ok = u && is_std_unit(*u);
                 }
                 if (ok) {
@@ -3556,7 +306,7 @@ std::vector<bool> classify_pure_std_instances(const Program& program,
                     ok = self(self, *en->repr_type);
                 }
                 if (ok && en->destructor) {
-                    const auto u = instantiator.maybe_unit_of(en->destructor);
+                    const auto u = instantiator.MaybeUnitOf(en->destructor);
                     ok = u && is_std_unit(*u);
                 }
                 if (ok) {
@@ -3586,19 +336,19 @@ std::vector<bool> classify_pure_std_instances(const Program& program,
 
     std::vector<std::vector<size_t>> extra_edges(count);
     for (size_t i = 0; i < count; ++i) {
-        if (!is_std_unit(result.instance_units[i]) || i >= instantiator.templates.size() ||
-            !instantiator.templates[i]) {
+        if (!is_std_unit(result.instance_units[i]) || i >= instantiator.templates_.size() ||
+            !instantiator.templates_[i]) {
             continue;
         }
         bool ok = true;
-        for (const size_t cu : instantiator.callee_units[i]) {
+        for (const size_t cu : instantiator.callee_units_[i]) {
             if (!is_std_unit(cu)) {
                 ok = false;
                 break;
             }
         }
-        if (ok && i < instantiator.args_of.size()) {
-            for (const auto& arg : instantiator.args_of[i]) {
+        if (ok && i < instantiator.args_of_.size()) {
+            for (const auto& arg : instantiator.args_of_[i]) {
                 if (!is_pure_type(is_pure_type, arg)) {
                     ok = false;
                     break;
@@ -3669,7 +419,7 @@ std::vector<bool> classify_pure_std_instances(const Program& program,
                         return;
                     }
                     if (e.instance_call && e.instance_call->generic) {
-                        const auto u = inst.maybe_unit_of(e.instance_call->generic);
+                        const auto u = inst.MaybeUnitOf(e.instance_call->generic);
                         if (!u || !check_unit(*u)) {
                             ok = false;
                             return;
@@ -3686,7 +436,7 @@ std::vector<bool> classify_pure_std_instances(const Program& program,
                             if (!call || !call->generic) {
                                 continue;
                             }
-                            const auto u = inst.maybe_unit_of(call->generic);
+                            const auto u = inst.MaybeUnitOf(call->generic);
                             if (!u || !check_unit(*u)) {
                                 ok = false;
                                 return;
@@ -3713,7 +463,7 @@ std::vector<bool> classify_pure_std_instances(const Program& program,
                             if (slot.empty()) {
                                 continue;
                             }
-                            if (const auto u = inst.maybe_unit_of_link(slot)) {
+                            if (const auto u = inst.MaybeUnitOfLink(slot)) {
                                 if (!check_unit(*u)) {
                                     ok = false;
                                     return;
@@ -3732,7 +482,7 @@ std::vector<bool> classify_pure_std_instances(const Program& program,
                                            (e.text == "assert" || e.text.starts_with("atomic.") ||
                                             e.text == "caller_location"));
                     if (!skip_link_name && !e.link_name.empty()) {
-                        if (const auto u = inst.maybe_unit_of_link(e.link_name)) {
+                        if (const auto u = inst.MaybeUnitOfLink(e.link_name)) {
                             if (!check_unit(*u)) {
                                 ok = false;
                                 return;
@@ -3774,7 +524,7 @@ std::vector<bool> classify_pure_std_instances(const Program& program,
             } checker{
                 ok,          is_pure_type, is_std_unit,          instantiator,     std_ifaces,
                 const_units, static_units, foreign_global_units, instance_by_link, extra_edges[i]};
-            walk_stmt(*f.body, checker);
+            WalkStmt(*f.body, checker);
         }
         pure[i] = ok;
     }
@@ -3786,7 +536,7 @@ std::vector<bool> classify_pure_std_instances(const Program& program,
             if (!pure[i]) {
                 continue;
             }
-            for (const size_t callee : instantiator.callees[i]) {
+            for (const size_t callee : instantiator.callees_[i]) {
                 if (callee >= count || !pure[callee]) {
                     pure[i] = false;
                     changed = true;
@@ -3824,11 +574,13 @@ void emit_instance_shard(const Instantiator& instantiator, Partition& result,
     for (size_t i : members) {
         cgu.fns.push_back({result.instance_units[i], result.instances[i].get()});
         providers.insert(result.instance_units[i]);
-        if (i < instantiator.templates.size() && instantiator.templates[i]) {
-            cgu.generic_providers.emplace_back(result.instance_units[i], instantiator.templates[i]);
+        if (i < instantiator.templates_.size() && instantiator.templates_[i]) {
+            cgu.generic_providers.emplace_back(result.instance_units[i],
+                                               instantiator.templates_[i]);
         }
-        providers.insert(instantiator.callee_units[i].begin(), instantiator.callee_units[i].end());
-        for (const auto& argument : instantiator.args_of[i]) {
+        providers.insert(instantiator.callee_units_[i].begin(),
+                         instantiator.callee_units_[i].end());
+        for (const auto& argument : instantiator.args_of_[i]) {
             named_types(argument, layout_types);
         }
     }
@@ -3889,13 +641,13 @@ void own_instances(const Program& program, const Instantiator& instantiator, Par
         if (pure_std[i]) {
             const auto& mod_name = program.units[result.instance_units[i]]->module.name;
             const Function* tmpl =
-                i < instantiator.templates.size() ? instantiator.templates[i] : nullptr;
+                i < instantiator.templates_.size() ? instantiator.templates_[i] : nullptr;
             const size_t owner_arity = tmpl ? tmpl->owner_generics : 0;
             std::string group_key;
-            if (owner_arity > 0 && i < instantiator.args_of.size() &&
-                instantiator.args_of[i].size() >= owner_arity) {
-                std::vector<Type> owner_args(instantiator.args_of[i].begin(),
-                                             instantiator.args_of[i].begin() +
+            if (owner_arity > 0 && i < instantiator.args_of_.size() &&
+                instantiator.args_of_[i].size() >= owner_arity) {
+                std::vector<Type> owner_args(instantiator.args_of_[i].begin(),
+                                             instantiator.args_of_[i].begin() +
                                                  static_cast<std::ptrdiff_t>(owner_arity));
                 const std::string owner_name = owner_type_key(tmpl);
                 std::string stem = mod_name;
@@ -3971,7 +723,7 @@ void mark_generic_unit_exports(const Program& program, Partition& result) {
 void run_recheck_mode(const Program& program, const Partition& result,
                       const std::vector<uint8_t>* need_recheck = nullptr,
                       uint64_t* borrow_work = nullptr) {
-    if (recheck_disabled()) {
+    if (RecheckDisabled()) {
         return;
     }
     const auto recheck_borrows =
@@ -4023,7 +775,7 @@ void run_recheck_mode(const Program& program, const Partition& result,
             }
         } visit{residue, source};
         if (f.body) {
-            walk_stmt(*f.body, visit);
+            WalkStmt(*f.body, visit);
         }
         // R9 s5: `async_transform_instance` mutates an `async fn` instance's `f.body` in place
         // (e.g. rewriting `discard await op` into `let $awaitN = await op`), so only recheck
@@ -4063,7 +815,7 @@ void run_recheck_mode(const Program& program, const Partition& result,
             }
         } visit{residue, source};
         if (f.body) {
-            walk_stmt(*f.body, visit);
+            WalkStmt(*f.body, visit);
         }
         // R9 s5: `async_transform_instance` mutates an `async fn` instance's `f.body` in place
         // (e.g. rewriting `discard await op` into `let $awaitN = await op`), so only recheck
@@ -4359,42 +1111,13 @@ void hash_fn_source_or_ast(const Program& program, size_t unit, const Function& 
     }
 }
 
-bool can_query_storage_layout(const Program& program, const Type& t, int depth) {
-    if (depth > 32 || const_argument(t) || type_mentions_any_parameter(t)) {
-        return false;
-    }
-    if (t.slice() || t.interface_reference() || t.owned_closure() || t.reference() ||
-        t.form == Type::Owner || t.pointer() || t.fn_pointer() || t.null_niche() ||
-        t.form == Type::Interface) {
-        return true;
-    }
-    if (t.form == Type::Array) {
-        return t.length == Type::unsized || !t.element ||
-               can_query_storage_layout(program, *t.element, depth + 1);
-    }
-    if (t.form == Type::Optional) {
-        return t.element && can_query_storage_layout(program, *t.element, depth + 1);
-    }
-    if (t.form == Type::Result) {
-        return t.element && t.error && can_query_storage_layout(program, *t.element, depth + 1) &&
-               can_query_storage_layout(program, *t.error, depth + 1);
-    }
-    if (t.form == Type::Parameter) {
-        return false;
-    }
-    if (t.name == "void" || t.bits() > 0 || t.simd()) {
-        return true;
-    }
-    return program.nominal_layouts && program.nominal_layouts->contains(t.name);
-}
-
 void hash_layout_and_caps(const Program& program, Hasher& h, const Type& t,
                           std::unordered_set<std::string>& seen_nominals, int depth = 0) {
     if (depth > 32) {
         return;
     }
     hash_type_structural(h, t, depth);
-    if (can_query_storage_layout(program, t, depth)) {
+    if (CanQueryStorageLayout(program, t, depth)) {
         const StorageLayout lay = storage_layout(program, t);
         verdict_u64(h, lay.size);
         verdict_u64(h, lay.align);
@@ -4554,7 +1277,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
     out_status_labels.assign(n, "new");
 
     if (n == 0 || program.units.empty() || !instance_verdict_cache_enabled() ||
-        recheck_mode() == "fault" || (program.body_summaries && !program.body_summaries->read)) {
+        RecheckMode() == "fault" || (program.body_summaries && !program.body_summaries->read)) {
         stats.new_count = n;
         return;
     }
@@ -4562,7 +1285,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
     const Digest secret = program.body_summaries ? program.body_summaries->secret : cache_secret();
     const bool whole_program = result.cgus.size() == 1 && result.cgus[0].whole_program;
     const Digest slot_key = compute_instance_verdict_slot_key(
-        secret, program, whole_program, result.cross_unit_inline, !recheck_mode().empty());
+        secret, program, whole_program, result.cross_unit_inline, !RecheckMode().empty());
     out_slot = slot_key;
 
     const auto dir = instance_verdict_cache_directory();
@@ -4638,10 +1361,11 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
     for (size_t i = 0; i < n; ++i) {
         const auto& f = *result.instances[i];
         const Function* tmpl =
-            i < inst.templates.size() && inst.templates[i] ? inst.templates[i] : &f;
-        const size_t tmpl_unit = i < inst.owners.size() ? inst.owners[i] : result.instance_units[i];
+            i < inst.templates_.size() && inst.templates_[i] ? inst.templates_[i] : &f;
+        const size_t tmpl_unit =
+            i < inst.owners_.size() ? inst.owners_[i] : result.instance_units[i];
         static const std::vector<Type> empty_args;
-        const auto& args = i < inst.args_of.size() ? inst.args_of[i] : empty_args;
+        const auto& args = i < inst.args_of_.size() ? inst.args_of_[i] : empty_args;
         const bool is_poll = f.async_body != nullptr;
 
         auto& ki = key_inputs[i];
@@ -4713,7 +1437,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
                         hash_layout_and_caps(program, h, st.type, seen);
                     }
                 } nv{program, h, seen_nominals};
-                walk_stmt(*f.body, nv);
+                WalkStmt(*f.body, nv);
             }
             ki.layout_digest = h.digest();
         }
@@ -4769,7 +1493,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
                     void operator()(const Stmt&) {}
                 } iv{program, fn_unit_map, result.functions, non_inst_fn_map, instance_fn_set,
                      h,       {}};
-                walk_stmt(*f.body, iv);
+                WalkStmt(*f.body, iv);
             }
             ki.impl_digest = h.digest();
         }
@@ -4804,7 +1528,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
                         }
                     }
                 } cv{h};
-                walk_stmt(*f.body, cv);
+                WalkStmt(*f.body, cv);
             }
             ki.const_digest = h.digest();
         }
@@ -4871,9 +1595,9 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
         while (!dfs.empty()) {
             auto& top = dfs.back();
             const size_t u = top.u;
-            const size_t deg = u < inst.callees.size() ? inst.callees[u].size() : 0;
+            const size_t deg = u < inst.callees_.size() ? inst.callees_[u].size() : 0;
             if (top.next_edge < deg) {
-                const size_t c = inst.callees[u][top.next_edge++];
+                const size_t c = inst.callees_[u][top.next_edge++];
                 if (c >= n || c == u) {
                     continue;
                 }
@@ -4913,8 +1637,8 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
     for (size_t cid = 0; cid < sccs.size(); ++cid) {
         const auto& comp = sccs[cid];
         for (const size_t u : comp) {
-            if (u < inst.callees.size()) {
-                for (const size_t c : inst.callees[u]) {
+            if (u < inst.callees_.size()) {
+                for (const size_t c : inst.callees_[u]) {
                     if (c < n && scc_of[c] != cid) {
                         key_inputs[u].dep_keys.push_back(final_keys[c]);
                     }
@@ -4997,7 +1721,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
                     ++stats.inv_const;
                     reason = "const";
                 } else if (!DigestEqual(prev.receiver_result_digest,
-                                         entry.receiver_result_digest)) {
+                                        entry.receiver_result_digest)) {
                     ++stats.inv_receiver_result;
                     reason = "receiver_result";
                 } else {
@@ -5163,7 +1887,7 @@ void place_instances_in(const Program& program, Partition& result) {
     if (!any) {
         return; // no generic fn or const for: nothing to walk (gen_project stays as before)
     }
-    Instantiator instantiator(program, result);
+    Instantiator instantiator(program, result, CurrentInstanceCounters());
     // UA.2: expand any non-generic functions holding `const for` before rooting instances.
     std::unordered_map<const Function*, const Function*> expanded_non_generic;
     for (auto& cgu : result.cgus) {
@@ -5174,7 +1898,7 @@ void place_instances_in(const Program& program, Partition& result) {
             }
             const Function*& exp = expanded_non_generic[orig];
             if (!exp) {
-                exp = instantiator.expand_concrete(*orig, entry.unit);
+                exp = instantiator.ExpandConcrete(*orig, entry.unit);
                 if (result.exported.contains(orig)) {
                     result.exported.insert(exp);
                 }
@@ -5202,18 +1926,18 @@ void place_instances_in(const Program& program, Partition& result) {
             const auto [unit, function] = cgu.fns[i];
             auto visit = [&](const Expr& e) {
                 if (e.instance_call) {
-                    roots.push_back(instantiator.instance(e.instance_call, e.span, unit));
+                    roots.push_back(instantiator.Instantiate(e.instance_call, e.span, unit));
                 }
                 if (e.dyn_slot_calls) { // d1b: a generic instance's vtable slots
                     for (const auto& call : *e.dyn_slot_calls) {
                         if (call) {
-                            roots.push_back(instantiator.instance(call, e.span, unit));
+                            roots.push_back(instantiator.Instantiate(call, e.span, unit));
                         }
                     }
                 }
             };
             if (function->body) {
-                walk_stmt(*function->body, visit);
+                WalkStmt(*function->body, visit);
             }
         }
     };
@@ -5252,8 +1976,8 @@ void place_instances_in(const Program& program, Partition& result) {
         std::ranges::sort(fresh, [](const auto& a, const auto& b) { return a.first < b.first; });
         const size_t before = program.structures->size() + program.enumerations->size();
         for (auto& [name, call] : fresh) {
-            instantiator.instance(call, call->generic->span,
-                                  instantiator.unit_declaring(call->generic));
+            instantiator.Instantiate(call, call->generic->span,
+                                     instantiator.UnitDeclaring(call->generic));
             destructors.emplace(std::move(name), std::move(call));
         }
         std::vector<size_t> scratch;
@@ -5268,8 +1992,8 @@ void place_instances_in(const Program& program, Partition& result) {
         std::vector<size_t> roots;
         roots.reserve(destructors.size());
         for (const auto& [name, call] : destructors) {
-            roots.push_back(instantiator.instance(call, call->generic->span,
-                                                  instantiator.unit_declaring(call->generic)));
+            roots.push_back(instantiator.Instantiate(call, call->generic->span,
+                                                     instantiator.UnitDeclaring(call->generic)));
         }
         own_roots(c, roots);
         // The closure over nested instance calls, in first-use order.
@@ -5286,18 +2010,18 @@ void place_instances_in(const Program& program, Partition& result) {
             }
             placed[index] = true;
             order.push_back(index);
-            providers.insert(instantiator.owners[index]);
-            if ((cgu.whole_program || instantiator.owners[index] != cgu.unit) &&
-                index < instantiator.templates.size() && instantiator.templates[index]) {
-                cgu.generic_providers.emplace_back(instantiator.owners[index],
-                                                   instantiator.templates[index]);
+            providers.insert(instantiator.owners_[index]);
+            if ((cgu.whole_program || instantiator.owners_[index] != cgu.unit) &&
+                index < instantiator.templates_.size() && instantiator.templates_[index]) {
+                cgu.generic_providers.emplace_back(instantiator.owners_[index],
+                                                   instantiator.templates_[index]);
             }
-            for (const auto& argument : instantiator.args_of[index]) {
+            for (const auto& argument : instantiator.args_of_[index]) {
                 named_types(argument, layout_types);
             }
-            providers.insert(instantiator.callee_units[index].begin(),
-                             instantiator.callee_units[index].end());
-            for (size_t callee : instantiator.callees[index]) {
+            providers.insert(instantiator.callee_units_[index].begin(),
+                             instantiator.callee_units_[index].end());
+            for (size_t callee : instantiator.callees_[index]) {
                 roots.push_back(callee);
             }
         }
@@ -5320,14 +2044,14 @@ void place_instances_in(const Program& program, Partition& result) {
     }
     // P2 a4: each instance's own layout roots, for a CGU that imports it (copy_key).
     result.instance_layout_types.resize(result.instances.size());
-    for (size_t i = 0; i < result.instances.size() && i < instantiator.args_of.size(); ++i) {
+    for (size_t i = 0; i < result.instances.size() && i < instantiator.args_of_.size(); ++i) {
         std::set<std::string> names;
-        for (const auto& argument : instantiator.args_of[i]) {
+        for (const auto& argument : instantiator.args_of_[i]) {
             named_types(argument, names);
         }
         result.instance_layout_types[i].assign(names.begin(), names.end());
     }
-    instantiator.finish_frame_layouts();
+    instantiator.FinishFrameLayouts();
     if (result.instances_owned) {
         own_instances(program, instantiator, result);
     }
@@ -5356,13 +2080,14 @@ ReachablePlan plan_reachable_instances(const Program& program, Partition& result
     mark_generic_unit_exports(program, result);
     auto run = [&] {
         plan.state = std::make_unique<ReachableInstances>();
-        plan.state->instantiator = std::make_unique<Instantiator>(program, result);
+        plan.state->instantiator =
+            std::make_unique<Instantiator>(program, result, CurrentInstanceCounters());
         ReachabilityExpander expander{
             [&](const Function& f, size_t unit) -> const Function* {
-                return plan.state->instantiator->expand_concrete(f, unit);
+                return plan.state->instantiator->ExpandConcrete(f, unit);
             },
             [&](const std::shared_ptr<const InstanceCall>& call, Span span, size_t span_unit) {
-                (void)plan.state->instantiator->instance(call, span, span_unit);
+                (void)plan.state->instantiator->Instantiate(call, span, span_unit);
             },
         };
         plan.reach = compute_reachability(program, result, opts, expander, summary_reach);
@@ -5430,8 +2155,8 @@ void collect_generic_destructors_for_fn(
                     auto call = std::make_shared<InstanceCall>();
                     call->generic = s->instance_of->destructor;
                     call->args = s->instance_args;
-                    roots.push_back(instantiator.instance(
-                        call, call->generic->span, instantiator.unit_declaring(call->generic)));
+                    roots.push_back(instantiator.Instantiate(
+                        call, call->generic->span, instantiator.UnitDeclaring(call->generic)));
                 }
                 for (const auto& field : s->fields) {
                     push_type(field.type);
@@ -5451,8 +2176,8 @@ void collect_generic_destructors_for_fn(
                     auto call = std::make_shared<InstanceCall>();
                     call->generic = en->instance_of->destructor;
                     call->args = en->instance_args;
-                    roots.push_back(instantiator.instance(
-                        call, call->generic->span, instantiator.unit_declaring(call->generic)));
+                    roots.push_back(instantiator.Instantiate(
+                        call, call->generic->span, instantiator.UnitDeclaring(call->generic)));
                 }
                 if (en->repr_type) {
                     push_type(*en->repr_type);
@@ -5507,7 +2232,7 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
                             for (const auto& call : r_it->second) {
                                 if (call && call->generic && !call->generic->builtin) {
                                     roots.push_back(
-                                        instantiator.instance(call, call->generic->span, unit));
+                                        instantiator.Instantiate(call, call->generic->span, unit));
                                 }
                             }
                         }
@@ -5517,7 +2242,7 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
                                  program.body_summaries->replayed_instance_calls[unit]) {
                                 if (call && call->generic && !call->generic->builtin) {
                                     roots.push_back(
-                                        instantiator.instance(call, call->generic->span, unit));
+                                        instantiator.Instantiate(call, call->generic->span, unit));
                                 }
                             }
                         }
@@ -5525,17 +2250,18 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
                 } else if (function->body) {
                     auto visit = [&](const Expr& e) {
                         if (e.instance_call && !e.instance_call->generic->builtin) {
-                            roots.push_back(instantiator.instance(e.instance_call, e.span, unit));
+                            roots.push_back(
+                                instantiator.Instantiate(e.instance_call, e.span, unit));
                         }
                         if (e.dyn_slot_calls) {
                             for (const auto& call : *e.dyn_slot_calls) {
                                 if (call) {
-                                    roots.push_back(instantiator.instance(call, e.span, unit));
+                                    roots.push_back(instantiator.Instantiate(call, e.span, unit));
                                 }
                             }
                         }
                     };
-                    walk_stmt(*function->body, visit);
+                    WalkStmt(*function->body, visit);
                 }
             }
             std::vector<bool> placed(result.instances.size(), false);
@@ -5552,18 +2278,18 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
                 }
                 placed[index] = true;
                 order.push_back(index);
-                providers.insert(instantiator.owners[index]);
-                if ((cgu.whole_program || instantiator.owners[index] != cgu.unit) &&
-                    index < instantiator.templates.size() && instantiator.templates[index]) {
-                    cgu.generic_providers.emplace_back(instantiator.owners[index],
-                                                       instantiator.templates[index]);
+                providers.insert(instantiator.owners_[index]);
+                if ((cgu.whole_program || instantiator.owners_[index] != cgu.unit) &&
+                    index < instantiator.templates_.size() && instantiator.templates_[index]) {
+                    cgu.generic_providers.emplace_back(instantiator.owners_[index],
+                                                       instantiator.templates_[index]);
                 }
-                for (const auto& argument : instantiator.args_of[index]) {
+                for (const auto& argument : instantiator.args_of_[index]) {
                     named_types(argument, layout_types);
                 }
-                providers.insert(instantiator.callee_units[index].begin(),
-                                 instantiator.callee_units[index].end());
-                for (size_t callee : instantiator.callees[index]) {
+                providers.insert(instantiator.callee_units_[index].begin(),
+                                 instantiator.callee_units_[index].end());
+                for (size_t callee : instantiator.callees_[index]) {
                     roots.push_back(callee);
                 }
                 collect_generic_destructors_for_fn(
@@ -5586,14 +2312,14 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
             cgu.layout_types.assign(layout_types.begin(), layout_types.end());
         }
         result.instance_layout_types.resize(result.instances.size());
-        for (size_t i = 0; i < result.instances.size() && i < instantiator.args_of.size(); ++i) {
+        for (size_t i = 0; i < result.instances.size() && i < instantiator.args_of_.size(); ++i) {
             std::set<std::string> names;
-            for (const auto& argument : instantiator.args_of[i]) {
+            for (const auto& argument : instantiator.args_of_[i]) {
                 named_types(argument, names);
             }
             result.instance_layout_types[i].assign(names.begin(), names.end());
         }
-        instantiator.finish_frame_layouts();
+        instantiator.FinishFrameLayouts();
         if (result.instances_owned) {
             own_instances(program, instantiator, result);
         }
@@ -5610,7 +2336,7 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
 }
 
 bool instance_recheck_forced() {
-    return !recheck_mode().empty();
+    return !RecheckMode().empty();
 }
 
 bool capture_partition_memo(const Program& program, const Partition& result,
@@ -5690,18 +2416,18 @@ bool capture_partition_memo(const Program& program, const Partition& result,
     memo.instances.reserve(result.instances.size());
     for (size_t i = 0; i < result.instances.size(); ++i) {
         const auto& fn = result.instances[i];
-        if (!fn || !inst || i >= result.instance_units.size() || i >= inst->templates.size() ||
-            i >= inst->args_of.size() || !inst->templates[i]) {
+        if (!fn || !inst || i >= result.instance_units.size() || i >= inst->templates_.size() ||
+            i >= inst->args_of_.size() || !inst->templates_[i]) {
             return false;
         }
         inst_index_of.emplace(fn.get(), static_cast<uint32_t>(i));
         MemoInstanceSpec spec;
         spec.unit = static_cast<uint32_t>(result.instance_units[i]);
         spec.is_async_poll = fn->async_body != nullptr;
-        spec.template_link_name = inst->templates[i]->link_name;
+        spec.template_link_name = inst->templates_[i]->link_name;
         spec.link_name = fn->link_name;
-        spec.encoded_args.reserve(inst->args_of[i].size());
-        for (const auto& arg : inst->args_of[i]) {
+        spec.encoded_args.reserve(inst->args_of_[i].size());
+        for (const auto& arg : inst->args_of_[i]) {
             auto enc = encode_memo_type(program, arg);
             if (enc.empty()) {
                 return false;
@@ -5842,10 +2568,10 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
     bool materialized = false;
     auto run_materialize = [&] {
         AstArenaScope arena_scope(ensure_arena(result).get());
-        Instantiator instantiator(program, result, true);
+        Instantiator instantiator(program, result, CurrentInstanceCounters(), true);
         for (const auto& inst : memo.instances) {
             if (inst.is_async_poll) {
-                instantiator.set_has_generic_frames(true);
+                instantiator.SetHasGenericFrames(true);
                 break;
             }
         }
@@ -5859,7 +2585,7 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
                 return;
             }
             const Function* orig = fit->second;
-            const Function* exp = instantiator.expand_concrete(*orig, ref.unit);
+            const Function* exp = instantiator.ExpandConcrete(*orig, ref.unit);
             if (result.exported.contains(orig)) {
                 result.exported.insert(exp);
             }
@@ -5894,7 +2620,7 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
         };
         auto analyze_tmpl = [&](const Function& tmpl) -> TmplMeta {
             TmplMeta meta;
-            meta.next_sym = max_symbol_in_fn(tmpl) + 1;
+            meta.next_sym = MaxSymbolInFn(tmpl) + 1;
             if (!tmpl.body) {
                 return meta;
             }
@@ -5906,11 +2632,11 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
                     if (t.traits && t.traits->parametric) {
                         const void* owner_decl = nullptr;
                         const std::vector<Type>* inst_args = nullptr;
-                        if (const Structure* st = instantiator.find_structure(t.name);
+                        if (const Structure* st = instantiator.FindStructure(t.name);
                             st && st->instance_of) {
                             owner_decl = st->instance_of;
                             inst_args = &st->instance_args;
-                        } else if (const Enumeration* en = instantiator.find_enumeration(t.name);
+                        } else if (const Enumeration* en = instantiator.FindEnumeration(t.name);
                                    en && en->instance_of) {
                             owner_decl = en->instance_of;
                             inst_args = &en->instance_args;
@@ -6060,7 +2786,7 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
                                        : std::chrono::steady_clock::time_point{};
             if (tmpl->async_function) {
                 const auto created =
-                    instantiator.create_memoized(tmpl, std::move(args), spec.unit, spec.link_name);
+                    instantiator.CreateMemoized(tmpl, std::move(args), spec.unit, spec.link_name);
                 if (!created || *created != i) {
                     return;
                 }
@@ -6072,8 +2798,8 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
                 }
                 const auto& meta = get_tmpl_meta(*tmpl);
                 if (meta.safe && !meta.param_types.empty()) {
-                    instantiator.prewarm_memo_types(*tmpl, args, spec.unit, meta.param_types,
-                                                    spec.encoded_args, warmed_single);
+                    instantiator.PrewarmMemoTypes(*tmpl, args, spec.unit, meta.param_types,
+                                                  spec.encoded_args, warmed_single);
                 }
                 result.instances.push_back(nullptr);
                 result.instance_units.push_back(spec.unit);
@@ -6112,9 +2838,9 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
             par_workers = workers;
             if (workers == 1) {
                 for (const auto& job : parallel_jobs) {
-                    auto f = instantiator.create_memo_shell(*job.tmpl, job.args, job.unit,
-                                                            job.link_name);
-                    instantiator.clone_memo_body(*f, *job.tmpl, job.args, job.unit, job.next_sym);
+                    auto f =
+                        instantiator.CreateMemoShell(*job.tmpl, job.args, job.unit, job.link_name);
+                    instantiator.CloneMemoBody(*f, *job.tmpl, job.args, job.unit, job.next_sym);
                     result.instances[job.idx] = std::move(f);
                 }
             } else {
@@ -6128,15 +2854,15 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
                     const size_t hi = (total_jobs * (w + 1)) / workers;
                     auto arena = std::make_shared<AstArena>();
                     AstArenaScope scope(arena.get());
-                    auto w_inst = std::make_unique<Instantiator>(program, result, true, true);
-                    w_inst->set_has_generic_frames(instantiator.get_has_generic_frames());
+                    auto w_inst = std::make_unique<Instantiator>(
+                        program, result, CurrentInstanceCounters(), true, true);
+                    w_inst->SetHasGenericFrames(instantiator.GetHasGenericFrames());
                     for (size_t j = lo; j < hi; ++j) {
                         const auto& job = parallel_jobs[j];
                         try {
-                            auto f = w_inst->create_memo_shell(*job.tmpl, job.args, job.unit,
-                                                               job.link_name);
-                            w_inst->clone_memo_body(*f, *job.tmpl, job.args, job.unit,
-                                                    job.next_sym);
+                            auto f = w_inst->CreateMemoShell(*job.tmpl, job.args, job.unit,
+                                                             job.link_name);
+                            w_inst->CloneMemoBody(*f, *job.tmpl, job.args, job.unit, job.next_sym);
                             result.instances[job.idx] = std::move(f);
                         } catch (const Instantiator::MemoNeedsSerial& ex) {
                             needs_serial[j] = 1;
@@ -6157,7 +2883,7 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
                         result.retained_arenas.push_back(std::move(worker_arenas[w]));
                     }
                     if (worker_insts[w]) {
-                        instantiator.merge_storage(*worker_insts[w]);
+                        instantiator.MergeStorage(*worker_insts[w]);
                     }
                 }
                 for (size_t j = 0; j < total_jobs; ++j) {
@@ -6181,13 +2907,13 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
         const auto mt_par =
             trace_mat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         for (const auto& job : serial_jobs) {
-            auto f = instantiator.create_memo_shell(*job.tmpl, job.args, job.unit, job.link_name);
-            instantiator.clone_memo_body(*f, *job.tmpl, job.args, job.unit, job.next_sym);
+            auto f = instantiator.CreateMemoShell(*job.tmpl, job.args, job.unit, job.link_name);
+            instantiator.CloneMemoBody(*f, *job.tmpl, job.args, job.unit, job.next_sym);
             result.instances[job.idx] = std::move(f);
         }
         const auto mt_ser =
             trace_mat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-        instantiator.finish_frame_layouts();
+        instantiator.FinishFrameLayouts();
         result.functions.reserve(result.functions.size() + result.instances.size());
         for (const auto& f : result.instances) {
             result.functions.emplace(f->link_name, f.get());

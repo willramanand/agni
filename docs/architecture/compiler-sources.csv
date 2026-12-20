@@ -40,6 +40,27 @@ src/cli_help.hpp,src/cli_help.hpp,cli,src/cli/cli_help.h,5,all,,relocate or reta
 src/codegen/cgu.cpp,src/codegen/cgu.cpp,partition,src/partition/partition.cc,7,all,crux_codegen,relocate or retain
 src/codegen/cgu.hpp,src/codegen/cgu.hpp,partition,src/partition/partition.h,7,all,,relocate or retain
 src/codegen/instances.cpp,src/codegen/instances.cpp,partition,src/partition/instance_plan.cc,7,all,crux_codegen,split by responsibility
+src/codegen/instances.cpp,src/partition/async_instance.cc,partition,src/partition/async_instance.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/clone_expression.cc,partition,src/partition/clone_expression.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/clone_match.cc,partition,src/partition/clone_match.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/clone_statement.cc,partition,src/partition/clone_statement.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/closure_dispatch.cc,partition,src/partition/closure_dispatch.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/concrete_expansion.cc,partition,src/partition/concrete_expansion.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/create_instance.cc,partition,src/partition/create_instance.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/expanding_generics.cc,partition,src/partition/expanding_generics.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/expanding_generics.h,partition,src/partition/expanding_generics.h,7,all,,generic specialization
+src/codegen/instances.cpp,src/partition/finish_expression.cc,partition,src/partition/finish_expression.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/instance_queries.cc,partition,src/partition/instance_queries.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/instance_queries.h,partition,src/partition/instance_queries.h,7,all,,generic specialization
+src/codegen/instances.cpp,src/partition/instance_walk.h,partition,src/partition/instance_walk.h,7,all,,generic specialization
+src/codegen/instances.cpp,src/partition/instantiator.cc,partition,src/partition/instantiator.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/instantiator.h,partition,src/partition/instantiator.h,7,all,,generic specialization
+src/codegen/instances.cpp,src/partition/memo_clone.cc,partition,src/partition/memo_clone.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/meta_fields.cc,partition,src/partition/meta_fields.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/meta_methods.cc,partition,src/partition/meta_methods.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/meta_resolution.cc,partition,src/partition/meta_resolution.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/method_resolution.cc,partition,src/partition/method_resolution.cc,7,all,crux_codegen,generic specialization
+src/codegen/instances.cpp,src/partition/substitution.cc,partition,src/partition/substitution.cc,7,all,crux_codegen,generic specialization
 src/codegen/instances.hpp,src/codegen/instances.hpp,partition,src/partition/instance_plan.h,7,all,,split by responsibility
 src/build_cache.hpp,src/cache/products.h,cache/products,src/cache/products.h,7,all,,bounded product verification
 src/codegen/link.hpp,src/platform/vendor_catalog.h,platform,src/platform/vendor_catalog.h,7,all,,vendor catalog discovery
@@ -260,6 +281,7 @@ src/veyl_project.hpp,src/integrations/veyl/project_build.h,integrations/veyl,src
 src/veyl_symbols.cpp,src/integrations/veyl/symbol_index.cc,integrations/veyl,src/integrations/veyl/symbol_index.cc,4,all,crux_tool,relocate or retain
 src/veyl_symbols.hpp,src/integrations/veyl/symbol_index.h,integrations/veyl,src/integrations/veyl/symbol_index.h,4,all,,relocate or retain
 src/windows_sdk.cpp,src/windows_sdk.cpp,platform,src/platform/windows_sdk.cc,3,windows,crux_frontend,relocate or retain
+src/work_counts.hpp,src/base/origin_work.h,base,src/base/origin_work.h,7,all,,per-origin work totals
 src/work_counts.hpp,src/work_counts.hpp,driver,src/driver/work_counts.h,5,all,,relocate or retain
 src/crux.hpp,src/diagnostics/diagnostic.h,diagnostics,src/diagnostics/diagnostic.h,3,all,,extract record
 src/crux.hpp,src/source/source_file.h,source,src/source/source_file.h,3,all,,extract record

@@ -48,6 +48,19 @@ class LayersTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stale"):
             layers.enforce(owners, edges, rules, debt)
 
+    def test_partition_schedules_only_the_async_pass(self):
+        caller = "src/partition/async_instance.cc"
+        other = "src/partition/clone_statement.cc"
+        api = "src/transform/async_transform.h"
+        private = "src/transform/frames.h"
+        owners = {caller: "partition", other: "partition", api: "transform", private: "transform"}
+        rules = {"partition": {"transform"}, "transform": set()}
+        layers.enforce(owners, defaultdict(set, {caller: {api}}), rules, {})
+        for source, header in ((caller, private), (other, api)):
+            edges = defaultdict(set, {source: {header}})
+            with self.assertRaisesRegex(ValueError, "may not schedule this transform"):
+                layers.enforce(owners, edges, rules, {})
+
     def test_migrated_leaf_must_not_inherit_old_exemptions(self):
         edges = defaultdict(set, {"src/base/x.cc": {"old.h"}, "old.h": {"model.h"}})
         owners = {"src/base/x.cc": "base", "old.h": "base", "model.h": "model"}

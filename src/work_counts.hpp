@@ -2,18 +2,11 @@
 // never the lifetime of a program retained by the daemon.
 #pragma once
 
-#include <cstdint>
+#include "base/origin_work.h"
+
 #include <utility>
 
 namespace crux {
-struct OriginWork {
-    uint64_t bodies_checked = 0;
-    uint64_t borrow_runs = 0;
-    uint64_t instances_requested = 0;
-    uint64_t instances_created = 0;
-    uint64_t partition_keys_recomputed = 0;
-};
-
 struct BuildWork {
     OriginWork user, standard;
     OriginWork& for_unit(bool shipped_std) {

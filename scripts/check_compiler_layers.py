@@ -53,6 +53,10 @@ def enforce(owners, edges, allowed, debt):
         group = owners[source]
         for dep in deps:
             target = owners[dep]
+            if group == "partition" and target == "transform":
+                require((source, dep) == ("src/partition/async_instance.cc",
+                                          "src/transform/async_transform.h"),
+                        f"specialization may not schedule this transform: {source} -> {dep}")
             if group == target or target in allowed[group]:
                 continue
             edge = (source, dep)
