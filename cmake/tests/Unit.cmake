@@ -87,7 +87,7 @@ target_compile_options(agni-interner-tests PRIVATE -Wall -Wextra -Wconversion -W
 add_test(NAME interner COMMAND agni-interner-tests)
 set_tests_properties(interner PROPERTIES LABELS fast)
 
-add_executable(crux-type-tests tests/type_parser.cpp src/model/arena.cc src/source/source_file.cc src/support/parse_count.cc src/protocol/json_string.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/source/source_limits.cc src/diagnostic_render.cpp src/diagnostic_index.cpp src/progress.cpp src/hash.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/types.cc src/syntax/expressions.cc src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/target.cpp src/syntax/selection.cc src/stack.cpp)
+add_executable(crux-type-tests tests/syntax/type_parser_test.cc src/model/arena.cc src/source/source_file.cc src/support/parse_count.cc src/protocol/json_string.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/source/source_limits.cc src/diagnostic_render.cpp src/diagnostic_index.cpp src/progress.cpp src/hash.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/types.cc src/syntax/expressions.cc src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/target.cpp src/syntax/selection.cc src/stack.cpp)
 target_sources(crux-type-tests PRIVATE tests/syntax/parser_test.cc
   src/syntax/path_spans.cc tests/syntax/path_spans_test.cc
   tests/syntax/annotations_test.cc tests/base/depth_limits_test.cc)
@@ -148,7 +148,7 @@ target_include_directories(crux-utf8-probe PRIVATE src)
 target_compile_options(crux-utf8-probe PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME utf8-oracle COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_utf8.py" "$<TARGET_FILE:crux-utf8-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-utf8-work")
 # S1 slice 1 (history.md#crux-fmt-s1): Agni formatter lexer (tools/fmt-cx) vs the C++ token stream.
-add_executable(crux-lex-probe tests/lex_probe.cpp)
+add_executable(crux-lex-probe tests/syntax/lex_probe.cc)
 target_link_libraries(crux-lex-probe PRIVATE crux_frontend)
 target_compile_options(crux-lex-probe PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME fmt-cx-lexer COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt_cx.py" "$<TARGET_FILE:agni>" "$<TARGET_FILE:crux-lex-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-cx-work")
