@@ -1,0 +1,125 @@
+#include "sema/body/match_intervals.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "diagnostic_render.hpp"
+#include "diagnostics/diagnostic.h"
+#include "model/ast.h"
+#include "model/type.h"
+#include "model/wide_constant.h"
+#include "sema/body/numeric_literals.h"
+#include "source/source_file.h"
+#include "source/span.h"
+
+namespace crux {
+
+void MatchIntervals::Add(Source& s, const MatchValuePattern& pattern, Wide low,
+                         Wide high, size_t arm_index, bool guarded) {
+  if (pattern.exclusive) {
+    // L8 (D-C220): `a..b` stops before `b`; fold to the inclusive last value.
+    if (high <= low) {
+      s.fail("E0312",
+             "empty range pattern: " + WideDecimal(low) + ".." +
+                 WideDecimal(high) + " matches no value",
+             pattern.span);
+    }
+    high -= 1;  // == pattern.last(); the AST bound stays as written
+  } else if (high < low) {
+    s.fail("E0312",
+           "empty range pattern: " + WideDecimal(low) + " is above " +
+               WideDecimal(high),
+           pattern.span);
+  }
+  if (!guarded) {  // D649: a guarded arm neither covers nor overlaps
+    intervals_.push_back({low, high, pattern.span, arm_index});
+  }
+}
+
+void MatchIntervals::Check(const Program& program, Source& s, const Type& type,
+                           bool wildcard, Span span) {
+  std::sort(intervals_.begin(), intervals_.end(),
+            [](const Interval& a, const Interval& b) { return a.low < b.low; });
+  // Sweep with the interval reaching furthest so far, so a wide pattern clashes
+  // with every later-sorted pattern it covers, not only its sort neighbour.
+  // Each clash pairs the arm later in source order with the earlier one it
+  // overlaps. The first clash's later arm is the diagnostic; every earlier arm
+  // it overlaps is related, and every other later arm is a related "also
+  // overlaps" location. Related locations are keyed by arm (an or-pattern has
+  // one interval per alternative), and each pattern is listed once.
+  std::optional<Diagnostic> overlap;
+  size_t primary = 0;
+  std::vector<size_t> listed;
+  auto relate = [&](const Interval& at, std::string message) {
+    if (std::find(listed.begin(), listed.end(), at.span.start) ==
+        listed.end()) {
+      listed.push_back(at.span.start);
+      overlap->related.push_back({s.locate(at.span), std::move(message)});
+    }
+  };
+  for (size_t i = 1, reach = 0; i < intervals_.size(); ++i) {
+    const auto& previous = intervals_[reach];
+    const auto& next = intervals_[i];
+    if (next.low <= previous.high) {
+      const bool next_later = next.span.start > previous.span.start;
+      const auto& later = next_later ? next : previous;
+      const auto& earlier = next_later ? previous : next;
+      const auto value = WideDecimal(next.low);
+      if (!overlap) {
+        primary = later.arm;
+        overlap = Diagnostic{
+            "E0311",
+            "match pattern overlaps an earlier pattern (value " + value + ")",
+            later.span, s.locate(later.span)};
+      }
+      if (later.arm == primary) {
+        relate(earlier, "earlier pattern (value " + value + ")");
+      } else {
+        relate(later, "also overlaps (value " + value + ")");
+      }
+    }
+    if (next.high > previous.high) {
+      reach = i;
+    }
+  }
+  if (overlap) {
+    s.fail(std::move(*overlap));
+  }
+  if (!wildcard) {
+    // Domain gaps: char excludes the surrogates 0xD800..=0xDFFF.
+    const bool character = type.character();
+    const Wide first = character ? Wide{0} : minimum(type);
+    const Wide last = character ? Wide{0x10FFFF} : maximum(type);
+    Wide cursor = first;
+    auto skip_hole = [&] {
+      if (character && cursor >= 0xD800 && cursor <= 0xDFFF) {
+        cursor = 0xE000;
+      }
+    };
+    skip_hole();
+    for (const auto& interval : intervals_) {
+      if (cursor > last || interval.low > cursor) {
+        break;
+      }
+      if (interval.high >= cursor) {
+        cursor = interval.high + 1;
+        skip_hole();
+      }
+    }
+    if (cursor <= last) {
+      s.fail(
+          "E0310",
+          "a " + display_diagnostic_type(program, type) +
+              " match must cover every value or include a `_` catch-all (first "
+              "uncovered value " +
+              WideDecimal(cursor) + ")",
+          span);
+    }
+  }
+}
+
+}  // namespace crux

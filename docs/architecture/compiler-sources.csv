@@ -977,3 +977,5 @@ src/checker.cpp,src/sema/body/closure_scope.cc,sema,src/sema/body/closure_scope.
 src/checker.cpp,src/sema/body/function_context.h,sema,src/sema/body/function_context.h,6,all,,isolate function-local checker state from module ownership
 src/checker.cpp,src/sema/body/pattern_values.h,sema,src/sema/body/pattern_values.h,6,all,,validate variant conditions and checked pattern constants
 src/checker.cpp,src/sema/body/pattern_values.cc,sema,src/sema/body/pattern_values.cc,6,all,crux_frontend,validate variant conditions and checked pattern constants
+src/checker.cpp,src/sema/body/match_intervals.h,sema,src/sema/body/match_intervals.h,6,all,,retain source-ordered overlap diagnostics while checking scalar coverage
+src/checker.cpp,src/sema/body/match_intervals.cc,sema,src/sema/body/match_intervals.cc,6,all,crux_frontend,retain source-ordered overlap diagnostics while checking scalar coverage
