@@ -124,6 +124,8 @@ src/checker.cpp,src/sema/passes/MarkerOverrides.hpp,sema,src/sema/passes/MarkerO
 src/checker.cpp,src/sema/passes/MarkerOverrides.cpp,sema,src/sema/passes/MarkerOverrides.cpp,6,all,crux_frontend,reject redundant unsafe marker overrides in shipped std units
 src/checker.cpp,src/sema/passes/DistinctTypes.hpp,sema,src/sema/passes/DistinctTypes.hpp,6,all,,validate distinct types c enums and integer-backed enum declarations
 src/checker.cpp,src/sema/passes/DistinctTypes.cpp,sema,src/sema/passes/DistinctTypes.cpp,6,all,crux_frontend,validate distinct types c enums and integer-backed enum declarations
+src/checker.cpp,src/sema/passes/TraitValidation.hpp,sema,src/sema/passes/TraitValidation.hpp,6,all,,settle nominal traits check marker overrides and capability promises recheck deferred bounds and validate nominal declarations
+src/checker.cpp,src/sema/passes/TraitValidation.cpp,sema,src/sema/passes/TraitValidation.cpp,6,all,crux_frontend,settle nominal traits check marker overrides and capability promises recheck deferred bounds and validate nominal declarations
 src/crash.hpp,src/platform/crash.h,platform,src/platform/crash.h,3,all,,worker crash handlers
 src/cruxc.manifest,src/cruxc.manifest,driver,src/driver/agni.manifest,5,windows,,Windows linker input
 src/daemon.cpp,src/daemon.cpp,daemon,src/daemon/daemon.cc,5,all,crux_frontend,split by responsibility
