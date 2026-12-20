@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+
 #include "format/formatter.h"
 #include "platform/files.h"
 #include "toml_include.hpp"
@@ -8,7 +9,7 @@
 namespace crux {
 namespace fs = std::filesystem;
 FormatConfiguration FormatConfiguration(const fs::path& logical_file,
-                                         const fs::path& explicit_config) {
+                                        const fs::path& explicit_config) {
   FormatConfiguration result;
   if (!explicit_config.empty()) {
     result.path = fs::absolute(explicit_config).lexically_normal();
@@ -102,8 +103,8 @@ FormatConfiguration FormatConfiguration(const fs::path& logical_file,
       if (!text || (*text != "preserve" && *text != "multiline")) {
         invalid();
       }
-      result.options.commas =
-          *text == "preserve" ? FormatOptions::kKeep : FormatOptions::kMultiline;
+      result.options.commas = *text == "preserve" ? FormatOptions::kKeep
+                                                  : FormatOptions::kMultiline;
     } else if (name == "newline") {
       const auto text = value.value<std::string>();
       if (!text || (*text != "auto" && *text != "lf" && *text != "crlf")) {

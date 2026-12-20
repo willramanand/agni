@@ -194,7 +194,7 @@ std::string CommentText(const Source& source, const Trivia& trivia) {
 // D206: the first line end outside block comments decides `auto`; no line end
 // means LF.
 FormatOptions::Newline DetectNewline(const Source& source,
-                                      const Syntax& syntax) {
+                                     const Syntax& syntax) {
   for (const auto& trivia : syntax.trivia) {
     size_t end = std::string::npos;
     if (trivia.kind == Trivia::kWhitespace) {
@@ -269,7 +269,7 @@ class Writer {
     if (column_ == 0) {
       Budget(options_.use_tabs ? depth : depth * options_.indent_width);
       output_.append(options_.use_tabs ? depth : depth * options_.indent_width,
-                    options_.use_tabs ? '\t' : ' ');
+                     options_.use_tabs ? '\t' : ' ');
       column_ = depth * options_.indent_width;
     } else if (pending_space_ && !output_.empty() && output_.back() != ' ' &&
                output_.back() != '\t') {
@@ -283,7 +283,7 @@ class Writer {
     line_ends_ = 0;
     const auto newline = text.find_last_of('\n');
     column_ = newline == std::string::npos ? column_ + Columns(text)
-                                          : Columns(text.substr(newline + 1));
+                                           : Columns(text.substr(newline + 1));
   }
   std::string Finish() {
     Line();
@@ -431,7 +431,7 @@ class Formatter {
            context == SyntaxLayout::kIfArm || context == SyntaxLayout::kControl;
   }
   size_t InlineTailWidth(size_t end, size_t limit_end, bool parent_multi,
-                           Role parent_context) const {
+                         Role parent_context) const {
     size_t tail = 0;
     const Item* prev = &items_[end];
     bool saw_comma_or_stop = false;
@@ -495,7 +495,7 @@ class Formatter {
     return tail;
   }
   size_t LogicalClauseWidth(size_t after_op, size_t limit_end,
-                              bool parent_multi) const {
+                            bool parent_multi) const {
     size_t len = 0;
     const Item* prev = nullptr;
     for (size_t k = after_op + 1; k < limit_end; ++k) {
@@ -546,7 +546,7 @@ class Formatter {
   // chain from that `{` to its last `}` fits and every arm is just its value;
   // otherwise every arm breaks.
   void IfChain(size_t first, size_t limit_end, bool parent_multi,
-                Role parent_context) {
+               Role parent_context) {
     std::vector<size_t> arms{first};
     size_t last = closing_[first];
     while (last + 2 < items_.size() && !items_[last + 1].comment &&
@@ -610,8 +610,8 @@ class Formatter {
     if (options_.wrapping == FormatOptions::kPreserve) {
       return NewlineBetween(items_[begin].span.end, items_[end].span.start);
     }
-    return !out_.Fits(*width + InlineTailWidth(end, limit_end, parent_multi,
-                                                parent_context));
+    return !out_.Fits(
+        *width + InlineTailWidth(end, limit_end, parent_multi, parent_context));
   }
   // `[value; count]` takes no trailing comma: its top level holds a `;`.
   bool RepeatLiteral(size_t begin, size_t end) const {
@@ -750,8 +750,7 @@ class Formatter {
       out_.Write(item.text);
       Suffix(i, multi);
       if (options_.wrapping == FormatOptions::kWidth &&
-          LogicalContext(context) &&
-          (item.text == "&&" || item.text == "||") &&
+          LogicalContext(context) && (item.text == "&&" || item.text == "||") &&
           !out_.Fits(1 + LogicalClauseWidth(i, end, multi))) {
         if (!expr_cont) {
           ++out_.depth;
@@ -822,7 +821,7 @@ class Formatter {
     items_.reserve(syntax.layout.tokens.size() + syntax.trivia.size());
     for (const auto& token : syntax.layout.tokens) {
       items_.push_back({token.text, token.span,
-                       syntax.layout.RoleAt(token.span.start), token.kind});
+                        syntax.layout.RoleAt(token.span.start), token.kind});
       items_.back().statement_end =
           std::binary_search(syntax.statement_ends.begin(),
                              syntax.statement_ends.end(), token.span.end);
@@ -831,8 +830,8 @@ class Formatter {
       if (trivia.kind == Trivia::kLineComment ||
           trivia.kind == Trivia::kBlockComment) {
         items_.push_back({CommentText(source, trivia), trivia.span,
-                         SyntaxLayout::kNone, Token::kSymbol, true,
-                         trivia.kind == Trivia::kLineComment});
+                          SyntaxLayout::kNone, Token::kSymbol, true,
+                          trivia.kind == Trivia::kLineComment});
       }
     }
     std::sort(items_.begin(), items_.end(),
@@ -864,7 +863,7 @@ class Formatter {
     Render(0, items_.size(), SyntaxLayout::kNone, true);
     auto text = out_.Finish();
     return source_.text.starts_with("\xef\xbb\xbf") ? "\xef\xbb\xbf" + text
-                                                   : text;
+                                                    : text;
   }
 };
 std::vector<std::string> Signature(const Source& source, const Syntax& syntax) {

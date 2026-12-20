@@ -229,7 +229,7 @@ class Screen {
     saved_ = true;
     if (!enable_terminal_vt(true) ||
         !SetConsoleMode(input_, ENABLE_MOUSE_INPUT | ENABLE_WINDOW_INPUT |
-                                   ENABLE_EXTENDED_FLAGS)) {
+                                    ENABLE_EXTENDED_FLAGS)) {
       return false;
     }
 #else
@@ -601,7 +601,7 @@ MenuResult TerminalMenu(std::string_view color_flag) {
     }
     const Layout view(size, page.first);
     if (dirty && !WriteFrame(view.Draw(page, selected, hover, color,
-                                        resized || clear, guide))) {
+                                       resized || clear, guide))) {
       return {nullptr, 1};
     }
     dirty = false;
@@ -618,7 +618,8 @@ MenuResult TerminalMenu(std::string_view color_flag) {
       clear = dirty = true;
       continue;
     }
-    if (!view.usable || event.key == Key::kIdle || screen.Dimensions() != size) {
+    if (!view.usable || event.key == Key::kIdle ||
+        screen.Dimensions() != size) {
       continue;
     }
     const int before = selected, pointer = hover;

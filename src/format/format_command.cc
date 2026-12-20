@@ -1,5 +1,6 @@
-#include <algorithm>
 #include <stdio.h>
+
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -47,8 +48,8 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 // Shell declarations require the types and macros from windows.h.
-#include <windows.h>  // IWYU pragma: keep
 #include <shellapi.h>
+#include <windows.h>  // IWYU pragma: keep
 #else
 #include <csignal>
 #endif
@@ -158,8 +159,7 @@ void AppendWindowsArg(std::string& packed, const wchar_t* arg) {
 }
 #endif
 
-int RunAgniFormatter(int argc, char** argv,
-                       const std::string* standard_input) {
+int RunAgniFormatter(int argc, char** argv, const std::string* standard_input) {
   std::string packed;
 #ifdef _WIN32
   int count = 0;
@@ -309,8 +309,8 @@ void Report(int code, bool check, const std::vector<FileEdit>& files,
 // Called synchronously before any edit. Reuse the parser's locations on the
 // exact rejected bytes. Do not reopen the file, re-read stdin or apply edits.
 extern "C" void AgniFmtRefused(const uint8_t* name, size_t name_len,
-                                 const uint8_t* data, size_t len,
-                                 uint32_t reason) noexcept {
+                               const uint8_t* data, size_t len,
+                               uint32_t reason) noexcept {
   try {
     std::cerr
         << "FMT0003: source cannot be formatted safely; no edits applied\n";
@@ -467,7 +467,7 @@ int RunFormatter(int argc, char** argv) {
     }
     if (!json && (stdin_mode || has_operand) && engine != "cxx") {
       return RunAgniFormatter(argc, argv,
-                                standard_input ? &*standard_input : nullptr);
+                              standard_input ? &*standard_input : nullptr);
     }
     // Operands: a file is formatted as given (twice is an error); a directory,
     // or no operand at all (the current package), expands to its .agni sources,
