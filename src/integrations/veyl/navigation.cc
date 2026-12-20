@@ -71,7 +71,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
   try {
     auto parsed = TryParseJson(ReadWholeFile(index, 16 * size_t{1024} * 1024));
     if (!parsed.m_Value) {
-      return std::nullopt;
+      return reject("index unavailable, run agni check");
     }
     auto& data = *parsed.m_Value;
     const auto* symbols = data.Get("symbols");
