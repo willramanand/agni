@@ -6,7 +6,11 @@ src/arch_intrinsics.hpp,src/arch_intrinsics.hpp,target,src/target/arch_intrinsic
 src/arena.hpp,src/model/arena.h,model,src/model/arena.h,3,all,,relocate or retain
 src/associated_projection.hpp,src/associated_projection.hpp,sema,src/sema/associated_projection.h,6,all,,relocate or retain
 src/async_checks.hpp,src/async_checks.hpp,sema,src/sema/async_checks.h,6,all,,relocate or retain
-src/async_transform.cpp,src/async_transform.cpp,transform,src/transform/async_transform.cc,6,all,crux_frontend,relocate or retain
+src/async_transform.cpp,src/async_transform.cpp,transform,src/transform/async_transform.cc,6,all,crux_frontend,async transform entry points and recursive frame checks
+src/async_transform.cpp,src/sema/async/AsyncInternal.hpp,transform,src/sema/async/AsyncInternal.hpp,6,all,,shared async transform queries lifting and frame layout declarations
+src/async_transform.cpp,src/sema/async/AsyncQueries.cpp,transform,src/sema/async/AsyncQueries.cpp,6,all,crux_frontend,async await call symbol not_across_await and self-containment queries
+src/async_transform.cpp,src/sema/async/AsyncLifting.cpp,transform,src/sema/async/AsyncLifting.cpp,6,all,crux_frontend,async await lifting and control-flow statement normalization
+src/async_transform.cpp,src/sema/async/AsyncFrame.cpp,transform,src/sema/async/AsyncFrame.cpp,6,all,crux_frontend,async frame slot collection guard checks cancellation and frame layout
 src/bind_c/bind_c.cpp,src/ffi/bind_c/bind_c.cc,ffi/bind_c,src/ffi/bind_c/bind_c.cc,3,all,agni,relocated
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Options.hpp,ffi/bind_c,src/ffi/bind_c/Options.hpp,3,all,,bind-c CLI options and path/identifier helpers
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Options.cpp,ffi/bind_c,src/ffi/bind_c/Options.cpp,3,all,agni,bind-c CLI options and path/identifier helpers
