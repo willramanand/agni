@@ -11,6 +11,7 @@
 
 #include "daemon.hpp"
 #include "driver/daemon_request.h"
+#include "driver/file_attempt.h"
 #include "driver/file_export.h"
 #include "driver/identity_record.h"
 #include "driver/summary_retry.h"

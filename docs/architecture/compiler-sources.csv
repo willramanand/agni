@@ -465,7 +465,8 @@ src/project_main.cpp,src/cli/test_bundle.cc,cli,src/cli/test_bundle.cc,5,all,,ex
 src/project_main.cpp,src/cli/test_bundle.h,cli,src/cli/test_bundle.h,5,all,,extract test bundle
 src/project_main.cpp,src/cli/test_command.cc,cli,src/cli/test_command.cc,5,all,,extract test command
 src/project_main.cpp,src/cli/test_command.h,cli,src/cli/test_command.h,5,all,,extract test command
-src/main.cpp,src/driver/file_session.cc,driver,src/driver/file_session.cc,5,all,,own diagnostics and attempt lifecycle
+src/main.cpp,src/driver/file_attempt.cc,driver,src/driver/file_attempt.cc,5,all,agni_compiler,own diagnostics and attempt lifecycle
+src/main.cpp,src/driver/file_attempt.h,driver,src/driver/file_attempt.h,5,all,,one local or daemon attempt
 src/main.cpp,src/driver/file_session.h,driver,src/driver/file_session.h,5,all,,own diagnostics and attempt lifecycle
 src/main.cpp,src/driver/noop_probe.cc,driver,src/driver/noop_probe.cc,5,all,,gate no-op probes and reuse validated products
 src/main.cpp,src/driver/noop_probe.h,driver,src/driver/noop_probe.h,5,all,,gate no-op probes and reuse validated products

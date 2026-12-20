@@ -1,0 +1,14 @@
+#ifndef AGNI_SRC_DRIVER_FILE_ATTEMPT_H_
+#define AGNI_SRC_DRIVER_FILE_ATTEMPT_H_
+
+namespace crux {
+struct FileExporter;
+enum class FileAttempt;
+
+// Executes once on the frontend stack. Preserve child process exit codes.
+// SummaryStale unwinds this attempt and is handled at the invocation boundary.
+int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
+                   FileAttempt attempt);
+}  // namespace crux
+
+#endif  // AGNI_SRC_DRIVER_FILE_ATTEMPT_H_
