@@ -89,7 +89,8 @@ void TestBatch() {
                 program.units[2]->source == old_second &&
                 program.units[1]->origin.disk_stamp &&
                 program.units[1]->origin.disk_stamp->size == kPlain.size() &&
-                !program.units[1]->origin.read_stat && !program.units[2]->origin.read_stat,
+                !program.units[1]->origin.read_stat &&
+                !program.units[2]->origin.read_stat,
             "rejected batch installed a partial edit");
   };
   reject(first);

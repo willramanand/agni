@@ -11,8 +11,8 @@
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/module.h"
-#include "source/source_origin.h"
 #include "source/source_file.h"
+#include "source/source_origin.h"
 
 namespace crux {
 
