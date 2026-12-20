@@ -5,7 +5,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
+#include <cstdio>
+#include <cstdlib>
+#include <string_view>
 #include <utility>
 
 #include "borrow/undo.h"
@@ -22,12 +24,30 @@ inline uint64_t& borrow_work() {
   thread_local uint64_t units = 0;
   return units;
 }
-// The current body's budget (D52, S2): charge() throws WorkBudgetExceeded once
-// the meter passes it; BorrowChecker::run turns that into E0002. UINT64_MAX
-// outside run() and under scale 0.
+// The current body's budget (D52, S2): charge() sets borrow_abort() to
+// BorrowAbort::work_budget once the meter passes it; BorrowChecker::run turns
+// that into E0002. UINT64_MAX outside run() and under scale 0.
 inline uint64_t& borrow_budget() {
   thread_local uint64_t units = UINT64_MAX;
   return units;
+}
+// Non-throwing abort state for borrow checking: replaces internal
+// WorkBudgetExceeded / AddressedMiss exceptions.
+enum class BorrowAbort : uint8_t { none, work_budget, addressed_miss };
+inline BorrowAbort& borrow_abort() {
+  thread_local BorrowAbort state = BorrowAbort::none;
+  return state;
+}
+inline bool& dovetail_capped() {
+  thread_local bool capped = false;
+  return capped;
+}
+inline bool borrow_aborted() { return borrow_abort() != BorrowAbort::none; }
+inline bool work_stopped() { return borrow_aborted() || dovetail_capped(); }
+[[noreturn]] inline void fatal_borrow_error(std::string_view message) noexcept {
+  std::fwrite(message.data(), 1, message.size(), stderr);
+  std::fputc('\n', stderr);
+  std::abort();
 }
 // D186 (sp6d3): true while the sparse engine runs a body. Its states may keep
 // stale references on a local the holder index dropped (index-only prune,
@@ -44,21 +64,8 @@ inline uint64_t& revive_count() {
   return count;
 }
 // D188 (sp6d3): a loan whose root is outside A (Graph::addressed) under the
-// sparse engine. Thrown past run() to check_body, which reruns the body dense;
-// the borrow checker catches only Stop and WorkBudgetExceeded on the way, so it
-// always reaches check_body.
-struct AddressedMiss : std::exception {
-  const char* what() const noexcept override {
-    return "borrow-check loan root outside the addressed set";
-  }
-};
-// the borrow checker catches only Stop between charge() and run(), so this
-// always reaches run().
-struct WorkBudgetExceeded : std::exception {
-  const char* what() const noexcept override {
-    return "borrow-check work budget exceeded";
-  }
-};
+// sparse engine sets borrow_abort() = BorrowAbort::addressed_miss so check_body
+// reruns the body dense.
 // Calibration (history.md#borrow-stopgap Notes S1, R4a.5, R4a+.7; D144, D445):
 // F bounded by D87 (refusal
 // <= 10 s Debug CPU on every over-budget shape), k = 16 x the legit corpus's
@@ -87,17 +94,12 @@ inline uint64_t work_budget(uint64_t source_bytes, uint64_t scale) {
   return saturating_multiply(base, scale);
 }
 // sp6g3b dovetail (history.md#borrow-sparse sp6 §6): the meter reading at which
-// the current H / C attempt stops (UINT64_MAX = no attempt running). Thrown
-// past it, caught by `dovetail` only.
+// the current H / C attempt stops (UINT64_MAX = no attempt running). Sets
+// dovetail_capped() past it; handled by `dovetail` only.
 inline uint64_t& dovetail_limit() {
   thread_local uint64_t units = UINT64_MAX;
   return units;
 }
-struct DovetailCap : std::exception {
-  const char* what() const noexcept override {
-    return "borrow-check dovetail attempt cap";
-  }
-};
 // sp7 per-site meter (history.md#borrow-sparse Steps sp7): units split by the
 // site that charged them, printed on the forward-work line (reset per body). A
 // `SiteScope` names the site for the calls under it (innermost wins);
@@ -122,10 +124,12 @@ struct SiteScope {
   SiteScope& operator=(const SiteScope&) = delete;
 };
 // D431 (sp7 slice 4): a charge that crosses a running dovetail attempt's limit
-// (<= the budget) books only up to the limit and throws DovetailCap, so a cut
-// attempt pays exactly its cap, not the whole lump it was about to spend (the
-// work after a charge never runs once it throws).
+// (<= the budget) books only up to the limit and sets dovetail_capped(), so a
+// cut attempt pays exactly its cap, not the whole lump it was about to spend.
 inline void charge(uint64_t units) {
+  if (work_stopped()) {
+    return;
+  }
   auto& site = site_units()[static_cast<size_t>(current_site())];
   auto& total = borrow_work();
   const uint64_t limit = dovetail_limit();
@@ -134,12 +138,13 @@ inline void charge(uint64_t units) {
     const uint64_t booked = limit > total ? limit - total : 0;
     site = booked > UINT64_MAX - site ? UINT64_MAX : site + booked;
     total = std::max(total, limit);
-    throw DovetailCap{};
+    dovetail_capped() = true;
+    return;
   }
   site = units > UINT64_MAX - site ? UINT64_MAX : site + units;
   total = next;
   if (total > borrow_budget()) {
-    throw WorkBudgetExceeded{};
+    borrow_abort() = BorrowAbort::work_budget;
   }
 }
 // Runs H and C (same answer, pure but for memo / index fills that are valid
@@ -159,9 +164,16 @@ inline DovetailCounts& dovetail_counts() {
 }
 template <class H, class C>
 auto dovetail(H h_query, C c_query) -> decltype(h_query()) {
+  if (work_stopped()) {
+    return decltype(h_query()){};
+  }
   struct Restore {
     uint64_t limit = dovetail_limit();
-    ~Restore() { dovetail_limit() = limit; }
+    bool capped = std::exchange(dovetail_capped(), false);
+    ~Restore() {
+      dovetail_limit() = limit;
+      dovetail_capped() = dovetail_capped() || capped;
+    }
   } restore;
   for (uint64_t cap = dovetail_first_cap;;
        cap = cap > UINT64_MAX / 2 ? UINT64_MAX : cap * 2) {
@@ -174,17 +186,22 @@ auto dovetail(H h_query, C c_query) -> decltype(h_query()) {
       // it.
       const bool own = end < restore.limit;
       dovetail_limit() = own ? end : restore.limit;
-      try {
-        auto answer =
-            side == 0 ? h_query() : c_query();  // Restore resets the limit
+      dovetail_capped() = false;
+      auto answer = side == 0 ? h_query() : c_query();
+      if (borrow_aborted()) {
+        dovetail_capped() = false;
+        return decltype(h_query()){};
+      }
+      if (!dovetail_capped()) {
         ++(side == 0 ? dovetail_counts().h : dovetail_counts().c);
         return answer;
-      } catch (const DovetailCap&) {
-        if (!own) {
-          throw;  // the outer attempt's cap: cut there, not a turn of this one
-        }
-        dovetail_counts().cut_units += borrow_work() - start;
       }
+      dovetail_capped() = false;
+      if (!own) {
+        dovetail_capped() = true;
+        return decltype(h_query()){};
+      }
+      dovetail_counts().cut_units += borrow_work() - start;
     }
   }
 }
@@ -197,10 +214,14 @@ struct MeterPause {
   borrow_undo::MemoUndoScope undo;
   uint64_t work = borrow_work(), budget = borrow_budget(),
            limit = dovetail_limit();
+  BorrowAbort abort = borrow_abort();
+  bool capped = dovetail_capped();
   std::array<uint64_t, static_cast<size_t>(Site::count)> sites = site_units();
   MeterPause() {
     borrow_budget() = UINT64_MAX;
     dovetail_limit() = UINT64_MAX;
+    borrow_abort() = BorrowAbort::none;
+    dovetail_capped() = false;
   }
   MeterPause(const MeterPause&) = delete;
   MeterPause& operator=(const MeterPause&) = delete;
@@ -209,6 +230,8 @@ struct MeterPause {
     site_units() = sites;
     borrow_budget() = budget;
     dovetail_limit() = limit;
+    borrow_abort() = abort;
+    dovetail_capped() = capped;
   }
 };
 

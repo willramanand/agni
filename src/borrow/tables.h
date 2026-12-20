@@ -160,14 +160,10 @@ struct BorrowTablesSlot {
   BorrowTablesSlot& operator=(const BorrowTablesSlot&) = delete;
   ~BorrowTablesSlot() {
     if (owned) {
-      try {
-        owned->reset();
-        auto& fl = pool();
-        if (fl.size() < 4) {
-          fl.push_back(std::move(owned));
-        }
-      } catch (...) {  // NOLINT(bugprone-empty-catch): destructor must never
-                       // throw; drop table cleanly on OOM.
+      owned->reset();
+      auto& fl = pool();
+      if (fl.size() < 4) {
+        fl.push_back(std::move(owned));
       }
     }
   }

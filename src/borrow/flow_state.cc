@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -74,7 +73,7 @@ bool certain_reference(const Value& value, const Reference& reference) {
     prefix.push_back(reference.at[i++]);
     if (prefix.back() != optional_payload) {
       if (i == reference.at.size()) {
-        throw std::logic_error(
+        fatal_borrow_error(
             "internal error: incomplete carried-reference projection");
       }
       prefix.push_back(reference.at[i++]);

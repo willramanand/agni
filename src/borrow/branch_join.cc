@@ -5,7 +5,6 @@
 #include <iostream>
 #include <optional>
 #include <queue>
-#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -241,6 +240,9 @@ void BorrowChecker::forward(State start) {
   if (oracle_first) {
     ++oracle_runs;
     oracle = oracle_pass(start);
+    if (borrow_aborted()) {
+      return;
+    }
   }
   std::optional<State> initial = std::move(start);
   // Sparse engine (sp6 §4): the worklist below is phase 1, checks off; once it
@@ -269,11 +271,17 @@ void BorrowChecker::forward(State start) {
     bool stale = false;
     std::vector<std::optional<State>> again;
     for (const uint32_t at : order) {
+      if (borrow_aborted()) {
+        return false;
+      }
       if (!entry[at]) {
         continue;
       }
       ++phase2_runs;
       transfer(graph, graph.blocks[at], *entry[at], again);
+      if (borrow_aborted()) {
+        return false;
+      }
       if (again != outs[at]) {
         stale = true;
         outs[at] = std::move(again);
@@ -294,6 +302,9 @@ void BorrowChecker::forward(State start) {
   };
   enqueue(0);
   while (!work.empty() || validate()) {
+    if (borrow_aborted()) {
+      return;
+    }
     if (work.empty()) {
       continue;  // stale outs that fed no successor: the next pass is clean
     }
@@ -329,6 +340,9 @@ void BorrowChecker::forward(State start) {
       initial.reset();
     }
     for (const auto& edge : graph.block_predecessors(at)) {
+      if (borrow_aborted()) {
+        break;
+      }
       ++forward_scans;
       if (edge.index >= outs[edge.from].size() ||
           !outs[edge.from][edge.index]) {
@@ -337,13 +351,20 @@ void BorrowChecker::forward(State start) {
       const auto& out = *outs[edge.from][edge.index];
       joined = joined ? unite(std::move(*joined), out) : out;
     }
-    if (block.loop_head && entry[at] && joined) {
+    if (!borrow_aborted() && block.loop_head && entry[at] && joined) {
       joined = unite(*entry[at], *joined);
     }
     if (join_key()) {
-      ref_regions()->end_join();
+      if (borrow_aborted()) {
+        ref_regions()->abandon_join();
+      } else {
+        ref_regions()->end_join();
+      }
     }
     keyed.reset();
+    if (borrow_aborted()) {
+      return;
+    }
     if (!joined) {
       continue;
     }
@@ -370,13 +391,16 @@ void BorrowChecker::forward(State start) {
     const auto at_succs = graph.block_successors(at);
     forward_steps += block.step_count;
     transfer(graph, block, *entry[at], outs[at]);
+    if (borrow_aborted()) {
+      return;
+    }
     for (size_t i = 0; i < at_succs.size(); ++i) {
       if (outs[at][i]) {
         enqueue(at_succs[i]);
       }
     }
   }
-  if (oracle_first && !oracle.empty()) {
+  if (!borrow_aborted() && oracle_first && !oracle.empty()) {
     oracle_verify(graph, entry, oracle);
   }
   if (oracle_sink) {
@@ -432,23 +456,33 @@ std::vector<std::optional<State>> BorrowChecker::oracle_pass(
       stale_masked() = masked;
     }
   };
+  // Stop-only boundary: source.fail() / recover() still throw Stop until Wave R6.
   try {
     // sp6h: its memo fills (set unions / differences) are taken back with its
     // units.
     const borrow_undo::MemoUndoScope undo;
     const Dense scope_dense(*this, entries);
     forward(std::move(eager));
+    if (borrow_abort() == BorrowAbort::work_budget) {
+      borrow_abort() = BorrowAbort::none;
+      entries.clear();
+    } else if (borrow_abort() == BorrowAbort::addressed_miss) {
+      borrow_abort() = BorrowAbort::none;
+      entries.clear();
+      missed = true;
+    }
   } catch (const Stop&) {
+    if (source.diagnostics.size() > diagnostics &&
+        source.diagnostics.back().code == "E9000") {
+      throw;
+    }
     entries.clear();
-  } catch (const WorkBudgetExceeded&) {
-    entries.clear();
-  } catch (const AddressedMiss&) {
-    // D188: the guard (body_engine) throws before the loan exists, so the
-    // sparse pass would meet the same miss; rethrown after the restore below so
-    // check_body reruns the body dense now, not after a sparse pass over the
-    // oracle's partial state.
-    entries.clear();
-    missed = true;
+    if (borrow_abort() == BorrowAbort::addressed_miss) {
+      borrow_abort() = BorrowAbort::none;
+      missed = true;
+    } else if (borrow_abort() == BorrowAbort::work_budget) {
+      borrow_abort() = BorrowAbort::none;
+    }
   }
   if (!missed) {
     borrow_work() =
@@ -470,13 +504,18 @@ std::vector<std::optional<State>> BorrowChecker::oracle_pass(
                       facts->uses.end());
   }
   if (missed) {
-    throw AddressedMiss{};
+    // D188: record addressed miss after restoring oracle state so check_body
+    // reruns the body dense now, not over the oracle's partial state.
+    borrow_abort() = BorrowAbort::addressed_miss;
+    return entries;
   }
   place_index = std::move(index);
   returned_origins = std::move(origins);
   if (exit_memo.size() != memo_size || exit_memo_ids != memo_ids) {
-    throw std::logic_error(
-        "internal error: the dense oracle pass wrote the exit memo");
+    source.fail(
+        "E9000",
+        "internal error: the dense oracle pass wrote the exit memo",
+        function.span);
   }
   oracle_loans =
       std::min(oracle_loans, loan_mark);  // a later forward() keeps the marks
@@ -490,10 +529,12 @@ void BorrowChecker::oracle_verify(
     const std::vector<std::optional<State>>& oracle) {
   MeterPause pause;
   auto fail = [&](uint32_t at, int id) {
-    throw std::logic_error(
+    source.fail(
+        "E9000",
         "internal error: sparse engine differs from the dense oracle "
         "at block " +
-        std::to_string(at) + " for symbol " + std::to_string(id));
+            std::to_string(at) + " for symbol " + std::to_string(id),
+        function.span);
   };
   // Field by field (a Local copy per check cost more than the passes): every
   // Local and Value field, references materialized.
@@ -592,6 +633,9 @@ void BorrowChecker::analyse() {
     function.replacement_calls.clear();
   }
   compute_liveness();
+  if (borrow_aborted()) {
+    return;
+  }
   State state;
   carried_parameters.clear();
   carried_nested.clear();
@@ -600,6 +644,9 @@ void BorrowChecker::analyse() {
   returned_input_of.clear();
   generic_results.storage(function.result);
   for (size_t index = 0; index < function.parameters.size(); ++index) {
+    if (borrow_aborted()) {
+      return;
+    }
     const auto& parameter = function.parameters[index];
     generic_results.storage(parameter.type);
     parameter_roots[Root::parameter(parameter.symbol)] = index;
@@ -690,6 +737,9 @@ void BorrowChecker::analyse() {
     }
   }
   forward(std::move(state));
+  if (borrow_aborted()) {
+    return;
+  }
   if (liveness_work_report()) {
     std::cerr
         << "forward-work " << function.name << " runs=" << forward_runs

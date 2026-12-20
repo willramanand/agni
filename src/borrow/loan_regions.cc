@@ -2,7 +2,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <stdexcept>
 #include <unordered_set>
 #include <vector>
 
@@ -46,9 +45,11 @@ BorrowChecker::Live BorrowChecker::active(
     state.for_each_local([&](int id, const Local& local) {
       if (!local.value.references.empty() && !state.borrowers().contains(id) &&
           (engine != Agni::Borrow::Engine::Sparse || liveness->addressed(id))) {
-        throw std::logic_error(
+        source.fail(
+            "E9000",
             "internal error: a reference holder is missing from the holder "
-            "index");
+            "index",
+            function.span);
       }
     });
   }
@@ -77,6 +78,9 @@ BorrowChecker::Live BorrowChecker::active(
 }
 
 IdSet BorrowChecker::permits_of(const RefSet& refs) {
+  if (work_stopped()) {
+    return {};
+  }
   SiteScope site_scope(Site::region);
   const RefRegions::Handle region = refs.region();
   if (!region) {
@@ -87,9 +91,15 @@ IdSet BorrowChecker::permits_of(const RefSet& refs) {
   if (found != permit_memo.end() &&
       found->second.generation == region->generation) {
     charge(1);
+    if (work_stopped()) {
+      return {};
+    }
     result = found->second.permits;
   } else {
     result = permit_fold(region);
+    if (work_stopped()) {
+      return {};
+    }
     if (policy.m_Fault == Agni::Borrow::Fault::PermitFold) {
       result.insert(INT32_MAX);  // no body reaches that loan id
     }
@@ -103,9 +113,11 @@ IdSet BorrowChecker::permits_of(const RefSet& refs) {
       scan.merge(reference.permits);
     }
     if (scan != result) {
-      throw std::logic_error(
+      source.fail(
+          "E9000",
           "internal error: the permit fold differs from the per-reference "
-          "scan");
+          "scan",
+          function.span);
     }
   }
   return result;
@@ -113,6 +125,9 @@ IdSet BorrowChecker::permits_of(const RefSet& refs) {
 
 IdSet BorrowChecker::permit_fold(RefRegions::Handle region) {
   charge(1);
+  if (work_stopped()) {
+    return {};
+  }
   return region_table.fold<IdSet>(
       region,
       [this](RefRegions::Handle at) -> const IdSet* {
@@ -129,12 +144,19 @@ IdSet BorrowChecker::permit_fold(RefRegions::Handle region) {
       [](const LoanSet& base) {
         IdSet permits;
         for (const auto& reference : base) {
+          if (work_stopped()) {
+            return permits;
+          }
           charge(1);
+          if (work_stopped()) {
+            return permits;
+          }
           permits.merge(reference.permits);
         }
         return permits;
       },
-      [](IdSet& into, const IdSet& from) { into.merge(from); });
+      [](IdSet& into, const IdSet& from) { into.merge(from); }, false,
+      work_stopped);
 }
 
 EscapeSummary BorrowChecker::escape_explicit(const LoanSet& refs) {
@@ -194,14 +216,19 @@ EscapeSummary BorrowChecker::escape_of(const RefSet& refs) {
           escape_memo[at] = {at->generation, scope_version, value};
         },
         [this](const LoanSet& base) { return escape_explicit(base); },
-        join_escape);
+        join_escape, false, work_stopped);
+  }
+  if (work_stopped()) {
+    return {};
   }
   if (sparse_crosscheck()) {
     MeterPause pause;
     if (summary != escape_explicit(refs.check())) {
-      throw std::logic_error(
+      source.fail(
+          "E9000",
           "internal error: the escape summary differs from the per-reference "
-          "scan");
+          "scan",
+          function.span);
     }
   }
   return summary;
@@ -209,47 +236,75 @@ EscapeSummary BorrowChecker::escape_of(const RefSet& refs) {
 
 IdSet BorrowChecker::active_h(const State& state, int ignore_local,
                               std::optional<size_t> held_limit) {
+  if (work_stopped()) {
+    return {};
+  }
   IdSet all;
   charge(1 + state.borrowers().size() + state.deferred().size());
+  if (work_stopped()) {
+    return {};
+  }
   for (const int id : state.borrowers()) {
+    if (work_stopped()) {
+      return {};
+    }
     const auto* local = state.local(id);
     if (!local || id == ignore_local || local->status == Local::Moved) {
       continue;
     }
     all.merge(permits_of(local->value.references));
   }
+  if (work_stopped()) {
+    return {};
+  }
   if (close_check()) {
     state.for_each_local([&](int id, const Local& local) {
       if (!local.value.references.empty() && !state.borrowers().contains(id) &&
           liveness->addressed(id)) {
-        throw std::logic_error(
+        source.fail(
+            "E9000",
             "internal error: a reference holder is missing from the holder "
-            "index");
+            "index",
+            function.span);
       }
     });
   }
   for (const auto& action : state.deferred()) {
     for (const auto& value : action.arguments) {
+      if (work_stopped()) {
+        return {};
+      }
       all.merge(permits_of(value.references));
     }
   }
   for (size_t i = 0; i < std::min(state.held().size(),
                                   held_limit.value_or(state.held().size()));
        ++i) {
+    if (work_stopped()) {
+      return {};
+    }
     const auto& held = state.held()[i];
     if (!held.value) {
       charge(1);
+      if (work_stopped()) {
+        return {};
+      }
       all.merge(held.reference.permits);
       continue;
     }
     all.merge(permits_of(held.value->references));
   }
+  if (work_stopped()) {
+    return {};
+  }
   if (sparse_crosscheck() && [&] {
         MeterPause pause;
         return all != active(state, ignore_local, held_limit).all;
       }()) {
-    throw std::logic_error(
-        "internal error: the H query differs from the explicit live loans");
+    source.fail(
+        "E9000",
+        "internal error: the H query differs from the explicit live loans",
+        function.span);
   }
   return all;
 }
@@ -299,9 +354,11 @@ void BorrowChecker::check_holder_index(const State& state,
   const RefRegions* table = ref_regions();
   auto listed = [&](RefRegions::Handle region, int key) {
     if (region && !table->lists_holder(region, key)) {
-      throw std::logic_error(
+      source.fail(
+          "E9000",
           "internal error: a live holder is missing from the region holders "
-          "index");
+          "index",
+          function.span);
     }
   };
   for (const int id : state.borrowers()) {
@@ -375,6 +432,9 @@ IdSet BorrowChecker::live_c(const std::vector<int>& candidates,
   std::unordered_set<int> closure(candidates.begin(), candidates.end());
   std::vector<int> loans_to_visit(candidates.begin(), candidates.end());
   while (!loans_to_visit.empty()) {
+    if (work_stopped()) {
+      return {};
+    }
     const int loan = loans_to_visit.back();
     loans_to_visit.pop_back();
     charge(1);
@@ -392,6 +452,9 @@ IdSet BorrowChecker::live_c(const std::vector<int>& candidates,
   }
   std::unordered_set<RefRegions::Handle> seen;
   while (!stack.empty() && live.size() < wanted.size()) {
+    if (work_stopped()) {
+      return {};
+    }
     const RefRegions::Handle at = stack.back();
     stack.pop_back();
     if (!seen.insert(at).second) {
@@ -418,7 +481,13 @@ IdSet BorrowChecker::active_c(const Access& place, bool write,
   }
   std::vector<int> candidates;
   for (const int id : root->second) {
+    if (work_stopped()) {
+      return {};
+    }
     charge(1);
+    if (work_stopped()) {
+      return {};
+    }
     if (!place.permits.contains(id) && conflicting(place, write, id)) {
       candidates.push_back(id);
     }
@@ -441,6 +510,9 @@ const Loan* BorrowChecker::outliving_c(const State& state, int level,
   }
   std::vector<int> candidates;
   for (const Root& closing : roots) {
+    if (work_stopped()) {
+      return nullptr;
+    }
     const auto root = loans_by_root.find(closing);
     const auto declared = root_scopes.find(closing);
     if (root == loans_by_root.end() || declared == root_scopes.end() ||

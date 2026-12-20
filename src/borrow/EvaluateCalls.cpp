@@ -4,7 +4,6 @@
 #include <iterator>
 #include <limits>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -576,8 +575,10 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
                         }());
       if (scan && h_side()) {
         defer_scan(argument.references.check(), arg->span);
-        throw std::logic_error(
-            "internal error: the replay of a defer check raised nothing");
+        source.fail(
+            "E9000",
+            "internal error: the replay of a defer check raised nothing",
+            arg->span);
       }
       defer_scan(scan ? argument.references.check() : no_loans(),
                  arg->span);

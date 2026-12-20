@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -83,8 +82,10 @@ void BorrowChecker::result_paths(const Type& type, Projection prefix,
       }
     }
   } else {
-    throw std::logic_error(
-        "internal error: indirect result storage reached value analysis");
+    source.fail(
+        "E9000",
+        "internal error: indirect result storage reached value analysis",
+        function.span);
   }
 }
 
@@ -444,9 +445,11 @@ void BorrowChecker::check_results(const State& state, Span span,
     state.for_each_local([&](int id, const Local& local) {
       ++locals;
       if (!local.pending_results.empty() && !state.pending().contains(id)) {
-        throw std::logic_error(
+        source.fail(
+            "E9000",
             "internal error: a local with pending results is missing from the "
-            "index");
+            "index",
+            span);
       }
     });
     end_locals = std::max(end_locals, locals);

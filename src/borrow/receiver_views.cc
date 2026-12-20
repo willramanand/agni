@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -508,9 +507,11 @@ void infer_receiver_views(Program& program, const ReceiverViewLookup& lookup,
       scan_unit(oi);
       return true;
     });
-    for (const auto& err : errors) {
-      if (err) {
-        std::rethrow_exception(err);
+    if (std::ranges::any_of(
+            errors, [](const auto& err) { return err != nullptr; })) {
+      for (size_t oi = 0; oi < order.size(); ++oi) {
+        per_unit[oi].clear();
+        scan_unit(oi);
       }
     }
   } else {

@@ -5,13 +5,13 @@
 #include <cstdint>
 #include <iterator>
 #include <map>
-#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "borrow/cfg.h"
+#include "borrow/work.h"
 
 namespace crux::borrow_ssa {
 namespace {
@@ -20,7 +20,7 @@ constexpr uint32_t exit_block = 1;
 
 uint32_t checked(size_t value) {
   if (value >= none) {
-    throw std::length_error(
+    crux::borrow_internal::fatal_borrow_error(
         "internal error: borrow liveness tables exceed 32-bit ids");
   }
   return static_cast<uint32_t>(value);
@@ -97,7 +97,7 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
       }
     }
     if (find(preds[0]) == h) {
-      throw std::logic_error(
+      crux::borrow_internal::fatal_borrow_error(
           "internal error: irreducible loop in the borrow CFG");
     }
   }
@@ -760,8 +760,8 @@ bool Liveness::dominates(uint32_t a, uint32_t b) const {
 
 void Liveness::check() const {
   auto fail = [](const char* what) {
-    throw std::logic_error(std::string("internal error: borrow liveness: ") +
-                           what);
+    crux::borrow_internal::fatal_borrow_error(
+        std::string("internal error: borrow liveness: ") + what);
   };
   const auto& blocks = graph.blocks;
   std::vector<uint32_t> stamp(symbol_ids.size(), none);

@@ -59,10 +59,13 @@ void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {
     Mask& operator=(const Mask&) = delete;
     ~Mask() { stale_masked() = saved; }
   } scope_mask(engine == Agni::Borrow::Engine::Sparse);
-  try {
-    analyse();
-    generic_results.publish(source);
-  } catch (const WorkBudgetExceeded&) {
+  borrow_abort() = BorrowAbort::none;
+  analyse();
+  if (borrow_abort() == BorrowAbort::addressed_miss) {
+    return;
+  }
+  if (borrow_abort() == BorrowAbort::work_budget) {
+    borrow_abort() = BorrowAbort::none;
     source.fail(
         "E0002",
         "borrow analysis of '" + function.name + "' exceeds its work budget (" +
@@ -71,6 +74,7 @@ void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {
             " source bytes); split the function or pass --borrow-work-scale 0",
         function.span);
   }
+  generic_results.publish(source);
   // Only reached when analyse() returned (every error throws Stop out of
   // run()), so the fault hits exactly the bodies analyse() raised nothing on; a
   // rejected body keeps its own error. Raising it before analyse() would leave

@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -200,8 +199,10 @@ void BorrowChecker::borrow_paths(
       borrow_paths(fields[f].type, std::move(field), paths);
     }
   } else {
-    throw std::logic_error(
-        "internal error: unsupported borrowed aggregate reached analysis");
+    source.fail(
+        "E9000",
+        "internal error: unsupported borrowed aggregate reached analysis",
+        function.span);
   }
 }
 
@@ -232,8 +233,10 @@ const Type& BorrowChecker::reference_type(const Type& type,
       const auto& variants = program.enumerations->at(current->name)->variants;
       if (path[i] >= variants.size() ||
           path[i + 1] >= variants[path[i]].fields.size()) {
-        throw std::logic_error(
-            "internal error: invalid carried-reference type projection");
+        source.fail(
+            "E9000",
+            "internal error: invalid carried-reference type projection",
+            function.span);
       }
       current = &variants[path[i]].fields[path[i + 1]].type;
       i += 2;
@@ -243,8 +246,10 @@ const Type& BorrowChecker::reference_type(const Type& type,
       current = &program.structures->at(current->name)->fields[path[i]].type;
       ++i;
     } else {
-      throw std::logic_error(
-          "internal error: invalid carried-reference type projection");
+      source.fail(
+          "E9000",
+          "internal error: invalid carried-reference type projection",
+          function.span);
     }
   }
   while (current->form == Type::Array) {
@@ -253,8 +258,10 @@ const Type& BorrowChecker::reference_type(const Type& type,
   // DF.3a: a `ref T` value's opaque loan ends at the parameter type (no
   // referent).
   if (!current->reference() && !current->borrow_parameter()) {
-    throw std::logic_error(
-        "internal error: carried-reference projection is not a reference");
+    source.fail(
+        "E9000",
+        "internal error: carried-reference projection is not a reference",
+        function.span);
   }
   return *current;
 }
@@ -389,8 +396,10 @@ bool BorrowChecker::available(const Type& type, Value& value, Projection prefix,
     }
     return exists;
   }
-  throw std::logic_error(
-      "internal error: unsupported borrowed-value availability");
+  source.fail(
+      "E9000",
+      "internal error: unsupported borrowed-value availability",
+      function.span);
 }
 
 void BorrowChecker::filter_results(Value& value) const {
@@ -538,8 +547,10 @@ void BorrowChecker::verify_return(const Value& value, Span span) {
     verify_split_return(value, parameter, name, span);
   }
   if (sparse) {
-    throw std::logic_error(
-        "internal error: the replay of a return check raised nothing");
+    source.fail(
+        "E9000",
+        "internal error: the replay of a return check raised nothing",
+        span);
   }
 }
 

@@ -2,8 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <stdexcept>
 #include <vector>
+
+#include "borrow/work.h"
 
 namespace crux::borrow_place {
 
@@ -21,7 +22,8 @@ uint32_t PlaceIndex::add_loan(Root root, const std::vector<size_t>& fields,
     const uint32_t next = child(at, label);
     if (next == UINT32_MAX) {
       if (nodes.size() >= UINT32_MAX) {
-        throw std::length_error("internal error: borrow place index exhausted");
+        crux::borrow_internal::fatal_borrow_error(
+            "internal error: borrow place index exhausted");
       }
       const auto id = static_cast<uint32_t>(nodes.size());
       edges.emplace(Edge{at, label}, id);

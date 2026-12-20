@@ -2,7 +2,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <stdexcept>
 #include <vector>
 
 #include "borrow/engine.h"
@@ -62,8 +61,10 @@ void BorrowChecker::exit_drop(const State& state, uint32_t h, uint32_t c,
       }
     }
     if (!(explicit_dead == dead)) {
-      throw std::logic_error(
-          "internal error: exit memo differs from the explicit drops");
+      source.fail(
+          "E9000",
+          "internal error: exit memo differs from the explicit drops",
+          function.span);
     }
   }
   if (dead.empty()) {
@@ -159,8 +160,10 @@ void BorrowChecker::prune(State& state, uint32_t point) {
       const auto* local = state.local(id);
       if (local && !local->value.references.empty() &&
           !liveness->live(id, point)) {
-        throw std::logic_error("internal error: prune kept a dead holder: " +
-                               root_name(local_root(id)));
+        source.fail("E9000",
+                    "internal error: prune kept a dead holder: " +
+                        root_name(local_root(id)),
+                    function.span);
       }
     }
   }
@@ -169,7 +172,7 @@ void BorrowChecker::prune(State& state, uint32_t point) {
 void BorrowChecker::close(State& state, int level, const int* symbols,
                           size_t count) {
   SiteScope site_scope(Site::version);
-  if (!state.reachable()) {
+  if (borrow_aborted() || !state.reachable()) {
     return;
   }
   state.drop_deferred_if(
@@ -234,9 +237,11 @@ void BorrowChecker::close(State& state, int level, const int* symbols,
       // close C.
       MeterPause pause;
       if (outliving_c(state, level, closing) != nullptr) {
-        throw std::logic_error(
+        source.fail(
+            "E9000",
             "internal error: the close C query differs from the "
-            "no-loan shortcut (outliving loan)");
+            "no-loan shortcut (outliving loan)",
+            function.span);
       }
     }
     return;
@@ -267,10 +272,12 @@ void BorrowChecker::close_check_scan(const State& state, int level,
                    // E0204
       }
     }
-    throw std::logic_error(
+    source.fail(
+        "E9000",
         "internal error: scope close skipped a loan that outlives its storage "
         "(root '" +
-        root_name(loan.path.root) + "')");
+            root_name(loan.path.root) + "')",
+        function.span);
   }
 }
 
@@ -278,7 +285,13 @@ const Loan* BorrowChecker::outliving_loan(const State& state, int level,
                                           const std::vector<Root>& closing) {
   auto h_query = [&]() -> const Loan* {
     for (const int id : h_side() ? active_h(state) : active(state).all) {
+      if (work_stopped()) {
+        return nullptr;
+      }
       charge(1);
+      if (work_stopped()) {
+        return nullptr;
+      }
       const auto& loan = loans.at(static_cast<size_t>(id));
       auto root = root_scopes.find(loan.path.root);
       if (root != root_scopes.end() && root->second >= level) {
@@ -293,12 +306,17 @@ const Loan* BorrowChecker::outliving_loan(const State& state, int level,
   // sp6g3b: H and C dovetailed, the first done decides.
   const Loan* found =
       dovetail(h_query, [&] { return outliving_c(state, level, closing); });
+  if (borrow_aborted()) {
+    return nullptr;
+  }
   if (sparse_crosscheck()) {
     MeterPause pause;
     if (h_query() != found || outliving_c(state, level, closing) != found) {
-      throw std::logic_error(
+      source.fail(
+          "E9000",
           "internal error: the close C query differs from the H query "
-          "(outliving loan)");
+          "(outliving loan)",
+          function.span);
     }
   }
   return found;

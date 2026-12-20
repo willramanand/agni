@@ -15,13 +15,13 @@
 #include <deque>
 #include <functional>
 #include <iterator>
-#include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "borrow/undo.h"
+#include "borrow/work.h"
 
 namespace crux::borrow_place {
 
@@ -72,7 +72,7 @@ class SetPool {
   uint64_t size(Id id) const { return nodes[id].size; }
   Id leaf(int key, std::vector<Item> bucket) {
     if (key < 0) {
-      throw std::logic_error(
+      crux::borrow_internal::fatal_borrow_error(
           "internal error: negative key in an interned borrow set");
     }
     Node candidate;
@@ -256,7 +256,7 @@ class SetPool {
   }
   Id intern(Node candidate) {
     if (nodes.size() >= UINT32_MAX) {
-      throw std::length_error(
+      crux::borrow_internal::fatal_borrow_error(
           "internal error: interned borrow set ids exhausted");
     }
     nodes.push_back(std::move(candidate));

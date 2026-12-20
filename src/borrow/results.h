@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "associated_projection.hpp"
+#include "borrow/work.h"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/recovery.h"
 #include "model/ast.h"
@@ -590,7 +591,13 @@ inline void validate(Program& program, const std::vector<Edges>& units,
     }
   };
   for (const auto& edges : units) {
+    if (borrow_internal::borrow_aborted()) {
+      return;
+    }
     for (const auto& edge : edges) {
+      if (borrow_internal::borrow_aborted()) {
+        return;
+      }
       const auto& call = *edge.call->instance_call;
       const auto index =
           static_cast<size_t>(edge.callee - call.generic->generics.data());
@@ -609,6 +616,9 @@ inline void validate(Program& program, const std::vector<Edges>& units,
     }
   }
   while (!shared.empty()) {
+    if (borrow_internal::borrow_aborted()) {
+      return;
+    }
     const auto* use = shared.front();
     shared.pop_front();
     charge(1);
@@ -639,6 +649,9 @@ inline void validate(Program& program, const std::vector<Edges>& units,
       std::tuple<const Edge*, const GenericParam*, std::string, std::string>>
       visited;
   while (!work.empty()) {
+    if (borrow_internal::borrow_aborted()) {
+      return;
+    }
     auto [use, requirement] = std::move(work.front());
     work.pop_front();
     charge(1 + requirement.name.size());
@@ -730,6 +743,9 @@ inline void validate(Program& program, const std::vector<Edges>& units,
     } else {
       propagate(actual, nullptr, 0);
     }
+  }
+  if (borrow_internal::borrow_aborted()) {
+    return;
   }
   for (const size_t u : program.order) {
     auto& source = *program.units[u]->source;

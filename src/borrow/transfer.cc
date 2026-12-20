@@ -2,7 +2,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -32,6 +31,9 @@ namespace crux::borrow_internal {
 void BorrowChecker::simple(const Stmt& st, State& state,
                            State::HeldResults outer) {
   FullExprScope full_expr(*this);
+  if (borrow_aborted()) {
+    return;
+  }
   switch (st.kind) {
     case Stmt::Binding: {
       generic_results.storage(st.type);
@@ -412,8 +414,10 @@ void BorrowChecker::simple(const Stmt& st, State& state,
       // ForwardBuilder.
       break;
     default:
-      throw std::logic_error(
-          "internal error: control flow reached a simple statement");
+      source.fail(
+          "E9000",
+          "internal error: control flow reached a simple statement",
+          st.span);
   }
   if (!state.reachable()) {
     return;
@@ -442,10 +446,12 @@ void BorrowChecker::static_defs_check(uint32_t block, size_t index,
         step_defs->contains(block, index, id)) {
       continue;
     }
-    throw std::logic_error("internal error: static defs miss symbol " +
-                           std::to_string(id) + " (block " +
-                           std::to_string(block) + ", step " +
-                           std::to_string(index) + ")");
+    source.fail("E9000",
+                "internal error: static defs miss symbol " +
+                    std::to_string(id) + " (block " +
+                    std::to_string(block) + ", step " +
+                    std::to_string(index) + ")",
+                function.span);
   }
 }
 
@@ -482,6 +488,9 @@ void BorrowChecker::transfer(const borrow_cfg::Forward& graph,
   };
   auto defs_check = [&] { static_defs_check(block_at, step_index, mark); };
   for (size_t index = 0; index < steps.size(); ++index) {
+    if (borrow_aborted()) {
+      return;
+    }
     const auto& step = steps[index];
     if (!state.reachable()) {
       return;

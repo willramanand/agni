@@ -9,7 +9,6 @@
 #include <iterator>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -356,16 +355,14 @@ class Locals {
   const Local& at(int key) const {
     const Local* local = find(key);
     if (!local) {
-      throw std::out_of_range(
-          "internal error: missing local in borrow checking");
+      fatal_borrow_error("internal error: missing local in borrow checking");
     }
     return *local;
   }
   // Mutable access: copies the shared path and leaf first.
   Local& at(int key) {
     if (!contains(key)) {
-      throw std::out_of_range(
-          "internal error: missing local in borrow checking");
+      fatal_borrow_error("internal error: missing local in borrow checking");
     }
     std::shared_ptr<Node>* node = &root;
     for (int level = height - 1; level >= 0; --level) {
@@ -379,7 +376,7 @@ class Locals {
   }
   void set(int key, Local local) {
     if (key < 0) {
-      throw std::logic_error(
+      fatal_borrow_error(
           "internal error: negative local symbol in borrow checking");
     }
     grow(height_for(key));

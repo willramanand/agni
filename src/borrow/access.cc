@@ -2,7 +2,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -49,7 +48,8 @@ void BorrowChecker::add_loan(Loan loan, bool signature) {
               function.name + "'",
           loan.span);
     }
-    throw AddressedMiss{};
+    borrow_abort() = BorrowAbort::addressed_miss;
+    return;
   }
   place_index.add_loan(loan.path.root, loan.path.fields, loan.mut);
   if (body_engine ==
@@ -82,7 +82,7 @@ bool BorrowChecker::conflicting(const Access& place, bool write, int id) const {
 void BorrowChecker::access(const Access& place, bool write, const State& state,
                            Span span, const Expr* site,
                            const Expr* destination) {
-  if (!state.reachable() || !region_checks) {
+  if (borrow_aborted() || !state.reachable() || !region_checks) {
     return;
   }
   if (place_index.overlapping(place.path.root, place.path.fields, !write) ==
@@ -97,7 +97,13 @@ void BorrowChecker::access(const Access& place, bool write, const State& state,
     auto h_query = [&] {
       for (const int id : active_h(state, place.ignore_local, place.held_limit)
                               .minus(place.permits)) {
+        if (work_stopped()) {
+          return false;
+        }
         charge(1);
+        if (work_stopped()) {
+          return false;
+        }
         if (conflicting(place, write, id)) {
           return true;
         }
@@ -107,13 +113,18 @@ void BorrowChecker::access(const Access& place, bool write, const State& state,
     // sp6g3b: H and C dovetailed, the first done decides.
     const bool hit = dovetail(
         h_query, [&] { return !active_c(place, write, state).empty(); });
+    if (borrow_aborted()) {
+      return;
+    }
     if (sparse_crosscheck()) {
       MeterPause pause;
       const IdSet c_side = active_c(place, write, state);
       if (h_query() != hit) {
-        throw std::logic_error(
+        source.fail(
+            "E9000",
             "internal error: the dovetail answer differs from the H query "
-            "(access)");
+            "(access)",
+            span);
       }
       IdSet expected;
       for (const int id : active(state, place.ignore_local, place.held_limit)
@@ -123,17 +134,21 @@ void BorrowChecker::access(const Access& place, bool write, const State& state,
         }
       }
       if (c_side != expected || c_side.empty() == hit) {
-        throw std::logic_error(
+        source.fail(
+            "E9000",
             "internal error: the C query differs from the explicit conflicting "
-            "loans");
+            "loans",
+            span);
       }
     }
     if (!hit) {
       return;
     }
     access_explicit(place, write, state, span, site, destination);
-    throw std::logic_error(
-        "internal error: the replay of an access conflict raised nothing");
+    source.fail(
+        "E9000",
+        "internal error: the replay of an access conflict raised nothing",
+        span);
   }
   access_explicit(place, write, state, span, site, destination);
 }
@@ -490,6 +505,9 @@ void BorrowChecker::receiver_contract(Diagnostic& diagnostic,
 
 Reference BorrowChecker::borrow(const Expr& point, const Access& place,
                                 bool mut, State& state, bool check) {
+  if (borrow_aborted()) {
+    return {0, {}};
+  }
   if (mut && !place.mut) {
     diagnostic_rules::fail(
         source, diagnostic_rules::shared_source, point.span,
@@ -518,11 +536,17 @@ Reference BorrowChecker::borrow(const Expr& point, const Access& place,
   }
   if (check) {
     access(place, mut, state, point.span, &point);
+    if (borrow_aborted()) {
+      return {0, {}};
+    }
   }
   if (found == by_path.end()) {
     // The sparse addressed check can stop the oracle pass. Publish an id only
     // after its loan exists, since the checking pass reuses this table.
     add_loan({place.path, mut, point.span, place.handle_read});
+    if (borrow_aborted()) {
+      return {0, {}};
+    }
     by_path[std::move(key)] = id;
     if (oracle_loans != SIZE_MAX) {
       oracle_indexed.resize(loans.size() - oracle_loans, true);
@@ -542,6 +566,9 @@ Reference BorrowChecker::borrow(const Expr& point, const Access& place,
   // filters), one unit per parent.
   for (const int parent :
        body_engine == Agni::Borrow::Engine::Sparse ? place.parents : IdSet()) {
+    if (borrow_aborted()) {
+      return {0, {}};
+    }
     charge(1);
     if (parent != id && policy.m_Fault != Agni::Borrow::Fault::Edges &&
         child_edges
@@ -584,9 +611,11 @@ void BorrowChecker::check_permits_closure(const Reference& reference) {
       }
     }
     if (!found) {
-      throw std::logic_error(
+      source.fail(
+          "E9000",
           "internal error: a reference permits a loan that is not "
-          "its own or an ancestor of it (I7 permits)");
+          "its own or an ancestor of it (I7 permits)",
+          function.span);
     }
   }
 }

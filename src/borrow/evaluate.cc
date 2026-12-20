@@ -2,7 +2,6 @@
 #include <cstddef>
 #include <iterator>
 #include <optional>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -30,6 +29,9 @@ Value BorrowChecker::expression(const Expr& e, State& state, bool inspect) {
   if (e.type.form == Type::Array) {
     generic_results.storage(e.type);
   }
+  if (borrow_aborted()) {
+    return unknown(e.type);
+  }
   size_t held = state.held().size();
   auto held_results = state.held_results();
   auto value = evaluate(e, state, inspect);
@@ -39,8 +41,8 @@ Value BorrowChecker::expression(const Expr& e, State& state, bool inspect) {
     return value;
   }
   if (state.held().size() < held) {
-    throw std::logic_error(
-        "internal error: borrowing temporary stack imbalance");
+    source.fail("E9000",
+                "internal error: borrowing temporary stack imbalance", e.span);
   }
   state.truncate_held(held);
   if (!inspect && !value.results.empty()) {
@@ -231,9 +233,11 @@ Value BorrowChecker::evaluate(const Expr& e, State& state, bool inspect) {
           }
         }
         if (scan && h_side()) {
-          throw std::logic_error(
+          source.fail(
+              "E9000",
               "internal error: the replay of a match result check raised "
-              "nothing");
+              "nothing",
+              arm->span);
         }
         close(branch, scope, arm_locals.data(), arm_locals.size());
         --scope;
@@ -286,8 +290,8 @@ Value BorrowChecker::evaluate(const Expr& e, State& state, bool inspect) {
       }
       const auto* found = state.local(e.symbol);
       if (!found) {
-        throw std::logic_error(
-            "internal error: missing local in borrow checking");
+        source.fail("E9000",
+                    "internal error: missing local in borrow checking", e.span);
       }
       require_ready(*found, e.span);
       // R3d.6 facts hook (D282): a holder read keeps its loans live.

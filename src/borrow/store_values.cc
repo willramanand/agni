@@ -1,5 +1,4 @@
 #include <cstddef>
-#include <stdexcept>
 #include <utility>
 
 #include "borrow/engine.h"
@@ -37,8 +36,10 @@ void BorrowChecker::store(State& state, int id, Type type, Value value,
                    close_fault_store == span.start)) {
         store_scan(value.references.check(), level, span, temp_store);
         if (!temp_store || summary.max_scope > level) {
-          throw std::logic_error(
-              "internal error: the replay of a store check raised nothing");
+          source.fail(
+              "E9000",
+              "internal error: the replay of a store check raised nothing",
+              span);
         }
       }
     }

@@ -8,7 +8,6 @@
 #include <iterator>
 #include <map>
 #include <optional>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -16,6 +15,7 @@
 #include "borrow/place_index.h"
 #include "borrow/places.h"
 #include "borrow/sparse.h"
+#include "borrow/work.h"
 #include "source/span.h"
 
 namespace crux {
@@ -33,7 +33,7 @@ inline borrow_place::IdPool*& id_pool() {
 }
 inline borrow_place::IdPool& ids() {
   if (!id_pool()) {
-    throw std::logic_error(
+    fatal_borrow_error(
         "internal error: interned id set used outside a borrow-check run");
   }
   return *id_pool();
@@ -135,7 +135,7 @@ inline LoanPool*& loan_pool() {
 }
 inline LoanPool& loan_sets() {
   if (!loan_pool()) {
-    throw std::logic_error(
+    fatal_borrow_error(
         "internal error: interned loan set used outside a borrow-check run");
   }
   return *loan_pool();
@@ -271,7 +271,7 @@ class RefSet {
     const bool on = CurrentRegions().crosscheck;
     const RefRegions* table = ref_regions();
     if (on && region_ && table && !table->holds_loans(region_)) {
-      throw std::logic_error(
+      fatal_borrow_error(
           "internal error: a non-null loan region holds no loans");
     }
   }

@@ -341,7 +341,10 @@ class Regions {
   // generation) stays exact.
   template <class V, class Hit, class Put, class Leaf, class Join>
   V fold(Handle region, Hit&& hit, Put&& put, Leaf&& leaf, Join&& join,
-         bool stop_fixed = false) const {
+         bool stop_fixed = false, bool (*stopped)() = nullptr) const {
+    if (stopped && stopped()) {
+      return V{};
+    }
     struct Info {
       uint32_t index;
       uint32_t low;
@@ -370,6 +373,9 @@ class Regions {
     };
     enter(region);
     while (!frames.empty()) {
+      if (stopped && stopped()) {
+        return V{};
+      }
       auto& [at, sub_at] = frames.back();
       Info& mine = info.at(at);
       if (sub_at < at->subs.size()) {
@@ -418,6 +424,9 @@ class Regions {
           Info& member = info.at(open[i]);
           member.open = false;
           member.value = value;
+          if (stopped && stopped()) {
+            return V{};
+          }
           put(open[i], value);
         }
         open.resize(from);
