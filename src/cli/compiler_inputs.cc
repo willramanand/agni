@@ -15,7 +15,9 @@
 
 #include "platform/environment.h"
 #include "platform/files.h"
-#include "project.hpp"
+#include "package/error.h"
+#include "package/package_graph.h"
+#include "package/source_walk.h"
 #include "support/tool_name.h"
 
 namespace crux::cli {

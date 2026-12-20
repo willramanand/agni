@@ -5,10 +5,13 @@
 #include <string_view>
 
 #include "package/manifest_section.h"
-#include "project.hpp"
+#include "package/error.h"
+#include "package/package_graph.h"
+#include "support/generated_source_tree.h"
 #include "toml_include.hpp"
 
 namespace crux::project {
+namespace fs = std::filesystem;
 namespace {
 std::shared_ptr<const ProjectInputs> ParseSection(const toml::table& table,
                                                   const fs::path& root,

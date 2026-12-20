@@ -26,7 +26,9 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
-#include "project.hpp"
+#include "package/error.h"
+#include "package/features.h"
+#include "package/package_graph.h"
 #include "source/source_limits.h"
 #include "target.hpp"
 

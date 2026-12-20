@@ -1,3 +1,5 @@
+#include "package/link_inputs.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <exception>
@@ -21,10 +23,15 @@
 #include "package/lock_writer.h"
 #include "package/workspace.h"
 #include "platform/files.h"
-#include "project.hpp"
+#include "package/discovery.h"
+#include "package/package_graph.h"
 #include "support/tool_name.h"
 #include "target.hpp"
 #include "toml_include.hpp"
+
+namespace crux::project {
+namespace fs = std::filesystem;
+}  // namespace crux::project
 
 namespace crux::project::internal {
 namespace {

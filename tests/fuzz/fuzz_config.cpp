@@ -18,7 +18,11 @@
 #include "formatter.hpp"
 #include "modules/source_plan.h"
 #include "platform/files.h"
-#include "project.hpp"
+#include "package/c_imports.h"
+#include "package/discovery.h"
+#include "package/error.h"
+#include "package/features.h"
+#include "package/resolve.h"
 #include "source/source_file.h"
 
 #include <cstdint>

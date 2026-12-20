@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <string>
 
-#include "project.hpp"
+#include "package/features.h"
 
 namespace crux::cli {
 struct ProjectBuild;

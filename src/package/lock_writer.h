@@ -4,7 +4,7 @@
 #include <set>
 #include <string>
 
-#include "project.hpp"
+#include "package/package_graph.h"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {

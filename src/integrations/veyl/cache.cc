@@ -14,9 +14,11 @@
 #include "integrations/veyl/manifest.h"
 #include "lsp_json.hpp"
 #include "platform/files.h"
-#include "project.hpp"
+#include "package/error.h"
+#include "package/package_graph.h"
 
 namespace crux::project {
+namespace fs = std::filesystem;
 using lsp::Json;
 using lsp::parse_json;
 namespace veyl_cache {

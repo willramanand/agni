@@ -25,11 +25,19 @@
 #include "package/manifest_section.h"
 #include "package/paths.h"
 #include "package/workspace.h"
-#include "project.hpp"
+#include "package/c_inputs.h"
+#include "package/discovery.h"
+#include "package/link_inputs.h"
+#include "package/package_graph.h"
+#include "package/panic_policy.h"
 #include "registry_source.hpp"
 #include "support/fingerprint.h"
 #include "target.hpp"
 #include "toml_include.hpp"
+
+namespace crux::project {
+namespace fs = std::filesystem;
+}  // namespace crux::project
 
 namespace crux::project::internal {
 namespace {

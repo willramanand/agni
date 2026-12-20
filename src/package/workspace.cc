@@ -15,8 +15,14 @@
 #include "package/paths.h"
 #include "platform/files.h"
 #include "platform/input_limits.h"
-#include "project.hpp"
+#include "package/discovery.h"
+#include "package/error.h"
+#include "package/package_graph.h"
 #include "toml_include.hpp"
+
+namespace crux::project {
+namespace fs = std::filesystem;
+}  // namespace crux::project
 
 namespace crux::project::internal {
 namespace {

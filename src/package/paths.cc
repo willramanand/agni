@@ -7,8 +7,12 @@
 #include <system_error>
 
 #include "package/diagnostic.h"
-#include "project.hpp"
+#include "package/discovery.h"
 #include "support/tool_name.h"
+
+namespace crux::project {
+namespace fs = std::filesystem;
+}  // namespace crux::project
 
 namespace crux::project::internal {
 namespace {

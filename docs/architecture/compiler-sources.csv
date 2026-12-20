@@ -279,7 +279,6 @@ src/project.cpp,src/package/resolve_locked.h,package,src/package/resolve_locked.
 src/project.cpp,src/package/source_walk.cc,package,src/package/source_walk.cc,5,all,crux_tool,Owned sources and formatter inputs
 src/project.cpp,src/package/workspace.cc,package,src/package/workspace.cc,5,all,crux_tool,Workspace scope and package membership
 src/project.cpp,src/package/workspace.h,package,src/package/workspace.h,5,all,,Workspace scope and package membership
-src/project.hpp,src/project.hpp,package,src/package/package_graph.h,5,all,,split by responsibility
 src/project_main.cpp,src/cli/project_command.cc,cli,src/cli/project_command.cc,5,all,agni,split by responsibility
 src/project_symbolize.cpp,src/cli/symbolize_support.cc,cli,src/cli/symbolize_support.cc,5,all,agni crux-fuzz-symbolize,Trace decoding and symbolizer invocation
 src/project.hpp,src/cli/symbolize_support.h,cli,src/cli/symbolize_support.h,5,all,,Trace model and image identity
@@ -890,3 +889,18 @@ src/codegen/reachability.cpp,src/partition/reach_edges.cc,partition,src/partitio
 src/codegen/reachability.hpp,src/partition/reach_walk.h,partition,src/partition/reach_walk.h,7,all,,compute reachable functions and generic instances
 src/codegen/reachability.cpp,src/partition/reachability.cc,partition,src/partition/reachability.cc,7,all,crux_codegen,compute reachable functions and generic instances
 src/codegen/reachability.hpp,src/partition/reachability.h,partition,src/partition/reachability.h,7,all,,compute reachable functions and generic instances
+src/project.hpp,src/package/error.h,package,src/package/error.h,5,all,,Package error declarations
+src/project.hpp,src/package/c_inputs.h,package,src/package/c_inputs.h,5,all,,Package c inputs declarations
+src/project.hpp,src/package/panic_policy.h,package,src/package/panic_policy.h,5,all,,Package panic policy declarations
+src/project.hpp,src/package/package_graph.h,package,src/package/package_graph.h,5,all,,Package package graph declarations
+src/project.hpp,src/package/discovery.h,package,src/package/discovery.h,5,all,,Package discovery declarations
+src/project.hpp,src/package/source_walk.h,package,src/package/source_walk.h,5,all,,Package source walk declarations
+src/project.hpp,src/package/resolve.h,package,src/package/resolve.h,5,all,,Package resolve declarations
+src/project.hpp,src/package/c_imports.h,package,src/package/c_imports.h,5,all,,Package c imports declarations
+src/project.hpp,src/package/c_source_lock.h,package,src/package/c_source_lock.h,5,all,,Package c source lock declarations
+src/project.hpp,src/package/link_inputs.h,package,src/package/link_inputs.h,5,all,,Package link inputs declarations
+src/project.hpp,src/package/add.h,package,src/package/add.h,5,all,,Package add declarations
+src/project.hpp,src/package/features.h,package,src/package/features.h,5,all,,Package features declarations
+src/project.hpp,src/support/generated_source_tree.h,support,src/support/generated_source_tree.h,5,all,,Application policy and editor resolution
+src/lsp/documents.cpp,src/lsp/internal/project_context.cc,lsp/internal,src/lsp/internal/project_context.cc,3,all,crux_tool,Application policy and editor resolution
+src/lsp/documents.hpp,src/lsp/internal/project_context.h,lsp/internal,src/lsp/internal/project_context.h,3,all,,Application policy and editor resolution

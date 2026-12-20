@@ -20,11 +20,12 @@
 #include "package/manifest_section.h"
 #include "package/paths.h"
 #include "package/pins.h"
-#include "project.hpp"
+#include "package/package_graph.h"
 #include "registry_source.hpp"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
+namespace fs = std::filesystem;
 namespace {
 
 struct GitRepoCache {

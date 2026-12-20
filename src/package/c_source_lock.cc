@@ -1,3 +1,5 @@
+#include "package/c_source_lock.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
@@ -11,11 +13,13 @@
 #include "package/document.h"
 #include "package/lock_format.h"
 #include "package/workspace.h"
-#include "project.hpp"
+#include "package/c_inputs.h"
+#include "package/discovery.h"
 #include "support/tool_name.h"
 #include "toml_include.hpp"
 
 namespace crux::project {
+namespace fs = std::filesystem;
 
 std::vector<CSourceLock> ReadCSourceLock(const fs::path& root) {
   const auto lock = LockPath(internal::FindLockScope(root).root);

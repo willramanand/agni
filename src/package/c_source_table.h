@@ -4,7 +4,7 @@
 #include <map>
 #include <string>
 
-#include "project.hpp"
+#include "package/c_inputs.h"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {

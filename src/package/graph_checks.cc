@@ -9,7 +9,7 @@
 
 #include "git_source.hpp"
 #include "package/diagnostic.h"
-#include "project.hpp"
+#include "package/package_graph.h"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {

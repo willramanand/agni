@@ -8,7 +8,8 @@
 
 #include "c_source.hpp"
 #include "integrations/veyl/project_build.h"
-#include "project.hpp"
+#include "package/features.h"
+#include "package/link_inputs.h"
 
 namespace crux::cli {
 struct ProjectOptions;

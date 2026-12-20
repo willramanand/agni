@@ -1,3 +1,5 @@
+#include "package/c_imports.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -16,11 +18,14 @@
 #include "package/document.h"
 #include "package/lock_format.h"
 #include "package/workspace.h"
-#include "project.hpp"
+#include "package/c_inputs.h"
+#include "package/discovery.h"
+#include "package/package_graph.h"
 #include "support/tool_name.h"
 #include "toml_include.hpp"
 
 namespace crux::project {
+namespace fs = std::filesystem;
 
 fs::path CImportOutput(const fs::path& root, const CImport& import) {
   auto path = root / std::string(".agni") / "c-import";

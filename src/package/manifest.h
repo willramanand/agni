@@ -5,14 +5,15 @@
 
 #include "git_source.hpp"
 #include "package/dependency_choice.h"
-#include "project.hpp"
+#include "package/package_graph.h"
+#include <filesystem>
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
 
 Package ReadPackage(
-    GitFetch git_fetch, const fs::path& root, const fs::path& workspace,
-    const fs::path& logical_root = {}, const fs::path& workspace_logical = {},
+    GitFetch git_fetch, const std::filesystem::path& root, const std::filesystem::path& workspace,
+    const std::filesystem::path& logical_root = {}, const std::filesystem::path& workspace_logical = {},
     const toml::table* replacement = nullptr,
     const GitResolverFn* git_resolver = nullptr,
     bool resolve_dependencies = true,

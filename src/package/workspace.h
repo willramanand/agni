@@ -5,7 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "project.hpp"
+#include "package/package_graph.h"
+#include <filesystem>
 
 namespace crux::project::internal {
 
@@ -13,13 +14,13 @@ namespace crux::project::internal {
 // (with or without its own `[package]`) shares one agni.lock at the workspace
 // root across the members.
 struct Workspace {
-  fs::path root;  // canonical; holds agni.lock
-  std::vector<fs::path>
+  std::filesystem::path root;  // canonical; holds agni.lock
+  std::vector<std::filesystem::path>
       members;  // canonical member roots, the root package (if any) first
   bool virtual_root = false;  // no `[package]` at the root
 };
 
-fs::path LocateGitPackage(const fs::path& checkout,
+std::filesystem::path LocateGitPackage(const std::filesystem::path& checkout,
                           const std::string& package_name,
                           const std::string& url);
 
@@ -27,18 +28,18 @@ fs::path LocateGitPackage(const fs::path& checkout,
 // workspace).
 struct LockScope {
   std::optional<Workspace> workspace;
-  fs::path root;
-  fs::path logical_root;
-  std::vector<fs::path> members;
-  std::vector<fs::path> logical_members;
+  std::filesystem::path root;
+  std::filesystem::path logical_root;
+  std::vector<std::filesystem::path> members;
+  std::vector<std::filesystem::path> logical_members;
 };
 
-LockScope FindLockScope(const fs::path& root,
-                        const fs::path& logical_root = {});
+LockScope FindLockScope(const std::filesystem::path& root,
+                        const std::filesystem::path& logical_root = {});
 
-void MemberView(Graph& graph, const fs::path& root, const LockScope& scope);
+void MemberView(Graph& graph, const std::filesystem::path& root, const LockScope& scope);
 
-void RefuseVirtualRoot(const LockScope& scope, const fs::path& root,
+void RefuseVirtualRoot(const LockScope& scope, const std::filesystem::path& root,
                        const char* command);
 
 }  // namespace crux::project::internal

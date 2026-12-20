@@ -6,7 +6,9 @@
 #include <string>
 #include <string_view>
 
-#include "project.hpp"
+#include "package/discovery.h"
+#include "package/error.h"
+#include "package/link_inputs.h"
 
 namespace crux::project::internal {
 

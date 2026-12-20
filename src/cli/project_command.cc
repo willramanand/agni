@@ -33,7 +33,11 @@
 #include "platform/environment.h"
 #include "platform/process_tuning.h"
 #include "progress.hpp"
-#include "project.hpp"
+#include "package/discovery.h"
+#include "package/error.h"
+#include "package/features.h"
+#include "package/package_graph.h"
+#include "support/generated_source_tree.h"
 #include "support/tool_name.h"
 #include "target.hpp"
 

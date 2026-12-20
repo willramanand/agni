@@ -1,3 +1,5 @@
+#include "package/source_walk.h"
+
 #include <algorithm>
 #include <filesystem>
 #include <set>
@@ -6,7 +8,11 @@
 #include "git_source.hpp"
 #include "package/manifest.h"
 #include "package/paths.h"
-#include "project.hpp"
+#include "package/package_graph.h"
+
+namespace crux::project {
+namespace fs = std::filesystem;
+}  // namespace crux::project
 
 namespace crux::project::internal {
 namespace {

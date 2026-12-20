@@ -5,21 +5,21 @@
 #include <set>
 #include <string>
 
-#include "project.hpp"
+#include <filesystem>
 
 namespace crux::project::internal {
 
-std::optional<fs::path> ManifestIn(const fs::path& directory);
+std::optional<std::filesystem::path> ManifestIn(const std::filesystem::path& directory);
 
-bool HasManifest(const fs::path& directory);
+bool HasManifest(const std::filesystem::path& directory);
 
-fs::path RequiredManifestIn(const fs::path& directory);
+std::filesystem::path RequiredManifestIn(const std::filesystem::path& directory);
 
-std::string PortablePath(const fs::path& path, const fs::path& root);
+std::string PortablePath(const std::filesystem::path& path, const std::filesystem::path& root);
 
-fs::path NormalizeLogical(const fs::path& p);
+std::filesystem::path NormalizeLogical(const std::filesystem::path& p);
 
-fs::path ContainedPath(const fs::path& root, const std::string& relative);
+std::filesystem::path ContainedPath(const std::filesystem::path& root, const std::string& relative);
 
 const std::set<std::string>& UnownedDirectories();
 

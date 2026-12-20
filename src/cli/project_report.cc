@@ -12,7 +12,7 @@
 #include "config.hpp"
 #include "diagnostic_render.hpp"
 #include "progress.hpp"
-#include "project.hpp"
+#include "package/features.h"
 #include "protocol/json_string.h"
 #include "support/tool_name.h"
 #include "target.hpp"

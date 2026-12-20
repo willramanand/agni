@@ -23,11 +23,14 @@
 #include "platform/file_lock.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
-#include "project.hpp"
+#include "package/error.h"
+#include "package/features.h"
+#include "package/package_graph.h"
 #include "target.hpp"
 #include "toml_include.hpp"
 
 namespace crux::project {
+namespace fs = std::filesystem;
 namespace {
 using lsp::Json;
 using lsp::parse_json;

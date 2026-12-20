@@ -1,6 +1,7 @@
 #pragma once
 
 #include "git_source.hpp"
+#include <filesystem>
 
 #include <cstdint>
 #include <map>
@@ -78,9 +79,9 @@ inline constexpr size_t max_registry_manifest_bytes = size_t{256} * 1024;
 std::string_view default_registry_url();
 
 // Directory holding credentials.toml and user config.toml.
-fs::path registry_config_dir();
+std::filesystem::path registry_config_dir();
 // Directory holding cached registry indexes and extracted checkouts.
-fs::path registry_cache_root();
+std::filesystem::path registry_cache_root();
 
 // Strips trailing slashes and validates scheme/host safety.
 // Permits `https://...`, or `http://127.0.0.1:<port>`, `http://localhost:<port>`,
@@ -96,7 +97,7 @@ std::string sparse_index_relpath(std::string_view pkg_name);
 // Resolves registry alias or URL using CLI/dep override -> AGNI_REGISTRY_URL ->
 // <project>/.agni/config.toml -> <config_dir>/config.toml -> default URL, then hydrates
 // config.json (online or from cache if offline) unless endpoints were explicitly specified.
-RegistryConfig resolve_registry_config(const fs::path& project_root,
+RegistryConfig resolve_registry_config(const std::filesystem::path& project_root,
                                        const std::string& name_or_url = {}, bool offline = false,
                                        bool allow_remote_config = true);
 
@@ -112,20 +113,20 @@ std::vector<RegistryIndexVersion> read_cached_sparse_index(const RegistryConfig&
                                                            const std::string& pkg_name);
 
 // Zero-trust archive download + SHA-256 + strict POSIX ustar/PAX extraction + tree_checksum check.
-fs::path registry_checkout(const RegistryConfig& cfg, const std::string& pkg_name,
+std::filesystem::path registry_checkout(const RegistryConfig& cfg, const std::string& pkg_name,
                            const std::string& version, const std::string& expected_archive_sha256,
                            const std::string& expected_tree_blake3, GitFetch fetch);
-const RegistryOrigin* registry_origin(const fs::path& root);
+const RegistryOrigin* registry_origin(const std::filesystem::path& root);
 
 // Deterministic .tar.gz builder & strict bounded extractor.
-PackedArchive pack_package_tar_gz(const fs::path& package_root);
-void unpack_verified_tar_gz(const std::vector<uint8_t>& bytes, const fs::path& staging_dir);
+PackedArchive pack_package_tar_gz(const std::filesystem::path& package_root);
+void unpack_verified_tar_gz(const std::vector<uint8_t>& bytes, const std::filesystem::path& staging_dir);
 
 // CLI auth / publish / yank / owner operations.
 std::string registry_whoami(const RegistryConfig& cfg, const std::string& token);
 std::string registry_login_browser(const RegistryConfig& cfg);
 std::string registry_login_device(const RegistryConfig& cfg);
-PublishSummary registry_publish(const fs::path& project_root, const std::string& registry_opt,
+PublishSummary registry_publish(const std::filesystem::path& project_root, const std::string& registry_opt,
                                 bool dry_run, bool allow_dirty);
 void registry_yank(const RegistryConfig& cfg, const std::string& pkg_name,
                    const std::string& version, bool undo, const std::string& reason);

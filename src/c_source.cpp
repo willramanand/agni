@@ -1,4 +1,10 @@
 #include "c_source.hpp"
+#include "package/c_inputs.h"
+#include "package/error.h"
+#include "package/features.h"
+#include "package/package_graph.h"
+#include "target.hpp"
+#include <filesystem>
 
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
@@ -21,6 +27,7 @@
 #include <sstream>
 
 namespace crux::project {
+namespace fs = std::filesystem;
 namespace {
 
 [[noreturn]] void fail_cs(const std::string& code, const std::string& message) {

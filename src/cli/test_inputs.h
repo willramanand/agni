@@ -5,7 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "project.hpp"
+#include "package/features.h"
+#include "package/package_graph.h"
 
 namespace crux::cli {
 std::vector<std::filesystem::path> CollectTestPrograms(

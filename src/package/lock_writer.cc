@@ -9,7 +9,8 @@
 
 #include "package/lock_format.h"
 #include "package/paths.h"
-#include "project.hpp"
+#include "package/features.h"
+#include "package/package_graph.h"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {

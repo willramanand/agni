@@ -8,7 +8,10 @@
 
 #include "cli/project_options.h"
 #include "cli/project_report.h"
-#include "project.hpp"
+#include "package/add.h"
+#include "package/discovery.h"
+#include "package/error.h"
+#include "package/resolve.h"
 #include "registry_source.hpp"
 #include "support/tool_name.h"
 #include "upgrade.hpp"

@@ -15,7 +15,8 @@
 #include "lsp_json.hpp"
 #include "platform/environment.h"
 #include "platform/subprocess.h"
-#include "project.hpp"
+#include "package/error.h"
+#include <filesystem>
 #include "support/tool_name.h"
 #include "upgrade.hpp"
 
@@ -38,6 +39,7 @@
 #include <vector>
 
 namespace crux::project {
+namespace fs = std::filesystem;
 namespace {
 
 constexpr std::string_view default_upgrade_repo = "willramanand/agni";

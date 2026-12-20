@@ -13,7 +13,8 @@
 #include "diagnostic_render.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
-#include "project.hpp"
+#include "package/discovery.h"
+#include "package/error.h"
 
 namespace crux::cli {
 namespace fs = std::filesystem;

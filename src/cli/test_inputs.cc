@@ -6,7 +6,9 @@
 #include <utility>
 #include <vector>
 
-#include "project.hpp"
+#include "package/discovery.h"
+#include "package/features.h"
+#include "package/package_graph.h"
 
 namespace crux::cli {
 namespace fs = std::filesystem;

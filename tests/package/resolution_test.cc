@@ -7,7 +7,11 @@
 #include <string>
 #include <vector>
 
-#include "project.hpp"
+#include "package/error.h"
+#include "package/features.h"
+#include "package/package_graph.h"
+#include "package/resolve.h"
+#include "package/source_walk.h"
 
 namespace {
 namespace fs = std::filesystem;

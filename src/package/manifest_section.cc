@@ -4,10 +4,12 @@
 #include <memory>
 #include <string>
 
-#include "project.hpp"
+#include "package/error.h"
+#include "package/package_graph.h"
 #include "toml_include.hpp"
 
 namespace crux::project {
+namespace fs = std::filesystem;
 std::shared_ptr<const ProjectInputs> ReadProjectInputs(
     const toml::table& data, const fs::path& root, const fs::path& workspace,
     const ManifestRules& rules) {

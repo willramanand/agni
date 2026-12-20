@@ -6,7 +6,8 @@
 #include <string_view>
 #include <vector>
 
-#include "project.hpp"
+#include "package/c_inputs.h"
+#include <filesystem>
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
@@ -16,7 +17,7 @@ bool CImportIdentifier(std::string_view text);
 std::vector<std::string> CImportSegments(std::string_view path);
 
 std::map<std::string, CImport> CImports(const toml::node& node,
-                                        const fs::path& root);
+                                        const std::filesystem::path& root);
 
 }  // namespace crux::project::internal
 

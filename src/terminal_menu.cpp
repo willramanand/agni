@@ -2,7 +2,9 @@
 
 #include "diagnostic_render.hpp"
 #include "platform/environment.h"
-#include "project.hpp"
+#include "package/discovery.h"
+#include "package/error.h"
+#include <filesystem>
 
 #include <algorithm>
 #include <array>
@@ -29,6 +31,7 @@
 #endif
 
 namespace crux::project {
+namespace fs = std::filesystem;
 namespace {
 struct Size {
     int width, height;

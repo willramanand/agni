@@ -9,10 +9,11 @@
 
 #include "package/diagnostic.h"
 #include "platform/environment.h"
-#include "project.hpp"
+#include "package/package_graph.h"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
+namespace fs = std::filesystem;
 
 fs::path ResolveRelativeManifestPath(const fs::path& root,
                                      const std::string& relative,

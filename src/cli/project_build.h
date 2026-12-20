@@ -8,7 +8,10 @@
 #include <string_view>
 #include <vector>
 
-#include "project.hpp"
+#include "package/features.h"
+#include "package/link_inputs.h"
+#include "package/package_graph.h"
+#include "target.hpp"
 
 namespace crux {
 struct TargetDescription;

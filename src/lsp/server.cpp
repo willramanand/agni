@@ -1,5 +1,6 @@
 // Agni language server: bounded stdio transport, document store with overlays, frontend
 // analysis without code generation, and editor requests answered from checker data.
+#include "lsp/internal/project_context.h"
 #include "server.hpp"
 
 #include "source/package_spelling.h"

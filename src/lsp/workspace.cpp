@@ -1,4 +1,5 @@
 // The workspace index (history.md#editor-tooling-r3 R3c.3, D245-D249).
+#include "lsp/internal/project_context.h"
 #include "workspace.hpp"
 
 #include "analysis/resolution.h"

@@ -10,11 +10,14 @@
 
 #include "package/c_import_table.h"
 #include "package/diagnostic.h"
-#include "project.hpp"
+#include "package/c_inputs.h"
+#include "package/link_inputs.h"
+#include "package/panic_policy.h"
 #include "target.hpp"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
+namespace fs = std::filesystem;
 
 CInteropSpec CInteropFromToml(const toml::node& node, bool is_root) {
   const auto* root_table = node.as_table();

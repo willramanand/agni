@@ -3,7 +3,7 @@
 #include "integrations/veyl/symbol_index.h"
 #include "lsp_json.hpp"
 #include "platform/files.h"
-#include "project.hpp"
+#include "package/package_graph.h"
 
 #include <cstdio>
 #include <set>

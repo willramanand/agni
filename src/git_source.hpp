@@ -1,6 +1,13 @@
 #pragma once
 
-#include "project.hpp"
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 // RF2.c PK.1 (docs/history.md#packages `## PK.1 Git dependencies`): git + rev
 // dependencies. A checkout lives in a content-addressed cache keyed by (url, rev), without its
@@ -79,27 +86,27 @@ bool has_package_semver_tags(const std::vector<GitTagRef>& tags, std::string_vie
 bool has_package_semver_tags(const std::vector<std::string>& tags, std::string_view package);
 // `$AGNI_HOME/git` when AGNI_HOME is set (absolute), else `%LOCALAPPDATA%\agni\git` on Windows
 // and `$XDG_CACHE_HOME/agni/git` (else `~/.cache/agni/git`) elsewhere.
-fs::path git_cache_root();
+std::filesystem::path git_cache_root();
 // The canonical checkout of (url, rev), fetched first when missing and `fetch` allows it. The
 // tree is checked (regular files and directories only) and its checksum computed once per
 // process; the result is registered for git_origin.
-fs::path git_checkout(const std::string& url, const std::string& rev, GitFetch fetch);
+std::filesystem::path git_checkout(const std::string& url, const std::string& rev, GitFetch fetch);
 // `agni update ALIAS` (D-B19): removes the cached checkout of (url, rev) so the next
 // git_checkout fetches it again. Same URL / rev checks as git_checkout; a missing entry is fine.
 void discard_git_checkout(const std::string& url, const std::string& rev);
 // The source a git_checkout result came from, or null for any other directory.
-const GitSource* git_origin(const fs::path& root);
+const GitSource* git_origin(const std::filesystem::path& root);
 // Where `path` sits in a fetched checkout: the checkout's source and root, and `path` relative to
 // that root (generic form; empty at the root itself). Null for a path outside every checkout
 // fetched by this process. A package nested in a checkout (a multi-package repository) takes its
 // identity and containment from here, not from its own root.
 struct GitLocation {
     const GitSource* source;
-    fs::path checkout;
+    std::filesystem::path checkout;
     std::string subdir;
 };
-std::optional<GitLocation> git_location(const fs::path& path);
+std::optional<GitLocation> git_location(const std::filesystem::path& path);
 // BLAKE3 over the sorted (relative path, size, bytes) of every regular file under `root`; a
 // symlink, junction or special file is PKG0007.
-std::string tree_checksum(const fs::path& root);
+std::string tree_checksum(const std::filesystem::path& root);
 } // namespace crux::project

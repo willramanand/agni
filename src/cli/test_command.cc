@@ -31,7 +31,7 @@
 #include "platform/files.h"
 #include "platform/subprocess.h"
 #include "progress.hpp"
-#include "project.hpp"
+#include "package/features.h"
 #include "support/parse_count.h"
 #include "support/tool_name.h"
 

@@ -1,6 +1,7 @@
 // The workspace index on the server side (history.md#editor-tooling-r3 R3c.3, D245-D249): folders,
 // freshness and the background refresh, then textDocument/references,
 // textDocument/documentHighlight and workspace/symbol.
+#include "lsp/internal/project_context.h"
 #include "analysis/resolution_index.h"
 #include "server.hpp"
 #include "syntax/token.h"

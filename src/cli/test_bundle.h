@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-#include "project.hpp"
+#include "package/features.h"
 
 namespace crux::cli {
 struct ProjectBuild;

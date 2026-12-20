@@ -5,11 +5,11 @@
 #include <optional>
 #include <string>
 
-#include "project.hpp"
+#include <filesystem>
 
 namespace crux::project::internal {
 
-std::optional<std::string> BoundedFileDigest(const fs::path& file,
+std::optional<std::string> BoundedFileDigest(const std::filesystem::path& file,
                                              uintmax_t limit,
                                              bool* dynamic_crt = nullptr);
 

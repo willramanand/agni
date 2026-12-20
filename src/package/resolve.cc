@@ -1,3 +1,5 @@
+#include "package/resolve.h"
+
 #include <algorithm>
 #include <filesystem>
 #include <map>
@@ -15,11 +17,13 @@
 #include "package/workspace.h"
 #include "platform/files.h"
 #include "platform/input_limits.h"
-#include "project.hpp"
+#include "package/discovery.h"
+#include "package/package_graph.h"
 #include "support/tool_name.h"
 #include "toml_include.hpp"
 
 namespace crux::project {
+namespace fs = std::filesystem;
 
 Graph Resolve(const fs::path& root, bool locked, bool prepare, bool offline,
               const fs::path& logical_root) {

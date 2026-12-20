@@ -7,6 +7,9 @@
 #endif
 // clang-format off
 #include <winsock2.h>
+#include "package/discovery.h"
+#include "package/error.h"
+#include <filesystem>
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <aclapi.h>
@@ -47,6 +50,7 @@
 #include <toml.hpp>
 
 namespace crux::project {
+namespace fs = std::filesystem;
 namespace {
 
 constexpr std::string_view default_reg_url = "https://pkg.agnilang.org";

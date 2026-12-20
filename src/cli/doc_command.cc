@@ -27,7 +27,7 @@
 #include "modules/source_plan.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
-#include "project.hpp"
+#include "package/features.h"
 #include "sema/check_program.h"
 #include "source/source_file.h"
 #include "syntax/lexer.h"

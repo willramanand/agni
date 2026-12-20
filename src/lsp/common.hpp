@@ -4,7 +4,6 @@
 #include "formatter.hpp"
 #include "lsp.hpp"
 #include "lsp_json.hpp"
-#include "project.hpp"
 
 #include <algorithm>
 #include <array>
@@ -37,5 +36,4 @@
 
 namespace crux::lsp {
 namespace fs = std::filesystem;
-namespace cp = crux::project;
 } // namespace crux::lsp

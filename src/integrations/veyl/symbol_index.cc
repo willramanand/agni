@@ -18,13 +18,14 @@
 #include "diagnostics/stop.h"
 #include "lsp_json.hpp"
 #include "platform/files.h"
-#include "project.hpp"
+#include "package/package_graph.h"
 #include "source/source_file.h"
 #include "source/span.h"
 #include "syntax/lexer.h"
 #include "syntax/token.h"
 
 namespace crux::project {
+namespace fs = std::filesystem;
 namespace {
 using lsp::Json;
 using lsp::parse_json;

@@ -25,13 +25,16 @@
 #include "package/manifest.h"
 #include "package/manifest_section.h"
 #include "package/paths.h"
-#include "project.hpp"
+#include "package/discovery.h"
+#include "package/error.h"
+#include "package/package_graph.h"
 #include "registry_source.hpp"
 #include "support/tool_name.h"
 #include "target.hpp"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
+namespace fs = std::filesystem;
 namespace {
 
 // One `[[packages]]` row of agni.lock, checked without touching the package it

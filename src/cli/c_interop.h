@@ -7,7 +7,10 @@
 #include <string>
 #include <vector>
 
-#include "project.hpp"
+#include "package/c_inputs.h"
+#include "package/features.h"
+#include "package/package_graph.h"
+#include "target.hpp"
 
 namespace crux {
 struct TargetDescription;

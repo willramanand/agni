@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "project.hpp"
+#include <filesystem>
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
@@ -15,19 +15,19 @@ std::string NormalizeLf(std::string_view value);
 
 std::string FormatDocument(const toml::table& table);
 
-toml::table ReadDocument(const fs::path& path);
+toml::table ReadDocument(const std::filesystem::path& path);
 
 std::string RequireString(const toml::table& table, const std::string& key);
 
-void WritableMetadata(const fs::path& path);
+void WritableMetadata(const std::filesystem::path& path);
 
-void WriteIfChanged(const std::vector<std::pair<fs::path, std::string>>& files);
+void WriteIfChanged(const std::vector<std::pair<std::filesystem::path, std::string>>& files);
 
-void WriteIfChanged(const fs::path& path, const std::string& value);
+void WriteIfChanged(const std::filesystem::path& path, const std::string& value);
 
-void CheckMetadataSize(const fs::path& path, const std::string& value);
+void CheckMetadataSize(const std::filesystem::path& path, const std::string& value);
 
-void WriteMetadata(const fs::path& path, const std::string& value);
+void WriteMetadata(const std::filesystem::path& path, const std::string& value);
 
 }  // namespace crux::project::internal
 

@@ -6,9 +6,10 @@
 #include "integrations/veyl/project_build.h"
 #include "platform/file_lock.h"
 #include "platform/files.h"
-#include "project.hpp"
+#include "package/error.h"
 
 namespace crux::project {
+namespace fs = std::filesystem;
 namespace {
 struct Payload {
   fs::path source;

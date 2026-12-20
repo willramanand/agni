@@ -26,7 +26,8 @@
 #include "diagnostic_render.hpp"
 #include "platform/subprocess.h"
 #include "progress.hpp"
-#include "project.hpp"
+#include "package/error.h"
+#include "package/features.h"
 #include "support/parse_count.h"
 
 namespace crux::cli {

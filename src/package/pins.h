@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "project.hpp"
+#include <filesystem>
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
@@ -25,8 +25,8 @@ struct RegistryKeepPin {
 };
 
 std::map<std::pair<std::string, std::string>, GitKeepPin> ExtractLockPins(
-    const toml::table& lock_data, const fs::path& scope_root,
-    const fs::path& scope_logical_root, const fs::path& root,
+    const toml::table& lock_data, const std::filesystem::path& scope_root,
+    const std::filesystem::path& scope_logical_root, const std::filesystem::path& root,
     const std::string& exclude_alias = {},
     std::string* excluded_rev_out = nullptr,
     std::map<std::pair<std::string, std::string>, RegistryKeepPin>*

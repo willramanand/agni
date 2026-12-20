@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
-#include "project.hpp"
+#include <filesystem>
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
@@ -17,7 +17,7 @@ inline constexpr int64_t kLockFormatVersion = 3;
 
 inline constexpr int64_t kLockRegistryFormatVersion = 4;
 
-void CheckLockFormat(const toml::table& data, const fs::path& lock_file);
+void CheckLockFormat(const toml::table& data, const std::filesystem::path& lock_file);
 
 bool ValidLockChecksum(std::string_view text);
 

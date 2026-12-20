@@ -1,4 +1,6 @@
 #include "git_source.hpp"
+#include "package/error.h"
+#include <filesystem>
 
 #include "hash.hpp"
 #include "platform/environment.h"
@@ -13,6 +15,7 @@
 #include <utility>
 
 namespace crux::project {
+namespace fs = std::filesystem;
 namespace {
 [[noreturn]] void fail(const std::string& code, const std::string& message) {
     throw Error(code, message);

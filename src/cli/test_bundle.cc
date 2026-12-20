@@ -29,7 +29,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "progress.hpp"
-#include "project.hpp"
+#include "package/features.h"
 #include "source/source_file.h"
 #include "source/span.h"
 #include "support/parse_count.h"

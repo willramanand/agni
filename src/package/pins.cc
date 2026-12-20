@@ -12,11 +12,12 @@
 #include "package/graph_checks.h"
 #include "package/lock_format.h"
 #include "package/paths.h"
-#include "project.hpp"
+#include "package/error.h"
 #include "registry_source.hpp"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
+namespace fs = std::filesystem;
 
 std::map<std::pair<std::string, std::string>, GitKeepPin> ExtractLockPins(
     const toml::table& lock_data, const fs::path& scope_root,

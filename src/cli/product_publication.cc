@@ -14,7 +14,8 @@
 #include "noop.hpp"
 #include "platform/files.h"
 #include "progress.hpp"
-#include "project.hpp"
+#include "package/error.h"
+#include "package/package_graph.h"
 #include "support/tool_name.h"
 
 namespace crux::cli {

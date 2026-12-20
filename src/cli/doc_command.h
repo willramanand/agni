@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_CLI_DOC_COMMAND_H_
 #define AGNI_SRC_CLI_DOC_COMMAND_H_
 
-#include "project.hpp"
+#include "package/features.h"
 
 namespace crux::cli {
 struct ProjectBuild;

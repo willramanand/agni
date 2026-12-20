@@ -1,3 +1,5 @@
+#include "package/features.h"
+
 #include <map>
 #include <set>
 #include <string>
@@ -9,7 +11,7 @@
 #include "package/document.h"
 #include "package/paths.h"
 #include "platform/input_limits.h"
-#include "project.hpp"
+#include "package/package_graph.h"
 #include "protocol/json_string.h"
 #include "toml_include.hpp"
 

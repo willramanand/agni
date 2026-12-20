@@ -15,7 +15,8 @@
 #include "platform/environment.h"
 #include "platform/process_tuning.h"
 #include "progress.hpp"
-#include "project.hpp"
+#include "package/error.h"
+#include "package/panic_policy.h"
 #include "support/parse_count.h"
 #include "target.hpp"
 

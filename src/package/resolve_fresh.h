@@ -8,17 +8,18 @@
 
 #include "git_source.hpp"
 #include "package/pins.h"
-#include "project.hpp"
+#include "package/package_graph.h"
+#include <filesystem>
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
 
 Graph ResolveFreshGraph(
-    GitFetch git_fetch, const fs::path& root,
+    GitFetch git_fetch, const std::filesystem::path& root,
     const toml::table* replacement = nullptr,
-    const std::vector<fs::path>& entries = {}, const fs::path& replaced = {},
-    const fs::path& logical_root = {},
-    const std::vector<fs::path>& logical_entries = {},
+    const std::vector<std::filesystem::path>& entries = {}, const std::filesystem::path& replaced = {},
+    const std::filesystem::path& logical_root = {},
+    const std::vector<std::filesystem::path>& logical_entries = {},
     const std::map<std::pair<std::string, std::string>, GitKeepPin>* kept_pins =
         nullptr,
     const std::map<std::pair<std::string, std::string>, RegistryKeepPin>*
