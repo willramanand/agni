@@ -95,11 +95,16 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
       }
     } else {
       lowering::LowerFailureKind failure = lowering::LowerFailureKind::None;
+      lowering::LowerDiagnostic diag;
       auto lowered = LowerToLlvm(program, cgus, cgu, options, built->context,
-                                 false, &outcome.counts, &failure);
+                                 false, &outcome.counts, &failure, &diag);
       if (!lowered) {
         if (failure == lowering::LowerFailureKind::SummaryStale) {
           outcome.summary_stale = true;
+          return false;
+        }
+        if (failure == lowering::LowerFailureKind::Diagnostic) {
+          outcome.diagnostic = std::move(diag);
           return false;
         }
         outcome.internal_error = lowered.error();
@@ -141,6 +146,10 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
             outcome.summary_stale = true;
             return false;
           }
+          if (text.has_diagnostic()) {
+            outcome.diagnostic = std::move(text.diagnostic);
+            return false;
+          }
           outcome.internal_error = text.message;
           return false;
         }
@@ -164,6 +173,10 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
     if (!text_out.ok()) {
       if (text_out.summary_stale()) {
         outcome.summary_stale = true;
+        return false;
+      }
+      if (text_out.has_diagnostic()) {
+        outcome.diagnostic = std::move(text_out.diagnostic);
         return false;
       }
       outcome.internal_error = text_out.message;

@@ -254,6 +254,11 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
                   outcome.summary_stale = true;
                   return false;
                 }
+                if (res.failure == lowering::LowerFailureKind::Diagnostic &&
+                    res.diagnostic) {
+                  outcome.diagnostic = std::move(res.diagnostic);
+                  return false;
+                }
                 outcome.internal_error = std::move(res.fallback_reason);
                 return false;
               }
@@ -288,6 +293,7 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
         for (std::size_t idx = 0; idx < fast_candidates.size(); ++idx) {
           const std::size_t cgu = fast_candidates[idx];
           if (outcomes[cgu].summary_stale ||
+              outcomes[cgu].diagnostic.has_value() ||
               outcomes[cgu].internal_error.has_value()) {
             // Do not fall back to LLVM on a stale summary or internal lowering
             // error.
@@ -358,6 +364,16 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
       }
     }
     for (const std::size_t cgu : artifacts.misses) {
+      if (outcomes[cgu].diagnostic.has_value()) {
+        const auto& d = *outcomes[cgu].diagnostic;
+        const Source& loc_src = d.source ? *d.source : source;
+        RecordFailure(source,
+                      Diagnostic{d.code, d.message, d.span,
+                                 loc_src.locate(d.span)});
+        return {};
+      }
+    }
+    for (const std::size_t cgu : artifacts.misses) {
       if (outcomes[cgu].internal_error.has_value()) {
         RecordFailure(source,
                       Diagnostic{"E9000", *outcomes[cgu].internal_error, {0, 0},
@@ -389,6 +405,13 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
         if (!text.ok()) {
           if (text.summary_stale()) {
             return std::unexpected(SummaryStale{});
+          }
+          if (text.has_diagnostic()) {
+            const auto& d = *text.diagnostic;
+            const Source& loc_src = d.source ? *d.source : source;
+            RecordFailure(source, Diagnostic{d.code, d.message, d.span,
+                                             loc_src.locate(d.span)});
+            return {};
           }
           RecordFailure(source,
                         Diagnostic{"E9000", text.message, {0, 0},

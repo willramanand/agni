@@ -570,6 +570,10 @@ static bool try_recheck_instance_borrows(
     *work =
         borrow_work() > UINT64_MAX - *work ? UINT64_MAX : *work + borrow_work();
   }
+  if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
+    source.diagnostics.resize(first);
+    return false;
+  }
   if (source.diagnostics.size() > first) {
     broken = source.diagnostics[first];
     source.diagnostics.resize(first);
@@ -603,7 +607,8 @@ std::function<void(size_t, Function&)> instance_borrow_checker(
     Program& program, uint64_t* work, OriginCounters counters) {
   auto check = TryInstanceBorrowChecker(program, work, counters);
   return [check = std::move(check)](size_t unit, Function& instance) {
-    if (!check(unit, instance)) {
+    if (!check(unit, instance) &&
+        CurrentThreadBail() != ThreadBailKind::kCancelled) {
       SetThreadBail(ThreadBailKind::kStop);
     }
   };

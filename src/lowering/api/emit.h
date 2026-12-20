@@ -2,6 +2,7 @@
 #define AGNI_SRC_LOWERING_API_EMIT_H_
 
 #include <cstddef>
+#include <optional>
 #include <string>
 
 #include "lowering/api/lower.h"
@@ -16,6 +17,7 @@ struct LowerTextOutcome {
   std::string text;
   lowering::LowerFailureKind failure = lowering::LowerFailureKind::None;
   std::string message;
+  std::optional<lowering::LowerDiagnostic> diagnostic;
   [[nodiscard]] bool ok() const noexcept {
     return failure == lowering::LowerFailureKind::None;
   }
@@ -24,6 +26,10 @@ struct LowerTextOutcome {
   }
   [[nodiscard]] bool internal_error() const noexcept {
     return failure == lowering::LowerFailureKind::InternalError;
+  }
+  [[nodiscard]] bool has_diagnostic() const noexcept {
+    return failure == lowering::LowerFailureKind::Diagnostic &&
+           diagnostic.has_value();
   }
 };
 

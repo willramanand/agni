@@ -74,19 +74,24 @@ auto Backend::Emit() && -> LowerOutcome
     EmitDefinitions();
     if (summary_stale())
     {
-        return LowerOutcome{{}, LowerFailureKind::SummaryStale, {}};
+        return LowerOutcome{{}, LowerFailureKind::SummaryStale, {}, std::nullopt};
+    }
+    if (failure_kind_ == LowerFailureKind::Diagnostic)
+    {
+        return LowerOutcome{{}, LowerFailureKind::Diagnostic, std::move(failure_message_),
+                            std::move(failure_diagnostic_)};
     }
     if (failure_kind_ == LowerFailureKind::InternalError)
     {
-        return LowerOutcome{{}, LowerFailureKind::InternalError, std::move(failure_message_)};
+        return LowerOutcome{{}, LowerFailureKind::InternalError, std::move(failure_message_), std::nullopt};
     }
     if (types.has_error())
     {
-        return LowerOutcome{{}, LowerFailureKind::InternalError, std::string(types.error())};
+        return LowerOutcome{{}, LowerFailureKind::InternalError, std::string(types.error()), std::nullopt};
     }
     auto counts = module.counts();
     counts.cross_unit_callees = TakeCrossUnitCallees();
-    return LowerOutcome{std::move(counts), LowerFailureKind::None, {}};
+    return LowerOutcome{std::move(counts), LowerFailureKind::None, {}, std::nullopt};
 }
 
 auto Lower(const Program& program, const Partition& partition, size_t cgu, const LoweringOptions& options,

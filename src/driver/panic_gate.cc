@@ -259,6 +259,13 @@ std::expected<void, SummaryStale> CheckPanicReachability(
       if (lowered.summary_stale()) {
         return std::unexpected(SummaryStale{});
       }
+      if (lowered.has_diagnostic()) {
+        const auto& d = *lowered.diagnostic;
+        const Source& loc_src = d.source ? *d.source : report;
+        RecordFailure(report, Diagnostic{d.code, d.message, d.span,
+                                         loc_src.locate(d.span)});
+        return {};
+      }
       fail("E9000", lowered.message);
       return {};
     }

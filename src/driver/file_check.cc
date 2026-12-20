@@ -323,9 +323,13 @@ std::expected<CHeader, SummaryStale> CheckFileProgram(
   if (HasThreadBail()) {
     return {};
   }
-  auto header = LibraryHeader(session.file_request, file_plan, session.source,
-                              program, options.syntax_failed);
-  if (!session.source.diagnostics.empty() && !options.syntax_failed) {
+  CHeader header;
+  with_merged_diagnostics(session.source, program.units, [&] {
+    header = LibraryHeader(session.file_request, file_plan, session.source,
+                           program, options.syntax_failed);
+  });
+  if (HasThreadBail() ||
+      (!session.source.diagnostics.empty() && !options.syntax_failed)) {
     return {};
   }
   if (options.syntax_failed) {

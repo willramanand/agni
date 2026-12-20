@@ -2,26 +2,37 @@
 #define AGNI_SRC_LOWERING_API_LOWER_H_
 
 #include <cstddef>
+#include <optional>
 #include <string>
 
 #include "ir/builder.h"
+#include "source/span.h"
 
 namespace crux {
 struct Program;
 struct LoweringOptions;
 struct Partition;
+struct Source;
 }  // namespace crux
 
 namespace crux::lowering {
 class IrTypes;
 class Sink;
 
-enum class LowerFailureKind { None, InternalError, SummaryStale };
+enum class LowerFailureKind { None, InternalError, SummaryStale, Diagnostic };
+
+struct LowerDiagnostic {
+  const Source* source = nullptr;
+  std::string code;
+  std::string message;
+  Span span{};
+};
 
 struct LowerOutcome {
   IrCounts counts;
   LowerFailureKind failure = LowerFailureKind::None;
   std::string message;
+  std::optional<LowerDiagnostic> diagnostic;
   [[nodiscard]] bool ok() const noexcept {
     return failure == LowerFailureKind::None;
   }
@@ -30,6 +41,9 @@ struct LowerOutcome {
   }
   [[nodiscard]] bool internal_error() const noexcept {
     return failure == LowerFailureKind::InternalError;
+  }
+  [[nodiscard]] bool has_diagnostic() const noexcept {
+    return failure == LowerFailureKind::Diagnostic && diagnostic.has_value();
   }
 };
 

@@ -206,8 +206,7 @@ Value Backend::pointer_method(const Expr& e, Value* present) {
         std::string why;
         const auto text = ReflectDescriptor(program, e.cast_type, why);
         if (!text) {
-            source->record_error("E0102", why, e.span);
-            fail_internal(why);
+            fail_diagnostic("E0102", std::move(why), e.span);
             return {};
         }
         return text_view(*text);

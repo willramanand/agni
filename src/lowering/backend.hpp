@@ -299,6 +299,7 @@ class Backend {
     Addr statement_slot(const Type& type);
     mutable LowerFailureKind failure_kind_ = LowerFailureKind::None;
     mutable std::string failure_message_;
+    mutable std::optional<LowerDiagnostic> failure_diagnostic_;
     [[nodiscard]] bool has_failure() const noexcept {
         return failure_kind_ != LowerFailureKind::None || types.has_error();
     }
@@ -315,6 +316,15 @@ class Backend {
         }
         failure_kind_ = LowerFailureKind::InternalError;
         failure_message_ = std::move(message);
+        types.fail(failure_message_);
+    }
+    void fail_diagnostic(std::string code, std::string message, Span span) const {
+        if (has_failure()) {
+            return;
+        }
+        failure_kind_ = LowerFailureKind::Diagnostic;
+        failure_message_ = message;
+        failure_diagnostic_ = LowerDiagnostic{source, std::move(code), std::move(message), span};
         types.fail(failure_message_);
     }
     void fail_summary_stale() const {

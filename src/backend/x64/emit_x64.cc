@@ -58,6 +58,7 @@ FastX64Result EmitCguFastX64(const Program& program, const Partition& partition,
     out.supported = false;
     out.failure = lowered.failure;
     out.fallback_reason = std::move(lowered.message);
+    out.diagnostic = std::move(lowered.diagnostic);
     return out;
   }
   out.counts = std::move(lowered.counts);

@@ -2,6 +2,7 @@
 #define AGNI_SRC_BACKEND_X64_EMIT_X64_H_
 
 #include <cstddef>
+#include <optional>
 #include <string>
 
 #include "ir/builder.h"
@@ -19,6 +20,7 @@ struct FastX64Result {
   bool supported = false;
   lowering::LowerFailureKind failure = lowering::LowerFailureKind::None;
   std::string fallback_reason;
+  std::optional<lowering::LowerDiagnostic> diagnostic;
   // COFF (.obj) on Windows x86_64, ELF64 (.o) on Linux x86_64.
   std::string object;
   lowering::IrCounts counts;

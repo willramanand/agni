@@ -20,8 +20,9 @@ auto llvm_ir(const Program& program, const Partition& partition, size_t cgu, con
     auto outcome = lowering::Lower(program, partition, cgu, options, types, sink);
     if (!outcome.ok())
     {
-        return LowerTextOutcome{{}, outcome.failure, std::move(outcome.message)};
+        return LowerTextOutcome{{}, outcome.failure, std::move(outcome.message),
+                                std::move(outcome.diagnostic)};
     }
-    return LowerTextOutcome{sink.finish(), lowering::LowerFailureKind::None, {}};
+    return LowerTextOutcome{sink.finish(), lowering::LowerFailureKind::None, {}, std::nullopt};
 }
 } // namespace crux

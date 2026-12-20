@@ -145,6 +145,14 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
         if (fast.failure == lowering::LowerFailureKind::SummaryStale) {
           return std::unexpected(SummaryStale{});
         }
+        if (fast.failure == lowering::LowerFailureKind::Diagnostic &&
+            fast.diagnostic) {
+          const auto& d = *fast.diagnostic;
+          const Source& loc_src = d.source ? *d.source : source;
+          RecordFailure(source, Diagnostic{d.code, d.message, d.span,
+                                           loc_src.locate(d.span)});
+          return 1;
+        }
         return fail("E9000", fast.fallback_reason);
       }
       if (fast.supported) {
@@ -170,11 +178,18 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
     }
     LlvmModule built(**api_res);
     lowering::LowerFailureKind failure = lowering::LowerFailureKind::None;
+    lowering::LowerDiagnostic diag;
     auto lowered = LowerToLlvm(program, cgus, cgu, lowering_options,
-                               built.context, false, nullptr, &failure);
+                               built.context, false, nullptr, &failure, &diag);
     if (!lowered) {
       if (failure == lowering::LowerFailureKind::SummaryStale) {
         return std::unexpected(SummaryStale{});
+      }
+      if (failure == lowering::LowerFailureKind::Diagnostic) {
+        const Source& loc_src = diag.source ? *diag.source : source;
+        RecordFailure(source, Diagnostic{diag.code, diag.message, diag.span,
+                                         loc_src.locate(diag.span)});
+        return 1;
       }
       return fail("E9000", lowered.error());
     }
