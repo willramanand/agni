@@ -296,7 +296,10 @@ std::shared_ptr<Analysis> AnalyzeOnce(
   std::optional<PackageSpellingScope>
       spelling;  // bound for the checker's detail strings
   try {
-    source.validate();
+    if (!source.try_validate()) {
+      result->complete = false;
+      return result;
+    }
     std::vector<Token> tokens;
     Module module;
     if (!TryLex(source, tokens) ||

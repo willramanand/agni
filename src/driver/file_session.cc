@@ -157,10 +157,14 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   }
   source.text = std::move(entry.text);
   active = "syntax";
+  bool source_valid = false;
   auto tokens = timings.measure("lex", [&] {
-    source.validate();
-    return Lex(source);
+    source_valid = source.try_validate();
+    return source_valid ? Lex(source) : std::vector<Token>{};
   });
+  if (!source_valid) {
+    return 1;
+  }
   auto module = timings.measure("parse", [&] { return Parse(source, tokens); });
   // Recovered syntax errors: what parsed still loads and type-checks (D203,
   // D227).

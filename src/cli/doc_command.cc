@@ -106,7 +106,9 @@ std::expected<bool, project::Error> EmitConventionViolations(
   // eliminate Stop
   try {
     crux::Source src{entry_pkg.entry.string(), read.text, {}};
-    src.validate();
+    if (!src.try_validate()) {
+      return std::unexpected(project::Error("PKG0002", "compilation stopped"));
+    }
     const auto sp = crux::try_read_source_plan(src, fs::path(), &plan_text);
     if (!sp) {
       return std::unexpected(project::Error("PKG0002", "compilation stopped"));

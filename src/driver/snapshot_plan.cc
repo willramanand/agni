@@ -427,7 +427,9 @@ std::expected<void, std::string> SnapshotPlan::Load(
         Source dep_source{dep_entry_canon.string(), dep_read.text, {}};
         // Wave R6e: remove once Stop is eliminated globally.
         try {
-          dep_source.validate();
+          if (!dep_source.try_validate()) {
+            continue;
+          }
           auto dep_tokens = Lex(dep_source);
           auto dep_mod = Parse(dep_source, dep_tokens);
           if (!dep_source.diagnostics.empty()) {

@@ -249,9 +249,9 @@ struct LocalOrigin {
 
 // Only use spans from this source here. Cross-unit contracts supply an owned
 // Location from the declaring unit directly.
-[[noreturn]] inline void fail(Source& source, Rule rule, Span span, std::string message,
-                              std::string operation, std::string note, std::string place = {},
-                              std::initializer_list<LocalOrigin> origins = {}) {
+inline Diagnostic make_diagnostic(const Source& source, Rule rule, Span span, std::string message,
+                                  std::string operation, std::string note, std::string place = {},
+                                  std::initializer_list<LocalOrigin> origins = {}) {
     auto diagnostic =
         error(source, rule, span, std::move(message), std::move(operation), std::move(note));
     auto& facts = *diagnostic.facts;
@@ -261,12 +261,26 @@ struct LocalOrigin {
             facts.origin.push_back({item.role, source.locate(item.span), item.message});
         }
     }
-    source.fail(std::move(diagnostic));
+    return diagnostic;
+}
+
+inline Diagnostic make_unsafe_diagnostic(const Source& source, std::string message, Span span) {
+    return make_diagnostic(
+        source, missing_unsafe, span, std::move(message), "unsafe-operation",
+        "Verify the operation's safety requirements before introducing an unsafe block.");
+}
+
+// Only use spans from this source here. Cross-unit contracts supply an owned
+// Location from the declaring unit directly.
+[[noreturn]] inline void fail(Source& source, Rule rule, Span span, std::string message,
+                              std::string operation, std::string note, std::string place = {},
+                              std::initializer_list<LocalOrigin> origins = {}) {
+    source.fail(make_diagnostic(source, rule, span, std::move(message), std::move(operation),
+                                std::move(note), std::move(place), origins));
 }
 
 [[noreturn]] inline void require_unsafe(Source& source, std::string message, Span span) {
-    fail(source, missing_unsafe, span, std::move(message), "unsafe-operation",
-         "Verify the operation's safety requirements before introducing an unsafe block.");
+    source.fail(make_unsafe_diagnostic(source, std::move(message), span));
 }
 
 struct MigrationGuide {

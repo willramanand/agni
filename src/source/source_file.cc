@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <utility>
 
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
+#include "diagnostics/stop.h"
 #include "source/source_limits.h"
 #include "source/span.h"
 #include "utf8.h"
@@ -51,17 +54,29 @@ void Source::index_lines() {
 Location Source::locate(Span span) const {
   return {path, span, position(span.start), position(span.end)};
 }
-void Source::validate() {
+bool Source::try_validate() {
   if (text.size() > source_size_limit()) {
-    fail("E0002", "source exceeds " + source_size_limit_text(), {0, 0});
+    RecordFailure(*this,
+                  Diagnostic{"E0002",
+                             "source exceeds " + source_size_limit_text(),
+                             {0, 0}, locate({0, 0})});
+    return false;
   }
   const auto validation = crux_utf8_validate(
       reinterpret_cast<const unsigned char*>(text.data()), text.size());
   if (!validation.valid) {
-    fail("E0001", "source is not valid UTF-8",
-         {validation.error_offset, validation.error_offset + 1});
+    const Span span{validation.error_offset, validation.error_offset + 1};
+    RecordFailure(*this, Diagnostic{"E0001", "source is not valid UTF-8", span,
+                                    locate(span)});
+    return false;
   }
   index_lines();
+  return true;
+}
+void Source::validate() {
+  if (!try_validate()) {
+    throw Stop{};
+  }
 }
 
 }  // namespace crux

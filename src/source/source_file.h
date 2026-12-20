@@ -21,6 +21,8 @@ struct Source {
   [[noreturn]] void fail(Diagnostic diagnostic);
   std::pair<std::size_t, std::size_t> position(std::size_t byte) const;
   Location locate(Span span) const;
+  [[nodiscard]] bool try_validate();
+  // Wave R6g bridge: remove once unmigrated tests call try_validate().
   void validate();
   // JSON goes to `out`, human diagnostics to `err` (the driver preformats crash
   // reports, D24).
@@ -29,12 +31,13 @@ struct Source {
               std::ostream& out = std::cout, std::ostream& err = std::cerr,
               bool deny_warnings = false,
               DiagnosticVersion version = DiagnosticVersion::v11) const;
-  // Line-start index for position(), built eagerly by validate() (text is final
-  // from then on; re-validate after replacing it), so position() is a const
-  // read, safe to share across threads, costing O(log lines + column). Offsets
-  // fit u32: validate() bounds text to source_size_limit() first. Without an
-  // index (unvalidated source, or a text-size change), position() scans from
-  // the file start - diagnostics only, never on a hot path.
+  // Line-start index for position(), built eagerly by try_validate() /
+  // validate() (text is final from then on; re-validate after replacing it),
+  // so position() is a const read, safe to share across threads, costing
+  // O(log lines + column). Offsets fit u32: try_validate() bounds text to
+  // source_size_limit() first. Without an index (unvalidated source, or a
+  // text-size change), position() scans from the file start - diagnostics only,
+  // never on a hot path.
   std::vector<std::uint32_t> line_starts = {};
   std::size_t indexed_size = 0;
   void index_lines();

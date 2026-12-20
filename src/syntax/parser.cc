@@ -68,9 +68,7 @@ Module Parse(Source& source, const std::vector<Token>& tokens,
 }
 bool TryValidateLexParse(Source& source, std::vector<Trivia>* trivia,
                          ParseOptions options, Module& out) noexcept {
-  try {
-    source.validate();  // Wave R6e: Source::validate still throws Stop
-  } catch (const Stop&) {
+  if (!source.try_validate()) {
     return false;
   }
   std::vector<Token> tokens;
