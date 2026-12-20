@@ -46,7 +46,7 @@ auto RequireParsed(std::string_view input, const JsonLimits& limits = {}) noexce
         ReportError(outcome.m_Error);
         return std::nullopt;
     }
-    return std::move(*outcome.m_Value);
+    return std::move(outcome.m_Value);
 }
 
 auto RequireRejected(std::string_view input, std::string_view expected, const JsonLimits& limits = {}) noexcept -> bool

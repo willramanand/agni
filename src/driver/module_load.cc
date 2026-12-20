@@ -10,6 +10,7 @@
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/stdlib_cache.h"
 #include "daemon/warm_program.h"
+#include "diagnostics/recovery.h"
 #include "driver/file_export.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
@@ -74,6 +75,9 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
               : &snapshots.active_pkg_snapshots,
           snapshots.pkg_roots.empty() ? nullptr : &snapshots.pkg_roots,
           decl_only_std);
+      if (HasThreadBail()) {
+        return loaded;
+      }
       bool std_hydrate_failed = false;
       if (snapshots.std_snapshot) {
         const bool any_attempted =
@@ -130,7 +134,13 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
         snapshots.active_pkg_snapshots.clear();
         pkg_hydrated_units = 0;
         auto fresh_tokens = Lex(source);
+        if (HasThreadBail()) {
+          return loaded;
+        }
         auto fresh_root = Parse(source, fresh_tokens);
+        if (HasThreadBail()) {
+          return loaded;
+        }
         AppendTestImports(file_plan, fresh_root);
         loaded = LoadProgramWithPkgSnapshots(
             source, std::move(fresh_root), file_request.module_root,
@@ -138,6 +148,9 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
             file_plan.build, summaries,
             snapshots.std_snapshot ? &*snapshots.std_snapshot : nullptr,
             nullptr, nullptr, decl_only_std);
+        if (HasThreadBail()) {
+          return loaded;
+        }
         if (snapshots.std_snapshot && !std_hydrate_failed) {
           std_hydrated_units =
               HydrateStdSnapshotProgram(loaded, *snapshots.std_snapshot);
@@ -149,7 +162,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
       timings.counters.pkg_snapshot_hydrated_modules = pkg_hydrated_units;
       return loaded;
     });
-    if (models && !source.diagnostics.empty()) {
+    if (HasThreadBail() || (models && !source.diagnostics.empty())) {
       return;
     }
     if (file_request.explain_cache && snapshots.std_snapshot_want &&
@@ -187,8 +200,15 @@ void ModuleLoad::ReloadFromSource(FileSession& session,
   if (summaries) {
     summaries->ClearSourceKeys();
   }
+  ClearThreadBail();
   auto fresh_tokens = Lex(source);
+  if (HasThreadBail()) {
+    return;
+  }
   auto fresh_root = Parse(source, fresh_tokens);
+  if (HasThreadBail()) {
+    return;
+  }
   AppendTestImports(file_plan, fresh_root);
   program = timings.measure("load_modules", [&] {
     return LoadProgram(
@@ -196,6 +216,9 @@ void ModuleLoad::ReloadFromSource(FileSession& session,
         file_plan.source_plan ? &*file_plan.source_plan : nullptr,
         file_plan.build, summaries, nullptr, decl_only_std);
   });
+  if (HasThreadBail()) {
+    return;
+  }
   if (summaries) {
     summaries->Begin(program);
     program.body_summaries = summaries;

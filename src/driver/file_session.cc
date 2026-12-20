@@ -162,10 +162,13 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     source_valid = source.try_validate();
     return source_valid ? Lex(source) : std::vector<Token>{};
   });
-  if (!source_valid) {
+  if (!source_valid || HasThreadBail()) {
     return 1;
   }
   auto module = timings.measure("parse", [&] { return Parse(source, tokens); });
+  if (HasThreadBail()) {
+    return 1;
+  }
   // Recovered syntax errors: what parsed still loads and type-checks (D203,
   // D227).
   const bool syntax_failed = !source.diagnostics.empty();
@@ -179,7 +182,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
                        !file_plan.library;
   auto warm = TryWarmRecheck(*this, file_plan, build_identity, module,
                              {is_exec, retry, syntax_failed, fault});
-  if (!source.diagnostics.empty() && !syntax_failed) {
+  if (HasThreadBail() || (!source.diagnostics.empty() && !syntax_failed)) {
     return 1;
   }
   SnapshotPlan snapshots;
@@ -209,7 +212,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   ModuleLoad modules;
   modules.Load(*this, file_plan, module, warm, snapshots,
                summaries ? &*summaries : nullptr, program, syntax_failed);
-  if (models && !source.diagnostics.empty()) {
+  if (HasThreadBail() || (models && !source.diagnostics.empty())) {
     return 1;
   }
   OutputGuard output_guard(file_request, file_plan.source_plan.get(), program);
@@ -232,7 +235,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
     if (!checked) {
       return std::unexpected(checked.error());
     }
-    if (!source.diagnostics.empty()) {
+    if (HasThreadBail() || !source.diagnostics.empty()) {
       return 1;
     }
     library_header = std::move(*checked);
