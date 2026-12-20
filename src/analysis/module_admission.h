@@ -6,7 +6,8 @@ namespace crux {
 struct Unit;
 
 // Enforce shipped-only declarations for both initial loads and rechecks.
-void RefuseStdOnly(const Unit& unit);
+// Returns false after recording a diagnostic on `unit.source`.
+[[nodiscard]] bool RefuseStdOnly(const Unit& unit);
 
 }  // namespace crux
 

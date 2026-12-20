@@ -26,7 +26,7 @@ namespace crux {
 void Checker::check_void_calls() {
     value_requirements.publish();
     for (const auto& site : void_calls) {
-        recover(s, [&] {
+        recover_nonthrowing(s, [&] {
             const auto& call = *site.call;
             for (size_t i = 0; i < call.args.size(); ++i) {
                 const auto& req = call.generic->generics[i].requires_value;
@@ -39,16 +39,22 @@ void Checker::check_void_calls() {
                 }
             }
         });
+        if (aborted()) {
+            return;
+        }
     }
 }
 void Checker::check_bench_signature(const Function& f) {
     if (f.parameters.size() != 1 || f.parameters[0].type.form != Type::MutableReference ||
         !f.parameters[0].type.element || f.parameters[0].type.element->form != Type::Named) {
-        s.fail("E0880", "a bench takes one parameter `(b: &mut std::test::Bencher)`", f.span);
+        fail_nonthrowing(s, "E0880", "a bench takes one parameter `(b: &mut std::test::Bencher)`",
+                         f.span);
+        return;
     }
     if (!program.is_lang_item(LangItem::Bencher, *f.parameters[0].type.element)) {
-        s.fail("E0880", "a bench parameter must have type `&mut std::test::Bencher`",
-               f.parameters[0].span);
+        fail_nonthrowing(s, "E0880", "a bench parameter must have type `&mut std::test::Bencher`",
+                         f.parameters[0].span);
+        return;
     }
 }
 bool Checker::run_single_body_serial(Function& f, bool focused) {
@@ -56,21 +62,31 @@ bool Checker::run_single_body_serial(Function& f, bool focused) {
         return true; // Checked at the literal, after rewriting any captures.
     }
     if (f.builtin && !unit.shipped_std) {
-        s.fail("E0801", "@runtime::builtin attaches to fn declarations in shipped std", f.span);
+        fail_nonthrowing(s, "E0801", "@runtime::builtin attaches to fn declarations in shipped std",
+                         f.span);
+        return false;
     }
     if (!unit.shipped_std) {
         for (const auto& a : f.annotations) {
             if (a.space == "runtime" && a.name == "print") {
-                s.fail("E0801", "@runtime::print attaches to fn declarations in shipped std",
-                       a.span);
+                fail_nonthrowing(s, "E0801",
+                                 "@runtime::print attaches to fn declarations in shipped std",
+                                 a.span);
+                return false;
             }
         }
     }
     if (!f.target_features.empty()) {
-        recover(s, [&] { target_feature_declaration(f); });
+        recover_nonthrowing(s, [&] { target_feature_declaration(f); });
+        if (aborted()) {
+            return false;
+        }
     }
     if (f.bench && !f.poisoned) {
         check_bench_signature(f);
+        if (aborted()) {
+            return false;
+        }
     }
     if (f.poisoned || f.partial_body || f.c_abi == Function::CAbi::Extern || f.builtin) {
         return true; // R6a.1: an `extern C fn` (or a builtin) has no body to check
@@ -118,9 +134,15 @@ bool Checker::run_single_body_serial(Function& f, bool focused) {
         }
     } plain_scope(summaries, plain, f.link_name);
     const Unwind restore(*this);
-    const bool checked = recover(s, [&] { body(f); });
+    const bool checked = recover_nonthrowing(s, [&] { body(f); });
+    if (aborted()) {
+        return false;
+    }
     if (f.const_fn && checked) {
-        recover(s, [&] { const_fn_subset(f); });
+        recover_nonthrowing(s, [&] { const_fn_subset(f); });
+        if (aborted()) {
+            return false;
+        }
     }
     if (plain && summaries->current < summaries->tainted.size()) {
         const uint64_t reg_delta = registry_effect_mark(program) - reg_start;
@@ -158,27 +180,35 @@ bool Checker::run_single_body_serial(Function& f, bool focused) {
 
 void Checker::run_serial_prefix(bool executable) {
     if (executable) {
-        recover(s, [&] {
+        recover_nonthrowing(s, [&] {
             auto it = functions.find("main");
             if (it == functions.end()) {
-                s.fail("E0107",
-                       "executable requires fn main() or fn main(): <integer> (either may add "
-                       "fails E)",
-                       {0, 0});
+                fail_nonthrowing(
+                    s, "E0107",
+                    "executable requires fn main() or fn main(): <integer> (either may add "
+                    "fails E)",
+                    {0, 0});
+                return;
             }
             auto& f = *it->second;
             if (f.poisoned) {
-                throw Poisoned{};
+                record_poisoned();
+                return;
             }
             const bool status = f.result.form == Type::Named && f.result.integer();
             if (!f.parameters.empty() || !f.generics.empty() ||
                 (f.result.name != "void" && !status)) {
-                s.fail("E0107",
-                       "main must take no parameters and return void or an integer type "
-                       "(either may add fails E)",
-                       f.span);
+                fail_nonthrowing(
+                    s, "E0107",
+                    "main must take no parameters and return void or an integer type "
+                    "(either may add fails E)",
+                    f.span);
+                return;
             }
         });
+        if (aborted()) {
+            return;
+        }
     }
     std::vector<Function*> const_fns;
     for (auto& f : module.functions) {
@@ -344,9 +374,15 @@ void Checker::run_serial_prefix(bool executable) {
                 const Unwind restore(*this);
                 check_constant(*constant);
             }
+            if (aborted()) {
+                return;
+            }
         }
     }
     check_user_annotations(target_mask_text);
+    if (aborted()) {
+        return;
+    }
     user_annotations_checked = true;
     // UA: instances made before this point copied the unchecked lists: copy them again.
     bool any_struct_ua = false;
@@ -486,13 +522,19 @@ void Checker::run_serial_prefix(bool executable) {
         if (!next && deferred_constants.contains(constant)) {
             const Unwind restore(*this);
             check_constant(*constant);
+            if (aborted()) {
+                return;
+            }
         }
     }
     for (auto& g : module.globals) {
-        if (g.is_static && !g.poisoned && !recover(s, [&] {
+        if (g.is_static && !g.poisoned && !recover_nonthrowing(s, [&] {
                 const Unwind restore(*this);
                 static_value(g);
             })) {
+            if (aborted()) {
+                return;
+            }
             g.poisoned = true;
         }
     }
@@ -503,27 +545,42 @@ void Checker::run_post_bodies(bool focused) {
     for (auto& f : module.functions) {
         if (!f.const_fn && f.closure) {
             (void)run_single_body_serial(f, focused);
+            if (aborted()) {
+                return;
+            }
         }
     }
     if (!focused) {
         for (auto& assertion : module.static_asserts) {
             const Unwind restore(*this);
-            recover(s, [&] { static_assertion(assertion.expr, true); });
+            recover_nonthrowing(s, [&] { static_assertion(assertion.expr, true); });
+            if (aborted()) {
+                return;
+            }
         }
     }
 }
 
 void Checker::run(bool executable) {
     run_serial_prefix(executable);
+    if (aborted()) {
+        return;
+    }
     const bool focused = focused_cursor();
     for (auto& f : module.functions) {
         if (!f.const_fn && !f.closure) {
             (void)run_single_body_serial(f, focused);
+            if (aborted()) {
+                return;
+            }
         }
     }
     for (auto& fp : module.synthesized_methods) {
         if (fp->default_body_template && !fp->const_fn) {
             (void)run_single_body_serial(*fp, focused);
+            if (aborted()) {
+                return;
+            }
         }
     }
     run_post_bodies(focused);
@@ -580,27 +637,48 @@ WorkerOutcome Checker::run_speculative_worker(Checker& parent, Function& orig,
 
     try {
         if (orig.builtin && !parent.unit.shipped_std) {
-            worker_source.fail("E0801",
-                               "@runtime::builtin attaches to fn declarations in shipped std",
-                               orig.span);
+            worker.fail_nonthrowing(
+                worker_source, "E0801",
+                "@runtime::builtin attaches to fn declarations in shipped std", orig.span);
         }
-        if (!parent.unit.shipped_std) {
+        if (!worker.aborted() && !parent.unit.shipped_std) {
             for (const auto& a : orig.annotations) {
                 if (a.space == "runtime" && a.name == "print") {
-                    worker_source.fail(
-                        "E0801", "@runtime::print attaches to fn declarations in shipped std",
-                        a.span);
+                    worker.fail_nonthrowing(
+                        worker_source, "E0801",
+                        "@runtime::print attaches to fn declarations in shipped std", a.span);
+                    break;
                 }
             }
         }
-        if (!orig.target_features.empty()) {
-            recover(worker_source, [&] { worker.target_feature_declaration(orig); });
+        if (!worker.aborted() && !orig.target_features.empty()) {
+            worker.recover_nonthrowing(worker_source,
+                                       [&] { worker.target_feature_declaration(orig); });
         }
-        if (orig.bench && !orig.poisoned) {
+        if (!worker.aborted() && orig.bench && !orig.poisoned) {
             worker.check_bench_signature(orig);
         }
-        const Unwind restore(worker);
-        out.checked = recover(worker_source, [&] { worker.body(*draft); });
+        if (!worker.aborted()) {
+            const Unwind restore(worker);
+            out.checked =
+                worker.recover_nonthrowing(worker_source, [&] { worker.body(*draft); });
+        }
+        if (worker.bail_kind() == BailKind::kDeferred) {
+            br.diagnostics.clear();
+            br.warnings.clear();
+            br.effects.clear();
+            br.instance_requests.clear();
+            out.deferred = true;
+            out.defer_non_instance = ctx.defer_non_instance;
+            out.miss_request = std::move(ctx.miss_request);
+            if (out.miss_request) {
+                br.RecordInstance(*out.miss_request);
+            }
+            return out;
+        }
+        if (worker.bail_kind() == BailKind::kStop) {
+            out.stopped = true;
+        }
     } catch (const DeferBodyTask&) {
         br.diagnostics.clear();
         br.warnings.clear();
@@ -922,6 +1000,10 @@ void Checker::body(Function& f) {
         !(f.closure && (f.infer_closure_result ||
                         (f.result.form == Type::Named && f.result.name.empty())))) {
         async_signature(f);
+        if (aborted()) {
+            scopes.Pop();
+            return;
+        }
     }
     // An unsafe fn body is not an unsafe block (D556); the caller's depth comes back after.
     const DepthRestore depth(unsafe_depth, 0);
@@ -930,11 +1012,19 @@ void Checker::body(Function& f) {
     }
     const auto first_edge = generic_call_edges.size();
     bool returns = statement(*f.body, false);
+    if (aborted()) {
+        scopes.Pop();
+        return;
+    }
     if (f.async_function && f.closure && !f.async_op) {
         if (f.result.form == Type::Named && f.result.name.empty()) {
             f.result = canonical_type("void");
         }
         async_signature(f);
+        if (aborted()) {
+            scopes.Pop();
+            return;
+        }
     }
     current_function = nullptr;
     if (!f.generics.empty() && !program.navigating && !active_body_ctx) {
@@ -942,16 +1032,21 @@ void Checker::body(Function& f) {
                                   std::span(generic_call_edges).subspan(first_edge));
     }
     if (f.never_result && !returns) {
-        s.fail("E0815",
-               "a `never` function can reach the end of its body; end every path in a call to "
-               "a `never` function or a literal while (true) without break",
-               f.span);
+        fail_nonthrowing(
+            s, "E0815",
+            "a `never` function can reach the end of its body; end every path in a call to "
+            "a `never` function or a literal while (true) without break",
+            f.span);
+        scopes.Pop();
+        return;
     }
     if (f.result.name != "void" && !returns) {
-        s.fail("E0108",
-               "non-void function must return on every path (only a literal while "
-               "(true) without break never completes)",
-               f.span);
+        fail_nonthrowing(s, "E0108",
+                         "non-void function must return on every path (only a literal while "
+                         "(true) without break never completes)",
+                         f.span);
+        scopes.Pop();
+        return;
     }
     scopes.Pop();
 }
@@ -991,9 +1086,12 @@ void Checker::prepare_for_body_recheck() {
             continue;
         }
         if (g.c_extern) {
-            recover(s, [&] { symbols_.BindForeign(g); });
+            recover_nonthrowing(s, [&] { symbols_.BindForeign(g); });
         } else if (g.is_static) {
-            recover(s, [&] { symbols_.BindStatic(g, g.name, g.span); });
+            recover_nonthrowing(s, [&] { symbols_.BindStatic(g, g.name, g.span); });
+        }
+        if (aborted()) {
+            return;
         }
     }
     for (const auto& [name, symbol] : unit.imported_symbols) {
@@ -1002,7 +1100,10 @@ void Checker::prepare_for_body_recheck() {
         }
         for (const auto& g : program.units[symbol.unit]->module.globals) {
             if (g.is_static && g.name == symbol.name && !g.poisoned) {
-                recover(s, [&] { symbols_.BindStatic(g, name, symbol.import_span); });
+                recover_nonthrowing(s, [&] { symbols_.BindStatic(g, name, symbol.import_span); });
+                if (aborted()) {
+                    return;
+                }
             }
         }
     }
@@ -1011,21 +1112,31 @@ void Checker::prepare_for_body_recheck() {
 
 void Checker::check_plain_body(Function& f) {
     if (f.builtin && !unit.shipped_std) {
-        s.fail("E0801", "@runtime::builtin attaches to fn declarations in shipped std", f.span);
+        fail_nonthrowing(s, "E0801", "@runtime::builtin attaches to fn declarations in shipped std",
+                         f.span);
+        return;
     }
     if (!unit.shipped_std) {
         for (const auto& a : f.annotations) {
             if (a.space == "runtime" && a.name == "print") {
-                s.fail("E0801", "@runtime::print attaches to fn declarations in shipped std",
-                       a.span);
+                fail_nonthrowing(s, "E0801",
+                                 "@runtime::print attaches to fn declarations in shipped std",
+                                 a.span);
+                return;
             }
         }
     }
     if (!f.target_features.empty()) {
-        recover(s, [&] { target_feature_declaration(f); });
+        recover_nonthrowing(s, [&] { target_feature_declaration(f); });
+        if (aborted()) {
+            return;
+        }
     }
     if (f.bench && !f.poisoned) {
         check_bench_signature(f);
+        if (aborted()) {
+            return;
+        }
     }
     if (f.poisoned || f.partial_body || f.c_abi == Function::CAbi::Extern || f.builtin) {
         return;
@@ -1034,7 +1145,7 @@ void Checker::check_plain_body(Function& f) {
         return; // L5.3 Part 2: declaration-only std body left unparsed
     }
     const Unwind restore(*this);
-    recover(s, [&] { body(f); });
+    recover_nonthrowing(s, [&] { body(f); });
 }
 
 std::expected<void, SummaryStale> Checker::schedule_bodies(
@@ -1087,6 +1198,10 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                     if (unit_idx < checkers.size() && checkers[unit_idx]) {
                         checkers[unit_idx]->replay_concrete_generic_call(
                             call->callee, std::move(call->args), call->use, call->callee->span);
+                        if (checkers[unit_idx]->aborted()) {
+                            checkers[unit_idx]->clear_bail();
+                            return false;
+                        }
                     }
                     return true;
                 }
@@ -1153,8 +1268,16 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                 return std::unexpected(SummaryStale{});
             }
             checkers[index]->run(executable && index == 0);
+            if (checkers[index]->aborted()) {
+                recovery.Stop(SemaBailKind::kStop);
+                return {};
+            }
             // The next unit's summary key reads its imports' interfaces.
             checkers[index]->check_void_calls();
+            if (checkers[index]->aborted()) {
+                recovery.Stop(SemaBailKind::kStop);
+                return {};
+            }
             CheckResultLayouts(program, unit, ActiveWorkerLayouts());
         }
     } else {
@@ -1178,9 +1301,14 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                         return std::unexpected(SummaryStale{});
                     }
                     checkers[index]->run_serial_prefix(executable && index == 0);
-                    prefix_captures[index].entered = true;
-                    initial_base_symbol =
-                        std::max(initial_base_symbol, checkers[index]->Symbols().NextId() + 1);
+                    if (checkers[index]->aborted()) {
+                        prefix_captures[index].stopped = true;
+                        any_prefix_stopped = true;
+                    } else {
+                        prefix_captures[index].entered = true;
+                        initial_base_symbol =
+                            std::max(initial_base_symbol, checkers[index]->Symbols().NextId() + 1);
+                    }
                 } catch (const Stop&) {
                     prefix_captures[index].stopped = true;
                     any_prefix_stopped = true;
@@ -1320,7 +1448,8 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                 prefix_captures[index].Restore(*unit.source);
                 adopt_failures(*unit.source, unit_diag_start);
                 if (prefix_captures[index].stopped) {
-                    throw Stop{};
+                    recovery.Stop(SemaBailKind::kStop);
+                    return {};
                 }
                 if (!prefix_captures[index].entered) {
                     continue;
@@ -1332,6 +1461,10 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                         if (!fn.const_fn && !fn.closure &&
                             (!keys[slot].is_synthesized || fn.default_body_template)) {
                             (void)checkers[index]->run_single_body_serial(fn, focused);
+                            if (checkers[index]->aborted()) {
+                                recovery.Stop(SemaBailKind::kStop);
+                                return {};
+                            }
                         }
                         continue;
                     }
@@ -1343,6 +1476,10 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                     if (out.deferred) {
                         ++total_stats.fallbacks;
                         (void)checkers[index]->run_single_body_serial(fn, focused);
+                        if (checkers[index]->aborted()) {
+                            recovery.Stop(SemaBailKind::kStop);
+                            return {};
+                        }
                         continue;
                     }
                     const size_t d0 = unit.source->diagnostics.size();
@@ -1355,25 +1492,36 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
                     adopt_failures(*unit.source, d0);
                     checkers[index]->commit_worker_outcome(fn, out, br, true);
                     if (out.stopped) {
-                        throw Stop{};
+                        recovery.Stop(SemaBailKind::kStop);
+                        return {};
                     }
                     if (const size_t limit = error_limit();
                         limit != 0 && unit.source->diagnostics.size() >= limit) {
                         if (unit.source->diagnostics.back().code != "E0002") {
-                            unit.source->fail("E0002", error_limit_note(limit),
-                                              unit.source->diagnostics.back().span);
+                            FailNonThrowing(*unit.source, "E0002", error_limit_note(limit),
+                                            unit.source->diagnostics.back().span);
                         }
-                        throw Stop{};
+                        recovery.Stop(SemaBailKind::kStop);
+                        return {};
                     }
                 }
                 checkers[index]->run_post_bodies(focused);
+                if (checkers[index]->aborted()) {
+                    recovery.Stop(SemaBailKind::kStop);
+                    return {};
+                }
                 checkers[index]->check_void_calls();
+                if (checkers[index]->aborted()) {
+                    recovery.Stop(SemaBailKind::kStop);
+                    return {};
+                }
                 CheckResultLayouts(program, unit, ActiveWorkerLayouts());
                 initial_base_symbol =
                     std::max(initial_base_symbol, checkers[index]->Symbols().NextId() + 1);
             }
             if (any_prefix_stopped) {
-                throw Stop{};
+                recovery.Stop(SemaBailKind::kStop);
+                return {};
             }
         } // for batch : batches
     }

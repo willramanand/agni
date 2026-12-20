@@ -389,12 +389,15 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
           install_root(*candidate->program, source, std::move(module),
                        std::move(inactive));
           root_installed = true;
-          RefuseStdOnly(*candidate->program->units[0]);
-          const auto report = progress::CurrentPassReport();
-          timings.measure("resolve_and_typecheck", [&] {
-            recheck_root(*candidate->program, options.executable, needs_full,
-                         &report);
-          });
+          if (!RefuseStdOnly(*candidate->program->units[0])) {
+            stopped = true;
+          } else {
+            const auto report = progress::CurrentPassReport();
+            timings.measure("resolve_and_typecheck", [&] {
+              recheck_root(*candidate->program, options.executable, needs_full,
+                           &report);
+            });
+          }
         } catch (const Stop&) {
           stopped = true;
         }

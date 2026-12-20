@@ -64,7 +64,9 @@ std::optional<StagedBodies> StageBodyChanges(
       tmp_unit.shipped_std = old_unit.shipped_std;
       tmp_unit.package_id = old_unit.package_id;
       tmp_unit.module = std::move(item.module);
-      RefuseStdOnly(tmp_unit);
+      if (!RefuseStdOnly(tmp_unit)) {
+        return std::nullopt;
+      }
       std::optional<BuildConfig> pkg_build;
       SelectTarget(*tmp_unit.source, tmp_unit.module,
                    program.build.for_package(old_unit.package_id, pkg_build),
