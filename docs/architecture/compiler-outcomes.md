@@ -11,7 +11,7 @@ at the cursor boundary. Other phases still have throwing dependencies.
 
 | Family | Producer and consumer | State to preserve |
 | --- | --- | --- |
-| Expected failure | A lazy body may be unusable. `parse_lazy_body` returns false so its caller can fall back. Project and formatter errors use their command's error adapter. | Keep the original body until a replacement succeeds. Retain the command's diagnostic and exit status. |
+| Expected failure | A lazy body may be unusable. `ParseLazyBody` returns false so its caller can fall back. Project and formatter errors use their command's error adapter. | Keep the original body until a replacement succeeds. Retain the command's diagnostic and exit status. |
 | Recoverable diagnostic | `Source::fail` records a sequenced diagnostic and raises `Stop`. Syntax and semantic recovery apply different rules. A semantic use of a failed declaration raises `Poisoned`. | Keep diagnostic order across source merges. Mark a failed declaration and avoid a second diagnostic for its dependent use. |
 | Cancellation | `PollCancellation` raises `AnalysisCancelled` for a bound editor request. LSP handlers discard the cancelled analysis. | Unwind the cancellation binding, arena and package spelling scopes. Keep poll points and let cancellation pass through diagnostic recovery. |
 | Deferral | `DeferBodyTask` leaves a checker worker when it needs coordinator work. | Unwind the draft scope, discard speculative diagnostics, warnings, effects and instance requests, then return the deferred task and any missing instance request. |

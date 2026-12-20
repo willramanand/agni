@@ -69,7 +69,7 @@ void Parser::DropEmbeds(size_t origin) {
   while (!embeds_.empty() && embeds_.back().start >= from) {
     embeds_.pop_back();
   }
-  // H5.4: the gated arms / blocks of the discarded nodes (select_target would
+  // H5.4: the gated arms / blocks of the discarded nodes (SelectTarget would
   // touch freed Stmt / Expr).
   std::erase_if(condition_blocks_,
                 [&](const auto& site) { return site.start >= from; });

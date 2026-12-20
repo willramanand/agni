@@ -74,14 +74,15 @@ class Parser {
   // L1: numbers the hidden locals of each range `for` (`$i1`, `$end1`, `$s1`).
   size_t hidden_loops_ = 0;
   size_t hidden_destructures_ = 0;
-  // R4-4: statements a destructuring `let` adds after itself; block() splices
-  // them in.
+  // R4-4: statements a destructuring `let` adds after itself; ParseBlock()
+  // splices them in.
   std::vector<S> spliced_;
   // D1107: inside an `if` expression arm block, a last expression statement
   // without `;`
-  // (`{ let t = f(); t + 1 }`) is the arm's value. if_arm sets `tail_allowed`
-  // around each of its direct statements (block() clears it for nested blocks);
-  // simple() / stmt() set `tail_found` when they took such a tail.
+  // (`{ let t = f(); t + 1 }`) is the arm's value. ParseIfArm sets
+  // `tail_allowed_` around each of its direct statements (ParseBlock() clears
+  // it for nested blocks); ParseSimpleStatement() / ParseStatement() set
+  // `tail_found_` when they took such a tail.
   bool tail_allowed_ = false;
   bool tail_found_ = false;
   // L1 slice 5 (D628): a range value names `std::ops::Range` / `RangeInclusive`
@@ -121,9 +122,9 @@ class Parser {
     CastTypeScope(const CastTypeScope&) = delete;
     CastTypeScope& operator=(const CastTypeScope&) = delete;
   };
-  // The last type_head ended in its own spelled `const T*` (not a parenthesized
-  // one): `?` right after it is ambiguous, spec grammar notes ask for `(const
-  // T*)?`.
+  // The last ParseTypeHead ended in its own spelled `const T*` (not a
+  // parenthesized one): `?` right after it is ambiguous, spec grammar notes ask
+  // for `(const T*)?`.
   bool spelled_const_pointer_ = false;
   // Statement-level resyncs so far: a function body that needed one is marked
   // partial (D227).
@@ -479,7 +480,7 @@ class Parser {
   bool TypeArgumentsFollow() const;
   // Verdicts per `<` token index: 0 unknown, 1 type arguments, 2 less-than.
   mutable std::vector<int8_t> verdicts_;
-  // Tokens the scans visited (AGNI_INTERNAL_TYPE_SCAN test hook in parse()).
+  // Tokens the scans visited (AGNI_INTERNAL_TYPE_SCAN test hook in Parse()).
   mutable uint64_t scanned_ = 0;
   void ScanTypeArguments(size_t from) const;
   // H6.1 (spec 15): the ABI name after `extern` / `export` (`C`, `sysv64`,
@@ -535,8 +536,8 @@ class Parser {
   }
   // L1 (history.md#core-ergonomics section 1, D627-D631): `for (x in a..b)` /
   // `a..=b` and `for (x in xs)` over an array or view. `loop` has consumed `for
-  // (`. A parser rewrite to a counting `for` inside a Block (`range_for`), so
-  // the checker, borrow checker and lowering see an ordinary index loop:
+  // (`. A parser rewrite to a counting `for` inside a Block (`ParseRangeFor`),
+  // so the checker, borrow checker and lowering see an ordinary index loop:
   //   range: `{ let $endN = b; var $iN = a; for (; $iN < $endN; $iN += 1) { let
   //   x = $iN; .. } }`
   //          (a literal start binds after the end, so it takes the end's type;
@@ -602,7 +603,7 @@ class Parser {
   void ParseMatchPattern(MatchArm& arm);
   E ParsePatternLiteral();
   // `{{` / `}}` -> one brace in an interpolated text segment; escapes stay for
-  // decode_text.
+  // DecodeText.
   static std::string CollapseBraces(std::string_view text, bool escapes);
   // `$"..."` / `$"""..."""` (history.md#string-format F0): a left-nested `+`
   // chain of text segments and hole expressions marked `interpolation`. The

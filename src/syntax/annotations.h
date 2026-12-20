@@ -25,8 +25,8 @@ enum Target : unsigned {
   kGpuField = 1U << 5,  // field of a `@layout::gpu` c struct
   kStatic = 1U << 6,    // module-level `let` / `var`
   // L4 (D-C217): an expression; only `@build::embed` / `@build::embed_text`,
-  // which the parser reads in expression position (Parser::embedding), never
-  // through a declaration stack.
+  // which the parser reads in expression position (Parser::ParseEmbedding),
+  // never through a declaration stack.
   kExpression = 1U << 7,
   // R6a.8: an `extern C fn` / `export C fn` (`@link::name`).
   kCFunction = 1U << 8,

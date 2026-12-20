@@ -1318,7 +1318,7 @@ Module Parser::ParseModule() {
       const size_t resyncs_before = resyncs_;
       try {
         if (AtLazyBody() && PortableSignature(f)) {
-          // P2 b4 slice 2: a body the lexer skipped (lex_skipping).
+          // P2 b4 slice 2: a body the lexer skipped (LexSkipping).
           const auto skipped = Take();
           auto empty = make_stmt();
           empty->kind = Stmt::Block;

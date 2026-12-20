@@ -78,7 +78,7 @@ std::vector<Span> KeywordPath(const std::string& text, Span within,
   return PathSpans(text, keyword_at.end, within.end);
 }
 std::vector<Span> ModuleDeclarationPath(const std::string& text) {
-  // Match lex() at the start of a UTF-8 file, including the original byte
+  // Match Lex() at the start of a UTF-8 file, including the original byte
   // offsets.
   const auto first = SkipPathTrivia(
       text, text.starts_with("\xef\xbb\xbf") ? 3 : 0, text.size());

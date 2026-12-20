@@ -104,7 +104,7 @@ struct Module {
   // (embed_pending), in source order; load_program reads each file into its
   // node. `start` = the node's first byte: parser recovery drops the sites of
   // the nodes it discards, and the loader skips (never touches) a site inside
-  // an inactive `@target` span, whose declaration select_target freed.
+  // an inactive `@target` span, whose declaration SelectTarget freed.
   struct EmbedSite {
     Expr* node;
     size_t start;
@@ -112,7 +112,7 @@ struct Module {
   std::vector<EmbedSite> embeds = {};
   // H5.4: block statements (`@target::os("windows") { .. }`) and H5.4b match
   // arms under conditions, inner sites before the ones holding them;
-  // select_target empties inactive blocks and drops inactive arms (an arm's
+  // SelectTarget empties inactive blocks and drops inactive arms (an arm's
   // conditions live on the arm).
   struct ConditionBlock {
     std::vector<TargetPredicate> conditions;
@@ -124,13 +124,13 @@ struct Module {
     size_t start = 0;
   };
   std::vector<ConditionBlock> condition_blocks = {};
-  // H5.3a slice 2 (D-H5.8): set by select_target: the sorted distinct build
+  // H5.3a slice 2 (D-H5.8): set by SelectTarget: the sorted distinct build
   // evaluations this module's selection read (`feature:x=1`,
   // `profile:bench=0`); hashed into its CGU key, so a feature toggle rebuilds
   // only the units it gates. Target predicates are keyed by target.
   std::vector<std::string> condition_inputs = {};
   // RF1.b (D1030): `@target::..` conditions before `module` gate the whole
-  // module; false -> select_target empties it (`inactive`: no declarations, no
+  // module; false -> SelectTarget empties it (`inactive`: no declarations, no
   // imports opened).
   std::vector<TargetPredicate> target_conditions = {};
   bool inactive = false;

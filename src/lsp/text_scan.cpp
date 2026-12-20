@@ -124,7 +124,7 @@ TextScan scan_text(const std::string& text, const std::vector<size_t>& probes) {
             ++items;
             settle(next);
         } else if (c == '\'') {
-            // A char literal ('"', '\'', '{'): skipped like the lexer's scan_char_literal, so the
+            // A char literal ('"', '\'', '{'): skipped like the lexer's ScanCharLiteral, so the
             // quote / bracket inside opens nothing (c-debt-batch3). Unclosed on its line -> one
             // stray byte.
             size_t j = i + 1;

@@ -52,7 +52,7 @@ bool ValidIdentifier(std::string_view word) {
 namespace syntax_internal {
 // Extent of the raw literal `"""..."""` starting at `start`
 // (history.md#string-format F0): from the opening run N to the next run of
-// exactly N quotes (a longer run = E0007). decode_text checks the shape and the
+// exactly N quotes (a longer run = E0007). DecodeText checks the shape and the
 // indentation rule.
 static size_t ScanRawText(Source& s, size_t start) {
   const size_t n = s.text.size();

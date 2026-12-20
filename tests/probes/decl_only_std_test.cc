@@ -108,7 +108,7 @@ fn plain_skippable(x: i32): i32 {
 
   // 2. Regression: closure literals `fn(` / `fn[` and interpolated strings
   // `$"..."` must fall back cleanly so `$closureN` lifting is preserved and
-  // `parse_lazy_body` never drops closures.
+  // `ParseLazyBody` never drops closures.
   {
     const std::string src = R"(
 module regr::closures;

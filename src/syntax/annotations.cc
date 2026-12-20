@@ -131,7 +131,7 @@ constexpr auto kTable = std::to_array<Entry>({
      "fields of struct, c struct",
      kField},
     // H3.4a: std140 / std430 / scalar check (layout::GpuCheck); `hlsl_cbuffer`
-    // lands in H3.4b (Parser::attach_builtins refuses it, E0901).
+    // lands in H3.4b (Parser::AttachBuiltins refuses it, E0901).
     {"layout", "gpu", kCStruct, Argument::kChoice, kGpuRules, "c struct",
      kCStruct},
     {"layout",

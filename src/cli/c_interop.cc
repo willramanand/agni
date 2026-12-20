@@ -53,7 +53,7 @@ bool ValidIdentifierChar(char c, bool first) {
 }
 
 // G0.3 Phase 2B: scan `.agni` sources via compiler lexer + decl-only parser +
-// `select_target` so comments, escapes, multiline syntax, reserved-keyword
+// `SelectTarget` so comments, escapes, multiline syntax, reserved-keyword
 // checks, and
 // `@target`/`@build` conditions match the compiler without staging/rewriting
 // files on disk.
@@ -338,7 +338,7 @@ std::vector<ScannedCImportSite> PackageBindings::Scan() const {
   const auto& profile_chain = request.profile_chain;
   const auto& feature_sets = request.feature_sets;
   // Scan `.agni` sources of this package (plus pkg.entry if outside source_root
-  // and tests/*.agni on root) using compiler lex+parse+select_target.
+  // and tests/*.agni on root) using Lex, ParseDeclOnly and SelectTarget.
   crux::BuildConfig pkg_build_cfg;
   pkg_build_cfg.target = &target;
   pkg_build_cfg.profiles =

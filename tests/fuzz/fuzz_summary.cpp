@@ -2,13 +2,13 @@
 // slice 2). The summary file and its size sidecar sit in the cache slot, possibly an untrusted
 // checkout: parse_summaries / parse_summary_size must never crash, throw or read past their
 // bounds, whatever the bytes. Slice 2 lets an accepted summary steer the lexer (recorded body
-// spans), so lex_skipping must refuse any span it cannot honour instead of misreading the text.
+// spans), so LexSkipping must refuse any span it cannot honour instead of misreading the text.
 //
 // Each input is parsed raw (nearly always refused at the MAC, as a planted file would be) and as
 // a body MAC'd under the harness secret (so the grammar after the MAC is reached). An accepted
 // file formats back to exactly its bytes (one canonical encoding), stays within the unit /
 // function bounds and is refused by a foreign secret. Every accepted unit's spans are then lexed
-// against the input itself as source text: lex_skipping either refuses or yields tokens whose
+// against the input itself as source text: LexSkipping either refuses or yields tokens whose
 // placeholders sit exactly on the spans, in order.
 //
 // With CRUX_LIBFUZZER this is a libFuzzer target (Linux, scripts/build-linux.sh --fuzz). Without

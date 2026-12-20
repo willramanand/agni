@@ -1059,7 +1059,7 @@ std::vector<Span> BodySummaries::skips(const Source& source) const {
         }
     }
     // Function order need not be source order; overlapping or out-of-file spans make the
-    // loader's lex_skipping refuse them (a full parse follows).
+    // loader's LexSkipping refuse them (a full parse follows).
     std::sort(spans.begin(), spans.end(),
               [](const Span& a, const Span& b) { return a.start < b.start; });
     return spans;

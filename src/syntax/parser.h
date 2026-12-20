@@ -32,7 +32,7 @@ S InclusiveRangeStep(Stmt& loop, const std::function<E(Span)>& counter,
                      Span head);
 
 // The tokens of `source` with each span of `skips` (sorted, disjoint, each a
-// `{..}`) replaced by one lazy_body_text token; nothing when a span is out of
+// `{..}`) replaced by one kLazyBodyText token; nothing when a span is out of
 // order or bounds or does not end the tokens before it exactly (a comment or
 // literal across its start).
 inline constexpr std::string_view kLazyBodyText = "\x01{..}";

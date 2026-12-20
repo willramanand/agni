@@ -240,7 +240,7 @@ struct Function {
   S body;
   // P2 b4 slice 2 (lazy bodies): `lazy_body` non-empty = the lexer skipped this
   // `{..}` body (its module summary named it) and `body` is an empty block over
-  // the same bytes until parse_lazy_body() parses it. `body_portable` = the
+  // the same bytes until ParseLazyBody() parses it. `body_portable` = the
   // body parses alone exactly as in the file parse (a free, non-generic fn
   // whose body left no parser or module state behind), so a summary may record
   // its span.
