@@ -47,23 +47,26 @@ class GraphTest(unittest.TestCase):
     def test_documentation_and_protocol_ownership(self):
         protocol = "src/protocol/json.cc"
         rendering = "src/doc/markdown.cc"
-        owners = {protocol: ["agni_protocol"], rendering: ["agni_doc"]}
+        html = "src/doc/html.cc"
+        owners = {protocol: ["agni_protocol"], rendering: ["agni_markdown"], html: ["agni_doc"]}
 
         def fixture():
             graph = {
                 "agni_protocol": dict(type="STATIC_LIBRARY", sources=[protocol], dependencies=[]),
-                "agni_doc": dict(type="STATIC_LIBRARY", sources=[rendering], dependencies=["crux_frontend"]),
+                "agni_markdown": dict(type="STATIC_LIBRARY", sources=[rendering], dependencies=[]),
+                "agni_doc": dict(type="STATIC_LIBRARY", sources=[html], dependencies=["crux_frontend", "agni_markdown"]),
                 "crux_frontend": dict(dependencies=["agni_protocol"]),
                 "agni-json-tests": dict(dependencies=["agni_protocol"], libraries=[r"Release\agni_protocol.lib"]),
                 "crux_tool": dict(dependencies=[]),
             }
             for name in ("crux-doc-tests", "crux-doc-markdown-tests"):
-                graph[name] = dict(dependencies=["agni_doc"], libraries=['"path with spaces/libagni_doc.a"'])
+                graph[name] = dict(dependencies=["agni_doc"], libraries=['"path with spaces/libagni_doc.a"', "-lagni_markdown"])
             return graph
 
         gate.check_documentation(fixture(), owners)
         for target, dependency in (("agni_doc", "crux_tool"), ("agni_protocol", "crux_frontend"),
-                                   ("crux_frontend", "agni_doc"), ("agni-json-tests", "agni_doc")):
+                                   ("crux_frontend", "agni_doc"), ("agni-json-tests", "agni_doc"),
+                                   ("crux_frontend", "agni_markdown"), ("agni_markdown", "agni_protocol")):
             graph = fixture()
             graph[target]["dependencies"].append(dependency)
             with self.subTest(target=target), self.assertRaises(ValueError):

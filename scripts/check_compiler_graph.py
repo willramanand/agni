@@ -300,10 +300,12 @@ def compiler_archives(graph, probe):
 
 def check_documentation(graph, owners):
     protocol, doc = "agni_protocol", "agni_doc"
-    for target, directory in ((protocol, "src/protocol/"), (doc, "src/doc/")):
+    markdown = "agni_markdown"
+    renderer = {"src/doc/markdown.cc"}
+    for target, directory in ((protocol, "src/protocol/"), (doc, "src/doc/"), (markdown, None)):
         archive = graph.get(target)
         require(archive and archive["type"] == "STATIC_LIBRARY", f"missing {target} archive")
-        units = {path for path in owners if path.startswith(directory)}
+        units = renderer if directory is None else {path for path in owners if path.startswith(directory)} - renderer
         require(units, f"empty {target} inventory")
         compare(set(archive["sources"]), units, f"{target} sources")
         for path in sorted(units):
@@ -314,13 +316,15 @@ def check_documentation(graph, owners):
     compare(compiler_archives(graph, probe), {protocol}, "JSON test linked libraries")
 
     frontend = closure(graph, "crux_frontend")
-    require(protocol in frontend and doc not in frontend, "invalid frontend documentation boundary")
-    expected = frontend | {doc}
+    require(protocol in frontend and not {doc, markdown} & frontend, "invalid frontend documentation boundary")
+    compare(closure(graph, markdown), {markdown}, "Markdown dependencies")
+    require(markdown in graph[doc]["dependencies"], "documentation missing Markdown")
+    expected = frontend | {doc, markdown}
     compare(closure(graph, doc), expected, "documentation dependencies")
     for name in ("crux-doc-tests", "crux-doc-markdown-tests"):
         compare(closure(graph, name), expected | {name}, f"{name} dependencies")
         libraries = compiler_archives(graph, name)
-        require(doc in libraries and not libraries - expected, f"unexpected {name} linked libraries")
+        require({doc, markdown} <= libraries <= expected, f"unexpected {name} linked libraries")
 
 
 def check_leaf_archive(graph, owners, target, units, probe, test_source, consumer="crux_frontend"):

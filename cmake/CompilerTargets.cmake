@@ -455,6 +455,10 @@ add_library(crux_codegen STATIC
 target_include_directories(crux_codegen PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(crux_codegen PUBLIC agni_partition crux_frontend crux_noop ${CMAKE_DL_LIBS} PRIVATE agni_cache_key)
 target_compile_options(crux_codegen PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_library(agni_markdown STATIC src/doc/markdown.cc)
+target_include_directories(agni_markdown PUBLIC src)
+target_compile_options(agni_markdown PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+
 # The frontend exposes checked declarations. Documentation consumes those
 # declarations and the shared JSON codec without using any editor services.
 add_library(agni_doc STATIC
@@ -463,11 +467,10 @@ add_library(agni_doc STATIC
   src/doc/editor.cc
   src/doc/html.cc
   src/doc/json.cc
-  src/doc/markdown.cc
   src/doc/model.cc
 )
 target_include_directories(agni_doc PUBLIC src)
-target_link_libraries(agni_doc PUBLIC crux_frontend agni_protocol)
+target_link_libraries(agni_doc PUBLIC agni_markdown crux_frontend agni_protocol)
 target_compile_options(agni_doc PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 # Compile the compiler once. A private, build-only entry point compiles the
