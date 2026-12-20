@@ -68,6 +68,7 @@
 #include "sema/associated_types.h"
 #include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
+#include "sema/body/borrowed_results.h"
 #include "sema/body/instance_request.h"
 #include "sema/body/integer_folding.h"
 #include "sema/body/intrinsic_methods.h"
@@ -4734,64 +4735,6 @@ bool composite_value(const Expr& root) {
 }
 // R4c c2 slice 4 (D570): a resolved impl target other than a struct: an enum or a primitive
 // scalar (integer, float, bool, char). Composites and parameters stay E0901.
-// R4b b7 (D745): whether a type holds a reference to reference-containing storage (`&R`,
-// R a ref struct) anywhere. Two-level loans are supported only at the top level.
-static bool references_borrowing(const Type& t) {
-    if (t.pointer() || t.fn_pointer()) {
-        return false;
-    }
-    if (t.reference() && t.element && t.element->contains_borrow()) {
-        return true;
-    }
-    return (t.element && references_borrowing(*t.element)) ||
-           (t.error && references_borrowing(*t.error));
-}
-static bool is_deferred_param_ref_result(const Function& f) {
-    return !f.generics.empty() && !f.poisoned && !f.builtin && f.result.reference() &&
-           f.result.element && f.result.element->form == Type::Parameter &&
-           f.result.element->borrow_parameter() && !references_borrowing(*f.result.element);
-}
-static void validate_instantiated_borrow_result(const Program& program, Source& s, Span span,
-                                                const Function& f, const Type& made) {
-    const auto role = program.contract_role(f);
-    const bool sealed_empty_slice = role == ContractRole::StaticEmptySlice &&
-                                    made.form == Type::SharedReference && made.slice() &&
-                                    made.element && !made.element->contains_mutable_borrow();
-    const bool sealed =
-        role == ContractRole::FreshLoan || role == ContractRole::CarriedView ||
-        sealed_empty_slice ||
-        (program.builtin_family(f) == BuiltinFamily::Meta && f.name.starts_with("Field."));
-    if (sealed) {
-        return;
-    }
-    const bool allowed_shared_carrier =
-        made.form == Type::SharedReference && made.element->form == Type::Named &&
-        made.element->ref_struct() && !TupleStructure(program, *made.element);
-    if (references_borrowing(made) && !allowed_shared_carrier) {
-        diagnostic_rules::fail(
-            s, diagnostic_rules::nested_result, span,
-            "only a top-level shared reference to a ref struct or ref enum can be returned",
-            "declare-result",
-            "The checker cannot track nested loans in this result. Return the "
-            "borrowed record by value or a direct shared reference with only "
-            "shared loans.",
-            {},
-            {{"contract", diagnostic_rules::signature(f),
-              "this call returns a reference carrying other loans"}});
-    }
-    if (allowed_shared_carrier && made.element->contains_mutable_borrow()) {
-        diagnostic_rules::fail(
-            s, diagnostic_rules::mutable_carrier, span,
-            "a returned shared reference to a ref struct or ref enum cannot carry "
-            "mutable borrows yet",
-            "declare-result",
-            "The checker cannot preserve exclusive access through a shared result. "
-            "Return a shared view of just the data the caller needs.",
-            {},
-            {{"contract", diagnostic_rules::signature(f),
-              "the referenced result type contains a mutable borrow"}});
-    }
-}
 // R4b b7 (D745): whether place `e` is reached through a shared reference (`self.m` with
 // `self: &M`): a `&mut` field read there grants no write access (`&` of `&mut` is shared).
 static bool through_shared(const Expr& e) {
@@ -10732,7 +10675,7 @@ class Checker {
         }
         Type made = substitute_call_result(*e, f, bound);
         if (!NeedsSubstitution(made) && !f.generics.empty()) {
-            validate_instantiated_borrow_result(program, s, e->span, f, made);
+            ValidateInstantiatedBorrowResult(program, s, e->span, f, made);
         }
         // R8.1: `R fails E` with R bound here names a result shape nothing spelled yet
         // (`Result<i32, i32>`); register it so a match on the call finds its enum. Also when it
@@ -12480,7 +12423,7 @@ class Checker {
         return filled;
     }
     void validate_closure_borrow_result(Function& f, const Type& out) {
-        if (references_borrowing(out)) {
+        if (ReferencesBorrowing(out)) {
             diagnostic_rules::fail(
                 s, diagnostic_rules::closure_reference, f.span,
                 "returning a reference to a ref struct is not supported yet", "return-from-closure",
@@ -21929,8 +21872,8 @@ class Checker {
             // DF.3b slice 7 (D769): a local may hold a reference to a borrow-carrying value
             // (`let rr = &r`); each use of rr reads r's loans (borrow_cfg referents). Nested
             // forms (`(&R)?`, `&R[2]`, `& &R`) stay E0902 (D745: two-level loans at the top).
-            if (references_borrowing(st.type) && !(st.type.reference() && st.type.element &&
-                                                   !references_borrowing(*st.type.element))) {
+            if (ReferencesBorrowing(st.type) && !(st.type.reference() && st.type.element &&
+                                                   !ReferencesBorrowing(*st.type.element))) {
                 diagnostic_rules::fail(
                     s, diagnostic_rules::nested_binding, st.span,
                     "a reference to a ref struct can only be held at the top level", "bind",
@@ -27159,7 +27102,7 @@ static void check_concrete_calls_deferred_ref_results(
             continue;
         }
         for (const auto& f : unit->module.functions) {
-            if (is_deferred_param_ref_result(f)) {
+            if (IsDeferredParamRefResult(f)) {
                 deferred_fns.insert(&f);
             }
         }
@@ -27213,7 +27156,7 @@ static void check_concrete_calls_deferred_ref_results(
                     if (pos > 0 && deferred_fns.contains(fn)) {
                         const Type sub_res = substitute_generic(program, *fn, fn->result, bound);
                         if (!TypeMentionsParameter(sub_res)) {
-                            validate_instantiated_borrow_result(program, *call.unit->source,
+                            ValidateInstantiatedBorrowResult(program, *call.unit->source,
                                                                 call.call_span, *fn, sub_res);
                         }
                     }
@@ -27494,7 +27437,7 @@ class Phases {
                                 structure.name + "." + field.name,
                                 {{"declaration", structure.span,
                                   "the containing structure is declared here"}});
-                        } else if (references_borrowing(field.type)) {
+                        } else if (ReferencesBorrowing(field.type)) {
                             // R4b b7 (D745): two-level loans exist only for parameters and
                             // locals; a field `&N` of ref struct N is self-referential.
                             const bool self = field.type.reference() &&
@@ -27849,9 +27792,9 @@ class Phases {
                             unit->source->fail("E0102", "parameters cannot have type void",
                                                parameter.span);
                         }
-                        if (references_borrowing(parameter.type) &&
+                        if (ReferencesBorrowing(parameter.type) &&
                             !(parameter.type.reference() &&
-                              !references_borrowing(*parameter.type.element))) {
+                              !ReferencesBorrowing(*parameter.type.element))) {
                             diagnostic_rules::fail(
                                 *unit->source, diagnostic_rules::nested_parameter, parameter.span,
                                 "a reference to a ref struct is supported only as a whole "
@@ -27892,9 +27835,9 @@ class Phases {
                         }
                     }
                     const bool static_slice_result = !has_borrowed_input && f.result.slice() &&
-                                                     !references_borrowing(*f.result.element);
-                    if (references_borrowing(f.result) && !sealed_carrier && !static_slice_result &&
-                        !is_deferred_param_ref_result(f) &&
+                                                     !ReferencesBorrowing(*f.result.element);
+                    if (ReferencesBorrowing(f.result) && !sealed_carrier && !static_slice_result &&
+                        !IsDeferredParamRefResult(f) &&
                         !(f.result.form == Type::SharedReference &&
                           f.result.element->form == Type::Named && f.result.element->ref_struct() &&
                           !TupleStructure(program, *f.result.element))) {
