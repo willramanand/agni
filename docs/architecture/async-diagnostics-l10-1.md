@@ -8,7 +8,7 @@ Design note for **L10.1** ([roadmap](language-simplification-roadmap.md#8-phase-
 
 ### Changes
 
-1. **Supported syntax forms parsed as `E0901` (`not yet supported`, [src/parser.cpp](../../src/parser.cpp)):**
+1. **Supported syntax forms parsed as `E0901` (`not yet supported`, [src/parser.cpp](https://github.com/willramanand/agni/blob/376f892aa3b9285c12174d574d25b609dce09895/src/parser.cpp)):**
    - `async fn` / `unsafe async fn` / `async gen fn` / `gen fn` inside `interface` bodies (`require` signature + `;` / default `{ .. }` block parsed cleanly before reporting `E0901`, preventing misleading `E0003` syntax cascades and poisoning cleanly via `recover_member` + `recover`).
    - `async fn(...)` / `async [gen] fn [move ...](...)` / `new async fn(...)` closure expressions (`closure_literal` parses capture lists, parameter lists, and bodies before emitting `E0901`).
    - Top-level and receiver `async gen fn` declarations (`pub` / `unsafe` / `@task::..` annotations recognized; body parsed before reporting `E0901` so cursor recovery stays clean).

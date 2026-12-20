@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `a6b621128`.
 
-[The parser](../../src/parser.cpp), [the module loader](../../src/modules.cpp), [the typechecker](../../src/checker.cpp), [the borrow checker](../../src/borrowing.cpp), [the CLI driver](../../src/main.cpp), and [the stdlib snapshot](../../src/std_snapshot.cpp) skip parsing, typechecking, and borrow-checking concrete, non-`const fn`, non-generic `shipped_std` function bodies during `agni check`. This implements L5.3 in [the language simplification roadmap](language-simplification-roadmap.md) alongside [L5.2 export indexing](export-index-l5-2.md).
+[The parser](https://github.com/willramanand/agni/blob/a6b6211283a6c2572bb8ec8dbfb9581ab99c7bbf/src/parser.cpp), [the module loader](../../src/modules.cpp), [the typechecker](../../src/checker.cpp), [the borrow checker](../../src/borrowing.cpp), [the CLI driver](../../src/main.cpp), and [the stdlib snapshot](../../src/std_snapshot.cpp) skip parsing, typechecking, and borrow-checking concrete, non-`const fn`, non-generic `shipped_std` function bodies during `agni check`. This implements L5.3 in [the language simplification roadmap](language-simplification-roadmap.md) alongside [L5.2 export indexing](export-index-l5-2.md).
 
 ## Mechanism
 
@@ -12,7 +12,7 @@
    - While scanning skipped tokens, `try_skip_decl_only_body` preserves synthetic import flags (`layout_query_used`, `text_literals`, `c_text_literals`) and falls back cleanly to normal `block()` parsing if braces are unbalanced, `..` / `..=` range operators appear (avoiding spurious `$Range` / `$RangeInclusive` imports or cycles), closure literals (`fn(` / `fn[` / `fn<`) appear (preserving `$closureN` lifting), `$"..."` interpolated strings appear, or `@build` / `@target` directives appear inside the body.
    - `Parser::lazy_body` / `parse_lazy_body` handles re-parsing `decl_only` skipped bodies (`!f.body_portable`) via `body_module_side_effects_clear(mark)` while preserving existing strict `body_unchanged(mark)` validation for `BodySkips` (`f.body_portable == true`).
 2. **Non-root `shipped_std` gating & daemon cache isolation (`src/modules.cpp`).**
-   - `load_program(..., bool decl_only_std)` (declared in [crux.hpp](../../src/crux.hpp)) and `load_program_decl_only_std(...)` set `Loader::decl_only_std`.
+   - `load_program(..., bool decl_only_std)` (declared in [crux.hpp](https://github.com/willramanand/agni/blob/a6b6211283a6c2572bb8ec8dbfb9581ab99c7bbf/src/crux.hpp)) and `load_program_decl_only_std(...)` set `Loader::decl_only_std`.
    - In `Loader::lex_and_parse`, `Loader::fetch`, `Loader::open_unit`, and `Loader::peek_export_summary`, `decl_only` applies strictly when `decl_only_std && shipped_std` (`candidate.is_std` / `req.shipped_std`), leaving the user entry module (`program.units[0]`) and non-std package units full-parsed.
    - Decl-only ASTs are never written to `daemon_store_module_ast` (`!decl_only` guard), ensuring cached daemon ASTs remain complete for full builds.
 3. **Checker, borrow checker, and CLI driver wiring (`src/checker.cpp`, `src/borrowing.cpp`, `src/main.cpp`).**
