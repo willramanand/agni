@@ -51,13 +51,6 @@ auto TryRunProcess(const std::vector<std::string>& arguments, unsigned timeoutMs
         return std::unexpected("cannot launch empty command");
     }
     // Direct argv invocation: source paths are never interpreted by a shell.
-    std::vector<const char*> argv;
-    argv.reserve(arguments.size() + 1);
-    for (const auto& a : arguments)
-    {
-        argv.push_back(a.c_str());
-    }
-    argv.push_back(nullptr);
 #ifdef _WIN32
     // MS CRT spawn joins argv without quoting: protect whitespace and quotes.
     std::vector<std::string> quoted;
@@ -85,7 +78,8 @@ auto TryRunProcess(const std::vector<std::string>& arguments, unsigned timeoutMs
         q += '"';
         quoted.push_back(q);
     }
-    argv.clear();
+    std::vector<const char*> argv;
+    argv.reserve(quoted.size() + 1);
     for (const auto& a : quoted)
     {
         argv.push_back(a.c_str());
@@ -134,18 +128,26 @@ auto TryRunProcess(const std::vector<std::string>& arguments, unsigned timeoutMs
     }
     return static_cast<int>(code);
 #else
-    auto pid = fork();
-    if (pid < 0)
+    std::vector<std::string> mutableArgs(arguments.begin(), arguments.end());
+    std::vector<char*> posixArgv;
+    posixArgv.reserve(mutableArgs.size() + 1);
+    for (auto& arg : mutableArgs)
+    {
+        posixArgv.push_back(arg.data());
+    }
+    posixArgv.push_back(nullptr);
+    const auto k_Pid = fork();
+    if (k_Pid < 0)
     {
         return std::unexpected("fork failed");
     }
-    if (pid == 0)
+    if (k_Pid == 0)
     {
         if (tool)
         {
             TuneChild(nullptr);
         }
-        execv(argv[0], const_cast<char* const*>(argv.data()));
+        execv(posixArgv[0], posixArgv.data());
         _exit(127);
     }
     int status = 0;
@@ -155,26 +157,26 @@ auto TryRunProcess(const std::vector<std::string>& arguments, unsigned timeoutMs
         const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
         for (;;)
         {
-            const auto k_Done = waitpid(pid, &status, WNOHANG);
+            const auto k_Done = waitpid(k_Pid, &status, WNOHANG);
             if (k_Done < 0)
             {
                 return std::unexpected("waitpid failed");
             }
-            if (k_Done == pid)
+            if (k_Done == k_Pid)
             {
                 break;
             }
             if (std::chrono::steady_clock::now() >= k_Deadline)
             {
-                kill(pid, SIGKILL);
-                waitpid(pid, &status, 0);
+                kill(k_Pid, SIGKILL);
+                waitpid(k_Pid, &status, 0);
                 return std::unexpected(arguments[0] + " timed out after " + TimeoutText(timeoutMs));
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
     }
-    if (waitpid(pid, &status, 0) < 0)
+    if (waitpid(k_Pid, &status, 0) < 0)
     {
         return std::unexpected("waitpid failed");
     }

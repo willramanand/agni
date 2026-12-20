@@ -51,7 +51,7 @@ auto EnvJobsOverride() -> std::optional<size_t>
     {
         if (const auto k_Parsed = Agni::ParseCount(**k_Forced); k_Parsed && *k_Parsed > 0)
         {
-            return *k_Parsed;
+            return k_Parsed;
         }
     }
     return std::nullopt;
@@ -120,7 +120,7 @@ auto ComputePhysicalCpus() -> size_t
         int physId = -1;
         int coreId = -1;
         std::string line;
-        auto flush = [&]
+        const auto k_Flush = [&]
         {
             if (physId >= 0 && coreId >= 0)
             {
@@ -133,7 +133,7 @@ auto ComputePhysicalCpus() -> size_t
         {
             if (line.empty())
             {
-                flush();
+                k_Flush();
                 continue;
             }
             const auto k_Colon = line.find(':');
@@ -166,7 +166,7 @@ auto ComputePhysicalCpus() -> size_t
                 }
             }
         }
-        flush();
+        k_Flush();
         if (!cores.empty())
         {
             return cores.size();

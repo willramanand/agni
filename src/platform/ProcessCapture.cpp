@@ -46,6 +46,7 @@
 #endif
 
 #ifndef _WIN32
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- POSIX standard external environ.
 extern char** environ;
 #endif
 
@@ -56,36 +57,37 @@ namespace
 using File = std::unique_ptr<FILE, decltype(&std::fclose)>;
 auto Temporary() -> std::expected<File, std::string>
 {
-    FILE* file = nullptr;
 #ifdef _WIN32
-    if (::tmpfile_s(&file))
+    FILE* rawFile = nullptr;
+    if (::tmpfile_s(&rawFile) || !rawFile)
     {
         return std::unexpected("cannot create a temporary tool-output stream");
     }
+    return File(rawFile, &std::fclose);
 #else
-    file = std::tmpfile();
-#endif
+    File file(std::tmpfile(), &std::fclose);
     if (!file)
     {
         return std::unexpected("cannot create a temporary tool-output stream");
     }
-#ifndef _WIN32
-    const int k_Fd = fileno(file);
+    const int k_Fd = fileno(file.get());
     if (k_Fd >= 0)
     {
         const int k_Flags = ::fcntl(k_Fd, F_GETFD);
         if (k_Flags >= 0)
         {
-            (void)::fcntl(k_Fd, F_SETFD, k_Flags | FD_CLOEXEC);
+            const auto k_NextFlags = static_cast<unsigned>(k_Flags) | static_cast<unsigned>(FD_CLOEXEC);
+            (void)::fcntl(k_Fd, F_SETFD, static_cast<int>(k_NextFlags));
         }
     }
+    return file;
 #endif
-    return File(file, &std::fclose);
 }
 // Windows: a watched capture is a named delete-on-close file, so the watch can
 // open its own descriptor (its own read position) on it; a tmpfile stream
 // cannot be reopened. POSIX: the watch reads the tmpfile with pread, so any
 // capture works.
+// NOLINTNEXTLINE(misc-const-correctness) -- Out-parameter populated on Windows; unused on POSIX.
 auto WatchedTemporary(std::wstring& path) -> std::expected<File, std::string>
 {
 #ifdef _WIN32
@@ -595,7 +597,7 @@ auto BuildPosixEnvironment(const std::vector<std::string>* unsetEnvironment,
         }
     }
     std::vector<std::string> entries;
-    for (char** cursor = environ; cursor && *cursor; ++cursor)
+    for (const char* const* cursor = environ; cursor && *cursor; ++cursor)
     {
         const std::string_view k_Entry(*cursor);
         const auto k_Eq = k_Entry.find('=');
@@ -612,7 +614,12 @@ auto BuildPosixEnvironment(const std::vector<std::string>* unsetEnvironment,
     }
     for (const auto& [k_Name, k_Value] : updates)
     {
-        entries.push_back(k_Name + "=" + k_Value);
+        std::string entry;
+        entry.reserve(k_Name.size() + 1 + k_Value.size());
+        entry.append(k_Name);
+        entry.push_back('=');
+        entry.append(k_Value);
+        entries.push_back(std::move(entry));
     }
     return entries;
 }
@@ -813,11 +820,12 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
         status = static_cast<int>(code);
     }
 #else
-    std::vector<const char*> argv;
-    argv.reserve(arguments.size() + 1);
-    for (const auto& a : arguments)
+    std::vector<std::string> mutableArgs(arguments.begin(), arguments.end());
+    std::vector<char*> argv;
+    argv.reserve(mutableArgs.size() + 1);
+    for (auto& arg : mutableArgs)
     {
-        argv.push_back(a.c_str());
+        argv.push_back(arg.data());
     }
     argv.push_back(nullptr);
     std::vector<std::string> envEntries;
@@ -862,11 +870,11 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
             }
             if (k_UseCustomEnv)
             {
-                execve(argv[0], const_cast<char* const*>(argv.data()), envp.data());
+                execve(argv[0], argv.data(), envp.data());
             }
             else
             {
-                execv(argv[0], const_cast<char* const*>(argv.data()));
+                execv(argv[0], argv.data());
             }
             _exit(127);
         }

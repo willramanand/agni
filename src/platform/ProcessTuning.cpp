@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <thread>
@@ -156,16 +157,15 @@ void StartSpawner()
                        {
                            return;
                        }
-                       auto* s = new Spawner;
-                       s->m_Nice = k_Nice;
+                       auto spawner = std::make_unique<Spawner>();
+                       spawner->m_Nice = k_Nice;
                        pthread_t thread{};
-                       if (pthread_create(&thread, nullptr, &SpawnerThreadMain, s) != 0)
+                       if (pthread_create(&thread, nullptr, &SpawnerThreadMain, spawner.get()) != 0)
                        {
-                           delete s; // no thread: spawns stay on the calling thread
-                           return;
+                           return; // no thread: spawns stay on the calling thread
                        }
                        pthread_detach(thread);
-                       SpawnerState().store(s, std::memory_order_release);
+                       SpawnerState().store(spawner.release(), std::memory_order_release);
                    });
 }
 #endif
@@ -289,6 +289,7 @@ void TuneWorkerThread()
 #endif
 }
 
+// NOLINTNEXTLINE(misc-const-correctness) -- Win32 HANDLE requires void*; unused on POSIX.
 void TuneChild(void* process)
 {
 #if defined(_WIN32)

@@ -107,8 +107,8 @@ auto HandlePath(int file) -> std::filesystem::path
 {
 #if defined(__linux__)
     std::error_code error;
-    auto path = std::filesystem::read_symlink("/proc/self/fd/" + std::to_string(file), error);
-    return error ? std::filesystem::path() : path;
+    const auto k_Path = std::filesystem::read_symlink("/proc/self/fd/" + std::to_string(file), error);
+    return error ? std::filesystem::path() : k_Path;
 #elif defined(__APPLE__)
     char buffer[PATH_MAX];
     return ::fcntl(file, F_GETPATH, buffer) == 0 ? std::filesystem::path(buffer) : std::filesystem::path();
