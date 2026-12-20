@@ -190,11 +190,6 @@ class FastX64Sink final : public Sink {
         std::string dir;
         std::string file;
     };
-    struct DbgLineEntry {
-        uint32_t offset = 0;
-        uint32_t line = 0;
-        uint32_t col = 0;
-    };
     struct DbgFuncRecord {
         std::string link_name;
         std::string dbg_name;
@@ -264,8 +259,6 @@ class FastX64Sink final : public Sink {
     void EmitRunnerEntryPoint(const char* runner_name, const char* table_name,
                                  const char* list_name, const std::vector<Callee>& entries,
                                  const std::string& list, const Attributes&);
-
-    static bool IsSupportedOverflowIntrinsic(std::string_view sym);
 
     void CheckSupportedIntrinsic(std::string_view sym, const Callee& callee);
 

@@ -564,3 +564,15 @@ src/codegen/fast_x64.cpp,src/backend/x64/globals.cc,backend/x64,src/backend/x64/
 src/codegen/fast_x64.cpp,src/backend/x64/instructions.cc,backend/x64,src/backend/x64/instructions.cc,7,all,crux_codegen,split by responsibility
 src/codegen/fast_x64.cpp,src/backend/x64/sink.cc,backend/x64,src/backend/x64/sink.cc,7,all,crux_codegen,split by responsibility
 src/codegen/fast_x64.cpp,src/backend/x64/sink.h,backend/x64,src/backend/x64/sink.h,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/arithmetic.cc,backend/x64,src/backend/x64/arithmetic.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/calls.cc,backend/x64,src/backend/x64/calls.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/casts.cc,backend/x64,src/backend/x64/casts.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/comparisons.cc,backend/x64,src/backend/x64/comparisons.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/control_flow.cc,backend/x64,src/backend/x64/control_flow.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/frame.cc,backend/x64,src/backend/x64/frame.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/function.h,backend/x64,src/backend/x64/function.h,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/function_encoder.h,backend/x64,src/backend/x64/function_encoder.h,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/intrinsics.cc,backend/x64,src/backend/x64/intrinsics.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/intrinsics.h,backend/x64,src/backend/x64/intrinsics.h,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/memory.cc,backend/x64,src/backend/x64/memory.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/values.cc,backend/x64,src/backend/x64/values.cc,7,all,crux_codegen,split by responsibility

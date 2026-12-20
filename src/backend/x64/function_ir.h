@@ -43,6 +43,12 @@ inline uint32_t DecodeIdx(Ref r) {
     return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(r.p) >> 2U);
 }
 
+struct DbgLineEntry {
+    uint32_t offset = 0;
+    uint32_t line = 0;
+    uint32_t col = 0;
+};
+
 struct ModVal {
     enum Kind : uint8_t { kNullPtr, kSymbolAddr } kind = kNullPtr;
     std::string symbol;

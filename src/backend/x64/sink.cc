@@ -1,4 +1,6 @@
 #include "backend/x64/sink.h"
+#include "backend/x64/intrinsics.h"
+#include "backend/x64/function.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -197,15 +199,6 @@ void FastX64Sink::PushInst(FastInst inst) {
         cur_.blocks[cur_block_].insts.push_back(std::move(inst));
     }
 
-bool FastX64Sink::IsSupportedOverflowIntrinsic(std::string_view sym) {
-        return sym.starts_with("llvm.sadd.with.overflow.i") ||
-               sym.starts_with("llvm.uadd.with.overflow.i") ||
-               sym.starts_with("llvm.ssub.with.overflow.i") ||
-               sym.starts_with("llvm.usub.with.overflow.i") ||
-               sym.starts_with("llvm.smul.with.overflow.i") ||
-               sym.starts_with("llvm.umul.with.overflow.i");
-    }
-
 void FastX64Sink::CheckSupportedIntrinsic(std::string_view sym, const Callee& callee) {
         if (sym == "llvm.memcpy.p0.p0.i64" || sym == "llvm.memmove.p0.p0.i64" ||
             sym == "llvm.memset.p0.i64") {
@@ -245,6 +238,32 @@ std::string FastX64Sink::DbgFileFullPath(const DbgFile& f) const {
             return f.dir + f.file;
         }
         return f.dir + "/" + f.file;
+    }
+
+void FastX64Sink::EmitFunction(FastFunc& fn) {
+    auto encoded = EncodeFunction(fn, {types_, mod_vals_, dso_local_syms_, is_windows_, debug_lines_});
+
+        // 5. Place each function into its own `.text$<name>` section (COMDAT with SELECT_ANY for
+        //    LinkOnceOdr or SELECT_NODUPLICATES otherwise on Windows COFF; SHT_GROUP COMDAT for
+        //    LinkOnceOdr or standalone `.text.<name>` for `--gc-sections` on ELF64).
+        const bool is_linkonce = fn.linkage == ObjLinkage::kLinkOnceOdr;
+        const bool placed_comdat = is_windows_ || is_linkonce;
+        const uint8_t coff_sel = is_linkonce ? 2U : 1U;
+        const uint32_t placed_sec = obj_.AddSection(
+            ".text$" + fn.name, ObjSectionKind::kText, 16, placed_comdat,
+            placed_comdat ? fn.name : std::string{}, 0, is_windows_ ? coff_sel : 0U);
+        const auto placed_size = static_cast<uint32_t>(encoded.code.size());
+        obj_.sections[placed_sec].data = std::move(encoded.code);
+        obj_.sections[placed_sec].relocs = std::move(encoded.relocs);
+        obj_.AddSymbol(fn.name, placed_sec, 0, placed_size, fn.linkage, true);
+        if (is_windows_) {
+            AddWin64Pdata(fn.name, placed_size, placed_sec, true);
+        }
+        if (debug_lines_ && fn.has_debug && placed_size > 0) {
+            dbg_funcs_.push_back(DbgFuncRecord{fn.name, fn.dbg_name, fn.linkage, placed_sec,
+                                               placed_size, fn.dbg_file_idx, placed_comdat,
+                                               fn.is_artificial, std::move(encoded.lines)});
+        }
     }
 
 }  // namespace crux::x64
