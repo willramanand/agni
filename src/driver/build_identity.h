@@ -14,8 +14,8 @@ struct Source;
 // from the enclosing FilePlan. Discovered native dependencies extend the
 // link identity only after the frontend has resolved the program.
 struct BuildIdentity {
-  BuildIdentity(const FileRequest& options, const FilePlan& plan, Source& source,
-               std::string build_id);
+  BuildIdentity(const FileRequest& options, const FilePlan& plan,
+                Source& source, std::string build_id);
 
   NoopRequest request;
   std::string compiler_identity;

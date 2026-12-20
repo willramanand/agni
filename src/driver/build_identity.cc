@@ -20,8 +20,8 @@ namespace crux {
 namespace fs = std::filesystem;
 
 BuildIdentity::BuildIdentity(const FileRequest& file_request,
-                           const FilePlan& file_plan, Source& source,
-                           std::string build_id)
+                             const FilePlan& file_plan, Source& source,
+                             std::string build_id)
     : compiler_identity(std::move(build_id)) {
   // Use the same toolchain environment as the project driver (D70 / D71).
   request.toolchain = noop_toolchain(ExecutablePath(), compiler_identity);
@@ -78,8 +78,8 @@ BuildIdentity::BuildIdentity(const FileRequest& file_request,
 }
 
 void BuildIdentity::ResolveLinkInputs(const FileRequest& file_request,
-                                     const FilePlan& file_plan,
-                                     Source& source) {
+                                      const FilePlan& file_plan,
+                                      Source& source) {
   // D41: the code generator's identity keys every CGU object; the link-side
   // toolchain below (environment, linker, runtime) only the executable record.
   llvm_identity = request.toolchain.llvm;
