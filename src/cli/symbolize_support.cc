@@ -15,20 +15,20 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
 
-#include "config.hpp"
 #include "native_tools.hpp"
 #include "platform/environment.h"
 #include "platform/input_limits.h"
 #include "platform/subprocess.h"
-#include "source/package_spelling.h"
 
 namespace crux::cli {
 namespace fs = std::filesystem;
