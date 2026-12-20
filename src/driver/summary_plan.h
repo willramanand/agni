@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "summary.hpp"
+#include "cache/summary.h"
 
 namespace crux {
 struct FileRequest;

@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "backend/ir_failure.h"
+#include "cache/summary.h"
 #include "cache/summary_files.h"
 #include "cache/summary_format.h"
 #include "codegen/cgu.hpp"
@@ -23,7 +24,6 @@
 #include "platform/files.h"
 #include "progress.hpp"
 #include "stdlib_cache.hpp"
-#include "summary.hpp"
 #include "target.hpp"
 
 namespace crux {
@@ -41,7 +41,7 @@ void SummaryPlan::Read(const FileRequest& file_request,
                        const NoopProbe& input_probe, SnapshotPlan& snapshots,
                        Timings& timings, SummaryOptions options) {
   auto& summaries = bodies;
-  // P2 b4 (src/summary.hpp): module summaries on builds that reach the CGU
+  // P2 b4 (src/cache/summary.h): module summaries on builds that reach the CGU
   // store; every mode that reads checked bodies elsewhere (layout / lint / docs
   // / header / emit-obj / panic gate / borrow facts / O2's whole-program CGU)
   // runs without them. P2 a4b (D-P2.32): --release too, keeping the bodies O2
@@ -158,7 +158,7 @@ void SummaryPlan::Publish(const FileRequest& file_request,
       ReplaceFileContents(summary_file, text);
     }
     daemon_store_summary_file(summary_file, summaries->secret, collected_sum);
-    // The size sidecar bounds the next build's pre-load read (summary.hpp).
+    // The size sidecar bounds the next build's pre-load read (cache/summary.h).
     const auto size_text = format_summary_size(summaries->secret, text.size());
     const auto sized = ReadBounded(summary_size_file, size_text.size() + 1);
     if (sized.status != BoundedRead::kOk || sized.text != size_text) {

@@ -3,6 +3,7 @@
 #include <string_view>
 #include <vector>
 
+#include "cache/summary.h"
 #include "checked_module.h"
 #include "diagnostics/stop.h"
 #include "model/body_effects.h"
@@ -10,7 +11,6 @@
 #include "model/unit.h"
 #include "sema/check_program.h"
 #include "source/source_file.h"
-#include "summary.hpp"
 
 namespace crux {
 namespace {

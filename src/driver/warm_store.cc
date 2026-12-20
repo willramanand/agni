@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "cache/summary.h"
 #include "daemon_cache.hpp"
 #include "diagnostics/diagnostic.h"
 #include "driver/dependencies.h"
@@ -17,7 +18,6 @@
 #include "model/unit.h"
 #include "source/source_file.h"
 #include "source/source_limits.h"
-#include "summary.hpp"
 
 namespace crux {
 namespace {

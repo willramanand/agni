@@ -370,7 +370,7 @@ struct Program {
   mutable uint64_t instance_verdict_checker_misses = 0;
   std::unordered_map<std::string, VerifiedInstanceVerdict>
       verified_instance_verdicts;
-  // P2 b4 (src/summary.hpp): the build's module summaries (owned by the driver;
+  // P2 b4 (src/cache/summary.h): the build's module summaries (owned by the driver;
   // null = off) and a count of program-wide effects a body check made
   // (instances, closure environments, result shapes, async frames); a plain
   // body that changes it is never summarized.

@@ -10,7 +10,7 @@ namespace crux {
 struct Source;
 // P2 b4 slice 2: the `{..}` fn bodies of an imported file the loader may leave
 // unlexed (sorted, disjoint byte spans; empty = lex the whole file).
-// src/summary.hpp BodySummaries answers from the module summaries.
+// src/cache/summary.h BodySummaries answers from the module summaries.
 struct BodySkips {
   // Thread-safe: the loader's prefetch (P2 b3) asks from several worker threads
   // at once.

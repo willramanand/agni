@@ -17,6 +17,7 @@
 #include "base/concurrency/worker_pool.h"
 #include "base/digest.h"
 #include "cache/record_fields.h"
+#include "cache/summary.h"
 #include "cache/surface_dependencies.h"
 #include "codegen/cgu.hpp"
 #include "hash.hpp"
@@ -32,7 +33,6 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "model/wide_constant.h"
-#include "summary.hpp"
 #include "work_counts.hpp"
 
 namespace crux {

@@ -9,6 +9,7 @@
 #include <system_error>
 #include <utility>
 
+#include "cache/summary.h"
 #include "codegen/panic_gate.hpp"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
@@ -37,7 +38,6 @@
 #include "platform/files.h"
 #include "progress.hpp"
 #include "source/source_file.h"
-#include "summary.hpp"
 
 namespace crux {
 namespace {

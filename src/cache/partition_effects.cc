@@ -13,6 +13,7 @@
 #include "base/length_prefix.h"
 #include "cache/cgu_keys.h"
 #include "cache/record_fields.h"
+#include "cache/summary.h"
 #include "codegen/reachability.hpp"
 #include "hash.hpp"
 #include "model/ast.h"
@@ -27,7 +28,6 @@
 #include "model/unit.h"
 #include "platform/environment.h"
 #include "platform/file_stat.h"
-#include "summary.hpp"
 #include "typed_walk.hpp"
 
 namespace crux {

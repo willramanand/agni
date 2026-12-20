@@ -28,6 +28,7 @@
 #include "borrow/replay.h"
 #include "borrow/results.h"
 #include "borrow/work.h"
+#include "cache/summary.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/item_paths.h"
 #include "diagnostics/recovery.h"
@@ -41,7 +42,6 @@
 #include "source/source_file.h"
 #include "source/source_limits.h"
 #include "source/span.h"
-#include "summary.hpp"
 #include "work_counts.hpp"
 #ifdef _WIN32
 #include <process.h>

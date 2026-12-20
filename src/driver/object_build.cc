@@ -14,6 +14,7 @@
 #include "backend/llvm/ownership.h"
 #include "backend/llvm/targets.h"
 #include "backend/x64/emit_x64.h"
+#include "cache/summary.h"
 #include "codegen/cgu.hpp"
 #include "driver/dependencies.h"
 #include "driver/file_plan.h"
@@ -30,7 +31,6 @@
 #include "platform/files.h"
 #include "progress.hpp"
 #include "source/source_file.h"
-#include "summary.hpp"
 #include "target.hpp"
 
 namespace crux {

@@ -259,8 +259,6 @@ src/stack.hpp,src/stack.hpp,base/concurrency,src/base/concurrency/stack.h,3,all,
 src/stage_timer.hpp,src/stage_timer.hpp,driver,src/driver/stage_timer.h,5,all,,relocate or retain
 src/stdlib_cache.cpp,src/stdlib_cache.cpp,cache,src/cache/stdlib_cache.cc,7,all,crux_codegen,relocate or retain
 src/stdlib_cache.hpp,src/stdlib_cache.hpp,cache,src/cache/stdlib_cache.h,7,all,,relocate or retain
-src/summary.cpp,src/summary.cpp,cache,src/cache/summary.cc,7,all,crux_frontend,relocate or retain
-src/summary.hpp,src/summary.hpp,cache,src/cache/summary.h,7,all,,relocate or retain
 src/target.cpp,src/target.cpp,target,src/target/target.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/target.hpp,src/target.hpp,target,src/target/target.h,3,all,,relocate or retain
 src/terminal_menu.cpp,src/terminal_menu.cpp,cli,src/cli/terminal_menu.cc,5,all,agni,relocate or retain
@@ -809,3 +807,6 @@ src/summary.cpp,src/cache/summary_files.cc,cache,src/cache/summary_files.cc,7,al
 src/summary.hpp,src/cache/summary_records.h,cache,src/cache/summary_records.h,7,all,,split by responsibility
 src/summary.hpp,src/cache/summary_format.h,cache,src/cache/summary_format.h,7,all,,split by responsibility
 src/summary.hpp,src/cache/summary_files.h,cache,src/cache/summary_files.h,7,all,,split by responsibility
+src/summary.cpp,src/cache/summary_report.cc,cache,src/cache/summary_report.cc,7,all,crux_frontend,split by responsibility
+src/summary.cpp,src/cache/summary.cc,cache,src/cache/summary.cc,7,all,crux_frontend,split by responsibility
+src/summary.hpp,src/cache/summary.h,cache,src/cache/summary.h,7,all,,split by responsibility

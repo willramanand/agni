@@ -51,7 +51,7 @@
 #include "sema/substitution.h"
 #include "source/source_file.h"
 #include "source/span.h"
-#include "summary.hpp"
+#include "cache/summary.h"
 #include "support/fingerprint.h"
 #include "work_counts.hpp"
 

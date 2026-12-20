@@ -5,7 +5,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "model/summary_stale.h"
-#include "summary.hpp"
+#include "cache/summary.h"
 #include "base/digest.h"
 #include "typed_walk.hpp"
 

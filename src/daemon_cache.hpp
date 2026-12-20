@@ -33,7 +33,7 @@
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/summary_records.h"
-#include "summary.hpp"
+#include "cache/summary.h"
 
 #include <cstddef>
 #include <cstdint>

@@ -12,6 +12,7 @@
 #include "borrow/facts.h"
 #include "c_header.hpp"
 #include "cache/instance_verdict.h"
+#include "cache/summary.h"
 #include "codegen/cgu.hpp"
 #include "diagnostics/stop.h"
 #include "driver/file_plan.h"
@@ -35,7 +36,6 @@
 #include "source/source_file.h"
 #include "source/span.h"
 #include "stdlib_cache.hpp"
-#include "summary.hpp"
 #include "transform/async_transform.h"
 namespace crux {
 namespace {

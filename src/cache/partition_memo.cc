@@ -22,6 +22,7 @@
 #include "cache/partition_effects.h"
 #include "cache/partition_fields.h"
 #include "cache/record_fields.h"
+#include "cache/summary.h"
 #include "codegen/reachability.hpp"
 #include "hash.hpp"
 #include "model/body_effects.h"
@@ -30,7 +31,6 @@
 #include "model/unit.h"
 #include "platform/environment.h"
 #include "platform/files.h"
-#include "summary.hpp"
 #include "target.hpp"
 
 namespace crux {

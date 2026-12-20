@@ -21,6 +21,7 @@
 #include "cache/manifest.h"
 #include "cache/object_store.h"
 #include "cache/products.h"
+#include "cache/summary.h"
 #include "codegen/cgu.hpp"
 #include "daemon_cache.hpp"
 #include "driver/build_identity.h"
@@ -43,7 +44,6 @@
 #include "platform/files.h"
 #include "progress.hpp"
 #include "stdlib_cache.hpp"
-#include "summary.hpp"
 #include "target.hpp"
 
 namespace crux {

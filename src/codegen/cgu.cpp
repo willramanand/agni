@@ -10,7 +10,7 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "platform/environment.h"
-#include "summary.hpp"
+#include "cache/summary.h"
 
 #include <algorithm>
 #include <chrono>

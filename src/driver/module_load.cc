@@ -8,6 +8,7 @@
 
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/snapshot_store.h"
+#include "cache/summary.h"
 #include "daemon_cache.hpp"
 #include "driver/file_export.h"
 #include "driver/file_plan.h"
@@ -24,7 +25,6 @@
 #include "source/source_file.h"
 #include "stage_timer.hpp"
 #include "stdlib_cache.hpp"
-#include "summary.hpp"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 

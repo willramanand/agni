@@ -28,7 +28,7 @@
 #include "hash.hpp"
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/summary_records.h"
-#include "summary.hpp"
+#include "cache/summary.h"
 
 #include <atomic>
 #include <cstddef>
