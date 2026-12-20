@@ -156,6 +156,9 @@ const std::string* Server::Refusal(const std::string& file) const {
 std::optional<Json> Server::ProjectRequest(Document& document,
                                            const Json& params,
                                            NavigationKind kind) {
+  if (interrupted_) {
+    return std::nullopt;
+  }
   auto* analysis = Current(document);
   if (!analysis || !analysis->navigation) {
     return std::nullopt;
@@ -188,7 +191,7 @@ std::optional<Json> Server::ProjectRequest(Document& document,
 // needed (D212): a request never answers from another version's positions. Null
 // for a refused document, or when the analysis failed.
 Analysis* Server::Current(Document& document) {
-  if (!document.refused.empty()) {
+  if (interrupted_ || !document.refused.empty()) {
     return nullptr;
   }
   const auto needed = [&] {
@@ -199,12 +202,18 @@ Analysis* Server::Current(Document& document) {
   if (needed()) {
     if (!RunningFor(document)) {
       MakeRoom(document);
+      if (interrupted_) {
+        return nullptr;
+      }
       if (needed()) {
         Submit(document);
       }
     }
     if (in_flight_) {
       Await(in_flight_->ticket);
+      if (interrupted_) {
+        return nullptr;
+      }
     }
   }
   if (!document.analysis || document.analysis->version != document.version ||
@@ -384,6 +393,9 @@ std::optional<AnalysisDone> Server::Collect() {
 // other messages queue). A cancelled served request stops waiting (its probe
 // job stops too).
 std::shared_ptr<Analysis> Server::Await(uint64_t ticket) {
+  if (interrupted_) {
+    return nullptr;
+  }
   for (;;) {
     if (auto done = Collect()) {
       if (done->ticket == ticket) {
@@ -395,7 +407,8 @@ std::shared_ptr<Analysis> Server::Await(uint64_t ticket) {
       if (in_flight_ && in_flight_->probing) {
         in_flight_->cancel->store(true);
       }
-      throw Interrupted{};
+      interrupted_ = true;
+      return nullptr;
     }
     Pull(true);
   }
@@ -405,7 +418,7 @@ std::shared_ptr<Analysis> Server::Await(uint64_t ticket) {
 // awaited; any other job (a background dependent, an outdated version) is
 // cancelled, its document left stale.
 void Server::MakeRoom(const Document& document) {
-  if (!in_flight_) {
+  if (interrupted_ || !in_flight_) {
     return;
   }
   if (in_flight_->prewarm) {
@@ -440,7 +453,13 @@ void Server::MakeRoom(const Document& document) {
 
 std::shared_ptr<Analysis> Server::Probe(const Document& document,
                                         std::string text, size_t focus) {
+  if (interrupted_) {
+    return nullptr;
+  }
   MakeRoom(document);
+  if (interrupted_) {
+    return nullptr;
+  }
   auto job = JobFor(document,
                     std::make_shared<const std::string>(std::move(text)), true);
   job.focus = focus;
@@ -453,6 +472,9 @@ std::shared_ptr<Analysis> Server::Probe(const Document& document,
   ++stats_.probe_analyses;
   worker_.Submit(std::move(job));
   auto result = Await(ticket);
+  if (interrupted_) {
+    return nullptr;
+  }
   if (result) {
     // D272: a trusted recheck keeps its base's disk view; anything else read
     // the disk now.

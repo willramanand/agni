@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "lsp/positions.h"
 #include "lsp/project_navigation.h"
 #include "modules/SourcePlan.hpp"
 #include "package/c_imports.h"
@@ -203,16 +204,23 @@ ProjectContext ResolveProjectContext(const fs::path& file) {
   if (!manifest_root) {
     return context;
   }
+  std::error_code canonical_error;
+  const auto canonical_root = fs::canonical(*manifest_root, canonical_error);
+  if (canonical_error) {
+    context.note = "project context unavailable (" + canonical_error.message() +
+                   "); analyzing this file as a standalone file";
+    return context;
+  }
   try {
-    const auto cached = ResolvedGraph(fs::canonical(*manifest_root));
+    const auto cached = ResolvedGraph(canonical_root);
     const auto& graph = cached->graph;
     const cp::Package* owner = nullptr;
     for (const auto& [id, package] : graph.packages) {
       (void)id;
       if (IsInside(file, NormalizeProjectPath(package.source_root)) &&
           (!owner ||
-           NormalizeProjectPath(package.source_root).string().size() >
-               NormalizeProjectPath(owner->source_root).string().size())) {
+           DisplayPath(NormalizeProjectPath(package.source_root)).size() >
+               DisplayPath(NormalizeProjectPath(owner->source_root)).size())) {
         owner = &package;
       }
     }
@@ -221,7 +229,7 @@ ProjectContext ResolveProjectContext(const fs::path& file) {
       // broken manifest (resolution throws below) says nothing about the index.
       context.outside_roots = true;
       context.note = "file is outside the package source roots of " +
-                     manifest_root->string() +
+                     DisplayPath(*manifest_root) +
                      "; analyzing it as a standalone file";
       return context;
     }
@@ -242,8 +250,15 @@ std::vector<WorkspacePackage> WorkspacePackages(const fs::path& manifest_root,
                                                 const std::string& entry_name,
                                                 std::string& note) {
   std::vector<WorkspacePackage> result;
+  std::error_code canonical_error;
+  const auto canonical_root = fs::canonical(manifest_root, canonical_error);
+  if (canonical_error) {
+    note = DisplayPath(manifest_root) + ": project context unavailable (" +
+           canonical_error.message() + ")";
+    return result;
+  }
   try {
-    const auto cached = ResolvedGraph(fs::canonical(manifest_root));
+    const auto cached = ResolvedGraph(canonical_root);
     const auto& graph = cached->graph;
     for (const auto& [id, package] : graph.packages) {
       WorkspacePackage found;
@@ -255,10 +270,10 @@ std::vector<WorkspacePackage> WorkspacePackages(const fs::path& manifest_root,
       result.push_back(std::move(found));
     }
   } catch (const cp::Error& error) {
-    note = manifest_root.string() + ": project context unavailable (" +
+    note = DisplayPath(manifest_root) + ": project context unavailable (" +
            error.code + ": " + error.what() + ")";
   } catch (const std::exception& error) {
-    note = manifest_root.string() + ": project context unavailable (" +
+    note = DisplayPath(manifest_root) + ": project context unavailable (" +
            error.what() + ")";
   }
   return result;

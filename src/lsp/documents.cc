@@ -295,6 +295,9 @@ Json Server::DumpAnalysis(Document& document, const Json& params) {
     }
     const auto expected_generation = document.generation;
     MakeRoom(document);
+    if (interrupted_) {
+      return Json{};
+    }
     auto job = JobFor(document, document.SharedText(), false);
     job.base.reset();  // detached: never a recheck, never installed
                        // (InFlight::probing)

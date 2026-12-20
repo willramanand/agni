@@ -158,12 +158,7 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
         root_references{};  // the root's, erased from the base's list
     ~Hold() {
       if (!taken) {
-        try {
-          Restore();
-        } catch (...) {
-          base.reusable =
-              false;  // allocation failed mid-restore: the base list is partial
-        }
+        Restore();
       }
     }
     void Restore() {
@@ -227,9 +222,8 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
     try {
       recheck_root(program, false, needs_full);
       if (syntax_failed) {
-        throw Stop{};  // an incomplete file is never borrow-checked (D227)
-      }
-      if (!result.index.probing) {  // probes skip the borrow check (D259)
+        stopped = true;  // an incomplete file is never borrow-checked (D227)
+      } else if (!result.index.probing) {  // probes skip the borrow check (D259)
         uint64_t borrow_work = 0;
         check_borrows(program, borrow_work, true, &result.facts);
         check_editor_suspensions(program);
@@ -288,19 +282,18 @@ std::shared_ptr<Analysis> AnalyzeOnce(
   result->target = target.name;
   result->index.probing =
       probing;  // a probe recheck records into this index too (D256)
-  try {
-    result->source = std::make_unique<Source>(Source{path.string(), text, {}});
-  } catch (const std::exception& error) {
+  auto path_text = TryPathString(path);
+  if (!path_text) {
     // The narrow path form can be unrepresentable (Windows code page); report,
     // never crash.
     result->source = std::make_unique<Source>(Source{"<document>", text, {}});
     result->source->diagnostics.push_back(
-        {"E9000",
-         std::string("cannot analyze this document path: ") + error.what(),
-         {0, 0},
-         std::nullopt});
+        {"E9000", "cannot analyze this document path: " + path_text.error(),
+         {0, 0}, std::nullopt});
     return result;
   }
+  result->source =
+      std::make_unique<Source>(Source{std::move(*path_text), text, {}});
   auto& source = *result->source;
   std::optional<PackageSpellingScope>
       spelling;  // bound for the checker's detail strings
@@ -362,14 +355,16 @@ std::shared_ptr<Analysis> AnalyzeOnce(
       program.resolutions = &result->index;
       check(program, false);
       if (syntax_failed) {
-        throw Stop{};  // an incomplete file is never borrow-checked (D227)
+        result->complete =
+            false;  // an incomplete file is never borrow-checked (D227)
+      } else {
+        if (!probing) {              // probes skip the borrow check (D259)
+          uint64_t borrow_work = 0;  // the editor reports no timings
+          check_borrows(program, borrow_work, false, &result->facts);
+          check_editor_suspensions(program);
+        }
+        result->complete = true;
       }
-      if (!probing) {              // probes skip the borrow check (D259)
-        uint64_t borrow_work = 0;  // the editor reports no timings
-        check_borrows(program, borrow_work, false, &result->facts);
-        check_editor_suspensions(program);
-      }
-      result->complete = true;
     }
     // D347: the open file's doc checks (`agni check --doc-check`) as warnings,
     // once the program checked clean; W0700 (missing docs) stays a CI lint, not

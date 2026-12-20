@@ -693,20 +693,20 @@ void Server::Request(const Json& id, const std::string& method,
     reply_error(kInvalidParams, problem);
     return;
   }
+  struct ServingScope {
+    const Json*& slot;
+    ServingScope(const Json*& target, const Json& value) : slot(target) {
+      slot = &value;
+    }
+    ~ServingScope() { slot = nullptr; }
+  };
   Json result;
   failure_.reset();
+  interrupted_ = false;
   if (spec->handler) {
-    ++stats_.requests[method];  // dispatched requests only
-    serving_ = &id;             // workspace/symbol may wait for the index
-    try {
-      result = spec->handler(*this, params);
-    } catch (
-        const Interrupted&) {  // NOLINT(bugprone-empty-catch): answered below
-    } catch (...) {
-      serving_ = nullptr;
-      throw;
-    }
-    serving_ = nullptr;
+    ++stats_.requests[method];     // dispatched requests only
+    ServingScope serving(serving_, id);  // workspace/symbol may wait for the index
+    result = spec->handler(*this, params);
   } else {
     auto* document = find(&params);
     if (!document) {
@@ -721,19 +721,12 @@ void Server::Request(const Json& id, const std::string& method,
     if (document->refused.empty() || spec->answers_refused) {
       // D212: waits for the worker inside the handler can be cancelled by this
       // id.
-      serving_ = &id;
-      try {
-        result =
-            Capped(*spec, spec->document_handler(*this, *document, params));
-      } catch (
-          const Interrupted&) {  // NOLINT(bugprone-empty-catch): answered below
-      } catch (...) {
-        serving_ = nullptr;
-        throw;
-      }
-      serving_ = nullptr;
+      ServingScope serving(serving_, id);
+      result =
+          Capped(*spec, spec->document_handler(*this, *document, params));
     }
   }
+  interrupted_ = false;
   // A cancellation that arrived during the work still wins; never send both.
   if (TakeCancellation(id)) {
     Send(ErrorResponse(id, kRequestCancelled, "request cancelled"));
@@ -898,12 +891,7 @@ int RunLanguageServer(int argc, char** argv) {
   Inbox inbox;
   std::thread reader(ReadMessages, std::ref(inbox));
   reader.detach();
-  int code = 1;
-  try {
-    code = Server(inbox).Run();
-  } catch (const std::exception& error) {
-    Log(std::string("fatal error: ") + error.what());
-  }
+  const int code = Server(inbox).Run();
   std::fflush(stdout);
   std::fflush(stderr);
   // The reader may still block on stdin; leave without joining or running

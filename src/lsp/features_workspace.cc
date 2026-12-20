@@ -137,7 +137,7 @@ void Server::SubmitWorkspace(bool background) {
 // cancelled by the served request (D212). Null without folders or when this
 // generation's build failed.
 std::shared_ptr<const WorkspaceIndex> Server::CurrentWorkspace() {
-  if (folders_.empty()) {
+  if (folders_.empty() || interrupted_) {
     return nullptr;
   }
   for (;;) {
@@ -159,12 +159,18 @@ std::shared_ptr<const WorkspaceIndex> Server::CurrentWorkspace() {
       }
       in_flight_->cancel->store(true);
       Await(in_flight_->ticket);
+      if (interrupted_) {
+        return nullptr;
+      }
       continue;
     }
     if (!in_flight_) {
       SubmitWorkspace(false);
     }
     Await(in_flight_->ticket);
+    if (interrupted_) {
+      return nullptr;
+    }
   }
 }
 // The background refresh (D246): with folders, an outdated index rebuilds once

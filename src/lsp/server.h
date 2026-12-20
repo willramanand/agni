@@ -151,13 +151,9 @@ class Server {
   uint64_t tickets_ = 0, generations_ = 0;
   const Agni::Protocol::Json* serving_ =
       nullptr;  // id of the request being answered: its waits can be cancelled
-  // The served request was cancelled while it waited; request() answers
+  // The served request was cancelled while it waited; Request() answers
   // RequestCancelled.
-  struct Interrupted final : std::exception {
-    const char* what() const noexcept override {
-      return "request cancelled while it waited";
-    }
-  };
+  bool interrupted_ = false;
   AnalysisJob JobFor(const Document& document,
                      std::shared_ptr<const std::string> text, bool probing);
   void Submit(Document& document);

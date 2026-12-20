@@ -148,6 +148,9 @@ Json Server::Completion(Document& document, const Json& params) {
       const std::weak_ptr<Analysis> miss = std::exchange(analyzed, nullptr);
       auto result =
           Probe(document, std::move(candidate), focus);  // on the worker (D212)
+      if (interrupted_) {
+        return {};
+      }
       if (auto kept = miss.lock();
           kept && kept->program && (kept->reusable || !offered)) {
         analyzed = std::move(kept);
