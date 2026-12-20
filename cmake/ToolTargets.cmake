@@ -59,6 +59,9 @@ add_library(agni_lsp STATIC
   src/lsp/features_actions.cc
   src/lsp/features_builtins.cc
   src/lsp/features_completion.cc
+  src/lsp/CompletionProbes.cpp
+  src/lsp/CompletionSlots.cpp
+  src/lsp/CompletionCandidates.cpp
   src/lsp/features_format.cc
   src/lsp/features_hierarchy.cc
   src/lsp/features_hints.cc

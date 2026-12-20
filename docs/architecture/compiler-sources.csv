@@ -221,6 +221,10 @@ src/lsp/documents.hpp,src/lsp/documents.h,lsp,src/lsp/documents.h,3,all,,relocat
 src/lsp/features_actions.cpp,src/lsp/features_actions.cc,lsp,src/lsp/features_actions.cc,3,all,crux_tool,relocated
 src/lsp/features_builtins.cpp,src/lsp/features_builtins.cc,lsp,src/lsp/features_builtins.cc,3,all,crux_tool,relocated
 src/lsp/features_completion.cpp,src/lsp/features_completion.cc,lsp,src/lsp/features_completion.cc,3,all,crux_tool,relocated
+src/lsp/features_completion.cpp,src/lsp/CompletionInternal.hpp,lsp,src/lsp/CompletionInternal.hpp,6,all,,shared completion candidate slot probe and lexical declarations
+src/lsp/features_completion.cpp,src/lsp/CompletionProbes.cpp,lsp,src/lsp/CompletionProbes.cpp,6,all,crux_tool,completion lexical scanning probe text synthesis and type slot detection
+src/lsp/features_completion.cpp,src/lsp/CompletionSlots.cpp,lsp,src/lsp/CompletionSlots.cpp,6,all,crux_tool,conformance and annotation slot completion detection and candidates
+src/lsp/features_completion.cpp,src/lsp/CompletionCandidates.cpp,lsp,src/lsp/CompletionCandidates.cpp,6,all,crux_tool,checked program completion candidate collection and call snippets
 src/lsp/features_format.cpp,src/lsp/features_format.cc,lsp,src/lsp/features_format.cc,3,all,crux_tool,relocated
 src/lsp/features_hierarchy.cpp,src/lsp/features_hierarchy.cc,lsp,src/lsp/features_hierarchy.cc,3,all,crux_tool,relocated
 src/lsp/features_hints.cpp,src/lsp/features_hints.cc,lsp,src/lsp/features_hints.cc,3,all,crux_tool,relocated
