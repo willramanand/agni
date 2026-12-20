@@ -236,7 +236,7 @@ void Backend::begin_function(const Function& f) {
         attributes.strings.emplace_back("probe-stack", "inline-asm");
     }
     const auto& callee = module.callee(f.link_name);
-    fn.define(linkage(f), callee, parameters, attributes);
+    fn.define(Linkage(f), callee, parameters, attributes);
     if (debug()) {
         // Before the parameter stores, so they carry the declaration's position (H1.1).
         // H1.2c (D293): the real signature at full; `lines` keeps the empty subroutine type.

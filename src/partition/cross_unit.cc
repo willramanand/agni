@@ -13,7 +13,7 @@ namespace crux {
 
 namespace {
 // P2 a3 (D-P2.30): a body another CGU can lower as its own `internal` copy
-// (import_body).
+// (ImportBody).
 bool IsCopyable(const Function& f) {
   return f.body && !f.builtin && !f.test && !f.bench &&
          f.c_abi == Function::CAbi::None && !f.async_op && !f.async_body &&

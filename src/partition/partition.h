@@ -163,7 +163,7 @@ struct Partition {
   // P2 a3 (D-P2.30): O2 per-module CGUs. A call into another unit lowers a
   // small callee's body as an `internal` copy beside it (cross-module inlining
   // without one whole-program CGU), and with it every private function that
-  // body reaches (lowering/module.cpp import_body).
+  // body reaches (lowering/CallResolution.cpp ImportBody).
   bool cross_unit_inline = false;
   CrossUnitInlineBudget cross_unit_budget;
   // With cross_unit_inline: the unit (program.units index) declaring each

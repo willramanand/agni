@@ -157,7 +157,8 @@ class Backend {
     // R4d d2 / G0.3 A3 (xpkg-inline.md C5): the address of `name` as a `fn(..)` pointer. An
     // optional copy (a visible function copied for inlining) is emitted under its own symbol, so
     // the pointer names the original definition: the same in every CGU.
-    Value function_pointer(const std::string& name);
+    [[nodiscard]]
+    auto FunctionPointer(const std::string& name) -> Value;
     // P2 a4: the link name of each function of another unit a reference resolved to (copied or
     // called), in first-use order. The build cache keys the CGU on what partition/cross_unit.h
     // CopiedFrom answers for each (cache/cgu_keys.h copy_key).
@@ -315,7 +316,8 @@ class Backend {
     const Addr& constant(const std::string& link_name);
     // D34: `hidden` (external) for a function other CGUs may call (`pub` or a destructor), else
     // `internal`; everything is `internal` in the whole-program CGU.
-    std::string linkage(const Function& f) const;
+    [[nodiscard]]
+    auto Linkage(const Function& f) const -> std::string;
 
     // abi.cpp: internal calling convention, signatures, prologue, calls, returns, entry point.
     // Scalars pass as SSA values. Memory values without an array inside and at most
@@ -699,6 +701,7 @@ class Backend {
         return module.counts();
     }
     // P2 a4: every function of another unit this CGU referenced (cross_unit_callees), sorted.
-    std::vector<std::string> take_cross_unit_callees();
+    [[nodiscard]]
+    auto TakeCrossUnitCallees() -> std::vector<std::string>;
 };
 } // namespace crux::lowering

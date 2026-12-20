@@ -304,6 +304,7 @@ add_library(agni_lowering STATIC
   src/lowering/async.cpp
   src/lowering/TextEmission.cpp
   src/lowering/SourcePaths.cpp
+  src/lowering/CallResolution.cpp
   src/lowering/module.cpp
   src/lowering/debug_types.cpp
   src/lowering/api/error_traces.cc)
