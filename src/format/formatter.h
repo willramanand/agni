@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_FORMAT_FORMATTER_H_
+#define AGNI_SRC_FORMAT_FORMATTER_H_
+
 
 #include "source/source_file.h"
 
@@ -33,3 +35,5 @@ FormatConfiguration format_configuration(const std::filesystem::path& logical_fi
 std::string format_source(Source& source, const FormatOptions& options = {});
 int run_formatter(int argc, char** argv);
 } // namespace crux
+
+#endif  // AGNI_SRC_FORMAT_FORMATTER_H_

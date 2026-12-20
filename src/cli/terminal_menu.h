@@ -1,4 +1,6 @@
-#pragma once
+#ifndef AGNI_SRC_CLI_TERMINAL_MENU_H_
+#define AGNI_SRC_CLI_TERMINAL_MENU_H_
+
 
 #include <string_view>
 
@@ -12,3 +14,5 @@ struct MenuResult {
 // if interactive input or output is unavailable. Always restores terminal state first.
 MenuResult terminal_menu(std::string_view color_flag = {});
 } // namespace crux::project
+
+#endif  // AGNI_SRC_CLI_TERMINAL_MENU_H_
