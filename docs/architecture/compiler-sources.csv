@@ -61,7 +61,10 @@ src/checker.cpp,src/sema/check/GenericCalls.cpp,sema,src/sema/check/GenericCalls
 src/checker.cpp,src/sema/check/MethodLookup.cpp,sema,src/sema/check/MethodLookup.cpp,6,all,crux_frontend,name expansion qualified paths literal inference field and method lookup
 src/checker.cpp,src/sema/check/ClosuresAndCoercions.cpp,sema,src/sema/check/ClosuresAndCoercions.cpp,6,all,crux_frontend,borrow and layout guards function values closures widening and coercions
 src/checker.cpp,src/sema/check/BuiltinsAndPrimitives.cpp,sema,src/sema/check/BuiltinsAndPrimitives.cpp,6,all,crux_frontend,atomic array pointer scalar simd reflect meta layout and memory intrinsics
-src/checker.cpp,src/sema/check/OperatorsAndHints.cpp,sema,src/sema/check/OperatorsAndHints.cpp,6,all,crux_frontend,operator calls deref steps type hints folding interpolation and return wrapping
+src/checker.cpp,src/sema/check/OperatorsAndHints.cpp,sema,src/sema/check/OperatorsAndHints.cpp,6,all,crux_frontend,operator calls flags literals indexing and deref steps
+src/checker.cpp,src/sema/check/ArrayAndAsync.cpp,sema,src/sema/check/ArrayAndAsync.cpp,6,all,crux_frontend,array subslice params return wrapping and async await checks
+src/checker.cpp,src/sema/check/TypeHints.cpp,sema,src/sema/check/TypeHints.cpp,6,all,crux_frontend,hint cache method hints type hints operator hints and constant folding
+src/checker.cpp,src/sema/check/Interpolation.cpp,sema,src/sema/check/Interpolation.cpp,6,all,crux_frontend,text concatenation interpolation handlers and try rejection diagnostics
 src/checker.cpp,src/sema/check/ExpressionChecking.cpp,sema,src/sema/check/ExpressionChecking.cpp,6,all,crux_frontend,expression checking member resolution and signature probe arguments
 src/checker.cpp,src/sema/check/StatementChecking.cpp,sema,src/sema/check/StatementChecking.cpp,6,all,crux_frontend,print statements for-in lowering ignored result checks and statement checking
 src/checker.cpp,src/sema/check/ConstantsAndStatics.cpp,sema,src/sema/check/ConstantsAndStatics.cpp,6,all,crux_frontend,constants const fn evaluation enum discriminant ranges and static initializer images
