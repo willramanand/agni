@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace crux::project {
@@ -25,6 +26,10 @@ class PlanFile {
   std::filesystem::path directory_;
   std::filesystem::path path_;
 };
+
+// Preserve mtimes of unchanged generated C bindings and test bundles.
+bool WriteGeneratedFileIfChanged(const std::filesystem::path& destination,
+                                 std::string_view content);
 
 std::vector<std::string> TestModuleNames(const project::Package& package);
 

@@ -16,6 +16,7 @@
 #include "cli/project_report.h"
 #include "cli/project_request.h"
 #include "cli/relay.h"
+#include "cli/test_inputs.h"
 #include "cli/unit_test_runner.h"
 #include "cli_help.hpp"
 #include "codegen/pool.hpp"
@@ -362,29 +363,6 @@ struct CInteropPrepared {
     std::vector<cp::CImportLock> lock_rows;
     std::set<std::string> lock_names;
 };
-
-bool write_file_if_changed(const fs::path& dst, std::string_view content) {
-    std::error_code ec;
-    if (fs::is_regular_file(dst, ec)) {
-        const auto existing = crux::ReadBounded(dst, size_t{64} * 1024 * 1024);
-        if (existing.status == crux::BoundedRead::kOk && existing.text == content) {
-            return false;
-        }
-    }
-    if (!dst.parent_path().empty()) {
-        fs::create_directories(dst.parent_path());
-    }
-    std::ofstream out(dst, std::ios::binary | std::ios::trunc);
-    if (!out) {
-        throw cp::Error("PKG0003", "cannot write " + dst.string());
-    }
-    out.write(content.data(), static_cast<std::streamsize>(content.size()));
-    out.close();
-    if (!out) {
-        throw cp::Error("PKG0003", "failed writing " + dst.string());
-    }
-    return true;
-}
 
 bool valid_cx_ident_char(char c, bool first) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
@@ -1444,15 +1422,16 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
                 mod_cx += ".agni";
             }
             crux::RequireNoLinks(root, mod_cx.lexically_relative(root), "c-import module file");
-            write_file_if_changed(mod_cx, hit->cx_text);
+            crux::cli::WriteGeneratedFileIfChanged(mod_cx, hit->cx_text);
 
             if (is_root && vendor) {
                 const auto vend_cx = cp::c_import_vendored(root, synth);
-                write_file_if_changed(vend_cx, hit->cx_text);
+                crux::cli::WriteGeneratedFileIfChanged(vend_cx, hit->cx_text);
                 const auto man_bytes =
                     crux::ReadBounded(hit->paths.manifest_path, crux::bind_c::manifest_max_bytes);
                 if (man_bytes.status == crux::BoundedRead::kOk) {
-                    write_file_if_changed(crux::bind_c::manifest_path(vend_cx), man_bytes.text);
+                    crux::cli::WriteGeneratedFileIfChanged(crux::bind_c::manifest_path(vend_cx),
+                                                           man_bytes.text);
                 }
             }
 
@@ -1761,15 +1740,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         if (report.command == "test" ||
             (check_or_lint && (options.check.check_tests || options.check.lint_check)) ||
             (report.command == "fix" && options.check.check_tests)) {
-            const fs::path tests_dir = root / "tests";
-            if (fs::is_directory(tests_dir)) {
-                for (const auto& entry_it : fs::directory_iterator(tests_dir)) {
-                    if (entry_it.is_regular_file() && entry_it.path().extension() == ".agni") {
-                        interop_test_files.push_back(entry_it.path());
-                    }
-                }
-                std::sort(interop_test_files.begin(), interop_test_files.end());
-            }
+            interop_test_files = CollectTestPrograms(root);
         }
         const auto exe_dir = crux::ExecutablePath().parent_path();
         const bool allow_interop_generate = prepare || (check_or_lint && !report.locked);
@@ -2006,58 +1977,6 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             report.Emit(code);
             return code;
         }
-        auto collect_tests_cx = [&]() -> std::vector<fs::path> {
-            std::vector<fs::path> found;
-            if (fs::is_directory(root / "tests")) {
-                for (const auto& entry_file : fs::directory_iterator(root / "tests")) {
-                    if (entry_file.is_regular_file() && entry_file.path().extension() == ".agni") {
-                        found.push_back(entry_file.path());
-                    }
-                }
-            }
-            std::sort(found.begin(), found.end());
-            return found;
-        };
-        auto package_test_alias = [&](const cp::Graph& base) -> std::pair<std::string, bool> {
-            const std::string& package_name = base.packages.at(base.entry).name;
-            std::string alias = package_name;
-            std::replace(alias.begin(), alias.end(), '-', '_');
-            return {alias, cp::valid_alias(alias)};
-        };
-        auto make_test_program_graph = [&](const cp::Graph& base, const fs::path& file,
-                                           const std::string& alias,
-                                           bool valid_alias) -> cp::Graph {
-            cp::Graph test_graph = base;
-            const auto& own = test_graph.packages.at(test_graph.entry);
-            cp::Package program = own;
-            program.id = own.id + "_tests";
-            program.name = own.name + "-tests";
-            program.entry = file;
-            if (valid_alias && !own.dependencies.contains(alias)) {
-                program.dependencies.emplace(alias, own.id);
-            }
-            test_graph.entry = program.id;
-            test_graph.packages.emplace(program.id, std::move(program));
-            return test_graph;
-        };
-        auto make_test_bundle_graph = [&](const cp::Graph& base, const fs::path& bundle_dir,
-                                          const fs::path& entry_file, const std::string& alias,
-                                          bool valid_alias) -> cp::Graph {
-            cp::Graph test_graph = base;
-            const auto& own = test_graph.packages.at(test_graph.entry);
-            cp::Package program = own;
-            program.id = own.id + "_tests";
-            program.name = own.name + "-tests";
-            program.root = bundle_dir;
-            program.source_root = bundle_dir;
-            program.entry = entry_file;
-            if (valid_alias && !own.dependencies.contains(alias)) {
-                program.dependencies.emplace(alias, own.id);
-            }
-            test_graph.entry = program.id;
-            test_graph.packages.emplace(program.id, std::move(program));
-            return test_graph;
-        };
         if (report.command == "test") {
             const size_t test_workers =
                 !options.test.jobs.empty()
@@ -2078,7 +1997,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     std::count_if(report.unit_tests.begin(), report.unit_tests.end(),
                                   [](const auto& test) { return test.status == "fail"; }));
             }
-            std::vector<fs::path> files = collect_tests_cx();
+            std::vector<fs::path> files = CollectTestPrograms(root);
             // A program's test name is its file stem (`tests/smoke.agni` -> `smoke`): FILTER and
             // `--exclude` match it by substring like a unit test's `module::name`, and as it has
             // no tags, `--tag` leaves it out. Filtered programs are not built.
@@ -2094,11 +2013,9 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                                            return name.find(excluded) != std::string::npos;
                                        });
                 }));
-            // The import alias of the package is its name with '-' read as '_' (`my-lib` ->
-            // `my_lib`); a name that is no identifier even then (`2d`, a keyword) gets no alias.
-            const auto [import_alias, valid_import_alias] = package_test_alias(*report.graph);
+            const TestPackage tests(*report.graph);
             const std::string& package_name = report.graph->packages.at(report.graph->entry).name;
-            if (!valid_import_alias && !files.empty()) {
+            if (!tests.HasAlias() && !files.empty()) {
                 std::cerr << crux::tool_name << ": warning: package name '" << package_name
                           << "' is not an import alias, so tests/*.agni cannot import the package "
                              "by name\n";
@@ -2107,12 +2024,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 report.compiler.reset();
                 report.program.reset();
                 cp::FeatureSets test_feature_sets = feature_sets;
-                {
-                    const auto& own = report.graph->packages.at(report.graph->entry);
-                    if (const auto found = feature_sets.find(own.id); found != feature_sets.end()) {
-                        test_feature_sets[own.id + "_tests"] = found->second;
-                    }
-                }
+                tests.AddFeatures(test_feature_sets);
                 const auto tests_dir =
                     fs::absolute(effective_build_root /
                                  (options.build.release ? "release" : "dev") / "tests")
@@ -2155,7 +2067,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     for (size_t idx = 0; idx < files.size(); ++idx) {
                         const size_t slot = bundle_entries.size();
                         if (auto staged = stage_test_program_for_bundle(
-                                files[idx], slot, test_cfg, import_alias, valid_import_alias,
+                                files[idx], slot, test_cfg, tests.Alias(), tests.HasAlias(),
                                 own.dependencies)) {
                             bundle_entries.push_back({idx, slot, std::move(staged->staged_source)});
                         }
@@ -2169,9 +2081,9 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                         }
                         fs::create_directories(bundle_dir);
                         for (const auto& entry : bundle_entries) {
-                            write_file_if_changed(bundle_dir /
-                                                      ("p" + std::to_string(entry.slot) + ".agni"),
-                                                  entry.staged_source);
+                            crux::cli::WriteGeneratedFileIfChanged(
+                                bundle_dir / ("p" + std::to_string(entry.slot) + ".agni"),
+                                entry.staged_source);
                         }
                         // Remove stale staged modules from earlier runs with more tests.
                         std::error_code dir_ec;
@@ -2218,12 +2130,11 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                         dispatcher += "    return 2;\n";
                         dispatcher += "}\n";
                         const fs::path main_cx = bundle_dir / "main.agni";
-                        write_file_if_changed(main_cx, dispatcher);
+                        crux::cli::WriteGeneratedFileIfChanged(main_cx, dispatcher);
 
                         bundle_exe = tests_dir /
                                      (package_name + "-prog-bundle" + crux::cli::kExecutableSuffix);
-                        auto bundle_graph = make_test_bundle_graph(
-                            *report.graph, bundle_dir, main_cx, import_alias, valid_import_alias);
+                        auto bundle_graph = tests.GraphFor(main_cx, bundle_dir);
                         auto bundle_res =
                             project_build.Compile({.graph = bundle_graph,
                                                    .active_features = test_feature_sets,
@@ -2367,8 +2278,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                             // libraries, features kept) that also depends on the root package under
                             // its package name, so a test imports the library by name (`import
                             // rhift;`) like a downstream consumer.
-                            auto graph = make_test_program_graph(*report.graph, file, import_alias,
-                                                                 valid_import_alias);
+                            auto graph = tests.GraphFor(file);
                             const auto destination =
                                 tests_dir / (file.stem().string() + crux::cli::kExecutableSuffix);
                             const uint32_t pool_slot =
@@ -2517,17 +2427,12 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             std::vector<cp::Graph> fix_test_graphs;
             cp::FeatureSets fix_test_feature_sets = feature_sets;
             if (options.check.check_tests) {
-                const auto test_files = collect_tests_cx();
+                const auto test_files = CollectTestPrograms(root);
                 if (!test_files.empty()) {
-                    const auto [import_alias, valid_import_alias] =
-                        package_test_alias(*report.graph);
-                    const auto& own = report.graph->packages.at(report.graph->entry);
-                    if (const auto found = feature_sets.find(own.id); found != feature_sets.end()) {
-                        fix_test_feature_sets[own.id + "_tests"] = found->second;
-                    }
+                    const TestPackage tests(*report.graph);
+                    tests.AddFeatures(fix_test_feature_sets);
                     for (const auto& file : test_files) {
-                        fix_test_graphs.push_back(make_test_program_graph(
-                            *report.graph, file, import_alias, valid_import_alias));
+                        fix_test_graphs.push_back(tests.GraphFor(file));
                     }
                 }
             }
@@ -2539,24 +2444,18 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                                                                           : CompileKind::kProgram);
         std::string check_fail_diag, check_fail_msg;
         if (code == 0 && check_or_lint && (options.check.check_tests || options.check.lint_check)) {
-            const auto test_files = collect_tests_cx();
+            const auto test_files = CollectTestPrograms(root);
             if (!test_files.empty()) {
-                const auto [import_alias, valid_import_alias] = package_test_alias(*report.graph);
+                const TestPackage tests(*report.graph);
                 cp::FeatureSets test_feature_sets = feature_sets;
-                {
-                    const auto& own = report.graph->packages.at(report.graph->entry);
-                    if (const auto found = feature_sets.find(own.id); found != feature_sets.end()) {
-                        test_feature_sets[own.id + "_tests"] = found->second;
-                    }
-                }
+                tests.AddFeatures(test_feature_sets);
                 if (!report.json && report.compiler) {
                     crux::cli::Relay(std::cout, report.compiler->out);
                     crux::cli::Relay(std::cerr, report.compiler->err);
                     report.compiler.reset();
                 }
                 for (const auto& file : test_files) {
-                    auto test_graph = make_test_program_graph(*report.graph, file, import_alias,
-                                                              valid_import_alias);
+                    auto test_graph = tests.GraphFor(file);
                     auto res = project_build.Compile({.graph = test_graph,
                                                       .active_features = test_feature_sets,
                                                       .destination = {}});

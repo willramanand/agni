@@ -4,9 +4,12 @@
 #include <cctype>
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
+#include <ios>
 #include <optional>
 #include <random>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -44,6 +47,30 @@ PlanFile::~PlanFile() {
 // L3: every module of the package's source root but the entry, as the logical
 // names the entry can import (`dir.file`), sorted. A file whose path is no
 // identifier chain is no module.
+bool WriteGeneratedFileIfChanged(const fs::path& dst,
+                                 std::string_view content) {
+  std::error_code ec;
+  if (fs::is_regular_file(dst, ec)) {
+    const auto existing = crux::ReadBounded(dst, size_t{64} * 1024 * 1024);
+    if (existing.status == crux::BoundedRead::kOk && existing.text == content) {
+      return false;
+    }
+  }
+  if (!dst.parent_path().empty()) {
+    fs::create_directories(dst.parent_path());
+  }
+  std::ofstream out(dst, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    throw project::Error("PKG0003", "cannot write " + dst.string());
+  }
+  out.write(content.data(), static_cast<std::streamsize>(content.size()));
+  out.close();
+  if (!out) {
+    throw project::Error("PKG0003", "failed writing " + dst.string());
+  }
+  return true;
+}
+
 std::vector<std::string> TestModuleNames(const project::Package& package) {
   const auto identifier = [](const std::string& part) {
     return !part.empty() &&

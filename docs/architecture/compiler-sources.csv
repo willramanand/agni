@@ -461,3 +461,5 @@ src/main.cpp,src/driver/output_guard.cc,driver,src/driver/output_guard.cc,5,all,
 src/main.cpp,src/driver/output_guard.h,driver,src/driver/output_guard.h,5,all,,check destinations against loaded inputs
 src/checker.cpp,src/sema/passes/signatures.h,sema,src/sema/passes/signatures.h,6,all,,check callable and lending signatures
 src/checker.cpp,src/sema/passes/signatures.cc,sema,src/sema/passes/signatures.cc,6,all,crux_frontend,check callable and lending signatures
+src/project_main.cpp,src/cli/test_inputs.cc,cli,src/cli/test_inputs.cc,5,all,,extract test inputs
+src/project_main.cpp,src/cli/test_inputs.h,cli,src/cli/test_inputs.h,5,all,,extract test inputs
