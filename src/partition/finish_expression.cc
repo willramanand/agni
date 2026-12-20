@@ -179,7 +179,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
          ++i) {
       const auto& gp = generic_->generics[i];
       if (gp.const_type && gp.name == e.text &&
-          const_argument((*arguments_)[i])) {
+          IsConstArgument((*arguments_)[i])) {
         const Wide value = const_argument_value((*arguments_)[i]);
         c->constant = value;
         c->literal = Expr::Literal::Number;

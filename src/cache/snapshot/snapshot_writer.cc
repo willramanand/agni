@@ -37,7 +37,6 @@
 #include "model/unit.h"
 #include "platform/environment.h"
 #include "platform/file_stat.h"
-#include "sema/substitution.h"
 
 namespace crux {
 
@@ -89,7 +88,7 @@ bool collect_type_std_modules(
     const std::string& n = t.name.str();
     // A checked const generic argument (e.g. the 8 in SmallList<T, 8>) is
     // encoded as a named type but contributes no module dependency.
-    if (const_argument(t) || is_builtin_nominal(n)) {
+    if (IsConstArgument(t) || is_builtin_nominal(n)) {
       if (t.element &&
           !collect_type_std_modules(*t.element, program, ptrs, pure_nominals,
                                     instance_deps, out_mods)) {

@@ -162,6 +162,14 @@ void SealedMethodClosureScopes() {
 }
 
 void StorageCapabilities() {
+  Type parameter{"9"};
+  parameter.form = Type::Parameter;
+  Require(crux::IsConstArgument(Type{"-17"}) &&
+              crux::IsConstArgument(Type{"0"}) &&
+              !crux::IsConstArgument(Type{}) &&
+              !crux::IsConstArgument(Type{"u32"}) &&
+              !crux::IsConstArgument(parameter),
+          "constant generic argument tag");
   const auto check = [](const Type& value, bool copyable, bool cleanup) {
     const auto both = value.caps();
     Require(both.copyable == copyable && both.cleanup == cleanup,

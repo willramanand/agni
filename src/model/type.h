@@ -748,6 +748,9 @@ size_t interned_type_name_bytes();
 // compilation's types, not every compilation a long-lived thread (fuzzer,
 // editor service) ever ran.
 void reset_type_interning();
+// Constant generic arguments carry their decimal spelling in a named Type.
+// This tag test leaves validation of external spellings to the decoder.
+bool IsConstArgument(const Type& t);
 // The shared Type of a primitive or other leaf name, so composites built on it
 // intern.
 Type canonical_type(const TypeName& name);

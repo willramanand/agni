@@ -16,7 +16,6 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "sema/substitution.h"
 #include "sema/types/construction.h"
 #include "source/span.h"
 
@@ -29,7 +28,7 @@ bool ArgsMatchGenerics(const std::vector<GenericParam>& generics,
     return false;
   }
   for (size_t i = 0; i < args.size(); ++i) {
-    if (const_argument(args[i]) != static_cast<bool>(generics[i].const_type)) {
+    if (IsConstArgument(args[i]) != static_cast<bool>(generics[i].const_type)) {
       return false;
     }
   }

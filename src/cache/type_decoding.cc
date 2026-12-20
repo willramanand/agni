@@ -16,7 +16,6 @@
 #include "model/type.h"
 #include "model/type_name.h"
 #include "model/wide_constant.h"
-#include "sema/substitution.h"
 #include "target.hpp"
 
 namespace crux {
@@ -98,7 +97,7 @@ std::optional<Type> decode_memo_type_from(const Program& program,
       if (Type{tn}.bits() > 0 || *sv == "void" || *sv == "never") {
         return canonical_type(tn);
       }
-      if (const Type cand{tn}; const_argument(cand)) {
+      if (const Type cand{tn}; IsConstArgument(cand)) {
         return valid_canonical_const_arg(*sv) ? std::optional<Type>(cand)
                                               : std::nullopt;
       }

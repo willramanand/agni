@@ -13,7 +13,6 @@
 #include "partition/reachability.h"
 #include "platform/environment.h"
 #include "sema/instance_types.h"
-#include "sema/substitution.h"
 
 namespace crux {
 
@@ -101,7 +100,7 @@ int MaxSymbolInFn(const Function& f) {
   return m;
 }
 bool CanQueryStorageLayout(const Program& program, const Type& t, int depth) {
-  if (depth > 32 || const_argument(t) || TypeMentionsAnyParameter(t)) {
+  if (depth > 32 || IsConstArgument(t) || TypeMentionsAnyParameter(t)) {
     return false;
   }
   if (t.slice() || t.interface_reference() || t.owned_closure() ||

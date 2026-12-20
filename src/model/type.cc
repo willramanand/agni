@@ -112,6 +112,14 @@ void reset_type_interning() {
   decltype(table.primitives){}.swap(table.primitives);
   table.name_bytes = 0;
 }
+bool IsConstArgument(const Type& t) {
+  if (t.form != Type::Named) {
+    return false;
+  }
+  const auto& n = t.name;
+  return !n.empty() && (n[0] == '-' || (n[0] >= '0' && n[0] <= '9'));
+}
+
 Type canonical_type(const TypeName& name) {
   auto found = type_table().primitives.find(name.memo_key());
   if (found == type_table().primitives.end()) {

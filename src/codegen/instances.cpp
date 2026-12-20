@@ -1394,7 +1394,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
             Hasher h;
             h.update("iver-const-1\n");
             for (size_t ai = 0; ai < args.size(); ++ai) {
-                if (const_argument(args[ai])) {
+                if (IsConstArgument(args[ai])) {
                     verdict_u64(h, ai);
                     verdict_field(h, args[ai].name.str());
                     hash_wide(h, const_argument_value(args[ai]));

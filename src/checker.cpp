@@ -2630,7 +2630,7 @@ LengthFold fold_length_node(Program& program, Unit& unit, const Expr& e, const L
         if (const auto* p = const_parameter(program, e.text)) {
             // D484: an instance's const argument; the template's own field check (a parametric
             // leaf) folds a placeholder 1 so `T[N]` checks its element type once.
-            if (!const_argument(p->type)) {
+            if (!IsConstArgument(p->type)) {
                 fold_placeholder = true;
                 return {1, make_length_name(p->name, e.span)};
             }
@@ -2904,7 +2904,7 @@ LengthFold substitute_length_node(const Expr& e,
         return {*e.constant, nullptr};
     case Expr::Name:
         if (const Type* bound = lookup(e.text)) {
-            if (const_argument(*bound)) {
+            if (IsConstArgument(*bound)) {
                 const Wide value = const_argument_value(*bound);
                 if (value < 0) {
                     invalid("const parameter '" + e.text + "' is negative");
@@ -2942,13 +2942,6 @@ LengthFold substitute_length_node(const Expr& e,
 }
 } // namespace
 } // namespace crux
-bool crux::const_argument(const Type& t) {
-    if (t.form != Type::Named) {
-        return false;
-    }
-    const auto& n = t.name;
-    return !n.empty() && (n[0] == '-' || (n[0] >= '0' && n[0] <= '9'));
-}
 crux::Wide crux::const_argument_value(const Type& t) {
     const std::string text = t.name.str();
     const bool negative = text[0] == '-';
@@ -12016,7 +12009,7 @@ class Checker {
             const auto& p = f.generics[i];
             const Type& argument = *bound[i];
             if (p.const_type) {
-                if (const_argument(argument)) {
+                if (IsConstArgument(argument)) {
                     const_arg_range_check(s, p, e->text, const_argument_value(argument), e->span);
                 } else if (const auto* enclosing = const_parameter(program, argument.name.str());
                            enclosing && enclosing->const_type->name != p.const_type->name) {
@@ -21393,7 +21386,7 @@ class Checker {
                     e->link_name.clear();
                     e->is_place = false;
                     e->mutable_place = false;
-                    if (const_argument(p->type)) {
+                    if (IsConstArgument(p->type)) {
                         e->constant = const_argument_value(p->type);
                     }
                     break;

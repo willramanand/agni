@@ -15,7 +15,6 @@
 #include "model/type_name.h"
 #include "sema/effects/replay.h"
 #include "sema/generics/parameters.h"
-#include "sema/substitution.h"
 #include "sema/types/construction.h"
 #include "target.hpp"
 
@@ -89,7 +88,7 @@ std::optional<Type> EffectReplay::DecodeType(std::string_view& cur,
       if (Type{tn}.bits() > 0 || *sv == "void" || *sv == "never") {
         return canonical_type(tn);
       }
-      if (Type cand{tn}; const_argument(cand)) {
+      if (Type cand{tn}; IsConstArgument(cand)) {
         const bool negative = sv->front() == '-';
         const std::string_view digits = negative ? sv->substr(1) : *sv;
         if (digits.empty() || (digits.size() > 1 && digits.front() == '0') ||
