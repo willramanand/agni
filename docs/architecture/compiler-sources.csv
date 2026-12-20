@@ -1135,3 +1135,5 @@ src/checker.cpp,src/analysis/BodyRecheck.cpp,analysis,src/analysis/BodyRecheck.c
 src/lowering/module.cpp,src/lowering/CopyBudget.hpp,lowering,src/lowering/CopyBudget.hpp,7,all,,per-CGU optional copy accounting
 src/lowering/module.cpp,src/lowering/CopyBudget.cpp,lowering,src/lowering/CopyBudget.cpp,7,all,agni_lowering,clone limits and accounting for direct and loop-called imports
 src/lowering/module.cpp,src/lowering/Definitions.cpp,lowering,src/lowering/Definitions.cpp,7,all,agni_lowering,CGU declarations and fixed-point function and helper emission
+src/checker.cpp,src/sema/passes/TemplateSignatures.hpp,sema,src/sema/passes/TemplateSignatures.hpp,6,all,,resolve template bounds before checking module aliases in dependency order
+src/checker.cpp,src/sema/passes/TemplateSignatures.cpp,sema,src/sema/passes/TemplateSignatures.cpp,6,all,crux_frontend,resolve template bounds before checking module aliases in dependency order

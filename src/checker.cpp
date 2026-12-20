@@ -142,6 +142,7 @@
 #include "sema/passes/annotation_declarations.h"
 #include "sema/passes/body_signatures.h"
 #include "sema/passes/declare.h"
+#include "sema/passes/TemplateSignatures.hpp"
 #include "sema/passes/declaration_recovery.h"
 #include "sema/passes/deprecation_scope.h"
 #include "sema/passes/deprecation.h"
@@ -17363,17 +17364,6 @@ class Checker : private FunctionContext {
             check_constant(c);
         }
     }
-    // Unused aliases still report cycles and bounds; importers find them resolved. A failure
-    // poisons the alias (ResolveAlias). RF2.d.7 (F-048): run once every struct / enum / alias
-    // template's bounds resolve (Phases::signatures), so a target instantiating `Pass<B>` whose
-    // field is `B.Item` sees B's bounds.
-    void resolve_module_aliases() {
-        for (auto& alias : module.aliases) {
-            if (!alias.poisoned) {
-                recover(s, [&] { ResolveAlias(program, unit, alias); });
-            }
-        }
-    }
     void check_constant(Constant& c) {
         clear_hint_cache();
         if (!c.placeholder && (c.poisoned || recover(s, [&] { constant(c); }))) {
@@ -19703,42 +19693,13 @@ class Phases {
         program.alias_bound_checks.clear();
         program.deferred_copy.clear();
         program.deferred_bounds.clear();
-        // D478: every template's bounds resolve before any field / signature makes an instance.
-        for (size_t index : phase_units.DeclarationOrder()) {
-            const ScopedUnitVisit visiting(program, program.units[index].get());
-            auto& unit = program.units[index];
-            for (auto& structure : unit->module.structures) {
-                if (!structure.generics.empty()) {
-                    recovery_.Check(*unit->source, structure, [&] {
-                        if (structure.ref_struct) {
-                            const TypeParameters scope(program, structure.generics);
-                            ResolveBounds(program, *unit, structure.generics, BoundSite::kRefStruct);
-                        } else {
-                            ResolveBounds(program, *unit, structure.generics, BoundSite::kType);
-                        }
-                    });
-                }
-            }
-            for (auto& enumeration : unit->module.enumerations) {
-                if (!enumeration.generics.empty()) {
-                    recovery_.Check(*unit->source, enumeration,
-                         [&] { ResolveBounds(program, *unit, enumeration.generics, BoundSite::kType); });
-                }
-            }
-            // RF2.d.6 (F-035): `type PassFn<B: Backend> = &Fn(&mut Pass<B>);` — the target's
-            // instances see B's bounds, and each use checks its arguments (instantiate_type).
-            for (auto& alias : unit->module.aliases) {
-                if (!alias.generics.empty()) {
-                    recovery_.Check(*unit->source, alias, [&] { ResolveBounds(program, *unit, alias.generics, BoundSite::kType); });
-                }
-            }
-        }
+        ResolveTemplateBounds(program, phase_units, recovery_);
         // RF2.d.7 (F-048): module aliases resolve after the template bounds above (dependencies
         // first, as constants did).
         for (size_t index : phase_units.DependencyOrder()) {
             const ScopedUnitVisit visiting(program, program.units[index].get());
             if (checkers[index]) {
-                checkers[index]->resolve_module_aliases();
+                ResolveModuleAliases(program, *program.units[index]);
             }
         }
         // H3.1b3 (D702): named const directive arguments, before any field resolves (a generic
