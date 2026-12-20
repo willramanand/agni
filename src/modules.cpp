@@ -357,16 +357,16 @@ class Loader final {
         if (rel.empty() || *rel.begin() == "..") {
             return false;
         }
-        const auto snap_idx = bundle->find_rel_path(rel.generic_string());
+        const auto snap_idx = bundle->FindRelPath(rel.generic_string());
         if (!snap_idx) {
             return false;
         }
-        if (!verify_std_snapshot_unit_fresh(bundle->units[*snap_idx], canonical, snapshot_now_ns,
+        if (!VerifyStdSnapshotUnitFresh(bundle->units[*snap_idx], canonical, snapshot_now_ns,
                                             out_stat)) {
             stale_on_disk = true;
             return false;
         }
-        if (!bundle->decode_unit(*snap_idx, canonical, out_src, out_mod, out_inactive,
+        if (!bundle->DecodeUnit(*snap_idx, canonical, out_src, out_mod, out_inactive,
                                  out_fixups)) {
             stale_on_disk = true;
             return false;
@@ -392,15 +392,15 @@ class Loader final {
             within_root(path, direct_root)) {
             const fs::path rel = path.lexically_relative(direct_root);
             if (!rel.empty() && *rel.begin() != "..") {
-                if (const auto snap_idx = direct_bundle->find_rel_path(rel.generic_string())) {
+                if (const auto snap_idx = direct_bundle->FindRelPath(rel.generic_string())) {
                     const auto& snap_entry = direct_bundle->units[*snap_idx];
                     const fs::path canonical =
                         (direct_root / fs::path(snap_entry.rel_path)).make_preferred();
                     auto snap_src = std::make_unique<Source>();
                     FileStatMeta snap_stat{};
-                    if (verify_std_snapshot_unit_fresh(snap_entry, canonical, snapshot_now_ns,
+                    if (VerifyStdSnapshotUnitFresh(snap_entry, canonical, snapshot_now_ns,
                                                        snap_stat) &&
-                        direct_bundle->decode_unit(*snap_idx, canonical, *snap_src, fetched.module,
+                        direct_bundle->DecodeUnit(*snap_idx, canonical, *snap_src, fetched.module,
                                                    fetched.inactive_spans, fetched.fixups)) {
                         fetched.exists = true;
                         fetched.regular = true;
@@ -643,7 +643,7 @@ class Loader final {
             if (rel.empty() || *rel.begin() == "..") {
                 return;
             }
-            const auto seed_idx = bundle->find_rel_path(rel.generic_string());
+            const auto seed_idx = bundle->FindRelPath(rel.generic_string());
             if (!seed_idx) {
                 return;
             }
@@ -652,7 +652,7 @@ class Loader final {
                 const size_t cur = stack.back();
                 stack.pop_back();
                 for (const auto& dep_mod : bundle->units[cur].dep_modules) {
-                    const auto dep_idx = bundle->find_module(dep_mod);
+                    const auto dep_idx = bundle->FindModule(dep_mod);
                     if (!dep_idx) {
                         continue;
                     }
@@ -697,7 +697,7 @@ class Loader final {
                 const std::string sym_name = import.path.substr(dot + 1);
                 if (filter_exports && std_snapshot && !std_root().empty() &&
                     (parent_mod == "std" || parent_mod.starts_with("std."))) {
-                    if (const auto* route = std_snapshot->find_export_route(parent_mod, sym_name)) {
+                    if (const auto* route = std_snapshot->FindExportRoute(parent_mod, sym_name)) {
                         std::vector<Candidate> routed;
                         guess(package, route->target_module, routed);
                         for (auto& candidate : routed) {
@@ -2080,7 +2080,7 @@ class Loader final {
                         sh.digest(),
                         st,
                         static_cast<uint32_t>(src_ptr->text.size()),
-                        std_snapshot_now_ns(),
+                        StdSnapshotNowNs(),
                     };
                     summary.has_hop_meta = true;
                 }
@@ -2109,8 +2109,8 @@ class Loader final {
         }
         if (start_req.shipped_std && std_snapshot && !sources && !std_root().empty()) {
             if (const auto* route =
-                    std_snapshot->find_export_route(start_req.logical_name, start_sym)) {
-                const int64_t now_ns = std_snapshot_now_ns();
+                    std_snapshot->FindExportRoute(start_req.logical_name, start_sym)) {
+                const int64_t now_ns = StdSnapshotNowNs();
                 bool hops_fresh = !route->hops.empty();
                 std::vector<std::pair<fs::path, std::string>> hop_files;
                 for (const auto& hop : route->hops) {
@@ -2120,7 +2120,7 @@ class Loader final {
                         break;
                     }
                     FileStatMeta out_stat{};
-                    if (!verify_std_snapshot_file_fresh(hop.source_blake3, hop.stat,
+                    if (!VerifyStdSnapshotFileFresh(hop.source_blake3, hop.stat,
                                                         hop.source_size, hop.stored_at_ns, hop_path,
                                                         now_ns, out_stat)) {
                         hops_fresh = false;
@@ -2173,7 +2173,7 @@ class Loader final {
         std::unordered_set<std::string> visited;
         Request cur_req = start_req;
         std::string cur_sym = start_sym;
-        for (size_t depth = 0; depth < std_snapshot_max_export_hops; ++depth) {
+        for (size_t depth = 0; depth < kStdSnapshotMaxExportHops; ++depth) {
             const std::string visit_key = cur_req.key + '\x1f' + cur_sym;
             if (!visited.insert(visit_key).second) {
                 return false;
@@ -2455,7 +2455,7 @@ class Loader final {
     void use_std_snapshot(const StdSnapshot* snap) {
         std_snapshot = snap;
         if (snap && !snapshot_hydration) {
-            snapshot_now_ns = std_snapshot_now_ns();
+            snapshot_now_ns = StdSnapshotNowNs();
             snapshot_hydration = std::make_shared<StdSnapshotHydration>();
         }
     }
@@ -2466,7 +2466,7 @@ class Loader final {
         pkg_roots = roots;
         root_pkg_label_override = std::string(label_override);
         if (snaps && !snaps->empty() && !snapshot_hydration) {
-            snapshot_now_ns = std_snapshot_now_ns();
+            snapshot_now_ns = StdSnapshotNowNs();
             snapshot_hydration = std::make_shared<StdSnapshotHydration>();
         }
     }

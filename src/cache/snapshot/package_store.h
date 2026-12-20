@@ -41,50 +41,49 @@ struct PackageSnapshot {
 
 // Share successful checks across packages in a single build. Each package
 // must still match its own recorded digest for the shared input.
-bool package_inputs_fresh(const PackageSnapshot& snapshot,
-                          const std::filesystem::path& root,
-                          const std::filesystem::path& package_root,
-                          int64_t now_ns,
-                          std::unordered_map<std::string, Digest>& verified);
+bool PackageInputsFresh(const PackageSnapshot& snapshot,
+                        const std::filesystem::path& root,
+                        const std::filesystem::path& package_root,
+                        int64_t now_ns,
+                        std::unordered_map<std::string, Digest>& verified);
 
-Digest package_snapshot_context_digest(
+Digest PackageSnapshotContextDigest(
     std::string_view summary_context, std::string_view package_id,
     const std::filesystem::path& package_root,
     const std::vector<PackageSnapshotDep>& upstream_deps = {});
 
-std::optional<std::string> serialize_package_snapshot(
+std::optional<std::string> SerializePackageSnapshot(
     const Digest& secret, const Digest& context_digest,
     std::string_view package_id, const std::filesystem::path& package_root,
     const SplitSurfaceHash& package_surface,
     const std::vector<PackageSnapshotDep>& upstream_deps,
     const Program& program);
 
-std::optional<PackageSnapshot> parse_package_snapshot(
+std::optional<PackageSnapshot> ParsePackageSnapshot(
     const Digest& secret, std::string_view expected_package_id,
     const Digest& expected_context_digest, std::string bytes,
-    size_t max_bytes = std_snapshot_max_bytes);
+    size_t max_bytes = kStdSnapshotMaxBytes);
 
-std::optional<PackageSnapshot> read_package_snapshot(
+std::optional<PackageSnapshot> ReadPackageSnapshot(
     const Digest& secret, std::string_view expected_package_id,
     const Digest& expected_context_digest, const std::filesystem::path& file,
-    size_t max_bytes = std_snapshot_max_bytes);
+    size_t max_bytes = kStdSnapshotMaxBytes);
 
-bool write_package_snapshot(const std::filesystem::path& dir,
-                            std::string_view filename,
-                            const std::string& bytes);
+bool WritePackageSnapshot(const std::filesystem::path& dir,
+                          std::string_view filename, const std::string& bytes);
 
-size_t hydrate_package_snapshot_program(
+size_t HydratePackageSnapshotProgram(
     Program& program, const PackageSnapshot& snapshot,
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>&
         upstream_states = {},
     bool require_surface_match = false);
 
-bool hydrate_package_snapshot_units(
+bool HydratePackageSnapshotUnits(
     const PackageSnapshot& snapshot, const std::filesystem::path& package_root,
     Program& program,
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>&
         upstream_states = {},
-    bool require_surface_match = false, int64_t now_ns = std_snapshot_now_ns());
+    bool require_surface_match = false, int64_t now_ns = StdSnapshotNowNs());
 
 }  // namespace crux
 

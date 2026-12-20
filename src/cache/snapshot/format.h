@@ -6,8 +6,8 @@
 
 namespace crux {
 
-inline constexpr char std_snapshot_magic[8] = {'C', 'X', 'M',  'D',
-                                               '0', '1', '\0', '\0'};
+inline constexpr char kStdSnapshotMagic[8] = {'C', 'X', 'M',  'D',
+                                              '0', '1', '\0', '\0'};
 // 3: closure env struct refs; 4: async fn operation types + polls (G5.0)
 // 5: scoped type parameters and parametric instance names (L3.4)
 // 6: sealed enum annotations (LC2)
@@ -25,23 +25,23 @@ inline constexpr char std_snapshot_magic[8] = {'C', 'X', 'M',  'D',
 // 22: retain method receiver autoref for two-phase borrowing in hydrated
 // instances 23: charge result positions only to the snapshot that owns each
 // unit
-inline constexpr uint32_t std_snapshot_version = 23;
-inline constexpr size_t std_snapshot_header_bytes =
+inline constexpr uint32_t kStdSnapshotVersion = 23;
+inline constexpr size_t kStdSnapshotHeaderBytes =
     48;  // 8 magic + 4 ver + 4 flags + 32 MAC
-inline constexpr size_t std_snapshot_max_bytes = size_t{64} << 20;  // 64 MiB
-inline constexpr size_t std_snapshot_max_units = 4096;
-inline constexpr size_t std_snapshot_max_export_routes = 16384;
-inline constexpr size_t std_snapshot_max_export_hops = 32;
-inline constexpr size_t std_snapshot_max_strings = size_t{1} << 22;
-inline constexpr size_t std_snapshot_max_depth = 512;
+inline constexpr size_t kStdSnapshotMaxBytes = size_t{64} << 20;  // 64 MiB
+inline constexpr size_t kStdSnapshotMaxUnits = 4096;
+inline constexpr size_t kStdSnapshotMaxExportRoutes = 16384;
+inline constexpr size_t kStdSnapshotMaxExportHops = 32;
+inline constexpr size_t kStdSnapshotMaxStrings = size_t{1} << 22;
+inline constexpr size_t kStdSnapshotMaxDepth = 512;
 
-inline constexpr char pkg_snapshot_magic[8] = {'C', 'X', 'P',  'K',
-                                               '0', '1', '\0', '\0'};
+inline constexpr char kPkgSnapshotMagic[8] = {'C', 'X', 'P',  'K',
+                                              '0', '1', '\0', '\0'};
 // v10 binds checked package types to their standard library inputs, including
 // source offsets that occur in generic type identities.
 // v11 includes package-local re-export files bypassed by the loader.
-inline constexpr uint32_t pkg_snapshot_version = 11;
-inline constexpr size_t pkg_snapshot_max_deps = 4096;
+inline constexpr uint32_t kPkgSnapshotVersion = 11;
+inline constexpr size_t kPkgSnapshotMaxDeps = 4096;
 
 }  // namespace crux
 

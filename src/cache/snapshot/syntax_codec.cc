@@ -14,7 +14,7 @@ constexpr std::string_view kAstCodecChecksumDomain =
 
 }  // namespace
 
-Digest ast_codec_checksum(std::string_view prefix20, std::string_view payload) {
+Digest AstCodecChecksum(std::string_view prefix20, std::string_view payload) {
   Hasher h;
   h.update(kAstCodecChecksumDomain).update(prefix20).update(payload);
   return h.digest();

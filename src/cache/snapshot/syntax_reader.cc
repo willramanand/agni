@@ -74,7 +74,7 @@ class CodecReader {
   void Fail() noexcept { failed_ = true; }
 
   bool CountNode() noexcept {
-    if (failed_ || node_count_ >= ast_codec_max_nodes) {
+    if (failed_ || node_count_ >= kAstCodecMaxNodes) {
       failed_ = true;
       return false;
     }
@@ -86,7 +86,7 @@ class CodecReader {
     CodecReader& r;
     bool ok = false;
     explicit DepthGuard(CodecReader& reader) noexcept : r(reader) {
-      if (!r.failed_ && r.depth_ < ast_codec_max_depth) {
+      if (!r.failed_ && r.depth_ < kAstCodecMaxDepth) {
         ++r.depth_;
         ok = true;
       } else {
@@ -199,14 +199,14 @@ class CodecReader {
   }
 
   bool ReadStringTable() {
-    const size_t n = Count(ast_codec_max_strings, 1);
+    const size_t n = Count(kAstCodecMaxStrings, 1);
     if (failed_) {
       return false;
     }
     strings_.resize(n);
     type_names_.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      const size_t slen = Count(ast_codec_max_string_bytes, 1);
+      const size_t slen = Count(kAstCodecMaxStringBytes, 1);
       if (failed_) {
         return false;
       }
@@ -304,7 +304,7 @@ struct AstDecoder {
     p.predicate = r.ReadString();
     p.value = r.ReadString();
     p.span = r.ReadSpan();
-    const size_t n = r.Count(ast_codec_max_vec_items, 4);
+    const size_t n = r.Count(kAstCodecMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
@@ -318,7 +318,7 @@ struct AstDecoder {
   }
 
   void ReadTargetPreds(std::vector<TargetPredicate>& out) {
-    const size_t n = r.Count(ast_codec_max_vec_items, 4);
+    const size_t n = r.Count(kAstCodecMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
@@ -345,7 +345,7 @@ struct AstDecoder {
       a.text.reset();
     }
     a.span = r.ReadSpan();
-    const size_t mn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t mn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -362,7 +362,7 @@ struct AstDecoder {
   }
 
   void ReadBuiltinAnns(std::vector<BuiltinAnnotation>& out) {
-    const size_t n = r.Count(ast_codec_max_vec_items, 4);
+    const size_t n = r.Count(kAstCodecMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
@@ -387,7 +387,7 @@ struct AstDecoder {
 
   void ReadUserAnn(UserAnnotation& u) {
     u.path = r.ReadString();
-    const size_t sn = r.Count(ast_codec_max_vec_items, 2);
+    const size_t sn = r.Count(kAstCodecMaxVecItems, 2);
     if (r.failed_) {
       return;
     }
@@ -413,7 +413,7 @@ struct AstDecoder {
   }
 
   void ReadUserAnns(std::vector<UserAnnotation>& out) {
-    const size_t n = r.Count(ast_codec_max_vec_items, 8);
+    const size_t n = r.Count(kAstCodecMaxVecItems, 8);
     if (r.failed_) {
       return;
     }
@@ -427,7 +427,7 @@ struct AstDecoder {
   }
 
   std::shared_ptr<const TypeArguments> ReadTypeArgs() {
-    const size_t n = r.Count(ast_codec_max_vec_items, 4);
+    const size_t n = r.Count(kAstCodecMaxVecItems, 4);
     if (r.failed_) {
       return nullptr;
     }
@@ -501,7 +501,7 @@ struct AstDecoder {
       t.args = ReadTypeArgs();
     }
     if (flags & (1u << 13)) {
-      const size_t pn = r.Count(ast_codec_max_vec_items, 3);
+      const size_t pn = r.Count(kAstCodecMaxVecItems, 3);
       if (r.failed_) {
         return;
       }
@@ -533,7 +533,7 @@ struct AstDecoder {
     }
     g.name = r.ReadString();
     g.span = r.ReadSpan();
-    const size_t bn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t bn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -562,7 +562,7 @@ struct AstDecoder {
     g.fn_bound_lending = (flags & (1u << 16)) != 0;
     ReadOptType(g.default_type);
     ReadType(g.type);
-    const size_t ban = r.Count(ast_codec_max_vec_items, 1);
+    const size_t ban = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -572,13 +572,13 @@ struct AstDecoder {
         g.bound_args[i] = ReadTypeArgs();
       }
     }
-    const size_t ian = r.Count(ast_codec_max_vec_items, 1);
+    const size_t ian = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
     g.interface_args.resize(ian);
     for (size_t i = 0; i < ian; ++i) {
-      const size_t tn = r.Count(ast_codec_max_vec_items, 3);
+      const size_t tn = r.Count(kAstCodecMaxVecItems, 3);
       if (r.failed_) {
         return;
       }
@@ -589,7 +589,7 @@ struct AstDecoder {
     }
     ReadOptType(g.fn_bound);
     ReadOptType(g.fn_signature);
-    const size_t pn = r.Count(ast_codec_max_vec_items, 4);
+    const size_t pn = r.Count(kAstCodecMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
@@ -603,7 +603,7 @@ struct AstDecoder {
   }
 
   void ReadGenericParams(std::vector<GenericParam>& out) {
-    const size_t n = r.Count(ast_codec_max_vec_items, 4);
+    const size_t n = r.Count(kAstCodecMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
@@ -649,7 +649,7 @@ struct AstDecoder {
     p.span = r.ReadSpan();
     p.name = r.ReadString();
     ReadOptType(p.struct_type);
-    const size_t en = r.Count(ast_codec_max_vec_items, 4);
+    const size_t en = r.Count(kAstCodecMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
@@ -662,7 +662,7 @@ struct AstDecoder {
         ReadMatchPattern(*p.entries[i].sub);
       }
     }
-    const size_t vn = r.Count(ast_codec_max_vec_items, 4);
+    const size_t vn = r.Count(kAstCodecMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
@@ -686,7 +686,7 @@ struct AstDecoder {
     r.arm_by_id_.push_back(&arm);
     arm.span = r.ReadSpan();
     arm.variant = r.ReadString();
-    const size_t fn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t fn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -694,7 +694,7 @@ struct AstDecoder {
     for (size_t i = 0; i < fn; ++i) {
       arm.fields[i] = r.ReadString();
     }
-    const size_t bn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t bn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -702,7 +702,7 @@ struct AstDecoder {
     for (size_t i = 0; i < bn; ++i) {
       arm.bindings[i] = r.ReadString();
     }
-    const size_t fin = r.Count(ast_codec_max_vec_items, 1);
+    const size_t fin = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -710,7 +710,7 @@ struct AstDecoder {
     for (size_t i = 0; i < fin; ++i) {
       arm.field_indices[i] = static_cast<size_t>(r.ReadVarUint());
     }
-    const size_t sn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t sn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -718,7 +718,7 @@ struct AstDecoder {
     for (size_t i = 0; i < sn; ++i) {
       arm.symbols[i] = static_cast<int>(r.ReadVarInt());
     }
-    const size_t tn = r.Count(ast_codec_max_vec_items, 3);
+    const size_t tn = r.Count(kAstCodecMaxVecItems, 3);
     if (r.failed_) {
       return;
     }
@@ -732,7 +732,7 @@ struct AstDecoder {
     arm.terminates = (flags & (1u << 1)) != 0;
     arm.positional = (flags & (1u << 2)) != 0;
     arm.is_struct_pattern = (flags & (1u << 3)) != 0;
-    const size_t vn = r.Count(ast_codec_max_vec_items, 4);
+    const size_t vn = r.Count(kAstCodecMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
@@ -747,7 +747,7 @@ struct AstDecoder {
       arm.pattern = std::make_shared<MatchPattern>();
       ReadMatchPattern(*arm.pattern);
     }
-    const size_t ppn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t ppn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -759,7 +759,7 @@ struct AstDecoder {
       }
     }
     arm.or_group = static_cast<uint32_t>(r.ReadVarUint());
-    const size_t altn = r.Count(ast_codec_max_vec_items, 4);
+    const size_t altn = r.Count(kAstCodecMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
@@ -768,7 +768,7 @@ struct AstDecoder {
       auto& alt = arm.alternatives[i];
       alt.span = r.ReadSpan();
       alt.variant = r.ReadString();
-      const size_t afn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t afn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -776,7 +776,7 @@ struct AstDecoder {
       for (size_t j = 0; j < afn; ++j) {
         alt.fields[j] = r.ReadString();
       }
-      const size_t abn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t abn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -784,7 +784,7 @@ struct AstDecoder {
       for (size_t j = 0; j < abn; ++j) {
         alt.bindings[j] = r.ReadString();
       }
-      const size_t apn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t apn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -858,7 +858,7 @@ struct AstDecoder {
     ReadType(e.type);
 
     if (ext & (1u << 0)) {
-      const size_t an = r.Count(ast_codec_max_vec_items, 1);
+      const size_t an = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -871,7 +871,7 @@ struct AstDecoder {
       }
     }
     if (ext & (1u << 1)) {
-      const size_t mn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t mn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -915,7 +915,7 @@ struct AstDecoder {
       e.type_args = ReadTypeArgs();
     }
     if (ext & (1u << 9)) {
-      const size_t ban = r.Count(ast_codec_max_vec_items, 3);
+      const size_t ban = r.Count(kAstCodecMaxVecItems, 3);
       if (r.failed_) {
         return;
       }
@@ -932,7 +932,7 @@ struct AstDecoder {
       if (r.ReadBool()) {
         e.borrow_source = static_cast<size_t>(r.ReadVarUint());
       }
-      const size_t bfn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t bfn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -941,7 +941,7 @@ struct AstDecoder {
         e.borrow_field[i] = static_cast<size_t>(r.ReadVarUint());
       }
       if (r.ReadBool()) {
-        const size_t bsmn = r.Count(ast_codec_max_vec_items, 1);
+        const size_t bsmn = r.Count(kAstCodecMaxVecItems, 1);
         if (r.failed_) {
           return;
         }
@@ -959,7 +959,7 @@ struct AstDecoder {
       e.module_segments = static_cast<size_t>(r.ReadVarUint());
     }
     if (ext & (1u << 12)) {
-      const size_t fnn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t fnn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -967,7 +967,7 @@ struct AstDecoder {
       for (size_t i = 0; i < fnn; ++i) {
         e.field_names[i] = r.ReadString();
       }
-      const size_t fin = r.Count(ast_codec_max_vec_items, 1);
+      const size_t fin = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1014,7 +1014,7 @@ struct AstDecoder {
     if (flags & (1u << 10)) {
       auto d = std::make_shared<Stmt::Destructure>();
       ReadType(d->type);
-      const size_t fn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t fn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1022,7 +1022,7 @@ struct AstDecoder {
       for (size_t i = 0; i < fn; ++i) {
         d->fields[i] = r.ReadString();
       }
-      const size_t nn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t nn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1030,7 +1030,7 @@ struct AstDecoder {
       for (size_t i = 0; i < nn; ++i) {
         d->names[i] = r.ReadString();
       }
-      const size_t sn = r.Count(ast_codec_max_vec_items, 2);
+      const size_t sn = r.Count(kAstCodecMaxVecItems, 2);
       if (r.failed_) {
         return;
       }
@@ -1038,7 +1038,7 @@ struct AstDecoder {
       for (size_t i = 0; i < sn; ++i) {
         d->spans[i] = r.ReadSpan();
       }
-      const size_t in = r.Count(ast_codec_max_vec_items, 1);
+      const size_t in = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1065,7 +1065,7 @@ struct AstDecoder {
       cf->var_span = r.ReadSpan();
       cf->param_name = r.ReadString();
       ReadGenericParams(cf->bounds);
-      const size_t ptn = r.Count(ast_codec_max_vec_items, 3);
+      const size_t ptn = r.Count(kAstCodecMaxVecItems, 3);
       if (r.failed_) {
         return;
       }
@@ -1087,7 +1087,7 @@ struct AstDecoder {
     s.expr = ReadOptExpr();
     s.condition = ReadOptExpr();
     s.place = ReadOptExpr();
-    const size_t stn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t stn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -1106,14 +1106,14 @@ struct AstDecoder {
 
   void ReadReceiverView(ReceiverView& rv) {
     rv.active = r.ReadBool();
-    const size_t n = r.Count(ast_codec_max_vec_items, 3);
+    const size_t n = r.Count(kAstCodecMaxVecItems, 3);
     if (r.failed_) {
       return;
     }
     rv.entries.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& e = rv.entries[i];
-      const size_t fnn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t fnn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1121,7 +1121,7 @@ struct AstDecoder {
       for (size_t j = 0; j < fnn; ++j) {
         e.field_names[j] = r.ReadString();
       }
-      const size_t fin = r.Count(ast_codec_max_vec_items, 1);
+      const size_t fin = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1142,7 +1142,7 @@ struct AstDecoder {
     f.inline_hint = r.ReadString();
     f.destructor_target = r.ReadString();
     f.borrow_from = r.ReadString();
-    const size_t bffn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t bffn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -1150,7 +1150,7 @@ struct AstDecoder {
     for (size_t i = 0; i < bffn; ++i) {
       f.borrow_from_fields[i] = r.ReadString();
     }
-    const size_t bfn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t bfn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -1168,7 +1168,7 @@ struct AstDecoder {
     if (r.ReadBool()) {
       f.borrow_source = static_cast<size_t>(r.ReadVarUint());
     }
-    const size_t bfmn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t bfmn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -1177,7 +1177,7 @@ struct AstDecoder {
       f.borrow_from_more[i] = r.ReadString();
     }
     if (r.ReadBool()) {
-      const size_t bsmn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t bsmn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1188,7 +1188,7 @@ struct AstDecoder {
       f.borrow_sources_more = std::move(bsm);
     }
     f.receiver_view_span = r.ReadSpan();
-    const size_t rven = r.Count(ast_codec_max_vec_items, 1);
+    const size_t rven = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -1260,7 +1260,7 @@ struct AstDecoder {
       return;
     }
 
-    const size_t tfn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t tfn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -1268,7 +1268,7 @@ struct AstDecoder {
     for (size_t i = 0; i < tfn; ++i) {
       f.target_features[i] = r.ReadString();
     }
-    const size_t itfn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t itfn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -1284,7 +1284,7 @@ struct AstDecoder {
     if (r.ReadBool()) {
       f.conformance_statement = static_cast<size_t>(r.ReadVarUint());
     }
-    const size_t ain = r.Count(ast_codec_max_vec_items, 1);
+    const size_t ain = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -1295,7 +1295,7 @@ struct AstDecoder {
     ReadOptType(f.receiver_path);
     ReadOptType(f.conformance_qualifier);
     if (r.ReadBool()) {
-      const size_t ban = r.Count(ast_codec_max_vec_items, 3);
+      const size_t ban = r.Count(kAstCodecMaxVecItems, 3);
       if (r.failed_) {
         return;
       }
@@ -1309,7 +1309,7 @@ struct AstDecoder {
       f.bound_arguments = std::move(ba);
     }
     ReadType(f.result);
-    const size_t pn = r.Count(ast_codec_max_vec_items, 6);
+    const size_t pn = r.Count(kAstCodecMaxVecItems, 6);
     if (r.failed_) {
       return;
     }
@@ -1328,7 +1328,7 @@ struct AstDecoder {
         return;
       }
     }
-    const size_t rpn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t rpn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -1336,7 +1336,7 @@ struct AstDecoder {
     for (size_t i = 0; i < rpn; ++i) {
       f.replaces_parameters[i] = r.ReadBool();
     }
-    const size_t rsn = r.Count(ast_codec_max_vec_items, 2);
+    const size_t rsn = r.Count(kAstCodecMaxVecItems, 2);
     if (r.failed_) {
       return;
     }
@@ -1344,7 +1344,7 @@ struct AstDecoder {
     for (size_t i = 0; i < rsn; ++i) {
       f.replacement_spans[i] = r.ReadSpan();
     }
-    const size_t rcn = r.Count(ast_codec_max_vec_items, 5);
+    const size_t rcn = r.Count(kAstCodecMaxVecItems, 5);
     if (r.failed_) {
       return;
     }
@@ -1359,7 +1359,7 @@ struct AstDecoder {
     f.body = ReadOptStmt();
     f.lazy_body = r.ReadSpan();
     ReadTargetPreds(f.target_conditions);
-    const size_t con = r.Count(ast_codec_max_vec_items, 1);
+    const size_t con = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -1367,7 +1367,7 @@ struct AstDecoder {
     for (size_t i = 0; i < con; ++i) {
       f.closure_outer[i] = r.ReadString();
     }
-    const size_t cmn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t cmn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -1375,7 +1375,7 @@ struct AstDecoder {
     for (size_t i = 0; i < cmn; ++i) {
       f.closure_moves[i] = r.ReadString();
     }
-    const size_t ccn = r.Count(ast_codec_max_vec_items, 4);
+    const size_t ccn = r.Count(kAstCodecMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
@@ -1392,7 +1392,7 @@ struct AstDecoder {
       c.moved = (cbits & (1u << 5)) != 0;
       c.consumed = (cbits & (1u << 6)) != 0;
       c.reborrow = r.ReadU8();
-      const size_t mn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t mn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1400,7 +1400,7 @@ struct AstDecoder {
       for (size_t j = 0; j < mn; ++j) {
         c.methods[j] = r.ReadString();
       }
-      const size_t psn = r.Count(ast_codec_max_vec_items, 2);
+      const size_t psn = r.Count(kAstCodecMaxVecItems, 2);
       if (r.failed_) {
         return;
       }
@@ -1410,14 +1410,14 @@ struct AstDecoder {
         c.passed[j].second = static_cast<size_t>(r.ReadVarUint());
       }
     }
-    const size_t pmn = r.Count(ast_codec_max_vec_items, 2);
+    const size_t pmn = r.Count(kAstCodecMaxVecItems, 2);
     if (r.failed_) {
       return;
     }
     f.partial_moves.resize(pmn);
     for (size_t i = 0; i < pmn; ++i) {
       f.partial_moves[i].first = static_cast<int>(r.ReadVarInt());
-      const size_t idxn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t idxn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1429,7 +1429,7 @@ struct AstDecoder {
     f.doc = r.ReadSpan();
     f.test_name = r.ReadString();
     f.test_panics = r.ReadString();
-    const size_t ttn = r.Count(ast_codec_max_vec_items, 1);
+    const size_t ttn = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -1478,7 +1478,7 @@ struct AstDecoder {
     m.doc = r.ReadSpan();
     m.inactive = r.ReadBool();
 
-    const size_t fnn = r.Count(ast_codec_max_vec_items, 16);
+    const size_t fnn = r.Count(kAstCodecMaxVecItems, 16);
     if (r.failed_) {
       return;
     }
@@ -1489,7 +1489,7 @@ struct AstDecoder {
         return;
       }
     }
-    const size_t cn = r.Count(ast_codec_max_vec_items, 8);
+    const size_t cn = r.Count(kAstCodecMaxVecItems, 8);
     if (r.failed_) {
       return;
     }
@@ -1512,7 +1512,7 @@ struct AstDecoder {
         return;
       }
     }
-    const size_t an = r.Count(ast_codec_max_vec_items, 8);
+    const size_t an = r.Count(kAstCodecMaxVecItems, 8);
     if (r.failed_) {
       return;
     }
@@ -1537,7 +1537,7 @@ struct AstDecoder {
         return;
       }
     }
-    const size_t imn = r.Count(ast_codec_max_vec_items, 6);
+    const size_t imn = r.Count(kAstCodecMaxVecItems, 6);
     if (r.failed_) {
       return;
     }
@@ -1554,7 +1554,7 @@ struct AstDecoder {
         return;
       }
     }
-    const size_t sn = r.Count(ast_codec_max_vec_items, 16);
+    const size_t sn = r.Count(kAstCodecMaxVecItems, 16);
     if (r.failed_) {
       return;
     }
@@ -1563,7 +1563,7 @@ struct AstDecoder {
       auto& st = m.structures[i];
       st.span = r.ReadSpan();
       st.doc = r.ReadSpan();
-      const size_t fldn = r.Count(ast_codec_max_vec_items, 8);
+      const size_t fldn = r.Count(kAstCodecMaxVecItems, 8);
       if (r.failed_) {
         return;
       }
@@ -1575,7 +1575,7 @@ struct AstDecoder {
         }
       }
       ReadGenericParams(st.generics);
-      const size_t wfn = r.Count(ast_codec_max_vec_items, 3);
+      const size_t wfn = r.Count(kAstCodecMaxVecItems, 3);
       if (r.failed_) {
         return;
       }
@@ -1583,7 +1583,7 @@ struct AstDecoder {
       for (size_t j = 0; j < wfn; ++j) {
         ReadType(st.written_fields[j]);
       }
-      const size_t ian = r.Count(ast_codec_max_vec_items, 3);
+      const size_t ian = r.Count(kAstCodecMaxVecItems, 3);
       if (r.failed_) {
         return;
       }
@@ -1595,7 +1595,7 @@ struct AstDecoder {
       ReadBuiltinAnns(st.annotations);
       ReadUserAnns(st.user_annotations);
       st.meta_annotation_targets = r.ReadU8();
-      const size_t cmn = r.Count(ast_codec_max_vec_items, 4);
+      const size_t cmn = r.Count(kAstCodecMaxVecItems, 4);
       if (r.failed_) {
         return;
       }
@@ -1605,7 +1605,7 @@ struct AstDecoder {
         st.c_enum_members[j].value = r.ReadString();
         st.c_enum_members[j].span = r.ReadSpan();
       }
-      const size_t lcn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t lcn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1639,7 +1639,7 @@ struct AstDecoder {
       st.unsafe_share = sbit(16);
       st.unsafe_transfer = sbit(17);
       st.unsafe_reload_safe = sbit(18);
-      const size_t shn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t shn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1647,7 +1647,7 @@ struct AstDecoder {
       for (size_t j = 0; j < shn; ++j) {
         st.share_needs[j] = r.ReadU8();
       }
-      const size_t trn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t trn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1655,7 +1655,7 @@ struct AstDecoder {
       for (size_t j = 0; j < trn; ++j) {
         st.transfer_needs[j] = r.ReadU8();
       }
-      const size_t rsn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t rsn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1667,7 +1667,7 @@ struct AstDecoder {
         return;
       }
     }
-    const size_t enn = r.Count(ast_codec_max_vec_items, 16);
+    const size_t enn = r.Count(kAstCodecMaxVecItems, 16);
     if (r.failed_) {
       return;
     }
@@ -1681,7 +1681,7 @@ struct AstDecoder {
       en.public_symbol = r.ReadBool();
       ReadOptType(en.repr_type);
       en.repr_span = r.ReadSpan();
-      const size_t vn = r.Count(ast_codec_max_vec_items, 8);
+      const size_t vn = r.Count(kAstCodecMaxVecItems, 8);
       if (r.failed_) {
         return;
       }
@@ -1690,7 +1690,7 @@ struct AstDecoder {
         auto& v = en.variants[j];
         v.name = r.ReadString();
         v.span = r.ReadSpan();
-        const size_t fldn = r.Count(ast_codec_max_vec_items, 8);
+        const size_t fldn = r.Count(kAstCodecMaxVecItems, 8);
         if (r.failed_) {
           return;
         }
@@ -1718,13 +1718,13 @@ struct AstDecoder {
       ReadBuiltinAnns(en.annotations);
       ReadUserAnns(en.user_annotations);
       ReadGenericParams(en.generics);
-      const size_t wfn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t wfn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
       en.written_fields.resize(wfn);
       for (size_t j = 0; j < wfn; ++j) {
-        const size_t tn = r.Count(ast_codec_max_vec_items, 3);
+        const size_t tn = r.Count(kAstCodecMaxVecItems, 3);
         if (r.failed_) {
           return;
         }
@@ -1743,7 +1743,7 @@ struct AstDecoder {
       en.unsafe_transfer = (eflags & (1u << 5)) != 0;
       en.unsafe_reload_safe = (eflags & (1u << 6)) != 0;
       en.doc = r.ReadSpan();
-      const size_t shn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t shn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1751,7 +1751,7 @@ struct AstDecoder {
       for (size_t j = 0; j < shn; ++j) {
         en.share_needs[j] = r.ReadU8();
       }
-      const size_t trn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t trn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1759,7 +1759,7 @@ struct AstDecoder {
       for (size_t j = 0; j < trn; ++j) {
         en.transfer_needs[j] = r.ReadU8();
       }
-      const size_t rsn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t rsn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1771,7 +1771,7 @@ struct AstDecoder {
         return;
       }
     }
-    const size_t gn = r.Count(ast_codec_max_vec_items, 12);
+    const size_t gn = r.Count(kAstCodecMaxVecItems, 12);
     if (r.failed_) {
       return;
     }
@@ -1802,7 +1802,7 @@ struct AstDecoder {
         return;
       }
     }
-    const size_t ifn = r.Count(ast_codec_max_vec_items, 12);
+    const size_t ifn = r.Count(kAstCodecMaxVecItems, 12);
     if (r.failed_) {
       return;
     }
@@ -1814,7 +1814,7 @@ struct AstDecoder {
       iface.span = r.ReadSpan();
       iface.public_symbol = r.ReadBool();
       ReadGenericParams(iface.generics);
-      const size_t rqn = r.Count(ast_codec_max_vec_items, 16);
+      const size_t rqn = r.Count(kAstCodecMaxVecItems, 16);
       if (r.failed_) {
         return;
       }
@@ -1825,7 +1825,7 @@ struct AstDecoder {
           return;
         }
       }
-      const size_t atn = r.Count(ast_codec_max_vec_items, 8);
+      const size_t atn = r.Count(kAstCodecMaxVecItems, 8);
       if (r.failed_) {
         return;
       }
@@ -1836,7 +1836,7 @@ struct AstDecoder {
           return;
         }
       }
-      const size_t acn = r.Count(ast_codec_max_vec_items, 8);
+      const size_t acn = r.Count(kAstCodecMaxVecItems, 8);
       if (r.failed_) {
         return;
       }
@@ -1869,7 +1869,7 @@ struct AstDecoder {
         return;
       }
     }
-    const size_t son = r.Count(ast_codec_max_vec_items, 3);
+    const size_t son = r.Count(kAstCodecMaxVecItems, 3);
     if (r.failed_) {
       return;
     }
@@ -1878,7 +1878,7 @@ struct AstDecoder {
       m.std_only[i].first = r.ReadString();
       m.std_only[i].second = r.ReadSpan();
     }
-    const size_t pon = r.Count(ast_codec_max_vec_items, 3);
+    const size_t pon = r.Count(kAstCodecMaxVecItems, 3);
     if (r.failed_) {
       return;
     }
@@ -1887,7 +1887,7 @@ struct AstDecoder {
       m.pkg_only[i].first = r.ReadString();
       m.pkg_only[i].second = r.ReadSpan();
     }
-    const size_t cdn = r.Count(ast_codec_max_vec_items, 12);
+    const size_t cdn = r.Count(kAstCodecMaxVecItems, 12);
     if (r.failed_) {
       return;
     }
@@ -1919,7 +1919,7 @@ struct AstDecoder {
         return;
       }
     }
-    const size_t adn = r.Count(ast_codec_max_vec_items, 10);
+    const size_t adn = r.Count(kAstCodecMaxVecItems, 10);
     if (r.failed_) {
       return;
     }
@@ -1939,7 +1939,7 @@ struct AstDecoder {
         return;
       }
     }
-    const size_t eon = r.Count(ast_codec_max_vec_items, 5);
+    const size_t eon = r.Count(kAstCodecMaxVecItems, 5);
     if (r.failed_) {
       return;
     }
@@ -1949,7 +1949,7 @@ struct AstDecoder {
       eo.owner = r.ReadString();
       eo.suggestion = r.ReadString();
       eo.span = r.ReadSpan();
-      const size_t rpn = r.Count(ast_codec_max_vec_items, 1);
+      const size_t rpn = r.Count(kAstCodecMaxVecItems, 1);
       if (r.failed_) {
         return;
       }
@@ -1958,7 +1958,7 @@ struct AstDecoder {
         eo.respell[j] = r.ReadString();
       }
     }
-    const size_t san = r.Count(ast_codec_max_vec_items, 4);
+    const size_t san = r.Count(kAstCodecMaxVecItems, 4);
     if (r.failed_) {
       return;
     }
@@ -1971,7 +1971,7 @@ struct AstDecoder {
         return;
       }
     }
-    const size_t cin = r.Count(ast_codec_max_vec_items, 1);
+    const size_t cin = r.Count(kAstCodecMaxVecItems, 1);
     if (r.failed_) {
       return;
     }
@@ -1981,7 +1981,7 @@ struct AstDecoder {
     }
     ReadTargetPreds(m.target_conditions);
 
-    const size_t emn = r.Count(ast_codec_max_vec_items, 2);
+    const size_t emn = r.Count(kAstCodecMaxVecItems, 2);
     if (r.failed_) {
       return;
     }
@@ -2005,7 +2005,7 @@ struct AstDecoder {
       }
     }
 
-    const size_t cbn = r.Count(ast_codec_max_vec_items, 5);
+    const size_t cbn = r.Count(kAstCodecMaxVecItems, 5);
     if (r.failed_) {
       return;
     }
@@ -2049,32 +2049,30 @@ struct AstDecoder {
 
 }  // namespace
 
-bool decode_module_ast(std::string_view bytes, size_t source_size,
-                       Module& out) {
+bool DecodeModuleAst(std::string_view bytes, size_t source_size, Module& out) {
   out = Module{};
-  if (bytes.size() < ast_codec_header_bytes) {
+  if (bytes.size() < kAstCodecHeaderBytes) {
     return false;
   }
-  if (std::memcmp(bytes.data(), ast_codec_magic, sizeof(ast_codec_magic)) !=
-      0) {
+  if (std::memcmp(bytes.data(), kAstCodecMagic, sizeof(kAstCodecMagic)) != 0) {
     return false;
   }
   const uint32_t version = ReadU32LeRaw(bytes.data() + 8);
   const uint32_t flags = ReadU32LeRaw(bytes.data() + 12);
   const uint32_t payload_bytes = ReadU32LeRaw(bytes.data() + 16);
-  if (version != ast_codec_version || flags != 0 ||
-      payload_bytes > ast_codec_max_bytes ||
+  if (version != kAstCodecVersion || flags != 0 ||
+      payload_bytes > kAstCodecMaxBytes ||
       bytes.size() !=
-          ast_codec_header_bytes + static_cast<size_t>(payload_bytes)) {
+          kAstCodecHeaderBytes + static_cast<size_t>(payload_bytes)) {
     return false;
   }
 
-  const std::string_view prefix = bytes.substr(0, ast_codec_prefix_bytes);
-  const std::string_view payload(bytes.data() + ast_codec_header_bytes,
+  const std::string_view prefix = bytes.substr(0, kAstCodecPrefixBytes);
+  const std::string_view payload(bytes.data() + kAstCodecHeaderBytes,
                                  payload_bytes);
-  const Digest expected = ast_codec_checksum(prefix, payload);
+  const Digest expected = AstCodecChecksum(prefix, payload);
   const auto* actual =
-      reinterpret_cast<const uint8_t*>(bytes.data() + ast_codec_prefix_bytes);
+      reinterpret_cast<const uint8_t*>(bytes.data() + kAstCodecPrefixBytes);
   if (!CtDigestEqual(actual, expected)) {
     return false;
   }

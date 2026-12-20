@@ -370,8 +370,8 @@ struct Program {
   mutable uint64_t instance_verdict_checker_misses = 0;
   std::unordered_map<std::string, VerifiedInstanceVerdict>
       verified_instance_verdicts;
-  // P2 b4 (src/cache/summary.h): the build's module summaries (owned by the driver;
-  // null = off) and a count of program-wide effects a body check made
+  // P2 b4 (src/cache/summary.h): the build's module summaries (owned by the
+  // driver; null = off) and a count of program-wide effects a body check made
   // (instances, closure environments, result shapes, async frames); a plain
   // body that changes it is never summarized.
   BodySummaries* body_summaries = nullptr;
@@ -402,7 +402,7 @@ struct Program {
   bool snapshot_reclaim_failed = false;
   // Phase 8A: transient per-unit fixup data collected while hydrating units
   // from `std.cxmod` during `load_program` (cleared once
-  // `hydrate_std_snapshot_program` completes).
+  // `HydrateStdSnapshotProgram` completes).
   std::shared_ptr<StdSnapshotHydration> snapshot_hydration;
   // Phase 5B: transient O(1) lookup index active only while run_phases()
   // executes (null outside).

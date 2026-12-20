@@ -150,7 +150,7 @@ struct CachedPackageSnapshot {
 };
 
 size_t EstimateStdSnapshotBytes(const StdSnapshot& snap) {
-  size_t total = sizeof(StdSnapshot) + snap.raw_view().size() + 256;
+  size_t total = sizeof(StdSnapshot) + snap.RawView().size() + 256;
   for (const auto& u : snap.units) {
     total += sizeof(StdSnapshotUnitIndex) + u.module_name.size() +
              u.rel_path.size() + u.runtime_path.size() +
@@ -476,19 +476,19 @@ bool DaemonDecodeModuleAst(const fs::path& canonical_path,
   bool decoded_ok = false;
   if (fault == "truncate") {
     const size_t cut = bytes.size() / 2;
-    decoded_ok = decode_module_ast(std::string_view(bytes).substr(0, cut),
-                                   source_size, out);
+    decoded_ok = DecodeModuleAst(std::string_view(bytes).substr(0, cut),
+                                 source_size, out);
   } else if (fault == "corrupt") {
     std::string broken = bytes;
-    if (broken.size() > ast_codec_header_bytes) {
-      broken[ast_codec_header_bytes +
-             (broken.size() - ast_codec_header_bytes) / 2] ^= 0x5Au;
+    if (broken.size() > kAstCodecHeaderBytes) {
+      broken[kAstCodecHeaderBytes +
+             (broken.size() - kAstCodecHeaderBytes) / 2] ^= 0x5Au;
     } else if (!broken.empty()) {
       broken[0] ^= 0x5Au;
     }
-    decoded_ok = decode_module_ast(broken, source_size, out);
+    decoded_ok = DecodeModuleAst(broken, source_size, out);
   } else {
-    decoded_ok = decode_module_ast(bytes, source_size, out);
+    decoded_ok = DecodeModuleAst(bytes, source_size, out);
   }
   if (!decoded_ok) {
     const uint64_t fallbacks =
@@ -520,7 +520,7 @@ void DaemonStoreModuleAst(const fs::path& canonical_path,
       !source.warnings.empty()) {
     return;
   }
-  auto encoded = encode_module_ast(module);
+  auto encoded = EncodeModuleAst(module);
   std::shared_ptr<const std::string> blob;
   uint64_t node_count = 0;
   if (encoded) {

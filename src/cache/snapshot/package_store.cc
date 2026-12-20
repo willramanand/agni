@@ -59,14 +59,14 @@ constexpr std::string_view kPkgSnapshotCtxDomain = "crux-pkg-cxpkgmod-ctx-1\n";
 
 }  // namespace
 
-Digest package_snapshot_context_digest(
+Digest PackageSnapshotContextDigest(
     std::string_view summary_context, std::string_view package_id,
     const fs::path& package_root,
     const std::vector<PackageSnapshotDep>& upstream_deps) {
   Hasher h;
   h.update(kPkgSnapshotCtxDomain);
-  h.update(std::to_string(std_snapshot_version)).update("\n");
-  h.update(std::to_string(pkg_snapshot_version)).update("\n");
+  h.update(std::to_string(kStdSnapshotVersion)).update("\n");
+  h.update(std::to_string(kPkgSnapshotVersion)).update("\n");
   h.update(std::to_string(summary_context.size()))
       .update(":")
       .update(summary_context)
@@ -89,16 +89,16 @@ Digest package_snapshot_context_digest(
   return h.digest();
 }
 
-bool package_inputs_fresh(const PackageSnapshot& snapshot, const fs::path& root,
-                          const fs::path& package_root, int64_t now_ns,
-                          std::unordered_map<std::string, Digest>& verified) {
+bool PackageInputsFresh(const PackageSnapshot& snapshot, const fs::path& root,
+                        const fs::path& package_root, int64_t now_ns,
+                        std::unordered_map<std::string, Digest>& verified) {
   auto fresh = [&](const PackageSourceInput& input, const fs::path& base) {
     FileStatMeta stat{};
     return !base.empty() &&
-           verify_std_snapshot_file_fresh(
-               input.source_blake3, input.stat,
-               static_cast<uint32_t>(input.stat.size), input.stored_at_ns,
-               base / input.rel_path, now_ns, stat);
+           VerifyStdSnapshotFileFresh(input.source_blake3, input.stat,
+                                      static_cast<uint32_t>(input.stat.size),
+                                      input.stored_at_ns, base / input.rel_path,
+                                      now_ns, stat);
   };
   for (const auto& input : snapshot.facade_inputs) {
     if (!fresh(input, package_root)) {
@@ -120,7 +120,7 @@ bool package_inputs_fresh(const PackageSnapshot& snapshot, const fs::path& root,
   return true;
 }
 
-std::optional<std::string> serialize_package_snapshot(
+std::optional<std::string> SerializePackageSnapshot(
     const Digest& secret, const Digest& context_digest,
     std::string_view package_id, const fs::path& package_root,
     const SplitSurfaceHash& package_surface,
@@ -128,7 +128,7 @@ std::optional<std::string> serialize_package_snapshot(
     const Program& program) {
   if (!program.phases_complete || !program.borrows_checked ||
       program.units.empty() || package_id.empty() || package_root.empty() ||
-      upstream_deps.size() > pkg_snapshot_max_deps) {
+      upstream_deps.size() > kPkgSnapshotMaxDeps) {
     return std::nullopt;
   }
   std::vector<PackageSnapshotDep> sorted_deps = upstream_deps;
@@ -162,7 +162,7 @@ std::optional<std::string> serialize_package_snapshot(
   const auto inner_bundle =
       SerializeSnapshotImpl(secret, context_digest, program, package_root, ptrs,
                             owned_indices, nullptr, true);
-  if (!inner_bundle || inner_bundle->size() > std_snapshot_max_bytes) {
+  if (!inner_bundle || inner_bundle->size() > kStdSnapshotMaxBytes) {
     if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
         std::optional<std::string>("1")) {
       std::fprintf(
@@ -182,7 +182,7 @@ std::optional<std::string> serialize_package_snapshot(
     return std::nullopt;
   }
   std::map<std::string, PackageSourceInput> std_inputs, facade_inputs;
-  const int64_t stored = std_snapshot_now_ns();
+  const int64_t stored = StdSnapshotNowNs();
   auto add_input = [&](auto& inputs, const fs::path& base, const fs::path& path,
                        std::string_view text,
                        std::optional<FileStatMeta> stat) {
@@ -207,7 +207,7 @@ std::optional<std::string> serialize_package_snapshot(
       return false;
     }
     inputs.emplace(rel, PackageSourceInput{rel, digest, *stat, stamp_time});
-    return inputs.size() <= std_snapshot_max_units;
+    return inputs.size() <= kStdSnapshotMaxUnits;
   };
   for (const auto& u : program.units) {
     if (u->shipped_std &&
@@ -257,14 +257,14 @@ std::optional<std::string> serialize_package_snapshot(
   pw.WriteU32(static_cast<uint32_t>(inner_bundle->size()));
   pw.Bytes(inner_bundle->data(), inner_bundle->size());
   if (pw.failed_ ||
-      std_snapshot_header_bytes + pw.buf_.size() > std_snapshot_max_bytes) {
+      kStdSnapshotHeaderBytes + pw.buf_.size() > kStdSnapshotMaxBytes) {
     return std::nullopt;
   }
 
   std::string out;
-  out.reserve(std_snapshot_header_bytes + pw.buf_.size());
-  out.append(pkg_snapshot_magic, sizeof(pkg_snapshot_magic));
-  AppendU32Le(out, pkg_snapshot_version);
+  out.reserve(kStdSnapshotHeaderBytes + pw.buf_.size());
+  out.append(kPkgSnapshotMagic, sizeof(kPkgSnapshotMagic));
+  AppendU32Le(out, kPkgSnapshotVersion);
   AppendU32Le(out, 0u);
   out.append(hash_size, '\0');
   out.append(pw.buf_);
@@ -272,33 +272,33 @@ std::optional<std::string> serialize_package_snapshot(
   Hasher mh(secret);
   mh.update(kPkgSnapshotMacDomain)
       .update(std::string_view(out.data(), 16))
-      .update(std::string_view(out.data() + std_snapshot_header_bytes,
-                               out.size() - std_snapshot_header_bytes));
+      .update(std::string_view(out.data() + kStdSnapshotHeaderBytes,
+                               out.size() - kStdSnapshotHeaderBytes));
   const Digest mac = mh.digest();
   std::memcpy(out.data() + 16, mac.data(), hash_size);
   return out;
 }
 
-std::optional<PackageSnapshot> parse_package_snapshot(
+std::optional<PackageSnapshot> ParsePackageSnapshot(
     const Digest& secret, std::string_view expected_package_id,
     const Digest& expected_context_digest, std::string bytes,
     size_t max_bytes) {
-  max_bytes = std::min(max_bytes, std_snapshot_max_bytes);
-  if (bytes.size() < std_snapshot_header_bytes || bytes.size() > max_bytes ||
-      std::memcmp(bytes.data(), pkg_snapshot_magic,
-                  sizeof(pkg_snapshot_magic)) != 0) {
+  max_bytes = std::min(max_bytes, kStdSnapshotMaxBytes);
+  if (bytes.size() < kStdSnapshotHeaderBytes || bytes.size() > max_bytes ||
+      std::memcmp(bytes.data(), kPkgSnapshotMagic, sizeof(kPkgSnapshotMagic)) !=
+          0) {
     return std::nullopt;
   }
   const uint32_t version = ReadU32LeRaw(bytes.data() + 8);
   const uint32_t flags = ReadU32LeRaw(bytes.data() + 12);
-  if (version != pkg_snapshot_version || flags != 0) {
+  if (version != kPkgSnapshotVersion || flags != 0) {
     return std::nullopt;
   }
   Digest recorded_mac{};
   std::memcpy(recorded_mac.data(), bytes.data() + 16, hash_size);
   const std::string_view header16(bytes.data(), 16);
-  const std::string_view payload(bytes.data() + std_snapshot_header_bytes,
-                                 bytes.size() - std_snapshot_header_bytes);
+  const std::string_view payload(bytes.data() + kStdSnapshotHeaderBytes,
+                                 bytes.size() - kStdSnapshotHeaderBytes);
   Hasher mh(secret);
   mh.update(kPkgSnapshotMacDomain).update(header16).update(payload);
   if (!DigestEqual(recorded_mac, mh.digest())) {
@@ -319,7 +319,7 @@ std::optional<PackageSnapshot> parse_package_snapshot(
       !r.ReadBytes(snap.package_surface.inline_body.data(), hash_size)) {
     return std::nullopt;
   }
-  const size_t dep_count = r.Count(pkg_snapshot_max_deps, 130);
+  const size_t dep_count = r.Count(kPkgSnapshotMaxDeps, 130);
   if (r.failed_) {
     return std::nullopt;
   }
@@ -348,7 +348,7 @@ std::optional<PackageSnapshot> parse_package_snapshot(
     dep.replace_bit = (rep_byte == 1);
   }
   for (auto* inputs : {&snap.std_inputs, &snap.facade_inputs}) {
-    const size_t count = r.Count(std_snapshot_max_units, hash_size + 57);
+    const size_t count = r.Count(kStdSnapshotMaxUnits, hash_size + 57);
     if (r.failed_) {
       return std::nullopt;
     }
@@ -363,7 +363,7 @@ std::optional<PackageSnapshot> parse_package_snapshot(
     }
   }
   const uint32_t bundle_size = r.ReadU32();
-  if (r.failed_ || bundle_size < std_snapshot_header_bytes ||
+  if (r.failed_ || bundle_size < kStdSnapshotHeaderBytes ||
       bundle_size != r.Remaining()) {
     return std::nullopt;
   }
@@ -372,8 +372,8 @@ std::optional<PackageSnapshot> parse_package_snapshot(
       r.Remaining() != 0) {
     return std::nullopt;
   }
-  auto parsed_bundle = parse_std_snapshot(secret, expected_context_digest,
-                                          std::move(bundle_bytes), max_bytes);
+  auto parsed_bundle = ParseStdSnapshot(secret, expected_context_digest,
+                                        std::move(bundle_bytes), max_bytes);
   if (!parsed_bundle) {
     return std::nullopt;
   }
@@ -381,11 +381,11 @@ std::optional<PackageSnapshot> parse_package_snapshot(
   return snap;
 }
 
-std::optional<PackageSnapshot> read_package_snapshot(
+std::optional<PackageSnapshot> ReadPackageSnapshot(
     const Digest& secret, std::string_view expected_package_id,
     const Digest& expected_context_digest, const fs::path& file,
     size_t max_bytes) {
-  max_bytes = std::min(max_bytes, std_snapshot_max_bytes);
+  max_bytes = std::min(max_bytes, kStdSnapshotMaxBytes);
   if (daemon_is_server_process()) {
     PackageSnapshotLookup lookup;
     if (DaemonLookupPackageSnapshot(file, secret, expected_package_id,
@@ -408,9 +408,9 @@ std::optional<PackageSnapshot> read_package_snapshot(
     } else if (!disk_digest) {
       disk_digest = hash_bytes(*raw);
     }
-    auto parsed = parse_package_snapshot(secret, expected_package_id,
-                                         expected_context_digest,
-                                         std::move(*raw), max_bytes);
+    auto parsed = ParsePackageSnapshot(secret, expected_package_id,
+                                       expected_context_digest, std::move(*raw),
+                                       max_bytes);
     if (parsed && pre_stat && post_stat && *pre_stat == *post_stat &&
         disk_digest) {
       DaemonStorePackageSnapshot(file, secret, expected_package_id,
@@ -424,12 +424,12 @@ std::optional<PackageSnapshot> read_package_snapshot(
   if (!raw) {
     return std::nullopt;
   }
-  return parse_package_snapshot(secret, expected_package_id,
-                                expected_context_digest, *raw, max_bytes);
+  return ParsePackageSnapshot(secret, expected_package_id,
+                              expected_context_digest, *raw, max_bytes);
 }
 
-bool write_package_snapshot(const fs::path& dir, std::string_view filename,
-                            const std::string& bytes) {
+bool WritePackageSnapshot(const fs::path& dir, std::string_view filename,
+                          const std::string& bytes) {
   return write_regular_cache_file(dir, filename, "package snapshot", bytes);
 }
 

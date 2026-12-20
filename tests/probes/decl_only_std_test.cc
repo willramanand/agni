@@ -173,7 +173,7 @@ drop fn Foo(self: &mut Foo) {}
   }
 
   // 3. Full vs decl_only closure on std::uuid::Uuid: exact module/import
-  // parity, 100% lazy-reparse, and serialize_std_snapshot refusal when any
+  // parity, 100% lazy-reparse, and SerializeStdSnapshot refusal when any
   // `lazy_body.end != 0`.
   {
     const std::string entry_text =
@@ -247,7 +247,7 @@ drop fn Foo(self: &mut Foo) {}
     Digest secret{};
     Digest ctx{};
     check_or_die(
-        !serialize_std_snapshot(secret, ctx, p_decl2, std_root).has_value(),
+        !SerializeStdSnapshot(secret, ctx, p_decl2, std_root).has_value(),
         "serialize_std_snapshot must refuse unit with lazy_body");
   }
 

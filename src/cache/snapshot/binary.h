@@ -270,7 +270,7 @@ class BinReader {
   }
   void Fail() noexcept { failed_ = true; }
   bool EnterDepth() noexcept {
-    if (failed_ || depth_ >= std_snapshot_max_depth) {
+    if (failed_ || depth_ >= kStdSnapshotMaxDepth) {
       failed_ = true;
       return false;
     }
@@ -385,7 +385,7 @@ class BinReader {
     return static_cast<size_t>(n);
   }
   std::string ReadRawString() {
-    const size_t n = Count(std_snapshot_max_bytes, 1);
+    const size_t n = Count(kStdSnapshotMaxBytes, 1);
     if (failed_) {
       return {};
     }
@@ -394,7 +394,7 @@ class BinReader {
     return s;
   }
   bool ReadStringTable() {
-    const size_t n = Count(std_snapshot_max_strings, 1);
+    const size_t n = Count(kStdSnapshotMaxStrings, 1);
     if (failed_) {
       return false;
     }

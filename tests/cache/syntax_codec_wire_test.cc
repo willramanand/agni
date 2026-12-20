@@ -11,7 +11,7 @@
 #include "model/type.h"
 
 namespace {
-static_assert(crux::ast_codec_version == 6);
+static_assert(crux::kAstCodecVersion == 6);
 
 // Captured from the version 6 writer at 127d6316c. Decoding this record
 // independently of the current encoder guards field order and framing.
@@ -39,7 +39,7 @@ void CheckWireFormat() {
   const std::string_view wire(reinterpret_cast<const char*>(kVersion6),
                               sizeof kVersion6);
   crux::Module decoded;
-  Require(crux::decode_module_ast(wire, 24, decoded), "existing syntax record");
+  Require(crux::DecodeModuleAst(wire, 24, decoded), "existing syntax record");
   Require(decoded.name == "fixture" && decoded.functions.size() == 1 &&
               decoded.functions.front().name == "answer" &&
               decoded.functions.front().public_symbol &&
@@ -55,17 +55,17 @@ void CheckWireFormat() {
   fn.public_symbol = true;
   fn.span = {11, 24};
   fn.result = crux::Type{"i32"};
-  const auto encoded = crux::encode_module_ast(module);
+  const auto encoded = crux::EncodeModuleAst(module);
   Require(encoded && encoded->bytes == wire && encoded->node_count == 1 &&
               encoded->string_count == 4,
           "syntax record changed");
 
   for (size_t end = 0; end < wire.size(); ++end) {
-    Require(!crux::decode_module_ast(wire.substr(0, end), 24, decoded),
+    Require(!crux::DecodeModuleAst(wire.substr(0, end), 24, decoded),
             "truncated syntax record");
   }
-  Require(!crux::decode_module_ast(wire, 23, decoded), "span beyond source");
-  Require(!crux::decode_module_ast(std::string(wire) + "!", 24, decoded),
+  Require(!crux::DecodeModuleAst(wire, 23, decoded), "span beyond source");
+  Require(!crux::DecodeModuleAst(std::string(wire) + "!", 24, decoded),
           "trailing syntax bytes");
 }
 }  // namespace

@@ -2120,7 +2120,7 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
           return;
         }
         depth[i] = 1 + std::max(depth[lhs], depth[rhs]);
-        if (depth[i] > std_snapshot_max_depth) {
+        if (depth[i] > kStdSnapshotMaxDepth) {
           r.Fail();
           return;
         }
@@ -2132,7 +2132,7 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
           return;
         }
         depth[i] = 1 + std::max(depth[lhs], depth[rhs]);
-        if (depth[i] > std_snapshot_max_depth) {
+        if (depth[i] > kStdSnapshotMaxDepth) {
           r.Fail();
           return;
         }

@@ -37,7 +37,7 @@ bool ReadRawEntries(BinReader& r, std::vector<RawProgramEntry>& v) {
   v.resize(n);
   for (size_t i = 0; i < n; ++i) {
     v[i].key = r.ReadRawString();
-    const size_t mn = r.Count(std_snapshot_max_units, 1);
+    const size_t mn = r.Count(kStdSnapshotMaxUnits, 1);
     if (r.failed_) {
       return false;
     }

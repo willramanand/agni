@@ -25,24 +25,24 @@
 
 namespace crux {
 
-inline constexpr char ast_codec_magic[8] = {'C', 'L', 'X',  'A',
-                                            '0', '1', '\0', '\0'};
-inline constexpr uint32_t ast_codec_version = 6;
-inline constexpr size_t ast_codec_prefix_bytes = 20;
-inline constexpr size_t ast_codec_header_bytes =
+inline constexpr char kAstCodecMagic[8] = {'C', 'L', 'X',  'A',
+                                           '0', '1', '\0', '\0'};
+inline constexpr uint32_t kAstCodecVersion = 6;
+inline constexpr size_t kAstCodecPrefixBytes = 20;
+inline constexpr size_t kAstCodecHeaderBytes =
     52;  // 8 magic + 4 ver + 4 flags + 4 len + 32 BLAKE3
 
-inline constexpr size_t ast_codec_max_bytes = size_t{32}
-                                              << 20;  // 32 MiB encoded payload
-inline constexpr size_t ast_codec_max_nodes =
+inline constexpr size_t kAstCodecMaxBytes = size_t{32}
+                                            << 20;  // 32 MiB encoded payload
+inline constexpr size_t kAstCodecMaxNodes =
     2000000;  // Expr + Stmt + MatchArm + Type
-inline constexpr size_t ast_codec_max_strings = size_t{1}
-                                                << 20;  // 1M interned strings
-inline constexpr size_t ast_codec_max_string_bytes =
-    size_t{16} << 20;  // 16 MiB per string
-inline constexpr size_t ast_codec_max_vec_items =
+inline constexpr size_t kAstCodecMaxStrings = size_t{1}
+                                              << 20;  // 1M interned strings
+inline constexpr size_t kAstCodecMaxStringBytes = size_t{16}
+                                                  << 20;  // 16 MiB per string
+inline constexpr size_t kAstCodecMaxVecItems =
     size_t{256} << 10;  // 256K elements per vector
-inline constexpr size_t ast_codec_max_depth = 512;
+inline constexpr size_t kAstCodecMaxDepth = 512;
 
 struct EncodedModuleAst {
   std::string bytes;
@@ -52,18 +52,18 @@ struct EncodedModuleAst {
 
 // Computes the canonical header+payload BLAKE3 checksum for a prefix (20 bytes)
 // and payload.
-Digest ast_codec_checksum(std::string_view prefix20, std::string_view payload);
+Digest AstCodecChecksum(std::string_view prefix20, std::string_view payload);
 
 // Encodes a parsed Module into a bounded self-contained binary record.
 // Returns std::nullopt if the module violates codec limits or has broken
 // internal node links.
-std::optional<EncodedModuleAst> encode_module_ast(const Module& module);
+std::optional<EncodedModuleAst> EncodeModuleAst(const Module& module);
 
 // Validates header/checksum/bounds and decodes `bytes` into a fresh `out`
 // backed by its own AstArena. Pass `source_size` to validate source spans
 // (`span.start <= span.end <= source_size`), or `SIZE_MAX` to skip upper-bound
 // span checks.
-bool decode_module_ast(std::string_view bytes, size_t source_size, Module& out);
+bool DecodeModuleAst(std::string_view bytes, size_t source_size, Module& out);
 
 }  // namespace crux
 

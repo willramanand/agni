@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/file_metadata.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/references.h"
@@ -20,13 +21,12 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "platform/file_stat.h"
 #include "source/source_file.h"
 #include "source/span.h"
 
 namespace {
-static_assert(crux::std_snapshot_version == 23);
-static_assert(crux::pkg_snapshot_version == 11);
+static_assert(crux::kStdSnapshotVersion == 23);
+static_assert(crux::kPkgSnapshotVersion == 11);
 
 void Require(bool ok, const char* message) {
   if (!ok) throw std::runtime_error(message);
@@ -61,15 +61,15 @@ void CheckSnapshot(bool package) {
   const auto secret = crux::hash_bytes("snapshot fixture");
   const auto context = crux::hash_bytes("snapshot context");
   const auto bytes =
-      package ? crux::serialize_package_snapshot(secret, context, "demo", root,
-                                                 {}, {}, program)
-              : crux::serialize_std_snapshot(secret, context, program, root);
+      package ? crux::SerializePackageSnapshot(secret, context, "demo", root,
+                                               {}, {}, program)
+              : crux::SerializeStdSnapshot(secret, context, program, root);
   Require(bytes.has_value(), "serializing fixture");
   auto parse = [&](std::string data) {
     if (!package)
-      return crux::parse_std_snapshot(secret, context, std::move(data));
+      return crux::ParseStdSnapshot(secret, context, std::move(data));
     auto outer =
-        crux::parse_package_snapshot(secret, "demo", context, std::move(data));
+        crux::ParsePackageSnapshot(secret, "demo", context, std::move(data));
     return outer ? std::optional<crux::StdSnapshot>(std::move(outer->bundle))
                  : std::nullopt;
   };
@@ -94,9 +94,9 @@ void CheckSnapshot(bool package) {
   Require(snapshot && snapshot->units.size() == 1, "reading fixture");
   auto& index = snapshot->units.front();
   const auto blob =
-      snapshot->raw_view().substr(index.blob_offset, index.blob_size);
+      snapshot->RawView().substr(index.blob_offset, index.blob_size);
   const auto tables =
-      snapshot->raw_view().substr(snapshot->prog_offset, snapshot->prog_size);
+      snapshot->RawView().substr(snapshot->prog_offset, snapshot->prog_size);
   // Recorded before splitting std_snapshot.cpp at 127d6316c. The enclosing
   // manifest includes a wall-clock timestamp. These payloads are deterministic.
   Require(blob.size() == 126 && crux::hash_hex(blob) ==
@@ -112,7 +112,7 @@ void CheckSnapshot(bool package) {
   std::vector<crux::Span> inactive;
   crux::StdSnapshotUnitFixups fixups;
   auto decode = [&] {
-    return snapshot->decode_unit(0, file, source, module, inactive, fixups);
+    return snapshot->DecodeUnit(0, file, source, module, inactive, fixups);
   };
   for (index.blob_size = 0; index.blob_size < blob.size(); ++index.blob_size) {
     Require(!decode(), "truncated unit payload");

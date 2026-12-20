@@ -83,7 +83,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
         {
           StageScope hydrate_scope("load_modules.std_hydrate");
           std_hydrated_units =
-              hydrate_std_snapshot_program(loaded, *snapshots.std_snapshot);
+              HydrateStdSnapshotProgram(loaded, *snapshots.std_snapshot);
         }
         if (any_attempted && std_hydrated_units == 0) {
           std_hydrate_failed = true;
@@ -107,7 +107,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
           if (!any_pkg) {
             continue;
           }
-          const std::size_t hydrated_n = hydrate_package_snapshot_program(
+          const std::size_t hydrated_n = HydratePackageSnapshotProgram(
               loaded, *sit->second, snapshots.pkg_upstream_states, true);
           if (hydrated_n == 0) {
             pkg_hydrate_failed = true;
@@ -140,7 +140,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
             nullptr, nullptr, decl_only_std);
         if (snapshots.std_snapshot && !std_hydrate_failed) {
           std_hydrated_units =
-              hydrate_std_snapshot_program(loaded, *snapshots.std_snapshot);
+              HydrateStdSnapshotProgram(loaded, *snapshots.std_snapshot);
           if (std_hydrated_units > 0) {
             timings.counters.std_snapshot_hit = 1;
           }

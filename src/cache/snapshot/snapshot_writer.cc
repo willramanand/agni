@@ -381,7 +381,7 @@ std::optional<std::string> SerializeSnapshotImpl(
     return std::nullopt;
   };
   if (ptrs.std_modules.empty() || owned_unit_indices.empty() ||
-      owned_unit_indices.size() > std_snapshot_max_units) {
+      owned_unit_indices.size() > kStdSnapshotMaxUnits) {
     return fail_snap("empty_or_too_many_units");
   }
 
@@ -447,7 +447,7 @@ std::optional<std::string> SerializeSnapshotImpl(
     std::string blob_bytes;
   };
   std::map<std::string, UnitRecord> merged_units;
-  const int64_t now_ns = std_snapshot_now_ns();
+  const int64_t now_ns = StdSnapshotNowNs();
 
   for (const size_t idx : valid_unit_indices) {
     const auto& u = *program.units[idx];
@@ -1535,15 +1535,15 @@ std::optional<std::string> SerializeSnapshotImpl(
       if (merged_units.contains(eu.module_name)) {
         continue;
       }
-      if (merged_units.size() >= std_snapshot_max_units) {
+      if (merged_units.size() >= kStdSnapshotMaxUnits) {
         break;
       }
       FileStatMeta dummy{};
       const fs::path full = root_dir / fs::path(eu.rel_path);
-      if (!verify_std_snapshot_unit_fresh(eu, full, now_ns, dummy)) {
+      if (!VerifyStdSnapshotUnitFresh(eu, full, now_ns, dummy)) {
         continue;
       }
-      const std::string_view existing_raw = existing_to_merge->raw_view();
+      const std::string_view existing_raw = existing_to_merge->RawView();
       if (static_cast<size_t>(eu.source_offset) + eu.source_size >
               existing_raw.size() ||
           static_cast<size_t>(eu.blob_offset) + eu.blob_size >
@@ -1580,7 +1580,7 @@ std::optional<std::string> SerializeSnapshotImpl(
       }
     }
 
-    const std::string_view existing_raw = existing_to_merge->raw_view();
+    const std::string_view existing_raw = existing_to_merge->RawView();
     if (static_cast<size_t>(existing_to_merge->prog_offset) +
             existing_to_merge->prog_size <=
         existing_raw.size()) {
@@ -1659,7 +1659,7 @@ std::optional<std::string> SerializeSnapshotImpl(
   if (program.snapshot_hydration) {
     for (const auto& route : program.snapshot_hydration->export_routes) {
       if (merged_units.contains(route.target_module) && !route.hops.empty() &&
-          route.hops.size() <= std_snapshot_max_export_hops) {
+          route.hops.size() <= kStdSnapshotMaxExportHops) {
         merged_routes.insert_or_assign({route.from_module, route.symbol_name},
                                        route);
       }
@@ -1668,7 +1668,7 @@ std::optional<std::string> SerializeSnapshotImpl(
   if (existing_to_merge) {
     for (const auto& route : existing_to_merge->export_routes) {
       if (merged_units.contains(route.target_module) && !route.hops.empty() &&
-          route.hops.size() <= std_snapshot_max_export_hops) {
+          route.hops.size() <= kStdSnapshotMaxExportHops) {
         merged_routes.try_emplace({route.from_module, route.symbol_name},
                                   route);
       }
@@ -1676,9 +1676,9 @@ std::optional<std::string> SerializeSnapshotImpl(
   }
   std::vector<StdSnapshotExportRoute> ordered_routes;
   ordered_routes.reserve(
-      std::min(merged_routes.size(), std_snapshot_max_export_routes));
+      std::min(merged_routes.size(), kStdSnapshotMaxExportRoutes));
   for (auto& [_, route] : merged_routes) {
-    if (ordered_routes.size() >= std_snapshot_max_export_routes) {
+    if (ordered_routes.size() >= kStdSnapshotMaxExportRoutes) {
       break;
     }
     ordered_routes.push_back(std::move(route));
@@ -1732,8 +1732,8 @@ std::optional<std::string> SerializeSnapshotImpl(
   std::vector<std::pair<uint32_t, uint32_t>> blob_offs(ordered.size(), {0, 0});
   const std::string dry_index = build_index_body(0, src_offs, blob_offs);
 
-  uint64_t cursor = std_snapshot_header_bytes + dry_index.size();
-  if (cursor + prog_blob.size() > std_snapshot_max_bytes) {
+  uint64_t cursor = kStdSnapshotHeaderBytes + dry_index.size();
+  if (cursor + prog_blob.size() > kStdSnapshotMaxBytes) {
     return fail_snap("prog_blob_too_big");
   }
   const auto prog_off = static_cast<uint32_t>(cursor);
@@ -1741,7 +1741,7 @@ std::optional<std::string> SerializeSnapshotImpl(
   for (size_t i = 0; i < ordered.size(); ++i) {
     const auto ssz = ordered[i]->source_bytes.size();
     const auto bsz = ordered[i]->blob_bytes.size();
-    if (cursor + ssz + bsz > std_snapshot_max_bytes) {
+    if (cursor + ssz + bsz > kStdSnapshotMaxBytes) {
       return fail_snap("unit_blob_too_big");
     }
     src_offs[i] = {static_cast<uint32_t>(cursor), static_cast<uint32_t>(ssz)};
@@ -1757,8 +1757,8 @@ std::optional<std::string> SerializeSnapshotImpl(
 
   std::string out;
   out.reserve(static_cast<size_t>(cursor));
-  out.append(std_snapshot_magic, sizeof(std_snapshot_magic));
-  AppendU32Le(out, std_snapshot_version);
+  out.append(kStdSnapshotMagic, sizeof(kStdSnapshotMagic));
+  AppendU32Le(out, kStdSnapshotVersion);
   AppendU32Le(out, 0u);
   out.append(hash_size, '\0');  // MAC placeholder at bytes 16..47
   out.append(final_index);
@@ -1767,14 +1767,14 @@ std::optional<std::string> SerializeSnapshotImpl(
     out.append(rec->source_bytes);
     out.append(rec->blob_bytes);
   }
-  if (out.size() > std_snapshot_max_bytes) {
+  if (out.size() > kStdSnapshotMaxBytes) {
     return std::nullopt;
   }
 
   const Digest mac = ComputeSnapshotMac(
       secret, std::string_view(out.data(), 16),
-      std::string_view(out.data() + std_snapshot_header_bytes,
-                       out.size() - std_snapshot_header_bytes));
+      std::string_view(out.data() + kStdSnapshotHeaderBytes,
+                       out.size() - kStdSnapshotHeaderBytes));
   std::memcpy(out.data() + 16, mac.data(), hash_size);
   return out;
 }
@@ -1784,7 +1784,7 @@ std::optional<std::string> SerializeSnapshotImpl(
 using snapshot_internal::PtrLookup;
 using snapshot_internal::SerializeSnapshotImpl;
 
-std::optional<std::string> serialize_std_snapshot(
+std::optional<std::string> SerializeStdSnapshot(
     const Digest& secret, const Digest& context_digest, const Program& program,
     const fs::path& std_root, const StdSnapshot* existing_to_merge) {
   if (!program.phases_complete || !program.borrows_checked ||

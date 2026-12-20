@@ -58,7 +58,7 @@ class CodecWriter {
   void Fail() noexcept { failed_ = true; }
 
   bool CountNode() noexcept {
-    if (failed_ || node_count_ >= ast_codec_max_nodes) {
+    if (failed_ || node_count_ >= kAstCodecMaxNodes) {
       failed_ = true;
       return false;
     }
@@ -85,14 +85,14 @@ class CodecWriter {
   }
 
   uint32_t Intern(std::string_view s) {
-    if (failed_ || s.size() > ast_codec_max_string_bytes) {
+    if (failed_ || s.size() > kAstCodecMaxStringBytes) {
       failed_ = true;
       return 0;
     }
     if (const auto it = str_index_.find(s); it != str_index_.end()) {
       return it->second;
     }
-    if (strings_.size() >= ast_codec_max_strings) {
+    if (strings_.size() >= kAstCodecMaxStrings) {
       failed_ = true;
       return 0;
     }
@@ -103,7 +103,7 @@ class CodecWriter {
   }
 
   void CheckBufLimit() noexcept {
-    if (!failed_ && buf_.size() > ast_codec_max_bytes) {
+    if (!failed_ && buf_.size() > kAstCodecMaxBytes) {
       failed_ = true;
     }
   }
@@ -175,7 +175,7 @@ class CodecWriter {
   }
 
   void VecSize(size_t n) {
-    if (n > ast_codec_max_vec_items) {
+    if (n > kAstCodecMaxVecItems) {
       failed_ = true;
       return;
     }
@@ -210,7 +210,7 @@ class CodecWriter {
     CodecWriter& w;
     bool ok = false;
     explicit DepthGuard(CodecWriter& writer) noexcept : w(writer) {
-      if (!w.failed_ && w.depth_ < ast_codec_max_depth) {
+      if (!w.failed_ && w.depth_ < kAstCodecMaxDepth) {
         ++w.depth_;
         ok = true;
       } else {
@@ -225,7 +225,7 @@ class CodecWriter {
   };
 
   std::optional<std::string> BuildPayload() const {
-    if (failed_ || strings_.size() > ast_codec_max_strings) {
+    if (failed_ || strings_.size() > kAstCodecMaxStrings) {
       return std::nullopt;
     }
     std::string hdr;
@@ -238,12 +238,12 @@ class CodecWriter {
     };
     push_varu(strings_.size());
     for (const auto& s : strings_) {
-      if (s.size() > ast_codec_max_string_bytes) {
+      if (s.size() > kAstCodecMaxStringBytes) {
         return std::nullopt;
       }
       push_varu(s.size());
       hdr.append(s);
-      if (hdr.size() + buf_.size() > ast_codec_max_bytes) {
+      if (hdr.size() + buf_.size() > kAstCodecMaxBytes) {
         return std::nullopt;
       }
     }
@@ -251,7 +251,7 @@ class CodecWriter {
     payload.reserve(hdr.size() + buf_.size());
     payload.append(hdr);
     payload.append(buf_);
-    if (payload.size() > ast_codec_max_bytes) {
+    if (payload.size() > kAstCodecMaxBytes) {
       return std::nullopt;
     }
     return payload;
@@ -1602,7 +1602,7 @@ struct AstEncoder {
 
 }  // namespace
 
-std::optional<EncodedModuleAst> encode_module_ast(const Module& module) {
+std::optional<EncodedModuleAst> EncodeModuleAst(const Module& module) {
   CodecWriter writer;
   AstEncoder enc{writer};
   enc.WriteModule(module);
@@ -1612,18 +1612,18 @@ std::optional<EncodedModuleAst> encode_module_ast(const Module& module) {
   }
 
   std::string prefix;
-  prefix.reserve(ast_codec_prefix_bytes);
-  prefix.append(ast_codec_magic, sizeof(ast_codec_magic));
-  AppendU32Le(prefix, ast_codec_version);
+  prefix.reserve(kAstCodecPrefixBytes);
+  prefix.append(kAstCodecMagic, sizeof(kAstCodecMagic));
+  AppendU32Le(prefix, kAstCodecVersion);
   AppendU32Le(prefix, 0);  // reserved flags
   AppendU32Le(prefix, static_cast<uint32_t>(payload->size()));
 
-  const Digest csum = ast_codec_checksum(prefix, *payload);
+  const Digest csum = AstCodecChecksum(prefix, *payload);
 
   EncodedModuleAst out;
   out.node_count = writer.node_count_;
   out.string_count = writer.strings_.size();
-  out.bytes.reserve(ast_codec_header_bytes + payload->size());
+  out.bytes.reserve(kAstCodecHeaderBytes + payload->size());
   out.bytes.append(prefix);
   out.bytes.append(reinterpret_cast<const char*>(csum.data()), csum.size());
   out.bytes.append(*payload);

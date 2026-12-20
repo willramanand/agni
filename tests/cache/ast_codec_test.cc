@@ -35,9 +35,9 @@ namespace {
 
 std::string build_signed_record(std::string_view payload) {
   std::string prefix;
-  prefix.reserve(crux::ast_codec_prefix_bytes);
-  prefix.append(crux::ast_codec_magic, sizeof(crux::ast_codec_magic));
-  const uint32_t ver = crux::ast_codec_version;
+  prefix.reserve(crux::kAstCodecPrefixBytes);
+  prefix.append(crux::kAstCodecMagic, sizeof(crux::kAstCodecMagic));
+  const uint32_t ver = crux::kAstCodecVersion;
   const uint32_t flg = 0;
   const uint32_t len = static_cast<uint32_t>(payload.size());
   for (uint32_t v : {ver, flg, len}) {
@@ -46,9 +46,9 @@ std::string build_signed_record(std::string_view payload) {
     prefix.push_back(static_cast<char>((v >> 16u) & 0xFFu));
     prefix.push_back(static_cast<char>((v >> 24u) & 0xFFu));
   }
-  const crux::Digest d = crux::ast_codec_checksum(prefix, payload);
+  const crux::Digest d = crux::AstCodecChecksum(prefix, payload);
   std::string out;
-  out.reserve(crux::ast_codec_header_bytes + payload.size());
+  out.reserve(crux::kAstCodecHeaderBytes + payload.size());
   out.append(prefix);
   out.append(reinterpret_cast<const char*>(d.data()), d.size());
   out.append(payload);
@@ -150,13 +150,13 @@ test "corpus_smoke" {
                 << "\n";
       return false;
     }
-    const auto encoded = crux::encode_module_ast(parsed);
+    const auto encoded = crux::EncodeModuleAst(parsed);
     if (!encoded) {
       std::cerr << "FAIL: encode_module_ast returned nullopt\n";
       return false;
     }
     crux::Module decoded;
-    if (!crux::decode_module_ast(encoded->bytes, source.text.size(), decoded)) {
+    if (!crux::DecodeModuleAst(encoded->bytes, source.text.size(), decoded)) {
       std::cerr << "FAIL: decode_module_ast failed on valid corpus\n";
       return false;
     }
@@ -221,14 +221,14 @@ pub async fn main(): i32 {
       std::cerr << "FAIL: async closure or async fn main missing in AST\n";
       return false;
     }
-    const auto l10_enc = crux::encode_module_ast(l10_parsed);
+    const auto l10_enc = crux::EncodeModuleAst(l10_parsed);
     if (!l10_enc) {
       std::cerr << "FAIL: encode_module_ast failed on l10_10 fixture\n";
       return false;
     }
     crux::Module l10_dec;
-    if (!crux::decode_module_ast(l10_enc->bytes, l10_source.text.size(),
-                                 l10_dec)) {
+    if (!crux::DecodeModuleAst(l10_enc->bytes, l10_source.text.size(),
+                               l10_dec)) {
       std::cerr << "FAIL: decode_module_ast failed on l10_10 fixture\n";
       return false;
     }
@@ -254,7 +254,7 @@ bool test_reject_malformed_and_bounds() {
   source.validate();
   auto tokens = crux::Lex(source);
   crux::Module parsed = crux::Parse(source, tokens);
-  auto enc = crux::encode_module_ast(parsed);
+  auto enc = crux::EncodeModuleAst(parsed);
   if (!enc) {
     std::cerr << "FAIL: tiny encode failed\n";
     return false;
@@ -266,7 +266,7 @@ bool test_reject_malformed_and_bounds() {
   {
     std::string bad = valid;
     bad[0] = 'X';
-    if (crux::decode_module_ast(bad, source.text.size(), out)) {
+    if (crux::DecodeModuleAst(bad, source.text.size(), out)) {
       std::cerr << "FAIL: bad magic accepted\n";
       return false;
     }
@@ -275,7 +275,7 @@ bool test_reject_malformed_and_bounds() {
   {
     std::string bad = valid;
     bad[8] = 99;
-    if (crux::decode_module_ast(bad, source.text.size(), out)) {
+    if (crux::DecodeModuleAst(bad, source.text.size(), out)) {
       std::cerr << "FAIL: bad version accepted\n";
       return false;
     }
@@ -284,15 +284,15 @@ bool test_reject_malformed_and_bounds() {
   {
     std::string bad = valid;
     bad.back() ^= 0x01;
-    if (crux::decode_module_ast(bad, source.text.size(), out)) {
+    if (crux::DecodeModuleAst(bad, source.text.size(), out)) {
       std::cerr << "FAIL: corrupted payload accepted\n";
       return false;
     }
   }
   // 4. Truncated at every header and body cut point
   for (size_t cut = 0; cut < valid.size(); ++cut) {
-    if (crux::decode_module_ast(std::string_view(valid).substr(0, cut),
-                                source.text.size(), out)) {
+    if (crux::DecodeModuleAst(std::string_view(valid).substr(0, cut),
+                              source.text.size(), out)) {
       std::cerr << "FAIL: truncated record at " << cut << " accepted\n";
       return false;
     }
@@ -301,14 +301,14 @@ bool test_reject_malformed_and_bounds() {
   {
     std::string bad = valid;
     bad.push_back('\x42');
-    if (crux::decode_module_ast(bad, source.text.size(), out)) {
+    if (crux::DecodeModuleAst(bad, source.text.size(), out)) {
       std::cerr << "FAIL: trailing outer bytes accepted\n";
       return false;
     }
-    std::string signed_trailing = valid.substr(crux::ast_codec_header_bytes);
+    std::string signed_trailing = valid.substr(crux::kAstCodecHeaderBytes);
     signed_trailing.push_back('\x42');
-    if (crux::decode_module_ast(build_signed_record(signed_trailing),
-                                source.text.size(), out)) {
+    if (crux::DecodeModuleAst(build_signed_record(signed_trailing),
+                              source.text.size(), out)) {
       std::cerr << "FAIL: trailing signed payload bytes accepted\n";
       return false;
     }
@@ -316,8 +316,8 @@ bool test_reject_malformed_and_bounds() {
   // 6. Valid checksum + oversized string table count
   {
     std::string p;
-    push_varu(p, crux::ast_codec_max_strings + 1);
-    if (crux::decode_module_ast(build_signed_record(p), SIZE_MAX, out)) {
+    push_varu(p, crux::kAstCodecMaxStrings + 1);
+    if (crux::DecodeModuleAst(build_signed_record(p), SIZE_MAX, out)) {
       std::cerr << "FAIL: oversized string table count accepted\n";
       return false;
     }
@@ -328,7 +328,7 @@ bool test_reject_malformed_and_bounds() {
     push_varu(p, 1);
     push_varu(p, 999999);
     p.append("abc");
-    if (crux::decode_module_ast(build_signed_record(p), SIZE_MAX, out)) {
+    if (crux::DecodeModuleAst(build_signed_record(p), SIZE_MAX, out)) {
       std::cerr << "FAIL: oversized string length accepted\n";
       return false;
     }
@@ -347,13 +347,13 @@ bool test_reject_malformed_and_bounds() {
     push_varu(p, 0);
     push_varu(p, 0);
     p.push_back(0);
-    push_varu(p, crux::ast_codec_max_vec_items + 10);
-    if (crux::decode_module_ast(build_signed_record(p), SIZE_MAX, out)) {
+    push_varu(p, crux::kAstCodecMaxVecItems + 10);
+    if (crux::DecodeModuleAst(build_signed_record(p), SIZE_MAX, out)) {
       std::cerr << "FAIL: oversized vector count accepted\n";
       return false;
     }
   }
-  // 9. Deeply nested expression > ast_codec_max_depth (512) rejected on encode
+  // 9. Deeply nested expression > kAstCodecMaxDepth (512) rejected on encode
   // AND decode
   {
     crux::Module deep;
@@ -362,7 +362,7 @@ bool test_reject_malformed_and_bounds() {
     auto e = crux::make_expr<crux::Expr>();
     e->kind = crux::Expr::Integer;
     e->text = "1";
-    for (size_t i = 0; i < crux::ast_codec_max_depth + 8; ++i) {
+    for (size_t i = 0; i < crux::kAstCodecMaxDepth + 8; ++i) {
       auto wrap = crux::make_expr<crux::Expr>();
       wrap->kind = crux::Expr::Unary;
       wrap->text = "-";
@@ -374,12 +374,12 @@ bool test_reject_malformed_and_bounds() {
     c.expr = std::move(e);
     c.public_symbol = false;
     deep.constants.push_back(std::move(c));
-    if (crux::encode_module_ast(deep).has_value()) {
+    if (crux::EncodeModuleAst(deep).has_value()) {
       std::cerr << "FAIL: encoder accepted depth > ast_codec_max_depth\n";
       return false;
     }
   }
-  // 10. Crafted nested TargetPredicate > ast_codec_max_depth with valid
+  // 10. Crafted nested TargetPredicate > kAstCodecMaxDepth with valid
   // checksum rejected on decode
   {
     std::string p;
@@ -403,7 +403,7 @@ bool test_reject_malformed_and_bounds() {
     }
     // target_conditions count = 1, nested Not chain of depth (max_depth + 5)
     push_varu(p, 1);
-    for (size_t d = 0; d < crux::ast_codec_max_depth + 5; ++d) {
+    for (size_t d = 0; d < crux::kAstCodecMaxDepth + 5; ++d) {
       p.push_back(static_cast<char>(crux::TargetPredicate::Not));
       push_varu(p, 0);
       push_varu(p, 0);
@@ -411,7 +411,7 @@ bool test_reject_malformed_and_bounds() {
       push_varu(p, 0);
       push_varu(p, 1);  // 1 child
     }
-    if (crux::decode_module_ast(build_signed_record(p), SIZE_MAX, out)) {
+    if (crux::DecodeModuleAst(build_signed_record(p), SIZE_MAX, out)) {
       std::cerr << "FAIL: deep recursion bomb accepted by decoder\n";
       return false;
     }

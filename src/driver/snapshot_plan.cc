@@ -109,8 +109,8 @@ bool BundleHasReplaceBit(const PackageSnapshot& snap,
     StdSnapshotUnitFixups tmp_fixups;
     const fs::path full_path =
         canon_root / fs::path(snap.bundle.units[i].rel_path);
-    if (!snap.bundle.decode_unit(i, full_path, tmp_src, tmp_mod, tmp_inactive,
-                                 tmp_fixups)) {
+    if (!snap.bundle.DecodeUnit(i, full_path, tmp_src, tmp_mod, tmp_inactive,
+                                tmp_fixups)) {
       continue;
     }
     for (const auto& f : tmp_mod.functions) {
@@ -252,7 +252,7 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
   // `AGNI_STD_CACHE` (eliminates redundant stdlib parse, check, and
   // borrow-check on cold and direct non-daemon builds).
   std_snapshot_want =
-      !options.warm && std_snapshot_enabled() && !file_request.no_incremental &&
+      !options.warm && StdSnapshotEnabled() && !file_request.no_incremental &&
       !options.retry && !options.syntax_failed &&
       options.fault == IrFault::None && file_request.layout_path.empty() &&
       !file_request.lint_check && !file_request.doc_check &&
@@ -266,8 +266,7 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
     const std::string std_ctx_str =
         StdSummaryContext(file_request, file_plan, build_identity);
     std_ctx_key = StdlibCache::summary_context_key(sec, std_ctx_str);
-    std_snap_ctx_digest =
-        std_snapshot_context_digest(std_ctx_str, std_root_canon);
+    std_snap_ctx_digest = StdSnapshotContextDigest(std_ctx_str, std_root_canon);
     // Key `.cxmod` filename by `std_snap_ctx_digest` (which binds
     // `std_root_canon`) so distinct worktrees sharing `AGNI_STD_CACHE` never
     // overwrite each other's snapshot.
@@ -308,7 +307,7 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
       const fs::path pkg_cache_dir =
           fs::absolute(file_request.cache_root / "packages");
       pkg_topo_order = PackageOrder(*file_plan.source_plan);
-      const std::int64_t now_ns = std_snapshot_now_ns();
+      const std::int64_t now_ns = StdSnapshotNowNs();
       std::unordered_map<std::string, Digest> verified_package_std;
       const auto common_pkg_ctx =
           CommonPackageContext(file_plan, build_identity, std_root_canon);
@@ -329,8 +328,8 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
 
         const std::string pkg_ctx =
             PackageContext(common_pkg_ctx, dep_id, dep_pkg);
-        const Digest base_ctx_digest = package_snapshot_context_digest(
-            pkg_ctx, dep_id, dep_canon_root, {});
+        const Digest base_ctx_digest =
+            PackageSnapshotContextDigest(pkg_ctx, dep_id, dep_canon_root, {});
         pkg_surface_keys[dep_id] = base_ctx_digest;
         const Digest slot_key = StdlibCache::summary_context_key(
             sec, std::string_view(
@@ -341,17 +340,17 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
 
         bool hit_ok = false;
         if (auto snap =
-                read_package_snapshot(sec, dep_id, base_ctx_digest, slot_path);
+                ReadPackageSnapshot(sec, dep_id, base_ctx_digest, slot_path);
             snap && !snap->bundle.units.empty() &&
             package_snapshot_deps_match(snap->upstream_deps,
                                         pkg_upstream_states) &&
-            package_inputs_fresh(*snap, std_root_canon, dep_canon_root, now_ns,
-                                 verified_package_std)) {
+            PackageInputsFresh(*snap, std_root_canon, dep_canon_root, now_ns,
+                               verified_package_std)) {
           bool files_fresh = true;
           for (const auto& u_idx : snap->bundle.units) {
             const fs::path u_path = dep_canon_root / fs::path(u_idx.rel_path);
             FileStatMeta dummy{};
-            if (!verify_std_snapshot_unit_fresh(u_idx, u_path, now_ns, dummy)) {
+            if (!VerifyStdSnapshotUnitFresh(u_idx, u_path, now_ns, dummy)) {
               files_fresh = false;
               break;
             }
@@ -405,7 +404,7 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
                   return u && u->shipped_std && u->snapshot_hydrated;
                 });
             const std::size_t std_h =
-                hydrate_std_snapshot_program(dep_program, *std_snapshot);
+                HydrateStdSnapshotProgram(dep_program, *std_snapshot);
             if (any_std && std_h == 0) {
               dep_hydrate_ok = false;
             }
@@ -425,7 +424,7 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
                            u->snapshot_hydrated;
                   });
               if (any_up) {
-                const std::size_t up_h = hydrate_package_snapshot_program(
+                const std::size_t up_h = HydratePackageSnapshotProgram(
                     dep_program, *snap_it->second, pkg_upstream_states, true);
                 if (up_h == 0) {
                   dep_hydrate_ok = false;
@@ -473,22 +472,21 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
                 std_cache->load_snapshot(std_snap_key, std_snap_ctx_digest);
           }
           const SplitSurfaceHash surf =
-              compute_package_split_surface(dep_program, dep_id);
-          const bool rep_bit = package_has_replace_bit(dep_program, dep_id);
-          const auto deps = compute_package_snapshot_deps(
+              ComputePackageSplitSurface(dep_program, dep_id);
+          const bool rep_bit = PackageHasReplaceBit(dep_program, dep_id);
+          const auto deps = ComputePackageSnapshotDeps(
               dep_program, dep_id, pkg_upstream_states, pkg_surface_keys);
           if (!deps) {
             continue;
           }
-          if (auto bytes = serialize_package_snapshot(
-                  sec, base_ctx_digest, dep_id, dep_canon_root, surf, *deps,
-                  dep_program)) {
+          if (auto bytes = SerializePackageSnapshot(sec, base_ctx_digest,
+                                                    dep_id, dep_canon_root,
+                                                    surf, *deps, dep_program)) {
             timings.measure("pkg_snapshot_write", [&] {
-              return write_package_snapshot(pkg_cache_dir, slot_filename,
-                                            *bytes);
+              return WritePackageSnapshot(pkg_cache_dir, slot_filename, *bytes);
             });
-            if (auto parsed = parse_package_snapshot(
-                    sec, dep_id, base_ctx_digest, std::move(*bytes))) {
+            if (auto parsed = ParsePackageSnapshot(sec, dep_id, base_ctx_digest,
+                                                   std::move(*bytes))) {
               pkg_upstream_states[dep_id] = {surf, rep_bit};
               auto [it, _] = loaded_pkg_snapshots.insert_or_assign(
                   dep_id, std::move(*parsed));

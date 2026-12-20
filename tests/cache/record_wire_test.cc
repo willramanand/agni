@@ -37,22 +37,20 @@ void CheckRecord(const char* name, const std::string& bytes,
 // Captured at 04d41e742. Both keys include the strict capability policy.
 // Relative roots keep the expected bytes independent of the checkout.
 void CheckSnapshotKeys() {
-  const auto standard = crux::std_snapshot_context_digest("fixture", "stdlib");
+  const auto standard = crux::StdSnapshotContextDigest("fixture", "stdlib");
   const auto package =
-      crux::package_snapshot_context_digest("fixture", "pkg", "root");
+      crux::PackageSnapshotContextDigest("fixture", "pkg", "root");
   if (crux::to_hex(standard) !=
           "596ba4c2bfe3ffee81472c3007e5b580d034823117f106baf47934786e9cfcd6" ||
       crux::to_hex(package) !=
           "e193a01b712b7fa35718504e70ced5daca087fe367b87969375ef289ae6ea3a2")
     throw std::runtime_error("snapshot context bytes");
-  if (standard == crux::std_snapshot_context_digest("other", "stdlib") ||
-      standard == crux::std_snapshot_context_digest("fixture", "other") ||
+  if (standard == crux::StdSnapshotContextDigest("other", "stdlib") ||
+      standard == crux::StdSnapshotContextDigest("fixture", "other") ||
+      package == crux::PackageSnapshotContextDigest("other", "pkg", "root") ||
       package ==
-          crux::package_snapshot_context_digest("other", "pkg", "root") ||
-      package ==
-          crux::package_snapshot_context_digest("fixture", "other", "root") ||
-      package ==
-          crux::package_snapshot_context_digest("fixture", "pkg", "other"))
+          crux::PackageSnapshotContextDigest("fixture", "other", "root") ||
+      package == crux::PackageSnapshotContextDigest("fixture", "pkg", "other"))
     throw std::runtime_error("snapshot context invalidation");
 }
 

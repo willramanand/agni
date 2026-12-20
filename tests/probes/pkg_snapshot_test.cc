@@ -486,7 +486,7 @@ pub fn main(): i32 {
       "pkg decl", "pkg layout", "pkg borrow", "pkg inline");
 
   const Digest ctx =
-      package_snapshot_context_digest("l4-9-ctx-v1", pkg_id, pkg_canon, deps);
+      PackageSnapshotContextDigest("l4-9-ctx-v1", pkg_id, pkg_canon, deps);
 
   // L4.4 Early Cutoff vs Invalidation on package context_digest:
   {
@@ -495,9 +495,9 @@ pub fn main(): i32 {
     const std::vector<PackageSnapshotDep> deps_unconsumed{
         {"upstream_dep", up_key, consumed_dl, false, unconsumed_edit},
     };
-    require(DigestEqual(ctx,
-                        package_snapshot_context_digest(
-                            "l4-9-ctx-v1", pkg_id, pkg_canon, deps_unconsumed)),
+    require(DigestEqual(
+                ctx, PackageSnapshotContextDigest("l4-9-ctx-v1", pkg_id,
+                                                  pkg_canon, deps_unconsumed)),
             "unconsumed upstream facets must preserve package snapshot "
             "context_digest");
 
@@ -517,8 +517,8 @@ pub fn main(): i32 {
           {"upstream_dep", up_key, consumed_dl, rep_bit, edited_surf},
       };
       require(
-          !DigestEqual(ctx, package_snapshot_context_digest(
-                                "l4-9-ctx-v1", pkg_id, pkg_canon, deps_bad)),
+          !DigestEqual(ctx, PackageSnapshotContextDigest("l4-9-ctx-v1", pkg_id,
+                                                         pkg_canon, deps_bad)),
           "consumed upstream edit must invalidate context_digest: " + label);
     }
   }
@@ -529,16 +529,16 @@ pub fn main(): i32 {
       fresh.alias_result_positions - fresh.std_result_positions;
   require(package_positions != 0 && fresh.std_result_positions != 0,
           "expected nonzero package and std result budgets");
-  const auto bytes = serialize_package_snapshot(secret, ctx, pkg_id, pkg_canon,
-                                                pkg_surface, deps, fresh);
+  const auto bytes = SerializePackageSnapshot(secret, ctx, pkg_id, pkg_canon,
+                                              pkg_surface, deps, fresh);
   require(bytes.has_value(), "serialize_package_snapshot failed");
-  require(write_package_snapshot(cache_dir, "pkg_alpha.cxpkgmod", *bytes),
+  require(WritePackageSnapshot(cache_dir, "pkg_alpha.cxpkgmod", *bytes),
           "write_package_snapshot failed");
   const fs::path snap_path = cache_dir / "pkg_alpha.cxpkgmod";
 
   // Parse & hydrate into a Program that already holds the live shipped_std
   // units.
-  const auto parsed = read_package_snapshot(secret, pkg_id, ctx, snap_path);
+  const auto parsed = ReadPackageSnapshot(secret, pkg_id, ctx, snap_path);
   require(parsed.has_value(), "read_package_snapshot failed");
   require(parsed->package_id == pkg_id &&
               parsed->package_surface == pkg_surface &&
@@ -560,9 +560,9 @@ pub fn main(): i32 {
     graph.units[0]->package_id = pkg_id;
     graph.units[1]->package_id = "upstream_dep";
     graph.units[0]->imports["dep"] = 1;
-    require(!compute_package_snapshot_deps(graph, pkg_id, {}, {}),
+    require(!ComputePackageSnapshotDeps(graph, pkg_id, {}, {}),
             "an untracked import must prevent snapshot publication");
-    const auto edges = compute_package_snapshot_deps(
+    const auto edges = ComputePackageSnapshotDeps(
         graph, pkg_id, {{"upstream_dep", {up_base, false}}},
         {{"upstream_dep", up_key}});
     require(edges && edges->size() == 1 &&
@@ -595,24 +595,24 @@ pub fn main(): i32 {
       const fs::path input = mirror / found->rel_path;
       fs::create_directories(input.parent_path());
       write_text(input, unit->source->text);
-      const auto now = std_snapshot_now_ns();
+      const auto now = StdSnapshotNowNs();
       std::unordered_map<std::string, Digest> checked;
-      require(package_inputs_fresh(original, mirror, pkg_canon, now, checked),
+      require(PackageInputsFresh(original, mirror, pkg_canon, now, checked),
               "identical mirrored std source rejected");
       require(checked.size() == 1, "std input verification not memoized");
       PackageSnapshot other;
       other.std_inputs = original.std_inputs;
       other.std_inputs.front().source_blake3[0] ^= 1;
-      require(!package_inputs_fresh(other, mirror, pkg_canon, now, checked),
+      require(!PackageInputsFresh(other, mirror, pkg_canon, now, checked),
               "conflicting recorded digest accepted on a shared std input");
       auto changed = std::string(unit->source->text);
       changed.front() = changed.front() == ' ' ? '/' : ' ';
       write_text(input, changed);
       checked.clear();
-      require(!package_inputs_fresh(original, mirror, pkg_canon, now, checked),
+      require(!PackageInputsFresh(original, mirror, pkg_canon, now, checked),
               "package accepted after same-length std edit");
       write_text(input, "// shifted type identity\n" + changed);
-      require(!package_inputs_fresh(original, mirror, pkg_canon, now, checked),
+      require(!PackageInputsFresh(original, mirror, pkg_canon, now, checked),
               "package accepted after std source offsets changed");
     }
     require(!original.std_inputs.empty(), "expected a nonempty std source");
@@ -665,11 +665,11 @@ pub fn main(): i32 {
               false}},
     };
     const int64_t future_ns =
-        std_snapshot_now_ns() + 10LL * 1000LL * 1000LL * 1000LL;
+        StdSnapshotNowNs() + 10LL * 1000LL * 1000LL * 1000LL;
     const size_t prior_positions = base.alias_result_positions;
     const size_t prior_std = base.std_result_positions;
-    require(hydrate_package_snapshot_units(*parsed, pkg_canon, base, live_up_ok,
-                                           true, future_ns),
+    require(HydratePackageSnapshotUnits(*parsed, pkg_canon, base, live_up_ok,
+                                        true, future_ns),
             "hydrate_package_snapshot_units failed on valid unconsumed "
             "upstream change");
 
@@ -699,50 +699,45 @@ pub fn main(): i32 {
           live_bad{
               {"upstream_dep", {bad_surf, bad_rep}},
       };
-      require(!hydrate_package_snapshot_units(*parsed, pkg_canon, bad_p,
-                                              live_bad, true, future_ns),
+      require(!HydratePackageSnapshotUnits(*parsed, pkg_canon, bad_p, live_bad,
+                                           true, future_ns),
               "consumed upstream edit must reject hydration: " + label);
       require(bad_p.units.empty() && !bad_p.has_snapshot_hydrated,
               "rejected hydration must leave Program clean: " + label);
     }
   }
 
-  // Security & binary corruption checks on parse_package_snapshot /
-  // read_package_snapshot:
-  require(
-      !parse_package_snapshot(hash_bytes("wrong-secret"), pkg_id, ctx, *bytes)
-           .has_value(),
-      "wrong secret accepted");
-  require(!parse_package_snapshot(secret, "pkg_beta", ctx, *bytes).has_value(),
+  // Security & binary corruption checks on ParsePackageSnapshot /
+  // ReadPackageSnapshot:
+  require(!ParsePackageSnapshot(hash_bytes("wrong-secret"), pkg_id, ctx, *bytes)
+               .has_value(),
+          "wrong secret accepted");
+  require(!ParsePackageSnapshot(secret, "pkg_beta", ctx, *bytes).has_value(),
           "wrong package_id accepted");
-  require(
-      !parse_package_snapshot(secret, pkg_id, hash_bytes("wrong-ctx"), *bytes)
-           .has_value(),
-      "wrong context accepted");
-  require(
-      !parse_package_snapshot(secret, pkg_id, ctx, *bytes + "X").has_value(),
-      "trailing byte accepted");
-  require(
-      !parse_package_snapshot(secret, pkg_id, ctx, *bytes, bytes->size() - 1)
-           .has_value(),
-      "oversize max_bytes accepted");
+  require(!ParsePackageSnapshot(secret, pkg_id, hash_bytes("wrong-ctx"), *bytes)
+               .has_value(),
+          "wrong context accepted");
+  require(!ParsePackageSnapshot(secret, pkg_id, ctx, *bytes + "X").has_value(),
+          "trailing byte accepted");
+  require(!ParsePackageSnapshot(secret, pkg_id, ctx, *bytes, bytes->size() - 1)
+               .has_value(),
+          "oversize max_bytes accepted");
   {
     auto bad_magic = *bytes;
-    std::memcpy(bad_magic.data(), std_snapshot_magic,
-                sizeof(std_snapshot_magic));
-    require(!parse_package_snapshot(secret, pkg_id, ctx, bad_magic).has_value(),
+    std::memcpy(bad_magic.data(), kStdSnapshotMagic, sizeof(kStdSnapshotMagic));
+    require(!ParsePackageSnapshot(secret, pkg_id, ctx, bad_magic).has_value(),
             "std_snapshot magic accepted as package snapshot");
   }
   for (size_t i = 0; i < bytes->size();
        i += std::max<size_t>(1, bytes->size() / 64)) {
     auto flipped = *bytes;
     flipped[i] ^= 0x01;
-    require(!parse_package_snapshot(secret, pkg_id, ctx, flipped).has_value(),
+    require(!ParsePackageSnapshot(secret, pkg_id, ctx, flipped).has_value(),
             "bit flip accepted at offset " + std::to_string(i));
   }
   for (size_t cut = 0; cut < bytes->size();
        cut += std::max<size_t>(1, bytes->size() / 32)) {
-    require(!parse_package_snapshot(secret, pkg_id, ctx, bytes->substr(0, cut))
+    require(!ParsePackageSnapshot(secret, pkg_id, ctx, bytes->substr(0, cut))
                  .has_value(),
             "truncated snapshot accepted at " + std::to_string(cut));
   }
@@ -753,8 +748,8 @@ pub fn main(): i32 {
     const std::string orig_types = read_bytes(pkg_canon / "types.agni");
     write_text(pkg_canon / "types.agni", orig_types + "\n// modified\n");
     Program stale_p;
-    require(!hydrate_package_snapshot_units(*parsed, pkg_canon, stale_p, {},
-                                            false, std_snapshot_now_ns()),
+    require(!HydratePackageSnapshotUnits(*parsed, pkg_canon, stale_p, {}, false,
+                                         StdSnapshotNowNs()),
             "on-disk edit must reject stale package snapshot");
     require(stale_p.units.empty() && !stale_p.has_snapshot_hydrated,
             "stale rejection must roll back cleanly");
@@ -789,7 +784,7 @@ pub fn main(): i32 {
       unit->shipped_std = false;
       unit->snapshot_hydrated = true;
       StdSnapshotUnitFixups fx;
-      require(snap.bundle.decode_unit(
+      require(snap.bundle.DecodeUnit(
                   si, pkg_canon / snap.bundle.units[si].rel_path, *unit->source,
                   unit->module, unit->inactive_spans, fx),
               "decode_unit failed in completeness test");
@@ -818,7 +813,7 @@ pub fn main(): i32 {
     Program p;
     build_hydrated_candidate(p, *parsed);
     p.snapshot_hydration->unit_fixups.back().reset();
-    require(hydrate_package_snapshot_program(p, *parsed) == 0,
+    require(HydratePackageSnapshotProgram(p, *parsed) == 0,
             "missing fixups must reject hydration");
     for (const auto& u : p.units) {
       if (!u->shipped_std && u->package_id == pkg_id) {
@@ -837,7 +832,7 @@ pub fn main(): i32 {
         u->snapshot_hydrated = false;
       }
     }
-    require(hydrate_package_snapshot_program(p, *parsed) == 0,
+    require(HydratePackageSnapshotProgram(p, *parsed) == 0,
             "unhydrated dep must reject hydration");
     for (const auto& u : p.units) {
       if (!u->shipped_std && u->package_id == pkg_id) {
@@ -859,7 +854,7 @@ pub fn main(): i32 {
       }
     }
     require(cleared, "expected async_fn fixup in test pkg");
-    require(hydrate_package_snapshot_program(p, *parsed) == 0,
+    require(HydratePackageSnapshotProgram(p, *parsed) == 0,
             "corrupted async op must reject hydration");
   }
 
@@ -874,7 +869,7 @@ pub fn main(): i32 {
     empty_tables.bundle.prog_size = 4;
     Program p;
     build_hydrated_candidate(p, empty_tables);
-    require(hydrate_package_snapshot_program(p, empty_tables) == 0,
+    require(HydratePackageSnapshotProgram(p, empty_tables) == 0,
             "truncated prog_tables must reject hydration");
     (void)raw;
     (void)cut;
@@ -889,59 +884,59 @@ pub fn main(): i32 {
         check_pkg(pkg_canon / "lib.agni", pkg_canon, pkg_id, target, e2);
     // Strip Vec2 layout and re-serialize:
     stripped.nominal_layouts->erase("types.Vec2");
-    const auto bytes_no_lay = serialize_package_snapshot(
+    const auto bytes_no_lay = SerializePackageSnapshot(
         secret, ctx, pkg_id, pkg_canon, pkg_surface, deps, stripped);
     require(bytes_no_lay.has_value(), "stripped ser failed");
     const auto snap_no_lay =
-        parse_package_snapshot(secret, pkg_id, ctx, *bytes_no_lay);
+        ParsePackageSnapshot(secret, pkg_id, ctx, *bytes_no_lay);
     require(snap_no_lay.has_value(), "stripped parse failed");
     Program p_no_lay;
-    require(!hydrate_package_snapshot_units(
-                *snap_no_lay, pkg_canon, p_no_lay, {}, false,
-                std_snapshot_now_ns() + 10000000000LL),
-            "snapshot missing nominal_layout MUST fail completeness check");
+    require(
+        !HydratePackageSnapshotUnits(*snap_no_lay, pkg_canon, p_no_lay, {},
+                                     false, StdSnapshotNowNs() + 10000000000LL),
+        "snapshot missing nominal_layout MUST fail completeness check");
 
     std::unique_ptr<Source> e3;
     Program stripped_depth =
         check_pkg(pkg_canon / "lib.agni", pkg_canon, pkg_id, target, e3);
     stripped_depth.nominal_depths->erase("types.Vec2");
-    const auto bytes_no_dep = serialize_package_snapshot(
+    const auto bytes_no_dep = SerializePackageSnapshot(
         secret, ctx, pkg_id, pkg_canon, pkg_surface, deps, stripped_depth);
     const auto snap_no_dep =
-        parse_package_snapshot(secret, pkg_id, ctx, *bytes_no_dep);
+        ParsePackageSnapshot(secret, pkg_id, ctx, *bytes_no_dep);
     Program p_no_dep;
-    require(!hydrate_package_snapshot_units(
-                *snap_no_dep, pkg_canon, p_no_dep, {}, false,
-                std_snapshot_now_ns() + 10000000000LL),
-            "snapshot missing nominal_depth MUST fail completeness check");
+    require(
+        !HydratePackageSnapshotUnits(*snap_no_dep, pkg_canon, p_no_dep, {},
+                                     false, StdSnapshotNowNs() + 10000000000LL),
+        "snapshot missing nominal_depth MUST fail completeness check");
 
     std::unique_ptr<Source> e4;
     Program stripped_conf =
         check_pkg(pkg_canon / "lib.agni", pkg_canon, pkg_id, target, e4);
     stripped_conf.conformances.clear();
-    const auto bytes_no_conf = serialize_package_snapshot(
+    const auto bytes_no_conf = SerializePackageSnapshot(
         secret, ctx, pkg_id, pkg_canon, pkg_surface, deps, stripped_conf);
     const auto snap_no_conf =
-        parse_package_snapshot(secret, pkg_id, ctx, *bytes_no_conf);
+        ParsePackageSnapshot(secret, pkg_id, ctx, *bytes_no_conf);
     Program p_no_conf;
-    require(!hydrate_package_snapshot_units(
-                *snap_no_conf, pkg_canon, p_no_conf, {}, false,
-                std_snapshot_now_ns() + 10000000000LL),
-            "snapshot missing conformance backing associated_types/homes MUST "
-            "fail completeness");
+    require(
+        !HydratePackageSnapshotUnits(*snap_no_conf, pkg_canon, p_no_conf, {},
+                                     false, StdSnapshotNowNs() + 10000000000LL),
+        "snapshot missing conformance backing associated_types/homes MUST "
+        "fail completeness");
 
     std::unique_ptr<Source> e5;
     Program zero_align =
         check_pkg(pkg_canon / "lib.agni", pkg_canon, pkg_id, target, e5);
     (*zero_align.nominal_layouts)["types.Vec2"] = StorageLayout{8, 0};
-    const auto bytes_zero_align = serialize_package_snapshot(
+    const auto bytes_zero_align = SerializePackageSnapshot(
         secret, ctx, pkg_id, pkg_canon, pkg_surface, deps, zero_align);
     const auto snap_zero_align =
-        parse_package_snapshot(secret, pkg_id, ctx, *bytes_zero_align);
+        ParsePackageSnapshot(secret, pkg_id, ctx, *bytes_zero_align);
     Program p_zero_align;
-    require(!hydrate_package_snapshot_units(
-                *snap_zero_align, pkg_canon, p_zero_align, {}, false,
-                std_snapshot_now_ns() + 10000000000LL),
+    require(!HydratePackageSnapshotUnits(*snap_zero_align, pkg_canon,
+                                         p_zero_align, {}, false,
+                                         StdSnapshotNowNs() + 10000000000LL),
             "snapshot with align=0 nominal_layout MUST fail completeness");
 
     // Regression #1: Multi-package hydration preserves and merges prior
@@ -975,9 +970,9 @@ pub fn main(): i32 {
       PackageSnapshot pkg_with_route = *parsed;
       pkg_with_route.bundle.export_routes.push_back(StdSnapshotExportRoute{
           "types", "PkgExport", "types", "Vec2", {{"types", "Alias"}}});
-      require(hydrate_package_snapshot_units(
-                  pkg_with_route, pkg_canon, multi_p, {}, false,
-                  std_snapshot_now_ns() + 10000000000LL),
+      require(HydratePackageSnapshotUnits(pkg_with_route, pkg_canon, multi_p,
+                                          {}, false,
+                                          StdSnapshotNowNs() + 10000000000LL),
               "multi-package hydration must succeed with pre-existing "
               "snapshot_hydration");
       require(multi_p.snapshot_hydration != nullptr,
@@ -1028,11 +1023,11 @@ pub fn main(): i32 {
       const size_t orig_polls = rb_p.async_polls.size();
       const size_t orig_const_fns = rb_p.const_functions.size();
 
-      // Completeness check fails inside hydrate_package_snapshot_program AFTER
+      // Completeness check fails inside HydratePackageSnapshotProgram AFTER
       // mutating Program tables.
-      require(!hydrate_package_snapshot_units(
-                  *snap_no_conf, pkg_canon, rb_p, {}, false,
-                  std_snapshot_now_ns() + 10000000000LL),
+      require(!HydratePackageSnapshotUnits(*snap_no_conf, pkg_canon, rb_p, {},
+                                           false,
+                                           StdSnapshotNowNs() + 10000000000LL),
               "snap_no_conf must fail hydration against populated Program");
 
       require(rb_p.units.size() == orig_units, "rollback left stale units");
@@ -1171,10 +1166,9 @@ pub fn main(): i32 {
 
       // Confirm rolled-back Program still hydrates cleanly with a valid package
       // snapshot.
-      require(
-          hydrate_package_snapshot_units(*parsed, pkg_canon, rb_p, {}, false,
-                                         std_snapshot_now_ns() + 10000000000LL),
-          "valid package hydration after prior rollback must succeed");
+      require(HydratePackageSnapshotUnits(*parsed, pkg_canon, rb_p, {}, false,
+                                          StdSnapshotNowNs() + 10000000000LL),
+              "valid package hydration after prior rollback must succeed");
     }
 
     // Regression #3: Reject .. / absolute / backslash / empty-segment rel_path
@@ -1188,9 +1182,9 @@ pub fn main(): i32 {
               "expected units in parsed snapshot");
       bad_rel_snap.bundle.units[0].rel_path = bad_rel;
       Program p_bad_rel;
-      require(!hydrate_package_snapshot_units(
-                  bad_rel_snap, pkg_canon, p_bad_rel, {}, false,
-                  std_snapshot_now_ns() + 10000000000LL),
+      require(!HydratePackageSnapshotUnits(bad_rel_snap, pkg_canon, p_bad_rel,
+                                           {}, false,
+                                           StdSnapshotNowNs() + 10000000000LL),
               "unsafe rel_path must reject hydration: " + bad_rel);
       require(p_bad_rel.units.empty() && !p_bad_rel.has_snapshot_hydrated,
               "unsafe rel_path rejection must leave Program clean: " + bad_rel);
@@ -1219,15 +1213,15 @@ int run_refuse_link(const fs::path& linked_dir, const fs::path& real_snap_path,
       {"upstream_dep", up_key, consumed_dl, false, up_base},
   };
   const Digest ctx =
-      package_snapshot_context_digest("l4-9-ctx-v1", pkg_id, pkg_canon, deps);
-  const auto valid = read_package_snapshot(secret, pkg_id, ctx, real_snap_path);
+      PackageSnapshotContextDigest("l4-9-ctx-v1", pkg_id, pkg_canon, deps);
+  const auto valid = ReadPackageSnapshot(secret, pkg_id, ctx, real_snap_path);
   require(valid.has_value(),
           "real pkg snapshot should read before symlink check");
-  require(!read_package_snapshot(secret, pkg_id, ctx,
-                                 linked_dir / real_snap_path.filename())
+  require(!ReadPackageSnapshot(secret, pkg_id, ctx,
+                               linked_dir / real_snap_path.filename())
                .has_value(),
           "read_package_snapshot MUST refuse junction/symlink path");
-  bool write_ok = write_package_snapshot(linked_dir, "victim.cxpkgmod", "bad");
+  bool write_ok = WritePackageSnapshot(linked_dir, "victim.cxpkgmod", "bad");
   require(!write_ok,
           "write_package_snapshot MUST refuse junction/symlink directory");
   std::printf("ok l4_9_symlink_refusal\n");

@@ -3984,31 +3984,31 @@ int std_snapshot_tests(const fs::path& scratch) {
     uint64_t borrow_work = 0;
     check_borrows(prog, borrow_work);
 
-    const Digest ctx_digest = std_snapshot_context_digest("test-std-summary-ctx-v1", canon_std);
-    const auto bytes_a = serialize_std_snapshot(secret, ctx_digest, prog, canon_std);
-    const auto bytes_b = serialize_std_snapshot(secret, ctx_digest, prog, canon_std);
+    const Digest ctx_digest = StdSnapshotContextDigest("test-std-summary-ctx-v1", canon_std);
+    const auto bytes_a = SerializeStdSnapshot(secret, ctx_digest, prog, canon_std);
+    const auto bytes_b = SerializeStdSnapshot(secret, ctx_digest, prog, canon_std);
     require(bytes_a.has_value() && bytes_b.has_value(), "std-snapshot: serialize failed");
-    require(bytes_a->size() >= std_snapshot_header_bytes, "std-snapshot: serialized too small");
+    require(bytes_a->size() >= kStdSnapshotHeaderBytes, "std-snapshot: serialized too small");
     // 1. Round-trip determinism (note stored_at_ns may differ only across wall-clock tick; compare
     //    decoded index + manifest_digest + decoded source/module + verify identical size).
     require(bytes_a->size() == bytes_b->size(), "std-snapshot: serialized size non-deterministic");
-    const auto snap_a = parse_std_snapshot(secret, ctx_digest, *bytes_a);
-    const auto snap_b = parse_std_snapshot(secret, ctx_digest, *bytes_b);
+    const auto snap_a = ParseStdSnapshot(secret, ctx_digest, *bytes_a);
+    const auto snap_b = ParseStdSnapshot(secret, ctx_digest, *bytes_b);
     require(snap_a.has_value() && snap_b.has_value(), "std-snapshot: parse valid snapshot failed");
     require(snap_a->units.size() == 1 && snap_b->units.size() == 1,
             "std-snapshot: expected 1 unit");
     require(DigestEqual(snap_a->manifest_digest, snap_b->manifest_digest),
             "std-snapshot: manifest_digest non-deterministic");
-    require(snap_a->find_rel_path("std/sample.agni") == std::optional<size_t>{0},
+    require(snap_a->FindRelPath("std/sample.agni") == std::optional<size_t>{0},
             "std-snapshot: find_rel_path mismatch");
-    require(snap_a->find_module("std.sample") == std::optional<size_t>{0},
+    require(snap_a->FindModule("std.sample") == std::optional<size_t>{0},
             "std-snapshot: find_module mismatch");
     {
         Source out_src;
         Module out_mod;
         std::vector<Span> out_inactive;
         StdSnapshotUnitFixups out_fixups;
-        require(snap_a->decode_unit(0, canon_file, out_src, out_mod, out_inactive, out_fixups),
+        require(snap_a->DecodeUnit(0, canon_file, out_src, out_mod, out_inactive, out_fixups),
                 "std-snapshot: decode_unit failed");
         require(out_src.text == src_text, "std-snapshot: decoded source text mismatch");
         require(out_mod.name == "std.sample" && out_mod.functions.size() == 6 &&
@@ -4038,55 +4038,55 @@ int std_snapshot_tests(const fs::path& scratch) {
 
     // 2. Wrong context digest & wrong secret rejected.
     const Digest wrong_ctx = hash_bytes("wrong-context");
-    require(!parse_std_snapshot(secret, wrong_ctx, *bytes_a).has_value(),
+    require(!ParseStdSnapshot(secret, wrong_ctx, *bytes_a).has_value(),
             "std-snapshot: wrong context digest accepted");
     const Digest wrong_secret = hash_bytes("wrong-secret");
-    require(!parse_std_snapshot(wrong_secret, ctx_digest, *bytes_a).has_value(),
+    require(!ParseStdSnapshot(wrong_secret, ctx_digest, *bytes_a).has_value(),
             "std-snapshot: wrong secret accepted");
 
     // 3. Every single-byte flip across the entire 48-byte header (magic, version, flags, MAC).
-    for (size_t i = 0; i < std_snapshot_header_bytes; ++i) {
+    for (size_t i = 0; i < kStdSnapshotHeaderBytes; ++i) {
         std::string flipped = *bytes_a;
         flipped[i] = static_cast<char>(static_cast<unsigned char>(flipped[i]) ^ 0x01u);
-        require(!parse_std_snapshot(secret, ctx_digest, std::move(flipped)).has_value(),
+        require(!ParseStdSnapshot(secret, ctx_digest, std::move(flipped)).has_value(),
                 "std-snapshot: header single-byte flip accepted at offset " + std::to_string(i));
     }
     // Payload byte flip also rejected by MAC.
     {
         std::string flipped = *bytes_a;
         flipped.back() = static_cast<char>(static_cast<unsigned char>(flipped.back()) ^ 0x80u);
-        require(!parse_std_snapshot(secret, ctx_digest, std::move(flipped)).has_value(),
+        require(!ParseStdSnapshot(secret, ctx_digest, std::move(flipped)).has_value(),
                 "std-snapshot: payload byte flip accepted");
     }
 
     // 4. Truncation at every header boundary (0..48) and mid-payload lengths.
-    for (size_t len = 0; len <= std_snapshot_header_bytes; ++len) {
-        require(!parse_std_snapshot(secret, ctx_digest, bytes_a->substr(0, len)).has_value(),
+    for (size_t len = 0; len <= kStdSnapshotHeaderBytes; ++len) {
+        require(!ParseStdSnapshot(secret, ctx_digest, bytes_a->substr(0, len)).has_value(),
                 "std-snapshot: truncated header accepted at len " + std::to_string(len));
     }
-    for (size_t len : {std_snapshot_header_bytes + 1, bytes_a->size() / 2, bytes_a->size() - 1}) {
-        require(!parse_std_snapshot(secret, ctx_digest, bytes_a->substr(0, len)).has_value(),
+    for (size_t len : {kStdSnapshotHeaderBytes + 1, bytes_a->size() / 2, bytes_a->size() - 1}) {
+        require(!ParseStdSnapshot(secret, ctx_digest, bytes_a->substr(0, len)).has_value(),
                 "std-snapshot: truncated payload accepted at len " + std::to_string(len));
     }
 
     // Helper to sign a forged payload with the real secret MAC (tests parser bounds BEFORE
     // reserve).
     auto sign_forged = [&](const std::string& payload) -> std::string {
-        std::string out(std_snapshot_header_bytes, '\0');
-        std::memcpy(out.data(), std_snapshot_magic, sizeof(std_snapshot_magic));
+        std::string out(kStdSnapshotHeaderBytes, '\0');
+        std::memcpy(out.data(), kStdSnapshotMagic, sizeof(kStdSnapshotMagic));
         auto put_u32 = [&](size_t off, uint32_t v) {
             out[off + 0] = static_cast<char>(v & 0xFFu);
             out[off + 1] = static_cast<char>((v >> 8u) & 0xFFu);
             out[off + 2] = static_cast<char>((v >> 16u) & 0xFFu);
             out[off + 3] = static_cast<char>((v >> 24u) & 0xFFu);
         };
-        put_u32(8, std_snapshot_version);
+        put_u32(8, kStdSnapshotVersion);
         put_u32(12, 0);
         out.append(payload);
         Hasher h(secret);
         h.update("crux-std-cxmod-mac-1\n")
             .update(std::string_view(out.data(), 16))
-            .update(std::string_view(out.data() + std_snapshot_header_bytes, payload.size()));
+            .update(std::string_view(out.data() + kStdSnapshotHeaderBytes, payload.size()));
         const Digest mac = h.digest();
         std::memcpy(out.data() + 16, mac.data(), hash_size);
         return out;
@@ -4114,20 +4114,20 @@ int std_snapshot_tests(const fs::path& scratch) {
         std::string payload;
         payload.append(reinterpret_cast<const char*>(ctx_digest.data()), hash_size);
         payload.append(hash_size, '\0');                                       // manifest_digest
-        append_u32(payload, static_cast<uint32_t>(std_snapshot_header_bytes)); // prog_offset
+        append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes)); // prog_offset
         append_u32(payload, 0);                                                // prog_size
-        append_varu(payload, 0xFFFFFFFFu); // forged huge unit_count (> std_snapshot_max_units)
-        require(!parse_std_snapshot(secret, ctx_digest, sign_forged(payload)).has_value(),
+        append_varu(payload, 0xFFFFFFFFu); // forged huge unit_count (> kStdSnapshotMaxUnits)
+        require(!ParseStdSnapshot(secret, ctx_digest, sign_forged(payload)).has_value(),
                 "std-snapshot: forged 0xFFFFFFFF unit_count accepted");
     }
     {
         std::string payload;
         payload.append(reinterpret_cast<const char*>(ctx_digest.data()), hash_size);
         payload.append(hash_size, '\0');
-        append_u32(payload, static_cast<uint32_t>(std_snapshot_header_bytes));
+        append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes));
         append_u32(payload, 0);
-        append_varu(payload, std_snapshot_max_units + 10); // > max_units
-        require(!parse_std_snapshot(secret, ctx_digest, sign_forged(payload)).has_value(),
+        append_varu(payload, kStdSnapshotMaxUnits + 10); // > max_units
+        require(!ParseStdSnapshot(secret, ctx_digest, sign_forged(payload)).has_value(),
                 "std-snapshot: unit_count > max_units accepted");
     }
     {
@@ -4135,11 +4135,11 @@ int std_snapshot_tests(const fs::path& scratch) {
         std::string payload;
         payload.append(reinterpret_cast<const char*>(ctx_digest.data()), hash_size);
         payload.append(hash_size, '\0');
-        append_u32(payload, static_cast<uint32_t>(std_snapshot_header_bytes));
+        append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes));
         append_u32(payload, 0);
         append_varu(payload, 500);
         payload.append(64, '\0');
-        require(!parse_std_snapshot(secret, ctx_digest, sign_forged(payload)).has_value(),
+        require(!ParseStdSnapshot(secret, ctx_digest, sign_forged(payload)).has_value(),
                 "std-snapshot: unit_count > remaining()/32 accepted");
     }
     {
@@ -4147,7 +4147,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         std::string payload;
         payload.append(reinterpret_cast<const char*>(ctx_digest.data()), hash_size);
         payload.append(hash_size, '\0');
-        append_u32(payload, static_cast<uint32_t>(std_snapshot_header_bytes));
+        append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes));
         append_u32(payload, 0);
         append_varu(payload, 1); // unit_count = 1
         auto append_raw_str = [&](std::string_view s) {
@@ -4160,12 +4160,12 @@ int std_snapshot_tests(const fs::path& scratch) {
         payload.append(hash_size, '\0');     // source_blake3
         payload.append(size_t{7} * 8, '\0'); // 6 stat fields + stored_at_ns
         append_varu(payload, 0x7FFFFFFFu);   // forged huge dep_count
-        require(!parse_std_snapshot(secret, ctx_digest, sign_forged(payload)).has_value(),
+        require(!ParseStdSnapshot(secret, ctx_digest, sign_forged(payload)).has_value(),
                 "std-snapshot: forged huge dep_count accepted");
     }
 
     // 6. Oversized > 64 MiB cap (both parser max_bytes and StdlibCache::load_snapshot on >64 MiB).
-    require(!parse_std_snapshot(secret, ctx_digest, *bytes_a, bytes_a->size() - 1).has_value(),
+    require(!ParseStdSnapshot(secret, ctx_digest, *bytes_a, bytes_a->size() - 1).has_value(),
             "std-snapshot: payload > max_bytes accepted");
     const fs::path cache_root = scratch / "std-cache";
     const StdlibCache cache(cache_root, secret);
@@ -4223,7 +4223,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         u1->source = u1->storage.get();
         std::vector<Span> inactive;
         StdSnapshotUnitFixups fx1;
-        require(snap_a->decode_unit(0, canon_file, *u1->source, u1->module, inactive, fx1),
+        require(snap_a->DecodeUnit(0, canon_file, *u1->source, u1->module, inactive, fx1),
                 "std-snapshot: decode_unit for M1 partial test failed");
         u1->shipped_std = true;
         u1->snapshot_hydrated = true;
@@ -4243,7 +4243,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         partial_prog.snapshot_hydration->unit_fixups.resize(3);
         partial_prog.snapshot_hydration->unit_fixups[1] = std::move(fx1);
 
-        const size_t hydrated = hydrate_std_snapshot_program(partial_prog, *snap_a);
+        const size_t hydrated = HydrateStdSnapshotProgram(partial_prog, *snap_a);
         require(hydrated == 0,
                 "std-snapshot: partial/unhydrated dep MUST cancel all hydration atomically");
         require(!partial_prog.units[0]->snapshot_hydrated &&
@@ -4343,7 +4343,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     };
     Program prog = load(nullptr);
     check_all(prog);
-    const Digest ctx = std_snapshot_context_digest("test-std-async-ctx-v1", std_root);
+    const Digest ctx = StdSnapshotContextDigest("test-std-async-ctx-v1", std_root);
     {
         // Give Reverse<T: Eq> two different conditional specializations for this round
         // trip only. Inspect the hydrated table before checking can rebuild it.
@@ -4372,15 +4372,15 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         arguments.push_back(context);
         heads["i32,"] = {{{eq, {Type{"i32"}}}}};
         prog.conformance_homes.emplace(extra, owner);
-        const auto typed = serialize_std_snapshot(secret, ctx, prog, std_root);
+        const auto typed = SerializeStdSnapshot(secret, ctx, prog, std_root);
         prog.conformance_homes.erase(extra);
         heads.erase("i32,");
         arguments.clear();
         require(typed.has_value(), "std-snapshot: typed head refused");
-        const auto decoded = parse_std_snapshot(secret, ctx, *typed);
+        const auto decoded = ParseStdSnapshot(secret, ctx, *typed);
         require(decoded.has_value(), "std-snapshot: typed head failed to parse");
         auto restored = load(&*decoded);
-        require(hydrate_std_snapshot_program(restored, *decoded) > 0,
+        require(HydrateStdSnapshotProgram(restored, *decoded) > 0,
                 "std-snapshot: typed head failed to hydrate");
         const auto& loaded = reverse_eq(restored);
         require(loaded.size() == 2 &&
@@ -4388,12 +4388,12 @@ int std_snapshot_async_tests(const fs::path& scratch) {
                     loaded.at("i32,")[0][0].arguments == std::vector<Type>{Type{"i32"}},
                 "std-snapshot: specialization lost its equality operand");
     }
-    const auto bytes = serialize_std_snapshot(secret, ctx, prog, std_root);
+    const auto bytes = SerializeStdSnapshot(secret, ctx, prog, std_root);
     // Before G5.0 any std unit with an async fn refused the whole snapshot.
     require(bytes.has_value(), "std-snapshot-async: std with async fns refused std.cxmod");
-    const auto snap = parse_std_snapshot(secret, ctx, *bytes);
+    const auto snap = ParseStdSnapshot(secret, ctx, *bytes);
     require(snap.has_value(), "std-snapshot-async: parse failed");
-    const auto tcp_idx = snap->find_module("std.net.async_tcp");
+    const auto tcp_idx = snap->FindModule("std.net.async_tcp");
     require(tcp_idx.has_value(), "std-snapshot-async: std.net.async_tcp not in std.cxmod");
     const auto& tcp_entry = snap->units[*tcp_idx];
     const fs::path tcp_path = std_root / fs::path(tcp_entry.rel_path);
@@ -4402,7 +4402,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         Module mod;
         std::vector<Span> inactive;
         StdSnapshotUnitFixups fx;
-        require(snap->decode_unit(*tcp_idx, tcp_path, src, mod, inactive, fx),
+        require(snap->DecodeUnit(*tcp_idx, tcp_path, src, mod, inactive, fx),
                 "std-snapshot-async: decode async_tcp failed");
         require(!fx.async_fns.empty(), "std-snapshot-async: no async fn carried");
         for (const auto& a : fx.async_fns) {
@@ -4415,7 +4415,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     // 1. Warm load: hydrates, links every std async fn to its op + poll, and checks clean.
     {
         Program warm = load(&*snap);
-        const size_t hydrated = hydrate_std_snapshot_program(warm, *snap);
+        const size_t hydrated = HydrateStdSnapshotProgram(warm, *snap);
         require(hydrated > 0, "std-snapshot-async: warm load did not hydrate");
         size_t linked = 0;
         for (const auto& u : warm.units) {
@@ -4532,26 +4532,26 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     }
     require(op && op_fn && other_fn && plain_fn && tcp_module && !tcp_module->structures.empty(),
             "std-snapshot-async: no concrete std async op / sibling fns");
-    // `unit_decodes`: false when the corruption sits in the unit blob itself (decode_unit
+    // `unit_decodes`: false when the corruption sits in the unit blob itself (DecodeUnit
     // refuses it); program-table corruption only shows at hydrate.
     auto expect_rejected = [&](const char* what, bool unit_decodes = true) {
         // The writer emits the frame as held, so the bound under test is the reader's.
-        const auto bad = serialize_std_snapshot(secret, ctx, prog, std_root);
+        const auto bad = SerializeStdSnapshot(secret, ctx, prog, std_root);
         require(bad.has_value(), std::string("std-snapshot-async: writer refused: ") + what);
-        const auto bad_snap = parse_std_snapshot(secret, ctx, *bad);
+        const auto bad_snap = ParseStdSnapshot(secret, ctx, *bad);
         require(bad_snap.has_value(), std::string("std-snapshot-async: parse failed: ") + what);
         {
             Source src;
             Module mod;
             std::vector<Span> inactive;
             StdSnapshotUnitFixups fx;
-            const auto idx = bad_snap->find_module("std.net.async_tcp");
-            require(idx && bad_snap->decode_unit(*idx, tcp_path, src, mod, inactive, fx) ==
+            const auto idx = bad_snap->FindModule("std.net.async_tcp");
+            require(idx && bad_snap->DecodeUnit(*idx, tcp_path, src, mod, inactive, fx) ==
                                unit_decodes,
                     std::string("std-snapshot-async: unit decode unexpected: ") + what);
         }
         Program p = load(&*bad_snap);
-        require(hydrate_std_snapshot_program(p, *bad_snap) == 0,
+        require(HydrateStdSnapshotProgram(p, *bad_snap) == 0,
                 std::string("std-snapshot-async: corrupt frame hydrated: ") + what);
     };
     {
@@ -4607,12 +4607,12 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     const auto expect_flag_rejected = [&](Function& target, uint8_t bit_mask, const char* what) {
         const bool saved_hook = target.panic_hook;
         target.panic_hook = true;
-        const auto marked = serialize_std_snapshot(secret, ctx, prog, std_root);
+        const auto marked = SerializeStdSnapshot(secret, ctx, prog, std_root);
         target.panic_hook = saved_hook;
         require(marked.has_value(), std::string("std-snapshot-async: writer refused: ") + what);
-        auto msnap = parse_std_snapshot(secret, ctx, *marked);
+        auto msnap = ParseStdSnapshot(secret, ctx, *marked);
         require(msnap.has_value(), std::string("std-snapshot-async: parse failed: ") + what);
-        const auto midx = msnap->find_module("std.net.async_tcp");
+        const auto midx = msnap->FindModule("std.net.async_tcp");
         require(midx.has_value(), std::string("std-snapshot-async: no unit: ") + what);
         const auto& mu = msnap->units[*midx];
         const std::string_view clean(snap->raw_bytes.data() + tcp_entry.blob_offset,
@@ -4631,7 +4631,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
             Module mod;
             std::vector<Span> inactive;
             StdSnapshotUnitFixups fx;
-            return s.decode_unit(*midx, tcp_path, src, mod, inactive, fx);
+            return s.DecodeUnit(*midx, tcp_path, src, mod, inactive, fx);
         };
         require(decodes(*msnap), std::string("std-snapshot-async: marked blob refused: ") + what);
         char& byte = msnap->raw_bytes[mu.blob_offset + at + 5];
@@ -4650,25 +4650,25 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         StdSnapshotUnitFixups::AsyncFnFixup no_poll{&fn, {}, nullptr};
         Function sync_fn;
         StdSnapshotUnitFixups::AsyncFnFixup not_async{&sync_fn, {}, std::make_unique<Function>()};
-        require(attach_std_async_poll(prog, first), "std-snapshot-async: first attach refused");
-        require(!attach_std_async_poll(prog, dup), "std-snapshot-async: duplicate poll attached");
-        require(!attach_std_async_poll(prog, no_poll), "std-snapshot-async: missing poll attached");
-        require(!attach_std_async_poll(prog, not_async),
+        require(AttachStdAsyncPoll(prog, first), "std-snapshot-async: first attach refused");
+        require(!AttachStdAsyncPoll(prog, dup), "std-snapshot-async: duplicate poll attached");
+        require(!AttachStdAsyncPoll(prog, no_poll), "std-snapshot-async: missing poll attached");
+        require(!AttachStdAsyncPoll(prog, not_async),
                 "std-snapshot-async: poll attached to a sync fn");
         prog.async_polls.resize(polls);
     }
     // The restored program publishes a hydrating snapshot again (the corruptions were undone).
     {
-        const auto again = serialize_std_snapshot(secret, ctx, prog, std_root);
+        const auto again = SerializeStdSnapshot(secret, ctx, prog, std_root);
         require(again.has_value(), "std-snapshot-async: restored program refused");
-        const auto again_snap = parse_std_snapshot(secret, ctx, *again);
+        const auto again_snap = ParseStdSnapshot(secret, ctx, *again);
         require(again_snap.has_value(), "std-snapshot-async: restored parse failed");
         Program p = load(&*again_snap);
-        require(hydrate_std_snapshot_program(p, *again_snap) > 0,
+        require(HydrateStdSnapshotProgram(p, *again_snap) > 0,
                 "std-snapshot-async: restored program does not hydrate");
     }
 
-    // 3. Truncated async unit blob: every cut is rejected by decode_unit (bounded reads).
+    // 3. Truncated async unit blob: every cut is rejected by DecodeUnit (bounded reads).
     {
         StdSnapshot cut = *snap;
         const uint32_t full = tcp_entry.blob_size;
@@ -4679,7 +4679,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
             Module mod;
             std::vector<Span> inactive;
             StdSnapshotUnitFixups fx;
-            require(!cut.decode_unit(*tcp_idx, tcp_path, src, mod, inactive, fx),
+            require(!cut.DecodeUnit(*tcp_idx, tcp_path, src, mod, inactive, fx),
                     "std-snapshot-async: truncated blob accepted at " + std::to_string(len));
             ++rejected;
         }
@@ -4689,7 +4689,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
             Module mod;
             std::vector<Span> inactive;
             StdSnapshotUnitFixups fx;
-            require(!cut.decode_unit(*tcp_idx, tcp_path, src, mod, inactive, fx),
+            require(!cut.DecodeUnit(*tcp_idx, tcp_path, src, mod, inactive, fx),
                     "std-snapshot-async: tail-truncated blob accepted at -" + std::to_string(back));
             ++rejected;
         }
@@ -4698,7 +4698,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
 
     // 4. Reject older formats even with a valid MAC.
     for (const uint32_t v : {3U, 5U, 6U, 10U, 11U, 12U, 13U}) {
-        require(std_snapshot_version >= 14,
+        require(kStdSnapshotVersion >= 14,
                 "std-snapshot-async: version not bumped for opaque moves");
         std::string old = *bytes;
         for (size_t i = 0; i < 4; ++i) {
@@ -4707,11 +4707,11 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         Hasher h(secret);
         h.update("crux-std-cxmod-mac-1\n")
             .update(std::string_view(old.data(), 16))
-            .update(std::string_view(old.data() + std_snapshot_header_bytes,
-                                     old.size() - std_snapshot_header_bytes));
+            .update(std::string_view(old.data() + kStdSnapshotHeaderBytes,
+                                     old.size() - kStdSnapshotHeaderBytes));
         const Digest mac = h.digest();
         std::memcpy(old.data() + 16, mac.data(), hash_size);
-        require(!parse_std_snapshot(secret, ctx, std::move(old)).has_value(),
+        require(!ParseStdSnapshot(secret, ctx, std::move(old)).has_value(),
                 "std-snapshot-async: version " + std::to_string(v) + " snapshot accepted");
     }
 

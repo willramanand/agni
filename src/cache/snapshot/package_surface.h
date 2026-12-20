@@ -15,11 +15,10 @@
 
 namespace crux {
 
-SplitSurfaceHash compute_package_split_surface(const Program& program,
-                                               std::string_view package_id);
-bool package_has_replace_bit(const Program& program,
-                             std::string_view package_id);
-std::optional<std::vector<PackageSnapshotDep>> compute_package_snapshot_deps(
+SplitSurfaceHash ComputePackageSplitSurface(const Program& program,
+                                            std::string_view package_id);
+bool PackageHasReplaceBit(const Program& program, std::string_view package_id);
+std::optional<std::vector<PackageSnapshotDep>> ComputePackageSnapshotDeps(
     const Program& program, std::string_view package_id,
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>&
         upstream_states,

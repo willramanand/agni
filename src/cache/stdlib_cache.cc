@@ -556,12 +556,12 @@ std::optional<StdSnapshot> StdlibCache::load_snapshot(
       return std::nullopt;
     }
     const fs::path file = snapshot_path(ctx_key);
-    auto bytes = read_regular_file_bounded(file, std_snapshot_max_bytes);
+    auto bytes = read_regular_file_bounded(file, kStdSnapshotMaxBytes);
     if (!bytes) {
       return std::nullopt;
     }
-    auto parsed = parse_std_snapshot(secret_, expected_context_digest,
-                                     std::move(*bytes), std_snapshot_max_bytes);
+    auto parsed = ParseStdSnapshot(secret_, expected_context_digest,
+                                   std::move(*bytes), kStdSnapshotMaxBytes);
     if (parsed) {
       touch_mtime_best_effort(file);
     }
@@ -590,9 +590,9 @@ void StdlibCache::publish_snapshot(const Digest& ctx_key,
       }
       const auto existing = load_snapshot(ctx_key, context_digest);
       const auto encoded =
-          serialize_std_snapshot(secret_, context_digest, program, std_root,
-                                 existing ? &*existing : nullptr);
-      if (!encoded || encoded->size() > std_snapshot_max_bytes) {
+          SerializeStdSnapshot(secret_, context_digest, program, std_root,
+                               existing ? &*existing : nullptr);
+      if (!encoded || encoded->size() > kStdSnapshotMaxBytes) {
         return;
       }
       const fs::path spath = snapshot_path(ctx_key);

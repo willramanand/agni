@@ -87,7 +87,7 @@ std::string MakeExportKey(std::string_view from_module,
 
 }  // namespace
 
-bool std_snapshot_enabled() {
+bool StdSnapshotEnabled() {
   if (const auto val = AgniEnv("STD_SNAPSHOT")) {
     if (AsciiIequals(*val, "off") || *val == "0" ||
         AsciiIequals(*val, "false")) {
@@ -97,7 +97,7 @@ bool std_snapshot_enabled() {
   return true;
 }
 
-int64_t std_snapshot_now_ns() {
+int64_t StdSnapshotNowNs() {
   const auto now = std::chrono::system_clock::now().time_since_epoch();
   return std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
 }
@@ -115,11 +115,11 @@ bool SnapshotStatIsClean(const FileStatMeta& st, int64_t now_ns) {
 }
 }  // namespace
 
-Digest std_snapshot_context_digest(std::string_view std_summary_context,
-                                   const fs::path& std_root) {
+Digest StdSnapshotContextDigest(std::string_view std_summary_context,
+                                const fs::path& std_root) {
   Hasher h;
   h.update(kSnapshotCtxDomain);
-  h.update(std::to_string(std_snapshot_version)).update("\n");
+  h.update(std::to_string(kStdSnapshotVersion)).update("\n");
   h.update(std::to_string(std_summary_context.size()))
       .update(":")
       .update(std_summary_context)
@@ -135,15 +135,15 @@ Digest std_snapshot_context_digest(std::string_view std_summary_context,
   return h.digest();
 }
 
-bool StdSnapshot::decode_unit(size_t snap_idx, const fs::path& canonical_path,
-                              Source& out_source, Module& out_module,
-                              std::vector<Span>& out_inactive_spans,
-                              StdSnapshotUnitFixups& out_fixups) const {
+bool StdSnapshot::DecodeUnit(size_t snap_idx, const fs::path& canonical_path,
+                             Source& out_source, Module& out_module,
+                             std::vector<Span>& out_inactive_spans,
+                             StdSnapshotUnitFixups& out_fixups) const {
   if (snap_idx >= units.size()) {
     return false;
   }
   const auto& u = units[snap_idx];
-  const std::string_view raw = raw_view();
+  const std::string_view raw = RawView();
   if (static_cast<size_t>(u.source_offset) + u.source_size > raw.size() ||
       static_cast<size_t>(u.blob_offset) + u.blob_size > raw.size()) {
     return false;
@@ -182,26 +182,26 @@ bool StdSnapshot::decode_unit(size_t snap_idx, const fs::path& canonical_path,
   return true;
 }
 
-std::optional<StdSnapshot> parse_std_snapshot(
+std::optional<StdSnapshot> ParseStdSnapshot(
     const Digest& secret, const Digest& expected_context_digest,
     std::string bytes, size_t max_bytes) {
-  if (bytes.size() < std_snapshot_header_bytes || bytes.size() > max_bytes) {
+  if (bytes.size() < kStdSnapshotHeaderBytes || bytes.size() > max_bytes) {
     return std::nullopt;
   }
-  if (std::memcmp(bytes.data(), std_snapshot_magic,
-                  sizeof(std_snapshot_magic)) != 0) {
+  if (std::memcmp(bytes.data(), kStdSnapshotMagic, sizeof(kStdSnapshotMagic)) !=
+      0) {
     return std::nullopt;
   }
   const uint32_t version = ReadU32LeRaw(bytes.data() + 8);
   const uint32_t flags = ReadU32LeRaw(bytes.data() + 12);
-  if (version != std_snapshot_version || flags != 0) {
+  if (version != kStdSnapshotVersion || flags != 0) {
     return std::nullopt;
   }
   Digest recorded_mac{};
   std::memcpy(recorded_mac.data(), bytes.data() + 16, hash_size);
   const std::string_view header16(bytes.data(), 16);
-  const std::string_view payload(bytes.data() + std_snapshot_header_bytes,
-                                 bytes.size() - std_snapshot_header_bytes);
+  const std::string_view payload(bytes.data() + kStdSnapshotHeaderBytes,
+                                 bytes.size() - kStdSnapshotHeaderBytes);
   // Authenticate entire header + payload in constant time BEFORE parsing any
   // payload byte!
   const Digest computed_mac = ComputeSnapshotMac(secret, header16, payload);
@@ -227,10 +227,10 @@ std::optional<StdSnapshot> parse_std_snapshot(
   }
   snap.prog_offset = r.ReadU32();
   snap.prog_size = r.ReadU32();
-  const size_t unit_count = r.Count(std_snapshot_max_units, 32);
+  const size_t unit_count = r.Count(kStdSnapshotMaxUnits, 32);
   if (r.failed_ ||
       static_cast<uint64_t>(snap.prog_offset) + snap.prog_size > bytes.size() ||
-      snap.prog_offset < std_snapshot_header_bytes) {
+      snap.prog_offset < kStdSnapshotHeaderBytes) {
     return std::nullopt;
   }
   snap.units.resize(unit_count);
@@ -242,7 +242,7 @@ std::optional<StdSnapshot> parse_std_snapshot(
     if (!ReadSourceStamp(r, u)) {
       return std::nullopt;
     }
-    const size_t dep_n = r.Count(std_snapshot_max_units, 1);
+    const size_t dep_n = r.Count(kStdSnapshotMaxUnits, 1);
     if (r.failed_) {
       return std::nullopt;
     }
@@ -255,8 +255,8 @@ std::optional<StdSnapshot> parse_std_snapshot(
     u.blob_offset = r.ReadU32();
     u.blob_size = r.ReadU32();
     if (r.failed_ || u.module_name.empty() ||
-        u.source_offset < std_snapshot_header_bytes ||
-        u.blob_offset < std_snapshot_header_bytes ||
+        u.source_offset < kStdSnapshotHeaderBytes ||
+        u.blob_offset < kStdSnapshotHeaderBytes ||
         static_cast<uint64_t>(u.source_offset) + u.source_size > bytes.size() ||
         static_cast<uint64_t>(u.blob_offset) + u.blob_size > bytes.size()) {
       return std::nullopt;
@@ -269,7 +269,7 @@ std::optional<StdSnapshot> parse_std_snapshot(
       return std::nullopt;
     }
   }
-  const size_t route_count = r.Count(std_snapshot_max_export_routes, 16);
+  const size_t route_count = r.Count(kStdSnapshotMaxExportRoutes, 16);
   if (r.failed_) {
     return std::nullopt;
   }
@@ -288,7 +288,7 @@ std::optional<StdSnapshot> parse_std_snapshot(
         !snap.by_module_name.contains(route.target_module)) {
       return std::nullopt;
     }
-    const size_t hop_n = r.Count(std_snapshot_max_export_hops, 48);
+    const size_t hop_n = r.Count(kStdSnapshotMaxExportHops, 48);
     if (r.failed_ || hop_n == 0) {
       return std::nullopt;
     }
@@ -342,12 +342,11 @@ std::optional<StdSnapshot> parse_std_snapshot(
   return snap;
 }
 
-bool verify_std_snapshot_file_fresh(const Digest& expected_blake3,
-                                    const FileStatMeta& expected_stat,
-                                    uint32_t expected_size,
-                                    int64_t stored_at_ns,
-                                    const fs::path& full_path, int64_t now_ns,
-                                    FileStatMeta& out_stat) {
+bool VerifyStdSnapshotFileFresh(const Digest& expected_blake3,
+                                const FileStatMeta& expected_stat,
+                                uint32_t expected_size, int64_t stored_at_ns,
+                                const fs::path& full_path, int64_t now_ns,
+                                FileStatMeta& out_stat) {
   const auto st = QueryFileStat(full_path);
   if (!st) {
     return false;
@@ -373,12 +372,12 @@ bool verify_std_snapshot_file_fresh(const Digest& expected_blake3,
   return DigestEqual(h.digest(), expected_blake3);
 }
 
-bool verify_std_snapshot_unit_fresh(const StdSnapshotUnitIndex& entry,
-                                    const fs::path& full_path, int64_t now_ns,
-                                    FileStatMeta& out_stat) {
-  return verify_std_snapshot_file_fresh(entry.source_blake3, entry.stat,
-                                        entry.source_size, entry.stored_at_ns,
-                                        full_path, now_ns, out_stat);
+bool VerifyStdSnapshotUnitFresh(const StdSnapshotUnitIndex& entry,
+                                const fs::path& full_path, int64_t now_ns,
+                                FileStatMeta& out_stat) {
+  return VerifyStdSnapshotFileFresh(entry.source_blake3, entry.stat,
+                                    entry.source_size, entry.stored_at_ns,
+                                    full_path, now_ns, out_stat);
 }
 
 }  // namespace crux

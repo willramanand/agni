@@ -57,8 +57,8 @@ using snapshot_internal::RawProgramEntry;
 using snapshot_internal::ResolveUnitFn;
 using snapshot_internal::ValidExportRelPath;
 
-bool attach_std_async_poll(Program& program,
-                           StdSnapshotUnitFixups::AsyncFnFixup& fixup) {
+bool AttachStdAsyncPoll(Program& program,
+                        StdSnapshotUnitFixups::AsyncFnFixup& fixup) {
   if (!fixup.fn || !fixup.poll || !fixup.fn->async_function ||
       fixup.fn->async_poll) {
     return false;
@@ -216,7 +216,7 @@ size_t HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot,
   for (size_t i = 0; i < program.units.size(); ++i) {
     const auto& u = *program.units[i];
     if (u.snapshot_hydrated && is_target_unit(i, u)) {
-      if (u.module.name.empty() || !snapshot.find_module(u.module.name)) {
+      if (u.module.name.empty() || !snapshot.FindModule(u.module.name)) {
         return abort_all();
       }
       live_by_mod.emplace(u.module.name, i);
@@ -308,7 +308,7 @@ size_t HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot,
     }
     for (auto& a : hydration->unit_fixups[i]->async_fns) {
       Function* fn_ptr = a.fn;
-      if (!attach_std_async_poll(program, a)) {
+      if (!AttachStdAsyncPoll(program, a)) {
         return abort_all();
       }
       undo_steps.emplace_back([fn_ptr]() { fn_ptr->async_poll = nullptr; });
@@ -522,7 +522,7 @@ size_t HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot,
     pt_ptr = static_cast<const ProgramTablesBlob*>(
         snapshot.decoded_prog_tables.get());
   } else {
-    const std::string_view raw = snapshot.raw_view();
+    const std::string_view raw = snapshot.RawView();
     if (static_cast<size_t>(snapshot.prog_offset) + snapshot.prog_size >
         raw.size()) {
       return abort_all();
@@ -1114,12 +1114,12 @@ size_t HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot,
 
 }  // namespace
 
-size_t hydrate_std_snapshot_program(Program& program,
-                                    const StdSnapshot& snapshot) {
+size_t HydrateStdSnapshotProgram(Program& program,
+                                 const StdSnapshot& snapshot) {
   return HydrateSnapshotImpl(program, snapshot, {}, false);
 }
 
-size_t hydrate_package_snapshot_program(
+size_t HydratePackageSnapshotProgram(
     Program& program, const PackageSnapshot& snapshot,
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>&
         upstream_states,
@@ -1142,7 +1142,7 @@ size_t hydrate_package_snapshot_program(
                              true);
 }
 
-bool hydrate_package_snapshot_units(
+bool HydratePackageSnapshotUnits(
     const PackageSnapshot& snapshot, const fs::path& package_root,
     Program& program,
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>&
@@ -1152,8 +1152,8 @@ bool hydrate_package_snapshot_units(
   const auto& std_root = shipped_std_root();
   if (snapshot.package_id.empty() || snapshot.bundle.units.empty() ||
       std_root.empty() ||
-      !package_inputs_fresh(snapshot, std_root, package_root, now_ns,
-                            verified_std)) {
+      !PackageInputsFresh(snapshot, std_root, package_root, now_ns,
+                          verified_std)) {
     return false;
   }
   const size_t base_units = program.units.size();
@@ -1206,7 +1206,7 @@ bool hydrate_package_snapshot_units(
                                    : (package_root / u_idx.rel_path);
     if (!package_root.empty()) {
       FileStatMeta dummy{};
-      if (!verify_std_snapshot_unit_fresh(u_idx, full_path, now_ns, dummy)) {
+      if (!VerifyStdSnapshotUnitFresh(u_idx, full_path, now_ns, dummy)) {
         return rollback();
       }
     }
@@ -1219,8 +1219,8 @@ bool hydrate_package_snapshot_units(
     unit->snapshot_hydrated = true;
 
     StdSnapshotUnitFixups fixups;
-    if (!snapshot.bundle.decode_unit(si, full_path, *unit->source, unit->module,
-                                     unit->inactive_spans, fixups)) {
+    if (!snapshot.bundle.DecodeUnit(si, full_path, *unit->source, unit->module,
+                                    unit->inactive_spans, fixups)) {
       return rollback();
     }
     const size_t new_idx = program.units.size();
@@ -1255,7 +1255,7 @@ bool hydrate_package_snapshot_units(
     }
     vis[si] = 1;
     for (const auto& dep_mod : snapshot.bundle.units[si].dep_modules) {
-      if (const auto s_opt = snapshot.bundle.find_module(dep_mod)) {
+      if (const auto s_opt = snapshot.bundle.FindModule(dep_mod)) {
         if (!self(self, *s_opt)) {
           return false;
         }
@@ -1272,7 +1272,7 @@ bool hydrate_package_snapshot_units(
   }
 
   program.snapshot_hydration = std::move(hydration);
-  const size_t hydrated = hydrate_package_snapshot_program(
+  const size_t hydrated = HydratePackageSnapshotProgram(
       program, snapshot, upstream_states, require_surface_match);
   if (hydrated != snapshot.bundle.units.size()) {
     return rollback();

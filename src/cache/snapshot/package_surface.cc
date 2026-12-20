@@ -467,7 +467,7 @@ void ScanAstDeps(
   }
 }
 
-// Reachability collector for `compute_package_split_surface`: collects private
+// Reachability collector for `ComputePackageSplitSurface`: collects private
 // types, constants, and private inline/generic callees referenced by exported
 // types, field defaults, or inline/generic/const bodies of `package_id`.
 struct PkgReachState {
@@ -704,8 +704,8 @@ void PkgReachState::MarkStmt(const Stmt& s) {
 
 }  // namespace
 
-SplitSurfaceHash compute_package_split_surface(const Program& program,
-                                               std::string_view package_id) {
+SplitSurfaceHash ComputePackageSplitSurface(const Program& program,
+                                            std::string_view package_id) {
   std::unordered_set<size_t> owned_set;
   std::vector<size_t> owned_indices;
   for (size_t i = 0; i < program.units.size(); ++i) {
@@ -1177,8 +1177,7 @@ SplitSurfaceHash compute_package_split_surface(const Program& program,
                                     inline_bytes);
 }
 
-bool package_has_replace_bit(const Program& program,
-                             std::string_view package_id) {
+bool PackageHasReplaceBit(const Program& program, std::string_view package_id) {
   for (const auto& u : program.units) {
     if (!u || u->shipped_std || u->package_id != package_id) {
       continue;
@@ -1196,7 +1195,7 @@ bool package_has_replace_bit(const Program& program,
   return false;
 }
 
-std::optional<std::vector<PackageSnapshotDep>> compute_package_snapshot_deps(
+std::optional<std::vector<PackageSnapshotDep>> ComputePackageSnapshotDeps(
     const Program& program, std::string_view package_id,
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>&
         upstream_states,
