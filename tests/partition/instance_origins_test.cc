@@ -77,6 +77,27 @@ int main() try {
   if (classify()[0]) {
     throw std::runtime_error("unknown nominal argument classified as standard");
   }
+  inst.args_of_[2].clear();
+  AddCall(*partition.instances[6], "crux_rt_probe");
+  if (!classify()[6]) {
+    throw std::runtime_error("runtime symbol rejected");
+  }
+  auto& cast = *partition.instances[6]->body->expr;
+  cast.kind = crux::Expr::Cast;
+  cast.cast_type = crux::Type{"i32"};
+  cast.link_name = "crux_vt$example";
+  cast.field_names = {"", "fn3"};
+  if (!classify()[6]) {
+    throw std::runtime_error("resolved standard vtable slot rejected");
+  }
+  cast.field_names = {"fn4"};
+  if (classify()[6]) {
+    throw std::runtime_error("user vtable slot classified as standard");
+  }
+  cast.field_names = {"crux_rt_probe"};
+  if (classify()[6]) {
+    throw std::runtime_error("runtime symbol accepted as a vtable slot");
+  }
   return 0;
 } catch (const std::exception& e) {
   std::fprintf(stderr, "%s\n", e.what());
