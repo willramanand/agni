@@ -142,6 +142,7 @@
 #include "sema/passes/annotation_declarations.h"
 #include "sema/passes/body_signatures.h"
 #include "sema/passes/declare.h"
+#include "sema/passes/SignatureBounds.hpp"
 #include "sema/passes/GlobalSignatures.hpp"
 #include "sema/passes/FunctionSignatures.hpp"
 #include "sema/passes/InterfaceSignatures.hpp"
@@ -19532,11 +19533,7 @@ class Phases {
     // Resolve all signatures before bodies, including forward-declared value types.
     void signatures() {
         program.checking_phase = Program::phase_signatures;
-        program.instance_bounds_ready = false;
-        program.instance_bound_checks.clear();
-        program.alias_bound_checks.clear();
-        program.deferred_copy.clear();
-        program.deferred_bounds.clear();
+        BeginSignatureBounds(program);
         ResolveTemplateBounds(program, phase_units, recovery_);
         // RF2.d.7 (F-048): module aliases resolve after the template bounds above (dependencies
         // first, as constants did).
@@ -19594,39 +19591,7 @@ class Phases {
                 BindImportedStatics(program, unit, checkers[index]->Symbols());
             }
         }
-        ReprojectInstanceFields(program);
-        // D478: every conformance is known now; instances written before it check their bounds.
-        program.instance_bounds_ready = true;
-        auto pending = std::move(program.instance_bound_checks);
-        program.instance_bound_checks.clear();
-        for (auto& [name, use, span] : pending) {
-            const Structure* s = nullptr;
-            const Enumeration* e = nullptr;
-            if (auto found = program.structures->find(name); found != program.structures->end()) {
-                s = found->second;
-            } else if (auto en = program.enumerations->find(name);
-                       en != program.enumerations->end()) {
-                e = en->second;
-            }
-            const auto* generic = s ? static_cast<const void*>(s->instance_of)
-                                    : (e ? static_cast<const void*>(e->instance_of) : nullptr);
-            if (!generic) {
-                continue; // the instance failed to make (already reported)
-            }
-            recover(*use->source, [&] {
-                CheckInstanceBounds(program,
-                                      s ? s->instance_of->generics : e->instance_of->generics,
-                                      s ? s->instance_args : e->instance_args,
-                                      s ? s->instance_of->name : e->instance_of->name, *use, span);
-            });
-        }
-        auto pending_aliases = std::move(program.alias_bound_checks);
-        program.alias_bound_checks.clear();
-        for (auto& [alias, args, use, span] : pending_aliases) {
-            recover(*use->source, [&] {
-                CheckInstanceBounds(program, alias->generics, args, alias->name, *use, span);
-            });
-        }
+        ResolvePendingSignatureBounds(program);
     }
     RequirementMatcher requirements_{program};
     AssociatedChecks associated_checks_;
