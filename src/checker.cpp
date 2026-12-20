@@ -22,6 +22,7 @@
 #include "hash.hpp"
 #include "import_insertion.hpp"
 #include "ir/data_layout.h"
+#include "ir/type_storage.h"
 #include "language/builtin_roles.h"
 #include "language/capabilities.h"
 #include "language/lang_items.h"
@@ -8003,74 +8004,6 @@ struct Binding {
     // PF1.c (P-007): a composite constant (array / struct literal); each use = a copy of it.
     const Constant* composite = nullptr;
 };
-// Struct layout arithmetic, saturating just above the storage limit (no overflow).
-constexpr uint64_t saturated_size = storage_limit + 1;
-// Returns the field's offset (--emit-layout reports it from this one rule).
-uint64_t append_field(StorageLayout& record, StorageLayout field) {
-    // Alignment is at least 1 for every layout; the floor keeps the division total.
-    const auto align = std::max<uint64_t>(field.align, 1);
-    auto offset = (record.size + align - 1) / align * align;
-    record.size = std::min(saturated_size, offset + field.size);
-    record.align = std::max(record.align, align);
-    return offset;
-}
-StorageLayout finish_record(StorageLayout record) {
-    record.size = (record.size + record.align - 1) / record.align * record.align;
-    return record;
-}
-// Storage of a type from the storage of its parts (`part` lays out an element / error);
-// `nominal` lays out a named struct or enum.
-template <typename Part, typename Nominal>
-StorageLayout layout_step(const Type& type, const Part& part, const Nominal& nominal) {
-    if (type.form == Type::Result) {
-        StorageLayout out{4, 4};
-        append_field(out, part(*type.element));
-        append_field(out, part(*type.error));
-        return finish_record(out);
-    }
-    if (type.slice() || type.interface_reference() || is_owned_interface(type)) {
-        return {16, 8}; // R4d d1: an interface reference or owned interface = {data, vtable}
-    }
-    if (type.reference() || type.form == Type::Owner || type.pointer() || type.fn_pointer() ||
-        type.null_niche()) {
-        return {8, 8}; // H4.2c (D889): `T*?` = one pointer word, None = null
-    }
-    if (type.form == Type::Array) {
-        if (type.length == Type::unsized) {
-            return {};
-        }
-        auto element = part(*type.element);
-        auto size = element.size != 0 && type.length > saturated_size / element.size
-                        ? saturated_size
-                        : element.size * type.length;
-        return {size, element.align};
-    }
-    if (type.form == Type::Optional) {
-        StorageLayout out{1, 1};
-        append_field(out, part(*type.element));
-        return finish_record(out);
-    }
-    if (type.name == "void" || type.name.empty() || type.form == Type::Parameter ||
-        type.form == Type::Interface) {
-        // A type parameter's storage is its instance's (D115: never lowered); an interface
-        // leaf exists only behind `&I` (R4d d1).
-        return {};
-    }
-    if (auto bits = static_cast<uint64_t>(type.bits())) {
-        auto bytes = (bits + 7) / 8;
-        return {bytes, bytes};
-    }
-    if (type.simd()) {
-        // H7.3 (D-H7.2, D903): `<N x T>` = N * size(T) rounded up to a power of two, aligned
-        // to that size (x86-64 / riscv64 C ABI; aarch64's 16-byte cap waits for H7.0b).
-        return simd_layout(type);
-    }
-    return nominal(type);
-}
-template <typename Nominal> StorageLayout layout_with(const Type& type, const Nominal& nominal) {
-    return layout_step(
-        type, [&](const Type& child) { return layout_with(child, nominal); }, nominal);
-}
 } // namespace
 // R8.1: a generic instance's clone forms `T fails E` shapes nothing spelled (`JoinHandle<bool>
 // fails i32` from `R fails i32`); lowering matches on them, so make the enum on demand.
@@ -8591,17 +8524,17 @@ Measured measure_layout(Program& program, std::set<std::string>& active, const T
     if (type.form == Type::Optional && !type.null_niche()) { // H4.2c: a niche `T*?` is a word
         auto [inner, depth] = measure_layout(program, active, *type.element, source, span);
         StorageLayout out{1, 1};
-        append_field(out, inner);
-        return check({finish_record(out), depth + 1});
+        layout::AppendField(out, inner);
+        return check({layout::FinishRecord(out), depth + 1});
     }
     if (type.bits() || type.form == Type::Owner || type.reference() || type.pointer() ||
         type.fn_pointer() || type.null_niche() || type.form == Type::Parameter || type.simd()) {
-        return {layout_with(type, [](const Type&) { return StorageLayout{}; }), 0};
+        return {layout::LayoutWith(type, [](const Type&) { return StorageLayout{}; }), 0};
     }
     if (type.form == Type::Array) {
         auto [inner, depth] = measure_layout(program, active, *type.element, source, span);
-        auto size = inner.size != 0 && type.length > saturated_size / inner.size
-                        ? saturated_size
+        auto size = inner.size != 0 && type.length > layout::kSaturatedSize / inner.size
+                        ? layout::kSaturatedSize
                         : inner.size * type.length;
         return check({{size, inner.align}, depth + 1});
     }
@@ -8643,7 +8576,7 @@ Measured measure_layout(Program& program, std::set<std::string>& active, const T
             own.push_back(
                 owner ? layout::FieldLayout(inner, *owner, field, *program.target)
                       : layout::FieldAligned(inner, layout::RecordAlignment(field.annotations)));
-            append_field(out, own.back());
+            layout::AppendField(out, own.back());
             depth = std::max(depth, field_depth + 1);
             check({out, depth});
         }
@@ -8651,7 +8584,7 @@ Measured measure_layout(Program& program, std::set<std::string>& active, const T
         if (owner && layout::HasBitfields(*owner)) {
             return layout::CStructPlaces(*owner, own, *program.target).whole;
         }
-        return finish_record(out);
+        return layout::FinishRecord(out);
     };
     StorageLayout result;
     if (type.traits && type.traits->enumeration) {
@@ -8664,10 +8597,10 @@ Measured measure_layout(Program& program, std::set<std::string>& active, const T
         } else {
             result = {4, 4};
             for (const auto& variant : en.variants) {
-                append_field(result, record(variant.fields, nullptr));
+                layout::AppendField(result, record(variant.fields, nullptr));
                 check({result, depth});
             }
-            result = finish_record(result);
+            result = layout::FinishRecord(result);
         }
     } else {
         const auto& structure = *program.structures->at(type.name);
@@ -8795,39 +8728,6 @@ void remeasure_async_frames(Program& program, const std::vector<const Structure*
             measure_layout(program, active, *type, *source, span);
         }
     }
-}
-StorageLayout storage_layout(const Program& program, const Type& type) {
-    return layout_with(type,
-                       [&](const Type& named) { return program.nominal_layouts->at(named.name); });
-}
-RecordLayout record_layout(const Program& program, const Structure& structure) {
-    RecordLayout out;
-    out.whole = program.nominal_layouts->at(structure.type.name.str());
-    StorageLayout running;
-    std::vector<StorageLayout> owns;
-    owns.reserve(structure.fields.size());
-    for (const auto& field : structure.fields) {
-        owns.push_back(layout::FieldLayout(storage_layout(program, field.type), structure, field,
-                                            *program.target));
-    }
-    // H3.3a: bitfield records place fields by the target's C rule.
-    const bool bitfields = !structure.c_union && layout::HasBitfields(structure);
-    const auto places = bitfields ? layout::CStructPlaces(structure, owns, *program.target)
-                                  : layout::RecordPlaces{};
-    out.fields.reserve(owns.size());
-    for (size_t i = 0; i < owns.size(); ++i) {
-        RecordLayout::FieldLayout field{0, owns[i], 0, 0};
-        // A c union member sits at 0; a struct field where the engine's rule puts it.
-        field.offset = structure.c_union ? 0
-                       : bitfields       ? places.fields[i].byte_offset
-                                         : append_field(running, owns[i]);
-        if (bitfields) {
-            field.bit_offset = places.fields[i].bit_offset;
-            field.bit_width = places.fields[i].bit_width;
-        }
-        out.fields.push_back(field);
-    }
-    return out;
 }
 std::string layout_report(const Program& program) {
     std::map<std::string, std::string> records;
@@ -8963,7 +8863,7 @@ StorageLayout memoized_layout(const Program& program, const Type& type) {
     TypeFacts ephemeral;
     auto& facts = type_facts(program, type, ephemeral);
     if (!facts.layout) {
-        facts.layout = layout_step(
+        facts.layout = layout::LayoutStep(
             type, [&](const Type& child) { return memoized_layout(program, child); },
             [&](const Type& named) {
                 if (auto* ctx = active_body_ctx) {
@@ -9357,14 +9257,14 @@ bool structure_has_no_padding(const Program& program, const Structure& s) {
             if (width != 0) {
                 bits += width;
             } else {
-                bits += layout_with(field.type, nominal_size).size * 8;
+                bits += layout::LayoutWith(field.type, nominal_size).size * 8;
             }
         }
         return bits == size * 8;
     }
     uint64_t packed = 0;
     for (const auto& field : s.fields) {
-        packed += layout_with(field.type, nominal_size).size;
+        packed += layout::LayoutWith(field.type, nominal_size).size;
     }
     return size == packed;
 }

@@ -582,3 +582,5 @@ src/main.cpp,src/driver/summary_plan.cc,driver,src/driver/summary_plan.cc,5,all,
 src/main.cpp,src/driver/summary_plan.h,driver,src/driver/summary_plan.h,5,all,,predict and publish checked function bodies
 src/main.cpp,src/driver/module_load.cc,driver,src/driver/module_load.cc,5,all,,load and replay modules with stable program ownership
 src/main.cpp,src/driver/module_load.h,driver,src/driver/module_load.h,5,all,,load and replay modules with stable program ownership
+src/checker.cpp,src/ir/type_storage.h,ir,src/ir/type_storage.h,6,all,,share bounded type storage arithmetic
+src/checker.cpp,src/ir/data_layout.cc,ir,src/ir/data_layout.cc,6,all,crux_frontend,query checked storage and record offsets
