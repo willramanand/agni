@@ -73,7 +73,7 @@ class LoweringEscapesTests(unittest.TestCase):
         self.check("no lowering implementations")
 
     def test_exact_budgets_across_renames(self):
-        for name, limit in (("abi", 1), ("async", 2), ("expressions", 3), ("module", 1)):
+        for name, limit in (("abi", 1), ("async", 2), ("expressions", 3), ("DropHelpers", 1)):
             for suffix in (".cpp", ".cc"):
                 with self.subTest(name=name, suffix=suffix):
                     path = self.write(name + suffix, "Addr::assume(ptr);\n" * limit)
@@ -81,6 +81,12 @@ class LoweringEscapesTests(unittest.TestCase):
                     path.write_text("Addr::assume(ptr);\n" * (limit + 1), encoding="utf-8")
                     self.check(f"{path.name}: assume {limit + 1} exceeds the maximum {limit}")
                     path.unlink()
+
+    def test_old_module_and_nested_helpers_cannot_borrow_drop_budget(self):
+        self.write("DropHelpers.cpp", "Addr::assume(ptr);")
+        self.write("module.cc", "Addr::assume(ptr);")
+        self.write("nested/DropHelpers.cc", "Addr::assume(ptr);")
+        self.check("module.cc: escapes", "nested/DropHelpers.cc: escapes")
 
     def test_other_escape_kinds_stay_at_zero(self):
         self.write("abi.cc", "fn.constant\n(x); fn.line (text); Value{t, v};")
@@ -123,7 +129,7 @@ class LoweringEscapesTests(unittest.TestCase):
         self.assertEqual(len(self.check(report=True).splitlines()), 8)
 
     def test_suffix_aliases_cannot_duplicate_an_allowance(self):
-        for stem in ("abi", "builder", "text_sink"):
+        for stem in ("abi", "DropHelpers", "builder", "text_sink"):
             with self.subTest(stem=stem):
                 paths = [self.write(stem + suffix, "Addr::assume(ptr);") for suffix in (".cc", ".cpp")]
                 self.check(f"{stem}.cc", f"{stem}.cpp", "duplicate")

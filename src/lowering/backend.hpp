@@ -111,7 +111,7 @@ class Backend {
     // names (drop glue lowers outside any function's unit).
     std::unordered_map<size_t, Addr> drop_sources;
     size_t linear_checks = 0;
-    void linear_field_check(const Structure& structure, const Addr& object);
+    void CheckLinearFields(const Structure& structure, const Addr& object);
     // Resource type name -> its label global (`@.resource_type.N`).
     std::unordered_map<std::string, Addr, StringHash, std::equal_to<>> type_labels;
     // Names of the program's structs and enums: the Named types memory() keeps in memory.
@@ -687,8 +687,8 @@ class Backend {
     Value attempt_new(const Expr& e, const Addr& dest);
     void record_error_trace(uint32_t kind, size_t offset);
 
-    // module.cpp: drop helper synthesis.
-    void emit_drop(const Type& type);
+    // DropHelpers.cpp: drop helper synthesis.
+    void EmitDrop(const Type& type);
 
     struct DefinitionState;
     void DeclareInputs(DefinitionState& state);

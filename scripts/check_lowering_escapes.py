@@ -41,7 +41,7 @@ MAXIMUM = {
     "expressions.cpp": {"assume": 3},
     "function_state.cpp": {},
     # Assume: an Owner's payload in its drop helper.
-    "module.cpp": {"assume": 1},
+    "DropHelpers.cpp": {"assume": 1},
     "statements.cpp": {},
     "types.cpp": {},
 }

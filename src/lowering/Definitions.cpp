@@ -250,7 +250,7 @@ void Backend::DrainDefinitions(DefinitionState& state)
             // Emitting a child helper can grow the queue.
             state.m_CurrentDepth = 0;
             auto type = drop_types[drops++];
-            emit_drop(type);
+            EmitDrop(type);
             continue;
         }
         if (functionThunksDone < fn_thunk_queue.size())

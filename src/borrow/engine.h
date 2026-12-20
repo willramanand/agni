@@ -1218,7 +1218,7 @@ class BorrowChecker {
   // an A miss.
   void after_addressed_miss() { addressed_misses = 1; }
   // D1092: a consuming method runs self's destructor on exit. Only its
-  // directly guarded optional fields may remain then (linear_field_check
+  // directly guarded optional fields may remain then (CheckLinearFields
   // traps if one is still set). Keep these paths live during the body,
   // including at overwrites and cancellation points.
   bool released_by_self_drop(int id, const Local& local) const;
