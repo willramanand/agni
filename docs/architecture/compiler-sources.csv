@@ -1149,3 +1149,5 @@ src/checker.cpp,src/sema/passes/RuntimeSignatures.hpp,sema,src/sema/passes/Runti
 src/checker.cpp,src/sema/passes/RuntimeSignatures.cpp,sema,src/sema/passes/RuntimeSignatures.cpp,6,all,crux_frontend,validate runtime roles and scope entry callbacks and prepare declared store plans
 src/checker.cpp,src/sema/passes/MethodSignatures.hpp,sema,src/sema/passes/MethodSignatures.hpp,6,all,,resolve destructor and method targets and validate receiver types
 src/checker.cpp,src/sema/passes/MethodSignatures.cpp,sema,src/sema/passes/MethodSignatures.cpp,6,all,crux_frontend,resolve destructor and method targets and validate receiver types
+src/checker.cpp,src/sema/passes/FunctionSignatures.hpp,sema,src/sema/passes/FunctionSignatures.hpp,6,all,,resolve statement targets and function signatures including lexical binders and synthesized defaults
+src/checker.cpp,src/sema/passes/FunctionSignatures.cpp,sema,src/sema/passes/FunctionSignatures.cpp,6,all,crux_frontend,resolve statement targets and function signatures including lexical binders and synthesized defaults

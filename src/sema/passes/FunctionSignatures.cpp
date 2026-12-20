@@ -1,0 +1,213 @@
+#include "sema/passes/FunctionSignatures.hpp"
+
+#include <string>
+#include <vector>
+
+#include "diagnostic_rules.hpp"
+#include "diagnostics/stop.h"
+#include "language/builtin_roles.h"
+#include "language/lang_items.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/generic_param.h"
+#include "model/module.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "sema/body/AsyncOperations.hpp"
+#include "sema/body/borrowed_results.h"
+#include "sema/conformance/Targets.hpp"
+#include "sema/generics/bounds.h"
+#include "sema/generics/type_parameters.h"
+#include "sema/passes/c_signatures.h"
+#include "sema/passes/declaration_recovery.h"
+#include "sema/passes/deprecation.h"
+#include "sema/passes/deprecation_scope.h"
+#include "sema/passes/MethodSignatures.hpp"
+#include "sema/passes/ResultBorrows.hpp"
+#include "sema/passes/RuntimeSignatures.hpp"
+#include "sema/passes/signatures.h"
+#include "sema/types/facts.h"
+#include "sema/types/resolve.h"
+#include "source/source_file.h"
+
+namespace crux
+{
+
+void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery& recovery,
+                               LexicalBinders& lexicalBinders, bool prepareOperations)
+{
+    // Impl targets first: their methods' signatures need the implementing type.
+    for (auto& impl : unit.module.statement_records)
+    {
+        recovery.Check(*unit.source, impl,
+                       [&]
+                       {
+                           impl.resolved_target = ResolveStatementTarget(program, unit, impl);
+                       });
+    }
+    auto resolveFunction = [&](Function& f)
+    {
+        recovery.Check(
+            *unit.source, f,
+            [&]
+            {
+                const DeprecatedSuppressGuard fn_dep(FindDeprecation(f.annotations).has_value());
+                const void* sig_owner = nullptr;
+                if (const auto dot = f.conformance_statement ? f.name.rfind('.') : f.name.find('.');
+                    dot != std::string::npos && !f.default_body_template)
+                {
+                    const std::string key = unit.module.name + '.' + f.name.substr(0, dot);
+                    if (auto st = program.structures->find(key); st != program.structures->end())
+                    {
+                        sig_owner = st->second;
+                    }
+                    else if (auto en = program.enumerations->find(key); en != program.enumerations->end())
+                    {
+                        sig_owner = en->second;
+                    }
+                }
+                const DeprecatedOwnerGuard owner_guard(sig_owner);
+                const auto binding = f.generics.empty() ? lexicalBinders.end() : lexicalBinders.find(&f);
+                const auto* parent = binding == lexicalBinders.end() ? nullptr : binding->second.parent;
+                if (parent)
+                {
+                    // The parser emits parents first. A failed bound has no
+                    // usable resolution. Other signature errors do not affect
+                    // the binder or prevent a literal's own diagnostics.
+                    if (!lexicalBinders.at(parent).bounds_ready)
+                    {
+                        throw Poisoned{};
+                    }
+                    f.generics = parent->generics;
+                }
+                const TypeParameters scope(program, f);
+                if (!parent)
+                {
+                    ResolveBounds(program, unit, f.generics, BoundSite::kFunction);
+                }
+                if (binding != lexicalBinders.end())
+                {
+                    binding->second.bounds_ready = true;
+                }
+                std::vector<Type> written;
+                if (f.c_abi != Function::CAbi::None)
+                {
+                    for (const auto& parameter : f.parameters)
+                    {
+                        written.push_back(parameter.type);
+                    }
+                    written.push_back(f.result);
+                }
+                for (auto& parameter : f.parameters)
+                {
+                    if (f.closure && parameter.type.form == Type::Named && parameter.type.name.empty())
+                    {
+                        continue;
+                    }
+                    parameter.type = ResolveType(program, unit, parameter.type, parameter.span);
+                    if (parameter.type.name == "void")
+                    {
+                        unit.source->fail("E0102", "parameters cannot have type void", parameter.span);
+                    }
+                    if (ReferencesBorrowing(parameter.type) &&
+                        !(parameter.type.reference() && !ReferencesBorrowing(*parameter.type.element)))
+                    {
+                        diagnostic_rules::fail(*unit.source, diagnostic_rules::nested_parameter, parameter.span,
+                                               "a reference to a ref struct is supported only as a whole "
+                                               "parameter type",
+                                               "declare-parameter",
+                                               "The checker cannot track inner loans through this wrapper. "
+                                               "Pass a reference to the record as a separate parameter.",
+                                               parameter.name,
+                                               {{"declaration", parameter.span,
+                                                 "this parameter nests a reference to a value carrying "
+                                                 "borrows"}});
+                    }
+                }
+                // H2.1d: `never` is a result marker only, not a type (spec 7).
+                if (f.result.form == Type::Named && f.result.name == "never" && !f.result.args)
+                {
+                    f.never_result = true;
+                    f.result = canonical_type("void");
+                }
+                else if (f.closure && f.result.form == Type::Named && f.result.name.empty())
+                {
+                    // Omitted block closure result type: filled at literal use site.
+                }
+                else
+                {
+                    f.result = ResolveType(program, unit, f.result, f.span);
+                }
+                // LC5 (D1032 / D1034): sealed FreshLoan / CarriedView results carry the
+                // referent's loans without needing a named-module special case.
+                const auto contract = program.contract_role(f);
+                const bool sealed_carrier =
+                    contract == ContractRole::FreshLoan || contract == ContractRole::CarriedView ||
+                    (contract == ContractRole::StaticEmptySlice && f.result.form == Type::SharedReference &&
+                     f.result.slice()) ||
+                    (program.builtin_family(f) == BuiltinFamily::Meta && f.name.starts_with("Field."));
+                bool has_borrowed_input = false;
+                for (const auto& parameter : f.parameters)
+                {
+                    if (parameter.type.contains_borrow())
+                    {
+                        has_borrowed_input = true;
+                        break;
+                    }
+                }
+                const bool static_slice_result =
+                    !has_borrowed_input && f.result.slice() && !ReferencesBorrowing(*f.result.element);
+                if (ReferencesBorrowing(f.result) && !sealed_carrier && !static_slice_result &&
+                    !IsDeferredParamRefResult(f) &&
+                    !(f.result.form == Type::SharedReference && f.result.element->form == Type::Named &&
+                      f.result.element->ref_struct() && !TupleStructure(program, *f.result.element)))
+                {
+                    diagnostic_rules::fail(*unit.source, diagnostic_rules::nested_result, f.span,
+                                           "only a top-level shared reference to a ref struct or ref enum can "
+                                           "be "
+                                           "returned",
+                                           "declare-result",
+                                           "The checker cannot track nested loans in this result. Return the "
+                                           "borrowed record by value or a direct shared reference with only "
+                                           "shared loans.",
+                                           {},
+                                           {{"contract", diagnostic_rules::signature(f),
+                                             "this result requires tracking a reference carrying other "
+                                             "loans"}});
+                }
+                CheckClosureParameters(program, *unit.source, f);
+                ValidateCallerParameters(program, *unit.source, f.parameters, f.c_abi != Function::CAbi::None);
+                if (f.c_abi != Function::CAbi::None)
+                {
+                    CheckCSignature(program, unit, f, written);
+                }
+                if (!f.destructor_target.empty())
+                {
+                    ResolveDestructor(program, unit, f);
+                    return;
+                }
+                ResolveMethod(program, unit, f);
+                ResolveRuntimeSignature(program, unit, f, contract);
+                ResolveResultBorrows(program, *unit.source, f, contract);
+            });
+    };
+    for (auto& f : unit.module.functions)
+    {
+        resolveFunction(f);
+    }
+    CheckScopeEntries(program, unit);
+    for (auto& fp : unit.module.synthesized_methods)
+    {
+        if (fp->default_body_template)
+        {
+            resolveFunction(*fp);
+            if (fp->async_function && prepareOperations)
+            {
+                EnsureAsyncOperation(program, unit, *unit.source, *fp);
+            }
+        }
+    }
+}
+
+} // namespace crux
