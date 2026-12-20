@@ -112,7 +112,7 @@ target_compile_options(agni_ast_arena PRIVATE -Wall -Wextra -Wconversion -Wshado
 add_library(agni_cache_key STATIC src/cache/key_file.cc)
 target_include_directories(agni_cache_key PUBLIC src)
 target_link_libraries(agni_cache_key PRIVATE agni_platform)
-target_compile_features(agni_cache_key PRIVATE cxx_std_23)
+target_compile_features(agni_cache_key PUBLIC cxx_std_23)
 set_target_properties(agni_cache_key PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_cache_key PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 if(WIN32)

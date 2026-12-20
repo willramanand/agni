@@ -439,7 +439,8 @@ bool RemoveTreeOrWarn(const std::filesystem::path& path) {
 namespace {
 enum class Entry { kMissing, kPlain, kLink };
 // The entry itself, never what it points at.
-Entry InspectEntry(const std::filesystem::path& path) {
+std::expected<Entry, std::string> InspectEntry(
+    const std::filesystem::path& path) {
 #ifdef _WIN32
   const DWORD attributes = GetFileAttributesW(path.c_str());
   if (attributes == INVALID_FILE_ATTRIBUTES) {
@@ -447,8 +448,8 @@ Entry InspectEntry(const std::filesystem::path& path) {
     if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND) {
       return Entry::kMissing;
     }
-    throw std::runtime_error("cannot inspect " + path.string() + " (error " +
-                             std::to_string(code) + ")");
+    return std::unexpected("cannot inspect " + path.string() + " (error " +
+                           std::to_string(code) + ")");
   }
   if (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
     return Entry::kPlain;
@@ -471,8 +472,8 @@ Entry InspectEntry(const std::filesystem::path& path) {
     if (errno == ENOENT) {
       return Entry::kMissing;
     }
-    throw std::runtime_error("cannot inspect " + path.string() + ": " +
-                             std::strerror(errno));
+    return std::unexpected("cannot inspect " + path.string() + ": " +
+                           std::strerror(errno));
   }
   return S_ISLNK(entry.st_mode) ? Entry::kLink : Entry::kPlain;
 #endif
@@ -487,7 +488,11 @@ std::expected<void, std::string> TryRequireNoLinks(
       continue;
     }
     at = at.empty() ? component : at / component;
-    switch (InspectEntry(at)) {
+    const auto entry = InspectEntry(at);
+    if (!entry) {
+      return std::unexpected(entry.error());
+    }
+    switch (*entry) {
       case Entry::kMissing:
         return {};
       case Entry::kLink:

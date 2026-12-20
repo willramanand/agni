@@ -670,47 +670,46 @@ void StdlibCache::TrimImpl(uint64_t max_bytes, unsigned lock_wait_ms) const {
     g.files.emplace_back(file, sz);
     total_bytes += sz;
   };
+  const fs::directory_iterator dir_end;
   std::error_code ec;
   for (const char* sharded : {"obj", "copy"}) {
     const fs::path top = root_ / sharded;
+    ec.clear();
     if (!fs::is_directory(fs::symlink_status(top, ec)) || ec) {
       continue;
     }
-    for (const auto& shard_entry : fs::directory_iterator(top, ec)) {
-      if (ec) {
-        break;
-      }
-      if (!fs::is_directory(fs::symlink_status(shard_entry.path(), ec)) ||
-          ec) {
+    for (fs::directory_iterator shard_it(top, ec); !ec && shard_it != dir_end;
+         shard_it.increment(ec)) {
+      std::error_code shard_ec;
+      const fs::path shard_path = shard_it->path();
+      if (!fs::is_directory(fs::symlink_status(shard_path, shard_ec)) ||
+          shard_ec) {
         continue;
       }
-      const std::string shard_name = shard_entry.path().filename().string();
-      for (const auto& f : fs::directory_iterator(shard_entry.path(), ec)) {
-        if (ec) {
-          break;
-        }
+      const std::string shard_name = shard_path.filename().string();
+      std::error_code inner_ec;
+      for (fs::directory_iterator file_it(shard_path, inner_ec);
+           !inner_ec && file_it != dir_end; file_it.increment(inner_ec)) {
         const std::string key = std::string(sharded) + "/" + shard_name + "/" +
-                                f.path().stem().string();
-        scan_file(f.path(), key);
+                                file_it->path().stem().string();
+        scan_file(file_it->path(), key);
       }
     }
   }
   const fs::path sum_dir = root_ / "summary";
+  ec.clear();
   if (fs::is_directory(fs::symlink_status(sum_dir, ec)) && !ec) {
-    for (const auto& f : fs::directory_iterator(sum_dir, ec)) {
-      if (ec) {
-        break;
-      }
-      scan_file(f.path(), "summary/" + f.path().stem().string());
+    for (fs::directory_iterator file_it(sum_dir, ec); !ec && file_it != dir_end;
+         file_it.increment(ec)) {
+      scan_file(file_it->path(), "summary/" + file_it->path().stem().string());
     }
   }
   const fs::path snap_dir = root_ / "snapshot";
+  ec.clear();
   if (fs::is_directory(fs::symlink_status(snap_dir, ec)) && !ec) {
-    for (const auto& f : fs::directory_iterator(snap_dir, ec)) {
-      if (ec) {
-        break;
-      }
-      scan_file(f.path(), "snapshot/" + f.path().stem().string());
+    for (fs::directory_iterator file_it(snap_dir, ec);
+         !ec && file_it != dir_end; file_it.increment(ec)) {
+      scan_file(file_it->path(), "snapshot/" + file_it->path().stem().string());
     }
   }
   if (total_bytes > max_bytes) {
