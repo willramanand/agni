@@ -273,6 +273,12 @@ target_compile_options(agni-annotation-declaration-tests PRIVATE -Wall -Wextra -
 add_test(NAME annotation-declarations COMMAND agni-annotation-declaration-tests)
 set_tests_properties(annotation-declarations PROPERTIES LABELS fast)
 
+add_executable(agni-c-abi-type-tests tests/sema/c_abi_test.cc)
+target_link_libraries(agni-c-abi-type-tests PRIVATE crux_frontend)
+target_compile_options(agni-c-abi-type-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME c-abi-types COMMAND agni-c-abi-type-tests)
+set_tests_properties(c-abi-types PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
