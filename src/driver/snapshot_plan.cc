@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "analysis/PassReport.hpp"
 #include "backend/ir_failure.h"
 #include "base/digest.h"
 #include "base/file_metadata.h"
@@ -41,6 +42,7 @@
 #include "partition/codegen_units.h"
 #include "platform/environment.h"
 #include "platform/files.h"
+#include "progress.hpp"
 #include "sema/check_program.h"
 #include "source/package_plan.h"
 #include "source/shipped_std.h"
@@ -447,7 +449,8 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
                 false, dep_pkg.label);
           }
           dep_program.library_build = true;
-          check_package_for_snapshot(dep_program);
+          const auto report = progress::CurrentPassReport();
+          check_package_for_snapshot(dep_program, &report);
           check_borrows(dep_program, timings.counters.borrow_work);
           ReportPinning(dep_program, dep_source, PinningFailure::kCollect);
           async_transform(dep_program);

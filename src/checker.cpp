@@ -1,3 +1,4 @@
+#include "analysis/PassReport.hpp"
 #include "analysis/recheck.h"
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
@@ -8,6 +9,7 @@
 #include "base/depth_limits.h"
 #include "base/digest.h"
 #include "base/interner.h"
+#include "base/origin_work.h"
 #include "base/string_hash.h"
 #include "sema/body/dispatch.h"
 #include "sema/body/merge.h"
@@ -62,7 +64,6 @@
 #include "owned_string.hpp"
 #include "diagnostics/semantic_options.h"
 #include "source/source_origin.h"
-#include "progress.hpp"
 #include "sema/associated_types.h"
 #include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
@@ -173,7 +174,7 @@
 #include "source/source_file.h"
 #include "source/source_limits.h"
 #include "source/span.h"
-#include "stage_timer.hpp"
+#include "support/stage_timer.h"
 #include "model/body_summaries.h"
 #include "syntax/identifier.h"
 #include "syntax/parser.h"
@@ -181,7 +182,6 @@
 #include "syntax/selection.h"
 #include "target.hpp"
 #include "value_requirements.hpp"
-#include "work_counts.hpp"
 
 #include <algorithm>
 #include <array>
@@ -992,6 +992,7 @@ struct ExpectedType {
 };
 class Checker : private FunctionContext {
     const SemanticOptions options_;
+    uint64_t* bodies_checked_;
     Source& s;
     Module& module;
     Unit& unit;
@@ -17579,10 +17580,16 @@ class Checker : private FunctionContext {
     }
 
   public:
-    Checker(Program& program, Unit& unit, SemanticOptions options)
-        : Checker(program, unit, options, *unit.source) {}
-    Checker(Program& program, Unit& unit, SemanticOptions options, Source& source_override)
-        : options_(options), s(source_override), module(unit.module), unit(unit), program(program) {}
+    Checker(Program& program, Unit& unit, SemanticOptions options, const PassReport* report)
+        : Checker(program, unit, options, *unit.source, nullptr) {
+        if (auto* work = report ? report->m_Work.ForUnit(unit.shipped_std) : nullptr) {
+            bodies_checked_ = &work->bodies_checked;
+        }
+    }
+    Checker(Program& program, Unit& unit, SemanticOptions options, Source& source_override,
+            uint64_t* bodies_checked)
+        : options_(options), bodies_checked_(bodies_checked), s(source_override),
+          module(unit.module), unit(unit), program(program) {}
     void init_worker_from(Checker& parent) {
         functions = parent.functions;
         scopes.ModuleScope() = parent.scopes.ModuleScope();
@@ -19252,7 +19259,9 @@ class Checker : private FunctionContext {
         worker_source.line_starts = parent.s.line_starts;
         worker_source.indexed_size = parent.s.indexed_size;
 
-        Checker worker(parent.program, parent.unit, parent.options_, worker_source);
+        // A speculative attempt publishes its local count only with its accepted result.
+        uint64_t bodies_checked = 0;
+        Checker worker(parent.program, parent.unit, parent.options_, worker_source, &bodies_checked);
         worker.init_worker_from(parent);
 
         auto draft = CloneFunctionForBody(orig);
@@ -19278,9 +19287,6 @@ class Checker : private FunctionContext {
         }
 
         const ScopedWorkerContext ctx_guard(ctx);
-
-        BuildWork local_work;
-        const WorkScope work_scope(&local_work);
 
         try {
             if (orig.builtin && !parent.unit.shipped_std) {
@@ -19321,8 +19327,7 @@ class Checker : private FunctionContext {
             out.stopped = true;
         }
 
-        const auto& uw = local_work.for_unit(parent.unit.shipped_std);
-        br.telemetry.bodies_checked = uw.bodies_checked;
+        br.telemetry.bodies_checked = bodies_checked;
 
         out.capture_failed = ctx.capture_failed;
         out.non_replayable_effects = ctx.non_replayable_effects;
@@ -19382,8 +19387,8 @@ class Checker : private FunctionContext {
         if (out.draft) {
             CommitFunctionDraft(orig, *out.draft, br.key.base_symbol, br.next_local_symbol, symbols_.SerialCursor());
         }
-        if (active_work) {
-            active_work->for_unit(unit.shipped_std).bodies_checked += br.telemetry.bodies_checked;
+        if (bodies_checked_) {
+            *bodies_checked_ += br.telemetry.bodies_checked;
         }
         ApplyWorkerState(program, unit, out);
         for (const Module* home : out.implicit_import_uses) {
@@ -19757,8 +19762,8 @@ class Checker : private FunctionContext {
             }
         }
         // D115: a generic body checks once, here, with its parameters opaque.
-        if (active_work) {
-            ++active_work->for_unit(unit.shipped_std).bodies_checked;
+        if (bodies_checked_) {
+            ++*bodies_checked_;
         }
         const TypeParameters generic_scope(program, f);
         scope_floor = scopes.Size();
@@ -19907,6 +19912,7 @@ using NonRootBodyChecksData = ProgramBodyChecks;
 // dependency order) before the next starts.
 class Phases {
     Program& program;
+    const PassReport* report_;
     const SemanticOptions options_;
     bool executable;
     const PhaseUnits phase_units;
@@ -19965,8 +19971,10 @@ class Phases {
     }
   public:
     void propagate() { recovery_.Propagate(program); }
-    Phases(Program& program, bool executable, CheckScope scope, SemanticOptions options)
-        : program(program), options_(options), executable(executable), phase_units(program, scope),
+    Phases(Program& program, bool executable, CheckScope scope, SemanticOptions options,
+           const PassReport* report)
+        : program(program), report_(report), options_(options), executable(executable),
+          phase_units(program, scope),
           checkers(program.units.size()) {
         program.executable_build = executable;
     }
@@ -19981,7 +19989,7 @@ class Phases {
         for (size_t index : phase_units.DependencyOrder()) {
             const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = *program.units[index];
-            checkers[index] = std::make_unique<Checker>(program, unit, options_);
+            checkers[index] = std::make_unique<Checker>(program, unit, options_, report_);
             checkers[index]->register_functions();
             checkers[index]->constants();
         }
@@ -22975,7 +22983,10 @@ class Phases {
             };
         }
         const auto& order = phase_units.DependencyOrder();
-        progress::reset_counts(order.size());
+        const auto* progress = report_ ? report_->m_Progress : nullptr;
+        if (progress) {
+            progress->Reset(order.size());
+        }
         bool any_focused = false;
         for (size_t index : order) {
             if (checkers[index] && checkers[index]->focused_cursor()) {
@@ -22997,7 +23008,7 @@ class Phases {
             for (size_t index : order) {
                 const ScopedUnitVisit visiting(program, program.units[index].get());
                 auto& unit = *program.units[index];
-                const progress::Step step(&unit.module.name);
+                const PassStep step(progress, unit.module.name);
                 PrepareUnitBodies(unit, index);
                 checkers[index]->run(executable && index == 0);
                 // The next unit's summary key reads its imports' interfaces.
@@ -23017,7 +23028,7 @@ class Phases {
                 for (size_t index : batch) {
                     const ScopedUnitVisit visiting(program, program.units[index].get());
                     auto& unit = *program.units[index];
-                    const progress::Step step(&unit.module.name);
+                    const PassStep step(progress, unit.module.name);
                     const size_t diag_start = unit.source->diagnostics.size();
                     const size_t warn_start = unit.source->warnings.size();
                     try {
@@ -24392,7 +24403,7 @@ class Phases {
 };
 
 void run_phases(Program& program, bool executable, CheckScope scope,
-                BodyCheckRunStats* stats = nullptr) {
+                BodyCheckRunStats* stats, const PassReport* report) {
     if (stats) {
         *stats = {};
     }
@@ -24408,7 +24419,8 @@ void run_phases(Program& program, bool executable, CheckScope scope,
     }
     program.phases_complete = false;
     CheckIndex check_scope(program);
-    Phases phases(program, executable, scope, ReadSemanticOptions(program.body_summaries != nullptr));
+    Phases phases(program, executable, scope, ReadSemanticOptions(program.body_summaries != nullptr),
+                  report);
     // Whatever stops the check, the type names it spelled count (a full check's for every
     // recheck after it, D243),
     // and later resolutions (navigation, borrows) belong to no phase (D242).
@@ -24429,12 +24441,20 @@ void run_phases(Program& program, bool executable, CheckScope scope,
     } spent{program, false, root_only};
     try {
         // P2 a0: --timings splits resolve_and_typecheck per phase (no-op without a report).
-        const auto timed = [](const char* name, auto&& phase) {
-            StageScope scope(std::string("resolve_and_typecheck.") + name);
-            progress::phase(name);
+        const auto* progress = report ? report->m_Progress : nullptr;
+        auto* stages = report ? report->m_Stages : nullptr;
+        const auto timed = [progress, stages](const char* name, auto&& phase) {
+            // No clock, timer object or key allocation for an unobserved check.
+            std::optional<StageTimer> timer;
+            if (stages) {
+                timer.emplace(stages, std::string("resolve_and_typecheck.") + name);
+            }
+            if (progress) {
+                progress->Phase(name);
+            }
             phase();
         };
-        const progress::Scope stage(progress::Stage::check, program.units.size());
+        const PassScope stage(progress, AnalysisPass::Check, program.units.size());
         timed("prepare", [&] { phases.prepare(); });
         spent.counting = true;
         timed("declare", [&] { phases.declare(); });
@@ -24463,15 +24483,15 @@ void run_phases(Program& program, bool executable, CheckScope scope,
     }
 }
 } // namespace
-void check(Program& program, bool executable, BodyCheckRunStats* stats) {
+void check(Program& program, bool executable, BodyCheckRunStats* stats, const PassReport* report) {
     program.borrows_checked = false;
-    run_phases(program, executable, CheckScope::kFull, stats);
+    run_phases(program, executable, CheckScope::kFull, stats, report);
 }
-void check_package_for_snapshot(Program& program) {
+void check_package_for_snapshot(Program& program, const PassReport* report) {
     program.borrows_checked = false;
-    run_phases(program, false, CheckScope::kDependencySnapshot);
+    run_phases(program, false, CheckScope::kDependencySnapshot, nullptr, report);
 }
-void recheck_root(Program& program, bool executable, bool& needs_full) {
+void recheck_root(Program& program, bool executable, bool& needs_full, const PassReport* report) {
     needs_full = false;
     const auto reclaimed = [&] {
         if (program.reclaim_failed || program.snapshot_reclaim_failed) {
@@ -24482,7 +24502,7 @@ void recheck_root(Program& program, bool executable, bool& needs_full) {
     };
     const bool forgot = std::exchange(program.instances_forgotten, false);
     try {
-        run_phases(program, executable, CheckScope::kRootOnly);
+        run_phases(program, executable, CheckScope::kRootOnly, nullptr, report);
     } catch (const Stop&) {
         needs_full = forgot || !reclaimed();
         throw;
@@ -24493,7 +24513,8 @@ void recheck_root(Program& program, bool executable, bool& needs_full) {
 UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
                                                const std::vector<DirtyUnitInput>& dirty_units,
                                                bool executable, uint64_t& borrow_work,
-                                               double* resolve_ms_out, double* borrow_ms_out) {
+                                               double* resolve_ms_out, double* borrow_ms_out,
+                                               const PassReport* report) {
     UnitBodyRecheckOutcome out;
     auto edits = StageBodyChanges(program, dirty_units);
     if (!edits) {
@@ -24905,7 +24926,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
                 auto& unit = *program.units[u];
                 auto& parsed_dirty = parsed[parsed_pos.at(u)];
                 const ScopedUnitVisit visiting(program, &unit, ensure_arena(parsed_dirty.module).get());
-                auto checker = std::make_unique<Checker>(program, unit, options);
+                auto checker = std::make_unique<Checker>(program, unit, options, report);
                 checker->prepare_for_body_recheck();
                 const auto& repl = parsed_dirty.replaceable_fns;
                 for (const size_t fi : repl) {

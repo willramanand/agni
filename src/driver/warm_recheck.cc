@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "analysis/PassReport.hpp"
 #include "analysis/module_admission.h"
 #include "analysis/recheck.h"
 #include "analysis_session.hpp"
@@ -37,6 +38,7 @@
 #include "noop.hpp"
 #include "partition/codegen_units.h"
 #include "platform/environment.h"
+#include "progress.hpp"
 #include "source/package_plan.h"
 #include "source/source_file.h"
 #include "source/source_limits.h"
@@ -277,9 +279,11 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
         }
         double nr_resolve_ms = 0.0;
         double nr_borrow_ms = 0.0;
+        const auto report = progress::CurrentPassReport();
         const auto nr = recheck_non_root_bodies(
             *candidate->program, dirty_inputs, options.executable,
-            timings.counters.borrow_work, &nr_resolve_ms, &nr_borrow_ms);
+            timings.counters.borrow_work, &nr_resolve_ms, &nr_borrow_ms,
+            &report);
         if (nr.syntax_or_check_error) {
           if (diff.root_dirty) {
             // Both root and non-root changed: fall back cleanly so full
@@ -377,8 +381,10 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
                        std::move(inactive));
           root_installed = true;
           RefuseStdOnly(*candidate->program->units[0]);
+          const auto report = progress::CurrentPassReport();
           timings.measure("resolve_and_typecheck", [&] {
-            recheck_root(*candidate->program, options.executable, needs_full);
+            recheck_root(*candidate->program, options.executable, needs_full,
+                         &report);
           });
         } catch (const Stop&) {
           stopped = true;

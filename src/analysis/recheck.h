@@ -11,6 +11,7 @@
 
 namespace crux {
 
+struct PassReport;
 struct Program;
 // Editor root recheck (D241). forget_root_checking drops what checking
 // units[0] added to the program's shared state (its nominal types, the result
@@ -23,7 +24,8 @@ struct Program;
 // `needs_full` is set when the result may differ from a full check's (a
 // reclaimed shape, D242).
 void forget_root_checking(Program& program);
-void recheck_root(Program& program, bool executable, bool& needs_full);
+void recheck_root(Program& program, bool executable, bool& needs_full,
+                  const PassReport* report = nullptr);
 // Phase 7A: Generalized any-module plain-body incremental recheck for
 // WarmProgramCache.
 struct DirtyUnitInput {
@@ -44,7 +46,7 @@ struct UnitBodyRecheckOutcome {
 UnitBodyRecheckOutcome recheck_non_root_bodies(
     Program& program, const std::vector<DirtyUnitInput>& dirty_units,
     bool executable, uint64_t& borrow_work, double* resolve_ms_out = nullptr,
-    double* borrow_ms_out = nullptr);
+    double* borrow_ms_out = nullptr, const PassReport* report = nullptr);
 
 }  // namespace crux
 

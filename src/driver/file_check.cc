@@ -6,6 +6,7 @@
 #include <string>
 #include <unordered_set>
 
+#include "analysis/PassReport.hpp"
 #include "base/digest.h"
 #include "base/hash.h"
 #include "borrow/check.h"
@@ -33,6 +34,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "protocol/json_string.h"
+#include "progress.hpp"
 #include "sema/body/run_stats.h"
 #include "sema/check_program.h"
 #include "source/source_file.h"
@@ -134,9 +136,10 @@ void CheckTypes(FileSession& session, const FilePlan& file_plan,
                 BodySummaries* summaries, bool is_exec) {
   auto& timings = session.timings;
   BodyCheckRunStats body_stats;
+  const auto report = progress::CurrentPassReport();
   try {
     timings.measure("resolve_and_typecheck",
-                    [&] { check(program, is_exec, &body_stats); });
+                    [&] { check(program, is_exec, &body_stats, &report); });
   } catch (const Stop&) {
     RecordBodyWork(timings, body_stats);
     if (!((modules.std_hydrated_units > 0 || modules.pkg_hydrated_units > 0) &&
@@ -148,7 +151,7 @@ void CheckTypes(FileSession& session, const FilePlan& file_plan,
       program.snapshot_reclaim_failed) {
     modules.ReloadFromSource(session, file_plan, snapshots, summaries, program);
     timings.measure("resolve_and_typecheck",
-                    [&] { check(program, is_exec, &body_stats); });
+                    [&] { check(program, is_exec, &body_stats, &report); });
   }
   RecordBodyWork(timings, body_stats);
   const std::size_t total_hydrated =

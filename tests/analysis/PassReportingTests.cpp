@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <streambuf>
+#include "analysis/PassReport.hpp"
 #include "base/concurrency/worker_limits.h"
 #include "borrow/check.h"
 #include "diagnostics/stop.h"
@@ -82,7 +83,8 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
         }
         try
         {
-            crux::check(program, false);
+            const auto k_Report = crux::progress::CurrentPassReport();
+            crux::check(program, false, nullptr, &k_Report);
             std::uint64_t work = 0;
             crux::check_borrows(program, work);
         }
