@@ -71,6 +71,7 @@
 #include "sema/name_lookup.h"
 #include "sema/passes/c_symbols.h"
 #include "sema/passes/prepare.h"
+#include "sema/passes/signatures.h"
 #include "sema/passes/units.h"
 #include "sema/receiver_view.h"
 #include "sema/reflection.h"
@@ -1524,23 +1525,6 @@ static Type lang_item_type(const Program& program, LangItem id, Source& source, 
 }
 static Type string_view_type(const Program& program, Source& source, Span span) {
     return lang_item_type(program, LangItem::StringView, source, span);
-}
-static void validate_caller_parameters(const Program& program, Source& source,
-                                       const std::vector<Parameter>& parameters, bool is_c_abi) {
-    for (size_t i = 0; i < parameters.size(); ++i) {
-        if (!program.is_lang_item(LangItem::Caller, parameters[i].type)) {
-            continue;
-        }
-        if (is_c_abi) {
-            source.fail("E0881", "an extern or export C function cannot take `std::source::Caller`",
-                        parameters[i].span);
-        } else if (i + 1 != parameters.size()) {
-            source.fail(
-                "E0881",
-                "`std::source::Caller` must be the last parameter (and appears at most once)",
-                parameters[i].span);
-        }
-    }
 }
 static E synthesize_caller(Span span, const Type& caller_type, const Function* current_function) {
     auto call = make_expr();
@@ -9824,26 +9808,6 @@ void plain_linear_in(Source& source, const GenericParam& p) {
                     p.span);
     }
 }
-void validate_fn_bound_lending(Source& source, const GenericParam& p, const std::string& path,
-                               const Type& fn_res) {
-    if (!p.fn_bound_lending) {
-        return;
-    }
-    if (path == "FnOnce") {
-        diagnostic_rules::fail(
-            source, diagnostic_rules::borrow_invalid_input, p.span,
-            "'from self' is not valid on an `FnOnce` bound", "declare-source",
-            "Use `Fn` or `FnMut` when the returned borrow lives in `&self` / `&mut self` "
-            "(`FnOnce` consumes `self`).",
-            "self");
-    }
-    if (!fn_res.contains_borrow()) {
-        diagnostic_rules::fail(source, diagnostic_rules::borrow_source_without_borrow, p.span,
-                               "'from' requires a borrowed result", "declare-source",
-                               "Remove `from self` when the callable result owns its data.",
-                               "self");
-    }
-}
 void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& generics,
                        bool function_bounds = false);
 const GenericParam* associated_type_bound_in(Program& program, Unit& owner,
@@ -9964,7 +9928,7 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
                     params.push_back(resolve_type(program, unit, t, p.span));
                 }
                 const Type fn_res = resolve_type(program, unit, *p.fn_bound->element, p.span);
-                validate_fn_bound_lending(source, p, path, fn_res);
+                ValidateFnBoundLending(source, p, path, fn_res);
                 p.fn_signature = Type::function_pointer(std::move(params), fn_res, false);
                 p.fn_bound_mutable = path == "FnMut";
                 p.fn_bound_once = path == "FnOnce";
@@ -34326,14 +34290,15 @@ class Phases {
                             for (const auto& parameter : r.parameters) {
                                 requirement_type(*unit, interface, parameter.type, parameter.span);
                             }
-                            validate_caller_parameters(program, *unit->source, r.parameters, false);
+                            ValidateCallerParameters(program, *unit->source, r.parameters, false);
                             requirement_type(*unit, interface, r.result, r.span);
                             if (!r.body) {
-                                requirement_from(*unit, interface, r);
+                                CheckRequirementSources(*unit->source, interface, r,
+                                                        requirement_parts);
                             }
                         }
                         if (!r.body || r.generics.empty()) {
-                            requirement_lends_fails(*unit->source, interface, r);
+                            CheckLendingRequirement(*unit->source, interface, r);
                         }
                     }
                     for (const auto& a : interface.types) {
@@ -34546,8 +34511,8 @@ class Phases {
                             {{"contract", diagnostic_rules::signature(f),
                               "this result requires tracking a reference carrying other loans"}});
                     }
-                    closure_parameters_stay(*unit, f);
-                    validate_caller_parameters(program, *unit->source, f.parameters,
+                    CheckClosureParameters(program, *unit->source, f);
+                    ValidateCallerParameters(program, *unit->source, f.parameters,
                                                f.c_abi != Function::CAbi::None);
                     if (f.c_abi != Function::CAbi::None) {
                         c_signature(*unit, f, written);
@@ -35330,74 +35295,6 @@ class Phases {
     static bool scope_item(const Unit& unit, const std::string& name) {
         return HasScopeItem(unit, name);
     }
-    // Whether `t` names type parameter `name` anywhere (instances via their args).
-    bool names_parameter(const Type& t, const std::string& name) const {
-        if (t.form == Type::Parameter) {
-            return t.name == name;
-        }
-        if (t.params) {
-            for (const auto& p : *t.params) {
-                if (names_parameter(p, name)) {
-                    return true;
-                }
-            }
-        }
-        if (t.form == Type::Named && t.traits && t.traits->parametric) {
-            const std::vector<Type>* args = nullptr;
-            if (auto s = program.structures->find(t.name.str()); s != program.structures->end()) {
-                args = &s->second->instance_args;
-            } else if (auto e = program.enumerations->find(t.name);
-                       e != program.enumerations->end()) {
-                args = &e->second->instance_args;
-            }
-            if (!args) {
-                return true; // unknown parametric shape: assume it does
-            }
-            for (const auto& a : *args) {
-                if (names_parameter(a, name)) {
-                    return true;
-                }
-            }
-        }
-        return (t.element && names_parameter(*t.element, name)) ||
-               (t.error && names_parameter(*t.error, name));
-    }
-    // R4d d3 slice 2 (D747): a closure type argument holds the closure's loans, so a
-    // Fn-bounded parameter F appears in the signature only as a whole parameter `F`, `&F` or
-    // `&mut F`: never in the result or inside another type, so no instance can return or store
-    // the closure past the call (its loans end with the call, like any by-value argument).
-    void closure_parameters_stay(Unit& unit, const Function& f) {
-        for (const auto& g : f.generics) {
-            if (!g.fn_signature || g.ref || g.transfer_bound) {
-                continue;
-            }
-            if (names_parameter(f.result, g.name)) {
-                diagnostic_rules::fail(*unit.source, diagnostic_rules::borrow_escaping_closure,
-                                       f.span,
-                                       "closure type parameter '" + g.name +
-                                           "' cannot escape through the result (a closure borrows "
-                                           "its captures for the call only)",
-                                       "declare-result",
-                                       "Keep the borrowed closure inside the call or return a "
-                                       "closure that owns its captures.",
-                                       g.name);
-            }
-            for (const auto& parameter : f.parameters) {
-                const Type& t = parameter.type;
-                const bool whole = t.form == Type::Parameter ||
-                                   (t.reference() && t.element->form == Type::Parameter);
-                if (!whole && names_parameter(t, g.name)) {
-                    diagnostic_rules::fail(
-                        *unit.source, diagnostic_rules::borrow_nested_closure, parameter.span,
-                        "closure type parameter '" + g.name +
-                            "' may only be a whole parameter type (" + g.name + ", &" + g.name +
-                            " or &mut " + g.name + ")",
-                        "declare-parameter", "Pass the closure directly or by reference.",
-                        parameter.name);
-                }
-            }
-        }
-    }
     // R5c.1 slice 3 (D-R5c.11, D-C294): conditional conformance `Box<T: ops::Eq> impl ops::Eq;`
     // in Box's own module (the one statement form a local type keeps: a declaration head has no
     // place for conditions). It becomes a list item of Box (owner set, statement cleared) whose
@@ -35519,7 +35416,7 @@ class Phases {
                         params.push_back(resolve_type(program, unit, t, p.span));
                     }
                     const Type fn_res = resolve_type(program, unit, *p.fn_bound->element, p.span);
-                    validate_fn_bound_lending(source, p, path, fn_res);
+                    ValidateFnBoundLending(source, p, path, fn_res);
                     p.fn_signature = Type::function_pointer(std::move(params), fn_res, false);
                     p.fn_bound_mutable = path == "FnMut";
                     p.fn_bound_once = path == "FnOnce";
@@ -35756,10 +35653,7 @@ class Phases {
         // The impl's resolved type argument per interface parameter.
         std::map<std::string, Type> arguments = {};
     };
-    // Non-Self requirement parts resolved once by requirement_type, keyed by (interface, written
-    // part) since interned sub-types like Type::result's Error may share addresses across units,
-    // so conformance compares without resolving (or reporting) again.
-    std::map<std::pair<const Interface*, const Type*>, Type> requirement_parts;
+    RequirementParts requirement_parts;
     // RF2.d.7 (F-047): a Self-mentioning requirement array's folded length, keyed like the parts.
     std::map<std::pair<const Interface*, const Type*>, uint64_t> requirement_lengths;
     // A bare `Self` anywhere in `t` (not a `Self.Name` projection).
@@ -35779,46 +35673,6 @@ class Phases {
     }
     // A requirement's written type: every non-Self part resolves, `Self.Name` names one of the
     // interface's associated types.
-    // R4-14 s3: a requirement's `from` names follow the module-fn rules (each a distinct
-    // borrowed parameter); unchecked, an unknown name silently fell back to the receiver.
-    void requirement_from(Unit& unit, const Interface& interface, const Function& r) {
-        if (r.borrow_from.empty()) {
-            return;
-        }
-        const auto borrowed = [&](const Type& t) {
-            const auto found = requirement_parts.find({&interface, &t});
-            return t.contains_borrow() ||
-                   (found != requirement_parts.end() && found->second.contains_borrow());
-        };
-        std::vector<size_t> seen;
-        auto names = r.borrow_from_more;
-        names.insert(names.begin(), r.borrow_from);
-        for (const auto& name : names) {
-            std::optional<size_t> index;
-            for (size_t i = 0; i < r.parameters.size(); ++i) {
-                if (r.parameters[i].name == name) {
-                    index = i;
-                    break;
-                }
-            }
-            if (!index || !borrowed(r.parameters[*index].type)) {
-                diagnostic_rules::fail(
-                    *unit.source, diagnostic_rules::borrow_invalid_input, r.span,
-                    "'from' must name a borrowed input", "declare-source",
-                    "Name a borrowed parameter that can supply the returned reference.", name,
-                    {{"declaration", index ? r.parameters[*index].span : Span{},
-                      "this parameter does not carry a borrow"}});
-            }
-            if (std::find(seen.begin(), seen.end(), *index) != seen.end()) {
-                diagnostic_rules::fail(
-                    *unit.source, diagnostic_rules::borrow_duplicate_input, r.span,
-                    "'from' names an input more than once", "declare-source",
-                    "List each borrowed input only once.", name,
-                    {{"declaration", r.parameters[*index].span, "this input was already listed"}});
-            }
-            seen.push_back(*index);
-        }
-    }
     void requirement_type(Unit& unit, const Interface& interface, const Type& t, Span span) {
         if (!mentions_self(interface, t)) {
             requirement_parts.insert_or_assign({&interface, &t},
@@ -36390,53 +36244,6 @@ class Phases {
             }
         }
     }
-    // DF.3b (D124): whether `t` names `Self.X` for an associated type X declared `ref type`.
-    static bool mentions_ref_associated(const Interface& interface, const Type& t) {
-        if (t.form == Type::Named && t.name.starts_with("Self.")) {
-            const auto name = t.name.str().substr(5);
-            return std::ranges::any_of(interface.types,
-                                       [&](const auto& a) { return a.name == name && a.ref; });
-        }
-        return (t.element && mentions_ref_associated(interface, *t.element)) ||
-               (t.error && mentions_ref_associated(interface, *t.error));
-    }
-    // DF.3b (D124, K15): a result typed `Self.X` (X ref) depends on the loans the `self` value
-    // holds, never on the call's receiver borrow: the impl must name a field (`from
-    // self.rest`); `from self` (explicit or default) would lend the receiver (E0204).
-    template <class Source>
-    void lending_fails(Source& source, const Function& r, const Function& f, const Conformance& c) {
-        if (!mentions_ref_associated(*c.interface, r.result) || !f.result.contains_borrow()) {
-            return;
-        }
-        if (f.parameters.empty() || f.parameters[0].name != "self" || f.borrow_from != "self" ||
-            f.borrow_from_fields.empty() || !f.borrow_from_more.empty()) {
-            diagnostic_rules::fail(
-                source, diagnostic_rules::borrow_lending_implementation, f.span,
-                "a `ref type` result borrows only the loans `self` holds, not `self` "
-                "itself (a lending impl); write `from self.field` naming a borrowed field",
-                "declare-source", "Name the borrowed field that supplies this result.",
-                f.borrow_from);
-        }
-    }
-    // DF.3b (D124): a generic body ties a bound call's `I.X` result (X ref) to the receiver, so the
-    // requirement itself must name the receiver as the source (default or `from self`, no `from
-    // a, b`); otherwise an impl `from self.m` would be called as if it borrowed a key (E0204).
-    template <class Source>
-    static void requirement_lends_fails(Source& source, const Interface& interface,
-                                        const Function& r) {
-        if (!mentions_ref_associated(interface, r.result)) {
-            return;
-        }
-        const bool receiver = !r.parameters.empty() && r.parameters[0].name == "self";
-        if (!receiver || (!r.borrow_from.empty() && r.borrow_from != "self") ||
-            !r.borrow_from_more.empty()) {
-            diagnostic_rules::fail(
-                source, diagnostic_rules::borrow_lending_requirement, r.span,
-                "a requirement whose result names a `ref type` borrows the receiver: "
-                "take `self` and write no `from` (or `from self`)",
-                "declare-source", "Take a receiver and tie the result to it.", r.borrow_from);
-        }
-    }
     bool signature_matches(const Function& r, const Function& f, Conformance& c) {
         // The impl target and associated types were resolved in the owner's scope. Match
         // them in the method's scope, just as we would instantiate a generic call. The
@@ -36513,8 +36320,8 @@ class Phases {
             }
             return listed;
         };
-        if (mentions_ref_associated(*c.interface, r.result)) {
-            return same; // lending_fails checked the impl's contract (D124)
+        if (MentionsRefAssociated(*c.interface, r.result)) {
+            return same; // CheckLendingImplementation checked the impl's contract (D124)
         }
         if (!r.borrow_from_more.empty() || !f.borrow_from_more.empty()) {
             same = same && more(r) == more(f);
@@ -37688,7 +37495,7 @@ class Phases {
                     }
                     operator_method_fails(source, *interface, f);
                     bounded_requirement_fails(source, path, f, impl.statement_generics);
-                    lending_fails(source, *r, f, c);
+                    CheckLendingImplementation(source, *c.interface, *r, f);
                     bool same = signature_matches(*r, f, c);
                     if (!same) {
                         std::string message = "'" + method;
@@ -38465,7 +38272,7 @@ class Phases {
                     }
                     operator_method_fails(source, interface, *f);
                     bounded_requirement_fails(source, path, *f, decl.statement_generics);
-                    lending_fails(source, r, *f, entry.c);
+                    CheckLendingImplementation(source, *entry.c.interface, r, *f);
                     if (!signature_matches(r, *f, entry.c)) {
                         // Another conformance of T requiring the same name: one method can
                         // not meet both (spec 11, E0416).
