@@ -51,6 +51,12 @@ target_include_directories(agni_platform PUBLIC src)
 target_link_libraries(agni_platform PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_options(agni_platform PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
+add_library(agni_diagnostic_options STATIC
+  src/diagnostics/scan_report.cc src/diagnostics/semantic_options.cc)
+target_include_directories(agni_diagnostic_options PUBLIC src)
+target_link_libraries(agni_diagnostic_options PRIVATE agni_platform)
+target_compile_options(agni_diagnostic_options PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+
 # The syntax codec needs AST storage and a checksum writer. Arena cloning
 # observes stack limits independently of the parser.
 add_library(agni_stack STATIC src/stack.cpp src/source/source_limits.cc)
@@ -87,7 +93,7 @@ add_library(agni_snapshot_format STATIC src/cache/snapshot/program_tables.cc)
 target_include_directories(agni_snapshot_format PUBLIC src)
 target_compile_options(agni_snapshot_format PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
-add_library(crux_frontend STATIC src/source/source_file.cc src/protocol/json_string.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/scan_report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/diagnostic_render.cpp src/progress.cpp src/cache/summary.cc src/cache/summary_report.cc src/daemon.cpp src/daemon/daemon_cache.cc src/daemon/warm_program.cc src/source_plan.cpp src/ir_failure.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/types.cc src/syntax/expressions.cc src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/ir/record_layout.cc src/ir/type_shape.cc src/sema/gpu_layout.cc src/c_header.cpp src/modules.cpp src/checker.cpp src/const_eval.cpp src/lint.cpp src/lint_policy.cpp src/borrow/check_borrows.cc src/borrow/pinning.cc src/async_transform.cpp src/lowering/builder.cpp src/lowering/text_sink.cpp src/lowering/ir.cpp src/lowering/types.cpp src/lowering/abi.cpp src/lowering/c_abi.cpp src/lowering/expressions.cpp src/lowering/simd.cpp src/lowering/math_fast.cpp src/lowering/arch.cpp src/lowering/statements.cpp src/lowering/async.cpp src/lowering/module.cpp src/lowering/debug_types.cpp src/natvis.cpp src/formatter.cpp src/formatter_config.cpp src/target.cpp src/syntax/selection.cc src/arch_intrinsics.cpp src/resolution.cpp src/borrow/cfg.cc src/borrow/place_index.cc src/borrow/ssa.cc src/analysis_session.cpp src/doc/doc_comment.cpp src/doc/check.cpp src/doc/model.cpp src/doc/json.cpp src/doc/markdown.cpp src/doc/html.cpp src/doc/editor.cpp src/lsp_json.cpp src/diagnostic_index.cpp)
+add_library(crux_frontend STATIC src/source/source_file.cc src/protocol/json_string.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/diagnostic_render.cpp src/progress.cpp src/cache/summary.cc src/cache/summary_report.cc src/daemon.cpp src/daemon/daemon_cache.cc src/daemon/warm_program.cc src/source_plan.cpp src/ir_failure.cpp src/syntax/parser.cc src/syntax/parser_cursor.cc src/syntax/annotation_parser.cc src/syntax/declarations.cc src/syntax/types.cc src/syntax/expressions.cc src/syntax/statements.cc src/syntax/lexer.cc src/syntax/entry.cc src/syntax/annotations.cc src/ir/record_layout.cc src/ir/type_shape.cc src/sema/gpu_layout.cc src/c_header.cpp src/modules.cpp src/checker.cpp src/const_eval.cpp src/lint.cpp src/lint_policy.cpp src/borrow/check_borrows.cc src/borrow/pinning.cc src/async_transform.cpp src/lowering/builder.cpp src/lowering/text_sink.cpp src/lowering/ir.cpp src/lowering/types.cpp src/lowering/abi.cpp src/lowering/c_abi.cpp src/lowering/expressions.cpp src/lowering/simd.cpp src/lowering/math_fast.cpp src/lowering/arch.cpp src/lowering/statements.cpp src/lowering/async.cpp src/lowering/module.cpp src/lowering/debug_types.cpp src/natvis.cpp src/formatter.cpp src/formatter_config.cpp src/target.cpp src/syntax/selection.cc src/arch_intrinsics.cpp src/resolution.cpp src/borrow/cfg.cc src/borrow/place_index.cc src/borrow/ssa.cc src/analysis_session.cpp src/doc/doc_comment.cpp src/doc/check.cpp src/doc/model.cpp src/doc/json.cpp src/doc/markdown.cpp src/doc/html.cpp src/doc/editor.cpp src/lsp_json.cpp src/diagnostic_index.cpp)
 target_sources(crux_frontend PRIVATE src/syntax/path_spans.cc)
 target_sources(crux_frontend PRIVATE src/capability_graph.cpp src/source/filesystem_probe.cc)
 target_sources(crux_frontend PRIVATE src/borrow/receiver_views.cc)
@@ -108,7 +114,7 @@ target_sources(crux_frontend PRIVATE src/cache/products.cc src/cache/stat_index.
 target_sources(crux_frontend PRIVATE src/cache/cgu_keys.cc src/cache/instance_verdict.cc src/cache/partition_effects.cc src/cache/partition_memo.cc src/cache/surface_dependencies.cc)
 target_sources(crux_frontend PRIVATE src/cache/summary_format.cc src/cache/summary_files.cc)
 target_sources(crux_frontend PRIVATE src/cache/stdlib_format.cc)
-target_link_libraries(crux_frontend PUBLIC agni_concurrency agni_base agni_platform Threads::Threads crux_blake3)
+target_link_libraries(crux_frontend PUBLIC agni_diagnostic_options agni_concurrency agni_base agni_platform Threads::Threads crux_blake3)
 if(WIN32)
   target_sources(crux_frontend PRIVATE src/windows_sdk.cpp)
 endif()
@@ -149,8 +155,7 @@ target_sources(crux_frontend PRIVATE src/sema/passes/conformance_declarations.cc
 target_sources(crux_frontend PRIVATE src/model/body_effects.cc src/model/statement_queries.cc)
 target_sources(crux_frontend PRIVATE src/sema/effects/record.cc)
 target_sources(crux_frontend PRIVATE src/sema/effects/replay.cc src/sema/effects/decode.cc)
-target_sources(crux_frontend PRIVATE src/diagnostics/semantic_options.cc
-  src/sema/body/schedule.cc
+target_sources(crux_frontend PRIVATE src/sema/body/schedule.cc
   src/sema/body/merge.cc src/sema/body/task_plan.cc)
 target_sources(crux_frontend PRIVATE src/sema/body/materialize.cc)
 target_sources(crux_frontend PRIVATE src/sema/body/worker_outcome.cc)
