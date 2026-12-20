@@ -7,9 +7,6 @@
 #endif
 // clang-format off
 #include <winsock2.h>
-#include "package/discovery.h"
-#include "package/error.h"
-#include <filesystem>
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <aclapi.h>
@@ -30,6 +27,8 @@
 
 #include "diagnostic_render.hpp"
 #include "hash.hpp"
+#include "package/discovery.h"
+#include "package/error.h"
 #include "protocol/json.h"
 #include "platform/environment.h"
 #include "platform/files.h"
@@ -42,6 +41,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <random>
