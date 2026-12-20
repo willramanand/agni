@@ -1,9 +1,13 @@
 #include <cstddef>
 #include <exception>
 #include <iostream>
+#include <stdexcept>
 #include <string_view>
+#include <utility>
 
+#include "analysis/recheck.h"
 #include "checked_module.h"
+#include "diagnostics/stop.h"
 #include "language/builtin_roles.h"
 #include "language/lang_items.h"
 #include "model/program.h"
@@ -49,6 +53,27 @@ void Reject(std::string_view module_name, bool shipped, std::string_view body,
               error.span.start == start && error.span.end == end,
           "declaration diagnostic changed");
 }
+void TestRootReplacement() {
+  auto program = CheckModule(kScope, false, "std::thread", true);
+  auto fresh = testing::ParseModule(kScope, "std::thread", true);
+  forget_root_checking(program);
+  // Keep the old declarations alive to rule out address reuse and let the
+  // role query distinguish the retired function from its replacement.
+  const auto retired = std::exchange(program.units[0], std::move(fresh));
+  bool needs_full = false;
+  try {
+    recheck_root(program, false, needs_full);
+  } catch (const Stop&) {
+    throw std::runtime_error("unchanged contract rejected on root replacement");
+  }
+  Require(!needs_full && program.units[0]->source->diagnostics.empty(),
+          "contract replacement required a fallback");
+  Require(program.contract_role(retired->module.functions.at(0)) ==
+                  ContractRole::None &&
+              program.contract_role(program.units[0]->module.functions.at(0)) ==
+                  ContractRole::ScopeEntry,
+          "contract role still references the retired root");
+}
 void TestRejections() {
   Reject("std::source", true, R"(pub struct Caller { pub x:i32; })", "E0801",
          "missing @runtime::lang_item on Caller", 20, 52);
@@ -89,6 +114,7 @@ int main() {
   try {
     crux::TestRoles();
     crux::TestRejections();
+    crux::TestRootReplacement();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

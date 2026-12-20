@@ -233,6 +233,7 @@ void BindLanguageItems(Program& program, DeclarationRecovery& recovery) {
   program.lang_interfaces.fill(nullptr);
   program.builtin_declarations.fill(nullptr);
   program.reflect_declarations.fill(nullptr);
+  program.contract_declarations.fill(nullptr);
   for (const auto& unit : program.units) {
     struct_count += unit->module.structures.size();
     enum_count += unit->module.enumerations.size();
