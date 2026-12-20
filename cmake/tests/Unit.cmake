@@ -512,6 +512,12 @@ target_compile_options(agni-length-folding-tests PRIVATE -Wall -Wextra -Wconvers
 add_test(NAME length-folding COMMAND agni-length-folding-tests)
 set_tests_properties(length-folding PROPERTIES LABELS fast)
 
+add_executable(agni-type-resolution-tests tests/sema/resolve_test.cc)
+target_link_libraries(agni-type-resolution-tests PRIVATE crux_frontend)
+target_compile_options(agni-type-resolution-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME type-resolution COMMAND agni-type-resolution-tests)
+set_tests_properties(type-resolution PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
