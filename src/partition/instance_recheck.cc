@@ -7,6 +7,8 @@
 
 #include "base/origin_work.h"
 #include "borrow/check.h"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "model/ast.h"
 #include "model/display.h"
 #include "model/function.h"
@@ -31,21 +33,33 @@ struct ResidueCheck {
   Source& source;
   const Function& function;
   BodyKind kind;
+  bool* failed = nullptr;
 
   void CheckType(const Type& type, Span span) const {
+    if (failed && *failed) {
+      return;
+    }
     if (TypeMentionsAnyParameter(type)) {
       const char* prefix = kind == BodyKind::kInstance
                                ? "internal compiler error: instance '"
                                : "internal compiler error: expanded fn '";
-      source.fail("E9000",
-                  prefix + function.link_name + "' keeps a type parameter in " +
-                      display_diagnostic_type(program, type) +
-                      " after substitution; please report",
-                  span);
+      std::string message = prefix + function.link_name +
+                            "' keeps a type parameter in " +
+                            display_diagnostic_type(program, type) +
+                            " after substitution; please report";
+      RecordFailure(source,
+                    Diagnostic{"E9000", std::move(message), span,
+                               source.locate(span)});
+      if (failed) {
+        *failed = true;
+      }
     }
   }
 
   void operator()(const Expr& expr) const {
+    if (failed && *failed) {
+      return;
+    }
     CheckType(expr.type, expr.span);
     if (kind == BodyKind::kInstance && expr.kind == Expr::Cast) {
       CheckType(expr.cast_type, expr.span);
@@ -53,14 +67,23 @@ struct ResidueCheck {
   }
 
   void operator()(const Stmt& stmt) const {
+    if (failed && *failed) {
+      return;
+    }
     if (stmt.kind == Stmt::ConstFor && stmt.body) {
-      source.fail("E9000",
-                  kind == BodyKind::kInstance
-                      ? "internal compiler error: unexpanded `const for` "
-                        "survived instantiation"
-                      : "internal compiler error: unexpanded `const for` "
-                        "survived concrete expansion",
-                  stmt.span);
+      std::string message =
+          kind == BodyKind::kInstance
+              ? "internal compiler error: unexpanded `const for` "
+                "survived instantiation"
+              : "internal compiler error: unexpanded `const for` "
+                "survived concrete expansion";
+      RecordFailure(source,
+                    Diagnostic{"E9000", std::move(message), stmt.span,
+                               source.locate(stmt.span)});
+      if (failed) {
+        *failed = true;
+      }
+      return;
     }
     CheckType(stmt.type, stmt.span);
     if (kind == BodyKind::kInstance && stmt.annotation) {
@@ -79,17 +102,21 @@ void RecheckInstances(Program& program, const Partition& result,
   }
   const auto recheck_borrows =
       instance_borrow_checker(program, borrow_work, counters);
+  bool failed = false;
   auto check = [&](Function& function, size_t unit, BodyKind kind) {
     const ResidueCheck visit{program, *program.units[unit]->source, function,
-                             kind};
+                             kind, &failed};
     if (kind == BodyKind::kInstance) {
       visit.CheckType(function.result, function.span);
       for (const auto& parameter : function.parameters) {
         visit.CheckType(parameter.type, function.span);
       }
     }
-    if (function.body) {
+    if (!failed && function.body) {
       WalkStmt(*function.body, visit);
+    }
+    if (failed) {
+      return;
     }
     // The async transform rewrites the body after checking. Only the original
     // body shape can be checked again for borrows.
@@ -104,11 +131,17 @@ void RecheckInstances(Program& program, const Partition& result,
     auto& function = *result.instances[i];
     if (!function.async_body) {
       check(function, result.instance_units[i], BodyKind::kInstance);
+      if (failed) {
+        return;
+      }
     }
   }
   for (size_t i = 0; i < result.expanded_functions.size(); ++i) {
     check(*result.expanded_functions[i], result.expanded_units[i],
           BodyKind::kExpansion);
+    if (failed) {
+      return;
+    }
   }
 }
 

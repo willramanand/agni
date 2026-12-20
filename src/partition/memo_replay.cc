@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/recovery.h"
+#include "diagnostics/diagnostic.h"
 #include "model/arena.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -29,10 +29,47 @@
 #include "partition/memo_workers.h"
 #include "partition/partition.h"
 #include "platform/environment.h"
+#include "source/source_file.h"
 
 namespace crux {
 
 namespace {
+// Runs on normal return and on unwind (when callbacks into sema/borrow still
+// throw Stop prior to Wave R6e). Does not itself depend on EH.
+struct MergeDiagnosticsGuard {
+  Source& root;
+  size_t root_start;
+  std::vector<std::pair<const Source*, size_t>> starts;
+
+  template <typename Units>
+  MergeDiagnosticsGuard(Source& root_in, const Units& units)
+      : root(root_in), root_start(root_in.diagnostics.size()) {
+    starts.reserve(units.size());
+    for (const auto& unit : units) {
+      starts.emplace_back(unit->source, unit->source->diagnostics.size());
+    }
+  }
+
+  ~MergeDiagnosticsGuard() {
+    for (const auto& [source, start] : starts) {
+      if (source != &root && start < source->diagnostics.size()) {
+        root.diagnostics.insert(
+            root.diagnostics.end(),
+            source->diagnostics.begin() + static_cast<std::ptrdiff_t>(start),
+            source->diagnostics.end());
+      }
+    }
+    std::stable_sort(
+        root.diagnostics.begin() + static_cast<std::ptrdiff_t>(root_start),
+        root.diagnostics.end(), [](const Diagnostic& a, const Diagnostic& b) {
+          return a.sequence < b.sequence;
+        });
+  }
+
+  MergeDiagnosticsGuard(const MergeDiagnosticsGuard&) = delete;
+  MergeDiagnosticsGuard& operator=(const MergeDiagnosticsGuard&) = delete;
+};
+
 // Index only the units referenced by replay. Link names must resolve to
 // the exact declaring unit in the memo, including synthesized async polls.
 class TemplateLookup {
@@ -410,8 +447,8 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
   if (program.units.empty()) {
     run_materialize();
   } else {
-    with_merged_diagnostics(*program.units[0]->source, program.units,
-                            run_materialize);
+    MergeDiagnosticsGuard guard(*program.units[0]->source, program.units);
+    run_materialize();
   }
   return materialized;
 }

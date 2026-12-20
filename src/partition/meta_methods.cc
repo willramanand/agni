@@ -240,10 +240,12 @@ void Instantiator::CheckDeferredAssert(const Expr& e) {
     Fail(root_request_.second, "E0835",
          where + ": static_assert condition is not a constant: " + message,
          root_request_.first);
+    return;
   }
   if (*outcome.value == 0) {
     Fail(root_request_.second, "E0835",
          where + ": static_assert failed: " + message, root_request_.first);
+    return;
   }
 }
 

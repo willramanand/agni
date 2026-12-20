@@ -19,7 +19,7 @@
 #include <vector>
 
 #include "base/string_hash.h"
-#include "diagnostics/recovery.h"
+#include "diagnostics/diagnostic.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -37,11 +37,48 @@
 #include "partition/instantiator.h"
 #include "partition/partition.h"
 #include "partition/reachability.h"
+#include "source/source_file.h"
 #include "source/span.h"
 
 namespace crux {
 
 namespace {
+// Runs on normal return and on unwind (when callbacks into sema/borrow still
+// throw Stop prior to Wave R6e). Does not itself depend on EH.
+struct MergeDiagnosticsGuard {
+  Source& root;
+  size_t root_start;
+  std::vector<std::pair<const Source*, size_t>> starts;
+
+  template <typename Units>
+  MergeDiagnosticsGuard(Source& root_in, const Units& units)
+      : root(root_in), root_start(root_in.diagnostics.size()) {
+    starts.reserve(units.size());
+    for (const auto& unit : units) {
+      starts.emplace_back(unit->source, unit->source->diagnostics.size());
+    }
+  }
+
+  ~MergeDiagnosticsGuard() {
+    for (const auto& [source, start] : starts) {
+      if (source != &root && start < source->diagnostics.size()) {
+        root.diagnostics.insert(
+            root.diagnostics.end(),
+            source->diagnostics.begin() + static_cast<std::ptrdiff_t>(start),
+            source->diagnostics.end());
+      }
+    }
+    std::stable_sort(
+        root.diagnostics.begin() + static_cast<std::ptrdiff_t>(root_start),
+        root.diagnostics.end(), [](const Diagnostic& a, const Diagnostic& b) {
+          return a.sequence < b.sequence;
+        });
+  }
+
+  MergeDiagnosticsGuard(const MergeDiagnosticsGuard&) = delete;
+  MergeDiagnosticsGuard& operator=(const MergeDiagnosticsGuard&) = delete;
+};
+
 void PlaceInstancesIn(Program& program, Partition& result,
                       InstanceCounters counters, InstanceCheck& check);
 
@@ -86,9 +123,8 @@ void PlaceInstances(Program& program, Partition& result,
     PlaceInstancesIn(program, result, counters, check);
     return;
   }
-  with_merged_diagnostics(*program.units[0]->source, program.units, [&] {
-    PlaceInstancesIn(program, result, counters, check);
-  });
+  MergeDiagnosticsGuard guard(*program.units[0]->source, program.units);
+  PlaceInstancesIn(program, result, counters, check);
 }
 
 namespace {
@@ -212,6 +248,9 @@ void PlaceInstancesIn(Program& program, Partition& result,
       const Function*& exp = expanded_non_generic[orig];
       if (!exp) {
         exp = instantiator.ExpandConcrete(*orig, entry.unit);
+        if (instantiator.Bailed()) {
+          return;
+        }
         if (result.exported.contains(orig)) {
           result.exported.insert(exp);
         }
@@ -241,20 +280,32 @@ void PlaceInstancesIn(Program& program, Partition& result,
     for (size_t i = 0; i < owns[c]; ++i) {
       const auto [unit, function] = cgu.fns[i];
       auto visit = [&](const Expr& e) {
+        if (instantiator.Bailed()) {
+          return;
+        }
         if (e.instance_call) {
           roots.push_back(
               instantiator.Instantiate(e.instance_call, e.span, unit));
+          if (instantiator.Bailed()) {
+            return;
+          }
         }
         if (e.dyn_slot_calls) {  // d1b: a generic instance's vtable slots
           for (const auto& call : *e.dyn_slot_calls) {
             if (call) {
               roots.push_back(instantiator.Instantiate(call, e.span, unit));
+              if (instantiator.Bailed()) {
+                return;
+              }
             }
           }
         }
       };
       if (function->body) {
         WalkStmt(*function->body, visit);
+        if (instantiator.Bailed()) {
+          return;
+        }
       }
     }
   };
@@ -300,12 +351,18 @@ void PlaceInstancesIn(Program& program, Partition& result,
     for (auto& [name, call] : fresh) {
       instantiator.Instantiate(call, call->generic->span,
                                instantiator.UnitDeclaring(call->generic));
+      if (instantiator.Bailed()) {
+        return;
+      }
       destructors.emplace(std::move(name), std::move(call));
     }
     std::vector<size_t> scratch;
     for (size_t c = 0; c < result.cgus.size(); ++c) {
       own_roots(c,
                 scratch);  // memoized: later rounds only look the instances up
+      if (instantiator.Bailed()) {
+        return;
+      }
     }
     grew = !fresh.empty() ||
            program.structures->size() + program.enumerations->size() != before;
@@ -318,8 +375,14 @@ void PlaceInstancesIn(Program& program, Partition& result,
       roots.push_back(
           instantiator.Instantiate(call, call->generic->span,
                                    instantiator.UnitDeclaring(call->generic)));
+      if (instantiator.Bailed()) {
+        return;
+      }
     }
     own_roots(c, roots);
+    if (instantiator.Bailed()) {
+      return;
+    }
 
     PlaceRoots(result, cgu, instantiator, roots, [](size_t) {});
   }
@@ -362,7 +425,8 @@ std::expected<ReachablePlan, ReachabilityError> PlanReachableInstances(
   if (program.units.empty()) {
     run();
   } else {
-    with_merged_diagnostics(*program.units[0]->source, program.units, run);
+    MergeDiagnosticsGuard guard(*program.units[0]->source, program.units);
+    run();
   }
   if (reach_error) {
     return std::unexpected(std::move(*reach_error));
@@ -500,29 +564,50 @@ void FinalizeReachableInstances(Program& program, Partition& result,
                   if (call && call->generic && !call->generic->builtin) {
                     roots.push_back(instantiator.Instantiate(
                         call, call->generic->span, unit));
+                    if (instantiator.Bailed()) {
+                      return;
+                    }
                   }
                 }
               };
           place_calls(replay.FunctionCalls(*function));
+          if (instantiator.Bailed()) {
+            return;
+          }
           if (unit < replay.by_unit.size() &&
               replayed_units.insert(unit).second) {
             place_calls(replay.by_unit[unit]);
+            if (instantiator.Bailed()) {
+              return;
+            }
           }
         } else if (function->body) {
           auto visit = [&](const Expr& e) {
+            if (instantiator.Bailed()) {
+              return;
+            }
             if (e.instance_call && !e.instance_call->generic->builtin) {
               roots.push_back(
                   instantiator.Instantiate(e.instance_call, e.span, unit));
+              if (instantiator.Bailed()) {
+                return;
+              }
             }
             if (e.dyn_slot_calls) {
               for (const auto& call : *e.dyn_slot_calls) {
                 if (call) {
                   roots.push_back(instantiator.Instantiate(call, e.span, unit));
+                  if (instantiator.Bailed()) {
+                    return;
+                  }
                 }
               }
             }
           };
           WalkStmt(*function->body, visit);
+          if (instantiator.Bailed()) {
+            return;
+          }
         }
       }
 
@@ -537,7 +622,8 @@ void FinalizeReachableInstances(Program& program, Partition& result,
   if (program.units.empty()) {
     finalize();
   } else {
-    with_merged_diagnostics(*program.units[0]->source, program.units, finalize);
+    MergeDiagnosticsGuard guard(*program.units[0]->source, program.units);
+    finalize();
   }
 }
 

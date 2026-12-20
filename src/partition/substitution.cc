@@ -11,6 +11,8 @@
 #include <vector>
 
 #include "associated_projection.hpp"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "ir/data_layout.h"
 #include "language/lang_items.h"
 #include "model/ast.h"
@@ -88,6 +90,7 @@ Type Instantiator::SubstituteProjection(const GenericParam& owner,
                                                receiver, member, projected);
         !why.empty()) {
       Fail(request_unit_, "E0414", why, request_span_);
+      return projected;
     }
     return projected;
   };
@@ -260,6 +263,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
     if (const auto why = atomic_instance_lock_free(program_, made);
         !why.empty()) {
       Fail(request_unit_, "E0860", why, request_span_);
+      return made;
     }
     return made;
   }
@@ -333,7 +337,9 @@ void Instantiator::Fail(size_t unit, const std::string& code,
     RequestSerialBail();
     return;
   }
-  program_.units[unit]->source->fail(code, message, span);
+  Source& source = *program_.units[unit]->source;
+  RecordFailure(source, Diagnostic{code, message, span, source.locate(span)});
+  RequestSerialBail("fail");
 }
 
 }  // namespace crux

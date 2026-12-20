@@ -225,6 +225,7 @@ std::string Instantiator::ConcreteMethod(const Expr& e,
              display_diagnostic_type(program_, type) +
              " found for a bound call in a generic instance",
          e.span);
+    return {};
   }
   return link;
 }
@@ -317,6 +318,7 @@ std::string Instantiator::ImplMethod(const Expr& e, const Type& type) const {
              display_diagnostic_type(program_, type) +
              " found for a bound call in a generic instance",
          e.span);
+    return {};
   }
   return found;
 }

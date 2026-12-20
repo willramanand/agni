@@ -396,6 +396,7 @@ E Instantiator::Clone(const Expr& e) {
                  display_diagnostic_type(program_, c->args[0]->type) +
                  " in a generic instance is not implemented; use the operator",
              e.span);
+        return make_expr();
       }
     }
   }

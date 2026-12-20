@@ -128,6 +128,7 @@ E Instantiator::FnVtable(E c) {
                display_diagnostic_type(program_, c->type) +
                "` is not implemented yet; pass it as `f: F`",
            c->span);
+      return c;
     }
     auto deref = make_expr();
     deref->kind = Expr::Dereference;

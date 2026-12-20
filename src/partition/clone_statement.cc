@@ -183,6 +183,7 @@ S Instantiator::Clone(const Stmt& s) {
             message.append(s.const_for->bounds[0].name).append("': ");
             message.append(why).append(chain);
             Fail(request_unit_, "E0806", message, request_span_);
+            return out;
           }
         }
         MetaScope scope;
@@ -241,6 +242,7 @@ S Instantiator::Clone(const Stmt& s) {
              "method '" + parent_copy.method_short_name +
                  "' cannot become a function pointer",
              s.span);
+        return out;
       }
       auto build_chain = [&]() {
         std::string chain;
@@ -268,6 +270,7 @@ S Instantiator::Clone(const Stmt& s) {
               " does not satisfy `const for` bound '" +
               s.const_for->bounds[j].name + "': " + why + build_chain();
           Fail(request_unit_, "E0806", message, request_span_);
+          return out;
         }
       }
       if (!writable_program_) {
@@ -283,6 +286,7 @@ S Instantiator::Clone(const Stmt& s) {
             " does not satisfy `const for` bound '" +
             s.const_for->bounds.back().name + "': " + why + build_chain();
         Fail(request_unit_, "E0806", message, request_span_);
+        return out;
       }
       MetaScope scope;
       scope.kind = MetaScope::Kind::kMethodSig;
@@ -391,6 +395,7 @@ S Instantiator::Clone(const Stmt& s) {
           message.append(s.const_for->bounds[0].name).append("': ");
           message.append(why).append(chain);
           Fail(request_unit_, "E0806", message, request_span_);
+          return out;
         }
       }
       MetaScope scope;

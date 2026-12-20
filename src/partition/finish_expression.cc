@@ -71,6 +71,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
          "memory::forget cannot end a value whose cleanup may release a Linear "
          "value; let it drop",
          e.span);
+    return c;
   }
   // The checker saw `T*`, not `void*`: an instance with T = void must not reach
   // the GEP.
@@ -84,6 +85,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
                                                           : "void*") +
              "`; cast to a sized type with cast<u8>() first",
          e.span);
+    return c;
   }
   // D665: the checker saw `T`, not a borrow; T = &U (or a view) would copy a
   // loan out of raw memory with no lifetime.
@@ -96,6 +98,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
              "reads a "
              "pointee holding a borrow",
          e.span);
+    return c;
   }
   // RF1.d (D1027): a generic-side transmute / bitcast, sized now that T is
   // concrete.
@@ -111,6 +114,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
                ? "E0832"
                : "E0831",
            why, e.span);
+      return c;
     }
   }
   // D667: `*p` (or `(*p)[i]`, `(*p).f`) read as a value with T = a borrow
@@ -122,6 +126,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
              "reads a "
              "pointee holding a borrow by value",
          e.span);
+    return c;
   }
   c->raw_value_read = e.raw_value_read;
   c->range_index = e.range_index;
@@ -297,6 +302,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
       if (!symbol_table_shape(program_, call->args[0], why)) {
         Fail(current_unit_, "E0872", why + " ('" + call->generic->name + "')",
              e.span);
+        return c;
       }
     }
     c->link_name = instance_link_name(call->generic->link_name, call->args);

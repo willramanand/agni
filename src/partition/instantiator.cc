@@ -117,10 +117,13 @@ size_t Instantiator::Instantiate(
     const std::shared_ptr<const InstanceCall>& call, Span span,
     size_t span_unit) {
   const size_t index = Create({call, span, span_unit, 1});
-  while (!pending_.empty()) {
+  while (!pending_.empty() && !Bailed()) {
     auto [parent, request] = std::move(pending_.back());
     pending_.pop_back();
     const size_t callee = Create(request);
+    if (Bailed()) {
+      break;
+    }
     callees_[parent].push_back(callee);
   }
   return index;

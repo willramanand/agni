@@ -63,6 +63,7 @@ size_t Instantiator::Create(const InstantiationRequest& request) {
          "internal compiler error: instance of @runtime::builtin fn '" +
              call.generic->name + "' requested; please report",
          request.span);
+    return 0;
   }
   const auto link = instance_link_name(call.generic->link_name, call.args);
   // A request includes cache hits. Attribute it to the template, even when
@@ -86,6 +87,9 @@ size_t Instantiator::Create(const InstantiationRequest& request) {
     owner->generic = body;
     owner->args = call.args;
     Create({owner, request.span, request.span_unit, request.depth});
+    if (Bailed()) {
+      return 0;
+    }
     return by_name_.at(link);
   }
   // D117: bounded by the representation limits only; polymorphic recursion
@@ -102,6 +106,7 @@ size_t Instantiator::Create(const InstantiationRequest& request) {
                "compiler's stack-derived limit of " +
                std::to_string(limit) + " levels",
            request.span);
+      return 0;
     }
   }
   // c4 slice 2 (D465): arguments with cleanup need no instance-side facts:
@@ -166,9 +171,15 @@ size_t Instantiator::Create(const InstantiationRequest& request) {
   // type.
   f->result =
       RecheckMode() == "fault" && index == 0 ? g.result : Substitute(g.result);
+  if (Bailed()) {
+    return 0;
+  }
   for (const auto& p : g.parameters) {
     auto copy = p;
     copy.type = Substitute(p.type);
+    if (Bailed()) {
+      return 0;
+    }
     f->parameters.push_back(std::move(copy));
   }
   // A <linear T> argument can make its owner a linear root only after
@@ -207,6 +218,9 @@ size_t Instantiator::Create(const InstantiationRequest& request) {
   } stack_pop{instantiation_stack_};
   f->body = Clone(*g.body);
   active_partial_moves_ = nullptr;
+  if (Bailed()) {
+    return 0;
+  }
   auto async_poll =
       g.async_function && g.async_op && g.async_poll
           ? MakeAsyncInstance(*f, *g.async_op, *g.async_poll, call.args)
