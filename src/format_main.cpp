@@ -7,6 +7,7 @@
 #include "platform/files.h"
 #include "project.hpp"
 #include "protocol/json_string.h"
+#include "platform/input_limits.h"
 #include "source/source_limits.h"
 #include "support/tool_name.h"
 #include "syntax/lexer.h"
@@ -186,17 +187,17 @@ std::string input() {
 // `@LIST` operands: one path per line (relative to the current directory), so any number of
 // files fits regardless of the host's command-line length. A UTF-8 BOM, CR line endings and
 // blank lines are ignored; lines are not trimmed or nested. The list is untrusted metadata,
-// bounded like manifests (metadata_size_limit). Each path must be UTF-8 without NUL bytes (a NUL
+// bounded like manifests (MetadataSizeLimit). Each path must be UTF-8 without NUL bytes (a NUL
 // would silently cut the path at the OS boundary; invalid UTF-8 has no portable path spelling):
 // such a line is refused as FMT0001 naming `@LIST:LINE`.
 std::vector<fs::path> response_file(const std::string& name) {
     if (name.empty()) {
         throw FormatError("FMT0001", "@ must be followed by a path list file");
     }
-    const auto list = ReadBounded(name, metadata_size_limit());
+    const auto list = ReadBounded(name, MetadataSizeLimit());
     if (list.status == BoundedRead::kTooLarge) {
         throw FormatError("FMT0001",
-                          "path list exceeds " + metadata_size_limit_text() + ": " + name);
+                          "path list exceeds " + MetadataSizeLimitText() + ": " + name);
     }
     if (list.status != BoundedRead::kOk) {
         throw FormatError("FMT0002", "cannot read path list: @" + name);

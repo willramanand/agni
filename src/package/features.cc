@@ -10,7 +10,7 @@
 #include "package/diagnostic.h"
 #include "package/document.h"
 #include "package/paths.h"
-#include "source/source_limits.h"
+#include "platform/input_limits.h"
 
 namespace crux::project {
 
@@ -146,9 +146,9 @@ std::string source_plan(const Graph& graph, const FeatureSets& features,
     }
     auto plan = internal::FormatDocument(data);
     // Agni reads the plan under the same bound: refuse here rather than hand it an unreadable one.
-    if (plan.size() > metadata_size_limit()) {
+    if (plan.size() > MetadataSizeLimit()) {
         internal::FailPackage("PKG0001", "compiler source plan (" + std::to_string(plan.size()) +
-                            " bytes) exceeds " + metadata_size_limit_text());
+                            " bytes) exceeds " + MetadataSizeLimitText());
     }
     return plan;
 }

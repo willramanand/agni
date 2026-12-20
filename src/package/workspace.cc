@@ -13,7 +13,7 @@
 #include "package/diagnostic.h"
 #include "package/document.h"
 #include "package/paths.h"
-#include "source/source_limits.h"
+#include "platform/input_limits.h"
 #include <filesystem>
 #include <system_error>
 
@@ -185,7 +185,7 @@ BrokenAncestor BrokenAncestor(const fs::path& ancestor, const fs::path& root) {
         data = ReadDocument(*manifest);
     } catch (const Error&) {
         // Unparsable: only a file that mentions a workspace could have been meant as one.
-        const auto input = ReadBounded(*manifest, metadata_size_limit());
+        const auto input = ReadBounded(*manifest, MetadataSizeLimit());
         return input.status == BoundedRead::kOk && input.text.find("workspace") == std::string::npos
                    ? BrokenAncestor::not_a_workspace
                    : BrokenAncestor::may_list;

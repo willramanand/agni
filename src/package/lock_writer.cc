@@ -93,7 +93,7 @@ toml::table EncodeLock(const Graph& graph) {
 
 
 // The `id` of each `[[packages]]` row of a lock (untrusted: non-strings skipped; the lock is
-// bounded by metadata_size_limit()).
+// bounded by MetadataSizeLimit()).
 std::set<std::string> LockPackageIds(const toml::table& data) {
     std::set<std::string> ids;
     if (const auto* nodes = data["packages"].as_array()) {

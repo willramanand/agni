@@ -3,7 +3,7 @@
 #include "base/depth_limits.h"
 #include "platform/environment.h"
 #include "platform/process_tuning.h"
-#include "source/source_limits.h"
+#include "platform/input_limits.h"
 
 #include <algorithm>
 #include <condition_variable>
@@ -66,7 +66,7 @@ thread_local size_t stack_budget = calling_thread_stack();
 size_t frontend_stack() {
     static const size_t size =
         std::max(smallest_frontend_stack,
-                 internal_lowered_limit("AGNI_INTERNAL_STACK_SIZE", frontend_stack_size));
+                 ReadLoweredLimit("AGNI_INTERNAL_STACK_SIZE", frontend_stack_size));
     return size;
 }
 

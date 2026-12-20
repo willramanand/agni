@@ -7,10 +7,6 @@
 
 namespace crux {
 
-// `ceiling`, or a lower decimal count from the test-only variable `name`;
-// garbage, empty or larger values leave `ceiling`, so the override can only
-// tighten a bound.
-size_t internal_lowered_limit(const char* name, size_t ceiling);
 // Parser recovery reports at most this many diagnostics per file, then stops
 // with E0002: a UX cutoff like clang's -ferror-limit, not a capacity bound.
 // `--error-limit N` (0 = unlimited) on Agni sets it once for the request before
@@ -56,16 +52,6 @@ constexpr size_t embed_dir_size_ceiling = size_t{64} * 1024 * 1024;
 size_t embed_dir_size_limit();
 constexpr size_t embed_dir_file_ceiling = 4096;
 size_t embed_dir_file_limit();
-// Bound on project metadata: agni.toml, agni.lock and the compiler source plan.
-// The lock and plan are written by `agni` and grow with the package count (~250
-// B per package), so the bound sits far above any real graph and is checked on
-// write too: Agni never writes what it would refuse.
-constexpr size_t metadata_size_ceiling = size_t{256} * 1024 * 1024;
-// metadata_size_ceiling, unless the test-only AGNI_INTERNAL_METADATA_LIMIT
-// lowers it.
-size_t metadata_size_limit();
-// "the N-byte metadata limit", for diagnostics.
-std::string metadata_size_limit_text();
 
 }  // namespace crux
 

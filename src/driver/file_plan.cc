@@ -12,9 +12,9 @@
 #include "modules/source_plan.h"
 #include "noop.hpp"
 #include "platform/files.h"
+#include "platform/input_limits.h"
 #include "runtime_embed.hpp"
 #include "source/source_file.h"
-#include "source/source_limits.h"
 #include "support/fingerprint.h"
 #include "target.hpp"
 
@@ -157,9 +157,9 @@ void FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) {
     if (!request.test_build && !request.bench_build) {
       source.fail("E0005", "--test-modules needs --test or --bench", {0, 0});
     }
-    auto listed = ReadBounded(request.test_modules_path, metadata_size_limit());
+    auto listed = ReadBounded(request.test_modules_path, MetadataSizeLimit());
     if (listed.status != BoundedRead::kOk ||
-        listed.text.size() > metadata_size_limit()) {
+        listed.text.size() > MetadataSizeLimit()) {
       source.fail("E0005", "cannot read the --test-modules list", {0, 0});
     }
     std::istringstream lines(listed.text);

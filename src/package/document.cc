@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 #include "package/diagnostic.h"
-#include "source/source_limits.h"
+#include "platform/input_limits.h"
 #include <exception>
 #include <filesystem>
 #include <ios>
@@ -57,10 +57,10 @@ toml::table ReadDocument(const fs::path& path) {
     }
     // The limit is enforced on the bytes read, not the stat size, which can understate a
     // growing file or a /proc-style file that reports 0.
-    auto input = ReadBounded(path, metadata_size_limit());
+    auto input = ReadBounded(path, MetadataSizeLimit());
     if (input.status == BoundedRead::kTooLarge) {
         FailPackage("PKG0001",
-             "manifest/lock input exceeds " + metadata_size_limit_text() + ": " + path.string());
+             "manifest/lock input exceeds " + MetadataSizeLimitText() + ": " + path.string());
     }
     if (input.status != BoundedRead::kOk) {
         FailPackage("PKG0002", "cannot read input: " + path.string());
@@ -156,9 +156,9 @@ void WriteIfChanged(const fs::path& path, const std::string& value) {
 
 // Current manifest / lock: refuse to write what the next read would refuse.
 void CheckMetadataSize(const fs::path& path, const std::string& value) {
-    if (value.size() > metadata_size_limit()) {
+    if (value.size() > MetadataSizeLimit()) {
         FailPackage("PKG0001", "generated metadata (" + std::to_string(value.size()) + " bytes) exceeds " +
-                            metadata_size_limit_text() + "; nothing was written: " + path.string());
+                            MetadataSizeLimitText() + "; nothing was written: " + path.string());
     }
 }
 

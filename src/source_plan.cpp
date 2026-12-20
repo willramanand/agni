@@ -3,7 +3,7 @@
 #include "diagnostics/stop.h"
 #include "platform/files.h"
 #include "source/source_file.h"
-#include "source/source_limits.h"
+#include "platform/input_limits.h"
 #include "support/fingerprint.h"
 #include "target.hpp"
 #include "toml_include.hpp"
@@ -85,12 +85,12 @@ std::unique_ptr<SourcePlan> read_source_plan(Source& diagnostics, const fs::path
     Source input{path.string(), {}, {}};
     try {
         auto read =
-            text ? BoundedRead{BoundedRead::kOk, *text} : ReadBounded(path, metadata_size_limit());
-        if (read.status == BoundedRead::kOk && read.text.size() > metadata_size_limit()) {
+            text ? BoundedRead{BoundedRead::kOk, *text} : ReadBounded(path, MetadataSizeLimit());
+        if (read.status == BoundedRead::kOk && read.text.size() > MetadataSizeLimit()) {
             read.status = BoundedRead::kTooLarge;
         }
         if (read.status == BoundedRead::kTooLarge) {
-            throw std::runtime_error("compiler source plan exceeds " + metadata_size_limit_text());
+            throw std::runtime_error("compiler source plan exceeds " + MetadataSizeLimitText());
         }
         if (read.status != BoundedRead::kOk) {
             throw std::runtime_error("cannot read compiler source plan " + path.string());

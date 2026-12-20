@@ -124,7 +124,7 @@ std::optional<Graph> ReadLockedGraph(GitFetch git_fetch, const fs::path& root, c
     const fs::path eff_logical_root =
         logical_root.empty() ? NormalizeLogical(root) : NormalizeLogical(logical_root);
     const auto* nodes = data["packages"].as_array();
-    // No count cap for current locks: the lock is bounded by metadata_size_limit() bytes (on
+    // No count cap for current locks: the lock is bounded by MetadataSizeLimit() bytes (on
     // read and write), and the package graph it records has no size limit.
     if (!nodes || nodes->empty()) {
         FailPackage("PKG0007", "lock requires at least one package selection");

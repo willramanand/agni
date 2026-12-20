@@ -16,8 +16,8 @@
 #include "cache/record_fields.h"
 #include "hash.hpp"
 #include "platform/files.h"
+#include "platform/input_limits.h"
 #include "source/input_probe.h"
-#include "source/source_limits.h"
 
 namespace crux {
 
@@ -88,7 +88,7 @@ struct InputReader {
 };
 }  // namespace
 
-size_t input_manifest_size_bound() { return metadata_size_limit(); }
+size_t input_manifest_size_bound() { return MetadataSizeLimit(); }
 Digest input_context(const Digest& secret,
                      const std::vector<std::string>& fields) {
   Hasher hasher(secret);

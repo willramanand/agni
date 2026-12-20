@@ -15,7 +15,7 @@
 #include "package/resolve_fresh.h"
 #include "package/resolve_locked.h"
 #include "package/workspace.h"
-#include "source/source_limits.h"
+#include "platform/input_limits.h"
 #include <filesystem>
 
 namespace crux::project {
@@ -31,7 +31,7 @@ Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
         if (auto graph = internal::ReadLockedGraph(git_fetch, scope.root, data, scope.members, scope.logical_root,
                                           locked, offline)) {
             if (prepare && !locked) {
-                const auto raw = ReadBounded(lock, metadata_size_limit());
+                const auto raw = ReadBounded(lock, MetadataSizeLimit());
                 if (raw.status == BoundedRead::kOk && raw.text.find('\r') != std::string::npos) {
                     internal::WriteMetadata(lock, internal::NormalizeLf(raw.text));
                 }

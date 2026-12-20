@@ -26,7 +26,7 @@
 #include "model/unit.h"
 #include "platform/environment.h"
 #include "platform/files.h"
-#include "source/source_limits.h"
+#include "platform/input_limits.h"
 #include "stdlib_cache.hpp"
 #include "support/tool_name.h"
 
@@ -156,7 +156,7 @@ void PublishObjectManifest(const Partition& cgus, const CacheState& cache_state,
   }
   // The test-only AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT lowers the bound, so the
   // not-written branch below runs on a small program.
-  static const size_t kEntryLimit = internal_lowered_limit(
+  static const size_t kEntryLimit = ReadLoweredLimit(
       "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", manifest_entry_limit);
   const auto text =
       cgu_count > kEntryLimit

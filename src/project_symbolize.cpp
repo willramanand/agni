@@ -13,7 +13,7 @@
 #include "platform/subprocess.h"
 #include "project.hpp"
 #include "source/package_spelling.h"
-#include "source/source_limits.h"
+#include "platform/input_limits.h"
 
 #include <algorithm>
 #include <charconv>
@@ -402,7 +402,7 @@ std::string symbolize_log(const fs::path& executable, const std::string& log,
         symbolizer = *fake;
     }
     const auto timeout_ms = static_cast<unsigned>(
-        std::max<size_t>(1, internal_lowered_limit("AGNI_INTERNAL_SYMBOLIZER_TIMEOUT_MS",
+        std::max<size_t>(1, ReadLoweredLimit("AGNI_INTERNAL_SYMBOLIZER_TIMEOUT_MS",
                                                    symbolize_limits::timeout_ms)));
     if (symbolizer.empty() || symbolizer.ends_with("-NOTFOUND") ||
         !fs::is_regular_file(symbolizer)) {

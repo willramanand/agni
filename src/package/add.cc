@@ -20,7 +20,7 @@
 #include "package/pins.h"
 #include "package/resolve_fresh.h"
 #include "package/workspace.h"
-#include "source/source_limits.h"
+#include "platform/input_limits.h"
 #include <filesystem>
 
 namespace crux::project::internal {
@@ -98,7 +98,7 @@ std::string FormatInlineDependency(const toml::table& entry) {
 
 std::string UpdateManifestDependency(const fs::path& manifest_path, const std::string& alias,
                                        const toml::table& entry) {
-    const auto raw_read = ReadBounded(manifest_path, metadata_size_limit());
+    const auto raw_read = ReadBounded(manifest_path, MetadataSizeLimit());
     if (raw_read.status != BoundedRead::kOk) {
         FailPackage("PKG0002", "cannot read package manifest: " + manifest_path.string());
     }

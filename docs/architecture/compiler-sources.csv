@@ -849,3 +849,5 @@ src/summary.hpp,src/cache/summary_files.h,cache,src/cache/summary_files.h,7,all,
 src/summary.cpp,src/cache/summary_report.cc,cache,src/cache/summary_report.cc,7,all,crux_frontend,split by responsibility
 src/summary.cpp,src/cache/summary.cc,cache,src/cache/summary.cc,7,all,crux_frontend,split by responsibility
 src/summary.hpp,src/cache/summary.h,cache,src/cache/summary.h,7,all,,split by responsibility
+src/source.cpp,src/platform/input_limits.h,platform,src/platform/input_limits.h,3,all,,Host input bounds shared with package tooling
+src/source.cpp,src/platform/input_limits.cc,platform,src/platform/input_limits.cc,3,all,agni_platform,Host input bounds shared with package tooling
