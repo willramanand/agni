@@ -634,7 +634,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                 std::function<bool(const Expr*)> expr_uses_idx;
                 std::function<bool(const Stmt*)> stmt_uses_idx;
                 expr_uses_idx = [&](const Expr* ex) -> bool {
-                    if (!ex) {
+                    if (!ex || aborted()) {
                         return false;
                     }
                     if (ex->kind == Expr::Index && ex->args.size() >= 2 &&
@@ -704,7 +704,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
                     return false;
                 };
                 stmt_uses_idx = [&](const Stmt* snode) -> bool {
-                    if (!snode) {
+                    if (!snode || aborted()) {
                         return false;
                     }
                     if (snode->kind == Stmt::Block) {
@@ -1102,38 +1102,44 @@ bool Checker::statement(Stmt& st, bool own_scope) {
             return false;
         }
         // c7 slice 4: `a[i] = v` / `a[i] op= v` write through `a.index_mut(i)`.
-        if (!st.place->mutable_place && !mutable_index(*st.place)) {
-            const Expr* root = st.place.get();
-            while ((root->kind == Expr::Member || root->kind == Expr::Index) &&
-                   !root->args[0]->type.reference()) {
-                root = root->args[0].get();
+        if (!st.place->mutable_place) {
+            const bool is_mut_index = mutable_index(*st.place);
+            if (aborted()) {
+                return false;
             }
-            if (root->kind == Expr::Dereference &&
-                root->args[0]->type.form == Type::ConstPointer) {
-                fail_nonthrowing(s, "E0104", "cannot write through a `const T*`; use a `T*`",
+            if (!is_mut_index) {
+                const Expr* root = st.place.get();
+                while ((root->kind == Expr::Member || root->kind == Expr::Index) &&
+                       !root->args[0]->type.reference()) {
+                    root = root->args[0].get();
+                }
+                if (root->kind == Expr::Dereference &&
+                    root->args[0]->type.form == Type::ConstPointer) {
+                    fail_nonthrowing(s, "E0104", "cannot write through a `const T*`; use a `T*`",
+                                     st.place->span);
+                    return false;
+                }
+                if (foreign_root(*st.place) >= 0) {
+                    fail_nonthrowing(
+                        s, "E0602",
+                        "cannot assign to read-only C storage (`extern C let`); declare it "
+                        "`extern C var`",
+                        st.place->span);
+                    return false;
+                }
+                if (root->kind == Expr::Name && root->link_name.starts_with("crux_static_")) {
+                    // H4.3 (spec 4): no `static mut`; T's own API mutates it.
+                    fail_nonthrowing(
+                        s, "E0862",
+                        "a static is never assigned; mutate it through its type's API "
+                        "(`Atomic`, `Mutex`, ..)",
+                        st.place->span);
+                    return false;
+                }
+                fail_nonthrowing(s, "E0104", "cannot assign through an immutable place",
                                  st.place->span);
                 return false;
             }
-            if (foreign_root(*st.place) >= 0) {
-                fail_nonthrowing(
-                    s, "E0602",
-                    "cannot assign to read-only C storage (`extern C let`); declare it "
-                    "`extern C var`",
-                    st.place->span);
-                return false;
-            }
-            if (root->kind == Expr::Name && root->link_name.starts_with("crux_static_")) {
-                // H4.3 (spec 4): no `static mut`; T's own API mutates it.
-                fail_nonthrowing(
-                    s, "E0862",
-                    "a static is never assigned; mutate it through its type's API "
-                    "(`Atomic`, `Mutex`, ..)",
-                    st.place->span);
-                return false;
-            }
-            fail_nonthrowing(s, "E0104", "cannot assign through an immutable place",
-                             st.place->span);
-            return false;
         }
         st.type = st.place->type;
         // DF.2 (D128): a borrow stored through a reference to a ref struct may carry only
