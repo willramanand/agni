@@ -1,5 +1,7 @@
 #include <atomic>
 #include <cstddef>
+#include <cstdio>
+#include <exception>
 #include <stdexcept>
 #include <string_view>
 #include <thread>
@@ -15,31 +17,46 @@ bool NestedTasks(bool fallback) {
   std::atomic<int> completed = 0;
   const auto outer = crux::RunFrontendPool(2, 4, [&](std::size_t) {
     const auto thread = std::this_thread::get_id();
-    if ((thread == caller) != fallback) return false;
-    if (!fallback && crux::current_stack_budget() != crux::frontend_stack_size)
+    if ((thread == caller) != fallback) {
       return false;
+    }
+    if (!fallback &&
+        crux::current_stack_budget() != crux::frontend_stack_size) {
+      return false;
+    }
     std::size_t visits = 0;
     const auto inner = crux::RunPool(2, 5, [&](std::size_t index) {
-      if (thread != std::this_thread::get_id() || index != visits++)
+      if (thread != std::this_thread::get_id() || index != visits++) {
         return false;
-      if (index == 2) throw std::logic_error("nested failure");
+      }
+      if (index == 2) {
+        throw std::logic_error("nested failure");
+      }
       return true;
     });
-    if (visits != 3 || !inner[2]) return false;
+    if (visits != 3 || !inner[2]) {
+      return false;
+    }
     ++completed;
     return true;
   });
-  for (const auto& error : outer)
-    if (error) return false;
+  for (const auto& error : outer) {
+    if (error) {
+      return false;
+    }
+  }
   return completed == 4;
 }
 }  // namespace
 
-int main(int argc, char** argv) {
-  if (argc != 2) return 2;
+int main(int argc, char** argv) try {
+  if (argc != 2) {
+    return 2;
+  }
   const std::string_view mode = argv[1];
-  if (mode == "nested" || mode == "fallback")
+  if (mode == "nested" || mode == "fallback") {
     return NestedTasks(mode == "fallback") ? 0 : 1;
+  }
   if (mode == "line") {
     crux::SetFaultLineWidth(130);
     crux::ClearFaultLine();
@@ -56,14 +73,22 @@ int main(int argc, char** argv) {
     if (mode == "worker") {
       const auto caller = std::this_thread::get_id();
       crux::RunPoolUnthrottled(2, 2, [&](std::size_t i) {
-        if (i == 0 && std::this_thread::get_id() != caller)
+        if (i == 0 && std::this_thread::get_id() != caller) {
           crux::RaiseCrashForTest();
+        }
         return true;
       });
       return 1;
     }
-    if (mode == "guarded") crux::CrashFatalError("a\nb");
+    if (mode == "guarded") {
+      crux::CrashFatalError("a\nb");
+    }
   }
-  if (mode == "restored") crux::CrashFatalError("a\nb");
+  if (mode == "restored") {
+    crux::CrashFatalError("a\nb");
+  }
   return 2;
+} catch (const std::exception& e) {
+  std::fprintf(stderr, "%s\n", e.what());
+  return 3;
 }
