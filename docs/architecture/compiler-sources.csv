@@ -12,6 +12,8 @@ src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Options.hpp,ffi/bind_c,src/ffi/bind_c/Op
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Options.cpp,ffi/bind_c,src/ffi/bind_c/Options.cpp,3,all,agni,bind-c CLI options and path/identifier helpers
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Watchdog.hpp,ffi/bind_c,src/ffi/bind_c/Watchdog.hpp,3,all,,bind-c libclang parse watchdog timer
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Watchdog.cpp,ffi/bind_c,src/ffi/bind_c/Watchdog.cpp,3,all,agni,bind-c libclang parse watchdog timer
+src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Cache.hpp,ffi/bind_c,src/ffi/bind_c/Cache.hpp,3,all,,bind-c cache keys, libclang digest, and builtin include lookup
+src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Cache.cpp,ffi/bind_c,src/ffi/bind_c/Cache.cpp,3,all,agni,bind-c cache keys, libclang digest, and builtin include lookup
 src/bind_c/bind_c.hpp,src/ffi/bind_c/bind_c.h,ffi/bind_c,src/ffi/bind_c/bind_c.h,3,all,,relocated
 src/bind_c/c_import_cache.hpp,src/ffi/bind_c/c_import_cache.h,ffi/bind_c,src/ffi/bind_c/c_import_cache.h,3,all,,relocated
 src/bind_c/c_interop_config.hpp,src/ffi/c_interop_config.h,ffi,src/ffi/c_interop_config.h,3,all,,relocated
