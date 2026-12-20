@@ -12,7 +12,7 @@
 #include "package/package_graph.h"
 #include "package/paths.h"
 #include "platform/input_limits.h"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 #include "toml_include.hpp"
 
 namespace crux::project {
@@ -172,10 +172,10 @@ std::string RenderGraphJson(const Graph& graph) {
         !package.logical_root.empty() && !graph.logical_root.empty()
             ? internal::PortablePath(package.logical_root, graph.logical_root)
             : internal::PortablePath(package.root, graph.root);
-    result += "{\"id\":" + JsonString(id) +
-              ",\"name\":" + JsonString(package.name) +
-              ",\"version\":" + JsonString(package.version) +
-              ",\"source\":\"path\",\"path\":" + JsonString(pkg_path) + '}';
+    result += "{\"id\":" + Agni::Support::JsonString(id) +
+              ",\"name\":" + Agni::Support::JsonString(package.name) +
+              ",\"version\":" + Agni::Support::JsonString(package.version) +
+              ",\"source\":\"path\",\"path\":" + Agni::Support::JsonString(pkg_path) + '}';
   }
   return result + ']';
 }

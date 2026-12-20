@@ -11,7 +11,7 @@
 #include <system_error>
 #include <utility>
 
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 #include "utf8.h"
 
 namespace crux::lsp {
@@ -101,7 +101,7 @@ void Json::Dump(std::string& out) const {
       out += text_;
       break;
     case kString:
-      AppendJsonString(out, text_);
+      Agni::Support::AppendJsonString(out, text_);
       break;
     case kArray:
       out += '[';
@@ -119,7 +119,7 @@ void Json::Dump(std::string& out) const {
         if (i) {
           out += ',';
         }
-        AppendJsonString(out, members_[i].first);
+        Agni::Support::AppendJsonString(out, members_[i].first);
         out += ':';
         members_[i].second.Dump(out);
       }

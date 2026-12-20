@@ -10,6 +10,12 @@ target_link_libraries(agni-calling-convention-tests PRIVATE agni_abi)
 add_test(NAME calling-convention COMMAND agni-calling-convention-tests)
 set_tests_properties(calling-convention PROPERTIES LABELS fast)
 
+add_executable(agni-json-escape-tests tests/host/JsonEscapeTests.cpp)
+agni_host_core(agni-json-escape-tests)
+target_link_libraries(agni-json-escape-tests PRIVATE agni_json_escape)
+add_test(NAME json-escape COMMAND agni-json-escape-tests)
+set_tests_properties(json-escape PROPERTIES LABELS fast)
+
 add_executable(agni-host-profile-tests tests/host/HostProfileTests.cpp)
 agni_host_core(agni-host-profile-tests)
 add_test(NAME host-profile COMMAND agni-host-profile-tests)

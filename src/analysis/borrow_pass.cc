@@ -38,7 +38,7 @@
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 #include "source/source_file.h"
 #include "source/source_limits.h"
 #include "source/span.h"
@@ -88,28 +88,28 @@ class BorrowLog {
                               ? source.diagnostics.size() - first
                               : 0;
     std::string line =
-        "{\"hash\":" + JsonString(found->second) +
-        ",\"function\":" + JsonString(function.name) +
+        "{\"hash\":" + Agni::Support::JsonString(found->second) +
+        ",\"function\":" + Agni::Support::JsonString(function.name) +
         ",\"start\":" + std::to_string(function.span.start) +
         ",\"verdict\":" + (errors ? "\"reject\"" : "\"accept\"") +
         ",\"errors\":" + std::to_string(errors);
     if (errors) {
       const auto& d = source.diagnostics[first];
-      line += ",\"code\":" + JsonString(d.code) + ",\"span\":[" +
+      line += ",\"code\":" + Agni::Support::JsonString(d.code) + ",\"span\":[" +
               std::to_string(d.span.start) + "," + std::to_string(d.span.end) +
-              "],\"message\":" + JsonString(d.message) + ",\"related\":[";
+              "],\"message\":" + Agni::Support::JsonString(d.message) + ",\"related\":[";
       for (size_t i = 0; i < d.related.size(); ++i) {
         const auto& [at, message] = d.related[i];
         line += (i ? "," : "") + std::string("{\"span\":[") +
                 std::to_string(at.bytes.start) + "," +
                 std::to_string(at.bytes.end) +
-                "],\"message\":" + JsonString(message) + "}";
+                "],\"message\":" + Agni::Support::JsonString(message) + "}";
       }
       line += ']';
     }
     if (replay.sparse_first) {
       const auto& d = *replay.sparse_first;
-      line += ",\"replay\":{\"code\":" + JsonString(d.code) + ",\"span\":[" +
+      line += ",\"replay\":{\"code\":" + Agni::Support::JsonString(d.code) + ",\"span\":[" +
               std::to_string(d.span.start) + "," + std::to_string(d.span.end) +
               "],\"units\":" + std::to_string(units - replay.sparse_units) +
               ",\"us\":" + std::to_string(replay.micros) +

@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 
 namespace {
 using crux::lsp::Json;
@@ -51,12 +51,12 @@ void CheckStrings() {
   const std::string raw("\0\b\f\n\r\t\"\\\x1f", 9);
   constexpr std::string_view kEscaped =
       R"("\u0000\u0008\u000c\n\r\t\"\\\u001f")";
-  Require(crux::JsonString(raw) == kEscaped, "diagnostic escaping");
+  Require(Agni::Support::JsonString(raw) == kEscaped, "diagnostic escaping");
   Require(Json::String(raw).Dump() == kEscaped, "message escaping");
   Require(ParseJson(kEscaped).Text() == raw, "escaped byte recovery");
   for (int c = 0; c < 128; ++c) {
     const std::string value(1, static_cast<char>(c));
-    const auto encoding = crux::JsonString(value);
+    const auto encoding = Agni::Support::JsonString(value);
     Require(encoding == Json::String(value).Dump(), "string encoding mismatch");
     Require(ParseJson(encoding).Text() == value, "round trip");
   }

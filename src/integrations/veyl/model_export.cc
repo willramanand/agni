@@ -28,7 +28,7 @@
 #include "modules/source_provider.h"
 #include "owned_string.hpp"
 #include "platform/files.h"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 #include "source/package_spelling.h"
 #include "source/source_file.h"
 #include "source/span.h"
@@ -298,10 +298,10 @@ struct Exporter {
         path.starts_with("../")) {
       Reject(entry, unit, span, "missing relative module path for " + name);
     }
-    origins += "    {\"id\":" + JsonString(selection.module + "." + name) +
-               ",\"kind\":" + JsonString(kind) +
-               ",\"file\":" + JsonString(path) + ",\"native\":" +
-               JsonString(display_name(unit.module.name) + "::" + name) +
+    origins += "    {\"id\":" + Agni::Support::JsonString(selection.module + "." + name) +
+               ",\"kind\":" + Agni::Support::JsonString(kind) +
+               ",\"file\":" + Agni::Support::JsonString(path) + ",\"native\":" +
+               Agni::Support::JsonString(display_name(unit.module.name) + "::" + name) +
                ",\"start\":" + std::to_string(span.start) +
                ",\"end\":" + std::to_string(span.end) +
                ",\"generatedStart\":" + std::to_string(start) +
@@ -387,7 +387,7 @@ struct Exporter {
                                     : selection.module + "." + portable;
     Mark(unit, label, "field", field.span,
          "    " + field.name + ": " + portable + suffix + ";\n", 4,
-         ",\"type\":" + JsonString(qualified_type) +
+         ",\"type\":" + Agni::Support::JsonString(qualified_type) +
              ",\"optional\":" + (optional ? "true" : "false"));
     needs_view |= text;
     const std::string result = text                         ? "StringView"
@@ -453,7 +453,7 @@ std::map<std::string, std::string> Selection::Render(
   }
   return {{"types.uix", std::move(output.schema)},
           {"types.origin.json",
-           "{\n  \"schema\":1,\n  \"module\":" + JsonString(selection.module) +
+           "{\n  \"schema\":1,\n  \"module\":" + Agni::Support::JsonString(selection.module) +
                ",\n  \"generated\":\"types.uix\",\n  \"declarations\":[\n" +
                output.origins + "\n  ]\n}\n"},
           {"veyl_models.agni", output.imports + output.functions}};

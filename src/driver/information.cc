@@ -11,7 +11,7 @@
 #include "driver/file_request.h"
 #include "language/feature_inventory.inc"
 #include "noop.hpp"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 #include "source/source_file.h"
 #include "syntax/annotations.h"
 #include "target.hpp"
@@ -33,12 +33,12 @@ std::string TargetCapabilities() {
       result += ',';
     }
     result +=
-        description + ",\"triple\":" + JsonString(ordered[i]->llvm_triple) +
+        description + ",\"triple\":" + Agni::Support::JsonString(ordered[i]->llvm_triple) +
         ",\"code_generation\":" +
-        JsonString(native_target_available(*ordered[i]) ? "host_only"
+        Agni::Support::JsonString(native_target_available(*ordered[i]) ? "host_only"
                                                         : "codegen_only") +
         ",\"native_execution\":" +
-        JsonString(native_target_available(*ordered[i])
+        Agni::Support::JsonString(native_target_available(*ordered[i])
                        ? "available_requires_host_C_toolchain"
                        : "unavailable") +
         ",\"standard_library\":\"source_modules\"}";
@@ -54,7 +54,7 @@ void PrintCapabilities(const TargetDescription& selected) {
                "\",\"language_version\":\"" CRUX_LANGUAGE_VERSION
                "\",\"syntax_addendum_version\":\"" CRUX_SYNTAX_ADDENDUM_VERSION
                "\",\"llvm_version\":\"" CRUX_LLVM_VERSION "\",\"host\":"
-            << JsonString(host_target().name)
+            << Agni::Support::JsonString(host_target().name)
             << ",\"formatter\":{\"command\":\"agni "
                "fmt\",\"engine\":\"shared_frontend\","
                "\"syntax\":\"implemented_parser_subset\",\"semantic_checking\":"

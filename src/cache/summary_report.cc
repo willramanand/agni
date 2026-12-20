@@ -9,7 +9,7 @@
 #include "model/body_summaries.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 
 namespace crux {
 
@@ -36,7 +36,7 @@ std::string HistogramJson(const Histogram& counts) {
     if (out.size() > 1) {
       out += ',';
     }
-    out += JsonString(std::string(name)) + ":" + std::to_string(count);
+    out += Agni::Support::JsonString(std::string(name)) + ":" + std::to_string(count);
   }
   return out + "}";
 }

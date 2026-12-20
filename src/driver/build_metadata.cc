@@ -28,7 +28,7 @@
 #include "partition/partition.h"
 #include "platform/environment.h"
 #include "platform/files.h"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 #include "source/source_file.h"
 #include "support/fingerprint.h"
 #include "target.hpp"
@@ -122,13 +122,13 @@ void BuildMetadata::AppendUnits(
       metadata.push_back(',');
     }
     metadata += "{\"name\":";
-    metadata += JsonString(unit.module.name);
+    metadata += Agni::Support::JsonString(unit.module.name);
     metadata += ",\"file\":";
-    metadata += JsonString(unit.source->path);
+    metadata += Agni::Support::JsonString(unit.source->path);
     metadata += ",\"source_fingerprint\":";
-    metadata += JsonString(source_fingerprints[i]);
+    metadata += Agni::Support::JsonString(source_fingerprints[i]);
     metadata += ",\"public_interface_fingerprint\":";
-    metadata += JsonString(std::string(surface_fingerprint));
+    metadata += Agni::Support::JsonString(std::string(surface_fingerprint));
     metadata += ",\"inactive_spans\":[";
     for (size_t j = 0; j < unit.inactive_spans.size(); ++j) {
       if (j) {
@@ -167,7 +167,7 @@ void BuildMetadata::AppendObjects(
       metadata.push_back(',');
     }
     metadata += "{\"name\":";
-    metadata += JsonString(name);
+    metadata += Agni::Support::JsonString(name);
     metadata += ",\"key\":\"";
     metadata += key_hex;
     metadata += "\",\"digest\":\"";
@@ -208,18 +208,18 @@ std::vector<std::string> BuildMetadata::Write(const Source& source,
   std::string metadata;
   metadata.reserve(4096 + program.units.size() * 256 + cgu_count * 256);
   metadata += "{\"schema_version\":\"0.2\",\"source_fingerprint\":";
-  metadata += JsonString(content_fingerprint(source.text));
+  metadata += Agni::Support::JsonString(content_fingerprint(source.text));
   metadata += ",\"public_interface_fingerprint\":";
   metadata +=
-      JsonString(content_fingerprint(interface_text(program.units[0]->module)));
+      Agni::Support::JsonString(content_fingerprint(interface_text(program.units[0]->module)));
   metadata += ",\"target\":";
-  metadata += JsonString(file_plan.triple);
+  metadata += Agni::Support::JsonString(file_plan.triple);
   metadata += ",\"target_model\":";
   metadata += target_description_json(*file_plan.selected);
   metadata += ",\"optimization\":";
-  metadata += JsonString(file_plan.option);
+  metadata += Agni::Support::JsonString(file_plan.option);
   metadata += ",\"llvm_version\":\"" CRUX_LLVM_VERSION "\",\"output\":";
-  metadata += JsonString(file_request.output.string());
+  metadata += Agni::Support::JsonString(file_request.output.string());
   metadata += ",\"modules\":[";
   auto source_fingerprints = FingerprintSources(warm);
   AppendUnits(metadata, source_fingerprints);

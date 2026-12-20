@@ -15,7 +15,7 @@
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/module.h"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 #include "source/source_file.h"
 #include "source/span.h"
 #include "target.hpp"
@@ -88,7 +88,7 @@ std::string TargetConditionText(const TargetPredicate& condition) {
     if (condition.predicate == "build::test") {
       return "build::test";
     }
-    return condition.predicate + "(" + JsonString(condition.value) + ")";
+    return condition.predicate + "(" + Agni::Support::JsonString(condition.value) + ")";
   }
   std::string text = condition.kind == TargetPredicate::Any   ? "any("
                      : condition.kind == TargetPredicate::All ? "all("

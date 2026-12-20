@@ -314,10 +314,10 @@ def check_documentation(graph, owners):
         compare(set(archive["sources"]), units, f"{target} sources")
         for path in sorted(units):
             require(owners[path] == [target], f"{path} must belong only to {target}")
-    compare(closure(graph, protocol), {protocol}, "JSON protocol dependencies")
+    compare(closure(graph, protocol), {protocol, "agni_json_escape"}, "JSON protocol dependencies")
     probe = "agni-json-tests"
-    compare(closure(graph, probe), {probe, protocol}, "JSON test dependencies")
-    compare(compiler_archives(graph, probe), {protocol}, "JSON test linked libraries")
+    compare(closure(graph, probe), {probe, protocol, "agni_json_escape"}, "JSON test dependencies")
+    compare(compiler_archives(graph, probe), {protocol, "agni_json_escape"}, "JSON test linked libraries")
 
     frontend = closure(graph, "crux_frontend")
     require(protocol in frontend and not {doc, markdown} & frontend, "invalid frontend documentation boundary")
@@ -365,6 +365,13 @@ def check_count(graph, owners):
                        "agni-count-tests", "tests/host/ParseCountTests.cpp", "agni_concurrency")
     for consumer in ("agni_compiler", "agni"):
         require("agni_count" in graph[consumer]["dependencies"], f"{consumer} missing count reader")
+
+
+def check_json_escape(graph, owners):
+    check_leaf_archive(graph, owners, "agni_json_escape",
+                       {"src/support/json_escape/JsonEscape.cpp"},
+                       "agni-json-escape-tests", "tests/host/JsonEscapeTests.cpp",
+                       "agni_protocol")
 
 
 def check_lowering(graph, owners, rows):
@@ -642,6 +649,7 @@ def audit(build, config, src, tests, rows, windows):
     check_ir_builder(graph, owners)
     check_abi(graph, owners)
     check_count(graph, owners)
+    check_json_escape(graph, owners)
     check_lowering(graph, owners, rows)
     check_partition_policy(graph, owners)
     check_partition(graph, owners)

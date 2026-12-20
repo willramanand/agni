@@ -34,7 +34,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "progress.hpp"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 #include "sema/body/run_stats.h"
 #include "sema/check_program.h"
 #include "source/source_file.h"
@@ -51,12 +51,12 @@ void WriteBorrowFacts(const std::string& path, const BorrowFacts& facts) {
   };
   std::string text;
   for (const auto& move : facts.moves) {
-    text += "{\"kind\":\"move\",\"file\":" + JsonString(move.source->path) +
+    text += "{\"kind\":\"move\",\"file\":" + Agni::Support::JsonString(move.source->path) +
             ",\"site\":" + span(move.site) + ",\"value\":" + span(move.value) +
             ",\"certain\":" + (move.certain ? "true" : "false") + "}\n";
   }
   for (const auto& loan : facts.loans) {
-    text += "{\"kind\":\"loan\",\"file\":" + JsonString(loan.source->path) +
+    text += "{\"kind\":\"loan\",\"file\":" + Agni::Support::JsonString(loan.source->path) +
             ",\"taken\":" + span(loan.taken) +
             ",\"mut\":" + (loan.mut ? "true" : "false") +
             ",\"live\":" + std::to_string(loan.live.size()) + "}\n";

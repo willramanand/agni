@@ -1,6 +1,6 @@
 #include "target.hpp"
 
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 
 #include <algorithm>
 #include <array>
@@ -234,10 +234,10 @@ bool native_target_available(const TargetDescription& target) {
 }
 std::string target_description_json(const TargetDescription& target) {
     std::ostringstream output;
-    output << "{\"name\":" << JsonString(target.name) << ",\"os\":" << JsonString(target.os)
-           << ",\"arch\":" << JsonString(target.arch) << ",\"abi\":" << JsonString(target.abi)
-           << ",\"environment\":" << JsonString(target.environment)
-           << ",\"llvm_triple\":" << JsonString(target.llvm_triple)
+    output << "{\"name\":" << Agni::Support::JsonString(target.name) << ",\"os\":" << Agni::Support::JsonString(target.os)
+           << ",\"arch\":" << Agni::Support::JsonString(target.arch) << ",\"abi\":" << Agni::Support::JsonString(target.abi)
+           << ",\"environment\":" << Agni::Support::JsonString(target.environment)
+           << ",\"llvm_triple\":" << Agni::Support::JsonString(target.llvm_triple)
            << ",\"pointer_bits\":" << target.pointer_bits << ",\"families\":[";
     if (target.family("posix")) {
         output << "\"posix\"";

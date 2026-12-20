@@ -19,7 +19,7 @@
 #include "model/program.h"
 #include "model/qualified_member.h"
 #include "model/unit.h"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 #include "source/package_plan.h"
 #include "source/span.h"
 #include "syntax/selection.h"
@@ -70,7 +70,7 @@ std::string Signature(std::string_view text, size_t start,
 std::string Targets(const std::vector<TargetPredicate>& conditions) {
   std::string out = "[";
   for (size_t i = 0; i < conditions.size(); ++i) {
-    out += (i ? "," : "") + JsonString(TargetConditionText(conditions[i]));
+    out += (i ? "," : "") + Agni::Support::JsonString(TargetConditionText(conditions[i]));
   }
   return out + "]";
 }
@@ -105,30 +105,30 @@ struct Writer {
     }
     summary = comment.summary;
     std::ostringstream out;
-    out << "\"summary\":" << JsonString(comment.summary)
-        << ",\"doc\":" << JsonString(comment.body) << ",\"tags\":[";
+    out << "\"summary\":" << Agni::Support::JsonString(comment.summary)
+        << ",\"doc\":" << Agni::Support::JsonString(comment.body) << ",\"tags\":[";
     for (size_t i = 0; i < comment.tags.size(); ++i) {
       const auto& tag = comment.tags[i];
-      out << (i ? "," : "") << "{\"name\":" << JsonString(tag.name)
-          << ",\"argument\":" << JsonString(tag.argument)
-          << ",\"text\":" << JsonString(tag.text) << '}';
+      out << (i ? "," : "") << "{\"name\":" << Agni::Support::JsonString(tag.name)
+          << ",\"argument\":" << Agni::Support::JsonString(tag.argument)
+          << ",\"text\":" << Agni::Support::JsonString(tag.text) << '}';
     }
     out << "],\"links\":[";
     for (size_t i = 0; i < links.size(); ++i) {
       auto target = ResolveLink(program, index, links[i].path);
-      out << (i ? "," : "") << "{\"path\":" << JsonString(links[i].path)
-          << ",\"label\":" << JsonString(links[i].label)
-          << ",\"target\":" << (target ? JsonString(*target) : "null") << '}';
+      out << (i ? "," : "") << "{\"path\":" << Agni::Support::JsonString(links[i].path)
+          << ",\"label\":" << Agni::Support::JsonString(links[i].label)
+          << ",\"target\":" << (target ? Agni::Support::JsonString(*target) : "null") << '}';
     }
     out << "],\"examples\":[";
     for (size_t i = 0; i < examples.size(); ++i) {
       const auto& example = examples[i];
       const auto line =
           unit.source->locate({example.fence, example.fence}).start.first;
-      out << (i ? "," : "") << "{\"file\":" << JsonString(file)
-          << ",\"line\":" << line << ",\"attrs\":" << JsonString(example.attrs)
-          << ",\"code\":" << JsonString(example.code) << ",\"output\":"
-          << (example.output ? JsonString(*example.output) : "null") << '}';
+      out << (i ? "," : "") << "{\"file\":" << Agni::Support::JsonString(file)
+          << ",\"line\":" << line << ",\"attrs\":" << Agni::Support::JsonString(example.attrs)
+          << ",\"code\":" << Agni::Support::JsonString(example.code) << ",\"output\":"
+          << (example.output ? Agni::Support::JsonString(*example.output) : "null") << '}';
     }
     out << ']';
     return out.str();
@@ -136,10 +136,10 @@ struct Writer {
 
   static std::string ContractJson(const ContractCard& card) {
     return std::string("{\"alloc\":") +
-           JsonString(ContractLevelName(card.alloc)) +
-           ",\"panics\":" + JsonString(ContractLevelName(card.panics)) +
-           ",\"blocks\":" + JsonString(ContractLevelName(card.blocks)) +
-           ",\"thread\":" + JsonString(ThreadContractName(card.thread)) + '}';
+           Agni::Support::JsonString(ContractLevelName(card.alloc)) +
+           ",\"panics\":" + Agni::Support::JsonString(ContractLevelName(card.panics)) +
+           ",\"blocks\":" + Agni::Support::JsonString(ContractLevelName(card.blocks)) +
+           ",\"thread\":" + Agni::Support::JsonString(ThreadContractName(card.thread)) + '}';
   }
 
   void Item(const std::string& kind, const std::string& name, bool is_public,
@@ -149,12 +149,12 @@ struct Writer {
     Entry entry{span.start, module_id + "::" + name, kind, "", ""};
     const auto location = unit.source->locate(span);
     std::ostringstream out;
-    out << "{\"id\":" << JsonString(entry.id)
-        << ",\"kind\":" << JsonString(kind) << ",\"name\":" << JsonString(name)
+    out << "{\"id\":" << Agni::Support::JsonString(entry.id)
+        << ",\"kind\":" << Agni::Support::JsonString(kind) << ",\"name\":" << Agni::Support::JsonString(name)
         << ",\"visibility\":" << (is_public ? "\"pub\"" : "\"private\"")
         << ",\"signature\":"
-        << JsonString(Signature(unit.source->text, span.start, stops))
-        << ",\"targets\":" << target_json << ",\"file\":" << JsonString(file)
+        << Agni::Support::JsonString(Signature(unit.source->text, span.start, stops))
+        << ",\"targets\":" << target_json << ",\"file\":" << Agni::Support::JsonString(file)
         << ",\"line\":" << location.start.first;
     if (contract) {
       out << ",\"contract\":" << ContractJson(*contract);
@@ -284,8 +284,8 @@ std::string DocJson(const Program& program, const SourcePlan* plan,
   // Versioned only from a project source plan (agni.toml), else null (D319).
   // 1.1 (additive): `examples[]` on every block.
   out << "{\"schema_version\":\"1.1\",\"package\":{\"name\":"
-      << JsonString(name) << ",\"version\":"
-      << (version ? JsonString(*version) : std::string("null"))
+      << Agni::Support::JsonString(name) << ",\"version\":"
+      << (version ? Agni::Support::JsonString(*version) : std::string("null"))
       << "},\"modules\":[";
   ContractIndex contracts = BuildContractIndex(program);
   std::vector<std::tuple<std::string, std::string, std::string>> index;
@@ -316,7 +316,7 @@ std::string DocJson(const Program& program, const SourcePlan* plan,
                   contracts, {}, std::move(file)};
     writer.Run();
     std::string summary;
-    out << (first ? "" : ",") << "{\"path\":" << JsonString(writer.module_id)
+    out << (first ? "" : ",") << "{\"path\":" << Agni::Support::JsonString(writer.module_id)
         << ',' << writer.Block(unit.module.doc, summary) << ",\"items\":[";
     first = false;
     index.emplace_back(writer.module_id, "module", summary);
@@ -331,9 +331,9 @@ std::string DocJson(const Program& program, const SourcePlan* plan,
   out << "],\"index\":[";
   for (size_t i = 0; i < index.size(); ++i) {
     const auto& [id, kind, summary] = index[i];
-    out << (i ? "," : "") << "{\"path\":" << JsonString(id)
-        << ",\"kind\":" << JsonString(kind)
-        << ",\"summary\":" << JsonString(summary) << '}';
+    out << (i ? "," : "") << "{\"path\":" << Agni::Support::JsonString(id)
+        << ",\"kind\":" << Agni::Support::JsonString(kind)
+        << ",\"summary\":" << Agni::Support::JsonString(summary) << '}';
   }
   out << "]}\n";
   return out.str();

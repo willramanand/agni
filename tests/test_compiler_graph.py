@@ -52,11 +52,17 @@ class GraphTest(unittest.TestCase):
 
         def fixture():
             graph = {
-                "agni_protocol": dict(type="STATIC_LIBRARY", sources=[protocol], dependencies=[]),
+                "agni_json_escape": dict(
+                    type="STATIC_LIBRARY",
+                    sources=["src/support/json_escape/JsonEscape.cpp"],
+                    dependencies=[]),
+                "agni_protocol": dict(type="STATIC_LIBRARY", sources=[protocol], dependencies=["agni_json_escape"]),
                 "agni_markdown": dict(type="STATIC_LIBRARY", sources=[rendering], dependencies=[]),
                 "agni_doc": dict(type="STATIC_LIBRARY", sources=[html], dependencies=["crux_frontend", "agni_markdown"]),
                 "crux_frontend": dict(dependencies=["agni_protocol"]),
-                "agni-json-tests": dict(dependencies=["agni_protocol"], libraries=[r"Release\agni_protocol.lib"]),
+                "agni-json-tests": dict(
+                    dependencies=["agni_protocol"],
+                    libraries=[r"Release\agni_protocol.lib", r"Release\agni_json_escape.lib"]),
                 "agni-markdown-recovery-tests": dict(
                     sources=["tests/doc/MarkdownRecoveryTests.cpp"],
                     dependencies=["agni_markdown"],
@@ -349,6 +355,42 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
     def test_calling_convention_boundary(self):
         self.verify_leaf(gate.check_abi, "agni_abi", "agni-calling-convention-tests",
                          ["src/abi/CallingConvention.cpp"], "tests/host/CallingConventionTests.cpp")
+
+    def test_json_escape_boundary(self):
+        archive = "agni_json_escape"
+        probe = "agni-json-escape-tests"
+        unit = "src/support/json_escape/JsonEscape.cpp"
+        test_source = "tests/host/JsonEscapeTests.cpp"
+        owners = {unit: [archive]}
+
+        def fixture():
+            return {
+                archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=[]),
+                "agni_protocol": dict(dependencies=[archive]),
+                probe: dict(sources=[test_source], dependencies=[archive],
+                            libraries=[f'"path with spaces/lib{archive}.a"']),
+            }
+
+        gate.check_json_escape(fixture(), owners)
+        for target, field, value, pattern in (
+            (archive, "dependencies", "agni_protocol", f"{archive} dependencies"),
+            (archive, "sources", "src/protocol/json.cc", f"{archive} sources"),
+            (probe, "dependencies", "agni_protocol", f"{archive} test dependencies"),
+            (probe, "sources", "tests/protocol/json_test.cc", f"{archive} test sources"),
+            (probe, "libraries", "agni_protocol.lib", f"{archive} linked libraries"),
+            (probe, "libraries", "/usr/lib/libLLVMCore.a", f"{archive} linked libraries"),
+        ):
+            with self.subTest(target=target, field=field, value=value), self.assertRaisesRegex(ValueError, pattern):
+                graph = fixture()
+                graph[target][field].append(value)
+                gate.check_json_escape(graph, owners)
+        for target, field in (("agni_protocol", "dependencies"), (probe, "libraries")):
+            with self.subTest(missing=target), self.assertRaises(ValueError):
+                graph = fixture()
+                graph[target][field].clear()
+                gate.check_json_escape(graph, owners)
+        with self.assertRaisesRegex(ValueError, "must belong only"):
+            gate.check_json_escape(fixture(), {unit: [archive, "agni_protocol"]})
 
     def test_count_parser_boundary(self):
         archive = "agni_count"

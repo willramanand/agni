@@ -2,7 +2,7 @@
 #include "daemon/Transport.hpp"
 
 #include "compiler_identity.hpp"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 
 #include <array>
 #include <chrono>
@@ -168,8 +168,8 @@ std::string format_daemon_status_json(const std::vector<DaemonWorkerStatus>& wor
                                       std::string_view primary_endpoint) {
     std::ostringstream oss;
     if (workers.empty()) {
-        oss << "{\"status\":\"stopped\",\"build_id\":" << JsonString(std::string(build_id))
-            << ",\"endpoint\":" << JsonString(std::string(primary_endpoint))
+        oss << "{\"status\":\"stopped\",\"build_id\":" << Agni::Support::JsonString(build_id)
+            << ",\"endpoint\":" << Agni::Support::JsonString(primary_endpoint)
             << ",\"active_workers\":0,\"workers\":[]}\n";
         return oss.str();
     }
@@ -189,8 +189,8 @@ std::string format_daemon_status_json(const std::vector<DaemonWorkerStatus>& wor
         << ",\"total_requests_served\":" << total_requests << ",\"rss_mib\":" << s.rss_mib
         << ",\"cache_entries\":" << s.cache_entries
         << ",\"daemon_snapshot_mem_hit\":" << total_snapshot_mem_hits
-        << ",\"build_id\":" << JsonString(s.build_id)
-        << ",\"endpoint\":" << JsonString(s.endpoint) << ",\"active_workers\":" << workers.size()
+        << ",\"build_id\":" << Agni::Support::JsonString(s.build_id)
+        << ",\"endpoint\":" << Agni::Support::JsonString(s.endpoint) << ",\"active_workers\":" << workers.size()
         << ",\"workers\":[";
     for (size_t i = 0; i < workers.size(); ++i) {
         const auto& w = workers[i];
@@ -203,7 +203,7 @@ std::string format_daemon_status_json(const std::vector<DaemonWorkerStatus>& wor
             << ",\"rss_mib\":" << w.status.rss_mib
             << ",\"cache_entries\":" << w.status.cache_entries
             << ",\"daemon_snapshot_mem_hit\":" << w.status.daemon_snapshot_mem_hit
-            << ",\"endpoint\":" << JsonString(w.status.endpoint) << '}';
+            << ",\"endpoint\":" << Agni::Support::JsonString(w.status.endpoint) << '}';
     }
     oss << "]}\n";
     return oss.str();

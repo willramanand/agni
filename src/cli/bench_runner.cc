@@ -20,7 +20,7 @@
 #include "package/features.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 #include "support/tool_name.h"
 
 namespace crux::cli {
@@ -262,8 +262,8 @@ int RunBenchmarks(ProjectReport& report, const ProjectBuild& build,
       if (i) {
         saved << ',';
       }
-      saved << "{\"module\":" << crux::JsonString(b.module)
-            << ",\"name\":" << crux::JsonString(b.name)
+      saved << "{\"module\":" << Agni::Support::JsonString(b.module)
+            << ",\"name\":" << Agni::Support::JsonString(b.name)
             << ",\"samples\":" << b.samples
             << ",\"iters_per_sample\":" << b.iters_per_sample
             << ",\"median_ns\":" << b.median_ns << ",\"p95_ns\":" << b.p95_ns

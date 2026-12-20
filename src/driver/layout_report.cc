@@ -11,7 +11,7 @@
 #include "model/type.h"
 #include "model/type_name.h"
 #include "model/unit.h"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 
 namespace crux {
 
@@ -41,7 +41,7 @@ std::string LayoutReport(const Program& program) {
                  ",\"bit_width\":" + std::to_string(place.bit_width);
         }
         fields += std::string(fields.empty() ? "" : ",") +
-                  "{\"name\":" + JsonString(field.name) +
+                  "{\"name\":" + Agni::Support::JsonString(field.name) +
                   ",\"offset\":" + std::to_string(place.offset) + bits +
                   ",\"size\":" + std::to_string(place.storage.size) +
                   ",\"align\":" + std::to_string(place.storage.align) + "}";
@@ -50,7 +50,7 @@ std::string LayoutReport(const Program& program) {
                          : structure.c_layout ? "c struct"
                          : structure.distinct ? "distinct"
                                               : "struct";
-      records[key] = "{\"name\":" + JsonString(key) + ",\"kind\":\"" + kind +
+      records[key] = "{\"name\":" + Agni::Support::JsonString(key) + ",\"kind\":\"" + kind +
                      "\",\"size\":" + std::to_string(whole.size) +
                      ",\"align\":" + std::to_string(whole.align) +
                      ",\"fields\":[" + fields + "]}";

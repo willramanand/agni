@@ -3,7 +3,7 @@
 #include "diagnostics/stop.h"
 #include "format/formatter.h"
 #include "platform/files.h"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 #include "toml_include.hpp"
 
 #include <algorithm>
@@ -471,13 +471,13 @@ std::string describe_lint_policy(const LintPolicy& policy, const fs::path& file,
     const auto formatter = ReadFormatConfiguration(file).path;
     const std::string profile(profile_name(policy.profile));
     if (json) {
-        out << "{\"profile\":" << JsonString(profile)
+        out << "{\"profile\":" << Agni::Support::JsonString(profile)
             << ",\"build_checks\":" << (policy.build_checks() ? "true" : "false")
             << ",\"generated\":" << (policy.generated ? "true" : "false")
-            << ",\"file\":" << JsonString(file.generic_string())
-            << ",\"root\":" << JsonString(policy.root.generic_string())
-            << ",\"member\":" << JsonString(policy.member.generic_string()) << ",\"formatter\":"
-            << (formatter.empty() ? "null" : JsonString(formatter.generic_string()))
+            << ",\"file\":" << Agni::Support::JsonString(file.generic_string())
+            << ",\"root\":" << Agni::Support::JsonString(policy.root.generic_string())
+            << ",\"member\":" << Agni::Support::JsonString(policy.member.generic_string()) << ",\"formatter\":"
+            << (formatter.empty() ? "null" : Agni::Support::JsonString(formatter.generic_string()))
             << ",\"rules\":{";
     } else {
         out << "Profile " << profile << "\nBuild checks " << (policy.build_checks() ? "on" : "off")
@@ -489,10 +489,10 @@ std::string describe_lint_policy(const LintPolicy& policy, const fs::path& file,
         const auto& setting = policy.settings[i];
         const auto level = levels[static_cast<size_t>(setting.level)];
         if (json) {
-            out << (i ? "," : "") << JsonString(std::string(rules[i].name)) << ":{\"code\":\""
+            out << (i ? "," : "") << Agni::Support::JsonString(std::string(rules[i].name)) << ":{\"code\":\""
                 << rules[i].code << "\",\"level\":\"" << level
                 << "\",\"locked\":" << (setting.level == LintLevel::Forbid ? "true" : "false")
-                << ",\"origin\":" << JsonString(setting.origin) << '}';
+                << ",\"origin\":" << Agni::Support::JsonString(setting.origin) << '}';
         } else {
             out << rules[i].name << " (" << rules[i].code << ") " << level << "  " << setting.origin
                 << "  " << rules[i].description << '\n';

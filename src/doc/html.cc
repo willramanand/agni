@@ -20,7 +20,7 @@
 #include "doc/markdown.h"
 #include "doc/source_texts.h"
 #include "protocol/json.h"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 
 namespace crux::doc {
 namespace {
@@ -811,8 +811,8 @@ class Renderer {
       if (url == urls_.end() || url->second.empty()) {
         continue;
       }
-      out += "[" + JsonString(entry.path) + "," + JsonString(entry.kind) + "," +
-             JsonString(entry.summary) + "," + JsonString(url->second) + "],\n";
+      out += "[" + Agni::Support::JsonString(entry.path) + "," + Agni::Support::JsonString(entry.kind) + "," +
+             Agni::Support::JsonString(entry.summary) + "," + Agni::Support::JsonString(url->second) + "],\n";
     }
     return out + "];\n";
   }

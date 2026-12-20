@@ -31,7 +31,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/input_limits.h"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 #include "source/source_limits.h"
 #include "support/generated_source_tree.h"
 #include "support/tool_name.h"
@@ -258,10 +258,10 @@ void Report(int code, bool check, const std::vector<FileEdit>& files,
             const std::vector<Diagnostic>& syntax_diagnostics = {},
             bool stdin_mode = false) {
   std::cout << "{\"schema_version\":\"1.0\",\"component\":"
-            << JsonString(std::string(tool_name))
+            << Agni::Support::JsonString(std::string(tool_name))
             << ",\"tool_version\":"
                "\"" CRUX_COMPILER_VERSION "\",\"command\":\"fmt\",\"status\":"
-            << JsonString(code == 0   ? "success"
+            << Agni::Support::JsonString(code == 0   ? "success"
                           : code == 1 ? "needs_formatting"
                                       : "error")
             << ",\"exit_code\":" << code
@@ -270,31 +270,31 @@ void Report(int code, bool check, const std::vector<FileEdit>& files,
   for (size_t i = 0; i < files.size(); ++i) {
     const auto& file = files[i];
     std::cout << (i ? "," : "")
-              << "{\"path\":" << JsonString(file.logical.string())
+              << "{\"path\":" << Agni::Support::JsonString(file.logical.string())
               << ",\"changed\":" << (file.Changed() ? "true" : "false")
               << ",\"written\":" << (file.written ? "true" : "false")
               << ",\"config\":"
               << (file.config.empty() ? "null"
-                                      : JsonString(file.config.string()))
+                                      : Agni::Support::JsonString(file.config.string()))
               << '}';
   }
   std::cout << ']';
   if (stdin_mode && !check && code == 0 && files.size() == 1) {
-    std::cout << ",\"formatted_source\":" << JsonString(files[0].formatted);
+    std::cout << ",\"formatted_source\":" << Agni::Support::JsonString(files[0].formatted);
   }
   std::cout << ",\"diagnostics\":[";
   bool first = true;
   if (!diagnostic.empty()) {
-    std::cout << "{\"code\":" << JsonString(diagnostic)
-              << ",\"message\":" << JsonString(message) << '}';
+    std::cout << "{\"code\":" << Agni::Support::JsonString(diagnostic)
+              << ",\"message\":" << Agni::Support::JsonString(message) << '}';
     first = false;
   }
   for (const auto& item : syntax_diagnostics) {
-    std::cout << (first ? "" : ",") << "{\"code\":" << JsonString(item.code)
-              << ",\"message\":" << JsonString(item.message);
+    std::cout << (first ? "" : ",") << "{\"code\":" << Agni::Support::JsonString(item.code)
+              << ",\"message\":" << Agni::Support::JsonString(item.message);
     if (item.location) {
       const auto& location = *item.location;
-      std::cout << ",\"file\":" << JsonString(location.file)
+      std::cout << ",\"file\":" << Agni::Support::JsonString(location.file)
                 << ",\"start_byte\":" << location.bytes.start
                 << ",\"end_byte\":" << location.bytes.end
                 << ",\"line\":" << location.start.first

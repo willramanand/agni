@@ -8,7 +8,7 @@
 #include "platform/file_lock.h"
 #include "platform/files.h"
 #include "platform/o1_pipeline.h"
-#include "protocol/json_string.h"
+#include "support/json_escape/JsonEscape.hpp"
 #include "source/filesystem_probe.h"
 #include "source/package_plan.h"
 #include "source/source_file.h"
@@ -131,10 +131,10 @@ std::string Timings::json(bool llvm_loaded) const {
     size_t i = 0;
     std::string nested;
     for (const auto& [name, ms] : stages) {
-        out << (i++ ? "," : "") << JsonString(name) << ':' << ms;
+        out << (i++ ? "," : "") << Agni::Support::JsonString(name) << ':' << ms;
         if (nested_stage(name)) {
             // Listed so readers sum the top-level stages without copying nested_stage().
-            nested += (nested.empty() ? "" : ",") + JsonString(name);
+            nested += (nested.empty() ? "" : ",") + Agni::Support::JsonString(name);
         } else {
             timed += ms;
         }
@@ -602,7 +602,7 @@ std::vector<std::string> buildable_sanitizers(const TargetDescription& target) {
 std::string sanitizers_json(const TargetDescription& target) {
     std::string json = "[";
     for (const auto& set : buildable_sanitizers(target)) {
-        json += (json.size() > 1 ? "," : "") + JsonString(set);
+        json += (json.size() > 1 ? "," : "") + Agni::Support::JsonString(set);
     }
     return json + "]";
 }
