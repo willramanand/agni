@@ -451,3 +451,5 @@ src/checker.cpp,src/sema/passes/prepare.h,sema,src/sema/passes/prepare.h,6,all,,
 src/checker.cpp,src/sema/passes/prepare.cc,sema,src/sema/passes/prepare.cc,6,all,crux_frontend,select pass units and prepare check budgets
 src/project_main.cpp,src/cli/package_command.cc,cli,src/cli/package_command.cc,5,all,,extract package command
 src/project_main.cpp,src/cli/package_command.h,cli,src/cli/package_command.h,5,all,,extract package command
+src/main.cpp,src/driver/build_identity.cc,driver,src/driver/build_identity.cc,5,all,,construct manifest request and link identities
+src/main.cpp,src/driver/build_identity.h,driver,src/driver/build_identity.h,5,all,,construct manifest request and link identities

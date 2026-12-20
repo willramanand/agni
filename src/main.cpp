@@ -32,6 +32,7 @@
 #include "doc/html.hpp"
 #include "doc/model.hpp"
 #include "driver/file_export.h"
+#include "driver/build_identity.h"
 #include "driver/file_invocation.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
@@ -467,123 +468,16 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         source.path = fs::absolute(file_request.input).lexically_normal().string();
         FilePlan file_plan(file_request, source);
         const auto fault = ir_fault(EnvironmentValue("AGNI_INTERNAL_IR_FAULT"));
-        std::string llvm_identity, toolchain, runtime_fp, int128_fp, runtime_context, link_identity;
-        const std::string compiler_identity = CRUX_BUILD_ID;
-        // The build environment seen by the project driver before compilation (D70 / D71).
-        NoopRequest request;
-        request.toolchain = noop_toolchain(ExecutablePath(), CRUX_BUILD_ID);
-        const bool llvm_missing = file_request.command != "check" && request.toolchain.llvm_missing;
-        const bool linker_missing = file_request.command != "check" && request.toolchain.linker_missing;
-        if (file_request.command != "check") {
-            // D41: the code generator's identity keys every CGU object; the link-side toolchain
-            // below (environment, linker, runtime) only the executable record.
-            llvm_identity = request.toolchain.llvm;
-            toolchain = llvm_identity + "\n" + compiler_identity;
-            toolchain += "\nenvironment=" + request.toolchain.environment;
-            if (!linker_missing) {
-                toolchain += "\nlinker=" + request.toolchain.linker;
-            }
-            // The panic runtime is precompiled into this compiler (runtime_embed.hpp); its bytes
-            // are keyed by content, so no runtime cache slot exists (crux-runtime-3 slots are
-            // ignored). crux-runtime-5 (H1.7): the H1.5 variant set (ASan runtimes) + the H1.6
-            // trace printer. crux-runtime-6 (R1d step 2, D531): + the int128 helper archive.
-            // crux-runtime-7 (H7.2): that archive (builtins.a) gains the f16 / bf16 helpers.
-            // crux-runtime-8 (H7.7, D920): + the crux_math_* functions (vendored LLVM libc).
-            runtime_fp = fingerprint(file_plan.runtime_bytes);
-            int128_fp = fingerprint(file_plan.int128_bytes);
-            runtime_context = "crux-runtime-8\n" + runtime_fp + "\n" + int128_fp;
-            // What the executable is linked with besides the CGU objects (D40 executable record).
-            // H1.1 (D76): the debug level shapes the link (Windows /DEBUG + PDB).
-            // crux-link-3: H1.6b /PDBSOURCEPATH (D523) changes the PDB.
-            // crux-link-4 (VG G3a/G3b): + [c-source] archives and C++ runtime flag.
-            // crux-link-6 (Phase 4B): fast dev link tuning (O0 NOICF, Windows lldignoreenv +
-            // winsysroot, and pre-archived stdlib bundles).
-            // crux-link-7 (Phase 5A): fast_x64 vs LLVM backend isolation.
-            link_identity = "crux-link-7\n" + toolchain + "\n" + file_plan.triple + "\n" + file_plan.option + "\n" +
-                            runtime_context + "\ndebug=" + file_plan.debug_name + "\nbackend=" + file_plan.backend_key;
-            if (EnvironmentValue("AGNI_INTERNAL_STD_BUNDLE") == std::optional<std::string>("off")) {
-                link_identity += "\nstd_bundle=off";
-            }
-            if (file_plan.library) {
-                link_identity += "\nlibrary=" + file_request.library_kind; // RF2.a1: another link line
-            }
-            // D-C37: the test-only vendored metadata / root overrides change what is linked.
-            for (const char* name : {"AGNI_INTERNAL_VENDOR_LINKS", "AGNI_INTERNAL_VENDOR_ROOT"}) {
-                if (const auto value = EnvironmentValue(name); value && !value->empty()) {
-                    link_identity += std::string("\n") + name + "=" + *value;
-                }
-            }
-            if (!file_request.sanitize.empty()) {
-                // H1.5 (D509): the ASan link arguments + runtime DLL shape the executable.
-                link_identity += "\nsanitize=" + file_plan.sanitize_key + "\n" + asan_runtime_dll().string();
-            }
-            if (!file_request.link_libraries.empty()) {
-                link_identity += "\n" + link_libraries_key(file_request.link_libraries); // R6a.8
-            }
-            for (const auto& archive : file_request.link_archives) {
-                std::error_code ec;
-                const auto abs = fs::weakly_canonical(fs::path(archive), ec);
-                if (ec || !fs::is_regular_file(abs, ec)) {
-                    source.fail("E9002", "missing --link-archive file: " + archive, {0, 0});
-                }
-                link_identity += "\narchive=" + archive + ":" + file_fingerprint(abs);
-            }
-            if (file_request.link_cpp) {
-                link_identity += "\ncpp=1";
-            }
-            if (!file_plan.lto_key.empty()) {
-                link_identity += "\nlto=" + file_plan.lto_key;
-            }
-            if (file_plan.dev_shared_deps_active) {
-                link_identity += "\ndev_shared_deps=1";
-            }
-        }
+        BuildIdentity build_identity(file_request, file_plan, source, CRUX_BUILD_ID);
         const auto slot_for = [&](const fs::path& destination) {
             return cache_slot(source.path, destination, file_plan.option, file_request.trace_resources, file_plan.sanitize_key,
                               file_plan.lto_key);
         };
         std::optional<FileLock> output_lock;
         std::optional<Digest> secret_value;
-        // D42 / D64: the request's input manifest: per source, explicit output (none = the
-        // default output, recorded in the manifest), options. With -o it shares the CGU slot.
-        request.source_path = source.path;
-        request.module_root = file_request.module_root;
-        request.requested_output =
-            file_request.output.empty() ? fs::path{} : fs::absolute(file_request.output).lexically_normal();
-        request.cache_root = file_request.cache_root;
-        request.timings_path = file_request.timings_path;
-        request.emit_deps_path = file_request.emit_deps_path;
-        request.source_plan_path = file_request.source_plan_path;
-        request.source_plan = file_plan.source_plan.get();
-        request.target = file_plan.selected;
-        request.option = file_plan.option;
-        request.trace = file_request.trace_resources;
-        request.debug = file_plan.debug_name;
-        request.remap = file_plan.remap_text;
-        request.sanitize = file_plan.sanitize_key;
-        request.unsafe_checks = file_plan.unsafe_checks_key;
-        if (!file_plan.source_plan) {
-            request.conditions = build_conditions_key(file_plan.build); // with a plan: in its identity
-        }
-        request.jobs = file_request.jobs;
-        request.borrow_work_scale = borrow_work_scale();
-        // H1.3a: debug level + remap are input-manifest context fields (crux-input-3), so debug
-        // builds take the no-op too and a level change is a miss.
         std::optional<BoundedRead> entry_read; // the fast path's read, reused by the frontend
-        // --emit-llvm builds never use the store (D59), nor this; the rest is noop_allowed.
-        // R6a-5: the panic gate is no part of the request identity, so a gated build never takes
-        // the fast path (a hit would skip the gate the previous, ungated build never ran).
-        // RF2.a2: a library build keys its kind (sanitize_key); its side products are checked
-        // by kind (library_products_missing).
-        request.library = file_request.library_kind;
-        request.header = file_request.header_path.string();
-        request.link_archives = file_request.link_archives;
-        request.link_cpp = file_request.link_cpp;
-        request.lto = file_plan.lto_key;
-        request.backend = file_plan.backend_key;
-        request.dev_shared_deps = file_plan.dev_shared_deps_active;
-        const auto request_slot = slot_for(request.requested_output);
-        const auto input_manifest_file = noop_manifest_file(request);
+        const auto request_slot = slot_for(build_identity.request.requested_output);
+        const auto input_manifest_file = noop_manifest_file(build_identity.request);
         // P2 b1: `agni build` ran this same check in its own process to a miss just before
         // starting the compiler. Clear the flag so children do not inherit it.
         const bool noop_checked =
@@ -594,10 +488,10 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         const bool input_fast_path =
             !noop_checked && !file_request.no_incremental && file_request.command != "check" && !file_request.emit_llvm && !file_request.emit_obj &&
             file_request.layout_path.empty() && file_request.panic_gate.entries.empty() &&
-            file_request.panic_gate.allowlist_path.empty() && fault == IrFault::None && noop_allowed(request);
+            file_request.panic_gate.allowlist_path.empty() && fault == IrFault::None && noop_allowed(build_identity.request);
         std::string noop_explain;
         const auto input_hit = input_fast_path
-                                   ? check_noop(request, timings, secret_value, entry_read,
+                                   ? check_noop(build_identity.request, timings, secret_value, entry_read,
                                                 file_request.explain_cache ? &noop_explain : nullptr)
                                    : std::nullopt;
         if (file_request.explain_cache && !noop_explain.empty()) {
@@ -638,7 +532,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 return 0;
             }
             const auto [out, err] =
-                noop_hit_report(request, file_request.json, file_request.target, input_hit->output, file_request.version);
+                noop_hit_report(build_identity.request, file_request.json, file_request.target, input_hit->output, file_request.version);
             std::cout << out;
             std::cerr << err;
             if (file_request.command == "run") {
@@ -708,8 +602,8 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         };
         auto make_std_summary_context = [&]() {
             std::string ctx =
-                "crux-std-summary-ctx-6\n" + compiler_identity + "\nbackend=" + file_plan.backend_key +
-                "\nllvm=" + std::to_string(llvm_identity.size()) + ':' + llvm_identity + "\n" +
+                "crux-std-summary-ctx-6\n" + build_identity.compiler_identity + "\nbackend=" + file_plan.backend_key +
+                "\nllvm=" + std::to_string(build_identity.llvm_identity.size()) + ':' + build_identity.llvm_identity + "\n" +
                 target_description_json(*file_plan.selected) + "\ncpu=" + file_plan.build.resolved_cpu +
                 "\nfeatures=" + file_plan.build.resolved_features +
                 "\ntarget-config=" + target_config_key(file_plan.build) +
@@ -726,7 +620,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                    "\ndebug=" + file_plan.debug_name + "\nremap=" + std::to_string(file_plan.remap_text.size()) + ':' +
                    file_plan.remap_text + "\ntrace=" + (file_request.trace_resources ? "1" : "0") + "\ninstances=" +
                    (instance_placement() == InstancePlacement::owned ? "owned" : "copies") +
-                   "\nborrow-work-scale=" + std::to_string(request.borrow_work_scale);
+                   "\nborrow-work-scale=" + std::to_string(build_identity.request.borrow_work_scale);
             for (const auto* name :
                  {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT",
                   "AGNI_INTERNAL_EMBED_LIMIT", "AGNI_INTERNAL_LINK_RSP_THRESHOLD",
@@ -778,7 +672,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             add_field(file_plan.build.resolved_features);
             add_field(file_plan.source_plan ? file_plan.source_plan->identity : std::string());
             add_field(file_request.command);
-            add_field(std::to_string(request.borrow_work_scale));
+            add_field(std::to_string(build_identity.request.borrow_work_scale));
             add_field(std::to_string(error_limit()));
             add_field(file_plan.option);
             add_field(o2_cgus_name(o2_cgus()));
@@ -1198,7 +1092,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 const std::string std_root_str = std_root_canon.string();
 
                 std::string common_pkg_ctx =
-                    "crux-pkg-snapshot-2\n" + compiler_identity + "\n" +
+                    "crux-pkg-snapshot-2\n" + build_identity.compiler_identity + "\n" +
                     target_description_json(*file_plan.selected) + "\ncpu=" + file_plan.build.resolved_cpu +
                     "\nfeatures=" + file_plan.build.resolved_features +
                     "\ntarget-config=" + target_config_key(file_plan.build) +
@@ -1212,7 +1106,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                     "\nunsafe=" + file_plan.unsafe_checks_key + "\nrelease=" + (file_plan.optimize ? "1" : "0") +
                     "\nopt=" + file_plan.option + "\nremap=" + std::to_string(file_plan.remap_text.size()) + ':' +
                     file_plan.remap_text +
-                    "\nborrow-work-scale=" + std::to_string(request.borrow_work_scale) +
+                    "\nborrow-work-scale=" + std::to_string(build_identity.request.borrow_work_scale) +
                     "\nstd_root=" + std::to_string(std_root_str.size()) + ':' + std_root_str;
                 for (const auto* name :
                      {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT",
@@ -1451,7 +1345,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 summaries->miss = retry ? "stale_retry" : "bypassed";
             }
             summaries->context =
-                compiler_identity + "\n" + target_description_json(*file_plan.selected) +
+                build_identity.compiler_identity + "\n" + target_description_json(*file_plan.selected) +
                 "\ncommand=" + file_request.command + (file_request.test_build ? " test" : "") +
                 (file_request.bench_build ? " bench" : "") + "\nconditions=" + build_conditions_key(file_plan.build) +
                 "\nsanitize=" + file_plan.sanitize_key + "\nunsafe=" + file_plan.unsafe_checks_key +
@@ -1460,7 +1354,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 (file_plan.lto_key.empty() ? std::string() : "\nlto=" + file_plan.lto_key);
             // Every input-manifest context field too (borrow-work-scale, limits, stack size):
             // what can change a check's outcome must change the prediction.
-            for (const auto& field : noop_context_fields(request)) {
+            for (const auto& field : noop_context_fields(build_identity.request)) {
                 summaries->context += '\n' + std::to_string(field.size()) + ':' + field;
             }
             summaries->secret = secret_value ? *secret_value : cache_secret();
@@ -2228,13 +2122,13 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         // Reported here, after the frontend and the output checks, as before the fast path
         // existed: the probes above only set the flags (a missing one also disables the fast
         // path, whose key would not match anyway).
-        if (llvm_missing) {
+        if (build_identity.llvm_missing) {
             source.fail("E9000",
                         "configured LLVM library is missing; reconfigure Agni with "
                         "LLVM " CRUX_LLVM_VERSION " or set AGNI_LLVM_LIBRARY to an absolute path",
                         {0, 0});
         }
-        if (linker_missing && !file_request.emit_obj) {
+        if (build_identity.linker_missing && !file_request.emit_obj) {
             source.fail("E9000",
                         "configured linker is missing; reconfigure the compiler or set "
                         "AGNI_LLD and AGNI_CLANG to absolute paths",
@@ -2550,17 +2444,17 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         // the output (D-C36).
         const auto link_demands = CollectProgramLinkDemands(program, cgus, &vendor_root);
         const auto& vendor_needed = link_demands.vendor_needed;
-        if (!link_demands.system_links.empty() && !link_identity.empty()) {
-            link_identity += "\nsys-" + link_libraries_key(link_demands.system_links);
+        if (!link_demands.system_links.empty() && !build_identity.link_identity.empty()) {
+            build_identity.link_identity += "\nsys-" + link_libraries_key(link_demands.system_links);
         }
         // 6c review: the vendored install files (DEPS / ARCHIVES / NOTICE.txt, every linked
         // archive) join the link identity, so a changed archive or notice with unchanged Agni
         // objects relinks and rewrites the notices instead of taking the CGU-hit path. The
         // output's own notices file is a product, not an input (its absence relinks, D-C36).
-        if (!vendor_needed.empty() && !link_identity.empty()) {
+        if (!vendor_needed.empty() && !build_identity.link_identity.empty()) {
             const auto vendor_dir = vendor_root();
             const auto link = vendor_link_inputs(vendor_needed, vendor_dir);
-            link_identity += "\nvendor-inputs";
+            build_identity.link_identity += "\nvendor-inputs";
             const auto notices = third_party_notices_path(file_request.output);
             const auto is_vendor_archive = [&](const fs::path& file) {
                 return std::find(link.archives.begin(), link.archives.end(), file) !=
@@ -2574,7 +2468,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                                        ? object_size_limit
                                        : static_cast<uint64_t>(source_size_limit());
                 const auto digest = stat_index.product_digest_of(file, limit);
-                link_identity +=
+                build_identity.link_identity +=
                     "\n" + file.string() + "=" +
                     (digest ? std::to_string(digest->size) + ":" + to_hex(digest->digest)
                             : std::string("unreadable"));
@@ -2600,7 +2494,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         const bool hit = timings.measure("artifact_validation", [&] {
             keys = cgu_keys(
                 secret,
-                {compiler_identity, llvm_identity, target_description_json(*file_plan.selected), file_plan.triple,
+                {build_identity.compiler_identity, build_identity.llvm_identity, target_description_json(*file_plan.selected), file_plan.triple,
                  file_plan.option, file_request.trace_resources, file_request.emit_llvm, file_plan.debug_name, file_plan.remap_text, file_plan.sanitize_key,
                  file_plan.unsafe_checks_key,
                  header_abi_symbol.empty() ? file_request.library_kind : file_request.library_kind + " " + header_abi_symbol,
@@ -2792,7 +2686,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             // identity, these keys in link order, its bytes) is the one the manifest vouches for.
             // A deleted PDB of a Windows debug build relinks (H1.3a), as does a deleted import
             // library of a Windows DLL (RF2.a2).
-            const auto record = executable_record(secret, link_identity, keys, file_request.output);
+            const auto record = executable_record(secret, build_identity.link_identity, keys, file_request.output);
             const bool exe_match = record && digest_equal(*record, manifest->executable);
             const bool lib_missing =
                 library_products_missing(*file_plan.selected, file_request.library_kind, "", file_plan.debug_name, file_request.output);
@@ -3465,7 +3359,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 return staged_fallback;
             };
             const fs::path linked_runtime = materialize_embedded_blob(
-                staged_runtime, "rt-" + runtime_fp + ".o", file_plan.runtime_bytes, runtime_fp);
+                staged_runtime, "rt-" + build_identity.runtime_fp + ".o", file_plan.runtime_bytes, build_identity.runtime_fp);
             // Vendored C (history.md#vendored-c step 6 slice 2, D-C35): the used modules' `links`
             // closure, every library before its deps, each archive once, after the objects that
             // call them and before the 128-bit helpers. No vendored module -> nothing added and
@@ -3479,7 +3373,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             // (an archive resolves only earlier references) and before the toolchain's own
             // libraries, so ours win over libgcc / clang_rt.
             const fs::path linked_int128 = materialize_embedded_blob(
-                staged_int128, "builtins-" + int128_fp + ".a", file_plan.int128_bytes, int128_fp);
+                staged_int128, "builtins-" + build_identity.int128_fp + ".a", file_plan.int128_bytes, build_identity.int128_fp);
             runtime_stage.stop();
 
             // L5.1b: OS import libraries from reached `@link::library` externs plus any OS
@@ -3556,9 +3450,9 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                         all_cand_key.arch = file_plan.selected->arch;
                         all_cand_key.debug_name = file_plan.debug_name;
                         all_cand_key.linker_identity =
-                            request.toolchain.linker + "\n" + request.toolchain.environment;
-                        all_cand_key.runtime_fp = runtime_fp;
-                        all_cand_key.int128_fp = int128_fp;
+                            build_identity.request.toolchain.linker + "\n" + build_identity.request.toolchain.environment;
+                        all_cand_key.runtime_fp = build_identity.runtime_fp;
+                        all_cand_key.int128_fp = build_identity.int128_fp;
                         all_cand_key.system_links = system_links;
                         all_cand_key.include_runtime = true;
                         for (size_t i = 0; i < cgu_count; ++i) {
@@ -3622,7 +3516,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                                 DevDepsCandidate rt_cand;
                                 rt_cand.kind = DevDepsCandidate::Kind::Runtime;
                                 rt_cand.eligible =
-                                    inspect_coff_cached("rt:" + runtime_fp, linked_runtime,
+                                    inspect_coff_cached("rt:" + build_identity.runtime_fp, linked_runtime,
                                                         object_size_limit, false, rt_cand.symbols);
                                 candidates.push_back(std::move(rt_cand));
                             }
@@ -3633,9 +3527,9 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                                 key_in.arch = file_plan.selected->arch;
                                 key_in.debug_name = file_plan.debug_name;
                                 key_in.linker_identity =
-                                    request.toolchain.linker + "\n" + request.toolchain.environment;
-                                key_in.runtime_fp = runtime_fp;
-                                key_in.int128_fp = int128_fp;
+                                    build_identity.request.toolchain.linker + "\n" + build_identity.request.toolchain.environment;
+                                key_in.runtime_fp = build_identity.runtime_fp;
+                                key_in.int128_fp = build_identity.int128_fp;
                                 key_in.system_links = system_links;
                                 key_in.include_runtime = true;
                                 std::vector<std::string> export_syms;
@@ -3701,9 +3595,9 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                     key_in.arch = file_plan.selected->arch;
                     key_in.debug_name = file_plan.debug_name;
                     key_in.linker_identity =
-                        request.toolchain.linker + "\n" + request.toolchain.environment;
-                    key_in.runtime_fp = runtime_fp;
-                    key_in.int128_fp = int128_fp;
+                        build_identity.request.toolchain.linker + "\n" + build_identity.request.toolchain.environment;
+                    key_in.runtime_fp = build_identity.runtime_fp;
+                    key_in.int128_fp = build_identity.int128_fp;
                     key_in.system_links = system_links;
                     key_in.include_runtime = false;
                     bool all_digests_ok = true;
@@ -4037,7 +3931,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             linked = timings.measure("exe_record", [&] {
                 FileDigest product;
                 auto record =
-                    executable_record(secret, link_identity, keys, staged_output.path, &product);
+                    executable_record(secret, build_identity.link_identity, keys, staged_output.path, &product);
                 if (record) {
                     linked_product = product;
                 }
@@ -4091,7 +3985,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                     query_file_stat(runtime_object)
                         ? stat_index.raw_fingerprint_of(runtime_object, file_plan.runtime_bytes.size() + 1)
                         : std::nullopt;
-                if (!existing_rt || *existing_rt != runtime_fp) {
+                if (!existing_rt || *existing_rt != build_identity.runtime_fp) {
                     WriteWholeFile(staged_runtime, file_plan.runtime_bytes);
                     PublishFile(staged_runtime, runtime_object);
                 }
@@ -4542,7 +4436,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             if (use_store && vendor_recorded && cgu_manifest.status == BoundedRead::kOk &&
                 executable) {
                 InputManifest record;
-                record.context = input_context(secret, noop_context_fields(request));
+                record.context = input_context(secret, noop_context_fields(build_identity.request));
                 record.output = file_request.output.string();
                 record.cgu_manifest = product_digest(secret, cgu_manifest.text);
                 record.cgu_count = cgu_count;
