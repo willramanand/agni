@@ -24,19 +24,29 @@ inline void Require(bool value, const char* message) {
   }
 }
 
-inline Program CheckModule(std::string_view body, bool expect_error = false,
-                           std::string_view module_name = "test") {
-  Program program;
-  auto& unit = *program.units.emplace_back(std::make_unique<Unit>());
+inline std::unique_ptr<Unit> ParseModule(std::string_view body,
+                                         std::string_view module_name,
+                                         bool shipped_std) {
+  auto parsed = std::make_unique<Unit>();
+  auto& unit = *parsed;
+  unit.shipped_std = shipped_std;
   unit.storage = std::make_unique<Source>();
   unit.source = unit.storage.get();
   unit.source->path = std::string(module_name) + ".agni";
   unit.source->text =
       "module " + std::string(module_name) + "; " + std::string(body);
-  program.order = {0};
   const auto tokens = Lex(*unit.source);
   unit.module = Parse(*unit.source, tokens);
   Require(unit.source->diagnostics.empty(), "fixture failed to parse");
+  return parsed;
+}
+inline Program CheckModule(std::string_view body, bool expect_error = false,
+                           std::string_view module_name = "test",
+                           bool shipped_std = false) {
+  Program program;
+  program.units.push_back(ParseModule(body, module_name, shipped_std));
+  program.order = {0};
+  auto& unit = *program.units[0];
   bool stopped = false;
   try {
     check(program, false);

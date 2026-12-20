@@ -1,0 +1,96 @@
+#include <cstddef>
+#include <exception>
+#include <iostream>
+#include <string_view>
+
+#include "checked_module.h"
+#include "language/builtin_roles.h"
+#include "language/lang_items.h"
+#include "model/program.h"
+#include "model/unit.h"
+#include "source/source_file.h"
+
+namespace crux {
+namespace {
+using testing::CheckModule;
+using testing::Require;
+
+constexpr std::string_view kScope =
+    R"(@runtime::lang_item("scope_entry") pub fn scope<T,U>(x:i32) {})";
+void TestRoles() {
+  const auto caller = CheckModule(
+      R"(@runtime::lang_item("Caller") pub struct Caller { pub x:i32; })",
+      false, "std::source", true);
+  Require(caller.lang_struct(LangItem::Caller) ==
+              &caller.units[0]->module.structures.at(0),
+          "nominal lang item has the wrong address");
+  const auto reflect =
+      CheckModule(R"(@runtime::lang_item("ReflectInfo") pub fn info<T>() {})",
+                  false, "std::reflect", true);
+  Require(reflect.reflect_role(reflect.units[0]->module.functions.at(0)) ==
+              ReflectRole::Query,
+          "reflection role not bound");
+  const auto arch = CheckModule("@runtime::builtin pub fn has_feature(): bool;",
+                                false, "std::arch", true);
+  Require(arch.builtin_family(arch.units[0]->module.functions.at(0)) ==
+              BuiltinFamily::Arch,
+          "builtin family not bound");
+  const auto contract = CheckModule(kScope, false, "std::thread", true);
+  Require(contract.contract_role(contract.units[0]->module.functions.at(0)) ==
+              ContractRole::ScopeEntry,
+          "contract role not bound");
+}
+void Reject(std::string_view module_name, bool shipped, std::string_view body,
+            std::string_view code, std::string_view message, size_t start,
+            size_t end) {
+  const auto program = CheckModule(body, true, module_name, shipped);
+  const auto& error = program.units[0]->source->diagnostics.at(0);
+  Require(error.code == code && error.message == message &&
+              error.span.start == start && error.span.end == end,
+          "declaration diagnostic changed");
+}
+void TestRejections() {
+  Reject("std::source", true, R"(pub struct Caller { pub x:i32; })", "E0801",
+         "missing @runtime::lang_item on Caller", 20, 52);
+  Reject("fake", true,
+         R"(@runtime::lang_item("Caller") pub struct Caller { pub x:i32; })",
+         "E0801", "lang item 'Caller' is the `struct Caller` of std::source",
+         13, 42);
+  Reject("fake", false,
+         R"(@runtime::lang_item("Caller") pub struct Caller { pub x:i32; })",
+         "E0801", "@runtime::lang_item requires a declaration in shipped std",
+         13, 42);
+  Reject("std::source", true,
+         R"(@runtime::lang_item("Caller") pub struct Caller<T> { pub x:T; })",
+         "E0801", "lang item 'Caller' is the `struct Caller` of std::source",
+         20, 49);
+  Reject("std::arch", true, R"(@runtime::builtin pub fn bogus(): bool;)",
+         "E0801", "unknown runtime builtin 'bogus' in std::arch", 18, 57);
+  Reject("std::reflect", true,
+         R"(@runtime::lang_item("ReflectInfo") pub fn info() {})", "E0801",
+         "lang item 'ReflectInfo' is the `fn info` of std::reflect", 21, 55);
+  Reject("std::thread", true,
+         R"(@runtime::lang_item("scope_entry") pub fn scope<T,U>() {})",
+         "E0801", "lang item 'scope_entry' is the `fn scope` of std::thread",
+         20, 54);
+  Reject(
+      "std::thread", true,
+      R"(@runtime::lang_item("scope_entry") pub fn scope<T,U>(x:i32) {} @runtime::lang_item("scope_entry") pub fn scope<T,U>(x:i32) {})",
+      "E0801", "duplicate lang item 'scope_entry'", 83, 117);
+  Reject("test", false, R"(struct A {} fn A() {})", "E0101",
+         "duplicate or reserved declaration name 'A'", 25, 34);
+  Reject("test", false, R"(type Result = i32;)", "E0101",
+         "duplicate or reserved declaration name 'Result'", 13, 31);
+}
+}  // namespace
+}  // namespace crux
+
+int main() {
+  try {
+    crux::TestRoles();
+    crux::TestRejections();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}
