@@ -439,3 +439,5 @@ src/parser.cpp,src/syntax/statements.cc,syntax,src/syntax/statements.cc,6,all,cr
 src/checker.cpp,src/sema/name_lookup.cc,sema,src/sema/name_lookup.cc,6,all,crux_frontend,match package names and imported declarations
 src/checker.cpp,src/sema/imported_symbols.h,sema,src/sema/imported_symbols.h,6,all,,match package names and imported declarations
 src/checker.cpp,src/sema/imported_symbols.cc,sema,src/sema/imported_symbols.cc,6,all,crux_frontend,match package names and imported declarations
+src/checker.cpp,src/sema/generics/owner.h,sema,src/sema/generics/owner.h,6,all,,bind method owners and rewrite Self
+src/checker.cpp,src/sema/generics/owner.cc,sema,src/sema/generics/owner.cc,6,all,crux_frontend,bind method owners and rewrite Self

@@ -63,6 +63,7 @@
 #include "sema/check_program.h"
 #include "sema/context.h"
 #include "sema/declaration_index.h"
+#include "sema/generics/owner.h"
 #include "sema/generics/parameters.h"
 #include "sema/imported_symbols.h"
 #include "sema/instance_types.h"
@@ -1402,7 +1403,7 @@ static void bind_function_lang_item(Program& program, const Unit& unit, Function
                 continue;
             }
             // Hydrated methods already include their owner's generics. Fresh
-            // methods acquire them later in adopt_owner_generics.
+            // methods acquire them later in AdoptOwnerGenerics.
             const auto dot = spec.name.find('.');
             const bool method = dot != std::string_view::npos;
             const bool self = !f.parameters.empty() && f.parameters.front().name == "self";
@@ -9588,49 +9589,6 @@ static bool impl_target(const Program& program, const Type& t) {
     }
     return program.enumerations->contains(t.name) || t.numeric() || t.name == "bool" ||
            t.character();
-}
-// R5c.1 (D-R5c.10): the built-in owners of sealed std methods. `View` owners (`Slice`,
-// `SliceMut`) take one element param `T`; scalar owners (ints, floats, `StringView`) none.
-// RF1.l (F-022): `Optional` owner `Option` = `T?` (`fn Option.ok_or`), element param `T` too.
-// L7.5 (D4.4): `Result` owner `Result` = `T fails E` (`fn Result.map_err`, ...), params `T, E`.
-enum class SealedOwner : uint8_t { None, Scalar, View, Optional, Result };
-static SealedOwner sealed_owner(const Program& program, const Unit& unit,
-                                const std::string& owner) {
-    if (owner == "Slice" || owner == "SliceMut") {
-        return SealedOwner::View;
-    }
-    if (owner == "Option") {
-        return SealedOwner::Optional;
-    }
-    if (owner == "Result") {
-        return SealedOwner::Result;
-    }
-    const auto builtin = unit.builtin_types.find(owner);
-    if (builtin != unit.builtin_types.end() && builtin->second == LangItem::StringView &&
-        program.lang_struct(builtin->second)) {
-        return SealedOwner::Scalar;
-    }
-    const Type named{owner};
-    return named.numeric() || named.name == "bool" || named.character() ? SealedOwner::Scalar
-                                                                        : SealedOwner::None;
-}
-static const std::vector<GenericParam>& sealed_view_params() {
-    static const std::vector<GenericParam> params = [] {
-        GenericParam t;
-        t.name = "T";
-        return std::vector<GenericParam>{t};
-    }();
-    return params;
-}
-static const std::vector<GenericParam>& sealed_result_params() {
-    static const std::vector<GenericParam> params = [] {
-        GenericParam t;
-        t.name = "T";
-        GenericParam e;
-        e.name = "E";
-        return std::vector<GenericParam>{t, e};
-    }();
-    return params;
 }
 } // namespace
 bool is_meta_record(const Program& program, const Type& type) {
@@ -33520,370 +33478,6 @@ class Phases {
             ++poisonings;
         }
     }
-    // R4c c5 slice 3 (D476): `fn Pair.m(..)` on a generic struct takes the template's params
-    // (bounds included) as its leading generics; `Self` in its signature is `Pair<A, B>`.
-    // An impl method's `Self` reaches here as the parser's substitution (the written target,
-    // D479, marked `self_spelled`); a bare written `Holder` stays bare (E0102 needs type args).
-    // IS1 A2: the owner's short-form associated types while adopt_owner_generics rewrites one
-    // method (declare pass, one thread).
-    static const std::map<std::string, Type>*& self_associated() {
-        static thread_local const std::map<std::string, Type>* current = nullptr;
-        return current;
-    }
-    struct SelfAssociated {
-        const std::map<std::string, Type>* saved;
-        explicit SelfAssociated(const std::map<std::string, Type>& map)
-            : saved(std::exchange(self_associated(), &map)) {}
-        ~SelfAssociated() {
-            self_associated() = saved;
-        }
-        SelfAssociated(const SelfAssociated&) = delete;
-        SelfAssociated& operator=(const SelfAssociated&) = delete;
-    };
-    static void replace_self(Type& t, const Type& with) {
-        if (t.form == Type::Named && t.name.starts_with("Self.") && !t.args && self_associated()) {
-            if (auto found = self_associated()->find(t.name.str().substr(5));
-                found != self_associated()->end()) {
-                t = found->second;
-                return;
-            }
-        }
-        if (t.form == Type::Named && (t.name == "Self" || t.self_spelled) && !t.args) {
-            t = with;
-            return;
-        }
-        if (t.element) {
-            Type element = *t.element;
-            replace_self(element, with);
-            t.element = std::make_shared<const Type>(std::move(element));
-        }
-        if (t.error) {
-            Type error = *t.error;
-            replace_self(error, with);
-            t.error = std::make_shared<const Type>(std::move(error));
-        }
-        if (t.args) {
-            auto args = *t.args;
-            for (auto& a : args) {
-                replace_self(a.type, with);
-            }
-            t.args = std::make_shared<const std::vector<TypeArgument>>(std::move(args));
-        }
-    }
-    static bool mentions_self(const Type& t, const std::string& name) {
-        if (t.form == Type::Named && !t.args && t.name.str() == "Self." + name) {
-            return true;
-        }
-        if ((t.element && mentions_self(*t.element, name)) ||
-            (t.error && mentions_self(*t.error, name))) {
-            return true;
-        }
-        return t.args && std::ranges::any_of(
-                             *t.args, [&](const auto& a) { return mentions_self(a.type, name); });
-    }
-    void adopt_owner_generics(Unit& unit, Function& f, Source* source = nullptr) {
-        Module& module = unit.module;
-        const auto dot = f.conformance_statement ? f.name.rfind('.') : f.name.find('.');
-        // c5 slice 5: `drop fn Holder(self: &mut Self)` on a generic struct takes its params too.
-        if (dot == std::string::npos && f.destructor_target.empty()) {
-            return;
-        }
-        const auto owner =
-            f.destructor_target.empty() ? f.name.substr(0, dot) : f.destructor_target;
-        const std::vector<GenericParam>* owner_params = nullptr;
-        bool local_owner = false;
-        bool owner_ref_struct = false;
-        for (const auto& s : module.structures) {
-            local_owner = local_owner || s.name == owner;
-            if (s.name == owner && !s.generics.empty()) {
-                owner_params = &s.generics;
-                owner_ref_struct = s.ref_struct;
-            }
-        }
-        for (const auto& e : module.enumerations) {
-            local_owner = local_owner || e.name == owner;
-            if (e.name == owner && !e.generics.empty()) {
-                owner_params = &e.generics; // c5 slice 4: methods on `enum Opt<T>`
-            }
-        }
-        // R5c.1 (D-R5c.10): `fn Slice.m` takes the view's element param `T`; `Self` in
-        // `fn u32.m` is u32. Only shipped std may define them (E0415 in the signature pass).
-        const SealedOwner sealed = local_owner || !f.destructor_target.empty() ||
-                                           f.conformance_statement || f.conformance_qualifier
-                                       ? SealedOwner::None
-                                       : sealed_owner(program, unit, owner);
-        if (sealed == SealedOwner::View || sealed == SealedOwner::Optional) {
-            owner_params = &sealed_view_params();
-        } else if (sealed == SealedOwner::Result) {
-            owner_params = &sealed_result_params();
-        }
-        local_owner = local_owner || sealed == SealedOwner::Scalar;
-        // IS1 A2: `Self.Name` in any `fn T.m` is T's module-scope `type T.Name = X;` (short
-        // form, one definition of Name for T; an ambiguous or unknown one stays `Self.Name`
-        // and fails to resolve).
-        std::map<std::string, Type> associated;
-        std::set<std::string> ambiguous;
-        // IS1 A6 slice 3 (D722): a qualified member `fn T.I<A>.m` reads `Self.Name` from
-        // `type T.I<A>.Name` first; a Name only qualified defs give, for two or more
-        // interfaces, is ambiguous in any other method -> E0416.
-        std::map<std::string, Type> own;
-        std::map<std::string, std::set<std::string>> qualified_defs;
-        const auto qualifier =
-            f.conformance_qualifier ? qualifier_text(*f.conformance_qualifier) : std::string();
-        for (const auto& d : module.associated_definitions) {
-            if (d.owner.name != owner) {
-                continue;
-            }
-            if (d.interface) {
-                if (f.conformance_qualifier && qualifier_text(*d.interface) == qualifier) {
-                    own.emplace(d.name, d.type);
-                } else {
-                    qualified_defs[d.name].insert(qualifier_text(*d.interface));
-                }
-            } else if (!associated.emplace(d.name, d.type).second) {
-                ambiguous.insert(d.name);
-            }
-        }
-        for (const auto& name : ambiguous) {
-            associated.erase(name);
-        }
-        for (auto& [name, type] : own) {
-            associated[name] = type;
-        }
-        for (const auto& [name, interfaces] : qualified_defs) {
-            if (source && interfaces.size() > 1 && !associated.contains(name) &&
-                (std::ranges::any_of(f.parameters,
-                                     [&](const auto& p) { return mentions_self(p.type, name); }) ||
-                 mentions_self(f.result, name))) {
-                std::string options;
-                for (const auto& i : interfaces) {
-                    options += (options.empty() ? "" : ", ") + i;
-                }
-                std::string message = "'Self.";
-                message += name;
-                message += "' is ambiguous for ";
-                message += owner;
-                message += " (defined for ";
-                message += options;
-                if (f.conformance_qualifier) {
-                    // is1-a6c review nit: a qualified member is already the suggested form;
-                    // what it lacks is its own `type T.I<A>.Name`.
-                    message += "); define 'type ";
-                    message += owner;
-                    message += '.';
-                    message += qualifier;
-                    message += '.';
-                    message += name;
-                    message += " = ..;' or write the type";
-                } else {
-                    message += "); write the type, or define the method as a qualified member 'fn ";
-                    message += owner;
-                    message += ".I<A>.";
-                    message += f.name.substr(f.name.rfind('.') + 1);
-                    message += '\'';
-                }
-                source->fail("E0416", message, f.span);
-            }
-        }
-        const SelfAssociated scope_associated(associated);
-        std::vector<GenericParam> stmt_owner_params;
-        std::optional<Type> stmt_owner_target;
-        if (!owner_params && f.conformance_statement &&
-            *f.conformance_statement < module.statement_records.size()) {
-            const auto& rec = module.statement_records[*f.conformance_statement];
-            if (!rec.statement_generics.empty()) {
-                for (const auto& p : rec.statement_generics) {
-                    GenericParam stripped;
-                    stripped.name = p.name;
-                    stripped.span = p.span;
-                    stripped.const_type = p.const_type;
-                    stripped.linear = p.linear;
-                    stripped.ref = p.ref;
-                    stmt_owner_params.push_back(std::move(stripped));
-                }
-                owner_params = &stmt_owner_params;
-                stmt_owner_target = rec.target;
-            }
-        }
-        // D1071: a bare re-spell (no bounds, no const type) reports through
-        // reject_explicit_owner_args; a const-annotated re-spell without bounds (`fn InlineList<T,
-        // const N: usize>.m`) narrows `linear` if the owner has a `linear` parameter, else fails
-        // E0419 below.
-        const bool any_bounds =
-            std::ranges::any_of(f.owner_bounds, [](const auto& p) { return !p.bounds.empty(); });
-        const bool any_const = std::ranges::any_of(
-            f.owner_bounds, [](const auto& p) { return p.const_type.has_value(); });
-        const bool any_linear =
-            owner_params &&
-            std::ranges::any_of(*owner_params, [](const auto& p) { return p.linear; });
-        const bool respell = !f.owner_bounds.empty() && !any_bounds && !any_const;
-        if (!f.owner_bounds.empty() && !any_bounds && any_const && !any_linear && source) {
-            source->fail("E0419",
-                         "parameters come from `" + owner + "`; write `fn " + owner + "." +
-                             f.name.substr(f.name.find('.') + 1) + "`",
-                         f.owner_bounds_span);
-        }
-        if (!owner_params && !f.owner_bounds.empty() && source && !respell) {
-            std::string message = "`";
-            message += owner;
-            message += "` takes no parameters here; a bounded member needs a generic owner";
-            source->fail("E0419", message, f.owner_bounds_span);
-        }
-        if (!owner_params) {
-            // IS1 A2: `Self` in a non-generic `fn T.m` names T. A statement's method names a
-            // foreign or primitive owner: `Self` is the statement's written target.
-            if ((f.conformance_statement || local_owner) && f.destructor_target.empty()) {
-                const Type with = f.conformance_statement
-                                      ? module.statement_records[*f.conformance_statement].target
-                                      : Type{owner};
-                for (auto& parameter : f.parameters) {
-                    replace_self(parameter.type, with);
-                }
-                replace_self(f.result, with);
-                if (f.body) {
-                    replace_self_in_body(*f.body, owner, with);
-                }
-            }
-            return;
-        }
-        if (f.owner_generics) {
-            f.generics.erase(f.generics.begin(),
-                             f.generics.begin() + static_cast<ptrdiff_t>(f.owner_generics));
-        }
-        std::vector<GenericParam> generics;
-        auto self = std::make_shared<std::vector<TypeArgument>>();
-        for (const auto& p : *owner_params) {
-            GenericParam copy;
-            copy.name = p.name;
-            copy.span = p.span;
-            copy.bounds = p.bounds;
-            copy.bound_args = p.bound_args;
-            if (owner_ref_struct) {
-                copy.fn_bound = p.fn_bound;
-            }
-            copy.const_type = p.const_type;
-            copy.linear = p.linear; // D824: `struct S<linear T>` methods admit linear T too
-            copy.ref = p.ref;       // DF.3a: and `struct S<ref T>` methods borrowed T
-            generics.push_back(std::move(copy));
-            self->push_back(TypeArgument{Type{p.name}, nullptr, p.span});
-        }
-        if (!f.owner_bounds.empty()) {
-            MergeOwnerBounds(f, owner, generics, respell ? nullptr : source);
-        }
-        f.owner_generics = generics.size();
-        for (auto& p : f.generics) {
-            generics.push_back(std::move(p));
-        }
-        f.generics = std::move(generics);
-        Type with{owner};
-        if (sealed == SealedOwner::View) {
-            // The parser's spelling of `Slice<T>` / `SliceMut<T>`: a reference to `T[]`.
-            with = Type::compose(owner == "Slice" ? Type::SharedReference : Type::MutableReference,
-                                 Type::array(Type{"T"}, Type::unsized));
-        } else if (sealed == SealedOwner::Optional) {
-            with = Type::compose(Type::Optional, Type{"T"}); // `fn Option.m`: Self = `T?`
-        } else if (sealed == SealedOwner::Result) {
-            with = Type::result(Type{"T"}, Type{"E"}); // `fn Result.m`: Self = `T fails E`
-        } else if (stmt_owner_target && stmt_owner_target->name == "Option" &&
-                   stmt_owner_params.size() == 1 && !HasScopeItem(unit, "Option")) {
-            with = Type::compose(Type::Optional, Type{stmt_owner_params[0].name});
-        } else if (stmt_owner_target && stmt_owner_target->name == "Result" &&
-                   stmt_owner_params.size() == 2 && !HasScopeItem(unit, "Result")) {
-            with = Type::result(Type{stmt_owner_params[0].name}, Type{stmt_owner_params[1].name});
-        } else if (stmt_owner_target) {
-            with = *stmt_owner_target;
-            with.args = std::move(self);
-        } else {
-            with.args = std::move(self);
-        }
-        for (auto& parameter : f.parameters) {
-            replace_self(parameter.type, with);
-        }
-        replace_self(f.result, with);
-        if (f.body) {
-            replace_self_in_body(*f.body, owner, with);
-        }
-    }
-    // c5 slice 6 (D482): `Self` in a generic-struct / enum method's body is the parametric
-    // instance `Pair<A, B>`: written types, literals (`Self { .. }`), static calls and variant
-    // paths (`Self.make(..)`, `Self.some { .. }`) are rewritten to the owner with its params.
-    static void replace_self_in_body(Stmt& s, const std::string& owner, const Type& with) {
-        replace_self(s.type, with);
-        if (s.annotation) {
-            replace_self(*s.annotation, with);
-        }
-        for (E* e : {&s.expr, &s.condition, &s.place}) {
-            if (*e) {
-                replace_self_in_expr(**e, owner, with);
-            }
-        }
-        for (auto& child : s.statements) {
-            replace_self_in_body(*child, owner, with);
-        }
-        for (S* child : {&s.body, &s.otherwise, &s.init, &s.increment}) {
-            if (*child) {
-                replace_self_in_body(**child, owner, with);
-            }
-        }
-    }
-    static void replace_self_in_expr(Expr& e, const std::string& owner, const Type& with) {
-        if (e.cast_type.present()) {
-            Type ct = e.cast_type.get();
-            replace_self(ct, with);
-            e.cast_type = std::move(ct);
-        }
-        if (e.type_args) {
-            auto args = *e.type_args;
-            for (auto& a : args) {
-                replace_self(a.type, with);
-            }
-            e.type_args = std::make_shared<const TypeArguments>(std::move(args));
-        }
-        // c5 slice 7: in an impl method the parser already wrote the target for `Self`
-        // (`self_spelled`), so `Holder { .. }` / `Holder.make()` there means the instance too.
-        const std::string_view head = e.self_spelled ? std::string_view(owner) : "Self";
-        const bool bare = e.text == head && e.kind == Expr::Initializer;
-        const bool path = e.text.size() > head.size() && e.text.starts_with(head) &&
-                          e.text[head.size()] == '.' &&
-                          (e.kind == Expr::Call || e.kind == Expr::Name ||
-                           e.kind == Expr::Initializer || e.kind == Expr::Variant);
-        // A non-generic owner (`fn Sq.m`, IS1 A2) rewrites with no args; only a composed
-        // stand-in (`T?` for Option, `&T[]` for a view) keeps the written `Self`.
-        if ((bare || path) && !e.type_args && (with.args || with.form == Type::Named)) {
-            e.text = owner + e.text.substr(head.size());
-            e.type_args = with.args;
-            e.type_args_on_type = path;
-        }
-        if (e.count) {
-            // Declare time: the parser's tree is not shared yet (instance clones come later).
-            replace_self_in_expr(const_cast<Expr&>(*e.count), owner, with);
-        }
-        for (auto& a : e.args) {
-            replace_self_in_expr(*a, owner, with);
-        }
-        for (auto& arm : e.arms) {
-            for (auto& t : arm->types) {
-                replace_self(t, with);
-            }
-            for (auto& v : arm->values) {
-                if (v.low) {
-                    replace_self_in_expr(*v.low, owner, with);
-                }
-                if (v.high) {
-                    replace_self_in_expr(*v.high, owner, with);
-                }
-            }
-            if (arm->guard) {
-                replace_self_in_expr(*arm->guard, owner, with);
-            }
-            if (arm->expr) {
-                replace_self_in_expr(*arm->expr, owner, with);
-            }
-            if (arm->body) {
-                replace_self_in_body(*arm->body, owner, with);
-            }
-        }
-    }
     // The declare pass: a parser placeholder (D227) registers like any declaration and stays
     // poisoned, so uses abort silently. One that fails to register (a duplicate) is an ordinary
     // poisoned duplicate from then on.
@@ -34322,7 +33916,7 @@ class Phases {
                                         f.span);
                         }
                         declare(qualified_member_name(f), f.span, f.placeholder);
-                        adopt_owner_generics(*unit, f, &source);
+                        AdoptOwnerGenerics(program, *unit, f, &source);
                         DeclareGenerics(*unit, f);
                     });
                     continue;
@@ -34349,7 +33943,7 @@ class Phases {
                 }
                 enter(source, f, [&] {
                     declare(f.name, f.span, f.placeholder);
-                    adopt_owner_generics(*unit, f, &source);
+                    AdoptOwnerGenerics(program, *unit, f, &source);
                     if (f.closure && !f.generics.empty()) {
                         lifted.emplace(f.name, &f);
                     } else {
@@ -34377,7 +33971,7 @@ class Phases {
                     RefuseMemberGenerics(source, f.generics, "conformance methods");
                     // D479: a method of a statement for Holder takes Holder's params like `fn
                     // Holder.m`.
-                    adopt_owner_generics(*unit, f, &source);
+                    AdoptOwnerGenerics(program, *unit, f, &source);
                     if (f.owner_generics) {
                         DeclareGenerics(*unit, f);
                     }
@@ -35158,9 +34752,9 @@ class Phases {
                         const SealedOwner sealed =
                             f.conformance_statement || f.conformance_qualifier || structure ||
                                     enumeration || method.find('.') != std::string::npos
-                                ? SealedOwner::None
-                                : sealed_owner(program, *unit, owner);
-                        if (sealed != SealedOwner::None) {
+                                ? SealedOwner::kNone
+                                : ClassifySealedOwner(program, *unit, owner);
+                        if (sealed != SealedOwner::kNone) {
                             // R5c.1 (D-R5c.10): sealed std methods on built-in types, only
                             // from shipped std; the built-in accessors are not redefinable.
                             if (!unit->shipped_std) {
@@ -35182,10 +34776,10 @@ class Phases {
                                 receiver = *receiver.element;
                             }
                             const bool fits =
-                                sealed == SealedOwner::View       ? receiver.form == Type::Array &&
+                                sealed == SealedOwner::kView       ? receiver.form == Type::Array &&
                                                                         receiver.length == Type::unsized
-                                : sealed == SealedOwner::Optional ? receiver.form == Type::Optional
-                                : sealed == SealedOwner::Result   ? receiver.form == Type::Result
+                                : sealed == SealedOwner::kOptional ? receiver.form == Type::Optional
+                                : sealed == SealedOwner::kResult   ? receiver.form == Type::Result
                                 : unit->builtin_types.contains(owner) ? receiver.string_view()
                                                                       : receiver == Type{owner};
                             if (!fits) {
@@ -35197,7 +34791,7 @@ class Phases {
                             }
                             static const std::set<std::string> view_builtins{
                                 "len", "slice", "as_ptr", "as_mut_ptr"};
-                            if (sealed == SealedOwner::View && view_builtins.contains(method)) {
+                            if (sealed == SealedOwner::kView && view_builtins.contains(method)) {
                                 std::string message = "'";
                                 message += method;
                                 message += "' is a built-in method of ";
