@@ -155,7 +155,7 @@ add_library(agni_ir STATIC src/ir/operand_text.cc src/ir/record_layout.cc
 target_include_directories(agni_ir PUBLIC src)
 target_compile_features(agni_ir PRIVATE cxx_std_23)
 set_target_properties(agni_ir PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_ir PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni_ir PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 # Lowering and cache keys share the same visibility and copy decisions.
 add_library(agni_partition_policy STATIC src/partition/cross_unit.cc)

@@ -849,7 +849,9 @@ add_test(NAME lowering-unit COMMAND agni-lowering-tests)
 
 add_executable(crux-ir-builder-tests tests/ir/builder_test.cc)
 target_link_libraries(crux-ir-builder-tests PRIVATE agni_ir)
-target_compile_options(crux-ir-builder-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+set_target_properties(crux-ir-builder-tests PROPERTIES
+  CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(crux-ir-builder-tests PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME ir-builder COMMAND crux-ir-builder-tests)
 add_executable(agni-worker-contract-tests tests/base/concurrency/worker_contract_test.cc)
 target_link_libraries(agni-worker-contract-tests PRIVATE agni_concurrency)
