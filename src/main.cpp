@@ -1674,7 +1674,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 std::vector<size_t> llvm_misses;
                 for (const size_t cgu : misses) {
                     if (allow_fast &&
-                        fast_x64_eligible(*file_plan.selected, file_request.opt_level, options_for(cgu), cgus.cgus[cgu],
+                        FastX64Eligible(*file_plan.selected, file_request.opt_level, options_for(cgu), cgus.cgus[cgu],
                                           file_request.emit_llvm, file_plan.thin_lto, check_sinks_enabled)) {
                         fast_candidates.push_back(cgu);
                     } else {
@@ -1692,7 +1692,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                 const size_t cgu = fast_candidates[idx];
                                 auto& outcome = outcomes[cgu];
                                 const auto started = std::chrono::steady_clock::now();
-                                auto res = emit_cgu_fast_x64(program, cgus, cgu, options_for(cgu));
+                                auto res = EmitCguFastX64(program, cgus, cgu, options_for(cgu));
                                 if (res.supported) {
                                     double spin_ms = 0.0;
                                     if (cgu == misses.front()) {

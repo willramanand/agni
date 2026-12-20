@@ -92,10 +92,10 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
   for (std::size_t cgu = 0; cgu < cgus.cgus.size(); ++cgu) {
     const progress::Step step(nullptr);
     if (allow_fast_obj &&
-        fast_x64_eligible(*file_plan.selected, file_request.opt_level,
-                          lowering_options, cgus.cgus[cgu], false,
-                          file_plan.thin_lto, check_sinks_obj)) {
-      auto fast = emit_cgu_fast_x64(program, cgus, cgu, lowering_options);
+        FastX64Eligible(*file_plan.selected, file_request.opt_level,
+                        lowering_options, cgus.cgus[cgu], false,
+                        file_plan.thin_lto, check_sinks_obj)) {
+      auto fast = EmitCguFastX64(program, cgus, cgu, lowering_options);
       if (fast.supported) {
         WriteWholeFile(
             file_request.output / ("cgu-" + std::to_string(cgu) + ".o"),

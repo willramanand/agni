@@ -16,8 +16,6 @@
 
 namespace crux {
 
-enum class CodegenBackend { Auto, Fast, Llvm };
-
 struct FastX64Result {
     bool supported = false;
     std::string fallback_reason;
@@ -28,13 +26,13 @@ struct FastX64Result {
 };
 
 // Cheap pre-check before lowering a CGU with fast_x64.
-bool fast_x64_eligible(const TargetDescription& target, int opt_level,
+bool FastX64Eligible(const TargetDescription& target, int opt_level,
                        const LoweringOptions& options, const Cgu& cgu, bool emit_llvm,
                        bool thin_lto, bool check_sinks);
 
 // Lower and emit CGU `cgu` directly to a deterministic x86_64 COFF or ELF64 object file.
 // Never loads LLVM-C.dll.
-FastX64Result emit_cgu_fast_x64(const Program& program, const Partition& partition, size_t cgu,
+FastX64Result EmitCguFastX64(const Program& program, const Partition& partition, size_t cgu,
                                 const LoweringOptions& options);
 
 // Self-test helper for unit tests (tests/hash.cpp): builds minimal deterministic COFF & ELF64
@@ -52,7 +50,7 @@ struct FastObjTestResult {
     std::string bigobj_coff;
     std::string elf_xindex;
 };
-FastObjTestResult fast_x64_selftest_objects();
+FastObjTestResult FastX64SelftestObjects();
 
 } // namespace crux
 

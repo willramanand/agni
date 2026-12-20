@@ -24,7 +24,7 @@ void CheckEligibility() {
   const auto eligible = [&](const crux::TargetDescription& target, int opt = 0,
                             bool ir = false, bool lto = false,
                             bool compare = false) {
-    return crux::fast_x64_eligible(target, opt, options, unit, ir, lto,
+    return crux::FastX64Eligible(target, opt, options, unit, ir, lto,
                                    compare);
   };
   const crux::lowering::ErrorTraceScope disabled(false);
@@ -85,7 +85,7 @@ void CheckBytes(std::string_view fixture, const std::string& bytes,
 // Both host systems emit both formats. The hash suite separately decodes
 // section tables, visibility, symbols, relocation addends and group records.
 void CheckObjects() {
-  const auto objects = crux::fast_x64_selftest_objects();
+  const auto objects = crux::FastX64SelftestObjects();
   Require(objects.phi_swap_staged, "parallel PHI swap");
   CheckBytes(
       "coff_bytes", objects.coff_bytes,

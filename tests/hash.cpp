@@ -3490,8 +3490,8 @@ int daemon_tests(const fs::path& scratch) {
 }
 
 int fast_x64_tests(const fs::path&) {
-    const auto a = fast_x64_selftest_objects();
-    const auto b = fast_x64_selftest_objects();
+    const auto a = FastX64SelftestObjects();
+    const auto b = FastX64SelftestObjects();
     require(!a.coff_bytes.empty() && a.coff_bytes == b.coff_bytes,
             "fast_x64 COFF output must be 100% deterministic");
     require(!a.elf_bytes.empty() && a.elf_bytes == b.elf_bytes,
