@@ -1,0 +1,183 @@
+#include "driver/artifact_publication.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <system_error>
+#include <unordered_set>
+#include <vector>
+
+#include "base/digest.h"
+#include "build_cache.hpp"
+#include "codegen/cgu.hpp"
+#include "codegen/pool.hpp"
+#include "daemon.hpp"
+#include "driver/cache_state.h"
+#include "driver/cgu_artifacts.h"
+#include "driver/snapshot_plan.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/unit.h"
+#include "platform/environment.h"
+#include "platform/files.h"
+#include "source/source_limits.h"
+#include "stdlib_cache.hpp"
+#include "support/tool_name.h"
+
+namespace crux {
+namespace fs = std::filesystem;
+void PublishBuiltObjects(const Program& program, const Partition& cgus,
+                         const SnapshotPlan& snapshots,
+                         const CacheState& cache_state, CguArtifacts& artifacts,
+                         size_t jobs) {
+  const bool copying = cgus.cross_unit_inline;
+  // Built objects go to the store (D40) before the link; one that cannot be
+  // stored
+  // is linked from staging.
+  if (cache_state.use_store) {
+    for (const size_t cgu : artifacts.misses) {
+      artifacts.objects[cgu] =
+          cache_state.store.put(artifacts.keys[cgu], artifacts.objects[cgu],
+                                artifacts.digests[cgu], artifacts.sizes[cgu]);
+    }
+    // Phase 3A: best-effort atomic publish of freshly built `shipped_std` CGUs
+    // into the global shared stdlib cache (never user/project units).
+    if (snapshots.std_cache && snapshots.std_cache->enabled()) {
+      std::unordered_set<const Function*> std_instance_fns;
+      if (copying) {
+        for (const auto& c : cgus.cgus) {
+          if (c.std_instances) {
+            for (const auto& cf : c.fns) {
+              std_instance_fns.insert(cf.function);
+            }
+          }
+        }
+      }
+      auto callees_pure_std = [&](size_t cgu_idx) {
+        if (!copying || !artifacts.callees[cgu_idx]) {
+          return true;
+        }
+        for (const auto& entry : *artifacts.callees[cgu_idx]) {
+          const auto name = decode_cross_unit_callee(entry).name;
+          const auto fit = cgus.functions.find(name);
+          if (fit == cgus.functions.end()) {
+            return false;
+          }
+          if (fit->second->instance &&
+              !std_instance_fns.contains(fit->second)) {
+            return false;
+          }
+          const auto uit = cgus.function_units.find(fit->second);
+          if (uit == cgus.function_units.end() || uit->second == 0 ||
+              uit->second >= program.units.size() ||
+              !program.units[uit->second]->shipped_std) {
+            return false;
+          }
+        }
+        return true;
+      };
+      std::vector<size_t> std_built;
+      for (const size_t cgu : artifacts.misses) {
+        if (is_std_cache_eligible(program, cgus, cgu) &&
+            callees_pure_std(cgu)) {
+          std_built.push_back(cgu);
+        }
+      }
+      if (!std_built.empty()) {
+        const size_t pub_workers = jobs ? std::min(jobs, std_built.size())
+                                        : default_workers(std_built.size());
+        (void)run_pool(pub_workers, std_built.size(), [&](size_t idx) {
+          const size_t cgu = std_built[idx];
+          snapshots.std_cache->publish_object(artifacts.keys[cgu],
+                                              artifacts.objects[cgu],
+                                              artifacts.sizes[cgu]);
+          if (copying && artifacts.callees[cgu]) {
+            snapshots.std_cache->publish_callees(artifacts.base_keys[cgu],
+                                                 *artifacts.callees[cgu]);
+          }
+          return true;
+        });
+      }
+    }
+  }
+}
+void PublishObjectManifest(const Partition& cgus, const CacheState& cache_state,
+                           const CguArtifacts& artifacts,
+                           const Digest& executable) {
+  const size_t cgu_count = cgus.cgus.size();
+  // Written last (D40): it vouches only for objects already in the store and
+  // the
+  // executable already published; an interrupted build leaves the old manifest,
+  // whose records then fail verification and only cause rebuilds. Test hook
+  // (P1c 14c): die here like a killed build, no cleanup (staging stays).
+  if (!daemon_is_server_process() &&
+      EnvironmentValue("AGNI_INTERNAL_CACHE_FAULT") == "before-manifest") {
+    std::fflush(nullptr);
+    std::_Exit(75);
+  }
+  if (cgus.cross_unit_inline) {
+    // P2 a4: before the manifest whose copy_key entries it steers to (a build
+    // cut off between the two only misses: a record never vouches for an
+    // object).
+    std::vector<CopyRecord> current;
+    current.reserve(cgu_count);
+    for (size_t i = 0; i < cgu_count; ++i) {
+      if (artifacts.callees[i]) {
+        current.push_back({artifacts.base_keys[i], *artifacts.callees[i]});
+      }
+    }
+    const auto next = next_copies(
+        current,
+        cache_state.copy_records ? &*cache_state.copy_records : nullptr,
+        cgu_count);
+    if (next) {
+      ReplaceFileContents(cache_state.copies_file,
+                          format_copies(cache_state.secret, *next));
+    } else {
+      std::error_code ignored;
+      fs::remove(cache_state.copies_file, ignored);
+      std::cerr << tool_name << ": note: the build cache copy records of "
+                << cgu_count << " code generation units exceed "
+                << copies_size_bound(cgu_count)
+                << " bytes; their objects are not reused\n";
+    }
+  }
+  std::vector<ManifestEntry> current;
+  current.reserve(cgu_count);
+  for (size_t i = 0; i < cgu_count; ++i) {
+    current.push_back(
+        {artifacts.keys[i], artifacts.digests[i], artifacts.sizes[i]});
+  }
+  // The test-only AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT lowers the bound, so the
+  // not-written branch below runs on a small program.
+  static const size_t kEntryLimit = internal_lowered_limit(
+      "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", manifest_entry_limit);
+  const auto text =
+      cgu_count > kEntryLimit
+          ? std::nullopt
+          : format_manifest(
+                cache_state.secret,
+                next_manifest(
+                    current, executable,
+                    cache_state.manifest ? &*cache_state.manifest : nullptr));
+  if (text) {
+    ReplaceFileContents(cache_state.manifest_file, *text);
+  } else {
+    // Over manifest_entry_limit CGUs no manifest can be read back: the stale
+    // one is removed (it can only cause misses) and every build of this program
+    // rebuilds.
+    std::error_code ignored;
+    fs::remove(cache_state.manifest_file, ignored);
+    std::fprintf(
+        stderr,
+        "%s: note: %zu code generation units exceed the build cache "
+        "manifest limit (%zu); no objects are reused for this program\n",
+        std::string(tool_name).c_str(), cgu_count, kEntryLimit);
+  }
+}
+}  // namespace crux
