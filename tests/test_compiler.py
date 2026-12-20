@@ -24027,10 +24027,9 @@ fn main(): i32 {
             with self.subTest(body=body):
                 data = self.reject(prelude + "fn main(){" + body + "}", "E0102")
                 # SA.6: the bounded member `fn Cell<T: Copy>.get` reports through the bound.
-                self.assertTrue(any("does not implement Copy" in d["message"]
-                                    for d in data["diagnostics"]), data)
                 # The member's `/// help:` doc line still points at replace / into_inner.
-                self.assertTrue(any("`replace` or `into_inner`" in d["message"]
+                self.assertTrue(any(d["code"] == "E0102" and "does not implement Copy" in d["message"]
+                                    and "`replace` or `into_inner`" in d["message"]
                                     for d in data["diagnostics"]), data)
         # SA.6: a bounded but non-Copy parameter (`T: Share`) does not meet the member's Copy bound.
         self.reject(prelude + "fn bad<T: Share>(c: &Cell<T>): T { return c.get(); } fn main() {}",

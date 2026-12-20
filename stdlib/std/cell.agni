@@ -18,8 +18,8 @@ pub const fn Cell.new(value: T): Self {
     return Cell<T> { inner: InteriorMut<T>.new(move value) };
 }
 
-/// A copy of the contents. `T` must be Copy (a bounded member). help: a non-Copy `T` moves out with
-/// `replace` or `into_inner`
+/// Returns a copy of the contents. `T` must implement `Copy`.
+/// help: a non-Copy `T` moves out with `replace` or `into_inner`
 pub fn Cell<T: Copy>.get(self: &Self): T {
     /// SAFETY(raw-rw): Single-threaded (`not Share`) `Cell` keeps `inner` aligned and initialized for bitwise `Copy` read.
     unsafe {
