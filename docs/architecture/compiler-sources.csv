@@ -851,3 +851,5 @@ src/summary.cpp,src/cache/summary.cc,cache,src/cache/summary.cc,7,all,crux_front
 src/summary.hpp,src/cache/summary.h,cache,src/cache/summary.h,7,all,,split by responsibility
 src/source.cpp,src/platform/input_limits.h,platform,src/platform/input_limits.h,3,all,,Host input bounds shared with package tooling
 src/source.cpp,src/platform/input_limits.cc,platform,src/platform/input_limits.cc,3,all,agni_platform,Host input bounds shared with package tooling
+src/checker.cpp,src/sema/types/facts.h,sema,src/sema/types/facts.h,6,all,,resolve settled type facts and worker-local storage layouts
+src/checker.cpp,src/sema/types/facts.cc,sema,src/sema/types/facts.cc,6,all,crux_frontend,resolve settled type facts and worker-local storage layouts

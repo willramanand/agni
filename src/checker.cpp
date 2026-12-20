@@ -104,6 +104,7 @@
 #include "sema/types/aliases.h"
 #include "sema/types/c_representation.h"
 #include "sema/types/construction.h"
+#include "sema/types/facts.h"
 #include "sema/types/nominal_layout.h"
 #include "sema/surface/dependencies.h"
 #include "source/package_spelling.h"
@@ -1162,14 +1163,13 @@ class Space {
 };
 } // namespace exhaustive
 const GenericParam* scope_type_parameter(const Program& program, const Type& t);
-Caps type_caps(const Program& program, const Type& type);
 // H2.3b (spec section 15 Raw memory rule 7, D672): whether every bit pattern of `t` is a valid
 // value. Plain = integers, floats, sized arrays of Plain, structs (incl. instances) of all-Plain
 // fields with no padding bytes and no destructor; a type parameter is Plain when bounded
 // `T: Plain`. Not Plain: bool, char, enums, pointers, references, owners, optionals, results,
 // views, void. Inferred from the layout the interface already carries (D673).
 // Explain why `t` is not Plain for E0832 (D-C99, editors show it on hover); valid subtrees
-// short-circuit in O(1) via type_caps().
+// short-circuit in O(1) via TypeCapabilities().
 std::string locate_decl_span(const Program& program, const std::string& module, Span span) {
     if (span.start >= span.end) {
         return {};
@@ -1185,7 +1185,7 @@ std::string locate_decl_span(const Program& program, const std::string& module, 
 }
 bool plain_rule(const Program& program, const Type& t, std::set<std::string>& open,
                 std::string* why) {
-    if (type_caps(program, t).plain) {
+    if (TypeCapabilities(program, t).plain) {
         return true;
     }
     // Reason text is built only when asked.
@@ -1378,11 +1378,11 @@ bool plain_rule(const Program& program, const Type& t, std::set<std::string>& op
     });
 }
 bool plain_type(const Program& program, const Type& t) {
-    return type_caps(program, t).plain;
+    return TypeCapabilities(program, t).plain;
 }
 // c-raw-mem-ed3 (D-C99): why `t` is not Plain, for the E0832 message; empty when it is Plain.
 std::string plain_failure(const Program& program, const Type& t) {
-    if (type_caps(program, t).plain) {
+    if (TypeCapabilities(program, t).plain) {
         return {};
     }
     std::set<std::string> open;
@@ -1401,7 +1401,7 @@ std::string plain_failure_tail(const Program& program, const Type& t) {
 // c unions of such members. Non-null pointers, references, owners, native enums, views and
 // destructors are not. Returns the first failing reason, empty when zero-valid.
 std::string zero_valid_failure(const Program& program, const Type& t, std::set<std::string>& open) {
-    if (type_caps(program, t).zero_valid) {
+    if (TypeCapabilities(program, t).zero_valid) {
         return {};
     }
     const auto shown = [&] { return "`" + display_diagnostic_type(program, t) + "`"; };
@@ -1535,11 +1535,11 @@ struct MarkerWalk {
     }
 };
 // H4.1 (spec 12 rules 6-7) + RO.7 (`ReloadSafe`): explain why `t` fails `Share`, `Transfer`,
-// or `ReloadSafe`. Settled subtrees short-circuit in O(1) via type_caps().
+// or `ReloadSafe`. Settled subtrees short-circuit in O(1) via TypeCapabilities().
 bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerWalk& walk,
                  std::string* why) {
     const auto caps_has = [&](const Type& ty, MarkerKind k) {
-        const Caps c = type_caps(program, ty);
+        const Caps c = TypeCapabilities(program, ty);
         return k == MarkerKind::Share      ? c.share
                : k == MarkerKind::Transfer ? c.transfer
                                            : c.reload_safe;
@@ -1826,7 +1826,7 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
     return true;
 }
 bool marker_type(const Program& program, const Type& t, MarkerKind kind) {
-    const Caps c = type_caps(program, t);
+    const Caps c = TypeCapabilities(program, t);
     return kind == MarkerKind::Share      ? c.share
            : kind == MarkerKind::Transfer ? c.transfer
                                           : c.reload_safe;
@@ -7566,104 +7566,6 @@ std::string layout_report(const Program& program) {
     return out + "]}\n";
 }
 namespace {
-// Trait-dependent facts of one distinct type, built from its parts' memoized facts so a deep
-// alias (`type A4000 = A3999[1]`) costs O(1) per use instead of re-walking its tree per level
-// (see validate_array_storage). Valid once traits are final. Parameter-dependent types are
-// computed into `ephemeral` and never stored in `program.type_facts` so generic bodies cannot
-// share parameter facts under the same spelling.
-TypeFacts& type_facts(const Program& program, const Type& type, TypeFacts& ephemeral) {
-    if (auto* ctx = active_body_ctx) {
-        const uint64_t key = type.name.memo_key();
-        if (program.type_facts) {
-            if (auto found = program.type_facts->find(key); found != program.type_facts->end()) {
-                if (found->second.layout.has_value() && found->second.storage_valid &&
-                    found->second.nominal_results.has_value()) {
-                    return found->second;
-                }
-                return ctx->local_type_facts.emplace(key, found->second).first->second;
-            }
-        }
-        if (auto found = ctx->local_type_facts.find(key); found != ctx->local_type_facts.end()) {
-            return found->second;
-        }
-        TypeFacts elem_ephemeral;
-        TypeFacts err_ephemeral;
-        const TypeFacts* element = type.element && type.form != Type::Named
-                                       ? &type_facts(program, *type.element, elem_ephemeral)
-                                       : nullptr;
-        const TypeFacts* error = type.error && type.form == Type::Result
-                                     ? &type_facts(program, *type.error, err_ephemeral)
-                                     : nullptr;
-        TypeFacts facts;
-        facts.name = type.name;
-        facts.caps =
-            Caps::combine(type, element ? &element->caps : nullptr, error ? &error->caps : nullptr);
-        facts.parameter_free =
-            type.form != Type::Parameter && (!element || element->parameter_free) &&
-            (!error || error->parameter_free) &&
-            !(type.form == Type::Named && type.traits && type.traits->parametric);
-        if (!facts.parameter_free || ctx->instance_nesting > 0 || !program.traits_final) {
-            ephemeral = std::move(facts);
-            return ephemeral;
-        }
-        return ctx->local_type_facts.emplace(key, std::move(facts)).first->second;
-    }
-    auto& memo = *program.type_facts;
-    if (auto found = memo.find(type.name.memo_key()); found != memo.end()) {
-        return found->second;
-    }
-    TypeFacts elem_ephemeral;
-    TypeFacts err_ephemeral;
-    const TypeFacts* element = type.element && type.form != Type::Named
-                                   ? &type_facts(program, *type.element, elem_ephemeral)
-                                   : nullptr;
-    const TypeFacts* error = type.error && type.form == Type::Result
-                                 ? &type_facts(program, *type.error, err_ephemeral)
-                                 : nullptr;
-    TypeFacts facts;
-    facts.name = type.name;
-    facts.caps =
-        Caps::combine(type, element ? &element->caps : nullptr, error ? &error->caps : nullptr);
-    facts.parameter_free = type.form != Type::Parameter && (!element || element->parameter_free) &&
-                           (!error || error->parameter_free) &&
-                           !(type.form == Type::Named && type.traits && type.traits->parametric);
-    // A nested argument check can ask about an unfinished sibling or a
-    // wrapper containing it. Existing hits predate this group. Publish
-    // new entries only after the outer instance has finished resolving.
-    if (!facts.parameter_free || program.instance_nesting > 0 || !program.traits_final) {
-        ephemeral = std::move(facts);
-        return ephemeral;
-    }
-    return memo.emplace(type.name.memo_key(), std::move(facts)).first->second;
-}
-Caps type_caps(const Program& program, const Type& type) {
-    if (program.type_facts && program.traits_final &&
-        ActiveInstanceNesting(const_cast<Program&>(program)) == 0) {
-        TypeFacts ephemeral;
-        return type_facts(program, type, ephemeral).caps;
-    }
-    return type.caps();
-}
-// storage_layout() through the memo: computed on first need (a reference's referent is never
-// laid out for the reference), then O(1).
-StorageLayout memoized_layout(const Program& program, const Type& type) {
-    TypeFacts ephemeral;
-    auto& facts = type_facts(program, type, ephemeral);
-    if (!facts.layout) {
-        facts.layout = layout::LayoutStep(
-            type, [&](const Type& child) { return memoized_layout(program, child); },
-            [&](const Type& named) {
-                if (auto* ctx = active_body_ctx) {
-                    if (auto hit = ctx->layout_cache.layouts.find(named.name);
-                        hit != ctx->layout_cache.layouts.end()) {
-                        return hit->second;
-                    }
-                }
-                return program.nominal_layouts->at(named.name);
-            });
-    }
-    return *facts.layout;
-}
 size_t saturating_add(size_t a, size_t b) {
     return b > SIZE_MAX - a ? SIZE_MAX : a + b;
 }
@@ -7678,7 +7580,7 @@ size_t nominal_result_positions(Program& program, const Type& type) {
         return 0;
     }
     TypeFacts ephemeral;
-    auto& facts = type_facts(program, type, ephemeral);
+    auto& facts = LookupTypeFacts(program, type, ephemeral);
     if (facts.nominal_results) {
         return *facts.nominal_results;
     }
@@ -7846,7 +7748,7 @@ bool holds_linear_parameter(const Program& program, const Type& type,
         // validate_array_storage asks this per level of a deep alias (D^3 otherwise). Past
         // that, the walk below only finds a parameter or a parametric instance.
         TypeFacts ephemeral;
-        const auto& facts = type_facts(program, type, ephemeral);
+        const auto& facts = LookupTypeFacts(program, type, ephemeral);
         if (facts.parameter_free) {
             return facts.caps.linear; // DF.4a: a `linear struct` value (or one holding it)
         }
@@ -7943,7 +7845,7 @@ void check_array_result(const Program& program, Source& source, const Type& type
         program.type_facts = std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
     }
     TypeFacts ephemeral;
-    if (type_facts(program, *type.element, ephemeral).caps.results) {
+    if (LookupTypeFacts(program, *type.element, ephemeral).caps.results) {
         source.fail("E0301",
                     "an array element cannot hold a result: handle each result where it "
                     "is made",
@@ -7982,7 +7884,7 @@ void validate_array_storage(const Program& program, Source& source, const Type& 
         source.fail("E0901", "views of linear elements are not implemented yet", span);
     }
     TypeFacts ephemeral;
-    auto& facts = type_facts(program, type, ephemeral);
+    auto& facts = LookupTypeFacts(program, type, ephemeral);
     if (facts.storage_valid) {
         return;
     }
@@ -7996,7 +7898,7 @@ void validate_array_storage(const Program& program, Source& source, const Type& 
         validate_array_storage(program, source, *type.error, span);
     }
     if (!type.reference() && type.form != Type::Owner &&
-        memoized_layout(program, type).size > storage_limit) {
+        MemoizedLayout(program, type).size > storage_limit) {
         source.fail("E0002",
                     "implementation limit: a value may occupy at most 1 MiB (" +
                         std::to_string(storage_limit) + " bytes)",

@@ -10,15 +10,15 @@
 
 namespace crux {
 
-// Trait-dependent facts of one distinct type (checker.cpp type_facts), memoized
+// Trait-dependent facts of one distinct type (LookupTypeFacts), memoized
 // per name identity; `name` keeps that identity alive.
 struct TypeFacts {
   TypeName name;
   std::optional<StorageLayout> layout;
   Caps caps;
   bool parameter_free = true;
-  bool storage_valid = false;             // passed validate_array_storage
-  std::optional<size_t> nominal_results;  // nominal_result_positions
+  bool storage_valid = false;             // passed ValidateArrayStorage
+  std::optional<size_t> nominal_results;  // nominal result count
 };
 
 }  // namespace crux
