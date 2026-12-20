@@ -208,6 +208,8 @@ src/lsp/features_format.cpp,src/lsp/features_format.cc,lsp,src/lsp/features_form
 src/lsp/features_hierarchy.cpp,src/lsp/features_hierarchy.cc,lsp,src/lsp/features_hierarchy.cc,3,all,crux_tool,relocated
 src/lsp/features_hints.cpp,src/lsp/features_hints.cc,lsp,src/lsp/features_hints.cc,3,all,crux_tool,relocated
 src/lsp/features_navigation.cpp,src/lsp/features_navigation.cc,lsp,src/lsp/features_navigation.cc,3,all,crux_tool,relocated
+src/lsp/features_navigation.cpp,src/lsp/NavigationOwnership.hpp,lsp,src/lsp/NavigationOwnership.hpp,6,all,,ownership and capability hover notes
+src/lsp/features_navigation.cpp,src/lsp/NavigationOwnership.cpp,lsp,src/lsp/NavigationOwnership.cpp,6,all,crux_tool,ownership and capability hover notes
 src/lsp/features_rename.cpp,src/lsp/features_rename.cc,lsp,src/lsp/features_rename.cc,3,all,crux_tool,relocated
 src/lsp/features_signature.cpp,src/lsp/features_signature.cc,lsp,src/lsp/features_signature.cc,3,all,crux_tool,relocated
 src/lsp/features_structure.cpp,src/lsp/features_structure.cc,lsp,src/lsp/features_structure.cc,3,all,crux_tool,relocated

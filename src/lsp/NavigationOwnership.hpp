@@ -1,0 +1,17 @@
+#ifndef AGNI_SRC_LSP_NAVIGATION_OWNERSHIP_H_
+#define AGNI_SRC_LSP_NAVIGATION_OWNERSHIP_H_
+
+#include <string>
+
+#include "analysis/resolution_index.h"
+#include "lsp/documents.h"
+
+namespace crux::lsp {
+
+std::string OwnershipHoverNotes(const Analysis& analysis,
+                                const SymbolReference& found,
+                                const std::string& systems);
+
+}  // namespace crux::lsp
+
+#endif  // AGNI_SRC_LSP_NAVIGATION_OWNERSHIP_H_
