@@ -145,8 +145,16 @@ int main() try {
   CheckFormats();
   CheckSnapshotKeys();
   crux::Program program;
-  if (crux::encode_memo_type(program, crux::Type{"i32"}) != "N3:i32") {
+  const auto decoded = crux::DecodeMemoType(program, "N3:i32");
+  if (!decoded || *decoded != crux::Type{"i32"} ||
+      crux::encode_memo_type(program, *decoded) != "N3:i32") {
     throw std::runtime_error("type identity");
+  }
+  for (const char* invalid :
+       {"", "N3:i3", "N3:i32!", "N0:", "N999999999999999999999999:i32"}) {
+    if (crux::DecodeMemoType(program, invalid)) {
+      throw std::runtime_error("invalid type identity accepted");
+    }
   }
   return 0;
 } catch (const std::exception& error) {

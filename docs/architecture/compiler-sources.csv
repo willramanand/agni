@@ -824,11 +824,9 @@ src/build_cache.cpp,src/cache/object_store.cc,cache,src/cache/object_store.cc,7,
 src/build_cache.cpp,src/cache/files.cc,cache,src/cache/files.cc,7,all,crux_frontend,split by responsibility
 src/build_cache.cpp,src/cache/manifest.cc,cache,src/cache/manifest.cc,7,all,crux_frontend,split by responsibility
 src/build_cache.cpp,src/cache/input_manifest.cc,cache,src/cache/input_manifest.cc,7,all,crux_frontend,split by responsibility
-src/build_cache.cpp,src/cache/partition_fields.h,cache,src/cache/partition_fields.h,7,all,,split by responsibility
 src/build_cache.cpp,src/cache/partition_effects.h,cache,src/cache/partition_effects.h,7,all,,split by responsibility
 src/build_cache.cpp,src/cache/partition_effects.cc,cache,src/cache/partition_effects.cc,7,all,crux_frontend,split by responsibility
 src/build_cache.cpp,src/cache/partition_memo.cc,cache,src/cache/partition_memo.cc,7,all,crux_frontend,split by responsibility
-src/build_cache.cpp,src/cache/type_decoding.cc,cache,src/cache/type_decoding.cc,7,all,crux_frontend,split by responsibility
 src/build_cache.cpp,src/cache/instance_verdict.cc,cache,src/cache/instance_verdict.cc,7,all,crux_frontend,split by responsibility
 src/build_cache.cpp,src/cache/surface_dependencies.cc,cache,src/cache/surface_dependencies.cc,7,all,crux_frontend,split by responsibility
 src/build_cache.cpp,src/cache/cgu_keys.cc,cache,src/cache/cgu_keys.cc,7,all,crux_frontend,split by responsibility
@@ -964,3 +962,4 @@ src/checker.cpp,src/sema/body/closure_context.h,sema,src/sema/body/closure_conte
 src/checker.cpp,src/sema/body/closure_context.cc,sema,src/sema/body/closure_context.cc,6,all,crux_frontend,resolve omitted closure parameters from expected callable types
 src/checker.cpp,src/sema/body/closure_borrows.h,sema,src/sema/body/closure_borrows.h,6,all,,validate inferred closure loan origins and exclusive access
 src/checker.cpp,src/sema/body/closure_borrows.cc,sema,src/sema/body/closure_borrows.cc,6,all,crux_frontend,validate inferred closure loan origins and exclusive access
+src/build_cache.cpp,src/model/type_decoding.cc,model,src/model/type_decoding.cc,7,all,crux_frontend,resolve persisted type identities

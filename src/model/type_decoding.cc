@@ -8,24 +8,22 @@
 #include <utility>
 #include <vector>
 
-#include "cache/partition_fields.h"
-#include "cache/partition_memo.h"
+#include "base/length_prefix.h"
 #include "model/body_effects.h"
 #include "model/declarations.h"
 #include "model/program.h"
 #include "model/type.h"
+#include "model/type_encoding.h"
 #include "model/type_name.h"
 #include "model/wide_constant.h"
 #include "target.hpp"
 
 namespace crux {
 
-using cache_internal::take_len_prefixed_sv;
-
 namespace {
 
-std::optional<uint64_t> take_len_u64_sv(std::string_view& cur) {
-  const auto sv = take_len_prefixed_sv(cur, 32);
+std::optional<uint64_t> TakeLengthPrefixedInteger(std::string_view& cur) {
+  const auto sv = TakeLengthPrefixed(cur, 32);
   if (!sv || sv->empty()) {
     return std::nullopt;
   }
@@ -38,7 +36,7 @@ std::optional<uint64_t> take_len_u64_sv(std::string_view& cur) {
   return val;
 }
 
-bool valid_canonical_const_arg(std::string_view sv) {
+bool ValidCanonicalConstArg(std::string_view sv) {
   if (sv.empty()) {
     return false;
   }
@@ -49,8 +47,8 @@ bool valid_canonical_const_arg(std::string_view sv) {
     return false;
   }
   using UnsignedWide = unsigned _BitInt(256);
-  constexpr UnsignedWide sign_bit = UnsignedWide{1} << 255;
-  const UnsignedWide limit = negative ? sign_bit : (sign_bit - 1);
+  constexpr UnsignedWide kSignBit = UnsignedWide{1} << 255;
+  const UnsignedWide limit = negative ? kSignBit : (kSignBit - 1);
   UnsignedWide acc = 0;
   for (const char ch : digits) {
     if (ch < '0' || ch > '9') {
@@ -65,8 +63,8 @@ bool valid_canonical_const_arg(std::string_view sv) {
   return true;
 }
 
-std::optional<Type> decode_memo_type_from(const Program& program,
-                                          std::string_view& cur, size_t depth) {
+std::optional<Type> DecodeMemoTypeFrom(const Program& program,
+                                       std::string_view& cur, size_t depth) {
   if (depth > kSummaryEffectDepthLimit || cur.empty()) {
     return std::nullopt;
   }
@@ -79,7 +77,7 @@ std::optional<Type> decode_memo_type_from(const Program& program,
     std::vector<Type> items;
     items.reserve(n);
     for (size_t i = 0; i < n; ++i) {
-      auto item = decode_memo_type_from(program, cur, depth + 1);
+      auto item = DecodeMemoTypeFrom(program, cur, depth + 1);
       if (!item) {
         return std::nullopt;
       }
@@ -89,7 +87,7 @@ std::optional<Type> decode_memo_type_from(const Program& program,
   };
   switch (tag) {
     case 'N': {
-      const auto sv = take_len_prefixed_sv(cur, kSummaryEffectStrLimit);
+      const auto sv = TakeLengthPrefixed(cur, kSummaryEffectStrLimit);
       if (!sv || sv->empty()) {
         return std::nullopt;
       }
@@ -98,8 +96,8 @@ std::optional<Type> decode_memo_type_from(const Program& program,
         return canonical_type(tn);
       }
       if (const Type cand{tn}; IsConstArgument(cand)) {
-        return valid_canonical_const_arg(*sv) ? std::optional<Type>(cand)
-                                              : std::nullopt;
+        return ValidCanonicalConstArg(*sv) ? std::optional<Type>(cand)
+                                           : std::nullopt;
       }
       if (program.structures) {
         if (const auto s = program.structures->find(*sv);
@@ -122,16 +120,16 @@ std::optional<Type> decode_memo_type_from(const Program& program,
       return std::nullopt;
     }
     case 'S': {
-      const auto lanes = take_len_u64_sv(cur);
-      auto lane = decode_memo_type_from(program, cur, depth + 1);
+      const auto lanes = TakeLengthPrefixedInteger(cur);
+      auto lane = DecodeMemoTypeFrom(program, cur, depth + 1);
       if (!lanes || *lanes == 0 || !lane) {
         return std::nullopt;
       }
       return Type::simd_of(*lane, *lanes);
     }
     case 'T': {
-      const auto name = take_len_prefixed_sv(cur, kSummaryEffectStrLimit);
-      const auto count = take_len_u64_sv(cur);
+      const auto name = TakeLengthPrefixed(cur, kSummaryEffectStrLimit);
+      const auto count = TakeLengthPrefixedInteger(cur);
       if (!name || !count) {
         return std::nullopt;
       }
@@ -148,7 +146,7 @@ std::optional<Type> decode_memo_type_from(const Program& program,
       return s->second->type;
     }
     case 'u': {
-      const auto count = take_len_u64_sv(cur);
+      const auto count = TakeLengthPrefixedInteger(cur);
       if (!count) {
         return std::nullopt;
       }
@@ -164,9 +162,9 @@ std::optional<Type> decode_memo_type_from(const Program& program,
       }
       const char kind = cur.front();
       cur.remove_prefix(1);
-      const auto concrete = take_len_prefixed_sv(cur, kSummaryEffectStrLimit);
-      const auto tpl_name = take_len_prefixed_sv(cur, kSummaryEffectStrLimit);
-      const auto count = take_len_u64_sv(cur);
+      const auto concrete = TakeLengthPrefixed(cur, kSummaryEffectStrLimit);
+      const auto tpl_name = TakeLengthPrefixed(cur, kSummaryEffectStrLimit);
+      const auto count = TakeLengthPrefixedInteger(cur);
       if (!concrete || !tpl_name || !count) {
         return std::nullopt;
       }
@@ -202,7 +200,7 @@ std::optional<Type> decode_memo_type_from(const Program& program,
     case 'O':
     case 'P':
     case 'C': {
-      auto elem = decode_memo_type_from(program, cur, depth + 1);
+      auto elem = DecodeMemoTypeFrom(program, cur, depth + 1);
       if (!elem) {
         return std::nullopt;
       }
@@ -215,16 +213,16 @@ std::optional<Type> decode_memo_type_from(const Program& program,
       return Type::compose(form, std::move(*elem));
     }
     case 'R': {
-      auto ok = decode_memo_type_from(program, cur, depth + 1);
-      auto err = decode_memo_type_from(program, cur, depth + 1);
+      auto ok = DecodeMemoTypeFrom(program, cur, depth + 1);
+      auto err = DecodeMemoTypeFrom(program, cur, depth + 1);
       if (!ok || !err) {
         return std::nullopt;
       }
       return Type::result(std::move(*ok), std::move(*err));
     }
     case 'A': {
-      const auto len = take_len_u64_sv(cur);
-      auto elem = decode_memo_type_from(program, cur, depth + 1);
+      const auto len = TakeLengthPrefixedInteger(cur);
+      auto elem = DecodeMemoTypeFrom(program, cur, depth + 1);
       if (!len || !elem) {
         return std::nullopt;
       }
@@ -241,14 +239,14 @@ std::optional<Type> decode_memo_type_from(const Program& program,
         return std::nullopt;
       }
       cur.remove_prefix(2);
-      const auto abi_sv = take_len_prefixed_sv(cur, 64);
+      const auto abi_sv = TakeLengthPrefixed(cur, 64);
       const auto abi = abi_sv ? parse_abi(*abi_sv) : std::nullopt;
-      const auto count = take_len_u64_sv(cur);
+      const auto count = TakeLengthPrefixedInteger(cur);
       if (!abi || !count) {
         return std::nullopt;
       }
       auto params = decode_list(*count);
-      auto res = decode_memo_type_from(program, cur, depth + 1);
+      auto res = DecodeMemoTypeFrom(program, cur, depth + 1);
       if (!params || !res) {
         return std::nullopt;
       }
@@ -256,14 +254,14 @@ std::optional<Type> decode_memo_type_from(const Program& program,
                                     c_abi_ch == '1', var_ch == '1', *abi);
     }
     case 'f': {
-      const auto kind_sv = take_len_prefixed_sv(cur, 32);
-      const auto count = take_len_u64_sv(cur);
+      const auto kind_sv = TakeLengthPrefixed(cur, 32);
+      const auto count = TakeLengthPrefixedInteger(cur);
       if (!kind_sv || !count ||
           (*kind_sv != "Fn" && *kind_sv != "FnMut" && *kind_sv != "FnOnce")) {
         return std::nullopt;
       }
       auto params = decode_list(*count);
-      auto res = decode_memo_type_from(program, cur, depth + 1);
+      auto res = DecodeMemoTypeFrom(program, cur, depth + 1);
       if (!params || !res) {
         return std::nullopt;
       }
@@ -271,7 +269,7 @@ std::optional<Type> decode_memo_type_from(const Program& program,
                                      std::move(*res));
     }
     case 'I': {
-      const auto iface_name = take_len_prefixed_sv(cur, kSummaryEffectStrLimit);
+      const auto iface_name = TakeLengthPrefixed(cur, kSummaryEffectStrLimit);
       if (!iface_name || iface_name->empty()) {
         return std::nullopt;
       }
@@ -305,13 +303,13 @@ std::optional<Type> decode_memo_type_from(const Program& program,
 
 }  // namespace
 
-std::optional<Type> decode_memo_type(const Program& program,
-                                     std::string_view encoded) {
+std::optional<Type> DecodeMemoType(const Program& program,
+                                   std::string_view encoded) {
   if (encoded.empty()) {
     return std::nullopt;
   }
   std::string_view cur = encoded;
-  auto t = decode_memo_type_from(program, cur, 0);
+  auto t = DecodeMemoTypeFrom(program, cur, 0);
   if (!t || !cur.empty()) {
     return std::nullopt;
   }

@@ -17,7 +17,6 @@
 #include "base/length_prefix.h"
 #include "cache/files.h"
 #include "cache/partition_effects.h"
-#include "cache/partition_fields.h"
 #include "cache/record_fields.h"
 #include "hash.hpp"
 #include "model/body_effects.h"
@@ -35,7 +34,6 @@ using cache_internal::atomic_write_file;
 using cache_internal::field;
 using cache_internal::parse_hex;
 using cache_internal::partition_compiler_fingerprint;
-using cache_internal::take_len_prefixed_sv;
 
 namespace {
 constexpr std::string_view instance_verdict_header =
@@ -231,7 +229,7 @@ std::optional<InstanceVerdictCache> parse_instance_verdict_cache(
       return std::nullopt;
     }
     line.remove_prefix(2);
-    const auto id_sv = take_len_prefixed_sv(line, kSummaryEffectStrLimit);
+    const auto id_sv = TakeLengthPrefixed(line, kSummaryEffectStrLimit);
     if (!id_sv || line.empty() || line.front() != ' ') {
       return std::nullopt;
     }

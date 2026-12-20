@@ -20,7 +20,6 @@
 #include "cache/cgu_keys.h"
 #include "cache/files.h"
 #include "cache/partition_effects.h"
-#include "cache/partition_fields.h"
 #include "cache/record_fields.h"
 #include "cache/summary.h"
 #include "hash.hpp"
@@ -42,7 +41,6 @@ using cache_internal::digest_from_raw;
 using cache_internal::field;
 using cache_internal::parse_hex;
 using cache_internal::partition_compiler_fingerprint;
-using cache_internal::take_len_prefixed_sv;
 using cache_internal::unit_placement_digest;
 
 // --- L4.2b Partition & Instance Placement Memoization ---
@@ -370,7 +368,7 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret,
     while (!line.empty() && line.front() == ' ') {
       line.remove_prefix(1);
     }
-    const auto sv = take_len_prefixed_sv(line, kSummaryEffectStrLimit);
+    const auto sv = TakeLengthPrefixed(line, kSummaryEffectStrLimit);
     if (!sv) {
       return false;
     }

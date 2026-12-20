@@ -1625,7 +1625,7 @@ bool materialize_partition_memo(Program& program, const PartitionMemo& memo,
                     args.push_back(cit->second);
                     continue;
                 }
-                auto decoded = decode_memo_type(program, enc);
+                auto decoded = DecodeMemoType(program, enc);
                 if (!decoded) {
                     return;
                 }
