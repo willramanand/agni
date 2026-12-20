@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "cache/stdlib_cache.h"
 #include "cache/stdlib_eligibility.h"
 #include "codegen/cgu.hpp"
 #include "driver/cache_state.h"
@@ -19,7 +20,6 @@
 #include "link/std_bundle.h"
 #include "noop.hpp"
 #include "stage_timer.hpp"
-#include "stdlib_cache.hpp"
 #include "target.hpp"
 
 namespace crux {

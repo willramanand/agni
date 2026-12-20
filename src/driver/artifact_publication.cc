@@ -16,6 +16,7 @@
 #include "base/concurrency/worker_pool.h"
 #include "base/digest.h"
 #include "cache/manifest.h"
+#include "cache/stdlib_cache.h"
 #include "cache/stdlib_eligibility.h"
 #include "codegen/cgu.hpp"
 #include "daemon.hpp"
@@ -28,7 +29,6 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/input_limits.h"
-#include "stdlib_cache.hpp"
 #include "support/tool_name.h"
 
 namespace crux {

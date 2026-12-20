@@ -10,8 +10,8 @@
 #include "base/digest.h"
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/snapshot_store.h"
+#include "cache/stdlib_cache.h"
 #include "model/surface_hash.h"
-#include "stdlib_cache.hpp"
 namespace crux {
 struct FilePlan;
 struct FileRequest;

@@ -878,7 +878,10 @@ src/summary.cpp,src/model/statement_queries.cc,model,src/model/statement_queries
 src/summary.hpp,src/model/statement_queries.h,model,src/model/statement_queries.h,7,all,,query checked statement trees
 src/stdlib_cache.cpp,src/cache/stdlib_eligibility.cc,cache,src/cache/stdlib_eligibility.cc,7,all,crux_codegen,split by responsibility
 src/stdlib_cache.cpp,src/cache/stdlib_summaries.cc,cache,src/cache/stdlib_summaries.cc,7,all,crux_codegen,split by responsibility
-src/stdlib_cache.cpp,src/stdlib_cache.cpp,cache,src/cache/stdlib_cache.cc,7,all,crux_codegen,relocate or retain
 src/stdlib_cache.hpp,src/cache/stdlib_eligibility.h,cache,src/cache/stdlib_eligibility.h,7,all,,split by responsibility
 src/stdlib_cache.hpp,src/cache/stdlib_summaries.h,cache,src/cache/stdlib_summaries.h,7,all,,split by responsibility
-src/stdlib_cache.hpp,src/stdlib_cache.hpp,cache,src/cache/stdlib_cache.h,7,all,,relocate or retain
+src/stdlib_cache.cpp,src/cache/stdlib_files.h,cache,src/cache/stdlib_files.h,7,all,,split by responsibility
+src/stdlib_cache.cpp,src/cache/stdlib_files.cc,cache,src/cache/stdlib_files.cc,7,all,crux_codegen,split by responsibility
+src/stdlib_cache.cpp,src/cache/stdlib_objects.cc,cache,src/cache/stdlib_objects.cc,7,all,crux_codegen,split by responsibility
+src/stdlib_cache.cpp,src/cache/stdlib_cache.cc,cache,src/cache/stdlib_cache.cc,7,all,crux_codegen,split by responsibility
+src/stdlib_cache.hpp,src/cache/stdlib_cache.h,cache,src/cache/stdlib_cache.h,7,all,,split by responsibility

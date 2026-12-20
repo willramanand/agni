@@ -67,7 +67,7 @@
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/references.h"
 #include "cache/snapshot/snapshot_store.h"
-#include "stdlib_cache.hpp"
+#include "cache/stdlib_cache.h"
 #include "cache/summary.h"
 #include "support/fingerprint.h"
 #include "syntax/lexer.h"

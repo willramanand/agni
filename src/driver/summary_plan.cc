@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "backend/ir_failure.h"
+#include "cache/stdlib_cache.h"
 #include "cache/stdlib_summaries.h"
 #include "cache/summary.h"
 #include "cache/summary_files.h"
@@ -24,7 +25,6 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "progress.hpp"
-#include "stdlib_cache.hpp"
 #include "target.hpp"
 
 namespace crux {

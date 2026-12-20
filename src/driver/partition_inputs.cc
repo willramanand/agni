@@ -15,6 +15,7 @@
 #include "base/concurrency/worker_limits.h"
 #include "base/digest.h"
 #include "cache/cgu_keys.h"
+#include "cache/stdlib_cache.h"
 #include "cache/summary_records.h"
 #include "codegen/cgu.hpp"
 #include "codegen/reachability.hpp"
@@ -36,7 +37,6 @@
 #include "noop.hpp"
 #include "progress.hpp"
 #include "source/source_file.h"
-#include "stdlib_cache.hpp"
 
 namespace crux {
 namespace fs = std::filesystem;
