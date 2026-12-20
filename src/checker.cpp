@@ -91,6 +91,7 @@
 #include "sema/passes/c_signatures.h"
 #include "sema/passes/c_symbols.h"
 #include "sema/passes/annotation_declarations.h"
+#include "sema/passes/body_signatures.h"
 #include "sema/passes/declare.h"
 #include "sema/passes/declaration_recovery.h"
 #include "sema/passes/error_wraps.h"
@@ -34257,128 +34258,7 @@ class Phases {
     // Run once under the unit and progress scopes. Parallel prefixes also
     // retain their diagnostics until commit in dependency order.
     void PrepareUnitBodies(Unit& unit, size_t index) {
-        for (auto& structure : unit.module.structures) {
-            if (!structure.generics.empty()) {
-                recovery_.Check(*unit.source, structure, [&] {
-                    const auto* outer = program.type_parameters;
-                    program.type_parameters = &structure.generics;
-                    try {
-                        for (const auto& field : structure.fields) {
-                            RejectLinearArrays(program, *unit.source, field.type,
-                                                 field.span);
-                        }
-                    } catch (...) {
-                        program.type_parameters = outer;
-                        throw;
-                    }
-                    program.type_parameters = outer;
-                });
-                continue;
-            }
-            recovery_.Check(*unit.source, structure, [&] {
-                const UninitLinearArrayScope uninit_scope(
-                    structure.type.traits && structure.type.traits->never_drops);
-                for (const auto& field : structure.fields) {
-                    ValidateArrayStorage(program, *unit.source, field.type, field.span);
-                }
-                ValidateArrayStorage(program, *unit.source, structure.type,
-                                       structure.span);
-            });
-        }
-        for (auto& enumeration : unit.module.enumerations) {
-            if (!enumeration.generics.empty()) {
-                recovery_.Check(*unit.source, enumeration, [&] {
-                    const auto* outer = program.type_parameters;
-                    program.type_parameters = &enumeration.generics;
-                    try {
-                        for (const auto& variant : enumeration.variants) {
-                            for (const auto& field : variant.fields) {
-                                RejectLinearArrays(program, *unit.source, field.type,
-                                                     field.span);
-                            }
-                        }
-                    } catch (...) {
-                        program.type_parameters = outer;
-                        throw;
-                    }
-                    program.type_parameters = outer;
-                });
-                continue;
-            }
-            recovery_.Check(*unit.source, enumeration, [&] {
-                for (const auto& variant : enumeration.variants) {
-                    for (const auto& field : variant.fields) {
-                        ValidateArrayStorage(program, *unit.source, field.type,
-                                               field.span);
-                    }
-                }
-                ValidateArrayStorage(program, *unit.source, enumeration.type,
-                                       enumeration.span);
-            });
-        }
-        for (auto& function : unit.module.functions) {
-            recovery_.Check(*unit.source, function, [&] {
-                const TypeParameters scope(program, function);
-                ValidateArrayStorage(program, *unit.source, function.result,
-                                       function.span);
-                for (const auto& parameter : function.parameters) {
-                    ValidateArrayStorage(program, *unit.source, parameter.type,
-                                           parameter.span);
-                }
-            });
-        }
-        for (auto& fp : unit.module.synthesized_methods) {
-            if (!fp->default_body_template) {
-                continue;
-            }
-            recovery_.Check(*unit.source, *fp, [&] {
-                const TypeParameters scope(program, *fp);
-                ValidateArrayStorage(program, *unit.source, fp->result, fp->span);
-                for (const auto& parameter : fp->parameters) {
-                    ValidateArrayStorage(program, *unit.source, parameter.type,
-                                           parameter.span);
-                }
-            });
-        }
-        const auto check_result = [&](const Function& f) {
-            if (f.result.form == Type::SharedReference &&
-                f.result.element->form == Type::Named && f.result.element->ref_struct() &&
-                f.result.element->contains_mutable_borrow()) {
-                diagnostic_rules::fail(
-                    *unit.source, diagnostic_rules::mutable_carrier, f.span,
-                    "a returned shared reference to a ref struct or ref "
-                    "enum cannot carry mutable borrows yet",
-                    "declare-result",
-                    "The checker cannot preserve exclusive access through a shared "
-                    "result. Return a shared view of just the data the caller needs.",
-                    {},
-                    {{"contract", diagnostic_rules::signature(f),
-                      "the referenced result type contains a mutable borrow"}});
-            }
-            ChargeNominalResults(program, *unit.source, f.result, f.span);
-        };
-        for (auto& function : unit.module.functions) {
-            recovery_.Check(*unit.source, function, [&] {
-                check_result(function);
-                for (const auto& parameter : function.parameters) {
-                    ChargeNominalResults(program, *unit.source, parameter.type,
-                                           parameter.span);
-                }
-            });
-        }
-        for (auto& fp : unit.module.synthesized_methods) {
-            if (!fp->default_body_template) {
-                continue;
-            }
-            recovery_.Check(*unit.source, *fp, [&] {
-                check_result(*fp);
-                for (const auto& parameter : fp->parameters) {
-                    ChargeNominalResults(program, *unit.source, parameter.type,
-                                           parameter.span);
-                }
-            });
-        }
-        propagate();
+        CheckBodySignatures(program, unit, recovery_);
         if (program.body_summaries) {
             program.body_summaries->enter_unit(program, index); // P2 b4
         }

@@ -858,3 +858,5 @@ src/checker.cpp,src/sema/types/result_positions.cc,sema,src/sema/types/result_po
 src/checker.cpp,src/sema/generics/type_parameters.h,sema,src/sema/generics/type_parameters.h,6,all,,restore active generic and uninitialized array scopes and validate storage
 src/checker.cpp,src/sema/types/array_storage.h,sema,src/sema/types/array_storage.h,6,all,,restore active generic and uninitialized array scopes and validate storage
 src/checker.cpp,src/sema/types/array_storage.cc,sema,src/sema/types/array_storage.cc,6,all,crux_frontend,restore active generic and uninitialized array scopes and validate storage
+src/checker.cpp,src/sema/passes/body_signatures.h,sema,src/sema/passes/body_signatures.h,6,all,,validate settled signature storage and result obligations before bodies
+src/checker.cpp,src/sema/passes/body_signatures.cc,sema,src/sema/passes/body_signatures.cc,6,all,crux_frontend,validate settled signature storage and result obligations before bodies
