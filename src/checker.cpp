@@ -79,6 +79,7 @@
 #include "sema/passes/c_symbols.h"
 #include "sema/passes/declaration_recovery.h"
 #include "sema/passes/error_wraps.h"
+#include "sema/passes/layouts.h"
 #include "sema/passes/prepare.h"
 #include "sema/passes/signatures.h"
 #include "sema/passes/units.h"
@@ -32077,8 +32078,6 @@ class Phases {
     };
     std::map<const Function*, LexicalBinder> lexical_binders;
     std::vector<std::unique_ptr<Checker>> checkers;
-    // Owning indirection breaks layout recursion; direct by-value cycles remain invalid.
-    std::set<std::string> active;
     DeclarationRecovery recovery_;
     CSymbolTable c_symbols;
     // H4.3 (spec 12 rule 8): a static's type; Share and the initializer are checked with the
@@ -32261,9 +32260,6 @@ class Phases {
         : program(program), executable(executable), phase_units(program, scope),
           checkers(program.units.size()) {
         program.executable_build = executable;
-    }
-    MeasuredLayout layout(const Type& type, Source& source, Span span) {
-        return MeasureLayout(program, ActiveWorkerLayouts(), active, type, source, span);
     }
     void prepare() { PrepareCheck(program, phase_units); }
     void declare() {
@@ -37084,72 +37080,7 @@ class Phases {
         }
     }
     void layouts() {
-        program.checking_phase = Program::phase_other;
-        if ((!phase_units.RootOnly() && !phase_units.HasHydrated()) || !program.nominal_layouts || !program.nominal_depths) {
-            program.nominal_layouts = std::make_unique<StringUnorderedMap<StorageLayout>>();
-            program.nominal_depths = std::make_unique<StringUnorderedMap<size_t>>();
-            if (program.structures && program.enumerations) {
-                const size_t total = program.structures->size() + program.enumerations->size();
-                program.nominal_layouts->reserve(total);
-                program.nominal_depths->reserve(total);
-            }
-        }
-        const auto measure = [&](Source& source, auto& declaration) {
-            if (!declaration.generics.empty()) {
-                return; // a template has no layout; its instances do (measure_instances)
-            }
-            recovery_.Check(source, declaration, [&] {
-                active.clear();
-                try {
-                    layout(declaration.type, source, declaration.span);
-                } catch (...) {
-                    recovery_.PoisonActive(program, active);
-                    throw;
-                }
-            });
-        };
-        for (size_t index : phase_units.DependencyOrder()) {
-            const ScopedUnitVisit visiting(program, program.units[index].get());
-            auto& unit = *program.units[index];
-            for (auto& structure : unit.module.structures) {
-                measure(*unit.source, structure);
-            }
-            for (auto& enumeration : unit.module.enumerations) {
-                measure(*unit.source, enumeration);
-            }
-        }
-        // H3.4a: `@layout::gpu` checks the measured layout (E0841, src/sema/gpu_layout.cc GpuCheck).
-        for (size_t index : phase_units.DependencyOrder()) {
-            const ScopedUnitVisit visiting(program, program.units[index].get());
-            auto& unit = *program.units[index];
-            for (auto& structure : unit.module.structures) {
-                if (structure.c_layout && !structure.poisoned) {
-                    recovery_.Check(*unit.source, structure,
-                         [&] { layout::GpuCheck(program, *unit.source, structure); });
-                }
-            }
-        }
-        // R4c c5: instances the signatures made (fields resolved, traits settle next).
-        const auto instance = [&](const auto& made) {
-            if (phase_units.HasHydrated() && program.nominal_layouts->contains(made->type.name.str())) {
-                return;
-            }
-            auto& source =
-                *(made->instance_of ? made->instance_of->generic_unit : made->generic_unit)->source;
-            recover(source, [&] {
-                active.clear();
-                layout(made->type, source, made->span);
-            });
-        };
-        for (const auto& made : program.structure_instances) {
-            instance(made);
-        }
-        for (const auto& made : program.enumeration_instances) {
-            instance(made);
-        }
-        for (const auto& made : program.tuple_structures) {
-            instance(made);
-        }
+        CheckLayouts(program, phase_units, recovery_, ActiveWorkerLayouts());
     }
     void check_instance_arrays() {
         const auto check = [&](const auto& instance) {
@@ -38309,14 +38240,7 @@ class Phases {
                 checkers[index]->run(executable && index == 0);
                 // The next unit's summary key reads its imports' interfaces.
                 checkers[index]->check_void_calls();
-                for (const auto& shape : program.result_shapes) {
-                    recover(*unit.source, [&] {
-                        active.clear();
-                        if (shape->module_name == unit.module.name) {
-                            layout(shape->type, *unit.source, shape->span);
-                        }
-                    });
-                }
+                CheckResultLayouts(program, unit, ActiveWorkerLayouts());
             }
             set_last_body_check_run_stats(BodyCheckRunStats{0, 1, 0, 0, 0, 0});
         } else {
@@ -38850,14 +38774,7 @@ class Phases {
                     }
                     checkers[index]->run_post_bodies(focused);
                     checkers[index]->check_void_calls();
-                    for (const auto& shape : program.result_shapes) {
-                        recover(*unit.source, [&] {
-                            active.clear();
-                            if (shape->module_name == unit.module.name) {
-                                layout(shape->type, *unit.source, shape->span);
-                            }
-                        });
-                    }
+                    CheckResultLayouts(program, unit, ActiveWorkerLayouts());
                     initial_base_symbol =
                         std::max(initial_base_symbol, checkers[index]->max_symbol_id() + 1);
                 }

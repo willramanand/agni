@@ -586,3 +586,5 @@ src/checker.cpp,src/ir/type_storage.h,ir,src/ir/type_storage.h,6,all,,share boun
 src/checker.cpp,src/ir/data_layout.cc,ir,src/ir/data_layout.cc,6,all,crux_frontend,query checked storage and record offsets
 src/checker.cpp,src/sema/types/nominal_layout.cc,sema,src/sema/types/nominal_layout.cc,6,all,crux_frontend,measure nominal storage with explicit worker-local caches
 src/checker.cpp,src/sema/types/nominal_layout.h,sema,src/sema/types/nominal_layout.h,6,all,,measure nominal storage with explicit worker-local caches
+src/checker.cpp,src/sema/passes/layouts.h,sema,src/sema/passes/layouts.h,6,all,,validate checked layouts in phase order
+src/checker.cpp,src/sema/passes/layouts.cc,sema,src/sema/passes/layouts.cc,6,all,crux_frontend,validate checked layouts in phase order
