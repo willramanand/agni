@@ -53,6 +53,7 @@ add_library(crux_frontend STATIC src/model/arena.cc src/source/source_file.cc sr
 target_sources(crux_frontend PRIVATE src/capability_graph.cpp src/source/filesystem_probe.cc)
 target_sources(crux_frontend PRIVATE src/borrow/receiver_views.cc)
 target_sources(crux_frontend PRIVATE src/borrow/options.cc)
+target_sources(crux_frontend PRIVATE src/borrow/places.cc)
 target_link_libraries(crux_frontend PUBLIC agni_base agni_platform Threads::Threads crux_blake3)
 if(WIN32)
   target_sources(crux_frontend PRIVATE src/windows_sdk.cpp)
