@@ -28,11 +28,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#if defined(__cpp_exceptions)
 #include <exception>
+#endif
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -75,18 +76,18 @@ const Scratch& scratch() {
         result.root = result.base / "app";
         const auto created = cp::TryCreateProject(result.root, false);
         if (!created) {
-            throw created.error();
+            fail("scratch", created.error().what());
         }
         result.root = fs::canonical(result.root);
         result.manifest_file = cp::FindManifestFile(result.root).value();
         result.lock_file = cp::LockPath(result.root);
         const auto manifest = crux::TryReadWholeFile(result.manifest_file);
         if (!manifest) {
-            throw std::runtime_error(manifest.error());
+            fail("scratch", manifest.error().c_str());
         }
         const auto lock = crux::TryReadWholeFile(result.lock_file);
         if (!lock) {
-            throw std::runtime_error(lock.error());
+            fail("scratch", lock.error().c_str());
         }
         result.manifest = *manifest;
         result.lock = *lock;
@@ -99,6 +100,8 @@ const Scratch& scratch() {
 size_t refusals = 0;
 
 template <class Body> void guarded(const char* stage, const Body& body) {
+#if defined(__cpp_exceptions)
+    // Wave R6g-final: auto-eliminated under -fno-exceptions
     try {
         body();
     } catch (const cp::Error&) {
@@ -108,6 +111,10 @@ template <class Body> void guarded(const char* stage, const Body& body) {
     } catch (...) {
         fail(stage, "non-standard exception");
     }
+#else
+    (void)stage;
+    body();
+#endif
 }
 
 void exercise(std::string_view bytes) {
@@ -166,13 +173,12 @@ void exercise(std::string_view bytes) {
     guarded("source plan", [&] {
         crux::Source diagnostics{(s.root / "plan.toml").string(), {}, {}};
         const std::string text(bytes);
-        try {
-            (void)crux::read_source_plan(diagnostics, s.root / "plan.toml", &text);
-        } catch (const crux::Stop&) {
-            // A refusal is one E0005 diagnostic, then Stop.
+        if (!crux::try_read_source_plan(diagnostics, s.root / "plan.toml", &text)) {
+            // A refusal is one E0005 diagnostic.
             if (diagnostics.diagnostics.size() != 1 || diagnostics.diagnostics[0].code != "E0005") {
                 fail("source plan", "refused without its E0005 diagnostic");
             }
+            ++refusals;
         }
     });
 }
@@ -190,7 +196,7 @@ int write_seeds(const fs::path& directory) {
     fs::create_directories(directory);
     auto write_checked = [](const fs::path& path, std::string_view text) {
         if (const auto wrote = crux::TryWriteWholeFile(path, text); !wrote) {
-            throw std::runtime_error(wrote.error());
+            fail("write_seeds", wrote.error().c_str());
         }
     };
     write_checked(directory / "seed-manifest", s.manifest);
@@ -200,11 +206,11 @@ int write_seeds(const fs::path& directory) {
     // The plan names the scratch root; written relative so the seed holds no host path.
     const auto resolved = cp::TryResolve(s.root, true, false);
     if (!resolved) {
-        throw resolved.error();
+        fail("write_seeds", resolved.error().what());
     }
     const auto rendered = cp::TryRenderSourcePlan(*resolved);
     if (!rendered) {
-        throw rendered.error();
+        fail("write_seeds", rendered.error().what());
     }
     auto plan = *rendered;
     for (auto at = plan.find(s.root.generic_string()); at != std::string::npos;
@@ -218,7 +224,10 @@ int write_seeds(const fs::path& directory) {
 
 int main(int argc, char** argv) {
     size_t files = 0;
+#if defined(__cpp_exceptions)
+    // Wave R6g-final: auto-eliminated under -fno-exceptions
     try {
+#endif
         if (argc == 3 && std::string_view(argv[1]) == "--write-seeds") {
             const int code = write_seeds(argv[2]);
             std::error_code ignored;
@@ -226,8 +235,12 @@ int main(int argc, char** argv) {
             return code;
         }
         for (int i = 1; i < argc; ++i) {
-            for (const auto& entry : fs::recursive_directory_iterator(argv[i])) {
-                if (!entry.is_regular_file()) {
+            std::error_code ec;
+            for (fs::recursive_directory_iterator it(argv[i], ec), end; !ec && it != end;
+                 it.increment(ec)) {
+                const auto& entry = *it;
+                std::error_code file_ec;
+                if (!entry.is_regular_file(file_ec)) {
                     continue;
                 }
                 std::ifstream in(entry.path(), std::ios::binary);
@@ -235,9 +248,15 @@ int main(int argc, char** argv) {
                 exercise(text);
                 ++files;
             }
+            if (ec) {
+                std::fprintf(stderr, "fuzz_config: input %zu escaped: %s\n", files + 1,
+                             ec.message().c_str());
+                return 1;
+            }
         }
         std::error_code ignored;
         fs::remove_all(scratch().base, ignored);
+#if defined(__cpp_exceptions)
     } catch (const std::exception& error) {
         std::fprintf(stderr, "fuzz_config: input %zu escaped: %s\n", files + 1, error.what());
         return 1;
@@ -245,6 +264,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "fuzz_config: input %zu escaped: non-standard exception\n", files + 1);
         return 1;
     }
+#endif
     std::printf("fuzz_config: %zu inputs, %zu stage refusals\n", files, refusals);
     return files ? 0 : 1;
 }

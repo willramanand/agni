@@ -3,6 +3,7 @@
 // With CRUX_LIBFUZZER the libFuzzer runtime supplies main(); otherwise a replay main runs the
 // harness over files and directories so the corpus doubles as a portable regression test.
 #include "borrow/check.h"
+#include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "format/formatter.h"
 #include "model/type.h"
@@ -20,7 +21,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -69,35 +69,56 @@ using BorrowOutcome = std::vector<std::pair<std::string, size_t>>;
     Source source{"fuzz.agni", text, {}};
     size_t first = 0;
     bool borrowing = false;
+    ClearThreadBail();
+#if defined(__cpp_exceptions)
+    // Wave R6g-final: auto-eliminated under -fno-exceptions
     try {
+#endif
         if (!source.try_validate()) {
             return std::nullopt;
         }
-        auto tokens = Lex(source);
-        auto module = Parse(source, tokens);
+        std::vector<Token> tokens;
+        Module module;
+        if (!TryLex(source, tokens) || !TryParse(source, tokens, module)) {
+            return std::nullopt;
+        }
         const bool syntax_failed = !source.diagnostics.empty();
         auto program = LoadProgram(source, std::move(module), empty_module_root());
+        if (HasThreadBail()) {
+            ClearThreadBail();
+            return std::nullopt;
+        }
         check(program, false);
+        if (HasThreadBail()) {
+            ClearThreadBail();
+            return std::nullopt;
+        }
         if (syntax_failed) {
             return std::nullopt;
         }
         first = source.diagnostics.size();
         borrowing = true;
         uint64_t work = 0;
-        check_borrows(program, work);
+        (void)TryCheckBorrows(program, work);
+        ClearThreadBail();
+#if defined(__cpp_exceptions)
     } catch (const Stop&) {
+        ClearThreadBail();
         if (!borrowing) {
             return std::nullopt;
         }
     }
+#endif
+    (void)borrowing;
     BorrowOutcome outcome;
     for (size_t i = first; i < source.diagnostics.size(); ++i) {
         outcome.emplace_back(source.diagnostics[i].code, source.diagnostics[i].span.start);
     }
     return outcome;
 }
-void run_stage(crux::Source& source) {
+bool run_stage(crux::Source& source) {
     using namespace crux;
+    ClearThreadBail();
     if constexpr (CRUX_FUZZ_STAGE == 5) {
         // The default (sparse) engine against the dense oracle (D176): same diagnostics, except
         // a budget refusal (E0002) on either side (D169: units differ by design). E9000 on
@@ -130,40 +151,27 @@ void run_stage(crux::Source& source) {
             show("dense", dense);
             crash();
         }
-        if (!sparse || !sparse->empty()) {
-            throw Stop{};
-        }
-        return;
+        return sparse && sparse->empty();
     }
     if (!source.try_validate()) {
-        throw Stop{};
+        return false;
     }
     if constexpr (CRUX_FUZZ_STAGE == 4) {
-        try {
 #ifdef CRUX_FUZZ_INJECT_F0001
-            // Self-test build: proves a self-check failure fails the harness.
-            source.fail("F0001", "injected formatter self-check failure", {0, 0});
+        // Self-test build: proves a self-check failure fails the harness.
+        RecordFailure(source, {"F0001", "injected formatter self-check failure", {0, 0},
+                               std::nullopt});
+        std::fprintf(stderr, "formatter self-check failed: %s\n",
+                     source.diagnostics.back().message.c_str());
+        crash();
 #else
-            const auto formatted = FormatSource(source);
-            if (!formatted) {
-                if (formatted.error().code == "FMT0002") {
-                    std::fprintf(stderr, "formatter internal error: %s\n",
-                                 formatted.error().message.c_str());
-                    crash();
-                }
-                for (const auto& diagnostic : source.diagnostics) {
-                    if (diagnostic.code == "F0001") {
-                        std::fprintf(stderr, "formatter self-check failed: %s\n",
-                                     diagnostic.message.c_str());
-                        crash();
-                    }
-                }
-                throw Stop{};
+        const auto formatted = FormatSource(source);
+        if (!formatted) {
+            if (formatted.error().code == "FMT0002") {
+                std::fprintf(stderr, "formatter internal error: %s\n",
+                             formatted.error().message.c_str());
+                crash();
             }
-#endif
-        } catch (const Stop&) {
-            // F0001 is the formatter's self-check failing (its output does not reparse or does
-            // not preserve the syntax): a formatter bug, not a diagnosis of the input.
             for (const auto& diagnostic : source.diagnostics) {
                 if (diagnostic.code == "F0001") {
                     std::fprintf(stderr, "formatter self-check failed: %s\n",
@@ -171,29 +179,58 @@ void run_stage(crux::Source& source) {
                     crash();
                 }
             }
-            throw;
+            return false;
         }
-        return;
+#endif
+        return true;
     }
-    auto tokens = Lex(source);
+    std::vector<Token> tokens;
+    if (!TryLex(source, tokens)) {
+        return false;
+    }
     if constexpr (CRUX_FUZZ_STAGE == 0) {
-        return;
+        return true;
     }
-    auto module = Parse(source, tokens);
+    Module module;
+    if (!TryParse(source, tokens, module)) {
+        return false;
+    }
     if (CRUX_FUZZ_STAGE == 1) {
-        return;
+        return true;
     }
     // Recovered syntax errors still load and check, as in the driver and the editor (D227).
     const bool syntax_failed = !source.diagnostics.empty();
-    auto program = LoadProgram(source, std::move(module), empty_module_root());
-    check(program, false);
-    if (syntax_failed) {
-        throw Stop{}; // a diagnosed input; never borrow-checked
+#if defined(__cpp_exceptions)
+    // Wave R6g-final: auto-eliminated under -fno-exceptions
+    try {
+#endif
+        auto program = LoadProgram(source, std::move(module), empty_module_root());
+        if (HasThreadBail()) {
+            ClearThreadBail();
+            return false;
+        }
+        check(program, false);
+        if (HasThreadBail()) {
+            ClearThreadBail();
+            return false;
+        }
+        if (syntax_failed) {
+            return false; // a diagnosed input; never borrow-checked
+        }
+        if constexpr (CRUX_FUZZ_STAGE == 3) {
+            uint64_t work = 0;
+            if (!TryCheckBorrows(program, work)) {
+                ClearThreadBail();
+                return false;
+            }
+        }
+#if defined(__cpp_exceptions)
+    } catch (const Stop&) {
+        ClearThreadBail();
+        return false;
     }
-    if constexpr (CRUX_FUZZ_STAGE == 3) {
-        uint64_t work = 0;
-        check_borrows(program, work);
-    }
+#endif
+    return true;
 }
 } // namespace
 
@@ -205,9 +242,7 @@ namespace {
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     crux::Source source{"fuzz.agni", std::string(reinterpret_cast<const char*>(data), size), {}};
-    try {
-        run_stage(source);
-    } catch (const crux::Stop&) {
+    if (!run_stage(source)) {
         // Diagnosed input: the expected outcome for most mutations.
         ++diagnosed_inputs;
     }
@@ -221,32 +256,48 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
 #ifndef CRUX_LIBFUZZER
 int main(int argc, char** argv) {
     size_t inputs = 0;
-    auto replay = [&](const std::filesystem::path& path) {
+    auto replay = [&](const std::filesystem::path& path) -> bool {
         const auto text = crux::TryReadWholeFile(path);
         if (!text) {
-            throw std::runtime_error(text.error());
+            std::fprintf(stderr, "input %zu failed to read: %s\n", inputs + 1,
+                         text.error().c_str());
+            return false;
         }
         LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(text->data()), text->size());
         ++inputs;
+        return true;
     };
+#if defined(__cpp_exceptions)
+    // Wave R6g-final: auto-eliminated under -fno-exceptions
     try {
+#endif
         for (int i = 1; i < argc; ++i) {
             const std::filesystem::path path = argv[i];
-            if (std::filesystem::is_directory(path)) {
-                for (const auto& entry : std::filesystem::recursive_directory_iterator(path)) {
-                    if (entry.is_regular_file()) {
-                        replay(entry.path());
+            std::error_code ec;
+            if (std::filesystem::is_directory(path, ec)) {
+                for (std::filesystem::recursive_directory_iterator it(path, ec), end;
+                     !ec && it != end; it.increment(ec)) {
+                    std::error_code file_ec;
+                    if (it->is_regular_file(file_ec) && !replay(it->path())) {
+                        return 1;
                     }
                 }
-            } else {
-                replay(path);
+                if (ec) {
+                    std::fprintf(stderr, "input %zu failed to walk %s: %s\n", inputs + 1,
+                                 path.string().c_str(), ec.message().c_str());
+                    return 1;
+                }
+            } else if (!replay(path)) {
+                return 1;
             }
         }
+#if defined(__cpp_exceptions)
     } catch (const std::exception& error) {
         // Same contract as a libFuzzer crash: an escaped exception fails the replay.
         std::fprintf(stderr, "input %zu escaped with an exception: %s\n", inputs + 1, error.what());
         return 1;
     }
+#endif
     std::printf("replayed %zu inputs (%zu diagnosed)\n", inputs, diagnosed_inputs);
     return inputs ? 0 : 1;
 }

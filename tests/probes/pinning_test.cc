@@ -3,12 +3,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#if defined(__cpp_exceptions)
 #include <exception>
+#endif
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -16,6 +18,7 @@
 
 #include "borrow/check.h"
 #include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "model/program.h"
 #include "modules/load.h"
@@ -30,10 +33,10 @@ using namespace crux;
 
 namespace {
 
-std::string read_text(const fs::path& p) {
+std::optional<std::string> read_text(const fs::path& p) {
   std::ifstream in(p, std::ios::binary);
   if (!in) {
-    throw std::runtime_error("cannot read " + p.string());
+    return std::nullopt;
   }
   std::ostringstream ss;
   ss << in.rdbuf();
@@ -108,19 +111,41 @@ void emit_diag(const Diagnostic& d, bool& first) {
 
 void Analyze(Source& entry, Program& program, const fs::path& src_path,
              const TargetDescription& target) {
+  ClearThreadBail();
+#if defined(__cpp_exceptions)
+  // Wave R6g-final: auto-eliminated under -fno-exceptions
   try {
-    auto toks = Lex(entry);
-    auto mod = Parse(entry, toks);
+#endif
+    std::vector<Token> toks;
+    Module mod;
+    if (!TryLex(entry, toks) || !TryParse(entry, toks, mod)) {
+      return;
+    }
     program = LoadProgram(entry, std::move(mod), src_path.parent_path(),
                           nullptr, target);
+    if (HasThreadBail()) {
+      ClearThreadBail();
+      return;
+    }
     check(program, true);
+    if (HasThreadBail()) {
+      ClearThreadBail();
+      return;
+    }
     uint64_t borrow_work = 0;
-    check_borrows(program, borrow_work);
+    if (!TryCheckBorrows(program, borrow_work) || HasThreadBail()) {
+      ClearThreadBail();
+      return;
+    }
     (void)pinning::check_pinning(program, entry);
+    ClearThreadBail();
+#if defined(__cpp_exceptions)
   } catch (const Stop&) {
+    ClearThreadBail();
     // The caller reports diagnostics from the unit sources.
     return;
   }
+#endif
 }
 
 }  // namespace
@@ -144,7 +169,12 @@ static int RunProbe(int argc, char** argv) {
     return 2;
   }
 
-  Source entry{src_path.string(), read_text(src_path), {}};
+  const auto text = read_text(src_path);
+  if (!text) {
+    std::fprintf(stderr, "cannot read %s\n", src_path.string().c_str());
+    return 1;
+  }
+  Source entry{src_path.string(), *text, {}};
   const TargetDescription target = host_target();
   Program program;
   Analyze(entry, program, src_path, target);
@@ -187,10 +217,15 @@ static int RunProbe(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+#if defined(__cpp_exceptions)
+  // Wave R6g-final: auto-eliminated under -fno-exceptions
   try {
     return RunProbe(argc, argv);
   } catch (const std::exception& error) {
     std::fprintf(stderr, "%s\n", error.what());
     return 1;
   }
+#else
+  return RunProbe(argc, argv);
+#endif
 }

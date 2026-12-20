@@ -3,7 +3,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#if defined(__cpp_exceptions)
 #include <exception>
+#endif
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -67,6 +69,7 @@ bool CheckInvalidUtf8() {
          error.location->start == Position{2, 1};
 }
 
+#if defined(__cpp_exceptions)
 void RecordFailure(crux::Source& source, const char* code,
                    const char* message) {
   try {
@@ -120,6 +123,7 @@ bool CheckReporting() {
   }
   return true;
 }
+#endif
 
 }  // namespace
 
@@ -132,10 +136,12 @@ int main() {
     std::fputs("Invalid UTF-8 diagnostic changed\n", stderr);
     return 1;
   }
+#if defined(__cpp_exceptions)
   if (!CheckReporting()) {
     std::fputs("Diagnostic sequencing or output stream changed\n", stderr);
     return 1;
   }
+#endif
   if (!CheckDiagnosticRecords()) {
     std::fputs("Diagnostic edit or related records changed\n", stderr);
     return 1;

@@ -12,15 +12,18 @@
 
 #include <atomic>
 #include <cstdio>
-#include <stdexcept>
+#include <cstdlib>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 using namespace crux;
 void require(bool condition, const char* message) {
     if (!condition) {
-        throw std::runtime_error(message);
+        std::fprintf(stderr, "Analysis cancellation test failed: %s\n", message);
+        std::fflush(stderr);
+        std::exit(1);
     }
 }
 // A module without imports: the loader visits one module and calls recover() never, so only the
@@ -30,11 +33,24 @@ constexpr const char* entry_text = "module main;\n"
                                    "fn main(): i32 { return helper(); }\n";
 Module parsed(Source& source) {
     require(source.try_validate(), "the fixture validates");
-    auto tokens = Lex(source);
-    auto module = Parse(source, tokens);
+    std::vector<Token> tokens;
+    Module module;
+    require(TryLex(source, tokens) && TryParse(source, tokens, module), "the fixture parses");
     require(source.diagnostics.empty(), "the fixture parses");
     return module;
 }
+void non_throwing_polls() {
+    std::atomic<bool> set{true};
+    {
+        const CancellationScope scope(&set);
+        require(PollCancellationNonThrowing(), "PollCancellationNonThrowing detects set flag");
+    }
+    require(!PollCancellationNonThrowing(), "unbound thread never cancels");
+    std::atomic<bool> clear{false};
+    const CancellationScope scope(&clear);
+    require(!PollCancellationNonThrowing(), "bound unset flag never cancels");
+}
+#if defined(__cpp_exceptions)
 template <typename Body> bool cancels(Body&& body) {
     try {
         body();
@@ -79,16 +95,18 @@ void checker_polls() {
             "checking stops a cancelled analysis at its first declaration");
     require(source.diagnostics.empty(), "cancellation reports nothing");
 }
+#endif
 } // namespace
 int main() {
-    try {
-        recover_polls();
-        loader_polls();
-        checker_polls();
-        std::puts("Analysis cancellation tests passed.");
-        return 0;
-    } catch (const std::exception& error) {
-        std::fprintf(stderr, "Analysis cancellation test failed: %s\n", error.what());
-        return 1;
-    }
+    non_throwing_polls();
+#if defined(__cpp_exceptions)
+    recover_polls();
+    loader_polls();
+    checker_polls();
+#else
+    (void)entry_text;
+    (void)parsed;
+#endif
+    std::puts("Analysis cancellation tests passed.");
+    return 0;
 }

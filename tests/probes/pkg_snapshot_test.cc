@@ -1,12 +1,12 @@
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -25,6 +25,7 @@
 #include "cache/snapshot/references.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/surface_dependencies.h"
+#include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "model/arena.h"
 #include "model/program.h"
@@ -49,7 +50,9 @@ namespace {
 
 void require(bool cond, const std::string& msg) {
   if (!cond) {
-    throw std::runtime_error(msg);
+    std::fprintf(stderr, "FAIL: %s\n", msg.c_str());
+    std::fflush(stderr);
+    std::exit(1);
   }
 }
 
@@ -345,46 +348,85 @@ Program check_pkg(const fs::path& entry_path, const fs::path& root_dir,
   const std::string text = read_bytes(entry_path);
   entry_storage = std::make_unique<Source>(
       Source{fs::weakly_canonical(entry_path).string(), text, {}});
+  auto fail_parse = [&] {
+    if (!entry_storage->diagnostics.empty()) {
+      const auto& d = entry_storage->diagnostics[0];
+      const auto [ln, col] = entry_storage->position(d.span.start);
+      require(false, "parse diag at " + std::to_string(ln) + ":" +
+                         std::to_string(col) + ": " + d.message);
+    }
+    require(false, "parse failed without diagnostic");
+  };
+  auto fail_stopped = [&](const Program& p) {
+    for (const auto& u : p.units) {
+      if (!u->source->diagnostics.empty()) {
+        require(false, "stopped diag in " + u->module.name + ": " +
+                           u->source->diagnostics[0].message);
+      }
+    }
+    require(false, "check stopped without diagnostic");
+  };
+  ClearThreadBail();
+#if defined(__cpp_exceptions)
+  // Wave R6g-final: auto-eliminated under -fno-exceptions
   try {
-    auto tokens = Lex(*entry_storage);
-    auto mod = Parse(*entry_storage, tokens);
+#endif
+    std::vector<Token> tokens;
+    Module mod;
+    if (!TryLex(*entry_storage, tokens) ||
+        !TryParse(*entry_storage, tokens, mod)) {
+      fail_parse();
+    }
     Program p =
         LoadProgram(*entry_storage, std::move(mod), root_dir, nullptr, target);
+    if (HasThreadBail()) {
+      ClearThreadBail();
+      fail_parse();
+    }
     for (auto& u : p.units) {
       if (!u->shipped_std) {
         u->package_id = pkg_id;
       }
     }
+#if defined(__cpp_exceptions)
+    // Wave R6g-final: auto-eliminated under -fno-exceptions
     try {
+#endif
       check(p, true);
-      uint64_t work = 0;
-      check_borrows(p, work);
-      async_transform(p);
-    } catch (const Stop&) {
-      for (const auto& u : p.units) {
-        if (!u->source->diagnostics.empty()) {
-          throw std::runtime_error("stopped diag in " + u->module.name + ": " +
-                                   u->source->diagnostics[0].message);
-        }
+      if (HasThreadBail()) {
+        ClearThreadBail();
+        fail_stopped(p);
       }
-      throw;
+      uint64_t work = 0;
+      if (!TryCheckBorrows(p, work) || HasThreadBail()) {
+        ClearThreadBail();
+        fail_stopped(p);
+      }
+      async_transform(p);
+      if (HasThreadBail()) {
+        ClearThreadBail();
+        fail_stopped(p);
+      }
+#if defined(__cpp_exceptions)
+    } catch (const Stop&) {
+      ClearThreadBail();
+      fail_stopped(p);
     }
+#endif
     for (const auto& u : p.units) {
       if (!u->source->diagnostics.empty()) {
-        throw std::runtime_error("diag in " + u->module.name + ": " +
-                                 u->source->diagnostics[0].message);
+        require(false, "diag in " + u->module.name + ": " +
+                           u->source->diagnostics[0].message);
       }
     }
     return p;
+#if defined(__cpp_exceptions)
   } catch (const Stop&) {
-    if (!entry_storage->diagnostics.empty()) {
-      const auto& d = entry_storage->diagnostics[0];
-      const auto [ln, col] = entry_storage->position(d.span.start);
-      throw std::runtime_error("parse diag at " + std::to_string(ln) + ":" +
-                               std::to_string(col) + ": " + d.message);
-    }
-    throw;
+    ClearThreadBail();
+    fail_parse();
   }
+#endif
+  std::abort();
 }
 
 int run_suite(const fs::path& work) {
@@ -649,13 +691,15 @@ pub fn main(): i32 {
         "module stub;\nimport std::task;\nfn main(): i32 { return 0; }\n",
         {}});
     write_text(work / "stub.agni", std_only_src->text);
-    auto toks = Lex(*std_only_src);
-    auto m = Parse(*std_only_src, toks);
+    std::vector<Token> toks;
+    Module m;
+    require(TryLex(*std_only_src, toks) && TryParse(*std_only_src, toks, m),
+            "stub parse failed");
     Program base =
         LoadProgram(*std_only_src, std::move(m), work, nullptr, target);
     check(base, true);
     uint64_t bw = 0;
-    check_borrows(base, bw);
+    require(TryCheckBorrows(base, bw), "stub borrow check failed");
     async_transform(base);
 
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>
@@ -765,12 +809,14 @@ pub fn main(): i32 {
         "module stub2;\nimport std::task;\nfn main(): i32 { return 0; }\n",
         {}});
     write_text(work / "stub2.agni", stub_src->text);
-    auto toks = Lex(*stub_src);
-    auto m = Parse(*stub_src, toks);
+    std::vector<Token> toks;
+    Module m;
+    require(TryLex(*stub_src, toks) && TryParse(*stub_src, toks, m),
+            "stub2 parse failed");
     p = LoadProgram(*stub_src, std::move(m), work, nullptr, target);
     check(p, true);
     uint64_t bw = 0;
-    check_borrows(p, bw);
+    require(TryCheckBorrows(p, bw), "stub2 borrow check failed");
     async_transform(p);
 
     auto hydration = std::make_shared<StdSnapshotHydration>();
@@ -948,12 +994,14 @@ pub fn main(): i32 {
           "module stub2;\nimport std::task;\nfn main(): i32 { return 0; }\n",
           {}});
       write_text(work / "stub2.agni", stub_src->text);
-      auto toks = Lex(*stub_src);
-      auto m = Parse(*stub_src, toks);
+      std::vector<Token> toks;
+      Module m;
+      require(TryLex(*stub_src, toks) && TryParse(*stub_src, toks, m),
+              "stub2 parse failed");
       Program p = LoadProgram(*stub_src, std::move(m), work, nullptr, target);
       check(p, true);
       uint64_t bw = 0;
-      check_borrows(p, bw);
+      require(TryCheckBorrows(p, bw), "stub2 borrow check failed");
       async_transform(p);
       return p;
     };
@@ -1232,17 +1280,12 @@ int run_refuse_link(const fs::path& linked_dir, const fs::path& real_snap_path,
 }  // namespace
 
 int main(int argc, char** argv) {
-  try {
-    if (argc == 4 && std::string_view(argv[1]) == "--refuse-link") {
-      return run_refuse_link(
-          fs::path(argv[2]), fs::path(argv[3]),
-          fs::path(argv[3]).parent_path().parent_path() / "pkg_alpha");
-    }
-    require(argc == 2, "usage: pkg_snapshot_probe <work_dir>");
-    return crux::run_on_frontend_stack(
-        [&] { return run_suite(fs::path(argv[1])); });
-  } catch (const std::exception& e) {
-    std::fprintf(stderr, "FAIL: %s\n", e.what());
-    return 1;
+  if (argc == 4 && std::string_view(argv[1]) == "--refuse-link") {
+    return run_refuse_link(
+        fs::path(argv[2]), fs::path(argv[3]),
+        fs::path(argv[3]).parent_path().parent_path() / "pkg_alpha");
   }
+  require(argc == 2, "usage: pkg_snapshot_probe <work_dir>");
+  return crux::run_on_frontend_stack(
+      [&] { return run_suite(fs::path(argv[1])); });
 }

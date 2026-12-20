@@ -6,12 +6,14 @@
 #include <string>
 #include <string_view>
 #include <streambuf>
+#include <vector>
 #include "analysis/PassReport.hpp"
 #include "analysis/recheck.h"
 #include "base/concurrency/worker_limits.h"
 #include "base/origin_work.h"
 #include "borrow/check.h"
 #include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "model/function.h"
 #include "model/module.h"
@@ -35,7 +37,9 @@ void AddUnit(crux::Program& program, std::string_view text, bool shipped)
     unit.storage = std::make_unique<crux::Source>();
     unit.source = unit.storage.get();
     unit.source->text = text;
-    unit.module = crux::Parse(*unit.source, crux::Lex(*unit.source));
+    std::vector<crux::Token> tokens;
+    (void)crux::TryLex(*unit.source, tokens);
+    (void)crux::TryParse(*unit.source, tokens, unit.module);
     unit.source->path = unit.module.name + ".agni";
     unit.shipped_std = shipped;
 }
@@ -86,17 +90,33 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
         {
             return false;
         }
+        crux::ClearThreadBail();
+#if defined(__cpp_exceptions)
+        // Wave R6g-final: auto-eliminated under -fno-exceptions
         try
         {
+#endif
             const auto k_Report = crux::progress::CurrentPassReport();
             crux::check(program, false, nullptr, &k_Report);
-            std::uint64_t work = 0;
-            stopped = !crux::TryCheckBorrows(program, work, false, nullptr, &k_Report);
+            if (crux::HasThreadBail())
+            {
+                crux::ClearThreadBail();
+                stopped = true;
+            }
+            else
+            {
+                std::uint64_t work = 0;
+                stopped = !crux::TryCheckBorrows(program, work, false, nullptr, &k_Report);
+                crux::ClearThreadBail();
+            }
+#if defined(__cpp_exceptions)
         }
         catch (const crux::Stop&)
         {
+            crux::ClearThreadBail();
             stopped = true;
         }
+#endif
     }
     const auto k_Text = lines.str();
     const auto k_Borrow = k_Text.find("\nprogress: borrow 2/2 ");

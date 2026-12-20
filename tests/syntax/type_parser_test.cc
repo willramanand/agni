@@ -2,9 +2,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -39,7 +37,9 @@ using crux::Type;
 
 void Require(bool value, const char* message) {
   if (!value) {
-    throw std::runtime_error(message);
+    std::fprintf(stderr, "Type grouping test failed: %s\n", message);
+    std::fflush(stderr);
+    std::exit(1);
   }
 }
 
@@ -508,6 +508,7 @@ void PackageSpellingsFollowTheirPlan() {
   Require(crux::display_name("p_app.main.Mine") == "app::main::Mine",
           "default is back after the scope");
 }
+#if defined(__cpp_exceptions)
 // HX1.5 (alias-perf nit): a multi-unit pass moves each unit's new diagnostics
 // to the root source on success and on Stop alike (instance placement used to
 // merge on Stop only).
@@ -541,6 +542,7 @@ void MergedDiagnosticsOnBothPaths() {
       root.diagnostics.size() == 2 && root.diagnostics[1].message == "stopped",
       "a diagnostic that stops the pass must reach the root source");
 }
+#endif
 
 void OptionalTypeValueContracts(const char* self_path) {
   crux::OptionalType empty;
@@ -621,21 +623,18 @@ int main(int argc, char** argv) {
       return 0;
     }
   }
-  try {
-    CheckDepthLimits();
-    CheckBuiltinAnnotations();
-    CheckParserContracts();
-    CheckPathSpans();
-    CheckTypeParser();
-    StorageCapabilities();
-    PackageSpellingsFollowTheirPlan();
-    MergedDiagnosticsOnBothPaths();
-    OptionalTypeValueContracts(argv[0]);
-    WideRangeContracts(argv[0]);
-    std::puts("Type and compiler-storage tests passed.");
-    return 0;
-  } catch (const std::exception& error) {
-    std::fprintf(stderr, "Type grouping test failed: %s\n", error.what());
-    return 1;
-  }
+  CheckDepthLimits();
+  CheckBuiltinAnnotations();
+  CheckParserContracts();
+  CheckPathSpans();
+  CheckTypeParser();
+  StorageCapabilities();
+  PackageSpellingsFollowTheirPlan();
+#if defined(__cpp_exceptions)
+  MergedDiagnosticsOnBothPaths();
+#endif
+  OptionalTypeValueContracts(argv[0]);
+  WideRangeContracts(argv[0]);
+  std::puts("Type and compiler-storage tests passed.");
+  return 0;
 }

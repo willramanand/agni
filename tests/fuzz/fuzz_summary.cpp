@@ -33,7 +33,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -76,11 +75,16 @@ void lex_spans(const crux::UnitSummary& unit, std::string_view text) {
     source.path = "fuzz.agni";
     source.text = std::string(text);
     std::optional<std::vector<crux::Token>> tokens;
+#if defined(__cpp_exceptions)
+    // Wave R6g-final: auto-eliminated under -fno-exceptions
     try {
         tokens = crux::LexSkipping(source, spans);
     } catch (const crux::Stop&) {
         return; // a lex error in the text between spans: a diagnostic, not a crash
     }
+#else
+    return;
+#endif
     if (!tokens) {
         return;
     }
@@ -147,7 +151,8 @@ int write_seeds(const std::filesystem::path& directory) {
     fs::create_directories(directory);
     const auto put = [&](const std::string& name, const std::string& bytes) {
         if (const auto wrote = crux::TryWriteWholeFile(directory / name, bytes); !wrote) {
-            throw std::runtime_error(wrote.error());
+            std::fprintf(stderr, "fuzz_summary: %s\n", wrote.error().c_str());
+            std::exit(1);
         }
     };
     crux::SummaryFile valid;
@@ -206,7 +211,9 @@ int main(int argc, char** argv) {
     auto replay = [&](const fs::path& path) {
         const auto text = crux::TryReadWholeFile(path);
         if (!text) {
-            throw std::runtime_error(text.error());
+            std::fprintf(stderr, "input %zu failed to read: %s\n", inputs + 1,
+                         text.error().c_str());
+            std::exit(1);
         }
         LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(text->data()), text->size());
         ++inputs;
@@ -227,22 +234,34 @@ int main(int argc, char** argv) {
             }
         }
     };
+#if defined(__cpp_exceptions)
+    // Wave R6g-final: auto-eliminated under -fno-exceptions
     try {
+#endif
         if (argc == 3 && std::string_view(argv[1]) == "--write-seeds") {
             return write_seeds(argv[2]);
         }
         for (int i = 1; i < argc; ++i) {
             const fs::path path = argv[i];
-            if (fs::is_directory(path)) {
-                for (const auto& entry : fs::recursive_directory_iterator(path)) {
-                    if (entry.is_regular_file()) {
-                        replay(entry.path());
+            std::error_code ec;
+            if (fs::is_directory(path, ec)) {
+                for (fs::recursive_directory_iterator it(path, ec), end; !ec && it != end;
+                     it.increment(ec)) {
+                    std::error_code file_ec;
+                    if (it->is_regular_file(file_ec)) {
+                        replay(it->path());
                     }
+                }
+                if (ec) {
+                    std::fprintf(stderr, "input %zu failed to walk %s: %s\n", inputs + 1,
+                                 path.string().c_str(), ec.message().c_str());
+                    return 1;
                 }
             } else {
                 replay(path);
             }
         }
+#if defined(__cpp_exceptions)
     } catch (const std::exception& error) {
         // Same contract as a libFuzzer crash: an escaped exception fails the replay.
         std::fprintf(stderr, "input %zu escaped with an exception: %s\n", inputs + 1, error.what());
@@ -251,6 +270,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "input %zu escaped with an unknown exception\n", inputs + 1);
         return 1;
     }
+#endif
     std::printf("replayed %zu inputs (%zu accept, %zu refuse)\n", inputs, accepted, refused);
     return inputs && accepted && refused ? 0 : 1;
 }
