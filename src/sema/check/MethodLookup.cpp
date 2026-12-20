@@ -196,15 +196,16 @@ std::optional<Type> Checker::infer_literal(E& e, const std::optional<Type>& expe
             return {};
         }
         checked[i] = true;
-        if (!unify(shape, *pattern, e->args[i]->type, bound)) {
+        const bool unified = unify(shape, *pattern, e->args[i]->type, bound);
+        if (aborted()) {
+            return {};
+        }
+        if (!unified) {
             fail_nonthrowing(s, "E0102",
                              "field '" + e->field_names[i] + "' of '" + e->text + "' is " +
                                  display_type(e->args[i]->type) + ", which does not fit " +
                                  display_type(*pattern),
                              e->args[i]->span);
-            return {};
-        }
-        if (aborted()) {
             return {};
         }
     }

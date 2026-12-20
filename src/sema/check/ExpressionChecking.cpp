@@ -116,7 +116,11 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (aborted()) {
             return;
         }
-        if ((!natural && !returns_bare_parameter(e)) ||
+        const bool bare_param = !natural && returns_bare_parameter(e);
+        if (aborted()) {
+            return;
+        }
+        if ((!natural && !bare_param) ||
             (natural && natural->form != Type::Optional) ||
             (natural && *natural == *expected->element)) {
             expression(e, *expected->element);
@@ -925,9 +929,15 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                     for (size_t i = 0; i < named->parameters.size() && matched; ++i) {
                         matched =
                             unify(*named, named->parameters[i].type, (*sig->params)[i], bound);
+                        if (aborted()) {
+                            return;
+                        }
                     }
                     if (matched) {
                         matched = unify(*named, named->result, *sig->element, bound);
+                        if (aborted()) {
+                            return;
+                        }
                     }
                     if (matched && std::ranges::all_of(
                                        bound, [](const auto& b) { return b.has_value(); })) {
