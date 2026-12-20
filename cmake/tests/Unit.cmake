@@ -1,5 +1,5 @@
 add_executable(agni-count-tests tests/host/ParseCountTests.cpp)
-target_link_libraries(agni-count-tests PRIVATE agni_base)
+target_link_libraries(agni-count-tests PRIVATE agni_count)
 add_test(NAME parse-count COMMAND agni-count-tests)
 set_tests_properties(parse-count PROPERTIES LABELS fast)
 

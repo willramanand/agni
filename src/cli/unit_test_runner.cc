@@ -28,7 +28,7 @@
 #include "package/features.h"
 #include "platform/subprocess.h"
 #include "progress.hpp"
-#include "support/parse_count.h"
+#include "support/count/ParseCount.hpp"
 
 namespace crux::cli {
 namespace {

@@ -595,7 +595,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         owners = {path: [target] for path in units}
 
         def fixture():
-            support = ["agni_stack", "agni_base", "agni_platform"]
+            support = ["agni_stack", "agni_base", "agni_count", "agni_platform"]
             graph = {name: dict(dependencies=[]) for name in support}
             graph[target] = dict(type="STATIC_LIBRARY", sources=units.copy(), dependencies=support)
             graph["crux_frontend"] = dict(dependencies=[target])

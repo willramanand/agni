@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "platform/environment.h"
-#include "support/parse_count.h"
+#include "support/count/ParseCount.hpp"
 
 #ifdef _WIN32
 #ifndef NOMINMAX

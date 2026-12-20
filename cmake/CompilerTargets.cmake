@@ -40,13 +40,16 @@ function(agni_host_core target)
     -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow -Wswitch-enum -Werror)
 endfunction()
 
+add_library(agni_count STATIC src/support/count/ParseCount.cpp)
+target_include_directories(agni_count PUBLIC src)
+target_compile_options(agni_count PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+
 add_library(agni_abi STATIC src/abi/CallingConvention.cpp)
 target_include_directories(agni_abi PUBLIC src)
 agni_host_core(agni_abi)
 
 # Small shared value types can be linked and tested without the compiler.
 add_library(agni_base STATIC src/base/digest.cc src/base/interner.cc src/base/cancellation.cc)
-target_sources(agni_base PRIVATE src/support/parse_count.cc)
 target_include_directories(agni_base PUBLIC src)
 target_link_libraries(agni_base PUBLIC Threads::Threads)
 target_compile_options(agni_base PRIVATE -Wall -Wextra -Wconversion -Wshadow)
@@ -78,7 +81,7 @@ add_library(agni_concurrency STATIC
   src/base/concurrency/worker_pool.cc src/base/concurrency/worker_limits.cc
   src/base/concurrency/jobserver.cc)
 target_include_directories(agni_concurrency PUBLIC src)
-target_link_libraries(agni_concurrency PRIVATE agni_stack agni_base agni_platform Threads::Threads)
+target_link_libraries(agni_concurrency PRIVATE agni_count agni_stack agni_base agni_platform Threads::Threads)
 target_compile_options(agni_concurrency PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 add_library(agni_ast_arena STATIC src/model/arena.cc)
@@ -468,7 +471,7 @@ target_compile_options(agni_doc PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_library(agni_compiler OBJECT src/driver/file_session.cc src/driver/file_invocation.cc src/driver/daemon_request.cc src/driver/request_scope.cc src/driver/file_export.cc src/driver/file_request.cc src/driver/file_plan.cc src/driver/build_identity.cc src/driver/information.cc src/driver/link_demands.cc src/driver/link_staging.cc src/driver/output_guard.cc src/driver/identity_record.cc src/driver/link_publication.cc src/driver/native_command.cc src/driver/link_inputs.cc src/driver/shared_dependencies.cc src/driver/link_runtime.cc src/driver/input_publication.cc src/driver/build_metadata.cc src/driver/artifact_publication.cc src/driver/artifact_validation.cc src/driver/cache_state.cc src/driver/emit_batch.cc src/driver/emit_unit.cc src/driver/ir_fault_plan.cc src/driver/partition_inputs.cc src/driver/checked_actions.cc src/driver/file_check.cc src/driver/module_load.cc src/driver/summary_plan.cc src/driver/coff_cache.cc src/driver/snapshot_plan.cc src/driver/warm_store.cc src/driver/warm_recheck.cc src/driver/pinning_report.cc src/driver/llvm_session.cc src/driver/object_build.cc src/driver/output_plan.cc src/driver/dependencies.cc src/driver/noop_probe.cc src/driver/file_attempt.cc src/cli/cli_help.cc src/verify_incremental.cpp)
 target_sources(agni_compiler PRIVATE src/driver/panic_gate.cc src/driver/layout_report.cc)
 target_include_directories(agni_compiler SYSTEM PRIVATE third_party/llvm/include)
-target_link_libraries(agni_compiler PUBLIC agni_doc crux_frontend crux_codegen agni_lowering agni_llvm agni_fast_x64 agni_link crux_runtime PRIVATE agni_cache_key)
+target_link_libraries(agni_compiler PUBLIC agni_count agni_doc crux_frontend crux_codegen agni_lowering agni_llvm agni_fast_x64 agni_link crux_runtime PRIVATE agni_cache_key)
 target_compile_options(agni_compiler PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # Both entry points support SDK-free model export. The frontend and
 # generic compiler objects have no dependency on the concrete provider.

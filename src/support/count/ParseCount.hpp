@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_SUPPORT_PARSE_COUNT_H_
-#define AGNI_SRC_SUPPORT_PARSE_COUNT_H_
+#pragma once
 
 #include <cstddef>
 #include <optional>
@@ -12,5 +11,3 @@ namespace crux {
 std::optional<size_t> parse_count(const std::string& text);
 
 }  // namespace crux
-
-#endif  // AGNI_SRC_SUPPORT_PARSE_COUNT_H_

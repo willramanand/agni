@@ -32,7 +32,7 @@
 #include "platform/files.h"
 #include "platform/subprocess.h"
 #include "progress.hpp"
-#include "support/parse_count.h"
+#include "support/count/ParseCount.hpp"
 #include "support/tool_name.h"
 
 namespace crux::cli {

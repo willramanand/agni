@@ -29,7 +29,7 @@
 #include "source/package_spelling.h"
 #include "source/source_limits.h"
 #include "stack.hpp"
-#include "support/parse_count.h"
+#include "support/count/ParseCount.hpp"
 #include "support/tool_name.h"
 
 namespace crux {

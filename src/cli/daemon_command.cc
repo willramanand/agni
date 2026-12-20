@@ -16,7 +16,7 @@
 #include "driver/identity_record.h"
 #include "platform/environment.h"
 #include "platform/subprocess.h"
-#include "support/parse_count.h"
+#include "support/count/ParseCount.hpp"
 #include "support/tool_name.h"
 
 namespace crux::cli {

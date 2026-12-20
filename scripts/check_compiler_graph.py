@@ -217,7 +217,7 @@ def check_snapshot_libraries(graph, owners):
 def check_concurrency(graph, owners):
     target = "agni_concurrency"
     probe = "agni-worker-contract-tests"
-    support = {"agni_base", "agni_platform", "agni_stack"}
+    support = {"agni_base", "agni_count", "agni_platform", "agni_stack"}
     archive = graph.get(target)
     require(archive and archive["type"] == "STATIC_LIBRARY", "missing agni_concurrency static library")
     units = {f"src/base/concurrency/{name}.cc" for name in ("jobserver", "worker_limits", "worker_pool")}

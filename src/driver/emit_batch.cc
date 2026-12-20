@@ -45,7 +45,7 @@
 #include "progress.hpp"
 #include "source/source_file.h"
 #include "stage_timer.hpp"
-#include "support/parse_count.h"
+#include "support/count/ParseCount.hpp"
 #include "target.hpp"
 
 namespace crux {

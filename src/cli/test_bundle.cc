@@ -32,7 +32,7 @@
 #include "progress.hpp"
 #include "source/source_file.h"
 #include "source/span.h"
-#include "support/parse_count.h"
+#include "support/count/ParseCount.hpp"
 #include "support/tool_name.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"

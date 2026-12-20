@@ -17,7 +17,7 @@
 #include "platform/environment.h"
 #include "platform/process_tuning.h"
 #include "progress.hpp"
-#include "support/parse_count.h"
+#include "support/count/ParseCount.hpp"
 #include "target.hpp"
 
 namespace crux::cli {
