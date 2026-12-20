@@ -915,3 +915,6 @@ src/checker.cpp,src/sema/generics/settle_instances.h,sema,src/sema/generics/sett
 src/checker.cpp,src/sema/generics/settle_instances.cc,sema,src/sema/generics/settle_instances.cc,6,all,crux_frontend,settle concrete instance groups and poison failed layouts
 src/checker.cpp,src/sema/generics/instantiate.cc,sema,src/sema/generics/instantiate.cc,6,all,crux_frontend,instantiate concrete nominal and tuple types
 src/crux.hpp,src/source/package_plan.h,source,src/source/package_plan.h,3,all,,Resolved package identities independent of module loading
+src/codegen/instances.cpp,src/partition/verdict_dependencies.cc,partition,src/partition/verdict_dependencies.cc,7,all,crux_codegen,combine instance verdict dependencies
+src/build_cache.hpp,src/partition/verdict_dependencies.h,partition,src/partition/verdict_dependencies.h,7,all,,combine instance verdict dependencies
+src/codegen/instances.cpp,src/partition/verdict_fields.h,partition,src/partition/verdict_fields.h,7,all,,combine instance verdict dependencies

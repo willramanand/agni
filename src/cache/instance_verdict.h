@@ -25,31 +25,6 @@ size_t instance_verdict_size_bound(size_t entries);
 bool instance_verdict_cache_enabled();
 std::optional<std::filesystem::path> instance_verdict_cache_directory();
 
-enum class VerdictInvalidationReason : uint8_t {
-  None = 0,
-  Template,
-  Substitution,
-  Layout,
-  ImplIdentity,
-  ConstArg,
-  ReceiverResult,
-  Dependency,
-};
-
-struct InstanceVerdictKeyInputs {
-  std::string instance_id;
-  Digest slot_digest{};
-  Digest template_digest{};
-  Digest substitution_digest{};
-  Digest layout_digest{};
-  Digest impl_digest{};
-  Digest const_digest{};
-  Digest receiver_result_digest{};
-  std::vector<Digest> dep_keys;
-
-  Digest combined_key(const Digest& secret) const;
-};
-
 struct InstanceVerdictEntry {
   std::string instance_id;
   Digest verdict_key{};

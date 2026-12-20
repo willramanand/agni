@@ -72,28 +72,6 @@ std::optional<fs::path> instance_verdict_cache_directory() {
   return secret_path.parent_path() / "instance-verdicts";
 }
 
-Digest InstanceVerdictKeyInputs::combined_key(const Digest& secret) const {
-  Hasher hasher(secret);
-  hasher.update("crux-instance-verdict-key-1\n");
-  field(hasher, instance_id);
-  field(hasher, slot_digest);
-  field(hasher, template_digest);
-  field(hasher, substitution_digest);
-  field(hasher, layout_digest);
-  field(hasher, impl_digest);
-  field(hasher, const_digest);
-  field(hasher, receiver_result_digest);
-  std::vector<Digest> deps = dep_keys;
-  std::sort(deps.begin(), deps.end(), [](const Digest& a, const Digest& b) {
-    return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
-  });
-  field(hasher, std::to_string(deps.size()));
-  for (const auto& dep : deps) {
-    field(hasher, dep);
-  }
-  return hasher.digest();
-}
-
 Digest compute_instance_verdict_slot_key(const Digest& secret,
                                          const Program& program,
                                          bool whole_program,

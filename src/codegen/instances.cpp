@@ -43,6 +43,8 @@
 #include "partition/instance_recheck.h"
 #include "partition/instance_walk.h"
 #include "partition/instantiator.h"
+#include "partition/verdict_fields.h"
+#include "partition/verdict_dependencies.h"
 #include "platform/environment.h"
 #include "sema/associated_types.h"
 #include "sema/instance_types.h"
@@ -722,18 +724,6 @@ void mark_generic_unit_exports(const Program& program, Partition& result) {
 
 namespace fs = std::filesystem;
 
-void verdict_field(Hasher& h, std::string_view sv) {
-    const uint64_t len = static_cast<uint64_t>(sv.size());
-    h.update(&len, sizeof(len));
-    if (!sv.empty()) {
-        h.update(sv.data(), sv.size());
-    }
-}
-
-void verdict_u64(Hasher& h, uint64_t v) {
-    h.update(&v, sizeof(v));
-}
-
 void hash_wide(Hasher& h, Wide w) {
     std::array<uint64_t, 4> words{};
     static_assert(sizeof(Wide) == sizeof(words));
@@ -742,22 +732,22 @@ void hash_wide(Hasher& h, Wide w) {
 }
 
 void hash_wide_const(Hasher& h, const WideConstant& wc) {
-    verdict_u64(h, wc ? 1u : 0u);
+    VerdictU64(h, wc ? 1u : 0u);
     if (wc) {
         hash_wide(h, *wc);
     }
 }
 
 void hash_store_plan(Hasher& h, const StorePlan& plan) {
-    verdict_u64(h, plan ? plan->size() : 0);
+    VerdictU64(h, plan ? plan->size() : 0);
     if (plan) {
         for (const auto& si : *plan) {
-            verdict_u64(h, si.dest);
-            verdict_u64(h, (si.exact ? 1u : 0u) | (si.whole ? 2u : 0u) | (si.opaque ? 4u : 0u));
-            verdict_u64(h, si.sources.size());
+            VerdictU64(h, si.dest);
+            VerdictU64(h, (si.exact ? 1u : 0u) | (si.whole ? 2u : 0u) | (si.opaque ? 4u : 0u));
+            VerdictU64(h, si.sources.size());
             for (const auto& src : si.sources) {
-                verdict_u64(h, src.index);
-                verdict_u64(h, static_cast<uint64_t>(src.kind));
+                VerdictU64(h, src.index);
+                VerdictU64(h, static_cast<uint64_t>(src.kind));
             }
         }
     }
@@ -765,15 +755,15 @@ void hash_store_plan(Hasher& h, const StorePlan& plan) {
 
 void hash_type_structural(Hasher& h, const Type& t, int depth = 0) {
     if (depth > 32) {
-        verdict_field(h, "#depth");
+        VerdictField(h, "#depth");
         return;
     }
-    verdict_u64(h, static_cast<uint64_t>(t.form));
-    verdict_field(h, t.name.str());
-    verdict_u64(h, t.length);
-    verdict_field(h, t.length_text);
-    verdict_u64(h, t.borrow_parameter() ? 1u : 0u);
-    verdict_u64(h, t.copyable() ? 1u : 0u);
+    VerdictU64(h, static_cast<uint64_t>(t.form));
+    VerdictField(h, t.name.str());
+    VerdictU64(h, t.length);
+    VerdictField(h, t.length_text);
+    VerdictU64(h, t.borrow_parameter() ? 1u : 0u);
+    VerdictU64(h, t.copyable() ? 1u : 0u);
     if (t.traits) {
         uint64_t bits = 0;
         bits |= (t.traits->copyable ? 1ull : 0ull) << 0;
@@ -796,7 +786,7 @@ void hash_type_structural(Hasher& h, const Type& t, int depth = 0) {
         bits |= (t.traits->reload_safe ? 1ull : 0ull) << 17;
         bits |= (t.traits->plain ? 1ull : 0ull) << 18;
         bits |= (t.traits->zero_valid ? 1ull : 0ull) << 19;
-        verdict_u64(h, bits);
+        VerdictU64(h, bits);
     }
     if (t.element) {
         hash_type_structural(h, *t.element, depth + 1);
@@ -805,7 +795,7 @@ void hash_type_structural(Hasher& h, const Type& t, int depth = 0) {
         hash_type_structural(h, *t.error, depth + 1);
     }
     if (t.params) {
-        verdict_u64(h, t.params->size());
+        VerdictU64(h, t.params->size());
         for (const auto& p : *t.params) {
             hash_type_structural(h, p, depth + 1);
         }
@@ -816,29 +806,29 @@ void hash_ast_structural(Hasher& h, const Stmt& root) {
     struct ASTHasher {
         Hasher& h;
         void hash_e(const Expr& e) {
-            verdict_u64(h, static_cast<uint64_t>(e.kind));
-            verdict_field(h, e.text);
-            verdict_field(h, e.link_name);
-            verdict_field(h, e.type.name.str());
-            verdict_field(h, e.cast_type->name.str());
-            verdict_u64(h, static_cast<uint64_t>(e.literal));
-            verdict_u64(h, static_cast<uint64_t>(e.inferred_capture ? 1 : 0));
-            verdict_u64(h, static_cast<uint64_t>(e.mutable_place ? 1 : 0));
+            VerdictU64(h, static_cast<uint64_t>(e.kind));
+            VerdictField(h, e.text);
+            VerdictField(h, e.link_name);
+            VerdictField(h, e.type.name.str());
+            VerdictField(h, e.cast_type->name.str());
+            VerdictU64(h, static_cast<uint64_t>(e.literal));
+            VerdictU64(h, static_cast<uint64_t>(e.inferred_capture ? 1 : 0));
+            VerdictU64(h, static_cast<uint64_t>(e.mutable_place ? 1 : 0));
             hash_wide_const(h, e.constant);
             if (e.instance_call && e.instance_call->generic) {
-                verdict_field(h, e.instance_call->generic->link_name);
-                verdict_u64(h, e.instance_call->args.size());
+                VerdictField(h, e.instance_call->generic->link_name);
+                VerdictU64(h, e.instance_call->args.size());
                 for (const auto& a : e.instance_call->args) {
-                    verdict_field(h, a.name.str());
+                    VerdictField(h, a.name.str());
                 }
             }
-            verdict_u64(h, e.args.size());
+            VerdictU64(h, e.args.size());
             for (const auto& a : e.args) {
                 if (a) {
                     hash_e(*a);
                 }
             }
-            verdict_u64(h, e.arms.size());
+            VerdictU64(h, e.arms.size());
             for (const auto& arm : e.arms) {
                 if (arm) {
                     if (arm->guard) {
@@ -854,14 +844,14 @@ void hash_ast_structural(Hasher& h, const Stmt& root) {
             }
         }
         void hash_s(const Stmt& st) {
-            verdict_u64(h, static_cast<uint64_t>(st.kind));
-            verdict_u64(h, st.mutable_binding ? 1u : 0u);
-            verdict_field(h, st.name.str());
-            verdict_field(h, st.type.name.str());
+            VerdictU64(h, static_cast<uint64_t>(st.kind));
+            VerdictU64(h, st.mutable_binding ? 1u : 0u);
+            VerdictField(h, st.name.str());
+            VerdictField(h, st.type.name.str());
             if (st.const_for) {
-                verdict_u64(h, static_cast<uint64_t>(st.const_for->kind));
-                verdict_field(h, st.const_for->param_name);
-                verdict_field(h, st.const_for->target_type.name.str());
+                VerdictU64(h, static_cast<uint64_t>(st.const_for->kind));
+                VerdictField(h, st.const_for->param_name);
+                VerdictField(h, st.const_for->target_type.name.str());
             }
             if (st.init) {
                 hash_s(*st.init);
@@ -878,7 +868,7 @@ void hash_ast_structural(Hasher& h, const Stmt& root) {
             if (st.increment) {
                 hash_s(*st.increment);
             }
-            verdict_u64(h, st.statements.size());
+            VerdictU64(h, st.statements.size());
             for (const auto& ch : st.statements) {
                 if (ch) {
                     hash_s(*ch);
@@ -896,23 +886,23 @@ void hash_ast_structural(Hasher& h, const Stmt& root) {
 }
 
 void hash_receiver_view(Hasher& h, const ReceiverView& rv) {
-    verdict_u64(h, rv.active ? 1u : 0u);
-    verdict_u64(h, rv.entries.size());
+    VerdictU64(h, rv.active ? 1u : 0u);
+    VerdictU64(h, rv.entries.size());
     for (const auto& entry : rv.entries) {
-        verdict_u64(h, entry.exclusive ? 1u : 0u);
-        verdict_u64(h, entry.field_indices.size());
+        VerdictU64(h, entry.exclusive ? 1u : 0u);
+        VerdictU64(h, entry.field_indices.size());
         for (const auto fi : entry.field_indices) {
-            verdict_u64(h, fi);
+            VerdictU64(h, fi);
         }
-        verdict_u64(h, entry.field_names.size());
+        VerdictU64(h, entry.field_names.size());
         for (const auto& fn : entry.field_names) {
-            verdict_field(h, fn);
+            VerdictField(h, fn);
         }
     }
 }
 
 void hash_fn_contract(Hasher& h, const Function& f) {
-    verdict_field(h, f.link_name);
+    VerdictField(h, f.link_name);
     uint64_t flags = 0;
     flags |= (f.public_symbol ? 1ull : 0ull) << 0;
     flags |= (f.closure ? 1ull : 0ull) << 1;
@@ -926,50 +916,50 @@ void hash_fn_contract(Hasher& h, const Function& f) {
     flags |= (f.scope_body ? 1ull : 0ull) << 9;
     flags |= (f.receiver ? 1ull : 0ull) << 10;
     flags |= (f.receiver_view_written ? 1ull : 0ull) << 11;
-    verdict_u64(h, flags);
-    verdict_field(h, f.inline_hint);
-    verdict_u64(h, static_cast<uint64_t>(f.abi));
-    verdict_u64(h, static_cast<uint64_t>(f.c_abi));
-    verdict_field(h, f.borrow_from);
-    verdict_u64(h, f.borrow_source ? *f.borrow_source + 1 : 0);
+    VerdictU64(h, flags);
+    VerdictField(h, f.inline_hint);
+    VerdictU64(h, static_cast<uint64_t>(f.abi));
+    VerdictU64(h, static_cast<uint64_t>(f.c_abi));
+    VerdictField(h, f.borrow_from);
+    VerdictU64(h, f.borrow_source ? *f.borrow_source + 1 : 0);
     hash_store_plan(h, f.store_into);
-    verdict_u64(h, f.store_result ? 1u : 0u);
-    verdict_u64(h, f.replaces_parameters.size());
+    VerdictU64(h, f.store_result ? 1u : 0u);
+    VerdictU64(h, f.replaces_parameters.size());
     for (const bool bit : f.replaces_parameters) {
-        verdict_u64(h, bit ? 1u : 0u);
+        VerdictU64(h, bit ? 1u : 0u);
     }
-    verdict_u64(h, f.receiver_view_entries.size());
+    VerdictU64(h, f.receiver_view_entries.size());
     for (const auto& rve : f.receiver_view_entries) {
-        verdict_field(h, rve);
+        VerdictField(h, rve);
     }
     hash_receiver_view(h, f.exported_receiver_view);
     hash_type_structural(h, f.result);
-    verdict_u64(h, f.parameters.size());
+    VerdictU64(h, f.parameters.size());
     for (const auto& p : f.parameters) {
-        verdict_field(h, p.name);
-        verdict_u64(h, p.mutable_binding ? 1u : 0u);
+        VerdictField(h, p.name);
+        VerdictU64(h, p.mutable_binding ? 1u : 0u);
         hash_type_structural(h, p.type);
     }
-    verdict_u64(h, f.generics.size());
+    VerdictU64(h, f.generics.size());
     for (const auto& gp : f.generics) {
-        verdict_field(h, gp.name);
-        verdict_u64(h, gp.copy_bound ? 1u : 0u);
-        verdict_u64(h, gp.plain_bound ? 1u : 0u);
-        verdict_u64(h, gp.share_bound ? 1u : 0u);
-        verdict_u64(h, gp.transfer_bound ? 1u : 0u);
-        verdict_u64(h, gp.reload_safe_bound ? 1u : 0u);
-        verdict_u64(h, gp.record_bound ? 1u : 0u);
-        verdict_u64(h, gp.enum_bound ? 1u : 0u);
-        verdict_u64(h, gp.const_type ? 1u : 0u);
+        VerdictField(h, gp.name);
+        VerdictU64(h, gp.copy_bound ? 1u : 0u);
+        VerdictU64(h, gp.plain_bound ? 1u : 0u);
+        VerdictU64(h, gp.share_bound ? 1u : 0u);
+        VerdictU64(h, gp.transfer_bound ? 1u : 0u);
+        VerdictU64(h, gp.reload_safe_bound ? 1u : 0u);
+        VerdictU64(h, gp.record_bound ? 1u : 0u);
+        VerdictU64(h, gp.enum_bound ? 1u : 0u);
+        VerdictU64(h, gp.const_type ? 1u : 0u);
         if (gp.const_type) {
             hash_type_structural(h, *gp.const_type);
         }
-        verdict_u64(h, gp.interfaces.size());
+        VerdictU64(h, gp.interfaces.size());
         for (const auto& [iu, iface] : gp.interfaces) {
             (void)iu;
             if (iface) {
-                verdict_field(h, iface->module_name);
-                verdict_field(h, iface->name);
+                VerdictField(h, iface->module_name);
+                VerdictField(h, iface->name);
             }
         }
         if (gp.fn_signature) {
@@ -982,23 +972,23 @@ void hash_fn_source_or_ast(const Program& program, size_t unit, const Function& 
     bool hashed_source = false;
     if (unit < program.units.size() && program.units[unit]->source && f.span.start < f.span.end &&
         f.span.end <= program.units[unit]->source->text.size() && !f.closure) {
-        verdict_field(h, std::string_view(program.units[unit]->source->text)
+        VerdictField(h, std::string_view(program.units[unit]->source->text)
                              .substr(f.span.start, f.span.end - f.span.start));
         hashed_source = true;
     }
     if (!hashed_source && f.body) {
         hash_ast_structural(h, *f.body);
     }
-    verdict_u64(h, f.closure_captures.size());
+    VerdictU64(h, f.closure_captures.size());
     for (const auto& cap : f.closure_captures) {
-        verdict_field(h, cap.name);
-        verdict_u64(h, (cap.moved ? 1u : 0u) | (cap.consumed ? 2u : 0u));
+        VerdictField(h, cap.name);
+        VerdictU64(h, (cap.moved ? 1u : 0u) | (cap.consumed ? 2u : 0u));
         for (const auto& m : cap.methods) {
-            verdict_field(h, m);
+            VerdictField(h, m);
         }
     }
     for (const auto& mv : f.closure_moves) {
-        verdict_field(h, mv);
+        VerdictField(h, mv);
     }
 }
 
@@ -1010,8 +1000,8 @@ void hash_layout_and_caps(const Program& program, Hasher& h, const Type& t,
     hash_type_structural(h, t, depth);
     if (CanQueryStorageLayout(program, t, depth)) {
         const StorageLayout lay = storage_layout(program, t);
-        verdict_u64(h, lay.size);
-        verdict_u64(h, lay.align);
+        VerdictU64(h, lay.size);
+        VerdictU64(h, lay.align);
     }
     if (t.form == Type::Named && !t.name.empty()) {
         const std::string key = t.name.str();
@@ -1019,8 +1009,8 @@ void hash_layout_and_caps(const Program& program, Hasher& h, const Type& t,
             if (program.nominal_layouts) {
                 if (const auto lit = program.nominal_layouts->find(t.name);
                     lit != program.nominal_layouts->end()) {
-                    verdict_u64(h, lit->second.size);
-                    verdict_u64(h, lit->second.align);
+                    VerdictU64(h, lit->second.size);
+                    VerdictU64(h, lit->second.align);
                 }
             }
             if (program.structures) {
@@ -1044,26 +1034,26 @@ void hash_layout_and_caps(const Program& program, Hasher& h, const Type& t,
                     sflags |= (st.promised_copy ? 1ull : 0ull) << 13;
                     sflags |= (st.promised_plain ? 1ull : 0ull) << 14;
                     sflags |= (st.not_copy ? 1ull : 0ull) << 15;
-                    verdict_u64(h, sflags);
-                    verdict_u64(h, st.fields.size());
+                    VerdictU64(h, sflags);
+                    VerdictU64(h, st.fields.size());
                     for (const auto& field : st.fields) {
-                        verdict_field(h, field.name);
+                        VerdictField(h, field.name);
                         hash_layout_and_caps(program, h, field.type, seen_nominals, depth + 1);
                     }
-                    verdict_u64(h, st.async_slots.size());
-                    verdict_u64(h, st.async_states);
+                    VerdictU64(h, st.async_slots.size());
+                    VerdictU64(h, st.async_states);
                 }
             }
             if (program.enumerations) {
                 if (const auto eit = program.enumerations->find(t.name);
                     eit != program.enumerations->end()) {
                     const Enumeration& en = *eit->second;
-                    verdict_u64(h, en.variants.size());
+                    VerdictU64(h, en.variants.size());
                     for (const auto& var : en.variants) {
-                        verdict_field(h, var.name);
-                        verdict_u64(h, var.fields.size());
+                        VerdictField(h, var.name);
+                        VerdictU64(h, var.fields.size());
                         for (const auto& field : var.fields) {
-                            verdict_field(h, field.name);
+                            VerdictField(h, field.name);
                             hash_layout_and_caps(program, h, field.type, seen_nominals, depth + 1);
                         }
                     }
@@ -1087,8 +1077,8 @@ void hash_layout_and_caps(const Program& program, Hasher& h, const Type& t,
 void hash_conformance_for(const Program& program, const Interface& iface, const Type& target,
                           const std::unordered_map<std::string_view, size_t>& fn_unit_map,
                           Hasher& h) {
-    verdict_field(h, iface.module_name);
-    verdict_field(h, iface.name);
+    VerdictField(h, iface.module_name);
+    VerdictField(h, iface.name);
     std::vector<std::string> candidate_keys;
     candidate_keys.push_back(target.name.str());
     if (program.structures) {
@@ -1109,22 +1099,22 @@ void hash_conformance_for(const Program& program, const Interface& iface, const 
 
     for (const auto& ckey : candidate_keys) {
         const auto conf_it = program.conformances.find({&iface, ckey});
-        verdict_u64(h, conf_it != program.conformances.end() ? 1u : 0u);
+        VerdictU64(h, conf_it != program.conformances.end() ? 1u : 0u);
         if (const auto at_it = program.associated_types.find({&iface, ckey});
             at_it != program.associated_types.end()) {
-            verdict_u64(h, at_it->second.size());
+            VerdictU64(h, at_it->second.size());
             for (const auto& [aname, atype] : at_it->second) {
-                verdict_field(h, aname);
+                VerdictField(h, aname);
                 hash_type_structural(h, atype);
             }
         }
         if (const auto ac_it = program.associated_consts.find({&iface, ckey});
             ac_it != program.associated_consts.end()) {
-            verdict_u64(h, ac_it->second.size());
+            VerdictU64(h, ac_it->second.size());
             for (const auto& [cname, cptr] : ac_it->second) {
-                verdict_field(h, cname);
+                VerdictField(h, cname);
                 if (cptr) {
-                    verdict_field(h, cptr->link_name);
+                    VerdictField(h, cptr->link_name);
                     if (cptr->expr) {
                         hash_wide_const(h, cptr->expr->constant);
                     }
@@ -1141,8 +1131,8 @@ void hash_conformance_for(const Program& program, const Interface& iface, const 
                 if (std::get<3>(it->first) != req.name) {
                     continue;
                 }
-                verdict_field(h, std::get<2>(it->first));
-                verdict_field(h, req.name);
+                VerdictField(h, std::get<2>(it->first));
+                VerdictField(h, req.name);
                 if (const Function* mf = it->second.first) {
                     hash_fn_contract(h, *mf);
                     const auto u_it = fn_unit_map.find(mf->link_name);
@@ -1237,7 +1227,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
         }
         Hasher h;
         h.update("iver-tmpl-1\n");
-        verdict_u64(h, is_poll ? 1u : 0u);
+        VerdictU64(h, is_poll ? 1u : 0u);
         hash_fn_contract(h, tmpl);
         hash_fn_source_or_ast(program, unit, tmpl, h);
         const Digest d = h.digest();
@@ -1278,16 +1268,16 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
         {
             Hasher h;
             h.update("iver-sub-1\n");
-            verdict_u64(h, args.size());
+            VerdictU64(h, args.size());
             for (const auto& arg : args) {
-                verdict_field(h, encode_memo_type(program, arg));
+                VerdictField(h, encode_memo_type(program, arg));
                 hash_type_structural(h, arg);
                 if (arg.form == Type::Named && program.structures) {
                     if (const auto sit = program.structures->find(arg.name);
                         sit != program.structures->end() && sit->second->closure) {
                         const Function& cf = *sit->second->closure;
-                        verdict_u64(h, sit->second->closure_mutable ? 1u : 0u);
-                        verdict_u64(h, sit->second->closure_once ? 1u : 0u);
+                        VerdictU64(h, sit->second->closure_mutable ? 1u : 0u);
+                        VerdictU64(h, sit->second->closure_once ? 1u : 0u);
                         hash_fn_contract(h, cf);
                         const auto cu_it = fn_unit_map.find(cf.link_name);
                         hash_fn_source_or_ast(
@@ -1357,7 +1347,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
                     void operator()(const Expr& e) {
                         if (!e.link_name.empty() && e.kind != Expr::Cast &&
                             seen_links.insert(e.link_name.str()).second) {
-                            verdict_field(h, e.link_name.str());
+                            VerdictField(h, e.link_name.str());
                             const Function* callee = nullptr;
                             if (const auto rfit = result_fns.find(e.link_name);
                                 rfit != result_fns.end() && rfit->second) {
@@ -1371,9 +1361,9 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
                             }
                         }
                         if (e.kind == Expr::Cast && e.dyn_interface) {
-                            verdict_field(h, e.dyn_interface->name);
+                            VerdictField(h, e.dyn_interface->name);
                             for (const auto& slot : e.field_names) {
-                                verdict_field(h, slot);
+                                VerdictField(h, slot);
                             }
                             if (!e.args.empty() && e.args[0] && e.args[0]->type.element) {
                                 hash_conformance_for(program, *e.dyn_interface,
@@ -1395,8 +1385,8 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
             h.update("iver-const-1\n");
             for (size_t ai = 0; ai < args.size(); ++ai) {
                 if (IsConstArgument(args[ai])) {
-                    verdict_u64(h, ai);
-                    verdict_field(h, args[ai].name.str());
+                    VerdictU64(h, ai);
+                    VerdictField(h, args[ai].name.str());
                     hash_wide(h, const_argument_value(args[ai]));
                 }
             }
@@ -1406,16 +1396,16 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
                     void operator()(const Expr& e) {
                         if (e.kind == Expr::Integer || e.kind == Expr::Boolean ||
                             (e.kind == Expr::PointerMethod && e.text == "static_assert")) {
-                            verdict_field(h, e.text);
+                            VerdictField(h, e.text);
                             hash_wide_const(h, e.constant);
                         }
                         if (e.type.form == Type::Array) {
-                            verdict_u64(h, e.type.length);
+                            VerdictU64(h, e.type.length);
                         }
                     }
                     void operator()(const Stmt& st) {
                         if (st.type.form == Type::Array) {
-                            verdict_u64(h, st.type.length);
+                            VerdictU64(h, st.type.length);
                         }
                     }
                 } cv{h};
@@ -1429,138 +1419,27 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
             Hasher h;
             h.update("iver-recv-1\n");
             hash_type_structural(h, f.result);
-            verdict_u64(h, f.parameters.size());
+            VerdictU64(h, f.parameters.size());
             for (const auto& p : f.parameters) {
-                verdict_u64(h, p.mutable_binding ? 1u : 0u);
+                VerdictU64(h, p.mutable_binding ? 1u : 0u);
                 hash_type_structural(h, p.type);
             }
-            verdict_field(h, f.borrow_from);
-            verdict_u64(h, f.borrow_source ? *f.borrow_source + 1 : 0);
+            VerdictField(h, f.borrow_from);
+            VerdictU64(h, f.borrow_source ? *f.borrow_source + 1 : 0);
             hash_store_plan(h, f.store_into);
-            verdict_u64(h, f.store_result ? 1u : 0u);
-            verdict_u64(h, f.linear_consumer ? 1u : 0u);
-            verdict_u64(h, f.fresh_loan ? 1u : 0u);
-            verdict_u64(h, f.carried_view ? 1u : 0u);
+            VerdictU64(h, f.store_result ? 1u : 0u);
+            VerdictU64(h, f.linear_consumer ? 1u : 0u);
+            VerdictU64(h, f.fresh_loan ? 1u : 0u);
+            VerdictU64(h, f.carried_view ? 1u : 0u);
             hash_receiver_view(h, f.exported_receiver_view);
-            verdict_u64(h, f.async_function ? 1u : 0u);
-            verdict_field(h, f.async_op ? f.async_op->type.name.str() : std::string_view{});
-            verdict_field(h, f.async_body ? f.async_body->link_name : std::string_view{});
+            VerdictU64(h, f.async_function ? 1u : 0u);
+            VerdictField(h, f.async_op ? f.async_op->type.name.str() : std::string_view{});
+            VerdictField(h, f.async_body ? f.async_body->link_name : std::string_view{});
             ki.receiver_result_digest = h.digest();
         }
     }
 
-    // Strongly connected component condensation propagation (iterative Tarjan, reverse topo order).
-    auto sort_dedup_digests = [](std::vector<Digest>& deps) {
-        std::sort(deps.begin(), deps.end(), [](const Digest& a, const Digest& b) {
-            return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
-        });
-        deps.erase(std::unique(deps.begin(), deps.end(),
-                               [](const Digest& a, const Digest& b) { return DigestEqual(a, b); }),
-                   deps.end());
-    };
-
-    std::vector<int64_t> disc(n, -1);
-    std::vector<int64_t> low(n, 0);
-    std::vector<uint8_t> on_stack(n, 0);
-    std::vector<size_t> tarjan_stack;
-    tarjan_stack.reserve(n);
-    std::vector<std::vector<size_t>> sccs;
-    std::vector<size_t> scc_of(n, SIZE_MAX);
-    struct TarjanFrame {
-        size_t u;
-        size_t next_edge;
-    };
-    std::vector<TarjanFrame> dfs;
-    dfs.reserve(n);
-    int64_t next_disc = 0;
-
-    for (size_t root = 0; root < n; ++root) {
-        if (disc[root] != -1) {
-            continue;
-        }
-        disc[root] = low[root] = next_disc++;
-        tarjan_stack.push_back(root);
-        on_stack[root] = 1;
-        dfs.push_back({root, 0});
-
-        while (!dfs.empty()) {
-            auto& top = dfs.back();
-            const size_t u = top.u;
-            const size_t deg = u < inst.callees_.size() ? inst.callees_[u].size() : 0;
-            if (top.next_edge < deg) {
-                const size_t c = inst.callees_[u][top.next_edge++];
-                if (c >= n || c == u) {
-                    continue;
-                }
-                if (disc[c] == -1) {
-                    disc[c] = low[c] = next_disc++;
-                    tarjan_stack.push_back(c);
-                    on_stack[c] = 1;
-                    dfs.push_back({c, 0});
-                } else if (on_stack[c]) {
-                    low[u] = std::min(low[u], disc[c]);
-                }
-                continue;
-            }
-            if (low[u] == disc[u]) {
-                const size_t cid = sccs.size();
-                sccs.emplace_back();
-                auto& comp = sccs.back();
-                while (true) {
-                    const size_t w = tarjan_stack.back();
-                    tarjan_stack.pop_back();
-                    on_stack[w] = 0;
-                    scc_of[w] = cid;
-                    comp.push_back(w);
-                    if (w == u) {
-                        break;
-                    }
-                }
-            }
-            dfs.pop_back();
-            if (!dfs.empty()) {
-                low[dfs.back().u] = std::min(low[dfs.back().u], low[u]);
-            }
-        }
-    }
-
-    std::vector<Digest> final_keys(n);
-    for (size_t cid = 0; cid < sccs.size(); ++cid) {
-        const auto& comp = sccs[cid];
-        for (const size_t u : comp) {
-            if (u < inst.callees_.size()) {
-                for (const size_t c : inst.callees_[u]) {
-                    if (c < n && scc_of[c] != cid) {
-                        key_inputs[u].dep_keys.push_back(final_keys[c]);
-                    }
-                }
-                sort_dedup_digests(key_inputs[u].dep_keys);
-            }
-        }
-        if (comp.size() == 1) {
-            const size_t u = comp[0];
-            final_keys[u] = key_inputs[u].combined_key(secret);
-            continue;
-        }
-        std::vector<size_t> ordered = comp;
-        std::sort(ordered.begin(), ordered.end(), [&](size_t a, size_t b) {
-            return key_inputs[a].instance_id < key_inputs[b].instance_id;
-        });
-        Hasher h_scc(secret);
-        h_scc.update("iver-scc-1\n");
-        verdict_u64(h_scc, ordered.size());
-        for (const size_t u : ordered) {
-            const Digest base_u = key_inputs[u].combined_key(secret);
-            verdict_field(h_scc, key_inputs[u].instance_id);
-            h_scc.update(base_u.data(), base_u.size());
-        }
-        const Digest scc_digest = h_scc.digest();
-        for (const size_t u : comp) {
-            key_inputs[u].dep_keys.push_back(scc_digest);
-            sort_dedup_digests(key_inputs[u].dep_keys);
-            final_keys[u] = key_inputs[u].combined_key(secret);
-        }
-    }
+    const auto final_keys = ComputeVerdictKeys(secret, key_inputs, inst.callees_);
 
     InstanceVerdictCache next_cache;
     next_cache.slot_key = slot_key;

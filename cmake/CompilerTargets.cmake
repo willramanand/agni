@@ -268,7 +268,8 @@ target_sources(crux_codegen PRIVATE
   src/partition/method_resolution.cc
   src/partition/reach_edges.cc
   src/partition/reachability.cc
-  src/partition/substitution.cc)
+  src/partition/substitution.cc
+  src/partition/verdict_dependencies.cc)
 target_include_directories(crux_codegen PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(crux_codegen PUBLIC crux_frontend crux_noop ${CMAKE_DL_LIBS})
 target_compile_options(crux_codegen PRIVATE -Wall -Wextra -Wconversion -Wshadow)
