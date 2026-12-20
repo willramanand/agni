@@ -4,6 +4,7 @@
 #include "base/origin_work.h"
 #include "borrow/check.h"
 #include "diagnostic_rules.hpp"
+#include "diagnostics/recovery.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -24,6 +25,13 @@
 
 namespace crux::async_internal {
 
+void Transform::record_stop(Diagnostic&& diagnostic) {
+    RecordFailure(source, std::move(diagnostic));
+    bail_ = BailKind::kStop;
+}
+void Transform::fail_nonthrowing(std::string code, std::string message, Span span) {
+    record_stop(Diagnostic{std::move(code), std::move(message), span, source.locate(span)});
+}
 void Transform::slot(int symbol, const std::string& name, const Type& type) {
     if ((symbol >= 0 || symbol <= -2) && seen.insert(symbol).second) {
         frame.push_back({symbol, {name, type}});
@@ -54,27 +62,32 @@ void Transform::retain(const std::string& name, const Type& type, int symbol) {
 }
 void Transform::check_suspension_site(Span span, const Type& op_type, const std::string& label,
                            const char* construct) {
+    if (aborted()) {
+        return;
+    }
     if (!guard_bindings.empty()) {
         const auto& g = guard_bindings.front();
         std::string shown = g.name.starts_with('$') ? "temporary" : g.name;
         const std::string help_name = g.name.starts_with('$') ? "this value" : g.name;
         shown += ": " + display_diagnostic_type(program, g.type);
-        source.fail(diagnostic_rules::error(
+        record_stop(diagnostic_rules::error(
             source, diagnostic_rules::not_across_await, span,
             "`" + shown + "` cannot be held across `" + construct + "` (`" + g.guard_type +
                 "` is marked `@task::not_across_await`)",
             construct,
             "Drop or end the scope of `" + help_name + "` before the `" + construct + "`."));
+        return;
     }
     if (auto guard = not_across_await_type(program, op_type); !guard.empty()) {
         const std::string shown = "temporary: " + display_diagnostic_type(program, op_type);
-        source.fail(diagnostic_rules::error(
+        record_stop(diagnostic_rules::error(
             source, diagnostic_rules::not_across_await, span,
             "`" + shown + "` cannot be held across `" + construct + "` (`" + guard +
                 "` is marked `@task::not_across_await`)",
             construct,
             std::string("Do not pass `@task::not_across_await` values into a suspended `") +
                 construct + "`."));
+        return;
     }
     retain(label, op_type);
     if (conflict) {
@@ -84,17 +97,21 @@ void Transform::check_suspension_site(Span span, const Type& op_type, const std:
         const auto promise = marker == ThreadMarker::Transfer ? "Transfer" : "Share";
         const auto policy =
             marker == ThreadMarker::Transfer ? "@task::local" : "@task::no_share";
-        source.fail("E0865",
-                    "`" + shown + "` is kept across `await` in an operation that promises " +
-                        promise + ". End its scope before suspension or mark the async fn `" +
-                        policy + "`",
-                    span);
+        fail_nonthrowing("E0865",
+                         "`" + shown + "` is kept across `await` in an operation that promises " +
+                             promise + ". End its scope before suspension or mark the async fn `" +
+                             policy + "`",
+                         span);
+        return;
     }
 }
 void Transform::check_child(const Expr& e) {
     check_suspension_site(e.span, e.args[0]->type, "awaited operation", "await");
 }
 void Transform::collect(const Stmt& st, bool arm_scope) {
+    if (aborted()) {
+        return;
+    }
     const auto outer = conflict;
     const size_t outer_scope = guard_scope_depth;
     const int outer_branch = guard_branch_depth;
@@ -131,8 +148,14 @@ void Transform::collect(const Stmt& st, bool arm_scope) {
         if (st.async_let) {
             if (st.expr) {
                 collect(*st.expr);
+                if (aborted()) {
+                    return;
+                }
             }
             check_suspension_site(st.span, st.type, st.name, "async let");
+            if (aborted()) {
+                return;
+            }
             if (st.symbol >= 0) {
                 async_let_stmts.emplace(st.symbol, &st);
                 async_let_order.push_back(&st);
@@ -247,6 +270,9 @@ void Transform::collect(const Stmt& st, bool arm_scope) {
     }
 }
 void Transform::collect(const Expr& e) {
+    if (aborted()) {
+        return;
+    }
     if (e.kind == Expr::Binary && (e.text == "&&" || e.text == "||" || e.text == "??") &&
         e.args.size() == 2) {
         if (e.args[0]) {
@@ -275,6 +301,9 @@ void Transform::collect(const Expr& e) {
     // A checker temporary dies with its statement, which never spans a suspension.
     if (e.kind == Expr::Await) {
         check_child(e);
+        if (aborted()) {
+            return;
+        }
     }
     const bool is_async_let_await =
         e.kind == Expr::Await && !e.args.empty() && e.args[0] &&
@@ -325,8 +354,12 @@ void Transform::check_suspensions(OriginCounters counters) {
     next = top + 1;
     std::vector<S> before;
     statement(f.body, before);
+    if (aborted()) {
+        return;
+    }
     if (!f.partial_moves.empty() && awaits > 0) {
         refuse("moving a field out of a local (a partial move)", f.span);
+        return;
     }
     if (awaits) {
         transfer = thread_marker(program, f.async_op->type, ThreadMarker::Transfer);
@@ -339,6 +372,9 @@ void Transform::check_suspensions(OriginCounters counters) {
         }
     }
     collect(*f.body);
+    if (aborted()) {
+        return;
+    }
     // A syntactic move to the left of a nested await executes only after
     // resumption. Check the pending set on the normalized body, even for
     // operations whose only cancellation point is their unpolled state.
@@ -350,6 +386,9 @@ void Transform::check_suspensions(OriginCounters counters) {
 }
 void Transform::run(OriginCounters counters) {
     check_suspensions(counters);
+    if (aborted()) {
+        return;
+    }
     auto& op = *f.async_op;
     op.async_states = awaits;
     op.fields.clear();

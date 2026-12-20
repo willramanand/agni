@@ -33,8 +33,8 @@ auto MissingRequirementDiagnostic(const Source& source, const Interface& interfa
 // DF.3b (D124): a plain `type X;` is owned in every conformance (generic bodies
 // store `T.X` freely); only `ref type X;` admits a borrowed type (reference,
 // view, ref struct).
-void CheckAssociatedOwnership(Source& source, const Interface& interface, const std::string& name, const Type& resolved,
-                              Span span)
+auto CheckAssociatedOwnership(Source& source, const Interface& interface, const std::string& name, const Type& resolved,
+                              Span span) -> SemaBailKind
 {
     for (const auto& a : interface.types)
     {
@@ -47,22 +47,26 @@ void CheckAssociatedOwnership(Source& source, const Interface& interface, const 
             message += ";`), so it cannot be borrowed; declare `ref type ";
             message += name;
             message += ";` in the interface";
-            diagnostic_rules::fail(source, diagnostic_rules::borrow_associated_type, span, std::move(message),
-                                   "define-associated-type",
-                                   "Use an owned type or declare a `ref type` in the interface.", name);
+            auto d = diagnostic_rules::error(
+                source, diagnostic_rules::borrow_associated_type, span, std::move(message),
+                "define-associated-type", "Use an owned type or declare a `ref type` in the interface.");
+            d.facts->place = name;
+            return RecordStop(source, std::move(d));
         }
     }
+    return SemaBailKind::kNone;
 }
 // R5c.1 slice 3 (D-C294): resolve a conditional conformance's head bounds and
 // record them per template parameter; interface bounds only (a marker / closure
 // condition is E0901).
-void RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>& statementGenerics,
-                        const Interface* interface, const std::string& key, const std::string& arguments)
+auto RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>& statementGenerics,
+                        const Interface* interface, const std::string& key,
+                        const std::string& arguments) -> SemaBailKind
 {
     const std::pair<const Interface*, std::string> slot{interface, key};
     if (statementGenerics.empty())
     {
-        return;
+        return SemaBailKind::kNone;
     }
     ResolveBounds(program, unit, statementGenerics, BoundSite::kType);
     Program::ConformanceConditions conditions;
@@ -72,10 +76,10 @@ void RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>&
         if (p.copy_bound || p.plain_bound || p.share_bound || p.transfer_bound || p.reload_safe_bound ||
             p.record_bound || p.enum_bound || p.fn_signature || (p.linear_bound && !p.linear))
         {
-            unit.source->fail("E0901",
-                              "a conditional conformance bound is an interface; marker and "
-                              "closure bounds are not implemented here",
-                              p.span);
+            return FailNonThrowing(*unit.source, "E0901",
+                                   "a conditional conformance bound is an interface; marker and "
+                                   "closure bounds are not implemented here",
+                                   p.span);
         }
         std::vector<Program::ConformanceBound> bounds;
         bounds.reserve(p.interfaces.size());
@@ -86,6 +90,7 @@ void RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>&
         conditions.push_back(std::move(bounds));
     }
     program.conformance_conditions[slot][arguments] = std::move(conditions);
+    return SemaBailKind::kNone;
 }
 // R5c.1 slice 2 review: a bounded member `fn Owner<T: B>.m` answers only
 // instances meeting its bounds, but a conformance's method serves every
@@ -93,8 +98,8 @@ void RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>&
 // (D-C294): it may serve a conditional conformance whose head names each of its
 // bounds (`Box<T: ops::Eq> impl ops::Eq;`), as then only instances meeting them
 // conform; otherwise E0419 with that spelling.
-void CheckRequirementBounds(Source& source, const std::string& path, const Function& f,
-                            const std::vector<GenericParam>& statementGenerics)
+auto CheckRequirementBounds(Source& source, const std::string& path, const Function& f,
+                            const std::vector<GenericParam>& statementGenerics) -> SemaBailKind
 {
     for (size_t i = 0; i < f.owner_bounds.size() && i < f.generics.size(); ++i)
     {
@@ -163,23 +168,26 @@ void CheckRequirementBounds(Source& source, const std::string& path, const Funct
         message += "> impl ";
         message += path;
         message += ";`";
-        source.fail("E0419", std::move(message), f.span);
+        return FailNonThrowing(source, "E0419", std::move(message), f.span);
     }
+    return SemaBailKind::kNone;
 }
 // c7 slice 5 (spec 11 Operators, D737): an operator method cannot declare
 // `fails` (it may trap like built-in arithmetic); E0413 with that reason
 // instead of the bare signature mismatch. `async` fns are not parsed yet (E0901
 // at the declaration).
-void CheckOperatorResult(const Program& program, Source& source, const Interface& interface, const Function& f)
+auto CheckOperatorResult(const Program& program, Source& source, const Interface& interface,
+                         const Function& f) -> SemaBailKind
 {
     if (f.result.form == Type::Result && program.operator_role(&interface) != LangItem::Count)
     {
-        source.fail("E0413",
-                    "operator method '" + f.name.substr(f.name.rfind('.') + 1) +
-                        "' cannot declare `fails` (spec 11 Operators: operator methods "
-                        "may trap like built-in arithmetic, not fail)",
-                    f.span);
+        return FailNonThrowing(source, "E0413",
+                               "operator method '" + f.name.substr(f.name.rfind('.') + 1) +
+                                   "' cannot declare `fails` (spec 11 Operators: operator methods "
+                                   "may trap like built-in arithmetic, not fail)",
+                               f.span);
     }
+    return SemaBailKind::kNone;
 }
 
 } // namespace crux

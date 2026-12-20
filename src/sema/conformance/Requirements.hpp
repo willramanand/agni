@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "model/type.h"
+#include "sema/passes/declaration_recovery.h"
 #include "sema/passes/signatures.h"
 #include "source/span.h"
 
@@ -42,15 +43,22 @@ public:
     {
         return m_Parts;
     }
+    [[nodiscard]]
+    auto ResolveNonThrowing(Unit& unit, const Interface& interface, const Type& t, Span span) -> SemaBailKind;
     void Resolve(Unit& unit, const Interface& interface, const Type& t, Span span);
     [[nodiscard]]
     auto Matches(const Function& r, const Function& f, const RequirementBindings& c) const -> bool;
+    [[nodiscard]]
+    auto MatchesNonThrowing(const Function& r, const Function& f, const RequirementBindings& c,
+                            SemaBailKind& bail) const -> bool;
 
 private:
     [[nodiscard]]
-    auto MatchesType(const Type& want, const Type& got, const RequirementBindings& c, Span span) const -> bool;
+    auto MatchesType(const Type& want, const Type& got, const RequirementBindings& c, Span span,
+                     SemaBailKind& bail) const -> bool;
     [[nodiscard]]
-    auto MatchesInScope(const Function& r, const Function& f, const RequirementBindings& c) const -> bool;
+    auto MatchesInScope(const Function& r, const Function& f, const RequirementBindings& c,
+                        SemaBailKind& bail) const -> bool;
     Program& m_Program;
     RequirementParts m_Parts;
     std::map<std::pair<const Interface*, const Type*>, uint64_t> m_Lengths;

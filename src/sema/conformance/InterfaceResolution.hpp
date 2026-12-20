@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "model/type.h"
+#include "sema/passes/declaration_recovery.h"
 #include "source/span.h"
 
 namespace crux
@@ -29,6 +30,7 @@ struct ResolvedInterface
     std::map<std::string, Type> m_Arguments;
     std::vector<Type> m_InstanceArguments;
     bool m_LocalArgument = false;
+    SemaBailKind m_Bail = SemaBailKind::kNone;
 };
 
 // Resolve Self only when a missing argument actually defaults to it.
@@ -36,8 +38,9 @@ struct ResolvedInterface
 auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span span,
                       const std::function<Type()>& selfType) -> ResolvedInterface;
 void CheckConformanceSafety(Source& source, bool unsafeMarker, const Interface& interface, Span span);
-void ClaimConformance(Program& program, Source& source, const Interface* interface, const std::string& key,
+[[nodiscard]]
+auto ClaimConformance(Program& program, Source& source, const Interface* interface, const std::string& key,
                       const std::vector<Type>& arguments, const Module& module, Span span, const std::string& path,
-                      const Type& target);
+                      const Type& target) -> SemaBailKind;
 
 } // namespace crux

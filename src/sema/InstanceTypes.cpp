@@ -66,6 +66,7 @@ Type substitute_instance_type(Program& program, const Type& parametric,
         {
             if (program.navigating)
             {
+                // Wave R6e: remove once unmigrated callers check non-throwing bailout
                 throw Poisoned{};
             }
             const auto* unit = ActiveCheckingUnit(program);

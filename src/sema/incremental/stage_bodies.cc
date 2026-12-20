@@ -51,6 +51,7 @@ std::optional<StagedBodies> StageBodyChanges(
     item.source = std::make_unique<Source>(
         Source{old_unit.source->path, d.source_text, {}});
     std::vector<Token> new_tokens;
+    // Wave R6e: remove catch once syntax/source stop throwing
     try {
       item.source->validate();
       new_tokens = Lex(*item.source);

@@ -14,7 +14,6 @@
 
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
 #include "language/lang_items.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -66,7 +65,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
         auto& impl = module.statement_records[index];
         m_Recovery.Check(
             source, impl,
-            [&]
+            [&]() -> SemaBailKind
             {
                 const std::string path = impl.interface_type.name;
                 auto resolved = ResolveInterface(program, unit, impl.interface_type, impl.interface_span,
@@ -74,6 +73,10 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                                                  {
                                                      return *impl.resolved_target;
                                                  });
+                if (resolved.m_Bail != SemaBailKind::kNone)
+                {
+                    return resolved.m_Bail;
+                }
                 Interface* interface = resolved.m_Interface;
                 CheckConformanceSafety(source, impl.unsafe_marker, *interface, impl.span);
                 Module* home = resolved.m_Home;
@@ -96,7 +99,8 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                 if (!is_builtin_generic && structure == program.structures->end() &&
                     !IsStatementMethodTarget(program, target))
                 {
-                    source.fail("E0901", "impls for this kind of type are not implemented", impl.target_span);
+                    return FailNonThrowing(source, "E0901", "impls for this kind of type are not implemented",
+                                           impl.target_span);
                 }
                 // A primitive or built-in optional has no defining module: only the
                 // interface's module may impl for it (D570; spec 11 coherence).
@@ -124,14 +128,15 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                 // in I's arguments (`f32 impl Mul<Vec3>;` lives in Vec3's module).
                 if (foreign && home != &module && !local_argument)
                 {
-                    source.fail("E0415",
-                                "conformance " + what +
-                                    " must be in the module defining one of its parts: "
-                                    "the interface (" +
-                                    home->name + ")" + (primitive ? "" : ", the type (" + type_module + ")") +
-                                    " or a type in the interface's arguments" +
-                                    (primitive ? "; a primitive has no module" : ""),
-                                impl.span);
+                    return FailNonThrowing(source, "E0415",
+                                           "conformance " + what +
+                                               " must be in the module defining one of its parts: "
+                                               "the interface (" +
+                                               home->name + ")" +
+                                               (primitive ? "" : ", the type (" + type_module + ")") +
+                                               " or a type in the interface's arguments" +
+                                               (primitive ? "; a primitive has no module" : ""),
+                                           impl.span);
                 }
                 // The parser names each method after the written target; only the bare
                 // local type name, or a module path to a foreign type, finds its type in
@@ -139,29 +144,29 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                 // poisons the methods quietly).
                 if (primitive && !is_builtin_generic && impl.target.name != target.name)
                 {
-                    source.fail("E0111",
-                                "conformance through an alias is not supported; name the "
-                                "primitive '" +
-                                    display_type(target) + "'",
-                                impl.target_span);
+                    return FailNonThrowing(source, "E0111",
+                                           "conformance through an alias is not supported; name the "
+                                           "primitive '" +
+                                               display_type(target) + "'",
+                                           impl.target_span);
                 }
                 if (foreign && !primitive && !NamesForeignType(program, unit, impl.target.name, type_name, type_module))
                 {
-                    source.fail("E0111",
-                                "conformance through an alias is not supported; name the type "
-                                "by its module path",
-                                impl.target_span);
+                    return FailNonThrowing(source, "E0111",
+                                           "conformance through an alias is not supported; name the type "
+                                           "by its module path",
+                                           impl.target_span);
                 }
                 const auto key = ConformanceKey(program, target); // D479: template's name
                 if (!foreign && module.name + '.' + impl.target.name != key)
                 {
-                    source.fail("E0111",
-                                std::string(impl.target.name.find('.') != std::string::npos
-                                                ? "conformance through a qualified path"
-                                                : "conformance through an alias") +
-                                    " is not supported; name the struct '" +
-                                    target.name.substr(module.name.size() + 1) + "'",
-                                impl.target_span);
+                    return FailNonThrowing(source, "E0111",
+                                           std::string(impl.target.name.find('.') != std::string::npos
+                                                           ? "conformance through a qualified path"
+                                                           : "conformance through an alias") +
+                                               " is not supported; name the struct '" +
+                                               target.name.substr(module.name.size() + 1) + "'",
+                                           impl.target_span);
                 }
                 const std::string target_key = is_option   ? std::string("Option")
                                                : is_result ? std::string("Result")
@@ -169,10 +174,17 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                 auto& lists = m_Declared[{instance, target_key}];
                 if (std::ranges::find(lists, instance_arguments) != lists.end())
                 {
-                    source.fail("E0418", "interface " + path + " is already implemented for " + display_type(target),
-                                impl.span);
+                    return FailNonThrowing(source, "E0418",
+                                           "interface " + path + " is already implemented for " + display_type(target),
+                                           impl.span);
                 }
-                ClaimConformance(program, source, interface, key, instance_arguments, module, impl.span, path, target);
+                if (const auto bail =
+                        ClaimConformance(program, source, interface, key, instance_arguments, module, impl.span, path,
+                                         target);
+                    bail != SemaBailKind::kNone)
+                {
+                    return bail;
+                }
                 // IS1 A6 slice 3: the conformance_methods args text
                 // (check_conformances').
                 std::string arguments_text;
@@ -191,7 +203,12 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                 {
                     program.root_conformances.emplace(interface, key);
                 }
-                RegisterConditions(program, unit, impl.statement_generics, interface, key, arguments_text);
+                if (const auto bail =
+                        RegisterConditions(program, unit, impl.statement_generics, interface, key, arguments_text);
+                    bail != SemaBailKind::kNone)
+                {
+                    return bail;
+                }
                 std::optional<TypeParameters> stmt_scope;
                 if (!impl.statement_generics.empty())
                 {
@@ -207,27 +224,39 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                     }
                     if (!required)
                     {
-                        source.fail("E0413", "'" + a.name + "' is not an associated type of " + path, a.span);
+                        return FailNonThrowing(source, "E0413", "'" + a.name + "' is not an associated type of " + path,
+                                               a.span);
                     }
                     auto assoc_type = ResolveType(program, unit, *a.type, a.span);
                     a.resolved = assoc_type;
                     if (!c.m_Types.emplace(a.name, assoc_type).second)
                     {
-                        source.fail("E0101", "duplicate associated type '" + a.name + "'", a.span);
+                        return FailNonThrowing(source, "E0101", "duplicate associated type '" + a.name + "'", a.span);
                     }
-                    CheckAssociatedOwnership(source, *interface, a.name, assoc_type, a.span);
+                    if (const auto bail = CheckAssociatedOwnership(source, *interface, a.name, assoc_type, a.span);
+                        bail != SemaBailKind::kNone)
+                    {
+                        return bail;
+                    }
                     m_AssociatedChecks.Enqueue({&unit, owner, interface, a.name, assoc_type, a.span});
                 }
                 for (const auto& r : interface->types)
                 {
                     if (!c.m_Types.contains(r.name))
                     {
-                        source.fail(MissingRequirementDiagnostic(
-                            source, *interface, impl.target.name.str(), MissingRequirement::Kind::AssocType, r.name,
-                            what + " is missing associated type '" + r.name + "'", impl.span));
+                        return RecordStop(source, MissingRequirementDiagnostic(
+                                                      source, *interface, impl.target.name.str(),
+                                                      MissingRequirement::Kind::AssocType, r.name,
+                                                      what + " is missing associated type '" + r.name + "'",
+                                                      impl.span));
                     }
                 }
-                m_Constants.Check(program, unit, owner, *interface, impl.target.name.str(), key, what, impl.span);
+                if (const auto bail = m_Constants.CheckNonThrowing(program, unit, owner, *interface,
+                                                                   impl.target.name.str(), key, what, impl.span);
+                    bail != SemaBailKind::kNone)
+                {
+                    return bail;
+                }
                 // D475: `T.Name` maps through this once a generic instance binds T.
                 if (&unit == program.units[0].get() && !program.associated_types.contains({interface, target_key}))
                 {
@@ -271,12 +300,25 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                         std::string message = "'" + method;
                         message += "' is not a requirement of ";
                         message += path;
-                        source.fail("E0413", std::move(message), f.span);
+                        return FailNonThrowing(source, "E0413", std::move(message), f.span);
                     }
-                    CheckOperatorResult(program, source, *interface, f);
-                    CheckRequirementBounds(source, path, f, impl.statement_generics);
+                    if (const auto bail = CheckOperatorResult(program, source, *interface, f);
+                        bail != SemaBailKind::kNone)
+                    {
+                        return bail;
+                    }
+                    if (const auto bail = CheckRequirementBounds(source, path, f, impl.statement_generics);
+                        bail != SemaBailKind::kNone)
+                    {
+                        return bail;
+                    }
                     CheckLendingImplementation(source, *c.m_Interface, *r, f);
-                    bool same = m_Requirements.Matches(*r, f, c);
+                    SemaBailKind match_bail = SemaBailKind::kNone;
+                    bool same = m_Requirements.MatchesNonThrowing(*r, f, c, match_bail);
+                    if (match_bail != SemaBailKind::kNone)
+                    {
+                        return match_bail;
+                    }
                     if (!same)
                     {
                         std::string message = "'" + method;
@@ -285,7 +327,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                         message += " requires (after Self = ";
                         message += display_type(target);
                         message += ')';
-                        source.fail("E0413", std::move(message), f.span);
+                        return FailNonThrowing(source, "E0413", std::move(message), f.span);
                     }
                     if (exposed && !f.public_symbol)
                     {
@@ -293,7 +335,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                         message += "' implements public interface ";
                         message += path;
                         message += " for a public type, so it must be 'pub'";
-                        source.fail("E0417", std::move(message), f.span);
+                        return FailNonThrowing(source, "E0417", std::move(message), f.span);
                     }
                     // IS1 A6 slice 3: bound dispatch reaches a statement's method by key
                     // (a qualified member has no `T.m` link name).
@@ -332,9 +374,10 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                             }
                             continue;
                         }
-                        source.fail(MissingRequirementDiagnostic(
-                            source, *interface, impl.target.name.str(), MissingRequirement::Kind::Method, r.name,
-                            what + " is missing method '" + r.name + "'", impl.span));
+                        return RecordStop(source, MissingRequirementDiagnostic(
+                                                      source, *interface, impl.target.name.str(),
+                                                      MissingRequirement::Kind::Method, r.name,
+                                                      what + " is missing method '" + r.name + "'", impl.span));
                     }
                 }
                 program.associated_types[{interface, target_key}] = c.m_Types;
@@ -343,6 +386,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                     const std::string with_args = std::string(target_key).append(1, '|').append(arguments_text);
                     program.associated_types[{interface, with_args}] = c.m_Types;
                 }
+                return SemaBailKind::kNone;
             });
     }
 }
@@ -391,14 +435,31 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
         }
         m_Recovery.Enter(
             source, f,
-            [&]
+            [&]() -> SemaBailKind
             {
+                SemaBailKind self_bail = SemaBailKind::kNone;
                 auto resolved =
                     ResolveInterface(program, unit, *f.conformance_qualifier, f.span,
-                                     [&]
+                                     [&]() -> Type
                                      {
-                                         return ResolveConformanceTarget(program, unit, *f.receiver_path, f.span);
+                                         auto target =
+                                             ResolveConformanceTargetNonThrowing(program, unit, *f.receiver_path,
+                                                                                 f.span);
+                                         if (!target)
+                                         {
+                                             self_bail = target.error();
+                                             return {};
+                                         }
+                                         return std::move(*target);
                                      });
+                if (self_bail != SemaBailKind::kNone)
+                {
+                    return self_bail;
+                }
+                if (resolved.m_Bail != SemaBailKind::kNone)
+                {
+                    return resolved.m_Bail;
+                }
                 std::string arguments;
                 for (const auto& a : resolved.m_InstanceArguments)
                 {
@@ -406,6 +467,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 }
                 const auto dot = f.name.rfind('.');
                 qualified[{f.name.substr(0, dot), resolved.m_Interface, arguments, f.name.substr(dot + 1)}] = &f;
+                return SemaBailKind::kNone;
             });
     }
     std::vector<ListConformance> list;
@@ -429,12 +491,12 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
         };
         m_Recovery.Check(
             source, decl,
-            [&]
+            [&]() -> SemaBailKind
             {
                 const std::string path = decl.interface_type.name;
                 if (decl.negated || IsMarkerOverride(unit, decl))
                 {
-                    return; // H4.1 / LC3 / LC6: capability override or opt-out
+                    return SemaBailKind::kNone; // H4.1 / LC3 / LC6: capability override or opt-out
                 }
                 resolving = true;
                 // is1-c3b: `struct Wrap<T> impl Tag<T>` / `enum E<T> impl I<T>` -> the
@@ -455,6 +517,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                                            : FindDeprecation(module.structures[*decl.owner].annotations).has_value();
                 }
                 const DeprecatedSuppressGuard owner_dep(owner_deprecated);
+                SemaBailKind self_bail = SemaBailKind::kNone;
                 auto resolved = [&]
                 {
                     std::optional<TypeParameters> scope;
@@ -463,25 +526,51 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                         scope.emplace(program, *generics);
                     }
                     return ResolveInterface(program, unit, decl.interface_type, decl.interface_span,
-                                            [&]
+                                            [&]() -> Type
                                             {
-                                                return ResolveConformanceTarget(program, unit, decl.target,
-                                                                                decl.target_span);
+                                                auto res = ResolveConformanceTargetNonThrowing(
+                                                    program, unit, decl.target, decl.target_span);
+                                                if (!res)
+                                                {
+                                                    self_bail = res.error();
+                                                    return {};
+                                                }
+                                                return std::move(*res);
                                             });
                 }();
+                if (self_bail != SemaBailKind::kNone)
+                {
+                    return self_bail;
+                }
+                if (resolved.m_Bail != SemaBailKind::kNone)
+                {
+                    return resolved.m_Bail;
+                }
                 resolving = false;
                 CheckConformanceSafety(source, decl.unsafe_marker, *resolved.m_Interface, decl.span);
-                decl.resolved_target = ResolveConformanceTarget(program, unit, decl.target, decl.target_span);
+                auto resolved_target =
+                    ResolveConformanceTargetNonThrowing(program, unit, decl.target, decl.target_span);
+                if (!resolved_target)
+                {
+                    return resolved_target.error();
+                }
+                decl.resolved_target = std::move(*resolved_target);
                 const auto& target = *decl.resolved_target;
                 auto& lists = m_Declared[{resolved.m_Instance, target.name.str()}];
                 if (std::ranges::find(lists, resolved.m_InstanceArguments) != lists.end())
                 {
-                    source.fail("E0418", "interface " + path + " is already declared for " + display_type(target),
-                                decl.span);
+                    return FailNonThrowing(source, "E0418",
+                                           "interface " + path + " is already declared for " + display_type(target),
+                                           decl.span);
                 }
                 const auto key = ConformanceKey(program, target); // D479: template's name
-                ClaimConformance(program, source, resolved.m_Interface, key, resolved.m_InstanceArguments, module,
-                                 decl.span, path, target);
+                if (const auto bail =
+                        ClaimConformance(program, source, resolved.m_Interface, key, resolved.m_InstanceArguments,
+                                         module, decl.span, path, target);
+                    bail != SemaBailKind::kNone)
+                {
+                    return bail;
+                }
                 lists.push_back(resolved.m_InstanceArguments);
                 if (program.conformances.emplace(resolved.m_Interface, key).second && &unit == program.units[0].get())
                 {
@@ -492,9 +581,16 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 {
                     arguments += display_type(a) + ',';
                 }
-                RegisterConditions(program, unit, decl.statement_generics, resolved.m_Interface, key, arguments);
+                if (const auto bail =
+                        RegisterConditions(program, unit, decl.statement_generics, resolved.m_Interface, key,
+                                           arguments);
+                    bail != SemaBailKind::kNone)
+                {
+                    return bail;
+                }
                 RequirementBindings c{resolved.m_Owner, &target, {}, resolved.m_Interface, resolved.m_Arguments};
                 list.push_back({&decl, std::move(resolved), std::move(c), key, arguments});
+                return SemaBailKind::kNone;
             });
         note_failure();
     }
@@ -512,16 +608,32 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
         }
         m_Recovery.Check(
             source, d,
-            [&]
+            [&]() -> SemaBailKind
             {
                 std::optional<ResolvedInterface> qualifier;
                 if (d.interface)
                 {
+                    SemaBailKind self_bail = SemaBailKind::kNone;
                     qualifier = ResolveInterface(program, unit, *d.interface, d.span,
-                                                 [&]
+                                                 [&]() -> Type
                                                  {
-                                                     return ResolveConformanceTarget(program, unit, d.owner, d.span);
+                                                     auto res = ResolveConformanceTargetNonThrowing(
+                                                         program, unit, d.owner, d.span);
+                                                     if (!res)
+                                                     {
+                                                         self_bail = res.error();
+                                                         return {};
+                                                     }
+                                                     return std::move(*res);
                                                  });
+                    if (self_bail != SemaBailKind::kNone)
+                    {
+                        return self_bail;
+                    }
+                    if (qualifier->m_Bail != SemaBailKind::kNone)
+                    {
+                        return qualifier->m_Bail;
+                    }
                 }
                 std::vector<ListConformance*> found;
                 for (auto& entry : list)
@@ -543,16 +655,16 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 }
                 if (found.empty() && failed_targets.contains(d.owner.name.str()))
                 {
-                    throw Poisoned{};
+                    return SemaBailKind::kPoisoned;
                 }
                 if (found.empty())
                 {
-                    source.fail("E0413",
-                                "'" + d.name + "' is not an associated type of " +
-                                    (qualifier ? "interface " + d.interface->name.str() + " as declared for " +
-                                                     d.owner.name.str()
-                                               : "any interface " + d.owner.name.str() + " declares"),
-                                d.span);
+                    return FailNonThrowing(source, "E0413",
+                                           "'" + d.name + "' is not an associated type of " +
+                                               (qualifier ? "interface " + d.interface->name.str() +
+                                                                " as declared for " + d.owner.name.str()
+                                                          : "any interface " + d.owner.name.str() + " declares"),
+                                           d.span);
                 }
                 // c7 slice 4 (D736): `std::ops` Index + IndexMut with the same `Idx`
                 // share one `type T.Output = X;` (IndexMut's place is the Index one, so
@@ -581,12 +693,13 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 }
                 if (found.size() > 1)
                 {
-                    source.fail("E0416",
-                                "associated type '" + d.name +
-                                    "' is declared by several "
-                                    "conformances of " +
-                                    d.owner.name.str() + "; qualify: type " + d.owner.name.str() + ".I<A>." + d.name,
-                                d.span);
+                    return FailNonThrowing(source, "E0416",
+                                           "associated type '" + d.name +
+                                               "' is declared by several "
+                                               "conformances of " +
+                                               d.owner.name.str() + "; qualify: type " + d.owner.name.str() +
+                                               ".I<A>." + d.name,
+                                           d.span);
                 }
                 auto& entry = *found.front();
                 if (!entry.m_Interface.m_Interface->types.empty() &&
@@ -596,10 +709,10 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                                              return a.name == d.name;
                                          }))
                 {
-                    source.fail("E0413",
-                                "'" + d.name + "' is not an associated type of " +
-                                    entry.m_Declaration->interface_type.name.str(),
-                                d.span);
+                    return FailNonThrowing(source, "E0413",
+                                           "'" + d.name + "' is not an associated type of " +
+                                               entry.m_Declaration->interface_type.name.str(),
+                                           d.span);
                 }
                 Module* home = nullptr;
                 auto [structure, enumeration] = FindTemplate(program, unit, d.owner.name.str(), &home);
@@ -613,13 +726,19 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 if (!entry.m_Bindings.m_Types.emplace(d.name, *d.resolved).second ||
                     (partner && !partner->m_Bindings.m_Types.emplace(d.name, *d.resolved).second))
                 {
-                    source.fail("E0101", "duplicate associated type '" + d.name + "'", d.span);
+                    return FailNonThrowing(source, "E0101", "duplicate associated type '" + d.name + "'", d.span);
                 }
                 // After the emplace: a refused type still answers `Self.Name` (no
                 // cascade).
-                CheckAssociatedOwnership(source, *entry.m_Interface.m_Interface, d.name, *d.resolved, d.span);
+                if (const auto bail = CheckAssociatedOwnership(source, *entry.m_Interface.m_Interface, d.name,
+                                                               *d.resolved, d.span);
+                    bail != SemaBailKind::kNone)
+                {
+                    return bail;
+                }
                 m_AssociatedChecks.Enqueue(
                     {&unit, entry.m_Interface.m_Owner, entry.m_Interface.m_Interface, d.name, *d.resolved, d.span});
+                return SemaBailKind::kNone;
             });
         if (d.poisoned)
         {
@@ -635,18 +754,18 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
         }
         m_Recovery.Check(
             source, decl,
-            [&]
+            [&]() -> SemaBailKind
             {
                 Interface& interface = *entry.m_Interface.m_Interface;
                 const auto& target = *decl.resolved_target;
                 const std::string path = decl.interface_type.name;
-                auto requirement_site = [&](Diagnostic d, Span span, const char* what)
+                auto requirement_site = [&](Diagnostic d, Span span, const char* what) -> SemaBailKind
                 {
                     if (entry.m_Interface.m_Owner)
                     {
                         d.related.push_back({entry.m_Interface.m_Owner->source->locate(span), what});
                     }
-                    source.fail(std::move(d));
+                    return RecordStop(source, std::move(d));
                 };
                 // This conformance owns its qualified members even when a check below
                 // fails first: no follow-on "not a requirement" E0413 for them (cascade).
@@ -663,7 +782,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                     if (!entry.m_Bindings.m_Types.contains(r.name) &&
                         !failed_definitions.contains({decl.target.name.str(), r.name}))
                     {
-                        requirement_site(
+                        return requirement_site(
                             MissingRequirementDiagnostic(
                                 source, interface, decl.target.name.str(), MissingRequirement::Kind::AssocType, r.name,
                                 display_type(target) + " impl " + path + " is missing associated type '" + r.name +
@@ -672,8 +791,14 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                             r.span, "associated type declared here");
                     }
                 }
-                m_Constants.Check(program, unit, entry.m_Interface.m_Owner, interface, decl.target.name.str(),
-                                  entry.m_Key, display_type(target) + " impl " + path, decl.span);
+                if (const auto bail =
+                        m_Constants.CheckNonThrowing(program, unit, entry.m_Interface.m_Owner, interface,
+                                                     decl.target.name.str(), entry.m_Key,
+                                                     display_type(target) + " impl " + path, decl.span);
+                    bail != SemaBailKind::kNone)
+                {
+                    return bail;
+                }
                 // Keyed by the template for a generic target (project_associated maps
                 // it).
                 if (&unit == program.units[0].get() && !program.associated_types.contains({&interface, entry.m_Key}))
@@ -744,12 +869,13 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                             {
                                 if (o.name == r.name && o.default_template)
                                 {
-                                    source.fail("E0416",
-                                                "'" + r.name + "' has colliding default implementations from " + path +
-                                                    " and " + other.m_Declaration->interface_type.name.str() + " for " +
-                                                    display_type(target) + "; implement `fn " + decl.target.name.str() +
-                                                    '.' + r.name + "` or qualified members explicitly",
-                                                decl.span);
+                                    return FailNonThrowing(
+                                        source, "E0416",
+                                        "'" + r.name + "' has colliding default implementations from " + path +
+                                            " and " + other.m_Declaration->interface_type.name.str() + " for " +
+                                            display_type(target) + "; implement `fn " + decl.target.name.str() + '.' +
+                                            r.name + "` or qualified members explicitly",
+                                        decl.span);
                                 }
                             }
                         }
@@ -789,22 +915,36 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                     }
                     if (!f)
                     {
-                        requirement_site(MissingRequirementDiagnostic(
-                                             source, interface, decl.target.name.str(),
-                                             MissingRequirement::Kind::Method, r.name,
-                                             display_type(target) + " impl " + path + " is missing method '" + r.name +
-                                                 "'; define `fn " + decl.target.name.str() + '.' + r.name + "`",
-                                             decl.span),
-                                         r.span, "requirement declared here");
+                        return requirement_site(
+                            MissingRequirementDiagnostic(
+                                source, interface, decl.target.name.str(), MissingRequirement::Kind::Method, r.name,
+                                display_type(target) + " impl " + path + " is missing method '" + r.name +
+                                    "'; define `fn " + decl.target.name.str() + '.' + r.name + "`",
+                                decl.span),
+                            r.span, "requirement declared here");
                     }
                     if (f->poisoned)
                     {
-                        throw Poisoned{}; // its own error is reported
+                        return SemaBailKind::kPoisoned; // its own error is reported
                     }
-                    CheckOperatorResult(program, source, interface, *f);
-                    CheckRequirementBounds(source, path, *f, decl.statement_generics);
+                    if (const auto bail = CheckOperatorResult(program, source, interface, *f);
+                        bail != SemaBailKind::kNone)
+                    {
+                        return bail;
+                    }
+                    if (const auto bail = CheckRequirementBounds(source, path, *f, decl.statement_generics);
+                        bail != SemaBailKind::kNone)
+                    {
+                        return bail;
+                    }
                     CheckLendingImplementation(source, *entry.m_Bindings.m_Interface, r, *f);
-                    if (!m_Requirements.Matches(r, *f, entry.m_Bindings))
+                    SemaBailKind match_bail = SemaBailKind::kNone;
+                    const bool matched = m_Requirements.MatchesNonThrowing(r, *f, entry.m_Bindings, match_bail);
+                    if (match_bail != SemaBailKind::kNone)
+                    {
+                        return match_bail;
+                    }
+                    if (!matched)
                     {
                         // Another conformance of T requiring the same name: one method can
                         // not meet both (spec 11, E0416).
@@ -824,27 +964,28 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                             {
                                 if (o.name == r.name)
                                 {
-                                    source.fail("E0416",
-                                                "'" + r.name + "' is required by " + path + " and " +
-                                                    other.m_Declaration->interface_type.name.str() +
-                                                    " with incompatible signatures for " + display_type(target) +
-                                                    "; one method cannot meet both",
-                                                f->span);
+                                    return FailNonThrowing(
+                                        source, "E0416",
+                                        "'" + r.name + "' is required by " + path + " and " +
+                                            other.m_Declaration->interface_type.name.str() +
+                                            " with incompatible signatures for " + display_type(target) +
+                                            "; one method cannot meet both",
+                                        f->span);
                                 }
                             }
                         }
-                        requirement_site({"E0413",
-                                          "'" + r.name + "' does not match the signature " + path +
-                                              " requires (after Self = " + display_type(target) + ')',
-                                          f->span, source.locate(f->span)},
-                                         r.span, "requirement declared here");
+                        return requirement_site({"E0413",
+                                                 "'" + r.name + "' does not match the signature " + path +
+                                                     " requires (after Self = " + display_type(target) + ')',
+                                                 f->span, source.locate(f->span)},
+                                                r.span, "requirement declared here");
                     }
                     if (exposed && !f->public_symbol)
                     {
-                        source.fail("E0417",
-                                    "'" + r.name + "' implements public interface " + path +
-                                        " for a public type, so it must be 'pub'",
-                                    f->span);
+                        return FailNonThrowing(source, "E0417",
+                                               "'" + r.name + "' implements public interface " + path +
+                                                   " for a public type, so it must be 'pub'",
+                                               f->span);
                     }
                     program.conformance_methods[{&interface, entry.m_Key, entry.m_Arguments, r.name}] = {f, &module};
                     if (r.async_function)
@@ -858,6 +999,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                     const std::string with_args = entry.m_Key + '|' + entry.m_Arguments;
                     program.associated_types[{&interface, with_args}] = entry.m_Bindings.m_Types;
                 }
+                return SemaBailKind::kNone;
             });
     }
     for (const auto& [key, f] : qualified)
@@ -865,13 +1007,14 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
         if (!qualified_used.contains(f) && !failed_targets.contains(std::get<0>(key)))
         {
             m_Recovery.Enter(source, *f,
-                             [&]
+                             [&]() -> SemaBailKind
                              {
-                                 source.fail("E0413",
-                                             "'" + qualified_member_name(*f) +
-                                                 "' is not a requirement of a conformance of " + std::get<0>(key) +
-                                                 " (qualifier names no listed conformance)",
-                                             f->span);
+                                 return FailNonThrowing(source, "E0413",
+                                                        "'" + qualified_member_name(*f) +
+                                                            "' is not a requirement of a conformance of " +
+                                                            std::get<0>(key) +
+                                                            " (qualifier names no listed conformance)",
+                                                        f->span);
                              });
         }
     }

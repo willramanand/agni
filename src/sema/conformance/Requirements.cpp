@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "diagnostics/stop.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -91,32 +92,33 @@ static auto SpellsBareSelf(const Type& t) -> bool
 }
 // A requirement's written type: every non-Self part resolves, `Self.Name` names
 // one of the interface's associated types.
-void RequirementMatcher::Resolve(Unit& unit, const Interface& interface, const Type& t, Span span)
+auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interface, const Type& t,
+                                            Span span) -> SemaBailKind
 {
     if (!MentionsRequirementSelf(interface, t))
     {
         m_Parts.insert_or_assign({&interface, &t}, ResolveType(m_Program, unit, t, span));
-        return;
+        return SemaBailKind::kNone;
     }
     if (t.form == Type::Named)
     {
         if (t.name == "Self" || InterfaceParameter(interface, t))
         {
-            return;
+            return SemaBailKind::kNone;
         }
         if (t.args)
         { // R9 step 1: `Poll<Self.Output>` (args name associated
           // types)
             static_cast<void>(
                 ResolveSelfArgs(m_Program, unit, &interface, t, ScopedParameter(unit, interface.span, "Self"), span));
-            return;
+            return SemaBailKind::kNone;
         }
         const auto name = std::string(t.name).substr(5);
         for (const auto& a : interface.types)
         {
             if (a.name == name)
             {
-                return;
+                return SemaBailKind::kNone;
             }
         }
         if (name.ends_with(".Op"))
@@ -126,19 +128,22 @@ void RequirementMatcher::Resolve(Unit& unit, const Interface& interface, const T
             {
                 if (req.name == method && req.async_function)
                 {
-                    return;
+                    return SemaBailKind::kNone;
                 }
             }
         }
-        unit.source->fail("E0102", "interface has no associated type '" + name + "'", span);
+        return FailNonThrowing(*unit.source, "E0102", "interface has no associated type '" + name + "'", span);
     }
     if (t.form == Type::Tuple && t.params)
     {
         for (const auto& elem : *t.params)
         {
-            Resolve(unit, interface, elem, span);
+            if (const auto bail = ResolveNonThrowing(unit, interface, elem, span); bail != SemaBailKind::kNone)
+            {
+                return bail;
+            }
         }
-        return;
+        return SemaBailKind::kNone;
     }
     if (t.form == Type::Array)
     {
@@ -148,7 +153,7 @@ void RequirementMatcher::Resolve(Unit& unit, const Interface& interface, const T
         // stays E0901.
         if (SpellsBareSelf(*t.element))
         {
-            unit.source->fail("E0901", "arrays of Self in interfaces are not implemented", span);
+            return FailNonThrowing(*unit.source, "E0901", "arrays of Self in interfaces are not implemented", span);
         }
         if (t.length != Type::unsized && t.length_expr)
         {
@@ -157,17 +162,31 @@ void RequirementMatcher::Resolve(Unit& unit, const Interface& interface, const T
     }
     if (t.error)
     {
-        Resolve(unit, interface, *t.error, span);
+        if (const auto bail = ResolveNonThrowing(unit, interface, *t.error, span); bail != SemaBailKind::kNone)
+        {
+            return bail;
+        }
     }
     if (t.element)
     {
-        Resolve(unit, interface, *t.element, span);
+        return ResolveNonThrowing(unit, interface, *t.element, span);
+    }
+    return SemaBailKind::kNone;
+}
+void RequirementMatcher::Resolve(Unit& unit, const Interface& interface, const Type& t, Span span)
+{
+    if (ResolveNonThrowing(unit, interface, t, span) != SemaBailKind::kNone)
+    {
+#if defined(__cpp_exceptions)
+        // Commit 2 bridge for InterfaceSignatures.cpp (removed in Commit 3).
+        throw Stop{};
+#endif
     }
 }
 // Whether requirement type `want` (unresolved, in the interface's unit) is
 // `got` (resolved impl type) once Self / Self.Name are the impl's.
-auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const RequirementBindings& c, Span span) const
-    -> bool
+auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const RequirementBindings& c, Span span,
+                                     SemaBailKind& bail) const -> bool
 {
     if (!MentionsRequirementSelf(*c.m_Interface, want))
     {
@@ -227,8 +246,9 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
         auto found = c.m_Types.find(std::string(want.name).substr(5));
         if (found == c.m_Types.end())
         {
-            c.m_Owner->source->fail(
-                "E0102", "interface has no associated type '" + std::string(want.name).substr(5) + "'", span);
+            bail = FailNonThrowing(*c.m_Owner->source, "E0102",
+                                   "interface has no associated type '" + std::string(want.name).substr(5) + "'", span);
+            return false;
         }
         return got == found->second;
     }
@@ -240,7 +260,7 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
         }
         for (size_t i = 0; i < want.params->size(); ++i)
         {
-            if (!MatchesType((*want.params)[i], (*got.params)[i], c, span))
+            if (!MatchesType((*want.params)[i], (*got.params)[i], c, span, bail))
             {
                 return false;
             }
@@ -257,20 +277,35 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
                                               : FoldLength(m_Program, *c.m_Owner, *want.length_expr, nullptr);
         }
         return got.form == Type::Array && !got.length_expr && got.element && got.length == length &&
-               MatchesType(*want.element, *got.element, c, span);
+               MatchesType(*want.element, *got.element, c, span, bail);
     }
     if (want.form != got.form || !got.element)
     {
         return false;
     }
-    if (want.form == Type::Result && !MatchesType(*want.error, *got.error, c, span))
+    if (want.form == Type::Result && !MatchesType(*want.error, *got.error, c, span, bail))
     {
         return false;
     }
-    return MatchesType(*want.element, *got.element, c, span);
+    return MatchesType(*want.element, *got.element, c, span, bail);
 }
 auto RequirementMatcher::Matches(const Function& r, const Function& f, const RequirementBindings& c) const -> bool
 {
+    SemaBailKind bail = SemaBailKind::kNone;
+    const bool ok = MatchesNonThrowing(r, f, c, bail);
+    if (bail != SemaBailKind::kNone)
+    {
+#if defined(__cpp_exceptions)
+        // Wave R6e: remove once any external caller uses MatchesNonThrowing
+        throw Stop{};
+#endif
+    }
+    return ok;
+}
+auto RequirementMatcher::MatchesNonThrowing(const Function& r, const Function& f, const RequirementBindings& c,
+                                            SemaBailKind& bail) const -> bool
+{
+    bail = SemaBailKind::kNone;
     // The impl target and associated types were resolved in the owner's scope.
     // Match them in the method's scope, just as we would instantiate a generic
     // call. The declaration and method parameters already agree in spelling and
@@ -293,12 +328,12 @@ auto RequirementMatcher::Matches(const Function& r, const Function& f, const Req
         {
             type = SubstituteGeneric(m_Program, f, type, owner);
         }
-        return MatchesInScope(r, f, local);
+        return MatchesInScope(r, f, local, bail);
     }
-    return MatchesInScope(r, f, c);
+    return MatchesInScope(r, f, c, bail);
 }
-auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, const RequirementBindings& c) const
-    -> bool
+auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, const RequirementBindings& c,
+                                        SemaBailKind& bail) const -> bool
 {
     // A method's own type parameters (past the owner's, D476) must match the
     // requirement's: a generic `fn S.get<T>` cannot meet a non-generic
@@ -306,10 +341,18 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
     bool same = r.parameters.size() == f.parameters.size() &&
                 f.generics.size() - std::min(f.owner_generics, f.generics.size()) == r.generics.size() &&
                 r.unsafe_function == f.unsafe_function && r.async_function == f.async_function &&
-                MatchesType(r.result, f.result, c, r.span);
+                MatchesType(r.result, f.result, c, r.span, bail);
+    if (bail != SemaBailKind::kNone)
+    {
+        return false;
+    }
     for (size_t i = 0; same && i < f.parameters.size(); ++i)
     {
-        same = MatchesType(r.parameters[i].type, f.parameters[i].type, c, r.parameters[i].span);
+        same = MatchesType(r.parameters[i].type, f.parameters[i].type, c, r.parameters[i].span, bail);
+        if (bail != SemaBailKind::kNone)
+        {
+            return false;
+        }
     }
     // The returned borrow's source, explicit `from` or implicit (receiver, else
     // the one borrowed input), on the written types (Self never borrows). A

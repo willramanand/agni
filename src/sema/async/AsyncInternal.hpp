@@ -11,6 +11,7 @@
 #include "source/span.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -47,8 +48,14 @@ class Transform {
     std::unordered_map<int, const Stmt*> async_let_stmts;
     std::vector<const Stmt*> async_let_order;
 
+    enum class BailKind : uint8_t { kNone, kStop };
+    BailKind bail_ = BailKind::kNone;
+
+    void record_stop(Diagnostic&& diagnostic);
+    void fail_nonthrowing(std::string code, std::string message, Span span);
+
     // Lifting helpers (AsyncLifting.cpp).
-    [[noreturn]] void refuse(const std::string& what, Span span);
+    void refuse(const std::string& what, Span span);
     static E read(const Stmt& binding, Span span);
     void suspension(Stmt& st, std::vector<S>& before);
     S local(const std::string& name, E value);
@@ -99,6 +106,9 @@ class Transform {
   public:
     Transform(Program& program, Source& source, Function& f)
         : program(program), source(source), f(f) {}
+    bool aborted() const noexcept { return bail_ != BailKind::kNone; }
+    BailKind bail_kind() const noexcept { return bail_; }
+    void clear_bail() noexcept { bail_ = BailKind::kNone; }
     void check_suspensions(OriginCounters counters);
     void run(OriginCounters counters);
 };

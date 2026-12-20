@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "diagnostics/diagnostic.h"
+#include "diagnostics/stop.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/generic_param.h"
@@ -27,7 +28,7 @@ namespace
 {
 // R4-11 (D1011): an interface const's type, resolved once in the interface's
 // unit (no type parameter of the user in scope); `Self` there is E0901.
-auto AssociatedConstType(Program& program, Unit& owner, const Interface& interface, AssociatedConst& r) -> const Type&
+auto AssociatedConstType(Program& program, Unit& owner, const Interface& interface, AssociatedConst& r) -> const Type*
 {
     if (!r.resolved)
     {
@@ -44,23 +45,25 @@ auto AssociatedConstType(Program& program, Unit& owner, const Interface& interfa
         } restore{program, scope};
         if (MentionsRequirementSelf(interface, r.type))
         {
-            owner.source->fail("E0901",
-                               "an interface constant typed by `Self` is not supported; "
-                               "give `" +
-                                   r.name + "` a concrete scalar type",
-                               r.span);
+            FailNonThrowing(*owner.source, "E0901",
+                            "an interface constant typed by `Self` is not supported; "
+                            "give `" +
+                                r.name + "` a concrete scalar type",
+                            r.span);
+            return nullptr;
         }
         r.resolved = ResolveType(program, owner, r.type, r.span);
     }
-    return *r.resolved;
+    return &*r.resolved;
 }
 } // namespace
-void AssociatedConstants::Check(Program& program, Unit& unit, Unit* interfaceUnit, Interface& interface,
-                                const std::string& written, const std::string& key, const std::string& what, Span span)
+auto AssociatedConstants::CheckNonThrowing(Program& program, Unit& unit, Unit* interfaceUnit, Interface& interface,
+                                           const std::string& written, const std::string& key, const std::string& what,
+                                           Span span) -> SemaBailKind
 {
     if (interface.constants.empty())
     {
-        return;
+        return SemaBailKind::kNone;
     }
     auto& source = *unit.source;
     std::map<std::string, const Constant*> found;
@@ -79,8 +82,9 @@ void AssociatedConstants::Check(Program& program, Unit& unit, Unit* interfaceUni
             std::string message = what + " is missing associated constant '" + r.name;
             message.append("'; add `const ").append(written).append(".").append(r.name);
             message.append(": ").append(display_type(r.type)).append(" = ..;`");
-            source.fail(MissingRequirementDiagnostic(source, interface, written, MissingRequirement::Kind::AssocConst,
-                                                     r.name, std::move(message), span));
+            return RecordStop(source, MissingRequirementDiagnostic(source, interface, written,
+                                                                   MissingRequirement::Kind::AssocConst, r.name,
+                                                                   std::move(message), span));
         }
         // D1016: one `const X.N` cannot serve two interfaces that both declare N.
         if (const auto [at, fresh] = m_Claims.emplace(given, &interface); !fresh && at->second != &interface)
@@ -90,19 +94,24 @@ void AssociatedConstants::Check(Program& program, Unit& unit, Unit* interfaceUni
             message.append(", which ").append(written).append(" implements; one `const ");
             message.append(written).append(".").append(r.name);
             message.append("` cannot serve both (rename one of them)");
-            source.fail("E0416", message, given->span);
+            return FailNonThrowing(source, "E0416", message, given->span);
         }
         if (given->poisoned)
         {
             continue;
         }
-        const Type& want = AssociatedConstType(program, interfaceUnit ? *interfaceUnit : unit, interface, r);
-        if (given->type != want)
+        const Type* want = AssociatedConstType(program, interfaceUnit ? *interfaceUnit : unit, interface, r);
+        if (!want)
         {
-            source.fail("E0413",
-                        "associated constant '" + given->name + "' has type " + display_type(given->type) + ", but " +
-                            what + " requires " + display_type(want),
-                        given->span);
+            return SemaBailKind::kStop;
+        }
+        if (given->type != *want)
+        {
+            return FailNonThrowing(source, "E0413",
+                                   "associated constant '" + given->name + "' has type " +
+                                       display_type(given->type) + ", but " + what + " requires " +
+                                       display_type(*want),
+                                   given->span);
         }
         found.emplace(r.name, given);
     }
@@ -111,6 +120,18 @@ void AssociatedConstants::Check(Program& program, Unit& unit, Unit* interfaceUni
         program.root_associated_consts.emplace(&interface, key);
     }
     program.associated_consts[{&interface, key}] = std::move(found);
+    return SemaBailKind::kNone;
+}
+void AssociatedConstants::Check(Program& program, Unit& unit, Unit* interfaceUnit, Interface& interface,
+                                const std::string& written, const std::string& key, const std::string& what, Span span)
+{
+    if (CheckNonThrowing(program, unit, interfaceUnit, interface, written, key, what, span) != SemaBailKind::kNone)
+    {
+#if defined(__cpp_exceptions)
+        // Wave R6e: remove once tests/sema/RegistrationTests.cpp checks SemaBailKind
+        throw Stop{};
+#endif
+    }
 }
 // R4-11: a `const X.NAME` no conformance of the module claimed names no
 // requirement.
@@ -124,14 +145,14 @@ void AssociatedConstants::CheckUnclaimed(DeclarationRecovery& recovery, Unit& un
             continue;
         }
         recovery.Check(*unit.source, c,
-                       [&]
+                       [&]() -> SemaBailKind
                        {
-                           unit.source->fail("E0413",
-                                             "'" + c.name.substr(dot + 1) +
-                                                 "' is not an associated constant of an interface "
-                                                 "this module's conformances of '" +
-                                                 c.name.substr(0, dot) + "' declare",
-                                             c.span);
+                           return FailNonThrowing(*unit.source, "E0413",
+                                                  "'" + c.name.substr(dot + 1) +
+                                                      "' is not an associated constant of an interface "
+                                                      "this module's conformances of '" +
+                                                      c.name.substr(0, dot) + "' declare",
+                                                  c.span);
                        });
     }
 }

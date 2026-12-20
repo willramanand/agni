@@ -29,6 +29,53 @@
 
 namespace crux {
 
+namespace {
+struct AsyncRecoverOutcome {
+    bool ok = false;
+    bool propagating_stop = false;
+};
+
+template <typename Body>
+AsyncRecoverOutcome recover_async_nonthrowing(Source& source, Body&& body) {
+    PollCancellation();
+    const auto before = last_failure().count;
+    bool stopped = false;
+    bool poisoned = false;
+#if defined(__cpp_exceptions)
+    // Wave R6e: remove catch once inner sema/borrow stop throwing
+    try {
+        stopped = !body();
+    } catch (const Poisoned&) {
+        poisoned = true;
+    } catch (const Stop&) {
+        stopped = true;
+    }
+#else
+    stopped = !body();
+#endif
+    if (!stopped && !poisoned) {
+        return {true, false};
+    }
+    if (poisoned) {
+        return {false, false};
+    }
+    const auto mark = last_failure();
+    if (mark.count == before || mark.source != &source ||
+        source.diagnostics.empty() ||
+        source.diagnostics.back().code == "E0002") {
+        return {false, true};
+    }
+    if (const size_t limit = error_limit();
+        limit != 0 && source.diagnostics.size() >= limit) {
+        RecordFailure(source, Diagnostic{"E0002", error_limit_note(limit),
+                                         source.diagnostics.back().span,
+                                         source.locate(source.diagnostics.back().span)});
+        return {false, true};
+    }
+    return {false, false};
+}
+} // namespace
+
 static bool concrete_body(const Function& f) {
     return f.async_function && f.async_op && f.async_poll && f.body && f.generics.empty();
 }
@@ -45,35 +92,44 @@ void check_editor_suspensions(Program& program) {
         if (!concrete_body(f)) {
             continue;
         }
-        if (!recover(*root.source, [&] {
-                // A by-value parameter can need rollback even before the first poll.
-                if (!async_internal::statement_awaits(*f.body) &&
-                    !std::ranges::any_of(f.parameters, [](const Parameter& p) {
-                        return p.type.contains_linear();
-                    })) {
-                    return;
+        const auto outcome = recover_async_nonthrowing(*root.source, [&] {
+            // A by-value parameter can need rollback even before the first poll.
+            if (!async_internal::statement_awaits(*f.body) &&
+                !std::ranges::any_of(f.parameters, [](const Parameter& p) {
+                    return p.type.contains_linear();
+                })) {
+                return true;
+            }
+            // Cancellation replay needs the checked signature and the normalized
+            // body of this very function. Restore the original tree on every exit.
+            struct Restore {
+                Function& function;
+                S original;
+                ~Restore() {
+                    function.body = std::move(original);
                 }
-                // Cancellation replay needs the checked signature and the normalized
-                // body of this very function. Restore the original tree on every exit.
-                struct Restore {
-                    Function& function;
-                    S original;
-                    ~Restore() {
-                        function.body = std::move(original);
-                    }
-                } restore{f, std::exchange(f.body, clone_editor_body(*f.body))};
-                PollCancellation();
-                async_internal::Transform(program, *root.source, f).check_suspensions({});
-            })) {
+            } restore{f, std::exchange(f.body, clone_editor_body(*f.body))};
+            PollCancellation();
+            async_internal::Transform transform(program, *root.source, f);
+            transform.check_suspensions({});
+            return !transform.aborted();
+        });
+        if (!outcome.ok) {
             failed = true;
+            if (outcome.propagating_stop) {
+                break;
+            }
         }
     }
     if (failed) {
+#if defined(__cpp_exceptions)
+        // Wave R6e: remove once callers migrate to non-throwing
         throw Stop{};
+#endif
     }
 }
 
-[[noreturn]] static void fail_recursive_async(Source& source, const Function& f) {
+static void fail_recursive_async(Source& source, const Function& f) {
     Diagnostic diagnostic{
         "E0901",
         "a recursive `async fn` ('" + f.name +
@@ -85,16 +141,17 @@ void check_editor_suspensions(Program& program) {
         {source.locate(f.span),
          "use a manual state machine (`struct` + `impl task::Operation`) with explicit "
          "heap-allocated storage (`new`) for recursive steps"});
-    source.fail(std::move(diagnostic));
+    RecordFailure(source, std::move(diagnostic));
 }
 
-void transform_bodies(Program& program, bool root_only, OriginCounters counters) {
+bool transform_bodies_nonthrowing(Program& program, bool root_only, OriginCounters counters) {
     std::vector<std::pair<Unit*, Function*>> done;
     const size_t limit =
         root_only ? std::min<size_t>(1, program.units.size()) : program.units.size();
     bool failed = false;
+    bool propagating_stop = false;
     const auto transform_one = [&](Unit& unit, Function& f) {
-        if (!concrete_body(f)) {
+        if (propagating_stop || !concrete_body(f)) {
             return; // R9 s5: a generic body transforms per instance
                     // (async_transform_instance)
         }
@@ -106,13 +163,19 @@ void transform_bodies(Program& program, bool root_only, OriginCounters counters)
             }
             return;
         }
-        if (!recover(*unit.source, [&] { async_internal::Transform(program, *unit.source, f).run(counters); })) {
+        const auto outcome = recover_async_nonthrowing(*unit.source, [&] {
+            async_internal::Transform transform(program, *unit.source, f);
+            transform.run(counters);
+            return !transform.aborted();
+        });
+        if (!outcome.ok) {
             failed = true;
+            propagating_stop = outcome.propagating_stop;
             return;
         }
         done.emplace_back(&unit, &f);
     };
-    for (size_t ui = 0; ui < limit; ++ui) {
+    for (size_t ui = 0; ui < limit && !propagating_stop; ++ui) {
         auto& unit = program.units[ui];
         AstArenaScope arena_scope(ensure_arena(unit->module).get());
         for (auto& f : unit->module.functions) {
@@ -125,7 +188,7 @@ void transform_bodies(Program& program, bool root_only, OriginCounters counters)
         }
     }
     if (failed) {
-        throw Stop{};
+        return false;
     }
     for (const auto& [unit, f] : done) {
         std::set<const Structure*> open;
@@ -133,6 +196,7 @@ void transform_bodies(Program& program, bool root_only, OriginCounters counters)
         for (const auto& field : f->async_op->fields) {
             if (async_internal::frame_holds_self(field.type, *f->async_op, open, program)) {
                 fail_recursive_async(*unit->source, *f);
+                return false;
             }
         }
     }
@@ -142,23 +206,44 @@ void transform_bodies(Program& program, bool root_only, OriginCounters counters)
         frames.push_back(f->async_op);
     }
     RemeasureAsyncFrames(program, frames);
+    return true;
 }
 void async_transform(Program& program, bool root_only, OriginCounters counters) {
+    bool ok = true;
     if (root_only || program.units.empty()) {
-        transform_bodies(program, root_only, counters);
-        return;
+        ok = transform_bodies_nonthrowing(program, root_only, counters);
+    } else {
+        with_merged_diagnostics(*program.units.front()->source, program.units,
+                                [&] { ok = transform_bodies_nonthrowing(program, false, counters); });
     }
-    with_merged_diagnostics(*program.units.front()->source, program.units,
-                            [&] { transform_bodies(program, false, counters); });
+    if (!ok) {
+#if defined(__cpp_exceptions)
+        // Wave R6e: remove once callers migrate to non-throwing
+        throw Stop{};
+#endif
+    }
 }
 void async_transform_instance(Program& program, Source& source, Function& f,
                               OriginCounters counters) {
-    async_internal::Transform(program, source, f).run(counters);
+    async_internal::Transform transform(program, source, f);
+    transform.run(counters);
+    if (transform.aborted()) {
+#if defined(__cpp_exceptions)
+        // Wave R6e: remove once callers migrate to non-throwing
+        throw Stop{};
+#endif
+        return;
+    }
     std::set<const Structure*> open;
     open.insert(f.async_op);
     for (const auto& field : f.async_op->fields) {
         if (async_internal::frame_holds_self(field.type, *f.async_op, open, program)) {
             fail_recursive_async(source, f);
+#if defined(__cpp_exceptions)
+            // Wave R6e: remove once callers migrate to non-throwing
+            throw Stop{};
+#endif
+            return;
         }
     }
 }

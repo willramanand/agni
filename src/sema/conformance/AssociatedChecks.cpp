@@ -18,6 +18,7 @@
 #include "sema/generics/bounds.h"
 #include "sema/generics/interface_bounds.h"
 #include "sema/generics/parameters.h"
+#include "sema/passes/declaration_recovery.h"
 #include "source/source_file.h"
 
 namespace crux
@@ -27,9 +28,9 @@ void AssociatedChecks::CheckBounds(Program& program)
 {
     for (const auto& b : m_Bounds)
     {
-        recover(
+        (void)RecoverNonThrowing(
             *b.m_Unit->source,
-            [&]
+            [&]() -> SemaBailKind
             {
                 for (const auto& a : b.m_Interface->types)
                 {
@@ -67,8 +68,8 @@ void AssociatedChecks::CheckBounds(Program& program)
                         }
                         if (generic || !SatisfiesBound(program, b.m_Type, interface, written))
                         {
-                            b.m_Unit->source->fail(
-                                "E0414",
+                            return FailNonThrowing(
+                                *b.m_Unit->source, "E0414",
                                 "associated type '" + b.m_Name + "' of " + b.m_Interface->name + " is `" +
                                     display_diagnostic_type(program, b.m_Type) + "`, which does not implement " +
                                     BoundDisplay(program, interface, written) + " (its bound in the interface)",
@@ -76,6 +77,7 @@ void AssociatedChecks::CheckBounds(Program& program)
                         }
                     }
                 }
+                return SemaBailKind::kNone;
             });
     }
     m_Bounds.clear();
@@ -84,19 +86,21 @@ void AssociatedChecks::CheckMarkers(const Program& program)
 {
     for (const auto& [b, bound] : m_Markers)
     {
-        recover(*b.m_Unit->source,
-                [&]
+        (void)RecoverNonThrowing(
+            *b.m_Unit->source,
+            [&]() -> SemaBailKind
+            {
+                if (const char* marker = AssociatedMarkerMiss(program, *bound, b.m_Type))
                 {
-                    if (const char* marker = AssociatedMarkerMiss(program, *bound, b.m_Type))
-                    {
-                        b.m_Unit->source->fail("E0414",
-                                               "associated type '" + b.m_Name + "' of " + b.m_Interface->name +
-                                                   " is `" + display_diagnostic_type(program, b.m_Type) +
-                                                   "`, which is not " + marker + " (its bound in the interface)" +
-                                                   BoundFailureTail(program, marker, b.m_Type),
-                                               b.m_Span);
-                    }
-                });
+                    return FailNonThrowing(*b.m_Unit->source, "E0414",
+                                           "associated type '" + b.m_Name + "' of " + b.m_Interface->name +
+                                               " is `" + display_diagnostic_type(program, b.m_Type) +
+                                               "`, which is not " + marker + " (its bound in the interface)" +
+                                               BoundFailureTail(program, marker, b.m_Type),
+                                           b.m_Span);
+                }
+                return SemaBailKind::kNone;
+            });
     }
     m_Markers.clear();
 }

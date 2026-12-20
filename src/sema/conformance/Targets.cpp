@@ -69,7 +69,8 @@ auto NamesForeignStructure(Program& program, Unit& unit, const std::string& writ
 // so the resolved target is the parametric shape `Holder<T>`. Args on the
 // target (one instance) are E0102; a generic type from another module is E0901
 // for now.
-auto ResolveConformanceTarget(Program& program, Unit& unit, const Type& written, Span writtenSpan) -> Type
+auto ResolveConformanceTargetNonThrowing(Program& program, Unit& unit, const Type& written,
+                                         Span writtenSpan) -> std::expected<Type, SemaBailKind>
 {
     Module* owner = nullptr;
     auto [structure, enumeration] = written.form == Type::Named
@@ -81,15 +82,18 @@ auto ResolveConformanceTarget(Program& program, Unit& unit, const Type& written,
     }
     if (owner != &unit.module)
     {
-        unit.source->fail("E0901", "impls for a generic type of another module are not implemented", writtenSpan);
+        return std::unexpected(
+            FailNonThrowing(*unit.source, "E0901", "impls for a generic type of another module are not implemented",
+                            writtenSpan));
     }
     if (written.args)
     {
-        unit.source->fail("E0102",
-                          "a conformance for a generic type names the template bare (" + written.name.str() +
-                              " impl I); its type parameters are implicit, one "
-                              "conformance for every instance",
-                          writtenSpan);
+        return std::unexpected(FailNonThrowing(
+            *unit.source, "E0102",
+            "a conformance for a generic type names the template bare (" + written.name.str() +
+                " impl I); its type parameters are implicit, one "
+                "conformance for every instance",
+            writtenSpan));
     }
     const auto& generics = structure ? structure->generics : enumeration->generics;
     Type shape{written.name};
@@ -102,7 +106,8 @@ auto ResolveConformanceTarget(Program& program, Unit& unit, const Type& written,
     const TypeParameters scope(program, generics);
     return ResolveType(program, unit, shape, writtenSpan);
 }
-auto ResolveStatementTarget(Program& program, Unit& unit, const StatementRecord& impl) -> Type
+auto ResolveStatementTargetNonThrowing(Program& program, Unit& unit,
+                                       const StatementRecord& impl) -> std::expected<Type, SemaBailKind>
 {
     if (!impl.statement_generics.empty())
     {
@@ -112,10 +117,10 @@ auto ResolveStatementTarget(Program& program, Unit& unit, const StatementRecord&
         {
             if (impl.statement_generics.size() != 1 || impl.statement_generics[0].const_type)
             {
-                unit.source->fail("E0102",
-                                  "`Option` takes 1 type parameter; conditional conformance "
-                                  "must match",
-                                  impl.target_span);
+                return std::unexpected(FailNonThrowing(*unit.source, "E0102",
+                                                       "`Option` takes 1 type parameter; conditional conformance "
+                                                       "must match",
+                                                       impl.target_span));
             }
             Type elem{impl.statement_generics[0].name};
             elem.form = Type::Parameter;
@@ -128,10 +133,10 @@ auto ResolveStatementTarget(Program& program, Unit& unit, const StatementRecord&
             if (impl.statement_generics.size() != 2 || impl.statement_generics[0].const_type ||
                 impl.statement_generics[1].const_type)
             {
-                unit.source->fail("E0102",
-                                  "`Result` takes 2 type parameters; conditional conformance "
-                                  "must match",
-                                  impl.target_span);
+                return std::unexpected(FailNonThrowing(*unit.source, "E0102",
+                                                       "`Result` takes 2 type parameters; conditional conformance "
+                                                       "must match",
+                                                       impl.target_span));
             }
             Type ok_t{impl.statement_generics[0].name};
             ok_t.form = Type::Parameter;
@@ -148,11 +153,12 @@ auto ResolveStatementTarget(Program& program, Unit& unit, const StatementRecord&
             const auto& generics = structure ? structure->generics : enumeration->generics;
             if (generics.size() != impl.statement_generics.size())
             {
-                unit.source->fail("E0102",
-                                  "'" + impl.target.name.str() + "' has " + std::to_string(generics.size()) +
-                                      " type parameter(s); conditional conformance names " +
-                                      std::to_string(impl.statement_generics.size()),
-                                  impl.target_span);
+                return std::unexpected(
+                    FailNonThrowing(*unit.source, "E0102",
+                                    "'" + impl.target.name.str() + "' has " + std::to_string(generics.size()) +
+                                        " type parameter(s); conditional conformance names " +
+                                        std::to_string(impl.statement_generics.size()),
+                                    impl.target_span));
             }
             for (size_t i = 0; i < generics.size(); ++i)
             {
@@ -161,11 +167,12 @@ auto ResolveStatementTarget(Program& program, Unit& unit, const StatementRecord&
                                                        : (generics[i].name == sg.name && !sg.const_type);
                 if (!ok)
                 {
-                    unit.source->fail("E0102",
-                                      "conditional conformance parameter '" + sg.name +
-                                          "' must match declaration parameter '" + generics[i].name +
-                                          "' in name and order",
-                                      sg.span);
+                    return std::unexpected(
+                        FailNonThrowing(*unit.source, "E0102",
+                                        "conditional conformance parameter '" + sg.name +
+                                            "' must match declaration parameter '" + generics[i].name +
+                                            "' in name and order",
+                                        sg.span));
                 }
             }
             Type shape{impl.target.name};
@@ -179,26 +186,26 @@ auto ResolveStatementTarget(Program& program, Unit& unit, const StatementRecord&
             return ResolveType(program, unit, shape, impl.target_span);
         }
     }
-    return ResolveConformanceTarget(program, unit, impl.target, impl.target_span);
+    return ResolveConformanceTargetNonThrowing(program, unit, impl.target, impl.target_span);
 }
 // A struct target uses its method table. An unsupported target remains
 // poisoned until the statement pass reports the primary diagnostic.
-auto ResolveStatementMethodType(Program& program, Unit& unit, Function& f, const std::string& method)
-    -> std::optional<Type>
+auto ResolveStatementMethodTypeNonThrowing(Program& program, Unit& unit, Function& f, const std::string& method)
+    -> std::expected<std::optional<Type>, SemaBailKind>
 {
     auto& impl = unit.module.statement_records[*f.conformance_statement];
     if (impl.poisoned || !impl.resolved_target)
     {
-        throw Poisoned{};
+        return std::unexpected(SemaBailKind::kPoisoned);
     }
     const auto& target = *impl.resolved_target;
     if (program.structures->contains(target.name))
     {
-        return std::nullopt;
+        return std::optional<Type>{std::nullopt};
     }
     if (!IsStatementMethodTarget(program, target))
     {
-        throw Poisoned{};
+        return std::unexpected(SemaBailKind::kPoisoned);
     }
     for (const auto& g : unit.module.functions)
     {
@@ -206,44 +213,45 @@ auto ResolveStatementMethodType(Program& program, Unit& unit, Function& f, const
         if (&g != &f && g.conformance_statement && g.method_type && *g.method_type == target &&
             !g.conformance_qualifier && !f.conformance_qualifier && g.name.substr(g.name.rfind('.') + 1) == method)
         {
-            unit.source->fail("E0416",
-                              "method '" + method + "' is already defined for " + display_type(target) +
-                                  " (another conformance); interfaces sharing a method name need "
-                                  "distinct methods or an adapter type",
-                              f.span);
+            return std::unexpected(
+                FailNonThrowing(*unit.source, "E0416",
+                                "method '" + method + "' is already defined for " + display_type(target) +
+                                    " (another conformance); interfaces sharing a method name need "
+                                    "distinct methods or an adapter type",
+                                f.span));
         }
     }
-    return target;
+    return std::optional<Type>{target};
 }
 // The struct a statement method belongs to. A failing case poisons the method
 // quietly: check_statements names the statement (non-struct target, alias,
 // self-qualified path). A foreign target (local interface, type elsewhere)
 // registers the method on the struct, one name per type (D566).
-auto RegisterStatementMethod(Program& program, Unit& unit, Function& f, const std::string& owner,
-                             const std::string& method) -> Structure*
+auto RegisterStatementMethodNonThrowing(Program& program, Unit& unit, Function& f, const std::string& owner,
+                                        const std::string& method) -> std::expected<Structure*, SemaBailKind>
 {
     auto& impl = unit.module.statement_records[*f.conformance_statement];
     if (impl.poisoned || !impl.resolved_target)
     {
-        throw Poisoned{};
+        return std::unexpected(SemaBailKind::kPoisoned);
     }
     auto found = program.structures->find(impl.resolved_target->name);
     if (found == program.structures->end())
     {
-        throw Poisoned{};
+        return std::unexpected(SemaBailKind::kPoisoned);
     }
     auto& structure = *found->second;
     if (structure.module_name == unit.module.name)
     {
         if (unit.module.name + '.' + owner != ConformanceKey(program, structure.type))
         {
-            throw Poisoned{};
+            return std::unexpected(SemaBailKind::kPoisoned);
         }
         return &structure;
     }
     if (!NamesForeignStructure(program, unit, owner, structure))
     {
-        throw Poisoned{}; // check_statements reports the alias
+        return std::unexpected(SemaBailKind::kPoisoned); // check_statements reports the alias
     }
     if (!structure.interface_methods)
     {
@@ -299,14 +307,65 @@ auto RegisterStatementMethod(Program& program, Unit& unit, Function& f, const st
     }
     if (clash)
     {
-        unit.source->fail("E0416",
-                          "method '" + method + "' is already defined for " + display_type(*impl.resolved_target) +
-                              " (inherent, field or another conformance); interfaces sharing a "
-                              "method name need distinct methods or an adapter type",
-                          f.span);
+        return std::unexpected(
+            FailNonThrowing(*unit.source, "E0416",
+                            "method '" + method + "' is already defined for " + display_type(*impl.resolved_target) +
+                                " (inherent, field or another conformance); interfaces sharing a "
+                                "method name need distinct methods or an adapter type",
+                            f.span));
     }
     (*structure.interface_methods)[method] = {&f, &unit.module};
     return &structure;
+}
+namespace
+{
+// Commit 2 bridge for unmigrated passes callers (removed in Commit 3).
+[[noreturn]] void ThrowBail(SemaBailKind bail)
+{
+    if (bail == SemaBailKind::kPoisoned)
+    {
+        throw Poisoned{};
+    }
+    throw Stop{};
+}
+} // namespace
+auto ResolveConformanceTarget(Program& program, Unit& unit, const Type& written, Span writtenSpan) -> Type
+{
+    auto res = ResolveConformanceTargetNonThrowing(program, unit, written, writtenSpan);
+    if (!res)
+    {
+        ThrowBail(res.error());
+    }
+    return std::move(*res);
+}
+auto ResolveStatementTarget(Program& program, Unit& unit, const StatementRecord& impl) -> Type
+{
+    auto res = ResolveStatementTargetNonThrowing(program, unit, impl);
+    if (!res)
+    {
+        ThrowBail(res.error());
+    }
+    return std::move(*res);
+}
+auto ResolveStatementMethodType(Program& program, Unit& unit, Function& f, const std::string& method)
+    -> std::optional<Type>
+{
+    auto res = ResolveStatementMethodTypeNonThrowing(program, unit, f, method);
+    if (!res)
+    {
+        ThrowBail(res.error());
+    }
+    return std::move(*res);
+}
+auto RegisterStatementMethod(Program& program, Unit& unit, Function& f, const std::string& owner,
+                             const std::string& method) -> Structure*
+{
+    auto res = RegisterStatementMethodNonThrowing(program, unit, f, owner, method);
+    if (!res)
+    {
+        ThrowBail(res.error());
+    }
+    return *res;
 }
 
 } // namespace crux
