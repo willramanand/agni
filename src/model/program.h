@@ -54,6 +54,13 @@ struct Program {
   std::vector<size_t> order;
   std::unique_ptr<StringUnorderedMap<Structure*>> structures;
   std::unique_ptr<StringUnorderedMap<Enumeration*>> enumerations;
+
+  // A generic enum bound alone does not identify a declaration.
+  bool IsConcreteEnum(const Type& type) const {
+    return type.form == Type::Named && enumerations &&
+           enumerations->contains(type.name);
+  }
+
   // Rebound from declarations on each check, including hydrated std units.
   std::array<const Structure*, lang_item_specs.size()> lang_structs{};
   std::array<const Enumeration*, lang_item_specs.size()> lang_enums{};

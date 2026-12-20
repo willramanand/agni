@@ -1,4 +1,5 @@
-#include "sema/reflection.h"
+
+#include "ir/reflection.h"
 
 #include <cstdio>
 #include <exception>
@@ -30,7 +31,7 @@ void Check(bool passed, const char* description) {
 void CheckFailure(const Program& program, const Type& type,
                   std::string_view expected) {
   std::string why;
-  Check(!crux::reflect_descriptor(program, type, why) && why == expected,
+  Check(!crux::ReflectDescriptor(program, type, why) && why == expected,
         "unexpected descriptor diagnostic");
 }
 
@@ -68,7 +69,7 @@ void CheckFields(Program& program, Structure& record, const Type& type) {
       "1\0"
       "resolve_entry\0";
   std::string why;
-  Check(crux::reflect_descriptor(program, type, why) ==
+  Check(crux::ReflectDescriptor(program, type, why) ==
             std::string_view(kDescriptor, sizeof(kDescriptor) - 1),
         "descriptor wire spelling changed");
   link.text = std::string("symbol\0extra", 12);
@@ -85,16 +86,16 @@ void CheckKinds(Program& program) {
   auto target = crux::host_target();
   program.target = &target;
   target.pointer_bits = 32;
-  Check(crux::reflect_kind(program, Type("usize")) == 7 &&
-            crux::reflect_kind(program, Type("isize")) == 3,
+  Check(crux::ReflectKind(program, Type("usize")) == 7 &&
+            crux::ReflectKind(program, Type("isize")) == 3,
         "32-bit integer reflection");
   target.pointer_bits = 64;
-  Check(crux::reflect_kind(program, Type("usize")) == 8 &&
-            crux::reflect_kind(program, Type("isize")) == 4,
+  Check(crux::ReflectKind(program, Type("usize")) == 8 &&
+            crux::ReflectKind(program, Type("isize")) == 4,
         "64-bit integer reflection");
   program.target = &crux::host_target();
-  Check(crux::reflect_kind(program, Type("Table")) == 11, "record reflection");
-  Check(crux::reflect_type_name(Type::array(Type("pkg.Widget"), 3)) ==
+  Check(crux::ReflectKind(program, Type("Table")) == 11, "record reflection");
+  Check(crux::ReflectTypeName(Type::array(Type("pkg.Widget"), 3)) ==
             "pkg::Widget[3]",
         "qualified names in composed types");
 }
@@ -109,6 +110,18 @@ int main() try {
   program.structures->emplace(record.name, &record);
   CheckFields(program, record, Type("Table"));
   CheckKinds(program);
+
+  // The lookup used by lowering requires an actual enum declaration.
+  const Type tag("Tag");
+  Check(!program.IsConcreteEnum(tag), "missing enumeration table");
+  crux::Enumeration enumeration;
+  program.enumerations =
+      std::make_unique<crux::StringUnorderedMap<crux::Enumeration*>>();
+  program.enumerations->emplace("Tag", &enumeration);
+  auto parameter = tag;
+  parameter.form = Type::Parameter;
+  Check(program.IsConcreteEnum(tag) && !program.IsConcreteEnum(parameter),
+        "generic bound treated as a concrete declaration");
   return 0;
 } catch (const std::exception& e) {
   std::fprintf(stderr, "%s\n", e.what());

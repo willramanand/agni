@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,14 +23,6 @@ struct Field;
 // with the E0872 reason in `why`.
 bool symbol_table_shape(const Program& program, const Type& t,
                         std::string& why);
-// L-7 slice 1 (checker.cpp): the std::reflect descriptor text of `reflect
-// struct` `t`, else nullopt with the E0102 reason in `why`; reflect_kind =
-// `t`'s FieldKind code.
-std::optional<std::string> reflect_descriptor(const Program& program,
-                                              const Type& t, std::string& why);
-uint32_t reflect_kind(const Program& program, const Type& t);
-std::string reflect_type_name(const Type& t);
-
 // UA.2 / UA.5 (checker.cpp -> instances.cpp): shared meta reflection queries
 // and constant cloning.
 bool is_meta_record(const Program& program, const Type& type);

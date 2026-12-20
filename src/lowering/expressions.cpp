@@ -1,3 +1,4 @@
+#include "ir/reflection.h"
 #include "lowering/api/error_traces.h"
 #include "lowering/api/options.h"
 #include "lowering/backend.hpp"
@@ -7,11 +8,11 @@
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/link_name.h"
+#include "model/program.h"
 #include "model/type.h"
 #include "model/type_identity.h"
 #include "model/wide_constant.h"
 #include "model/wide_decimal.h"
-#include "sema/reflection.h"
 #include "source/span.h"
 #include "target.hpp"
 
@@ -1022,7 +1023,7 @@ void Backend::construct(const Expr& e, const Addr& dest) {
             };
             if (e.text == "reflect_field_annotation") {
                 std::string why;
-                if (!reflect_descriptor(program, e.cast_type, why)) {
+                if (!ReflectDescriptor(program, e.cast_type, why)) {
                     source->fail("E0102", why, e.span);
                 }
                 const auto& st = *program.structures->at(e.cast_type->name);
@@ -1032,7 +1033,7 @@ void Backend::construct(const Expr& e, const Addr& dest) {
                     }
                 }
             } else {
-                if (!is_meta_enum(program, e.cast_type)) {
+                if (!program.IsConcreteEnum(e.cast_type)) {
                     source->fail("E0102", "type " + display_type(e.cast_type) + " is not an enum",
                                  e.span);
                 }
@@ -1975,17 +1976,17 @@ Value Backend::pointer_method(const Expr& e, Value* present) {
     // L-7 slice 1: std::reflect's descriptor text / FieldKind code of this instance's type.
     if (op == "reflect_descriptor") {
         std::string why;
-        const auto text = reflect_descriptor(program, e.cast_type, why);
+        const auto text = ReflectDescriptor(program, e.cast_type, why);
         if (!text) {
             source->fail("E0102", why, e.span);
         }
         return text_view(*text);
     }
     if (op == "reflect_kind") {
-        return fn.integer(ir(e.type), std::to_string(reflect_kind(program, e.cast_type)));
+        return fn.integer(ir(e.type), std::to_string(ReflectKind(program, e.cast_type)));
     }
     if (op == "type_name") {
-        return text_view(reflect_type_name(e.cast_type));
+        return text_view(ReflectTypeName(e.cast_type));
     }
     if (op == "meta_fn_has_annotation") {
         bool found_ann = false;

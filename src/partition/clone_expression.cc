@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "ir/data_layout.h"
+#include "ir/reflection.h"
 #include "language/builtin_roles.h"
 #include "language/lang_items.h"
 #include "model/annotation.h"
@@ -133,7 +134,7 @@ E Instantiator::Clone(const Expr& e) {
     }
     if (e.text == "reflect_field_annotation") {
       std::string why;
-      if (!reflect_descriptor(program_, target, why)) {
+      if (!ReflectDescriptor(program_, target, why)) {
         Fail(current_unit_, "E0102", why, e.span);
       }
     } else if (e.text == "reflect_variant_annotation" &&

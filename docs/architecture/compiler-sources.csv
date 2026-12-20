@@ -1034,3 +1034,5 @@ src/checker.cpp,src/sema/types/resolve_alias.cc,sema,src/sema/types/resolve_alia
 src/resolution.cpp,src/model/type_display.cc,model,src/model/type_display.cc,7,all,crux_frontend,source and diagnostic type names
 src/modules.cpp,src/analysis/module_admission.h,analysis,src/analysis/module_admission.h,5,all,,shipped module admission
 src/modules.cpp,src/analysis/module_admission.cc,analysis,src/analysis/module_admission.cc,5,all,crux_frontend,shipped module admission
+src/checker.cpp,src/ir/reflection.cc,ir,src/ir/reflection.cc,7,all,crux_frontend,runtime reflection descriptors
+src/checker.cpp,src/ir/reflection.h,ir,src/ir/reflection.h,7,all,,runtime reflection descriptors

@@ -51,4 +51,3 @@ driver = "cache/products driver/exports driver/link analysis backend backend/llv
 "borrow/options.cc" = { "platform/environment.h" = "Pass engine selection through borrow options" }
 "borrow/check_borrows.cc" = { "progress.hpp" = "Supply reporting observer", "work_counts.hpp" = "Inject counters" }
 "checker.cpp" = { "progress.hpp" = "Supply reporting observer", "stage_timer.hpp" = "Pass timing observer", "work_counts.hpp" = "Inject counters", "borrow/check.h" = "Move borrow scheduling into the pass coordinator", "transform/async_transform.h" = "Move async scheduling into the pass coordinator" }
-"lowering/expressions.cpp" = { "sema/reflection.h" = "Supply checked type and layout identifiers" }
