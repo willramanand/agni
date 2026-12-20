@@ -68,6 +68,7 @@ target_sources(crux_frontend PRIVATE src/sema/passes/units.cc src/sema/passes/pr
 target_sources(crux_frontend PRIVATE src/sema/passes/signatures.cc)
 target_sources(crux_frontend PRIVATE src/sema/incremental/body_compatibility.cc)
 target_sources(crux_frontend PRIVATE src/diagnostics/item_paths.cc)
+target_sources(crux_frontend PRIVATE src/sema/incremental/recheck_root.cc)
 target_include_directories(crux_frontend PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(crux_frontend SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(crux_frontend PRIVATE -Wall -Wextra -Wconversion -Wshadow)
