@@ -867,3 +867,6 @@ src/daemon_cache.hpp,src/daemon/daemon_cache.h,daemon,src/daemon/daemon_cache.h,
 src/daemon_cache.cpp,src/daemon/file_clock.h,daemon,src/daemon/file_clock.h,5,all,,split by responsibility
 src/daemon_cache.cpp,src/daemon/warm_program.cc,daemon,src/daemon/warm_program.cc,5,all,crux_frontend,split by responsibility
 src/daemon_cache.cpp,src/daemon/daemon_cache.cc,daemon,src/daemon/daemon_cache.cc,5,all,crux_frontend,split by responsibility
+src/stdlib_cache.cpp,src/cache/stdlib_count.h,cache,src/cache/stdlib_count.h,7,all,,split by responsibility
+src/stdlib_cache.cpp,src/cache/stdlib_format.cc,cache,src/cache/stdlib_format.cc,7,all,crux_frontend,split by responsibility
+src/stdlib_cache.hpp,src/cache/stdlib_format.h,cache,src/cache/stdlib_format.h,7,all,,split by responsibility

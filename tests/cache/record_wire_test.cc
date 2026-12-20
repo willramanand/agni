@@ -10,6 +10,7 @@
 #include "cache/manifest.h"
 #include "cache/partition_memo.h"
 #include "cache/stat_index.h"
+#include "cache/stdlib_format.h"
 #include "cache/summary_format.h"
 #include "cache/summary_records.h"
 #include "cache/surface_dependencies.h"
@@ -17,7 +18,6 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/type_encoding.h"
-#include "stdlib_cache.hpp"
 
 namespace {
 template <class Read>

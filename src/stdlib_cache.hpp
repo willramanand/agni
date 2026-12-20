@@ -43,9 +43,6 @@ namespace crux {
 struct Program;
 struct Partition;
 
-constexpr size_t std_cache_max_obj_bytes = size_t{64} << 20;     // 64 MiB per stdlib object
-constexpr size_t std_cache_max_meta_bytes = 512;                 // .sha integrity sidecar
-constexpr size_t std_cache_max_callees_bytes = size_t{1} << 20;  // 1 MiB per O2 copy callees file
 constexpr size_t std_cache_max_summary_bytes = size_t{32} << 20; // 32 MiB per summary/reach bundle
 constexpr size_t std_cache_max_summary_units = 4096;
 constexpr uint64_t std_cache_default_max_bytes = uint64_t{512} << 20; // 512 MiB total cache cap
@@ -63,20 +60,6 @@ uint64_t resolve_stdlib_cache_max_bytes();
 // user-dependent `<instances>` shards, and every provider / template / function unit is
 // `shipped_std`).
 bool is_std_cache_eligible(const Program& program, const Partition& cgus, size_t index);
-
-// Integrity metadata companion for a cached stdlib object (`<key>.sha`).
-struct StdObjectMeta {
-    uint64_t size = 0;
-    Digest blake3{};
-};
-std::string format_std_object_meta(const Digest& secret, const StdObjectMeta& meta);
-std::optional<StdObjectMeta> parse_std_object_meta(const Digest& secret, std::string_view bytes);
-
-// Integrity-checked O2 `cross_unit_inline` callees record for a `shipped_std` CGU.
-std::string format_std_callees(const Digest& secret, const std::vector<std::string>& callees);
-std::optional<std::vector<std::string>>
-parse_std_callees(const Digest& secret, std::string_view bytes,
-                  size_t max_bytes = std_cache_max_callees_bytes);
 
 class StdlibCache {
   public:
