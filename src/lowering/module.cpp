@@ -77,26 +77,8 @@ Callee make_env_thunk_callee(const Callee& target, const std::string& name, cons
     thunk.foreign = false;
     return thunk;
 }
-// G0.3 A3 (C5): appended to the symbol of an optional cross-unit copy (import_body).
+// G0.3 A3 (C5): appended to the symbol of an optional cross-unit copy (ImportBody).
 constexpr char copy_suffix[] = ".copy";
-// G0.3 A4: passes loop-hot / depth context from resolve() into import_body() on the active CGU
-// worker.
-thread_local bool tl_resolve_loop_hot = false;
-thread_local size_t tl_resolve_depth = 0;
-
-struct ResolveContextGuard {
-    bool prev_hot;
-    size_t prev_depth;
-    ResolveContextGuard(bool hot, size_t depth)
-        : prev_hot(tl_resolve_loop_hot), prev_depth(tl_resolve_depth) {
-        tl_resolve_loop_hot = hot;
-        tl_resolve_depth = depth;
-    }
-    ~ResolveContextGuard() {
-        tl_resolve_loop_hot = prev_hot;
-        tl_resolve_depth = prev_depth;
-    }
-};
 } // namespace
 
 std::string Backend::fn_pointer_thunk(const Type& pointer) {
@@ -561,127 +543,9 @@ Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
         module.every_function.strings.emplace_back("target-cpu", llvm_target_cpu(program.build));
         module.every_function.strings.emplace_back("target-features", std::move(features));
     }
-    // A CGU declares only the named types it touches, each on first use.
-    types.on_named = [this](IrType named) { define_named(named); };
     // A call into another CGU declares the callee from its signature (fast-builds-p1c 12a).
-    module.resolve = [this](const std::string& name) -> std::optional<Callee> {
-        if (const auto lazy = lazy_pending.find(name); lazy != lazy_pending.end()) {
-            // RF1.i (D-C376): first reference to a function of this CGU: define it after all.
-            const size_t index = lazy->second;
-            lazy_pending.erase(lazy);
-            module.declare(signature(*this->cgu.fns[index].function));
-            lower_queue.push_back(index);
-            return std::nullopt; // registered here, so ModuleBuilder::callee finds it
-        }
-        const auto found = this->partition.functions.find(name);
-        if (found == this->partition.functions.end()) {
-            // R5.1b: the raw `std::memory` trio, declared on first use only (no IR in
-            // programs that never call it).
-            auto& ir_types = this->types;
-            const auto p = ir_types.ptr(), i64 = ir_types.i64();
-            if (name.starts_with("crux_math_")) {
-                // H7.7 (D920): the correctly-rounded math members of builtins.a (runtime/math.cpp),
-                // declared on first use: f32 names end in `f`; sincos writes through two pointers.
-                const auto t = name.ends_with('f') ? ir_types.f32() : ir_types.f64();
-                if (name.starts_with("crux_math_sincos")) {
-                    return Callee{name, ir_types.void_type(), {t, p, p}, {}, {}};
-                }
-                if (name.starts_with("crux_math_hypot") || name.starts_with("crux_math_pow") ||
-                    name.starts_with("crux_math_atan2")) {
-                    return Callee{name, t, {t, t}, {}, {}};
-                }
-                if (name.starts_with("crux_math_fma")) {
-                    return Callee{name, t, {t, t, t}, {}, {}}; // D931
-                }
-                return Callee{name, t, {t}, {}, {}};
-            }
-            if (name == "crux_cpu_detect") { // H7.4: runtime/cpu.c, fills crux_cpu_features
-                return Callee{name, i64, {}, {}, {}};
-            }
-            if (name == "crux_rt_allocate") {
-                return Callee{name, p, {i64, i64}, {}, {}};
-            }
-            if (name == "crux_try_allocate") { // RF1.l `try new`: (bytes, align, type label)
-                return Callee{name, p, {i64, i64, p}, {}, {}};
-            }
-            if (name == "crux_rt_deallocate") {
-                return Callee{name, ir_types.void_type(), {p, i64, i64}, {}, {}};
-            }
-            if (name == "crux_rt_reallocate") {
-                return Callee{name, p, {p, i64, i64, i64}, {}, {}};
-            }
-            if (name == "crux_error_trace_record") {
-                const auto i32 = ir_types.i32();
-                return Callee{name, ir_types.void_type(), {i32, p, p, i32, i32}, {}, {}};
-            }
-            return std::nullopt;
-        }
-        if (found->second->builtin) {
-            // SA.6 slice 3: a builtin has no body or symbol; the checker binds only direct
-            // intrinsic calls (E9000-class guard so a stray call never reaches the linker).
-            throw std::logic_error("internal error: call to @runtime::builtin fn '" + name + "'");
-        }
-        if (this->partition.cross_unit_inline && import_body(*found->second)) {
-            return std::nullopt; // registered here, so ModuleBuilder::callee finds it
-        }
-        if ((in_async_drop || (lowering_fn && drop_copied_fns.contains(lowering_fn))) &&
-            !this->cgu.whole_program && !found->second->instance) {
-            std::optional<size_t> fn_unit;
-            size_t fn_buckets = 1;
-            if (const auto unit = this->partition.function_units.find(found->second);
-                unit != this->partition.function_units.end()) {
-                fn_unit = unit->second;
-                if (unit->second < this->partition.unit_buckets.size()) {
-                    fn_buckets = this->partition.unit_buckets[unit->second];
-                }
-            } else {
-                for (const auto& candidate : this->partition.cgus) {
-                    if (candidate.instances) {
-                        continue;
-                    }
-                    const bool in_cgu = std::ranges::any_of(candidate.fns, [&](const auto& cf) {
-                        return cf.function == found->second;
-                    });
-                    if (in_cgu) {
-                        fn_unit = candidate.unit;
-                        fn_buckets = candidate.buckets;
-                        break;
-                    }
-                }
-                if (!fn_unit && found->second->summary_skipped) {
-                    for (size_t u = 0; u < this->program.units.size(); ++u) {
-                        const auto& src_unit = *this->program.units[u];
-                        const bool in_fns =
-                            std::ranges::any_of(
-                                src_unit.module.functions,
-                                [&](const auto& cand) { return &cand == found->second; }) ||
-                            std::ranges::any_of(
-                                src_unit.module.synthesized_methods,
-                                [&](const auto& cand) { return cand.get() == found->second; });
-                        if (in_fns) {
-                            fn_unit = u;
-                            const size_t bytes = src_unit.source->text.size();
-                            fn_buckets =
-                                std::max<size_t>(1, bytes == 0 ? 0 : (bytes - 1) / 65536 + 1);
-                            break;
-                        }
-                    }
-                }
-            }
-            if (fn_unit && !CguVisible(this->partition, *found->second, fn_buckets)) {
-                if (found->second->summary_skipped) {
-                    throw SummaryStale{};
-                }
-                auto copy = signature(*found->second);
-                copies.insert(found->second);
-                drop_copied_fns.insert(found->second);
-                module.declare(copy);
-                lower_queue.push_back(this->cgu.fns.size() + imports.size());
-                imports.push_back({*fn_unit, found->second});
-                return std::nullopt;
-            }
-        }
-        return signature(*found->second);
+    module.resolve = [this](const std::string& name) {
+        return ResolveCallee(name, false, 0);
     };
     // The runtime (runtime/panic.c); run() prints these declarations.
     auto ptr = types.ptr(), i32 = types.i32(), none = types.void_type();
@@ -689,21 +553,142 @@ Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
     module.declare({"crux_allocate", ptr, {types.i64(), types.i64(), ptr, ptr, i32, i32}, {}, {}});
     module.declare({"crux_deallocate", none, {ptr, types.i64(), types.i64(), ptr}, {}, {}});
     module.declare({"crux_note_drop", none, {ptr}, {}, {}});
+    // Publish the borrowed callback last. If construction fails earlier,
+    // the caller's type table must not retain a pointer to this object.
+    types.on_named = [this](IrType named) { define_named(named); };
 }
 Backend::~Backend() {
     types.on_named = nullptr;
 }
-bool Backend::import_body(const Function& f) {
+auto Backend::ResolveCallee(const std::string& name, bool loopHot, size_t depth)
+    -> std::optional<Callee> {
+    if (const auto lazy = lazy_pending.find(name); lazy != lazy_pending.end()) {
+        // RF1.i (D-C376): first reference to a function of this CGU: define it after all.
+        const size_t index = lazy->second;
+        lazy_pending.erase(lazy);
+        module.declare(signature(*cgu.fns[index].function));
+        lower_queue.push_back(index);
+        return std::nullopt; // registered here, so ModuleBuilder::callee finds it
+    }
+    const auto found = partition.functions.find(name);
+    if (found == partition.functions.end()) {
+        // R5.1b: the raw `std::memory` trio, declared on first use only (no IR in
+        // programs that never call it).
+        auto& ir_types = types;
+        const auto p = ir_types.ptr(), i64 = ir_types.i64();
+        if (name.starts_with("crux_math_")) {
+            // H7.7 (D920): the correctly-rounded math members of builtins.a (runtime/math.cpp),
+            // declared on first use: f32 names end in `f`; sincos writes through two pointers.
+            const auto t = name.ends_with('f') ? ir_types.f32() : ir_types.f64();
+            if (name.starts_with("crux_math_sincos")) {
+                return Callee{name, ir_types.void_type(), {t, p, p}, {}, {}};
+            }
+            if (name.starts_with("crux_math_hypot") || name.starts_with("crux_math_pow") ||
+                name.starts_with("crux_math_atan2")) {
+                return Callee{name, t, {t, t}, {}, {}};
+            }
+            if (name.starts_with("crux_math_fma")) {
+                return Callee{name, t, {t, t, t}, {}, {}}; // D931
+            }
+            return Callee{name, t, {t}, {}, {}};
+        }
+        if (name == "crux_cpu_detect") { // H7.4: runtime/cpu.c, fills crux_cpu_features
+            return Callee{name, i64, {}, {}, {}};
+        }
+        if (name == "crux_rt_allocate") {
+            return Callee{name, p, {i64, i64}, {}, {}};
+        }
+        if (name == "crux_try_allocate") { // RF1.l `try new`: (bytes, align, type label)
+            return Callee{name, p, {i64, i64, p}, {}, {}};
+        }
+        if (name == "crux_rt_deallocate") {
+            return Callee{name, ir_types.void_type(), {p, i64, i64}, {}, {}};
+        }
+        if (name == "crux_rt_reallocate") {
+            return Callee{name, p, {p, i64, i64, i64}, {}, {}};
+        }
+        if (name == "crux_error_trace_record") {
+            const auto i32 = ir_types.i32();
+            return Callee{name, ir_types.void_type(), {i32, p, p, i32, i32}, {}, {}};
+        }
+        return std::nullopt;
+    }
+    if (found->second->builtin) {
+        // SA.6 slice 3: a builtin has no body or symbol; the checker binds only direct
+        // intrinsic calls (E9000-class guard so a stray call never reaches the linker).
+        throw std::logic_error("internal error: call to @runtime::builtin fn '" + name + "'");
+    }
+    if (partition.cross_unit_inline && ImportBody(*found->second, loopHot, depth)) {
+        return std::nullopt; // registered here, so ModuleBuilder::callee finds it
+    }
+    if ((in_async_drop || (lowering_fn && drop_copied_fns.contains(lowering_fn))) &&
+        !cgu.whole_program && !found->second->instance) {
+        std::optional<size_t> fn_unit;
+        size_t fn_buckets = 1;
+        if (const auto unit = partition.function_units.find(found->second);
+            unit != partition.function_units.end()) {
+            fn_unit = unit->second;
+            if (unit->second < partition.unit_buckets.size()) {
+                fn_buckets = partition.unit_buckets[unit->second];
+            }
+        } else {
+            for (const auto& candidate : partition.cgus) {
+                if (candidate.instances) {
+                    continue;
+                }
+                const bool in_cgu = std::ranges::any_of(candidate.fns, [&](const auto& cf) {
+                    return cf.function == found->second;
+                });
+                if (in_cgu) {
+                    fn_unit = candidate.unit;
+                    fn_buckets = candidate.buckets;
+                    break;
+                }
+            }
+            if (!fn_unit && found->second->summary_skipped) {
+                for (size_t u = 0; u < program.units.size(); ++u) {
+                    const auto& src_unit = *program.units[u];
+                    const bool in_fns =
+                        std::ranges::any_of(
+                            src_unit.module.functions,
+                            [&](const auto& cand) { return &cand == found->second; }) ||
+                        std::ranges::any_of(
+                            src_unit.module.synthesized_methods,
+                            [&](const auto& cand) { return cand.get() == found->second; });
+                    if (in_fns) {
+                        fn_unit = u;
+                        const size_t bytes = src_unit.source->text.size();
+                        fn_buckets =
+                            std::max<size_t>(1, bytes == 0 ? 0 : (bytes - 1) / 65536 + 1);
+                        break;
+                    }
+                }
+            }
+        }
+        if (fn_unit && !CguVisible(partition, *found->second, fn_buckets)) {
+            if (found->second->summary_skipped) {
+                throw SummaryStale{};
+            }
+            auto copy = signature(*found->second);
+            copies.insert(found->second);
+            drop_copied_fns.insert(found->second);
+            module.declare(copy);
+            lower_queue.push_back(cgu.fns.size() + imports.size());
+            imports.push_back({*fn_unit, found->second});
+            return std::nullopt;
+        }
+    }
+    return signature(*found->second);
+}
+auto Backend::ImportBody(const Function& f, bool loopHot, size_t depth) -> bool {
     const auto unit = partition.function_units.find(&f);
     if (unit == partition.function_units.end()) {
         return false;
     }
-    const bool loop_hot = tl_resolve_loop_hot;
-    const size_t depth = tl_resolve_depth;
     if (cgu.instances || unit->second != cgu.unit) {
-        cross_unit_callees.push_back(loop_hot ? "*" + f.link_name : f.link_name);
+        cross_unit_callees.push_back(loopHot ? "*" + f.link_name : f.link_name);
     }
-    const auto from = CopiedFrom(partition, f, loop_hot, depth);
+    const auto from = CopiedFrom(partition, f, loopHot, depth);
     if (!from) {
         return false;
     }
@@ -875,8 +860,7 @@ void Backend::run() {
             }
         }
         const size_t before = imports.size();
-        const ResolveContextGuard resolve_ctx(loop_hot, current_depth);
-        auto resolved = base_resolve(name);
+        auto resolved = ResolveCallee(name, loop_hot, current_depth);
         if (imports.size() > before) {
             import_depths.resize(imports.size(), current_depth + 1);
             for (size_t idx = before; idx < imports.size(); ++idx) {

@@ -148,7 +148,12 @@ class Backend {
     // owner may have inlined and dropped it).
     std::vector<CguFunction> imports;
     std::unordered_set<const Function*> copies;
-    bool import_body(const Function& f);
+    // During definition emission a nested call inherits its caller's import
+    // depth. Each CGU carries this context through its own resolver.
+    [[nodiscard]]
+    auto ResolveCallee(const std::string& name, bool loopHot, size_t depth) -> std::optional<Callee>;
+    [[nodiscard]]
+    auto ImportBody(const Function& f, bool loopHot, size_t depth) -> bool;
     // R4d d2 / G0.3 A3 (xpkg-inline.md C5): the address of `name` as a `fn(..)` pointer. An
     // optional copy (a visible function copied for inlining) is emitted under its own symbol, so
     // the pointer names the original definition: the same in every CGU.
