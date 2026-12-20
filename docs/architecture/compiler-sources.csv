@@ -227,6 +227,9 @@ src/lsp/diagnostics.cpp,src/lsp/diagnostics.cc,lsp,src/lsp/diagnostics.cc,3,all,
 src/lsp/docs.cpp,src/lsp/docs.cc,lsp,src/lsp/docs.cc,3,all,crux-doc-tests crux_tool,relocated
 src/lsp/docs.hpp,src/lsp/docs.h,lsp,src/lsp/docs.h,3,all,,relocated
 src/lsp/documents.cpp,src/lsp/documents.cc,lsp,src/lsp/documents.cc,3,all,crux_tool,relocated
+src/lsp/documents.cpp,src/lsp/DocumentsInternal.hpp,lsp,src/lsp/DocumentsInternal.hpp,6,all,,shared document overlay identity and recheck hold declarations
+src/lsp/documents.cpp,src/lsp/DocumentAnalysis.cpp,lsp,src/lsp/DocumentAnalysis.cpp,6,all,crux_tool,document analysis root recheck test holds and project identity
+src/lsp/documents.cpp,src/lsp/DocumentCache.cpp,lsp,src/lsp/DocumentCache.cpp,6,all,crux_tool,document store invalidation worker scheduling cache and prewarm
 src/lsp/documents.hpp,src/lsp/documents.h,lsp,src/lsp/documents.h,3,all,,relocated
 src/lsp/features_actions.cpp,src/lsp/features_actions.cc,lsp,src/lsp/features_actions.cc,3,all,crux_tool,relocated
 src/lsp/features_actions.cpp,src/lsp/ActionsInternal.hpp,lsp,src/lsp/ActionsInternal.hpp,6,all,,shared code action sink helpers and emit entry points

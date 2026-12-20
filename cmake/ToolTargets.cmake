@@ -65,6 +65,8 @@ add_library(agni_lsp STATIC
   src/lsp/diagnostics.cc
   src/lsp/docs.cc
   src/lsp/documents.cc
+  src/lsp/DocumentAnalysis.cpp
+  src/lsp/DocumentCache.cpp
   src/lsp/features_actions.cc
   src/lsp/ActionsAnalysis.cpp
   src/lsp/ActionsQuickFix.cpp
