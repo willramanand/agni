@@ -1,0 +1,37 @@
+#ifndef AGNI_SRC_SEMA_GENERICS_PARAMETER_LOOKUP_H_
+#define AGNI_SRC_SEMA_GENERICS_PARAMETER_LOOKUP_H_
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+#include "model/generic_param.h"
+
+namespace crux {
+
+struct Program;
+struct Type;
+const GenericParam* ScopeTypeParameter(const Program& program,
+                                       const Type& type);
+// R4-2 (D1013): calls `visit` on each non-projection scope parameter named
+// `name` and each bounded projection `T.Name` (GenericParam::projections) of
+// that spelling.
+template <typename Visit>
+void EachNamedParameter(const std::vector<GenericParam>* scope,
+                        const std::string& name, Visit&& visit) {
+  for (size_t i = 0; scope && i < scope->size(); ++i) {
+    const auto& p = (*scope)[i];
+    if (p.name == name) {
+      visit(p);
+    }
+    for (const auto& q : p.projections) {
+      if (q.name == name) {
+        visit(q);
+      }
+    }
+  }
+}
+
+}  // namespace crux
+
+#endif  // AGNI_SRC_SEMA_GENERICS_PARAMETER_LOOKUP_H_

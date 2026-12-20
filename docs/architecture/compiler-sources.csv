@@ -929,3 +929,5 @@ src/parser.cpp,src/diagnostics/scan_report.h,diagnostics,src/diagnostics/scan_re
 src/parser.cpp,src/diagnostics/scan_report.cc,diagnostics,src/diagnostics/scan_report.cc,6,all,crux-type-tests crux_frontend,Host diagnostic selection for parser scan counts
 src/codegen/instances.cpp,src/partition/instance_verdict.cc,partition,src/partition/instance_verdict.cc,7,all,crux_codegen,select reusable instance verdicts
 src/build_cache.hpp,src/partition/instance_verdict.h,partition,src/partition/instance_verdict.h,7,all,,select reusable instance verdicts
+src/checker.cpp,src/sema/generics/parameter_lookup.h,sema,src/sema/generics/parameter_lookup.h,6,all,,resolve type parameters by name and projection scope
+src/checker.cpp,src/sema/generics/parameter_lookup.cc,sema,src/sema/generics/parameter_lookup.cc,6,all,crux_frontend,resolve type parameters by name and projection scope

@@ -85,6 +85,7 @@
 #include "sema/generics/instance_bounds.h"
 #include "sema/generics/settle_instances.h"
 #include "sema/generics/parameters.h"
+#include "sema/generics/parameter_lookup.h"
 #include "sema/generics/structural_bounds.h"
 #include "sema/generics/type_parameters.h"
 #include "sema/imported_symbols.h"
@@ -1129,7 +1130,6 @@ class Space {
     }
 };
 } // namespace exhaustive
-const GenericParam* scope_type_parameter(const Program& program, const Type& t);
 // H2.3b (spec section 15 Raw memory rule 7, D672): whether every bit pattern of `t` is a valid
 // value. Plain = integers, floats, sized arrays of Plain, structs (incl. instances) of all-Plain
 // fields with no padding bytes and no destructor; a type parameter is Plain when bounded
@@ -1165,7 +1165,7 @@ bool plain_rule(const Program& program, const Type& t, std::set<std::string>& op
     const auto shown = [&] { return "`" + display_diagnostic_type(program, t) + "`"; };
     switch (t.form) {
     case Type::Parameter:
-        if (const auto* q = projection_parts(t) ? scope_type_parameter(program, t) : nullptr;
+        if (const auto* q = projection_parts(t) ? ScopeTypeParameter(program, t) : nullptr;
             q && q->plain_bound) {
             return true;
         }
@@ -1430,45 +1430,6 @@ std::string zero_valid_failure(const Program& program, const Type& t, std::set<s
     open.erase(name);
     return {};
 }
-// The scope's type parameter `t` names (the innermost, last, non-const one), else null;
-// CheckInstanceBounds and marker_rule read the same one.
-const GenericParam* scope_type_parameter(const Program& program, const Type& t) {
-    const auto matches = [&](const GenericParam& p) {
-        return p.name == t.name &&
-               (t.parameter_scope.empty() || p.type.parameter_scope == t.parameter_scope);
-    };
-    const GenericParam* found = nullptr;
-    if (const auto* params = ActiveTypeParameters(program)) {
-        for (const auto& p : *params) {
-            if (matches(p) && !p.const_type) {
-                found = &p;
-            }
-            for (const auto& q : p.projections) {
-                if (matches(q)) {
-                    found = &q; // R4-2: a bounded projection `T.Name`
-                }
-            }
-        }
-    }
-    return found;
-}
-// R4-2 (D1013): calls `visit` on each non-projection scope parameter named `name` and each
-// bounded projection `T.Name` (GenericParam::projections) of that spelling.
-template <typename Visit>
-void each_named_parameter(const std::vector<GenericParam>* scope, const std::string& name,
-                          Visit&& visit) {
-    for (size_t i = 0; scope && i < scope->size(); ++i) {
-        const auto& p = (*scope)[i];
-        if (p.name == name) {
-            visit(p);
-        }
-        for (const auto& q : p.projections) {
-            if (q.name == name) {
-                visit(q);
-            }
-        }
-    }
-}
 enum class MarkerKind : uint8_t { Share = 0, Transfer = 1, ReloadSafe = 2 };
 // Each marker query is a conjunction. Visit each resolved nominal instance once per
 // marker, keeping the coinductive assumption on a back edge. The first failure ends
@@ -1526,7 +1487,7 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
                                                         : "ReloadSafe";
     switch (t.form) {
     case Type::Parameter:
-        if (const auto* p = scope_type_parameter(program, t);
+        if (const auto* p = ScopeTypeParameter(program, t);
             p && (kind == MarkerKind::Share      ? p->share_bound
                   : kind == MarkerKind::Transfer ? p->transfer_bound
                                                  : p->reload_safe_bound)) {
@@ -2499,7 +2460,7 @@ std::optional<Wide> find_checked_int_constant(Program& program, Unit& unit, cons
     }
     if (name.find('.') != std::string::npos) {
         bool parameter = false;
-        each_named_parameter(ActiveTypeParameters(program), root, [&](const GenericParam& p) {
+        EachNamedParameter(ActiveTypeParameters(program), root, [&](const GenericParam& p) {
             parameter = parameter || !p.const_type;
         });
         if (parameter) {
@@ -4279,7 +4240,7 @@ bool satisfies_interface(const Program& program, const Type& type, const Interfa
     }
     if (type.form == Type::Parameter) {
         bool met = false;
-        each_named_parameter(ActiveTypeParameters(program), type.name.str(),
+        EachNamedParameter(ActiveTypeParameters(program), type.name.str(),
                              [&](const GenericParam& p) {
                                  for (const auto& [_, bound] : p.interfaces) {
                                      met = met || bound == interface;
@@ -4355,7 +4316,7 @@ bool satisfies_bound(const Program& program, const Type& type, const Interface* 
     }
     if (type.form == Type::Parameter) {
         bool met = false;
-        each_named_parameter(
+        EachNamedParameter(
             ActiveTypeParameters(program), type.name.str(), [&](const GenericParam& p) {
                 for (size_t j = 0; j < p.interfaces.size(); ++j) {
                     met = met || (p.interfaces[j].second == interface &&
@@ -4566,7 +4527,7 @@ bool satisfies_fn_bound(const Program& program, const GenericParam& p, const Typ
         return kind_meets(exclusive, false) && same(*fn.params, *fn.element);
     }
     if (argument.form == Type::Parameter) {
-        const GenericParam* resolved = own ? own : scope_type_parameter(program, argument);
+        const GenericParam* resolved = own ? own : ScopeTypeParameter(program, argument);
         if (resolved && !resolved->fn_signature) {
             resolved = nullptr;
         }
@@ -4593,7 +4554,7 @@ void check_instance_bound_param(Program& program, const std::vector<GenericParam
     const auto& argument = args[i];
     const GenericParam* declared = nullptr;
     if (argument.form == Type::Parameter) {
-        declared = scope_type_parameter(program, argument);
+        declared = ScopeTypeParameter(program, argument);
         if (!declared) {
             return; // a projection `T.Name` or a parameter outside any scope: not checked
         }
@@ -5668,7 +5629,7 @@ Type project_associated(const Program& program, const GenericParam& parameter, c
                 const auto method = arg_parts->second.substr(0, arg_parts->second.size() - 3);
                 Type resolved;
                 bool found_op = false;
-                each_named_parameter(
+                EachNamedParameter(
                     ActiveTypeParameters(program), arg_parts->first,
                     [&](const GenericParam& base) {
                         for (size_t j = 0; j < base.interfaces.size() && !found_op; ++j) {
@@ -6474,7 +6435,7 @@ std::string const_for_bound_miss(const Program& program, const GenericParam& par
     }
     if (param.owned_bound) {
         const GenericParam* declared = field_type.form == Type::Parameter
-                                           ? scope_type_parameter(program, field_type)
+                                           ? ScopeTypeParameter(program, field_type)
                                            : nullptr;
         if (!SatisfiesOwned(field_type, declared)) {
             return "type " + shown + " does not implement Owned";
@@ -10720,7 +10681,7 @@ class Checker {
             }
         }
         if (!param && current_function) {
-            each_named_parameter(&current_function->generics, type.name.str(),
+            EachNamedParameter(&current_function->generics, type.name.str(),
                                  [&](const GenericParam& p) { param = &p; });
         }
         if (!param) {
@@ -12098,7 +12059,7 @@ class Checker {
             // SA.6: a type parameter argument is Copy when its own declaration says so (Copy or
             // Plain), the rule CheckInstanceBounds uses (`dup<T: Copy>` calling `c.get()`).
             const GenericParam* declared = argument.form == Type::Parameter
-                                               ? scope_type_parameter(program, argument)
+                                               ? ScopeTypeParameter(program, argument)
                                                : nullptr;
             if (p.copy_bound &&
                 !(declared ? declared->copy_bound || declared->plain_bound : argument.copyable())) {
