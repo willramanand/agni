@@ -1,3 +1,9 @@
+add_executable(agni-borrow-tests tests/borrow/check_borrows_test.cc)
+target_link_libraries(agni-borrow-tests PRIVATE crux_frontend)
+target_compile_options(agni-borrow-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME borrow-contracts COMMAND agni-borrow-tests)
+set_tests_properties(borrow-contracts PROPERTIES LABELS fast)
+
 # Reference borrow model differential (history.md#r4-foundations R4a a2, D108): seeded core-subset
 # programs, Python model vs `agni check`. unsound (compiler accepts, model rejects) = 0;
 # imprecise / over-strict <= tests/borrow_model/baseline.json. Fast: 300 seeds; slow: 20k.
