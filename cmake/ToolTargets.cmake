@@ -6,6 +6,7 @@ add_library(crux_tool STATIC src/c_source.cpp src/upgrade.cpp src/format/format_
 add_library(agni_package STATIC
   src/git_source.cpp
   src/registry_source.cpp
+  src/package/registry/GzipCodec.cpp
   src/package/manifest_section.cc
   src/package/add.cc
   src/package/c_import_table.cc
