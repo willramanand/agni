@@ -1,14 +1,19 @@
+#include <exception>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 
-#include "codegen/cgu.hpp"
+#include "backend/x64/abi.h"
 #include "backend/x64/emit_x64.h"
-#include "object_fixtures.h"
+#include "backend/x64/registers.h"
+#include "backend/x64/unsupported.h"
+#include "codegen/cgu.hpp"
 #include "hash.hpp"
 #include "lowering/api/options.h"
+#include "lowering/builder.hpp"
 #include "lowering/ir.hpp"
+#include "object_fixtures.h"
 #include "target.hpp"
 
 namespace {
@@ -25,8 +30,7 @@ void CheckEligibility() {
   const auto eligible = [&](const crux::TargetDescription& target, int opt = 0,
                             bool ir = false, bool lto = false,
                             bool compare = false) {
-    return crux::FastX64Eligible(target, opt, options, unit, ir, lto,
-                                   compare);
+    return crux::FastX64Eligible(target, opt, options, unit, ir, lto, compare);
   };
   const crux::lowering::ErrorTraceScope disabled(false);
   int accepted = 0;
@@ -71,6 +75,67 @@ void CheckEligibility() {
     Require(!eligible(target), "error traces");
   }
   Require(accepted == 2, "expected both supported x64 targets");
+}
+
+void CheckCallingConventions() {
+  namespace x64 = crux::x64;
+  crux::lowering::IrTypes types;
+  crux::lowering::Callee call;
+  call.result = types.integer(128);
+  const auto result = x64::PlanReturnAbi(types, call);
+  Require(result.leaves.size() == 2 && result.leaves[0].reg_idx == 0 &&
+              result.leaves[1].reg_idx == 1 && result.leaves[1].offset == 8,
+          "i128 return register pair");
+
+  call.params = {types.i64(), types.f64(), types.i64(), types.f64(),
+                 types.i64()};
+  const auto win = x64::PlanCallAbi(types, call, true);
+  Require(
+      win.outgoing_bytes == 40 && win.leaves.size() == 5 &&
+          win.leaves[0].reg == x64::kRcx && win.leaves[1].reg == x64::kXmm1 &&
+          win.leaves[2].reg == x64::kR8 && win.leaves[3].reg == x64::kXmm3 &&
+          !win.leaves[4].in_reg && win.leaves[4].stack_slot == 0,
+      "Win64 positional registers and shadow space");
+  const auto sysv = x64::PlanCallAbi(types, call, false);
+  Require(
+      sysv.outgoing_bytes == 0 && sysv.xmm_args == 2 &&
+          sysv.leaves.size() == 5 && sysv.leaves[0].reg == x64::kRdi &&
+          sysv.leaves[1].reg == x64::kXmm0 && sysv.leaves[2].reg == x64::kRsi &&
+          sysv.leaves[3].reg == x64::kXmm1 && sysv.leaves[4].reg == x64::kRdx,
+      "System V independent register banks");
+
+  // The seventh integer already occupies stack slot zero. A spilled
+  // 128-bit pair must start at slot two, leaving an alignment gap.
+  call.params.assign(7, types.i64());
+  call.params.push_back(types.integer(128));
+  const auto wide = x64::PlanCallAbi(types, call, false);
+  Require(wide.outgoing_bytes == 32 && wide.leaves.size() == 9 &&
+              !wide.leaves[7].in_reg && wide.leaves[7].stack_slot == 2 &&
+              !wide.leaves[8].in_reg && wide.leaves[8].stack_slot == 3,
+          "System V aligned i128 spill");
+}
+
+void CheckUnsupportedSignatures() {
+  crux::lowering::IrTypes types;
+  const auto rejected = [&](crux::lowering::IrType type,
+                            std::string_view reason) {
+    crux::lowering::Callee call;
+    call.result = types.i32();
+    call.params = {type};
+    try {
+      (void)crux::x64::PlanReturnAbi(types, call);
+    } catch (const crux::x64::FastX64Unsupported& error) {
+      Require(error.reason == reason, error.reason);
+      return;
+    }
+    throw std::runtime_error("missing x64 rejection for " +
+                             std::string(reason));
+  };
+  rejected(types.f16(), "f16/bf16 not supported in fast_x64");
+  rejected(types.bf16(), "f16/bf16 not supported in fast_x64");
+  rejected(types.vector(4, types.i32()),
+           "SIMD/vector types not supported in fast_x64");
+  rejected(types.array(2, types.integer(17)), "unsupported integer width i17");
 }
 
 void CheckBytes(std::string_view fixture, const std::string& bytes,
@@ -122,10 +187,15 @@ void CheckObjects() {
 int main() {
   try {
     CheckEligibility();
+    CheckCallingConventions();
+    CheckUnsupportedSignatures();
     CheckObjects();
     return 0;
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
+    return 1;
+  } catch (...) {
+    std::cerr << "unexpected x64 test failure\n";
     return 1;
   }
 }
