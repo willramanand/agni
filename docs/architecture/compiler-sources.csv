@@ -1120,6 +1120,7 @@ src/lowering/expressions.cpp,src/lowering/expressions.cpp,lowering,src/lowering/
 src/lowering/expressions.cpp,src/lowering/Matching.cpp,lowering,src/lowering/Matching.cpp,7,all,agni_lowering,match expression and pattern arm lowering
 src/lowering/expressions.cpp,src/lowering/NumericOperations.cpp,lowering,src/lowering/NumericOperations.cpp,7,all,agni_lowering,scalar casts arithmetic byte operations and integer and float methods
 src/lowering/expressions.cpp,src/lowering/PointerAtomics.cpp,lowering,src/lowering/PointerAtomics.cpp,7,all,agni_lowering,atomic operations and pointer intrinsic method lowering
+src/lowering/expressions.cpp,src/lowering/AggregateCreation.cpp,lowering,src/lowering/AggregateCreation.cpp,7,all,agni_lowering,memory layout classification constant initializers and aggregate construction
 src/lowering/math_fast.cpp,src/lowering/math_fast.cpp,lowering,src/lowering/math_fast.cc,7,all,agni_lowering,relocate or retain
 src/lowering/simd.cpp,src/lowering/simd.cpp,lowering,src/lowering/simd.cc,7,all,agni_lowering,relocate or retain
 src/lowering/statements.cpp,src/lowering/statements.cpp,lowering,src/lowering/statements.cc,7,all,agni_lowering,relocate or retain
