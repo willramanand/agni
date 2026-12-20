@@ -16,12 +16,12 @@
 
 #include "lsp/project_navigation.h"
 #include "modules/source_plan.h"
-#include "source/package_plan.h"
 #include "package/c_imports.h"
 #include "package/error.h"
 #include "package/features.h"
 #include "package/package_graph.h"
 #include "package/resolve.h"
+#include "source/package_plan.h"
 #include "support/fingerprint.h"
 
 namespace crux::lsp {
