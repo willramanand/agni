@@ -66,9 +66,6 @@ void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {
   }
   if (borrow_abort() == BorrowAbort::none) {
     generic_results.publish(source);
-    if (borrow_aborted()) {
-      return;
-    }
   }
   if (borrow_abort() == BorrowAbort::work_budget) {
     borrow_abort() = BorrowAbort::none;
