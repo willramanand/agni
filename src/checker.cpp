@@ -107,6 +107,7 @@
 #include "sema/generics/const_arguments.h"
 #include "sema/generics/const_evaluation.h"
 #include "sema/generics/bindings.h"
+#include "sema/generics/ConcreteCalls.hpp"
 #include "sema/generics/ConstForTarget.hpp"
 #include "sema/generics/VerdictBypass.hpp"
 #include "sema/generics/bounds.h"
@@ -19909,214 +19910,6 @@ class Checker : private FunctionContext {
 namespace {
 using NonRootBodyChecksData = ProgramBodyChecks;
 } // namespace
-template <typename EachChecker>
-static void check_concrete_calls_const_for(
-    Program& program,
-    const std::unordered_map<const Function*, std::vector<Checker::ConstForReq>>& reqs_by_fn,
-    const std::unordered_map<const Function*, std::vector<Checker::GenericCallEdge>>& edges_by_fn,
-    EachChecker&& for_each_checker) {
-    if (reqs_by_fn.empty()) {
-        return;
-    }
-    std::unordered_set<const Function*> reaches_req;
-    // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
-    for (const auto& [fn, _] : reqs_by_fn) {
-        reaches_req.insert(fn);
-    }
-    for (bool grew = true; grew;) {
-        grew = false;
-        // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
-        for (const auto& [caller, edges] : edges_by_fn) {
-            if (reaches_req.contains(caller)) {
-                continue;
-            }
-            for (const auto& edge : edges) {
-                if (reaches_req.contains(edge.callee)) {
-                    reaches_req.insert(caller);
-                    grew = true;
-                    break;
-                }
-            }
-        }
-    }
-    const VerdictBypassContext bypass_ctx(program);
-    for_each_checker([&](const Checker* ch) {
-        if (!ch) {
-            return;
-        }
-        for (const auto& call : ch->concrete_calls()) {
-            if (!reaches_req.contains(call.fn)) {
-                continue;
-            }
-            if (bypass_ctx.CachedPass(*call.fn, call.args, edges_by_fn)) {
-                ++program.instance_verdict_checker_hits;
-                continue;
-            }
-            if (!program.verified_instance_verdicts.empty()) {
-                ++program.instance_verdict_checker_misses;
-            }
-            recover(*call.unit->source, [&] {
-                struct CallStep {
-                    const Function* fn;
-                    std::vector<Type> args;
-                    size_t parent;
-                };
-                std::vector<CallStep> worklist{{call.fn, call.args, 0}};
-                std::set<std::pair<const Function*, std::string>> visited;
-                for (size_t pos = 0; pos < worklist.size(); ++pos) {
-                    const auto* fn = worklist[pos].fn;
-                    const auto& cur_args = worklist[pos].args;
-                    std::string args_key;
-                    for (const auto& a : cur_args) {
-                        args_key += display_type(a) + ',';
-                    }
-                    if (!visited.emplace(fn, args_key).second) {
-                        continue;
-                    }
-                    std::vector<std::optional<Type>> bound;
-                    bound.reserve(cur_args.size());
-                    for (const auto& a : cur_args) {
-                        bound.push_back(a);
-                    }
-                    if (const auto found_reqs = reqs_by_fn.find(fn);
-                        found_reqs != reqs_by_fn.end()) {
-                        for (const auto& req : found_reqs->second) {
-                            const Type target = SubstituteGeneric(program, *fn, req.target, bound);
-                            if (TypeMentionsParameter(target)) {
-                                continue;
-                            }
-                            // Reconstruct the first path to this instance only on a bound miss.
-                            const auto context = [&] {
-                                std::string prefix = "in call to '" + call.fn->name + "'";
-                                if (pos != 0) {
-                                    std::vector<const Function*> chain;
-                                    for (size_t i = pos; i != 0; i = worklist[i].parent) {
-                                        chain.push_back(worklist[i].fn);
-                                    }
-                                    prefix += " (instantiation chain: " + call.fn->name;
-                                    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-                                        prefix += " -> " + (*it)->name;
-                                    }
-                                    prefix += ')';
-                                }
-                                return prefix;
-                            };
-                            CheckConstForTarget(program, req, target, *call.unit->source,
-                                                       call.call_span, context);
-                        }
-                    }
-                    if (const auto found_edges = edges_by_fn.find(fn);
-                        found_edges != edges_by_fn.end()) {
-                        for (const auto& edge : found_edges->second) {
-                            if (!reaches_req.contains(edge.callee)) {
-                                continue;
-                            }
-                            std::vector<Type> next_args;
-                            next_args.reserve(edge.args.size());
-                            for (const auto& a : edge.args) {
-                                next_args.push_back(SubstituteGeneric(program, *fn, a, bound));
-                            }
-                            worklist.push_back({edge.callee, std::move(next_args), pos});
-                        }
-                    }
-                }
-            });
-        }
-    });
-}
-
-template <class EachChecker>
-static void check_concrete_calls_deferred_ref_results(
-    Program& program,
-    const std::unordered_map<const Function*, std::vector<Checker::GenericCallEdge>>& edges_by_fn,
-    EachChecker&& for_each_checker) {
-    if (edges_by_fn.empty()) {
-        return;
-    }
-    std::unordered_set<const Function*> deferred_fns;
-    for (const auto& unit : program.units) {
-        if (!unit) {
-            continue;
-        }
-        for (const auto& f : unit->module.functions) {
-            if (IsDeferredParamRefResult(f)) {
-                deferred_fns.insert(&f);
-            }
-        }
-    }
-    if (deferred_fns.empty()) {
-        return;
-    }
-    std::unordered_set<const Function*> reaches_deferred = deferred_fns;
-    for (bool grew = true; grew;) {
-        grew = false;
-        // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
-        for (const auto& [caller, edges] : edges_by_fn) {
-            if (reaches_deferred.contains(caller)) {
-                continue;
-            }
-            for (const auto& edge : edges) {
-                if (reaches_deferred.contains(edge.callee)) {
-                    reaches_deferred.insert(caller);
-                    grew = true;
-                    break;
-                }
-            }
-        }
-    }
-    for_each_checker([&](const Checker* ch) {
-        if (!ch) {
-            return;
-        }
-        for (const auto& call : ch->concrete_calls()) {
-            if (!reaches_deferred.contains(call.fn)) {
-                continue;
-            }
-            recover(*call.unit->source, [&] {
-                std::vector<std::pair<const Function*, std::vector<Type>>> worklist{
-                    {call.fn, call.args}};
-                std::set<std::pair<const Function*, std::string>> visited;
-                for (size_t pos = 0; pos < worklist.size(); ++pos) {
-                    const auto [fn, cur_args] = worklist[pos];
-                    std::string args_key;
-                    for (const auto& a : cur_args) {
-                        args_key += display_type(a) + ',';
-                    }
-                    if (!visited.emplace(fn, args_key).second) {
-                        continue;
-                    }
-                    std::vector<std::optional<Type>> bound;
-                    bound.reserve(cur_args.size());
-                    for (const auto& a : cur_args) {
-                        bound.push_back(a);
-                    }
-                    if (pos > 0 && deferred_fns.contains(fn)) {
-                        const Type sub_res = SubstituteGeneric(program, *fn, fn->result, bound);
-                        if (!TypeMentionsParameter(sub_res)) {
-                            ValidateInstantiatedBorrowResult(program, *call.unit->source,
-                                                                call.call_span, *fn, sub_res);
-                        }
-                    }
-                    if (const auto found_edges = edges_by_fn.find(fn);
-                        found_edges != edges_by_fn.end()) {
-                        for (const auto& edge : found_edges->second) {
-                            if (!reaches_deferred.contains(edge.callee)) {
-                                continue;
-                            }
-                            std::vector<Type> next_args;
-                            next_args.reserve(edge.args.size());
-                            for (const auto& a : edge.args) {
-                                next_args.push_back(SubstituteGeneric(program, *fn, a, bound));
-                            }
-                            worklist.emplace_back(edge.callee, std::move(next_args));
-                        }
-                    }
-                }
-            });
-        }
-    });
-}
-
 // The semantic phases of check(), in order. Each walks every unit (declaration order or
 // dependency order) before the next starts.
 class Phases {
@@ -25171,14 +24964,11 @@ class Phases {
                 }
             }
         }
-        check_concrete_calls_const_for(program, reqs_by_fn, edges_by_fn, [&](auto&& emit) {
+        CheckConcreteCalls(program, reqs_by_fn, edges_by_fn, [&](const auto& pass) {
             for (size_t index : phase_units.DependencyOrder()) {
-                emit(checkers[index].get());
-            }
-        });
-        check_concrete_calls_deferred_ref_results(program, edges_by_fn, [&](auto&& emit) {
-            for (size_t index : phase_units.DependencyOrder()) {
-                emit(checkers[index].get());
+                if (checkers[index]) {
+                    pass.Check(checkers[index]->concrete_calls());
+                }
             }
         });
         // L7.9 Part 2: validate concrete instantiations of generic `export C fn`s and reject
@@ -25953,14 +25743,11 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
                         }
                     }
                 }
-                check_concrete_calls_const_for(program, reqs_by_fn, edges_by_fn, [&](auto&& emit) {
+                CheckConcreteCalls(program, reqs_by_fn, edges_by_fn, [&](const auto& pass) {
                     for (const auto& ch : dirty_checkers) {
-                        emit(ch.get());
-                    }
-                });
-                check_concrete_calls_deferred_ref_results(program, edges_by_fn, [&](auto&& emit) {
-                    for (const auto& ch : dirty_checkers) {
-                        emit(ch.get());
+                        if (ch) {
+                            pass.Check(ch->concrete_calls());
+                        }
                     }
                 });
             }
