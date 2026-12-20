@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -236,10 +237,10 @@ int main() {
     CheckObjects();
     return 0;
   } catch (const std::exception& error) {
-    std::cerr << error.what() << '\n';
+    std::fprintf(stderr, "%s\n", error.what());
     return 1;
   } catch (...) {
-    std::cerr << "unexpected x64 test failure\n";
+    std::fputs("unexpected x64 test failure\n", stderr);
     return 1;
   }
 }
