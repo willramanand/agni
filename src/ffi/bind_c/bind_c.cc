@@ -30,6 +30,7 @@
 
 #include "base/hash.h"
 #include "ffi/bind_c/Options.hpp"
+#include "ffi/bind_c/Watchdog.hpp"
 #include "ffi/bind_c/c_import_cache.h"
 #include "ffi/bind_c/clang_fallback.h"
 #include "ffi/bind_c/libclang.h"
@@ -4032,42 +4033,6 @@ void ReportSkips(const std::vector<ManifestSkip>& skips) {
               << ": " << skip.reason << "\n";
   }
 }
-
-// R6a.9e slice 3 (D794): libclang has no cancellation and some hostile headers
-// never finish parsing (tests/fuzz/bind_c/include_file_macro.h hangs clang
-// itself). Past the budget the process exits 1 with a named error; nothing has
-// been written yet (outputs are written after the watched section ends).
-class Watchdog {
- public:
-  explicit Watchdog(unsigned seconds) {
-    thread_ = std::thread([this, seconds] {
-      std::unique_lock lock(mutex_);
-      if (!condition_.wait_for(lock, std::chrono::seconds(seconds),
-                               [this] { return done_; })) {
-        std::cerr << "error: bind-c: libclang did not finish within " << seconds
-                  << " s (--timeout); nothing written\n";
-        std::cerr.flush();
-        std::_Exit(1);
-      }
-    });
-  }
-  Watchdog(const Watchdog&) = delete;
-  Watchdog& operator=(const Watchdog&) = delete;
-  ~Watchdog() {
-    {
-      std::lock_guard lock(mutex_);
-      done_ = true;
-    }
-    condition_.notify_all();
-    thread_.join();
-  }
-
- private:
-  std::mutex mutex_;
-  std::condition_variable condition_;
-  std::thread thread_;
-  bool done_ = false;
-};
 
 struct PreparedRequest {
   const TargetDescription* target = nullptr;

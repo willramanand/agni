@@ -10,6 +10,8 @@ src/async_transform.cpp,src/async_transform.cpp,transform,src/transform/async_tr
 src/bind_c/bind_c.cpp,src/ffi/bind_c/bind_c.cc,ffi/bind_c,src/ffi/bind_c/bind_c.cc,3,all,agni,relocated
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Options.hpp,ffi/bind_c,src/ffi/bind_c/Options.hpp,3,all,,bind-c CLI options and path/identifier helpers
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Options.cpp,ffi/bind_c,src/ffi/bind_c/Options.cpp,3,all,agni,bind-c CLI options and path/identifier helpers
+src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Watchdog.hpp,ffi/bind_c,src/ffi/bind_c/Watchdog.hpp,3,all,,bind-c libclang parse watchdog timer
+src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Watchdog.cpp,ffi/bind_c,src/ffi/bind_c/Watchdog.cpp,3,all,agni,bind-c libclang parse watchdog timer
 src/bind_c/bind_c.hpp,src/ffi/bind_c/bind_c.h,ffi/bind_c,src/ffi/bind_c/bind_c.h,3,all,,relocated
 src/bind_c/c_import_cache.hpp,src/ffi/bind_c/c_import_cache.h,ffi/bind_c,src/ffi/bind_c/c_import_cache.h,3,all,,relocated
 src/bind_c/c_interop_config.hpp,src/ffi/c_interop_config.h,ffi,src/ffi/c_interop_config.h,3,all,,relocated
