@@ -18,6 +18,7 @@
 #include <windows.h>  // IWYU pragma: keep
 #else
 #include <sys/resource.h>
+#include <unistd.h>
 
 #include <cerrno>
 #include <condition_variable>
@@ -31,6 +32,18 @@
 #endif
 
 namespace crux {
+uint64_t NativeProcessId() {
+#ifdef _WIN32
+  return GetCurrentProcessId();
+#else
+  return static_cast<uint64_t>(getpid());
+#endif
+}
+
+#ifdef _WIN32
+bool SingleProcessorGroup() { return GetActiveProcessorGroupCount() == 1; }
+#endif
+
 namespace {
 std::atomic<ProcessPriority> active_priority{ProcessPriority::kNormal};
 std::atomic<uint64_t> priority_generation{0};

@@ -11,6 +11,12 @@
 
 namespace crux {
 
+uint64_t NativeProcessId();
+#ifdef _WIN32
+// Whether linker affinity can enforce a budget without changing PDB options.
+bool SingleProcessorGroup();
+#endif
+
 enum class ProcessPriority { kBelowNormal, kNormal, kHigh };
 
 bool ValidProcessPriority(std::string_view value);

@@ -1,3 +1,11 @@
+add_executable(agni-link-staging-tests
+  tests/driver/link_staging_test.cc src/driver/link_staging.cc)
+target_link_libraries(agni-link-staging-tests PRIVATE agni_platform)
+target_compile_options(agni-link-staging-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME link-staging COMMAND agni-link-staging-tests
+  "${CMAKE_CURRENT_BINARY_DIR}/test-link-staging")
+set_tests_properties(link-staging PROPERTIES LABELS fast)
+
 add_executable(agni-request-scope-tests
   tests/driver/request_scope_test.cc src/driver/request_scope.cc)
 target_link_libraries(agni-request-scope-tests PRIVATE agni_platform)

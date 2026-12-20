@@ -410,3 +410,5 @@ src/checker.cpp,src/sema/surface/dependencies.cc,sema,src/sema/surface/dependenc
 src/checker.cpp,src/sema/surface/hash.cc,sema,src/sema/surface/hash.cc,6,all,crux_frontend,extract interface surface
 src/main.cpp,src/driver/request_scope.cc,driver,src/driver/request_scope.cc,5,all,,isolate per-request process state
 src/main.cpp,src/driver/request_scope.h,driver,src/driver/request_scope.h,5,all,,isolate per-request process state
+src/main.cpp,src/driver/link_staging.h,driver,src/driver/link_staging.h,5,all,,manage staged link outputs
+src/main.cpp,src/driver/link_staging.cc,driver,src/driver/link_staging.cc,5,all,,manage staged link outputs

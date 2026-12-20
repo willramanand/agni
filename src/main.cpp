@@ -37,6 +37,7 @@
 #include "driver/file_invocation.h"
 #include "driver/file_request.h"
 #include "driver/link_demands.h"
+#include "driver/link_staging.h"
 #include "driver/summary_retry.h"
 #include "feature_inventory.inc"
 #include "ir/data_layout.h"
@@ -111,18 +112,6 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <process.h>
-#include <windows.h>
-#else
-#include <unistd.h>
-#endif
 
 // A fixed read-only record for the sibling driver's preflight, even after
 // dead stripping. The driver never loads the compiler or its dependencies.
@@ -300,84 +289,6 @@ void capabilities(const TargetDescription& selected) {
            "\"conservative_analysis_diagnostic\":\"E0902\",\"parser_recovery\":\"statements_and_"
            "declarations\",\"semantic_recovery\":\"declarations\",\"cache_scope\":\"whole_local_"
            "module_graph\"}\n";
-}
-// Emptied on creation (a crashed run may have left files) and removed on scope exit.
-struct ScratchDirectory {
-    fs::path path;
-    explicit ScratchDirectory(fs::path directory) : path(std::move(directory)) {
-        fs::remove_all(path);
-        fs::create_directories(path);
-    }
-    ~ScratchDirectory() {
-        try {
-            (void)RemoveTreeOrWarn(path);
-        } catch (...) {
-            // Best-effort cleanup; the next lock holder empties the directory again.
-            const std::string_view brand = tool_name;
-            std::fprintf(stderr, "%.*s: warning: could not remove cache staging directory\n",
-                         static_cast<int>(brand.size()), brand.empty() ? "" : brand.data());
-        }
-    }
-    ScratchDirectory(const ScratchDirectory&) = delete;
-    ScratchDirectory& operator=(const ScratchDirectory&) = delete;
-};
-// "<pid>-<counter>": unique among live processes and among one process's staged files.
-std::string unique_suffix() {
-    static unsigned long long counter = 0;
-#ifdef _WIN32
-    const auto pid = static_cast<unsigned long long>(_getpid());
-#else
-    const auto pid = static_cast<unsigned long long>(getpid());
-#endif
-    return std::to_string(pid) + "-" + std::to_string(++counter);
-}
-// Removes a staged file unless it was already renamed into place.
-struct RemoveOnExit {
-    fs::path path;
-    explicit RemoveOnExit(fs::path file) : path(std::move(file)) {
-        fs::remove(path);
-    }
-    ~RemoveOnExit() {
-        std::error_code ignored;
-        fs::remove(path, ignored);
-    }
-    RemoveOnExit(const RemoveOnExit&) = delete;
-    RemoveOnExit& operator=(const RemoveOnExit&) = delete;
-};
-// D507: where `output` is linked before publication. The PDB of a Windows debug link records the
-// staged executable and PDB paths, and /Brepro derives the exe's PDB GUID and timestamps from the
-// PDB, so a per-process name made every debug rebuild differ. The caller holds the output lock
-// (keyed by the output's file name, which this name embeds), so a fixed name has no other compiler
-// writer: a regular file there is our own leftover and is removed. Anything else there (a
-// directory, a link, a file that cannot be removed) falls back to a name unique to this process.
-// The PDB name is appended to the staged prefix, never derived with replace_extension: for an
-// output without an extension that would name `.<stem>.pdb`, a file this build does not own.
-struct StagedLink {
-    fs::path executable, pdb;
-};
-StagedLink staged_link_output(const fs::path& output) {
-    const auto parent = output.parent_path();
-    const auto ext = output.extension().string();
-    const auto stem = "." + output.filename().string() + (".agni-staged-");
-    StagedLink fixed{parent / (stem + "link" + ext), parent / (stem + "link.pdb")};
-    const auto clear = [](const fs::path& path) {
-        std::error_code error;
-        const auto status = fs::symlink_status(path, error);
-        if (status.type() == fs::file_type::not_found) {
-            return true;
-        }
-        return !error && status.type() == fs::file_type::regular && fs::remove(path, error) &&
-               !error;
-    };
-    if (clear(fixed.executable) && clear(fixed.pdb)) {
-        return fixed;
-    }
-    std::fprintf(stderr,
-                 "%s: note: %s is occupied; linking under a per-process name, so this build "
-                 "is not reproducible\n",
-                 std::string(tool_name).c_str(), fixed.executable.filename().string().c_str());
-    const auto unique = stem + unique_suffix();
-    return {parent / (unique + ext), parent / (unique + ".pdb")};
 }
 // One LLVM context and the module built in it (in-process codegen, P1b 11a): the module is
 // disposed before its context, on every path.
@@ -947,11 +858,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         const bool noop_checked =
             EnvironmentValue("AGNI_INTERNAL_NOOP_CHECKED") == std::optional<std::string>("miss");
         if (noop_checked) {
-#ifdef _WIN32
-            _putenv_s("AGNI_INTERNAL_NOOP_CHECKED", "");
-#else
-            ::unsetenv("AGNI_INTERNAL_NOOP_CHECKED");
-#endif
+            (void)ProcessVariable("AGNI_INTERNAL_NOOP_CHECKED").Apply();
         }
         const bool input_fast_path =
             !noop_checked && !file_request.no_incremental && file_request.command != "check" && !file_request.emit_llvm && !file_request.emit_obj &&
@@ -3262,7 +3169,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             }
             // Linked beside the output so the final rename stays on one volume, at a fixed name
             // (reproducible debug PDB + exe, D507) unless a foreign entry holds it.
-            const auto staged_link = staged_link_output(file_request.output);
+            const auto staged_link = StageLinkOutput(file_request.output);
             const RemoveOnExit staged_output(staged_link.executable);
             // H1.2a: a Windows debug link writes its PDB beside the staged executable and both
             // are published together, so a failed link leaves no partial PDB and the published
@@ -3803,7 +3710,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                             if (verified()) {
                                 return cached;
                             }
-                            tmp = rt_dir / ("." + cached_name + ".tmp-" + unique_suffix());
+                            tmp = rt_dir / ("." + cached_name + ".tmp-" + UniqueStagingSuffix());
                             WriteWholeFile(tmp, bytes);
                             try {
                                 PublishFile(tmp, cached);
@@ -4171,7 +4078,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
             // H1.1: a debug build on Windows links its CodeView into `<output>.pdb` (ELF keeps
             // DWARF in the executable). H1.3 makes the PDB a recorded product (D76).
             const bool is_reloadable = file_request.library_kind == "reloadable";
-            const std::string reload_nonce = is_reloadable ? unique_suffix() : std::string();
+            const std::string reload_nonce = is_reloadable ? UniqueStagingSuffix() : std::string();
             std::vector<std::string> link_extra;
             if (file_request.debug_level != LoweringOptions::Debug::None &&
                 std::string_view(selected->os) == "windows") {
@@ -4315,7 +4222,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 // LLVM honors the linker's affinity on single-group hosts. Otherwise only
                 // a constant 1 fits every -j budget, including -j 1.
                 if (windows_os && file_request.debug_level != LoweringOptions::Debug::None) {
-                    if (GetActiveProcessorGroupCount() == 1) {
+                    if (SingleProcessorGroup()) {
                         linker_cpu_budget = link_threads;
                         final_link_threads = 0;
                     } else {
@@ -4479,7 +4386,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 const auto dll = asan_runtime_dll();
                 const RemoveOnExit staged_dll(
                     file_request.output.parent_path() /
-                    ("." + dll.filename().string() + (".agni-staged-") + unique_suffix()));
+                    ("." + dll.filename().string() + (".agni-staged-") + UniqueStagingSuffix()));
                 fs::copy_file(dll, staged_dll.path, fs::copy_options::overwrite_existing);
                 const auto dst_dll = file_request.output.parent_path() / dll.filename();
                 try {
@@ -4522,7 +4429,7 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
                 if (need_place) {
                     const RemoveOnExit staged_rt_lib(
                         file_request.output.parent_path() /
-                        ("." + dst_rt.filename().string() + (".agni-staged-") + unique_suffix()));
+                        ("." + dst_rt.filename().string() + (".agni-staged-") + UniqueStagingSuffix()));
                     fs::copy_file(dev_deps_result->runtime_lib, staged_rt_lib.path,
                                   fs::copy_options::overwrite_existing);
                     try {
