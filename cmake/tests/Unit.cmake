@@ -594,6 +594,11 @@ target_link_libraries(agni-program-tables-tests PRIVATE agni_snapshot_format)
 target_compile_options(agni-program-tables-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME snapshot-program-tables COMMAND agni-program-tables-tests)
 
+add_executable(agni-module-load-tests tests/modules/load_test.cc)
+target_link_libraries(agni-module-load-tests PRIVATE crux_frontend crux_noop)
+target_compile_options(agni-module-load-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME module-load COMMAND agni-module-load-tests)
+
 add_executable(agni-snapshot-format-tests tests/cache/snapshot_format_test.cc)
 target_link_libraries(agni-snapshot-format-tests PRIVATE crux_frontend crux_noop)
 target_compile_options(agni-snapshot-format-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
