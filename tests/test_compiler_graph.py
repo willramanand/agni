@@ -57,6 +57,10 @@ class GraphTest(unittest.TestCase):
                 "agni_doc": dict(type="STATIC_LIBRARY", sources=[html], dependencies=["crux_frontend", "agni_markdown"]),
                 "crux_frontend": dict(dependencies=["agni_protocol"]),
                 "agni-json-tests": dict(dependencies=["agni_protocol"], libraries=[r"Release\agni_protocol.lib"]),
+                "agni-markdown-recovery-tests": dict(
+                    sources=["tests/doc/MarkdownRecoveryTests.cpp"],
+                    dependencies=["agni_markdown"],
+                    libraries=[r"Release\agni_markdown.lib"]),
                 "crux_tool": dict(dependencies=[]),
             }
             for name in ("crux-doc-tests", "crux-doc-markdown-tests"):
@@ -66,18 +70,33 @@ class GraphTest(unittest.TestCase):
         gate.check_documentation(fixture(), owners)
         for target, dependency in (("agni_doc", "crux_tool"), ("agni_protocol", "crux_frontend"),
                                    ("crux_frontend", "agni_doc"), ("agni-json-tests", "agni_doc"),
-                                   ("crux_frontend", "agni_markdown"), ("agni_markdown", "agni_protocol")):
+                                   ("crux_frontend", "agni_markdown"), ("agni_markdown", "agni_protocol"),
+                                   ("agni-markdown-recovery-tests", "agni_doc")):
             graph = fixture()
             graph[target]["dependencies"].append(dependency)
             with self.subTest(target=target), self.assertRaises(ValueError):
                 gate.check_documentation(graph, owners)
-        for target in ("agni-json-tests", "crux-doc-tests", "crux-doc-markdown-tests"):
+        graph = fixture()
+        graph["agni-markdown-recovery-tests"]["sources"] = ["tests/doc/other.cpp"]
+        with self.assertRaisesRegex(ValueError, "test sources"):
+            gate.check_documentation(graph, owners)
+        graph = fixture()
+        graph["agni-markdown-recovery-tests"]["dependencies"].append("agni_protocol")
+        with self.assertRaisesRegex(ValueError, "test dependencies"):
+            gate.check_documentation(graph, owners)
+        graph = fixture()
+        graph["agni_doc"]["dependencies"].remove("agni_markdown")
+        with self.assertRaisesRegex(ValueError, "missing agni_markdown"):
+            gate.check_documentation(graph, owners)
+        for target in ("agni-json-tests", "agni-markdown-recovery-tests", "crux-doc-tests", "crux-doc-markdown-tests"):
             graph = fixture()
             graph[target]["libraries"].append("-lcrux_tool")
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, "linked libraries"):
                 gate.check_documentation(graph, owners)
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_documentation(fixture(), {**owners, protocol: ["agni_protocol", "crux_frontend"]})
+        with self.assertRaisesRegex(ValueError, "must belong only"):
+            gate.check_documentation(fixture(), {**owners, rendering: ["agni_markdown", "agni_doc"]})
 
     def test_identity_follows_only_concrete_private_link_targets(self):
         script = Path(__file__).resolve().parents[1] / "scripts/compiler_identity.cmake"

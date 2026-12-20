@@ -1,5 +1,5 @@
 {
- "_comment": "Shared Markdown vectors (history.md#crux-doc step 5, D307): scripts/build_manual.py and src/doc/markdown.cpp must produce `html` (or fail with `error` = `<line>: <message>`) for every case. Run by tests/test_manual_site.py and ctest doc-markdown.",
+ "_comment": "Shared Markdown vectors (history.md#crux-doc step 5, D307): scripts/build_manual.py and src/doc/markdown.cc must produce `html` (or fail with `error` = `<line>: <message>`) for every case. Run by tests/test_manual_site.py and ctest doc-markdown.",
  "known": [
   "README.md",
   "01-one.md"
@@ -259,6 +259,71 @@
    "name": "link scan: later bracket closes before an earlier label",
    "markdown": "[x `y](#z) w` [p](#q) v](01-one.md) [r](#s)\n",
    "html": "<p><a href=\"#q\">x <code>y](#z) w</code> [p</a> v](01-one.md) <a href=\"#s\">r</a></p>"
+  },
+  {
+   "name": "title and paragraph then CRLF continuation",
+   "markdown": "# Carry\r\n\r\nok\r\n\r\n> first\r\n> [broken](missing.md)\r\n",
+   "error": "5: dangling chapter link 'missing.md'"
+  },
+  {
+   "name": "bad label takes precedence over bad target",
+   "markdown": "# X\n\n[<b>](missing.md)",
+   "error": "3: raw HTML is not supported"
+  },
+  {
+   "name": "quote failure on first line in block",
+   "markdown": "first\n\n> good\n> ![x](#p)",
+   "error": "3: images are not supported"
+  },
+  {
+   "name": "list failure on nested item",
+   "markdown": "# T\n\n1. fine\n   * [bad](missing.md)\n",
+   "error": "4: dangling chapter link 'missing.md'"
+  },
+  {
+   "name": "table body counts rows",
+   "markdown": "# T\n\n| ok |\n|---|\n| `good` |\n| <b> |\n",
+   "error": "6: raw HTML is not supported"
+  },
+  {
+   "name": "table cell comes before later column error",
+   "markdown": "| [bad](missing.md) |\n|---|\n| a | b |\n",
+   "error": "1: dangling chapter link 'missing.md'"
+  },
+  {
+   "name": "table row width comes before cell",
+   "markdown": "| ok |\n|---|\n| [bad](missing.md) | b |\n",
+   "error": "3: table row has 2 cells, header has 1"
+  },
+  {
+   "name": "NUL in text before more input",
+   "markdown": "# X\n\nbefore\u0000after `code`\n\n# X",
+   "error": "3: NUL character in text"
+  },
+  {
+   "name": "prefix error before link",
+   "markdown": "# T\n\n<img> [bad](missing.md)\n",
+   "error": "3: raw HTML is not supported"
+  },
+  {
+   "name": "duplicate title checked before tag",
+   "markdown": "# T\n\n# <b>",
+   "error": "3: more than one `#` title"
+  },
+  {
+   "name": "dangling inline code after link",
+   "markdown": "[x](#a`b) outside `",
+   "error": "1: unbalanced inline code backtick"
+  },
+  {
+   "name": "later code fence after title",
+   "markdown": "# T\n\n```txt\nabc\n",
+   "error": "3: unterminated code fence"
+  },
+  {
+   "name": "inline code hides image and HTML on title",
+   "markdown": "# A `![x](nope) <a>`\n\n[open](01-one.md#topic)",
+   "html": "<h1 id=\"a-xnope-a\">A <code>![x](nope) &lt;a&gt;</code></h1>\n<p><a href=\"01-one.html#topic\">open</a></p>"
   }
  ]
 }

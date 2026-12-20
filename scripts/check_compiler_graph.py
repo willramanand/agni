@@ -302,10 +302,10 @@ def check_documentation(graph, owners):
     protocol, doc = "agni_protocol", "agni_doc"
     markdown = "agni_markdown"
     renderer = {"src/doc/markdown.cc"}
-    for target, directory in ((protocol, "src/protocol/"), (doc, "src/doc/"), (markdown, None)):
+    for target, directory in ((protocol, "src/protocol/"), (doc, "src/doc/")):
         archive = graph.get(target)
         require(archive and archive["type"] == "STATIC_LIBRARY", f"missing {target} archive")
-        units = renderer if directory is None else {path for path in owners if path.startswith(directory)} - renderer
+        units = {path for path in owners if path.startswith(directory)} - renderer
         require(units, f"empty {target} inventory")
         compare(set(archive["sources"]), units, f"{target} sources")
         for path in sorted(units):
@@ -317,8 +317,8 @@ def check_documentation(graph, owners):
 
     frontend = closure(graph, "crux_frontend")
     require(protocol in frontend and not {doc, markdown} & frontend, "invalid frontend documentation boundary")
-    compare(closure(graph, markdown), {markdown}, "Markdown dependencies")
-    require(markdown in graph[doc]["dependencies"], "documentation missing Markdown")
+    check_leaf_archive(graph, owners, markdown, renderer, "agni-markdown-recovery-tests",
+                       "tests/doc/MarkdownRecoveryTests.cpp", doc)
     expected = frontend | {doc, markdown}
     compare(closure(graph, doc), expected, "documentation dependencies")
     for name in ("crux-doc-tests", "crux-doc-markdown-tests"):
