@@ -22,19 +22,9 @@
 #include <utility>
 #include <vector>
 
+#include "base/string_hash.h"
+
 namespace crux::lowering {
-struct TransparentStringHash {
-  using is_transparent = void;
-  size_t operator()(std::string_view sv) const noexcept {
-    return std::hash<std::string_view>{}(sv);
-  }
-  size_t operator()(const std::string& s) const noexcept {
-    return std::hash<std::string_view>{}(s);
-  }
-  size_t operator()(const char* s) const noexcept {
-    return std::hash<std::string_view>{}(s);
-  }
-};
 // What lowering emitted, counted by the IR builder as it hands instructions to
 // the sink: the `define`s (helpers and the entry point included) and the
 // instruction lines inside them, as the perf gate's functions_lowered /
@@ -246,11 +236,10 @@ class IrTypes {
 
  private:
   IrType intern(IrTypeNode node);
-  std::unordered_map<std::string, std::unique_ptr<IrTypeNode>,
-                     TransparentStringHash, std::equal_to<>>
-      nodes;
-  std::unordered_map<std::string, IrType, TransparentStringHash,
+  std::unordered_map<std::string, std::unique_ptr<IrTypeNode>, StringHash,
                      std::equal_to<>>
+      nodes;
+  std::unordered_map<std::string, IrType, StringHash, std::equal_to<>>
       named_cache;
   IrType void_, i1_, i8_, i32_, i64_, ptr_, float_, double_, half_, bfloat_;
   IrType slice_type_, fat_ptr_type_, empty_struct_;
@@ -586,9 +575,7 @@ class ModuleBuilder {
   friend class FunctionBuilder;
   IrCounts counted;
   Sink& sink;
-  std::unordered_map<std::string, Callee, TransparentStringHash,
-                     std::equal_to<>>
-      callees;
+  std::unordered_map<std::string, Callee, StringHash, std::equal_to<>> callees;
   const Callee* memcpy_callee = nullptr;
   const Callee* memset_callee = nullptr;
 };
@@ -883,8 +870,7 @@ class FunctionBuilder {
   std::string name, block;
   IrType result;
   // The parameters define() named -> their signature types (argument()).
-  std::unordered_map<std::string, IrType, TransparentStringHash,
-                     std::equal_to<>>
+  std::unordered_map<std::string, IrType, StringHash, std::equal_to<>>
       parameter_types;
   // Per function (reset by define()); 64-bit: a function may be any size, so a
   // 32-bit counter would be a program-size cap (and signed overflow undefined).
@@ -892,13 +878,12 @@ class FunctionBuilder {
   bool terminated = false;
   // The entry-block slots of this function by name: one alloca per name, one
   // Ref per slot.
-  std::unordered_map<std::string, Ref, TransparentStringHash, std::equal_to<>>
-      slots;
+  std::unordered_map<std::string, Ref, StringHash, std::equal_to<>> slots;
   // Blocks that ended in a compare chain (switch_) -> the successors they
   // really branch to. phi() checks an incoming edge from such a block against
   // it.
-  std::unordered_map<std::string, std::vector<std::string>,
-                     TransparentStringHash, std::equal_to<>>
+  std::unordered_map<std::string, std::vector<std::string>, StringHash,
+                     std::equal_to<>>
       chain_successors;
   // Reusable scratch buffer for GEP index vectors (avoids heap churn in
   // field()/at()/element()).
