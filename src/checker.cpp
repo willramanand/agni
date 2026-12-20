@@ -106,6 +106,7 @@
 #include "sema/generics/instance_bounds.h"
 #include "sema/generics/settle_instances.h"
 #include "sema/generics/parameters.h"
+#include "sema/generics/bindings.h"
 #include "sema/generics/bounds.h"
 #include "sema/generics/self_types.h"
 #include "sema/generics/callable_bounds.h"
@@ -428,76 +429,7 @@ struct PlaceholderScope {
         fold_placeholder = saved;
     }
 };
-// R4c c3 slice 2: generic substitution, shared by the checker's generic calls and the const fn
-// hooks of an array length (L-7 slice 6 review).
-using Bindings = std::vector<std::optional<Type>>;
-std::optional<size_t> generic_parameter_index(const std::vector<GenericParam>& generics,
-                                              const Type& t) {
-    // A projection `T.Name` belongs to T (bound once T is; never bound by itself).
-    const auto parts = projection_parts(t);
-    const std::string name = parts ? parts->first : t.name.str();
-    for (size_t i = 0; i < generics.size(); ++i) {
-        if (generics[i].name == name) {
-            return i;
-        }
-    }
-    return std::nullopt;
-}
-std::optional<size_t> generic_parameter_index(const Function& f, const Type& t) {
-    return generic_parameter_index(f.generics, t);
-}
-Type substitute_generic_params(Program& program, const std::vector<GenericParam>& generics,
-                               const Type& t, const Bindings& bound) {
-    if (t.form == Type::Parameter) {
-        auto index = generic_parameter_index(generics, t);
-        if (!index || *index >= bound.size() || !bound[*index]) {
-            return t;
-        }
-        return projection_parts(t)
-                   ? project_associated(program, generics[*index], *bound[*index], t)
-                   : *bound[*index];
-    }
-    if (!NeedsSubstitution(t)) {
-        return t;
-    }
-    if (t.form == Type::Named) {
-        return substitute_instance_type(program, t, [&](const Type& arg) {
-            return substitute_generic_params(program, generics, arg, bound);
-        });
-    }
-    if (t.signature_leaf()) { // RF2.d.2 (F-035): `fn(&mut Boxed<T>)` / `Fn(T): R`
-        return t.map_signature(
-            [&](const Type& p) { return substitute_generic_params(program, generics, p, bound); });
-    }
-    auto element = substitute_generic_params(program, generics, *t.element, bound);
-    if (t.form == Type::Result) {
-        return Type::result(std::move(element),
-                            substitute_generic_params(program, generics, *t.error, bound));
-    }
-    if (t.form == Type::Array) {
-        return substitute_array_length(
-            program, std::move(element), t,
-            [&](std::string_view param_name) -> const Type* {
-                for (size_t i = 0; i < generics.size() && i < bound.size(); ++i) {
-                    if (generics[i].name == param_name && bound[i]) {
-                        return &*bound[i];
-                    }
-                }
-                return nullptr;
-            },
-            nullptr, t.length_expr ? t.length_expr->span : Span{});
-    }
-    return Type::compose(t.form, std::move(element));
-}
 } // namespace
-Type substitute_type_params(Program& program, const std::vector<GenericParam>& generics,
-                            const std::vector<Type>& args, const Type& t) {
-    Bindings bound(generics.size());
-    for (size_t i = 0; i < bound.size() && i < args.size(); ++i) {
-        bound[i] = args[i];
-    }
-    return substitute_generic_params(program, generics, t, bound);
-}
 // The const_eval resolvers: `any` = every const fn (the v1 subset check of a body), else only
 // one whose checked body passed it (evaluation).
 const Function* const_callee_of(const Program& program, const Expr& call, bool any) {
@@ -516,9 +448,6 @@ const Function* const_callee_of(const Program& program, const Expr& call, bool a
     return found->second;
 }
 namespace {
-Type substitute_generic(Program& program, const Function& f, const Type& t, const Bindings& bound) {
-    return substitute_generic_params(program, f.generics, t, bound);
-}
 // L-7 slice 6: the Machine's hooks for generic const fns (substitution, layouts); `types`
 // caches the layouts and must outlive the hooks.
 const_eval::Generics const_generics_of(Program& program, lowering::IrTypes& types,
@@ -528,7 +457,7 @@ const_eval::Generics const_generics_of(Program& program, lowering::IrTypes& type
                 for (size_t i = 0; i < bound.size() && i < args.size(); ++i) {
                     bound[i] = args[i];
                 }
-                return substitute_generic(program, f, t, bound);
+                return SubstituteGeneric(program, f, t, bound);
             },
             [&program, &types](const std::string& query, const Type& t) -> std::optional<Wide> {
                 std::set<std::string> open;
@@ -7436,7 +7365,7 @@ class Checker : private FunctionContext {
     // the explicit `f<..>` arguments, else the expected result type, else the arguments (left to
     // right); each binding must satisfy its bounds. Returns the substituted result type.
     static std::optional<size_t> parameter_index(const Function& f, const Type& t) {
-        return generic_parameter_index(f, t);
+        return GenericParameterIndex(f, t);
     }
     static bool length_mentions_unbound(const Function& f, const Expr& e, const Bindings& bound) {
         if (e.kind == Expr::Name) {
@@ -7666,7 +7595,7 @@ class Checker : private FunctionContext {
         return nullptr;
     }
     Type substitute(const Function& f, const Type& t, const Bindings& bound) {
-        return substitute_generic(program, f, t, bound);
+        return SubstituteGeneric(program, f, t, bound);
     }
     static std::optional<Span> callable_argument_span(const Expr& call, const Function& f,
                                                       const GenericParam& p) {
@@ -23470,7 +23399,7 @@ struct VerdictBypassContext {
                     std::vector<Type> next_args;
                     next_args.reserve(edge.args.size());
                     for (const auto& ea : edge.args) {
-                        next_args.push_back(substitute_generic(program, *fn, ea, bound));
+                        next_args.push_back(SubstituteGeneric(program, *fn, ea, bound));
                     }
                     worklist.emplace_back(edge.callee, std::move(next_args));
                 }
@@ -23552,7 +23481,7 @@ static void check_concrete_calls_const_for(
                     if (const auto found_reqs = reqs_by_fn.find(fn);
                         found_reqs != reqs_by_fn.end()) {
                         for (const auto& req : found_reqs->second) {
-                            const Type target = substitute_generic(program, *fn, req.target, bound);
+                            const Type target = SubstituteGeneric(program, *fn, req.target, bound);
                             if (TypeMentionsParameter(target)) {
                                 continue;
                             }
@@ -23585,7 +23514,7 @@ static void check_concrete_calls_const_for(
                             std::vector<Type> next_args;
                             next_args.reserve(edge.args.size());
                             for (const auto& a : edge.args) {
-                                next_args.push_back(substitute_generic(program, *fn, a, bound));
+                                next_args.push_back(SubstituteGeneric(program, *fn, a, bound));
                             }
                             worklist.push_back({edge.callee, std::move(next_args), pos});
                         }
@@ -23662,7 +23591,7 @@ static void check_concrete_calls_deferred_ref_results(
                         bound.push_back(a);
                     }
                     if (pos > 0 && deferred_fns.contains(fn)) {
-                        const Type sub_res = substitute_generic(program, *fn, fn->result, bound);
+                        const Type sub_res = SubstituteGeneric(program, *fn, fn->result, bound);
                         if (!TypeMentionsParameter(sub_res)) {
                             ValidateInstantiatedBorrowResult(program, *call.unit->source,
                                                                 call.call_span, *fn, sub_res);
@@ -23677,7 +23606,7 @@ static void check_concrete_calls_deferred_ref_results(
                             std::vector<Type> next_args;
                             next_args.reserve(edge.args.size());
                             for (const auto& a : edge.args) {
-                                next_args.push_back(substitute_generic(program, *fn, a, bound));
+                                next_args.push_back(SubstituteGeneric(program, *fn, a, bound));
                             }
                             worklist.emplace_back(edge.callee, std::move(next_args));
                         }
@@ -25764,13 +25693,13 @@ class Phases {
                 owner[i] = f.generics[i].type;
             }
             auto local = c;
-            const auto self = substitute_generic(program, f, *c.self, owner);
+            const auto self = SubstituteGeneric(program, f, *c.self, owner);
             local.self = &self;
             for (auto& [_, type] : local.types) {
-                type = substitute_generic(program, f, type, owner);
+                type = SubstituteGeneric(program, f, type, owner);
             }
             for (auto& [_, type] : local.arguments) {
-                type = substitute_generic(program, f, type, owner);
+                type = SubstituteGeneric(program, f, type, owner);
             }
             return signature_matches_in_scope(r, f, local);
         }
@@ -26464,7 +26393,7 @@ class Phases {
                     return found->second;
                 }
             }
-            return substitute_generic(program, tmpl, t, bound);
+            return SubstituteGeneric(program, tmpl, t, bound);
         }
         if (!NeedsSubstitution(t)) {
             return t;
@@ -28387,7 +28316,7 @@ class Phases {
                         }
                         if (is_pure_pname(e.args[i + offset]->type)) {
                             const Type expected =
-                                substitute_generic(program, callee, callee.parameters[i].type, [&] {
+                                SubstituteGeneric(program, callee, callee.parameters[i].type, [&] {
                                     std::vector<std::optional<Type>> b;
                                     b.reserve(e.instance_call->args.size());
                                     for (const auto& a : e.instance_call->args) {
@@ -28607,7 +28536,7 @@ class Phases {
                             found_reqs != reqs_by_fn.end()) {
                             for (const auto& req : found_reqs->second) {
                                 const Type sub_target =
-                                    substitute_generic(program, *fn, req.target, bound);
+                                    SubstituteGeneric(program, *fn, req.target, bound);
                                 if (TypeMentionsParameter(sub_target)) {
                                     continue;
                                 }
@@ -28671,7 +28600,7 @@ class Phases {
                                 std::vector<Type> next_args;
                                 next_args.reserve(edge.args.size());
                                 for (const auto& a : edge.args) {
-                                    next_args.push_back(substitute_generic(program, *fn, a, bound));
+                                    next_args.push_back(SubstituteGeneric(program, *fn, a, bound));
                                 }
                                 for (size_t k = 0;
                                      k < next_args.size() && k < edge.callee->generics.size();
@@ -28781,7 +28710,7 @@ class Phases {
                                 std::vector<Type> next_args;
                                 next_args.reserve(edge.args.size());
                                 for (const auto& a : edge.args) {
-                                    next_args.push_back(substitute_generic(program, *fn, a, bound));
+                                    next_args.push_back(SubstituteGeneric(program, *fn, a, bound));
                                 }
                                 worklist.emplace_back(edge.callee, std::move(next_args));
                             }
@@ -28860,7 +28789,7 @@ class Phases {
                                     seen_c_exports.insert(fn);
                                     bool all_concrete = true;
                                     for (const auto& p : fn->parameters) {
-                                        Type sub = substitute_generic(program, *fn, p.type, bound);
+                                        Type sub = SubstituteGeneric(program, *fn, p.type, bound);
                                         if (TypeMentionsParameter(sub)) {
                                             all_concrete = false;
                                         } else {
@@ -28869,7 +28798,7 @@ class Phases {
                                         }
                                     }
                                     const Type sub_res =
-                                        substitute_generic(program, *fn, fn->result, bound);
+                                        SubstituteGeneric(program, *fn, fn->result, bound);
                                     if (TypeMentionsParameter(sub_res)) {
                                         all_concrete = false;
                                     } else {
@@ -28892,7 +28821,7 @@ class Phases {
                                         next_args.reserve(edge.args.size());
                                         for (const auto& a : edge.args) {
                                             next_args.push_back(
-                                                substitute_generic(program, *fn, a, bound));
+                                                SubstituteGeneric(program, *fn, a, bound));
                                         }
                                         worklist.emplace_back(edge.callee, std::move(next_args));
                                     }
@@ -29563,7 +29492,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
                                         next_args.reserve(edge.args.size());
                                         for (const auto& a : edge.args) {
                                             next_args.push_back(
-                                                substitute_generic(program, *fn, a, bound));
+                                                SubstituteGeneric(program, *fn, a, bound));
                                         }
                                         worklist.emplace_back(edge.callee, std::move(next_args));
                                     }
