@@ -149,6 +149,9 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
       timings.counters.pkg_snapshot_hydrated_modules = pkg_hydrated_units;
       return loaded;
     });
+    if (models && !source.diagnostics.empty()) {
+      return;
+    }
     if (file_request.explain_cache && snapshots.std_snapshot_want &&
         snapshots.std_cache && snapshots.std_cache->Enabled()) {
       const progress::Hold quiet;

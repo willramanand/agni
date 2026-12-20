@@ -26,6 +26,7 @@
 #include "cli/project_report.h"
 #include "diagnostics/stop.h"
 #include "doc/check.h"
+#include "model/module.h"
 #include "modules/load.h"
 #include "modules/SourcePlan.hpp"
 #include "package/features.h"
@@ -35,6 +36,7 @@
 #include "source/source_file.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
+#include "syntax/token.h"
 #include "target.hpp"
 
 namespace crux::cli {
@@ -100,13 +102,20 @@ std::expected<bool, project::Error> EmitConventionViolations(
   }
   const std::string& plan_text = *plan_text_res;
   std::vector<crux::Diagnostic> findings;
-  // Wave R6b: remove once frontend/doc checkers eliminate Stop
+  // Wave R6f: remove once LoadProgram/check/check_borrows/CheckConventions
+  // eliminate Stop
   try {
     crux::Source src{entry_pkg.entry.string(), read.text, {}};
     src.validate();
-    const auto sp = crux::read_source_plan(src, fs::path(), &plan_text);
-    auto tokens = crux::Lex(src);
-    auto mod = crux::Parse(src, tokens);
+    const auto sp = crux::try_read_source_plan(src, fs::path(), &plan_text);
+    if (!sp) {
+      return std::unexpected(project::Error("PKG0002", "compilation stopped"));
+    }
+    std::vector<crux::Token> tokens;
+    crux::Module mod;
+    if (!crux::TryLex(src, tokens) || !crux::TryParse(src, tokens, mod)) {
+      return std::unexpected(project::Error("PKG0002", "compilation stopped"));
+    }
     auto prog =
         crux::LoadProgram(src, std::move(mod), entry_pkg.entry.parent_path(),
                           sp.get(), build.selected);

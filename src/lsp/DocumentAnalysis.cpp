@@ -33,6 +33,7 @@
 #include "lsp/documents.h"
 #include "lsp/internal/project_context.h"
 #include "lsp/positions.h"
+#include "model/module.h"
 #include "model/type.h"
 #include "modules/load.h"
 #include "platform/environment.h"
@@ -44,6 +45,7 @@
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "syntax/selection.h"
+#include "syntax/token.h"
 #include "target.hpp"
 
 namespace crux::lsp {
@@ -295,8 +297,13 @@ std::shared_ptr<Analysis> AnalyzeOnce(
       spelling;  // bound for the checker's detail strings
   try {
     source.validate();
-    auto tokens = Lex(source);
-    auto module = Parse(source, tokens, {.layout = &result->layout});
+    std::vector<Token> tokens;
+    Module module;
+    if (!TryLex(source, tokens) ||
+        !TryParse(source, tokens, module, {.layout = &result->layout})) {
+      result->complete = false;
+      return result;
+    }
     for (const auto& import : module.imports) {
       result->imports.emplace_back(import.path, import.span);
       result->import_aliases[import.alias] = import.path;
@@ -315,7 +322,10 @@ std::shared_ptr<Analysis> AnalyzeOnce(
     }
     spelling.emplace(result->spellings);
     // Selecting here keeps inactive ranges even when loading later stops.
-    SelectTarget(source, module, build, result->inactive);
+    if (!TrySelectTarget(source, module, build, result->inactive)) {
+      result->complete = false;
+      return result;
+    }
     // D270: a probe recheck checks only the root body holding the cursor; a
     // full probe checks every body (it is the reference a recheck must match).
     // Tests turn the body scope off to compare a scoped recheck with an

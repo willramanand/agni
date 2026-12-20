@@ -16,7 +16,6 @@
 #include <vector>
 
 #include "diagnostic_render.hpp"
-#include "diagnostics/stop.h"
 #include "package/package_graph.h"
 #include "platform/files.h"
 #include "protocol/Json.hpp"
@@ -262,10 +261,7 @@ struct Index {
       uix.push_back(key);
     } else {
       Source source{key, std::move(doc.text), {}};
-      // Wave R6: replace when Lex returns std::expected
-      try {
-        doc.tokens = Lex(source);
-      } catch (const Stop&) {
+      if (!TryLex(source, doc.tokens)) {
         // A consumer is often half-edited while its UI contract builds.
         doc.tokens.clear();
       }

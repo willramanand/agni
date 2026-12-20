@@ -12,7 +12,6 @@
 
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -138,9 +137,7 @@ std::optional<std::string> RequirementSignature(
                    source.text.substr(span.start, span.end - span.start - 1),
                    {}};
   std::vector<Token> tokens;
-  try {
-    tokens = Lex(signature);
-  } catch (const Stop&) {
+  if (!TryLex(signature, tokens)) {
     return std::nullopt;
   }
   const size_t method = requirement.unsafe_function ? 2 : 1;

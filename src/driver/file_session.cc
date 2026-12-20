@@ -197,11 +197,17 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   auto& summaries = summary_plan.bodies;
   if (!file_request.file_export.selector.empty()) {
     models = exporter.open(source, file_request.file_export.selector);
+    if (!models || !source.diagnostics.empty()) {
+      return 1;
+    }
   }
   Program program;
   ModuleLoad modules;
   modules.Load(*this, file_plan, module, warm, snapshots,
                summaries ? &*summaries : nullptr, program, syntax_failed);
+  if (models && !source.diagnostics.empty()) {
+    return 1;
+  }
   OutputGuard output_guard(file_request, file_plan.source_plan.get(), program);
   if (!file_request.timings_path.empty() &&
       output_guard.Protects(file_request.timings_path)) {

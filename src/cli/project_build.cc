@@ -25,7 +25,6 @@
 #include "cli/project_report.h"
 #include "compiler_identity.hpp"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
 #include "driver/identity_record.h"
 #include "modules/SourcePlan.hpp"
 #include "native_tools.hpp"
@@ -436,11 +435,9 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
   request.cache_root = cache_root;
   request.timings_path = report_path;
   crux::Source diagnostics{"<source plan>", "", {}};
-  std::unique_ptr<crux::SourcePlan> plan;
-  // Wave R6b: remove once read_source_plan eliminates Stop
-  try {
-    plan = crux::read_source_plan(diagnostics, "inputs.toml", &plan_text);
-  } catch (const crux::Stop&) {
+  std::unique_ptr<crux::SourcePlan> plan =
+      crux::try_read_source_plan(diagnostics, "inputs.toml", &plan_text);
+  if (!plan) {
     return std::nullopt;
   }
   request.source_plan = plan.get();

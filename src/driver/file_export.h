@@ -16,6 +16,8 @@ struct Program;
 
 // One validated selection per compiler attempt. The driver owns publication,
 // dependency tracking and protection of inputs and other requested outputs.
+// Load and Render are non-throwing: on failure they record a diagnostic on the
+// entry Source and return a partial Program or empty map.
 struct ModelSelection {
   virtual ~ModelSelection() = default;
   virtual Program Load(Source& entry, Module module,
@@ -27,6 +29,8 @@ struct ModelSelection {
 
 // Bound once by the executable. Strings have static storage. Opening a
 // selection runs only for explicit export requests after reading the entry.
+// `open` is non-throwing: on failure it records a diagnostic on Source and
+// returns nullptr.
 struct FileExporter {
   // Slash-delimited relative tree, including the trailing slash.
   std::string_view generated_tree;

@@ -22,7 +22,6 @@
 #include "cli/project_report.h"
 #include "cli/relay.h"
 #include "cli/test_inputs.h"
-#include "diagnostics/stop.h"
 #include "model/annotation.h"
 #include "model/function.h"
 #include "model/module.h"
@@ -72,12 +71,8 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   std::vector<crux::Token> tokens;
   crux::Module mod;
   std::vector<crux::Span> inactive;
-  // Wave R6: remove once callees switch to Try*
-  try {
-    tokens = crux::Lex(src);
-    mod = crux::ParseDeclOnly(src, tokens);
-    crux::SelectTarget(src, mod, cfg, inactive);
-  } catch (const crux::Stop&) {
+  if (!crux::TryLex(src, tokens) || !crux::TryParseDeclOnly(src, tokens, mod) ||
+      !crux::TrySelectTarget(src, mod, cfg, inactive)) {
     return std::nullopt;
   }
 

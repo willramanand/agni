@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "driver/file_export.h"
 #include "integrations/veyl/manifest.h"
 #include "model/declarations.h"
@@ -92,17 +92,17 @@ std::expected<std::vector<std::string>, std::string> Names(
   return selected;
 }
 
-[[noreturn]] void Reject(Source& entry, const Unit& unit, Span span,
-                         const std::string& message) {
-  entry.fail(Diagnostic{"E0005", "Veyl model: " + message, span,
-                        unit.source->locate(span)});
+void Reject(Source& entry, const Unit& unit, Span span,
+            const std::string& message) {
+  RecordFailure(entry, Diagnostic{"E0005", "Veyl model: " + message, span,
+                                  unit.source->locate(span)});
 }
 
 struct DiskSources final : SourceProvider {
   const std::string* Text(const fs::path&) const override { return nullptr; }
 };
 
-void CheckImports(Program& program, const Selection& selection) {
+bool CheckImports(Program& program, const Selection& selection) {
   // Follow both module and selected-symbol imports. Retain predecessor indices,
   // not a copy of the entire chain per module.
   std::vector<size_t> parent(program.units.size(), SIZE_MAX);
@@ -127,6 +127,7 @@ void CheckImports(Program& program, const Selection& selection) {
         Reject(*program.units[0]->source, unit, edge.span,
                "generated import cycle: " + chain + display_name(edge.path) +
                    " -> " + display_name(program.units[0]->module.name));
+        return false;
       }
       size_t next = SIZE_MAX;
       if (auto found = unit.import_paths.find(edge.path);
@@ -143,6 +144,7 @@ void CheckImports(Program& program, const Selection& selection) {
       }
     }
   }
+  return true;
 }
 
 std::expected<std::unique_ptr<ModelSelection>, std::string> TryOpen(
@@ -211,10 +213,13 @@ std::expected<std::unique_ptr<ModelSelection>, std::string> TryOpen(
 std::unique_ptr<ModelSelection> Open(Source& entry, const fs::path& file) {
   auto result = TryOpen(entry, file);
   if (!result) {
-    entry.fail("E0005",
-               "invalid Veyl selector '" + file.string() + "': " +
-                   result.error(),
-               {});
+    RecordFailure(entry,
+                  Diagnostic{"E0005",
+                             "invalid Veyl selector '" + file.string() +
+                                 "': " + result.error(),
+                             {},
+                             entry.locate({})});
+    return nullptr;
   }
   return std::move(*result);
 }
@@ -223,11 +228,7 @@ Program Selection::Load(Source& entry, Module entry_module,
                         const fs::path& root, const BuildConfig& build) const {
   auto loaded = LoadProgramPartial(entry, std::move(entry_module), root,
                                    nullptr, build, DiskSources{});
-  CheckImports(loaded, *this);
-  if (!entry.diagnostics.empty()) {
-    // Wave R6: replace when FileExporter::Load returns std::expected
-    throw Stop{};
-  }
+  (void)CheckImports(loaded, *this);
   return loaded;
 }
 
@@ -249,24 +250,28 @@ struct Exporter {
         entry(*p.units.front()->source),
         schema("@ui 2\n@module " + s.module + "\n") {}
 
-  const Unit& Owner(const std::string& path) {
+  const Unit* Owner(const std::string& path) {
     const auto sep = path.rfind("::");
     if (sep != std::string::npos) {
       const auto prefix = path.substr(0, sep);
       for (const auto& unit : program.units) {
         if (!unit->shipped_std && display_name(unit->module.name) == prefix) {
-          return *unit;
+          return unit.get();
         }
       }
     }
-    entry.fail(
-        "E0005",
-        "select a qualified declaration from a checked model module: " + path,
-        {});
+    RecordFailure(entry,
+                  Diagnostic{"E0005",
+                             "select a qualified declaration from a checked "
+                             "model module: " +
+                                 path,
+                             {},
+                             entry.locate({})});
+    return nullptr;
   }
 
   template <typename T>
-  const T& Resolve(const Unit& unit, const std::string& path,
+  const T* Resolve(const Unit& unit, const std::string& path,
                    const std::vector<T>& decls) {
     const auto name = path.substr(path.rfind("::") + 2);
     for (const auto& type : decls) {
@@ -277,6 +282,7 @@ struct Exporter {
           unit.module.is_std_only(name)) {
         Reject(entry, unit, type.span,
                path + " must be public outside its package");
+        return nullptr;
       }
       if (!type.generics.empty() || !type.target_conditions.empty() ||
           type.has_destructor()) {
@@ -284,24 +290,27 @@ struct Exporter {
                path +
                    " must be unconditional, concrete and have no custom "
                    "destructor");
+        return nullptr;
       }
       if (!types.insert(name).second || name == "bool" || name == "f64" ||
           name == "i64" || name == "string" || name == "model" ||
           name == "list") {
         Reject(entry, unit, type.span,
                "duplicate or reserved portable type name " + name);
+        return nullptr;
       }
       imports.append("import ")
           .append(path)
           .append(" as Native_")
           .append(name)
           .append(";\n");
-      return type;
+      return &type;
     }
     Reject(entry, unit, {}, "no declaration of the requested kind: " + path);
+    return nullptr;
   }
 
-  void Mark(const Unit& unit, const std::string& name, const std::string& kind,
+  bool Mark(const Unit& unit, const std::string& name, const std::string& kind,
             Span span, const std::string& line, size_t offset,
             const std::string& details = {}) {
     const auto start = schema.size() + offset;
@@ -316,6 +325,7 @@ struct Exporter {
     if (path.empty() || fs::path(path).is_absolute() ||
         path.starts_with("../")) {
       Reject(entry, unit, span, "missing relative module path for " + name);
+      return false;
     }
     origins += "    {\"id\":" + Agni::Support::JsonString(selection.module + "." + name) +
                ",\"kind\":" + Agni::Support::JsonString(kind) +
@@ -326,62 +336,78 @@ struct Exporter {
                ",\"generatedStart\":" + std::to_string(start) +
                ",\"generatedEnd\":" + std::to_string(start + length) + details +
                "}";
+    return true;
   }
 
-  void Helper(const Unit& unit, Span span, const std::string& name,
+  bool Helper(const Unit& unit, Span span, const std::string& name,
               const std::string& signature) {
     if (!helpers.insert(name).second) {
       Reject(entry, unit, span, "duplicate projection function: " + name);
+      return false;
     }
     functions += "\npub fn " + name + signature + "\n";
+    return true;
   }
 
-  void EmitEnum(const std::string& path) {
-    const auto& unit = Owner(path);
-    const auto& type = Resolve(unit, path, unit.module.enumerations);
-    if (!type.has_backing_int() || type.repr_type->name != "i32" ||
-        type.variants.empty()) {
-      Reject(entry, unit, type.span,
+  bool EmitEnum(const std::string& path) {
+    const auto* unit = Owner(path);
+    if (!unit) {
+      return false;
+    }
+    const auto* type = Resolve(*unit, path, unit->module.enumerations);
+    if (!type) {
+      return false;
+    }
+    if (!type->has_backing_int() || type->repr_type->name != "i32" ||
+        type->variants.empty()) {
+      Reject(entry, *unit, type->span,
              path + " requires a closed native enum with i32 backing");
+      return false;
     }
     std::map<int32_t, const Variant*> variants;
-    for (const auto& variant : type.variants) {
+    for (const auto& variant : type->variants) {
       if (!variant.fields.empty() || !variant.discriminant ||
           !variant.has_discriminant || variant.inactive ||
           !variant.target_conditions.empty() ||
           variant.discriminant_value < std::numeric_limits<int32_t>::min() ||
           variant.discriminant_value > std::numeric_limits<int32_t>::max()) {
-        Reject(entry, unit, variant.span,
+        Reject(entry, *unit, variant.span,
                path + "." + variant.name +
                    " requires an explicit, unconditional signed 32-bit tag");
+        return false;
       }
       variants.emplace(static_cast<int32_t>(variant.discriminant_value),
                        &variant);
     }
-    const auto& name = type.name;
-    enum_types.emplace(type.type.name.str(), name);
-    Mark(unit, name, "enum", type.span, "\n@enum " + name + " {\n", 7);
+    const auto& name = type->name;
+    enum_types.emplace(type->type.name.str(), name);
+    if (!Mark(*unit, name, "enum", type->span, "\n@enum " + name + " {\n", 7)) {
+      return false;
+    }
     std::string mapping =
         "(value: &Native_" + name + "): i32 {\n    return match value {\n";
     for (const auto& [tag, variant] : variants) {
       mapping +=
           "        ." + variant->name + " => " + std::to_string(tag) + ",\n";
-      Mark(unit, name + "." + variant->name, "member", variant->span,
-           "    " + variant->name + " = " + std::to_string(tag) + ",\n", 4,
-           ",\"tag\":" + std::to_string(tag));
+      if (!Mark(*unit, name + "." + variant->name, "member", variant->span,
+                "    " + variant->name + " = " + std::to_string(tag) + ",\n", 4,
+                ",\"tag\":" + std::to_string(tag))) {
+        return false;
+      }
     }
     schema += "}\n";
-    Helper(unit, type.span, name + "_tag", mapping + "    };\n}");
-    Helper(unit, type.span, name + "_from_tag",
-           "(tag: i32): Native_" + name + "? { return Native_" + name +
-               ".from_raw(tag); }");
+    return Helper(*unit, type->span, name + "_tag", mapping + "    };\n}") &&
+           Helper(*unit, type->span, name + "_from_tag",
+                  "(tag: i32): Native_" + name + "? { return Native_" + name +
+                      ".from_raw(tag); }");
   }
 
-  void EmitField(const Unit& unit, const Structure& type, const Field& field) {
+  bool EmitField(const Unit& unit, const Structure& type, const Field& field) {
     const auto label = type.name + "." + field.name;
     if (!field.public_symbol || field.package_only) {
       Reject(entry, unit, field.span,
              label + " must be a public field outside its package");
+      return false;
     }
     const bool optional = field.type.form == Type::Optional;
     const auto& base = optional ? *field.type.element : field.type;
@@ -396,6 +422,7 @@ struct Exporter {
                  " has no lossless portable projection. "
                  "Use bool, i64, f64, owned String or a selected i32 enum, "
                  "optionally nullable");
+      return false;
     }
     const std::string suffix = optional ? "?" : "";
     const auto portable = text                         ? "string"
@@ -404,10 +431,12 @@ struct Exporter {
     const auto qualified_type = member == enum_types.end()
                                     ? portable
                                     : selection.module + "." + portable;
-    Mark(unit, label, "field", field.span,
-         "    " + field.name + ": " + portable + suffix + ";\n", 4,
-         ",\"type\":" + Agni::Support::JsonString(qualified_type) +
-             ",\"optional\":" + (optional ? "true" : "false"));
+    if (!Mark(unit, label, "field", field.span,
+              "    " + field.name + ": " + portable + suffix + ";\n", 4,
+              ",\"type\":" + Agni::Support::JsonString(qualified_type) +
+                  ",\"optional\":" + (optional ? "true" : "false"))) {
+      return false;
+    }
     needs_view |= text;
     const std::string result = text                         ? "StringView"
                                : member != enum_types.end() ? "i32"
@@ -428,33 +457,47 @@ struct Exporter {
       signature +=
           " { return " + field_access + (text ? ".view()" : "") + "; }";
     }
-    Helper(unit, field.span, type.name + "_" + field.name, signature);
+    return Helper(unit, field.span, type.name + "_" + field.name, signature);
   }
 
-  void EmitRecord(const std::string& path,
+  bool EmitRecord(const std::string& path,
                   const std::vector<std::string>& fields) {
-    const auto& unit = Owner(path);
-    const auto& type = Resolve(unit, path, unit.module.structures);
-    if (type.c_layout || type.c_enum || type.c_opaque || type.ref_struct ||
-        type.linear || type.distinct) {
-      Reject(entry, unit, type.span, path + " requires an owned native struct");
+    const auto* unit = Owner(path);
+    if (!unit) {
+      return false;
     }
-    Mark(unit, type.name, "record", type.span,
-         "\n@record " + type.name + " {\n", 9,
-         fields.size() == type.fields.size() ? ",\"partial\":false"
-                                             : ",\"partial\":true");
+    const auto* type = Resolve(*unit, path, unit->module.structures);
+    if (!type) {
+      return false;
+    }
+    if (type->c_layout || type->c_enum || type->c_opaque || type->ref_struct ||
+        type->linear || type->distinct) {
+      Reject(entry, *unit, type->span,
+             path + " requires an owned native struct");
+      return false;
+    }
+    if (!Mark(*unit, type->name, "record", type->span,
+              "\n@record " + type->name + " {\n", 9,
+              fields.size() == type->fields.size() ? ",\"partial\":false"
+                                                   : ",\"partial\":true")) {
+      return false;
+    }
     for (const auto& name : fields) {
-      auto field = std::ranges::find(type.fields, name, &Field::name);
-      if (field == type.fields.end()) {
-        Reject(entry, unit, type.span,
+      auto field = std::ranges::find(type->fields, name, &Field::name);
+      if (field == type->fields.end()) {
+        Reject(entry, *unit, type->span,
                std::string("unknown field ")
                    .append(path)
                    .append(".")
                    .append(name));
+        return false;
       }
-      EmitField(unit, type, *field);
+      if (!EmitField(*unit, *type, *field)) {
+        return false;
+      }
     }
     schema += "}\n";
+    return true;
   }
 };
 std::map<std::string, std::string> Selection::Render(
@@ -462,10 +505,14 @@ std::map<std::string, std::string> Selection::Render(
   const auto& selection = *this;
   Exporter output(program, selection);
   for (const auto& path : selection.enums) {
-    output.EmitEnum(path);
+    if (!output.EmitEnum(path)) {
+      return {};
+    }
   }
   for (const auto& [path, fields] : selection.records) {
-    output.EmitRecord(path, fields);
+    if (!output.EmitRecord(path, fields)) {
+      return {};
+    }
   }
   if (output.needs_view) {
     output.imports += "import std::string::StringView;\n";

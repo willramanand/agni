@@ -16,7 +16,6 @@
 #include "base/hash.h"
 #include "cli/compiler_inputs.h"
 #include "cli/manifest_bindings.h"
-#include "diagnostics/stop.h"
 #include "ffi/bind_c/bind_c.h"
 #include "ffi/bind_c/c_import_cache.h"
 #include "ffi/bind_c/manifest.h"
@@ -35,6 +34,7 @@
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "syntax/selection.h"
+#include "syntax/token.h"
 #include "target.hpp"
 
 namespace crux::cli {
@@ -70,14 +70,11 @@ void ScanCImports(const fs::path& cx_file, std::string_view text,
     return;
   }
   crux::Source src{cx_file.generic_string(), std::string(text), {}};
+  std::vector<crux::Token> tokens;
   crux::Module mod;
-  // Wave R6: remove once callees switch to Try*
-  try {
-    auto tokens = crux::Lex(src);
-    mod = crux::ParseDeclOnly(src, tokens);
-    std::vector<crux::Span> inactive;
-    crux::SelectTarget(src, mod, build_cfg, inactive);
-  } catch (const crux::Stop&) {
+  std::vector<crux::Span> inactive;
+  if (!crux::TryLex(src, tokens) || !crux::TryParseDeclOnly(src, tokens, mod) ||
+      !crux::TrySelectTarget(src, mod, build_cfg, inactive)) {
     return;
   }
   const fs::path caller_dir = cx_file.parent_path();

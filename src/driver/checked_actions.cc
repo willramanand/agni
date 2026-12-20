@@ -214,6 +214,9 @@ bool PublishModels(FileSession& session, Program& program,
   auto& source = session.source;
   auto& models = session.models;
   const auto artifacts = models->Render(program);
+  if (!source.diagnostics.empty()) {
+    return false;
+  }
   for (const auto& [name, bytes] : artifacts) {
     const auto path = file_request.file_export.output / name;
     if (output_guard.Protects(path) ||

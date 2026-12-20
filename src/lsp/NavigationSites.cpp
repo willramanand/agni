@@ -9,7 +9,6 @@
 #include <vector>
 
 #include "analysis/resolution.h"
-#include "diagnostics/stop.h"
 #include "lsp/documents.h"
 #include "lsp/server.h"
 #include "lsp/systems.h"
@@ -274,148 +273,154 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
   if (chosen.kind == Token::kText && chosen.text.starts_with('$')) {
     Source scan;
     scan.text = analysis.source->text;
-    try {
-      for (;;) {
-        const auto holes = InterpolationHoles(scan, chosen.span.start);
-        const auto hole = std::find_if(
-            holes.begin(), holes.end(),
-            [&](const auto& h) { return h.open < offset && offset < h.close; });
-        if (hole == holes.end()) {
-          break;
-        }
-        const auto inner =
-            LexInterpolationHole(scan, hole->open + 1, hole->split);
-        const auto part =
-            std::find_if(inner.begin(), inner.end(), [&](const Token& t) {
-              return t.kind != Token::kEnd && t.span.start <= offset &&
-                     offset < t.span.end;
-            });
-        if (part == inner.end() ||
-            (part->kind != Token::kText && part->kind != Token::kChar)) {
-          return std::nullopt;
-        }
-        chosen = Token{scan.text.substr(part->span.start,
-                                        part->span.end - part->span.start),
-                       part->span, part->kind};
-        if (!chosen.text.starts_with('$')) {
-          break;
-        }
+    for (;;) {
+      std::vector<InterpolationHole> holes;
+      if (!TryInterpolationHoles(scan, chosen.span.start, holes)) {
+        return std::nullopt;
       }
-    } catch (const Stop&) {
-      return std::nullopt;
+      const auto hole = std::find_if(
+          holes.begin(), holes.end(),
+          [&](const auto& h) { return h.open < offset && offset < h.close; });
+      if (hole == holes.end()) {
+        break;
+      }
+      std::vector<Token> inner;
+      if (!TryLexInterpolationHole(scan, hole->open + 1, hole->split, inner)) {
+        return std::nullopt;
+      }
+      const auto part =
+          std::find_if(inner.begin(), inner.end(), [&](const Token& t) {
+            return t.kind != Token::kEnd && t.span.start <= offset &&
+                   offset < t.span.end;
+          });
+      if (part == inner.end() ||
+          (part->kind != Token::kText && part->kind != Token::kChar)) {
+        return std::nullopt;
+      }
+      chosen = Token{scan.text.substr(part->span.start,
+                                      part->span.end - part->span.start),
+                     part->span, part->kind};
+      if (!chosen.text.starts_with('$')) {
+        break;
+      }
     }
   }
   const Token* at = &chosen;
   Source scratch;
   scratch.text = at->text;
   std::string code, note;
-  try {
-    if (at->kind == Token::kChar) {
-      size_t cursor = 0;
-      const auto scalar = ScanCharLiteral(scratch, cursor);
-      char hex[16];
-      if (at->text.front() == 'b') {
-        std::snprintf(hex, sizeof hex, "0x%02X", static_cast<unsigned>(scalar));
-        code = at->text + ": u8";
-        note = "Byte value " + std::to_string(scalar) + " (" + hex + ").";
-      } else {
-        std::snprintf(hex, sizeof hex, "U+%04X", static_cast<unsigned>(scalar));
-        code = at->text + ": char";
-        note = std::string("Unicode scalar ") + hex + " (" +
-               std::to_string(scalar) + ").";
-      }
+  if (at->kind == Token::kChar) {
+    size_t cursor = 0;
+    uint32_t scalar = 0;
+    if (!TryScanCharLiteral(scratch, cursor, scalar)) {
+      return std::nullopt;
+    }
+    char hex[16];
+    if (at->text.front() == 'b') {
+      std::snprintf(hex, sizeof hex, "0x%02X", static_cast<unsigned>(scalar));
+      code = at->text + ": u8";
+      note = "Byte value " + std::to_string(scalar) + " (" + hex + ").";
     } else {
-      // `$"` / `$"""` interpolated text: decode_text does not read holes, so no
-      // byte count; constant holes fold to one static literal (D607), runtime
-      // ones are E0901.
-      const bool interpolated = at->text.front() == '$';
-      // R6a.9g: `b"..."` byte strings hover as `Slice<u8>` with their byte
-      // count.
-      const bool byte_string = at->text.starts_with("b\"");
-      const size_t prefix = interpolated || byte_string ? 1 : 0;
-      const Token whole{at->text, {0, at->text.size()}, Token::kText};
-      const auto bytes = interpolated  ? std::string()
-                         : byte_string ? DecodeByteText(scratch, whole)
-                                       : DecodeText(scratch, whole);
-      // Long literals are cut (on a UTF-8 boundary, never inside an escape such
-      // as
-      // `\u{1F600}`) so the hover stays one short line.
-      // Raw `"""` text (D561) has no escapes: a `\` there is one plain byte
-      // (c-debt-batch2).
-      const bool raw = at->text.compare(prefix, 3, "\"\"\"") == 0;
-      size_t cut = at->text.size();
-      if (cut > 80) {
-        cut = 77;
-        while (cut > 0 &&
-               (static_cast<unsigned char>(at->text[cut]) & 0xc0) == 0x80) {
-          --cut;
-        }
-        for (size_t i = 0; i < cut && !raw; ++i) {
-          if (at->text[i] != '\\') {
-            continue;
-          }
-          size_t end = i + 2;  // `\n`, `\\`, `\"` ...
-          if (i + 1 < at->text.size() && at->text[i + 1] == 'x') {
-            end = i + 4;  // `\xNN`
-          }
-          if (i + 1 < at->text.size() && at->text[i + 1] == 'u') {
-            const auto close = at->text.find('}', i);
-            end = close == std::string::npos ? at->text.size() : close + 1;
-          }
-          if (end > cut) {
-            cut = i;
-            break;
-          }
-          i = end - 1;
-        }
-      }
-      // Raw `"""` text (D561): its opening run + first line, so a multi-line
-      // literal stays one short line too.
-      if (raw) {
-        const auto run =
-            std::min(at->text.find_first_not_of('"', prefix) - prefix,
-                     (at->text.size() - prefix) / 2);
-        const auto newline = at->text.find('\n');
-        cut = std::min(
-            {cut, newline == std::string::npos ? at->text.size() : newline});
-        while (cut > 0 &&
-               (at->text[cut - 1] == '\r' || at->text[cut - 1] == ' ')) {
-          --cut;
-        }
-        code = cut < at->text.size()
-                   ? at->text.substr(0, cut) + "..." + std::string(run, '"')
-                   : at->text;
-      } else {
-        code = cut < at->text.size() ? at->text.substr(0, cut) + "...\""
-                                     : at->text;
-      }
-      code += byte_string ? ": Slice<u8>" : ": StringView";
-      const Expr* folded =
-          interpolated && analysis.program && !analysis.program->units.empty()
-              ? FoldedText(analysis.program->units[0]->module, at->span)
-              : nullptr;
-      if (folded) {
-        // In a code block: the value may hold backticks (a fence closes only at
-        // a line start, and the quoted line starts with `"`).
-        note = std::string("Interpolated text") + (raw ? " (raw)" : "") +
-               ", folded: byte_len " + std::to_string(folded->text.size()) +
-               " (UTF-8, static).\n\n```agni\n" + QuotedValue(folded->text) +
-               "\n```";
-      } else if (interpolated) {
-        note = std::string("Interpolated text") + (raw ? " (raw)" : "") +
-               ": constant holes fold to one static literal; runtime holes "
-               "need a handler "
-               "target such as "
-               "`buf.try_write`.";
-      } else if (byte_string) {
-        note = "len " + std::to_string(bytes.size()) + " (bytes, static).";
-      } else {
-        note = "byte_len " + std::to_string(bytes.size()) +
-               (raw ? " (UTF-8, static, raw)." : " (UTF-8, static).");
+      std::snprintf(hex, sizeof hex, "U+%04X", static_cast<unsigned>(scalar));
+      code = at->text + ": char";
+      note = std::string("Unicode scalar ") + hex + " (" +
+             std::to_string(scalar) + ").";
+    }
+  } else {
+    // `$"` / `$"""` interpolated text: decode_text does not read holes, so no
+    // byte count; constant holes fold to one static literal (D607), runtime
+    // ones are E0901.
+    const bool interpolated = at->text.front() == '$';
+    // R6a.9g: `b"..."` byte strings hover as `Slice<u8>` with their byte
+    // count.
+    const bool byte_string = at->text.starts_with("b\"");
+    const size_t prefix = interpolated || byte_string ? 1 : 0;
+    const Token whole{at->text, {0, at->text.size()}, Token::kText};
+    std::string bytes;
+    if (!interpolated) {
+      const bool decoded = byte_string
+                               ? TryDecodeByteText(scratch, whole, bytes)
+                               : TryDecodeText(scratch, whole, bytes);
+      if (!decoded) {
+        return std::nullopt;
       }
     }
-  } catch (const Stop&) {
-    return std::nullopt;
+    // Long literals are cut (on a UTF-8 boundary, never inside an escape such
+    // as
+    // `\u{1F600}`) so the hover stays one short line.
+    // Raw `"""` text (D561) has no escapes: a `\` there is one plain byte
+    // (c-debt-batch2).
+    const bool raw = at->text.compare(prefix, 3, "\"\"\"") == 0;
+    size_t cut = at->text.size();
+    if (cut > 80) {
+      cut = 77;
+      while (cut > 0 &&
+             (static_cast<unsigned char>(at->text[cut]) & 0xc0) == 0x80) {
+        --cut;
+      }
+      for (size_t i = 0; i < cut && !raw; ++i) {
+        if (at->text[i] != '\\') {
+          continue;
+        }
+        size_t end = i + 2;  // `\n`, `\\`, `\"` ...
+        if (i + 1 < at->text.size() && at->text[i + 1] == 'x') {
+          end = i + 4;  // `\xNN`
+        }
+        if (i + 1 < at->text.size() && at->text[i + 1] == 'u') {
+          const auto close = at->text.find('}', i);
+          end = close == std::string::npos ? at->text.size() : close + 1;
+        }
+        if (end > cut) {
+          cut = i;
+          break;
+        }
+        i = end - 1;
+      }
+    }
+    // Raw `"""` text (D561): its opening run + first line, so a multi-line
+    // literal stays one short line too.
+    if (raw) {
+      const auto run =
+          std::min(at->text.find_first_not_of('"', prefix) - prefix,
+                   (at->text.size() - prefix) / 2);
+      const auto newline = at->text.find('\n');
+      cut = std::min(
+          {cut, newline == std::string::npos ? at->text.size() : newline});
+      while (cut > 0 &&
+             (at->text[cut - 1] == '\r' || at->text[cut - 1] == ' ')) {
+        --cut;
+      }
+      code = cut < at->text.size()
+                 ? at->text.substr(0, cut) + "..." + std::string(run, '"')
+                 : at->text;
+    } else {
+      code = cut < at->text.size() ? at->text.substr(0, cut) + "...\""
+                                   : at->text;
+    }
+    code += byte_string ? ": Slice<u8>" : ": StringView";
+    const Expr* folded =
+        interpolated && analysis.program && !analysis.program->units.empty()
+            ? FoldedText(analysis.program->units[0]->module, at->span)
+            : nullptr;
+    if (folded) {
+      // In a code block: the value may hold backticks (a fence closes only at
+      // a line start, and the quoted line starts with `"`).
+      note = std::string("Interpolated text") + (raw ? " (raw)" : "") +
+             ", folded: byte_len " + std::to_string(folded->text.size()) +
+             " (UTF-8, static).\n\n```agni\n" + QuotedValue(folded->text) +
+             "\n```";
+    } else if (interpolated) {
+      note = std::string("Interpolated text") + (raw ? " (raw)" : "") +
+             ": constant holes fold to one static literal; runtime holes "
+             "need a handler "
+             "target such as "
+             "`buf.try_write`.";
+    } else if (byte_string) {
+      note = "len " + std::to_string(bytes.size()) + " (bytes, static).";
+    } else {
+      note = "byte_len " + std::to_string(bytes.size()) +
+             (raw ? " (UTF-8, static, raw)." : " (UTF-8, static).");
+    }
   }
   return std::make_pair(at->span, "```agni\n" + code + "\n```\n\n" + note);
 }

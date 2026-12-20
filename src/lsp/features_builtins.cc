@@ -11,7 +11,6 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/stop.h"
 #include "language/builtin_roles.h"
 #include "language/lang_items.h"
 #include "lsp/documents.h"
@@ -301,41 +300,42 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     Source scan;
     scan.text = analysis.source->text;
     size_t start = at->span.start;
-    try {
-      for (;;) {
-        const auto holes = InterpolationHoles(scan, start);
-        const auto hole = std::find_if(
-            holes.begin(), holes.end(),
-            [&](const auto& h) { return h.open < offset && offset < h.close; });
-        if (hole == holes.end()) {
-          return std::nullopt;
-        }
-        const auto inner =
-            LexInterpolationHole(scan, hole->open + 1, hole->split);
-        const auto part =
-            std::find_if(inner.begin(), inner.end(), [&](const Token& t) {
-              return t.kind != Token::kEnd && t.span.start <= offset &&
-                     offset < t.span.end;
-            });
-        if (part == inner.end()) {
-          return std::nullopt;
-        }
-        if (part->kind == Token::kText &&
-            scan.text.compare(part->span.start, 1, "$") == 0) {
-          start = part->span.start;
-          continue;
-        }
-        const auto* doc =
-            part->kind == Token::kWord ? BuiltinDoc(part->text) : nullptr;
-        if (!doc || doc->name == "raw" || doc->name == "Plain") {
-          return std::nullopt;
-        }
-        return std::make_pair(
-            part->span, "```agni\n" + std::string(doc->code) + "\n```\n\n" +
-                            std::string(doc->doc) + manual(doc->chapter));
+    for (;;) {
+      std::vector<InterpolationHole> holes;
+      if (!TryInterpolationHoles(scan, start, holes)) {
+        return std::nullopt;
       }
-    } catch (const Stop&) {
-      return std::nullopt;
+      const auto hole = std::find_if(
+          holes.begin(), holes.end(),
+          [&](const auto& h) { return h.open < offset && offset < h.close; });
+      if (hole == holes.end()) {
+        return std::nullopt;
+      }
+      std::vector<Token> inner;
+      if (!TryLexInterpolationHole(scan, hole->open + 1, hole->split, inner)) {
+        return std::nullopt;
+      }
+      const auto part =
+          std::find_if(inner.begin(), inner.end(), [&](const Token& t) {
+            return t.kind != Token::kEnd && t.span.start <= offset &&
+                   offset < t.span.end;
+          });
+      if (part == inner.end()) {
+        return std::nullopt;
+      }
+      if (part->kind == Token::kText &&
+          scan.text.compare(part->span.start, 1, "$") == 0) {
+        start = part->span.start;
+        continue;
+      }
+      const auto* doc =
+          part->kind == Token::kWord ? BuiltinDoc(part->text) : nullptr;
+      if (!doc || doc->name == "raw" || doc->name == "Plain") {
+        return std::nullopt;
+      }
+      return std::make_pair(
+          part->span, "```agni\n" + std::string(doc->code) + "\n```\n\n" +
+                          std::string(doc->doc) + manual(doc->chapter));
     }
   }
   if (at->kind != Token::kWord) {
