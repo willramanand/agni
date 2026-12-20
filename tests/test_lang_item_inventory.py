@@ -102,7 +102,7 @@ class LangItemInventory(unittest.TestCase):
                     '',
                     text,
                 )
-            if source == 'capability_graph.cpp':
+            if source == 'sema/capability/InstanceTraits.hpp':
                 # is_meta_descriptor() lacks Program context to query LangItem::Field..Method.
                 for meta_ty in ('Field', 'Variant', 'Type', 'Method'):
                     text = text.replace(f'n == "std.meta.{meta_ty}"', '')
@@ -154,10 +154,10 @@ class LangItemInventory(unittest.TestCase):
                     ('checker.cpp', 'std.string'),
                     ('checker.cpp', 'std.string'),
                     ('owned_string.hpp', 'std.string.String'),
-                    ('capability_graph.cpp', 'std.meta.Field'),
-                    ('capability_graph.cpp', 'std.meta.Variant'),
-                    ('capability_graph.cpp', 'std.meta.Type'),
-                    ('capability_graph.cpp', 'std.meta.Method')]
+                    ('sema/capability/InstanceTraits.hpp', 'std.meta.Field'),
+                    ('sema/capability/InstanceTraits.hpp', 'std.meta.Variant'),
+                    ('sema/capability/InstanceTraits.hpp', 'std.meta.Type'),
+                    ('sema/capability/InstanceTraits.hpp', 'std.meta.Method')]
         # Catch aliases like selected->first->name as well as unit->module.name.
         # Ignore src/doc/* which documents stdlib blocking/allocation contracts.
         pattern = re.compile(r'(?:==|!=|(?:starts_with|ends_with|contains)\()\s*"(std\.[\w.]+)"|'
