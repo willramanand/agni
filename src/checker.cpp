@@ -129,6 +129,7 @@
 #include "sema/generics/structural_bounds.h"
 #include "sema/generics/type_parameters.h"
 #include "sema/imported_symbols.h"
+#include "sema/incremental/CheckDirtyBodies.hpp"
 #include "sema/incremental/stage_bodies.h"
 #include "sema/instance_types.h"
 #include "sema/linear.h"
@@ -22934,6 +22935,205 @@ void recheck_root(Program& program, bool executable, bool& needs_full, const Pas
     needs_full = forgot || !reclaimed();
 }
 
+auto CheckDirtyBodies(Program& program, StagedBodies& edits,
+                      const std::vector<std::size_t>& orderedDirty, bool executable,
+                      const PassReport* report) -> BodyCheckStatus {
+    const CheckIndex check_scope(program, CheckIndex::Start::kBodies);
+
+    reset_type_interning();
+    program.executable_build = executable;
+    program.checking_phase = Program::phase_bodies;
+    program.type_name_budget = edits.type_name_budget;
+    program.alias_result_budget = edits.alias_result_budget;
+    program.type_name_bytes_prior = program.type_name_bytes_full;
+    program.type_name_bytes_start = interned_type_name_bytes();
+    if (!program.nominal_contains_array) {
+        program.nominal_contains_array = std::make_unique<StringUnorderedMap<bool>>();
+        program.nominal_contains_array->reserve(program.structures->size() +
+                                                program.enumerations->size());
+    }
+    // Ensure every unit's constant and alias indexes are initialized.
+    for (const auto& uptr : program.units) {
+        auto& m = uptr->module;
+        if (!m.constant_index) {
+            m.constant_index = std::make_unique<StringUnorderedMap<size_t>>();
+            m.constant_index->reserve(m.constants.size());
+            for (size_t i = 0; i < m.constants.size(); ++i) {
+                if (!m.constants[i].poisoned) {
+                    (*m.constant_index)[m.constants[i].name] = i;
+                }
+            }
+        }
+        if (!m.alias_index) {
+            m.alias_index = std::make_unique<StringUnorderedMap<size_t>>();
+            m.alias_index->reserve(m.aliases.size());
+            for (size_t i = 0; i < m.aliases.size(); ++i) {
+                if (!m.aliases[i].poisoned) {
+                    (*m.alias_index)[m.aliases[i].name] = i;
+                }
+            }
+        }
+    }
+    struct PhaseGuard {
+        Program& p;
+        ~PhaseGuard() {
+            p.type_name_bytes_spent = TypeNamesSpent(p);
+            p.checking_phase = Program::phase_other;
+            p.checking_unit = nullptr;
+            p.root_rechecking = false;
+        }
+    } const phase_guard{program};
+
+    std::vector<std::unique_ptr<Checker>> dirty_checkers;
+    dirty_checkers.reserve(orderedDirty.size());
+    const auto options = ReadSemanticOptions(program.body_summaries != nullptr);
+    try {
+        for (const size_t u : orderedDirty) {
+            auto& unit = *program.units[u];
+            auto& parsed_dirty = edits.parsed[edits.parsed_pos.at(u)];
+            const ScopedUnitVisit visiting(program, &unit, ensure_arena(parsed_dirty.module).get());
+            auto checker = std::make_unique<Checker>(program, unit, options, report);
+            checker->prepare_for_body_recheck();
+            const auto& repl = parsed_dirty.replaceable_fns;
+            for (const size_t fi : repl) {
+                checker->check_plain_body(unit.module.functions[fi]);
+            }
+            dirty_checkers.push_back(std::move(checker));
+        }
+        for (const auto& checker : dirty_checkers) {
+            checker->check_void_calls();
+        }
+        // Run deferred `static_assert` and `const for` checks on concrete generic calls from
+        // the edited plain bodies against the saved non-root body checks.
+        if (program.non_root_body_checks) {
+            const auto& saved_nr = program.non_root_body_checks;
+            std::unordered_map<const Function*, std::vector<Checker::ConstForReq>> reqs_by_fn;
+            std::unordered_map<const Function*, std::vector<Checker::GenericCallEdge>>
+                edges_by_fn;
+            std::unordered_map<const Function*, std::vector<const Checker::StaticAssertReq*>>
+                asserts_by_fn;
+            for (const auto& req : saved_nr->const_for_reqs) {
+                reqs_by_fn[req.fn].push_back(req);
+            }
+            for (const auto& edge : saved_nr->generic_edges) {
+                edges_by_fn[edge.caller].push_back(edge);
+            }
+            for (const auto& req : saved_nr->static_assert_reqs) {
+                asserts_by_fn[req.fn].push_back(&req);
+            }
+            lowering::IrTypes assert_types;
+            const auto check_asserts = [&](const Function& fn, const std::vector<Type>& args,
+                                           Source& src, Span span, const std::string& where) {
+                const auto found = asserts_by_fn.find(&fn);
+                if (found == asserts_by_fn.end()) {
+                    return;
+                }
+                for (const auto& arg : args) {
+                    if (TypeMentionsParameter(arg)) {
+                        return;
+                    }
+                }
+                for (const Checker::StaticAssertReq* req : found->second) {
+                    const auto hooks =
+                        ConstGenericsOf(program, assert_types, req->site_module);
+                    const auto outcome = const_eval::expression_in(
+                        *req->condition,
+                        [&](const Expr& call) { return const_callee_of(program, call, false); },
+                        hooks, fn, args);
+                    if (!outcome.error.empty() || !outcome.value) {
+                        src.fail("E0835",
+                                 where + ": static_assert condition is not a constant: " +
+                                     req->message,
+                                 span);
+                    }
+                    if (*outcome.value == 0) {
+                        src.fail("E0835", where + ": static_assert failed: " + req->message,
+                                 span);
+                    }
+                }
+            };
+            if (!asserts_by_fn.empty()) {
+                std::unordered_set<const Function*> reaches_assert;
+                // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
+                for (const auto& [fn, _] : asserts_by_fn) {
+                    reaches_assert.insert(fn);
+                }
+                for (bool grew = true; grew;) {
+                    grew = false;
+                    // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
+                    for (const auto& [caller, edges] : edges_by_fn) {
+                        if (reaches_assert.count(caller) != 0) {
+                            continue;
+                        }
+                        for (const auto& edge : edges) {
+                            if (reaches_assert.count(edge.callee) != 0) {
+                                reaches_assert.insert(caller);
+                                grew = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                std::set<std::pair<const Function*, std::string>> visited;
+                for (const auto& ch : dirty_checkers) {
+                    for (const auto& call : ch->concrete_calls()) {
+                        if (reaches_assert.count(call.fn) == 0) {
+                            continue;
+                        }
+                        std::vector<std::pair<const Function*, std::vector<Type>>> worklist{
+                            {call.fn, call.args}};
+                        recover(*call.unit->source, [&] {
+                            for (size_t pos = 0; pos < worklist.size(); ++pos) {
+                                const auto [fn, cur_args] = worklist[pos];
+                                std::string args_key;
+                                for (const auto& a : cur_args) {
+                                    args_key += display_type(a) + ',';
+                                }
+                                if (!visited.emplace(fn, args_key).second) {
+                                    continue;
+                                }
+                                check_asserts(*fn, cur_args, *call.unit->source, call.call_span,
+                                              "in call to '" + call.fn->name + "'" +
+                                                  (fn == call.fn
+                                                       ? std::string()
+                                                       : " (through '" + fn->name + "')"));
+                                const auto found_edges = edges_by_fn.find(fn);
+                                if (found_edges == edges_by_fn.end()) {
+                                    continue;
+                                }
+                                std::vector<std::optional<Type>> bound(cur_args.begin(),
+                                                                       cur_args.end());
+                                for (const auto& edge : found_edges->second) {
+                                    if (reaches_assert.count(edge.callee) == 0) {
+                                        continue;
+                                    }
+                                    std::vector<Type> next_args;
+                                    next_args.reserve(edge.args.size());
+                                    for (const auto& a : edge.args) {
+                                        next_args.push_back(
+                                            SubstituteGeneric(program, *fn, a, bound));
+                                    }
+                                    worklist.emplace_back(edge.callee, std::move(next_args));
+                                }
+                            }
+                        });
+                    }
+                }
+            }
+            CheckConcreteCalls(program, reqs_by_fn, edges_by_fn, [&](const auto& pass) {
+                for (const auto& ch : dirty_checkers) {
+                    if (ch) {
+                        pass.Check(ch->concrete_calls());
+                    }
+                }
+            });
+        }
+    } catch (const Stop&) {
+        return BodyCheckStatus::Stopped;
+    }
+    return BodyCheckStatus::Completed;
+}
+
 UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
                                                const std::vector<DirtyUnitInput>& dirty_units,
                                                bool executable, uint64_t& borrow_work,
@@ -23294,202 +23494,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
 
     // Step 4: Type-check ONLY the dirty units' plain bodies!
     const auto resolve_t0 = std::chrono::steady_clock::now();
-    bool check_stopped = false;
-    {
-        const CheckIndex check_scope(program, CheckIndex::Start::kBodies);
-
-        reset_type_interning();
-        program.executable_build = executable;
-        program.checking_phase = Program::phase_bodies;
-        program.type_name_budget = edits->type_name_budget;
-        program.alias_result_budget = edits->alias_result_budget;
-        program.type_name_bytes_prior = program.type_name_bytes_full;
-        program.type_name_bytes_start = interned_type_name_bytes();
-        if (!program.nominal_contains_array) {
-            program.nominal_contains_array = std::make_unique<StringUnorderedMap<bool>>();
-            program.nominal_contains_array->reserve(program.structures->size() +
-                                                    program.enumerations->size());
-        }
-        // Ensure every unit's constant and alias indexes are initialized.
-        for (const auto& uptr : program.units) {
-            auto& m = uptr->module;
-            if (!m.constant_index) {
-                m.constant_index = std::make_unique<StringUnorderedMap<size_t>>();
-                m.constant_index->reserve(m.constants.size());
-                for (size_t i = 0; i < m.constants.size(); ++i) {
-                    if (!m.constants[i].poisoned) {
-                        (*m.constant_index)[m.constants[i].name] = i;
-                    }
-                }
-            }
-            if (!m.alias_index) {
-                m.alias_index = std::make_unique<StringUnorderedMap<size_t>>();
-                m.alias_index->reserve(m.aliases.size());
-                for (size_t i = 0; i < m.aliases.size(); ++i) {
-                    if (!m.aliases[i].poisoned) {
-                        (*m.alias_index)[m.aliases[i].name] = i;
-                    }
-                }
-            }
-        }
-        struct PhaseGuard {
-            Program& p;
-            ~PhaseGuard() {
-                p.type_name_bytes_spent = TypeNamesSpent(p);
-                p.checking_phase = Program::phase_other;
-                p.checking_unit = nullptr;
-                p.root_rechecking = false;
-            }
-        } const phase_guard{program};
-
-        std::vector<std::unique_ptr<Checker>> dirty_checkers;
-        dirty_checkers.reserve(ordered_dirty.size());
-        const auto options = ReadSemanticOptions(program.body_summaries != nullptr);
-        try {
-            for (const size_t u : ordered_dirty) {
-                auto& unit = *program.units[u];
-                auto& parsed_dirty = parsed[parsed_pos.at(u)];
-                const ScopedUnitVisit visiting(program, &unit, ensure_arena(parsed_dirty.module).get());
-                auto checker = std::make_unique<Checker>(program, unit, options, report);
-                checker->prepare_for_body_recheck();
-                const auto& repl = parsed_dirty.replaceable_fns;
-                for (const size_t fi : repl) {
-                    checker->check_plain_body(unit.module.functions[fi]);
-                }
-                dirty_checkers.push_back(std::move(checker));
-            }
-            for (const auto& checker : dirty_checkers) {
-                checker->check_void_calls();
-            }
-            // Run deferred `static_assert` and `const for` checks on concrete generic calls from
-            // the edited plain bodies against the saved non-root body checks.
-            if (program.non_root_body_checks) {
-                const auto& saved_nr = program.non_root_body_checks;
-                std::unordered_map<const Function*, std::vector<Checker::ConstForReq>> reqs_by_fn;
-                std::unordered_map<const Function*, std::vector<Checker::GenericCallEdge>>
-                    edges_by_fn;
-                std::unordered_map<const Function*, std::vector<const Checker::StaticAssertReq*>>
-                    asserts_by_fn;
-                for (const auto& req : saved_nr->const_for_reqs) {
-                    reqs_by_fn[req.fn].push_back(req);
-                }
-                for (const auto& edge : saved_nr->generic_edges) {
-                    edges_by_fn[edge.caller].push_back(edge);
-                }
-                for (const auto& req : saved_nr->static_assert_reqs) {
-                    asserts_by_fn[req.fn].push_back(&req);
-                }
-                lowering::IrTypes assert_types;
-                const auto check_asserts = [&](const Function& fn, const std::vector<Type>& args,
-                                               Source& src, Span span, const std::string& where) {
-                    const auto found = asserts_by_fn.find(&fn);
-                    if (found == asserts_by_fn.end()) {
-                        return;
-                    }
-                    for (const auto& arg : args) {
-                        if (TypeMentionsParameter(arg)) {
-                            return;
-                        }
-                    }
-                    for (const Checker::StaticAssertReq* req : found->second) {
-                        const auto hooks =
-                            ConstGenericsOf(program, assert_types, req->site_module);
-                        const auto outcome = const_eval::expression_in(
-                            *req->condition,
-                            [&](const Expr& call) { return const_callee_of(program, call, false); },
-                            hooks, fn, args);
-                        if (!outcome.error.empty() || !outcome.value) {
-                            src.fail("E0835",
-                                     where + ": static_assert condition is not a constant: " +
-                                         req->message,
-                                     span);
-                        }
-                        if (*outcome.value == 0) {
-                            src.fail("E0835", where + ": static_assert failed: " + req->message,
-                                     span);
-                        }
-                    }
-                };
-                if (!asserts_by_fn.empty()) {
-                    std::unordered_set<const Function*> reaches_assert;
-                    // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
-                    for (const auto& [fn, _] : asserts_by_fn) {
-                        reaches_assert.insert(fn);
-                    }
-                    for (bool grew = true; grew;) {
-                        grew = false;
-                        // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
-                        for (const auto& [caller, edges] : edges_by_fn) {
-                            if (reaches_assert.count(caller) != 0) {
-                                continue;
-                            }
-                            for (const auto& edge : edges) {
-                                if (reaches_assert.count(edge.callee) != 0) {
-                                    reaches_assert.insert(caller);
-                                    grew = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    std::set<std::pair<const Function*, std::string>> visited;
-                    for (const auto& ch : dirty_checkers) {
-                        for (const auto& call : ch->concrete_calls()) {
-                            if (reaches_assert.count(call.fn) == 0) {
-                                continue;
-                            }
-                            std::vector<std::pair<const Function*, std::vector<Type>>> worklist{
-                                {call.fn, call.args}};
-                            recover(*call.unit->source, [&] {
-                                for (size_t pos = 0; pos < worklist.size(); ++pos) {
-                                    const auto [fn, cur_args] = worklist[pos];
-                                    std::string args_key;
-                                    for (const auto& a : cur_args) {
-                                        args_key += display_type(a) + ',';
-                                    }
-                                    if (!visited.emplace(fn, args_key).second) {
-                                        continue;
-                                    }
-                                    check_asserts(*fn, cur_args, *call.unit->source, call.call_span,
-                                                  "in call to '" + call.fn->name + "'" +
-                                                      (fn == call.fn
-                                                           ? std::string()
-                                                           : " (through '" + fn->name + "')"));
-                                    const auto found_edges = edges_by_fn.find(fn);
-                                    if (found_edges == edges_by_fn.end()) {
-                                        continue;
-                                    }
-                                    std::vector<std::optional<Type>> bound(cur_args.begin(),
-                                                                           cur_args.end());
-                                    for (const auto& edge : found_edges->second) {
-                                        if (reaches_assert.count(edge.callee) == 0) {
-                                            continue;
-                                        }
-                                        std::vector<Type> next_args;
-                                        next_args.reserve(edge.args.size());
-                                        for (const auto& a : edge.args) {
-                                            next_args.push_back(
-                                                SubstituteGeneric(program, *fn, a, bound));
-                                        }
-                                        worklist.emplace_back(edge.callee, std::move(next_args));
-                                    }
-                                }
-                            });
-                        }
-                    }
-                }
-                CheckConcreteCalls(program, reqs_by_fn, edges_by_fn, [&](const auto& pass) {
-                    for (const auto& ch : dirty_checkers) {
-                        if (ch) {
-                            pass.Check(ch->concrete_calls());
-                        }
-                    }
-                });
-            }
-        } catch (const Stop&) {
-            check_stopped = true;
-        }
-    }
+    const auto checked = CheckDirtyBodies(program, *edits, ordered_dirty, executable, report);
     if (resolve_ms_out) {
         *resolve_ms_out =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - resolve_t0)
@@ -23515,7 +23520,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
         !program.deferred_copy.empty() || !program.deferred_bounds.empty() ||
         !program.deferred_storage.empty() || !program.unsettled_instances.empty();
 
-    bool any_dirty_diag = check_stopped;
+    bool any_dirty_diag = checked == BodyCheckStatus::Stopped;
     bool hit_budget = false;
     for (const size_t u : ordered_dirty) {
         for (const auto& d : program.units[u]->source->diagnostics) {

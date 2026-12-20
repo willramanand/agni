@@ -1130,3 +1130,4 @@ src/checker.cpp,src/sema/conformance/AssociatedConstants.cpp,sema,src/sema/confo
 src/checker.cpp,src/sema/conformance/Registration.hpp,sema,src/sema/conformance/Registration.hpp,6,all,,register statement and listed conformances in declaration order with shared coherence checks
 src/checker.cpp,src/sema/conformance/Registration.cpp,sema,src/sema/conformance/Registration.cpp,6,all,crux_frontend,register statement and listed conformances in declaration order with shared coherence checks
 src/lowering/module.cpp,src/lowering/CallResolution.cpp,lowering,src/lowering/CallResolution.cpp,7,all,agni_lowering,callee resolution and imported symbol ownership
+src/checker.cpp,src/sema/incremental/CheckDirtyBodies.hpp,sema,src/sema/incremental/CheckDirtyBodies.hpp,6,all,,semantic phase for installed body edits
