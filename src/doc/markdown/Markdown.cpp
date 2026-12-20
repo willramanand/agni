@@ -1,4 +1,4 @@
-#include "doc/markdown.h"
+#include "doc/markdown/Markdown.hpp"
 
 #include <algorithm>
 #include <array>
@@ -114,7 +114,7 @@ std::string Escape(std::string_view text, bool quote) {
 // Code point ranges (>= 0x80) Python's str.isprintable() rejects, sorted
 // (D349).
 constexpr std::array<uint32_t, 2> kNonprintable[] = {
-#include "doc/nonprintable.inc"
+#include "doc/markdown/NonPrintable.inc"
 };
 
 // Python repr() of a plain string, for error messages.

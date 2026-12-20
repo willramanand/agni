@@ -2,7 +2,7 @@
 // shared vector exactly like scripts/build_manual.py (tests/test_manual_site.py runs the same
 // file). Usage: crux-doc-markdown-tests <tests/doc/markdown_cases.json>
 #include "doc/html.h"
-#include "doc/markdown.h"
+#include "doc/markdown/Markdown.hpp"
 #include "protocol/json.h"
 
 #include <algorithm>

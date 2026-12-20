@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "doc/editor.h"
-#include "doc/markdown.h"
+#include "doc/markdown/Markdown.hpp"
 #include "doc/source_texts.h"
 #include "protocol/json.h"
 #include "support/json_escape/JsonEscape.hpp"

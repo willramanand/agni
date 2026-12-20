@@ -46,7 +46,7 @@ class GraphTest(unittest.TestCase):
 
     def test_documentation_and_protocol_ownership(self):
         protocol = "src/protocol/json.cc"
-        rendering = "src/doc/markdown.cc"
+        rendering = "src/doc/markdown/Markdown.cpp"
         html = "src/doc/html.cc"
         owners = {protocol: ["agni_protocol"], rendering: ["agni_markdown"], html: ["agni_doc"]}
 
@@ -64,7 +64,7 @@ class GraphTest(unittest.TestCase):
                     dependencies=["agni_protocol"],
                     libraries=[r"Release\agni_protocol.lib", r"Release\agni_json_escape.lib"]),
                 "agni-markdown-recovery-tests": dict(
-                    sources=["tests/doc/MarkdownRecoveryTests.cpp"],
+                    sources=["tests/host/MarkdownRecoveryTests.cpp"],
                     dependencies=["agni_markdown"],
                     libraries=[r"Release\agni_markdown.lib"]),
                 "crux_tool": dict(dependencies=[]),

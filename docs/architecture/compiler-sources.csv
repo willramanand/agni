@@ -185,11 +185,11 @@ src/doc/editor.hpp,src/doc/editor.h,doc,src/doc/editor.h,3,all,,relocated
 src/doc/html.cpp,src/doc/html.cc,doc,src/doc/html.cc,3,all,crux_frontend,relocated
 src/doc/html.hpp,src/doc/html.h,doc,src/doc/html.h,3,all,,relocated
 src/doc/json.cpp,src/doc/json.cc,doc,src/doc/json.cc,3,all,crux_frontend,relocated
-src/doc/markdown.cpp,src/doc/markdown.cc,doc,src/doc/markdown.cc,3,all,crux_frontend,relocated
-src/doc/markdown.hpp,src/doc/markdown.h,doc,src/doc/markdown.h,3,all,,relocated
+src/doc/markdown.cpp,src/doc/markdown/Markdown.cpp,doc,src/doc/markdown/Markdown.cpp,3,all,agni_markdown,relocated
+src/doc/markdown.hpp,src/doc/markdown/Markdown.hpp,doc,src/doc/markdown/Markdown.hpp,3,all,,relocated
 src/doc/model.cpp,src/doc/model.cc,doc,src/doc/model.cc,3,all,crux_frontend,relocated
 src/doc/model.hpp,src/doc/model.h,doc,src/doc/model.h,3,all,,relocated
-src/doc/nonprintable.inc,src/doc/nonprintable.inc,doc,src/doc/nonprintable.inc,3,all,,move generator output and regenerate
+src/doc/nonprintable.inc,src/doc/markdown/NonPrintable.inc,doc,src/doc/markdown/NonPrintable.inc,3,all,,move generator output and regenerate
 src/doc/source_texts.hpp,src/doc/source_texts.h,doc,src/doc/source_texts.h,3,all,,relocated
 src/feature_inventory.inc,src/language/feature_inventory.inc,language,src/language/feature_inventory.inc,3,all,,move generator output and regenerate
 src/file_system.cpp,src/platform/files.cc,platform,src/platform/files.cc,3,all,crux-type-tests crux_frontend,relocate or retain
