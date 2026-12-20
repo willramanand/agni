@@ -4607,7 +4607,7 @@ class Checker : private FunctionContext {
         }
         // SA.9: a native `fn(A): R` pointer conforms to `Fn(A): R` (fn_conformance), so `&p` is
         // an `&Fn(A): R` like any `&I` of a conforming type. Its vtable (D754): the data
-        // pointer is the pointer's slot; lowering emits a thunk (Backend::fn_pointer_thunk)
+        // pointer is the pointer's slot; lowering emits a thunk (Backend::GetPointerThunk)
         // that loads it and calls through it.
         if (concrete.fn_pointer()) {
             if (concrete.c_fn_pointer()) {
@@ -4643,7 +4643,7 @@ class Checker : private FunctionContext {
         exclusive();
         check_transfer(concrete);
         const Function& closure = *found->second->closure;
-        // d4 slice 4 (D756): a body-FnOnce env meets `own FnOnce(..)` (lowering's once_thunk
+        // d4 slice 4 (D756): a body-FnOnce env meets `own FnOnce(..)` (lowering's GetOnceThunk
         // loads the env from the box as slot 0); every other target needs repeat calls.
         if (found->second->closure_once && !sig.fn_interface_once()) {
             s.fail("E0423",

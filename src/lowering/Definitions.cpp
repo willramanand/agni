@@ -257,7 +257,7 @@ void Backend::DrainDefinitions(DefinitionState& state)
         {
             state.m_CurrentDepth = 0;
             const auto k_Thunk = fn_thunk_queue[functionThunksDone++];
-            emit_fn_pointer_thunk(k_Thunk.first, k_Thunk.second);
+            EmitPointerThunk(k_Thunk.first, k_Thunk.second);
             continue;
         }
         if (vendorDone < vendor_queue.size())
@@ -271,7 +271,7 @@ void Backend::DrainDefinitions(DefinitionState& state)
         {
             state.m_CurrentDepth = 0;
             const auto k_Thunk = once_thunk_queue[onceThunksDone++];
-            emit_once_thunk(k_Thunk);
+            EmitOnceThunk(k_Thunk);
             continue;
         }
         break;

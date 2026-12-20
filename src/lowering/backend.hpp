@@ -638,12 +638,14 @@ class Backend {
     // the env loaded from the box (an Indirect env is passed as the box itself); an Fn / FnMut
     // one is called with the pointer, then the env is dropped in place. Either way the caller
     // only frees the box after the call.
-    std::string once_thunk(const Type& env, const std::string& closure);
-    void emit_once_thunk(const OnceThunk& thunk);
+    [[nodiscard]]
+    auto GetOnceThunk(const Type& env, const std::string& closure) -> std::string;
+    void EmitOnceThunk(const OnceThunk& thunk);
     // d3 slice 6 (D754): the `(ptr env, A..): R` thunk that calls the `fn(A): R` pointer stored
     // at env (vtable slot 0 of `&p` as `&Fn`); named after the IR signature, defined once.
-    std::string fn_pointer_thunk(const Type& pointer);
-    void emit_fn_pointer_thunk(const std::string& name, const Callee& target);
+    [[nodiscard]]
+    auto GetPointerThunk(const Type& pointer) -> std::string;
+    void EmitPointerThunk(const std::string& name, const Callee& target);
     const Callee& vendor_thunk(const ArchIntrinsic& row, long long immediate);
     void emit_vendor_thunk(const ArchIntrinsic& row, long long immediate);
     Value vendor_call(const Expr& e);

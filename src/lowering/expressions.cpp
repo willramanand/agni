@@ -151,15 +151,15 @@ Value Backend::interface_reference(const Expr& coercion) {
         fn.store(flag_ptr, fn.field(wrapper, 1));
         data = wrapper.value(types);
         if (coercion.args[0]->type.element->owned_closure()) {
-            slot_names = {once_thunk(*coercion.type.element,
+            slot_names = {GetOnceThunk(*coercion.type.element,
                                      slot_names[0] == "1" ? "$refonce_own1" : "$refonce_own0")};
         } else {
-            slot_names = {once_thunk(*coercion.args[0]->type.element, "$refonce$" + slot_names[0])};
+            slot_names = {GetOnceThunk(*coercion.args[0]->type.element, "$refonce$" + slot_names[0])};
         }
         table_name = "crux_vt$" + slot_names[0];
     } else if (table_name == fn_pointer_vtable) {
         // d3 slice 6 (D754): `&p` of a `fn(A): R` -> one thunk slot per IR signature.
-        slot_names = {fn_pointer_thunk(*coercion.args[0]->type.element)};
+        slot_names = {GetPointerThunk(*coercion.args[0]->type.element)};
         table_name = "crux_vt$" + slot_names[0];
     } else if (static_fn) {
         // L-DX.4: fn item or capture-free closure -> `own Fn` with null env pointer, 0 alloc.
@@ -167,18 +167,18 @@ Value Backend::interface_reference(const Expr& coercion) {
             (!coercion.args.empty() && !coercion.args[0]->link_name.empty())
                 ? coercion.args[0]->link_name.str()
                 : slot_names[0];
-        slot_names = {once_thunk(coercion.args[0]->type, target_fn)};
+        slot_names = {GetOnceThunk(coercion.args[0]->type, target_fn)};
         table_name = "crux_vt$" + slot_names[0];
     } else if (owned_fnptr) {
         // L-DX.4: runtime `fn(A): R` pointer -> `own Fn` with code pointer as data, 0 alloc.
-        slot_names = {once_thunk(coercion.args[0]->type, "")};
+        slot_names = {GetOnceThunk(coercion.args[0]->type, "")};
         table_name = "crux_vt$" + slot_names[0];
     }
     if (!static_fn && !owned_fnptr && coercion.type.owned_closure() &&
         coercion.type.element->fn_interface_once() && slot_names.size() == 1 &&
         !slot_names[0].empty()) {
         // d4 slice 4 (D756): an `own FnOnce` call consumes the env through slot 0.
-        slot_names = {once_thunk(*coercion.args[0]->type.element, slot_names[0])};
+        slot_names = {GetOnceThunk(*coercion.args[0]->type.element, slot_names[0])};
     }
     auto found = vtables.find(table_name);
     if (found == vtables.end()) {
