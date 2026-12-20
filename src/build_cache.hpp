@@ -444,7 +444,6 @@ struct PartitionMemoKeyInfo {
     std::vector<Digest> unit_placements;
 };
 
-std::string encode_memo_type(const Program& program, const Type& type);
 std::optional<Type> decode_memo_type(const Program& program, std::string_view encoded);
 
 Digest compute_partition_slot_key(const Digest& secret, const Program& program, int opt_level,

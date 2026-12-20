@@ -1,6 +1,9 @@
 #include "build_cache.hpp"
 
 #include "base/digest.h"
+#include "base/length_prefix.h"
+#include "model/body_effects.h"
+#include "model/type_encoding.h"
 #include "codegen/cgu.hpp"
 #include "codegen/pool.hpp"
 #include "codegen/reachability.hpp"
@@ -2368,15 +2371,6 @@ Digest partition_memo_mac(const Digest& secret, std::string_view body) {
     return hasher.digest();
 }
 
-void append_len_prefixed(std::string& out, std::string_view bytes) {
-    char buf[32];
-    const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf) - 1, bytes.size());
-    size_t len = ec == std::errc{} ? static_cast<size_t>(ptr - buf) : 0;
-    buf[len++] = ':';
-    out.append(buf, len);
-    out.append(bytes);
-}
-
 std::optional<std::string_view> take_len_prefixed_sv(std::string_view& cur, size_t max_len) {
     const size_t colon = cur.find(':');
     if (colon == std::string_view::npos || colon == 0) {
@@ -2435,158 +2429,6 @@ bool valid_canonical_const_arg(std::string_view sv) {
         acc = acc * 10 + d;
     }
     return true;
-}
-
-bool encode_memo_type_into(const Program& program, const Type& type, std::string& out,
-                           size_t depth) {
-    if (depth > kSummaryEffectDepthLimit) {
-        return false;
-    }
-    switch (type.form) {
-    case Type::Named: {
-        if (type.is_tuple_type()) {
-            out.push_back('T');
-            append_len_prefixed(out, type.name.str());
-            append_len_prefixed(out, std::to_string(type.params->size()));
-            for (const auto& elem : *type.params) {
-                if (!encode_memo_type_into(program, elem, out, depth + 1)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        if (type.simd()) {
-            out.push_back('S');
-            append_len_prefixed(out, std::to_string(type.length));
-            return encode_memo_type_into(program, *type.element, out, depth + 1);
-        }
-        if (program.structures) {
-            if (const auto s = program.structures->find(type.name);
-                s != program.structures->end() && s->second->instance_of) {
-                out.append("GS");
-                append_len_prefixed(out, type.name.str());
-                append_len_prefixed(out, s->second->instance_of->type.name.str());
-                append_len_prefixed(out, std::to_string(s->second->instance_args.size()));
-                for (const auto& arg : s->second->instance_args) {
-                    if (!encode_memo_type_into(program, arg, out, depth + 1)) {
-                        return false;
-                    }
-                }
-                return true;
-            }
-        }
-        if (program.enumerations) {
-            if (const auto e = program.enumerations->find(type.name);
-                e != program.enumerations->end() && e->second->instance_of) {
-                out.append("GE");
-                append_len_prefixed(out, type.name.str());
-                append_len_prefixed(out, e->second->instance_of->type.name.str());
-                append_len_prefixed(out, std::to_string(e->second->instance_args.size()));
-                for (const auto& arg : e->second->instance_args) {
-                    if (!encode_memo_type_into(program, arg, out, depth + 1)) {
-                        return false;
-                    }
-                }
-                return true;
-            }
-        }
-        out.push_back('N');
-        append_len_prefixed(out, type.name.str());
-        return true;
-    }
-    case Type::Tuple:
-        if (!type.params) {
-            return false;
-        }
-        out.push_back('u');
-        append_len_prefixed(out, std::to_string(type.params->size()));
-        for (const auto& elem : *type.params) {
-            if (!encode_memo_type_into(program, elem, out, depth + 1)) {
-                return false;
-            }
-        }
-        return true;
-    case Type::Optional:
-    case Type::SharedReference:
-    case Type::MutableReference:
-    case Type::Owner:
-    case Type::Pointer:
-    case Type::ConstPointer: {
-        if (!type.element) {
-            return false;
-        }
-        const char tag = type.form == Type::Optional           ? '?'
-                         : type.form == Type::SharedReference  ? '&'
-                         : type.form == Type::MutableReference ? 'M'
-                         : type.form == Type::Owner            ? 'O'
-                         : type.form == Type::Pointer          ? 'P'
-                                                               : 'C';
-        out.push_back(tag);
-        return encode_memo_type_into(program, *type.element, out, depth + 1);
-    }
-    case Type::Result:
-        if (!type.element || !type.error) {
-            return false;
-        }
-        out.push_back('R');
-        return encode_memo_type_into(program, *type.element, out, depth + 1) &&
-               encode_memo_type_into(program, *type.error, out, depth + 1);
-    case Type::Array:
-        if (!type.element || type.length_expr) {
-            return false;
-        }
-        out.push_back('A');
-        append_len_prefixed(out, std::to_string(type.length));
-        return encode_memo_type_into(program, *type.element, out, depth + 1);
-    case Type::FnPointer: {
-        if (!type.params || !type.element) {
-            return false;
-        }
-        const char* abi_str = abi_name(type.fn_abi());
-        if (!abi_str) {
-            return false;
-        }
-        out.push_back('F');
-        out.push_back(type.c_fn_pointer() ? '1' : '0');
-        out.push_back(type.c_variadic() ? '1' : '0');
-        append_len_prefixed(out, abi_str);
-        append_len_prefixed(out, std::to_string(type.params->size()));
-        for (const auto& param : *type.params) {
-            if (!encode_memo_type_into(program, param, out, depth + 1)) {
-                return false;
-            }
-        }
-        return encode_memo_type_into(program, *type.element, out, depth + 1);
-    }
-    case Type::Interface: {
-        const std::string_view full = type.name.str();
-        std::string_view kind;
-        if (full.starts_with("Fn(")) {
-            kind = "Fn";
-        } else if (full.starts_with("FnMut(")) {
-            kind = "FnMut";
-        } else if (full.starts_with("FnOnce(")) {
-            kind = "FnOnce";
-        }
-        if (!kind.empty() && type.params && type.element) {
-            out.push_back('f');
-            append_len_prefixed(out, kind);
-            append_len_prefixed(out, std::to_string(type.params->size()));
-            for (const auto& param : *type.params) {
-                if (!encode_memo_type_into(program, param, out, depth + 1)) {
-                    return false;
-                }
-            }
-            return encode_memo_type_into(program, *type.element, out, depth + 1);
-        }
-        out.push_back('I');
-        append_len_prefixed(out, full);
-        return true;
-    }
-    case Type::Parameter:
-        return false;
-    }
-    return false;
 }
 
 std::optional<Type> decode_memo_type_from(const Program& program, std::string_view& cur,
@@ -2842,11 +2684,11 @@ std::string encode_recorded_effect_token(const RecordedEffect& fx) {
     std::string out = "fx:";
     out += std::to_string(static_cast<int>(fx.kind));
     out.push_back(':');
-    append_len_prefixed(out, fx.primary);
-    append_len_prefixed(out, fx.member);
-    append_len_prefixed(out, std::to_string(fx.args.size()));
+    AppendLengthPrefixed(out, fx.primary);
+    AppendLengthPrefixed(out, fx.member);
+    AppendLengthPrefixed(out, std::to_string(fx.args.size()));
     for (const auto& a : fx.args) {
-        append_len_prefixed(out, a);
+        AppendLengthPrefixed(out, a);
     }
     return out;
 }
@@ -2897,15 +2739,15 @@ Digest unit_effect_multiset_digest(const Program& program, size_t index,
     };
     auto add_call = [&](std::string_view tag, const InstanceCall& call) {
         std::string entry(tag);
-        append_len_prefixed(entry, call.generic->link_name);
-        append_len_prefixed(entry, std::to_string(call.args.size()));
+        AppendLengthPrefixed(entry, call.generic->link_name);
+        AppendLengthPrefixed(entry, std::to_string(call.args.size()));
         for (const auto& a : call.args) {
-            std::string enc;
-            if (encode_memo_type_into(program, a, enc, 0)) {
-                append_len_prefixed(entry, enc);
+            const auto enc = encode_memo_type(program, a);
+            if (!enc.empty()) {
+                AppendLengthPrefixed(entry, enc);
             } else {
-                append_len_prefixed(entry, "?");
-                append_len_prefixed(entry, a.name.str());
+                AppendLengthPrefixed(entry, "?");
+                AppendLengthPrefixed(entry, a.name.str());
             }
         }
         items.push_back(std::move(entry));
@@ -3197,14 +3039,6 @@ std::optional<fs::path> partition_memo_directory() {
     return (secret_path.parent_path() / "partition-memo").lexically_normal();
 }
 
-std::string encode_memo_type(const Program& program, const Type& type) {
-    std::string out;
-    if (!encode_memo_type_into(program, type, out, 0)) {
-        return {};
-    }
-    return out;
-}
-
 std::optional<Type> decode_memo_type(const Program& program, std::string_view encoded) {
     if (encoded.empty()) {
         return std::nullopt;
@@ -3329,7 +3163,7 @@ std::optional<std::string> format_partition_memo(const Digest& secret, const Par
         body += "u " + to_hex(memo.unit_inputs[u]) + ' ' + to_hex(memo.unit_placements[u]) + '\n';
     }
 
-    auto put_len_str = [&](std::string_view sv) { append_len_prefixed(body, sv); };
+    auto put_len_str = [&](std::string_view sv) { AppendLengthPrefixed(body, sv); };
     body += "exports " + std::to_string(memo.exported_fns.size()) + '\n';
     for (const auto& name : memo.exported_fns) {
         body += "x ";
@@ -3919,7 +3753,7 @@ std::optional<std::string> format_instance_verdict_cache(const Digest& secret,
             return std::nullopt;
         }
         body += "e ";
-        append_len_prefixed(body, entry.instance_id);
+        AppendLengthPrefixed(body, entry.instance_id);
         body += ' ';
         body += entry.passed ? '1' : '0';
         body += ' ';

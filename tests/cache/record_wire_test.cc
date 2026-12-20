@@ -7,6 +7,9 @@
 
 #include "build_cache.hpp"
 #include "hash.hpp"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/type_encoding.h"
 #include "summary.hpp"
 
 namespace {
@@ -95,6 +98,10 @@ void CheckFormats() {
 }  // namespace
 int main() try {
   CheckFormats();
+  crux::Program program;
+  if (crux::encode_memo_type(program, crux::Type{"i32"}) != "N3:i32") {
+    throw std::runtime_error("type identity");
+  }
   return 0;
 } catch (const std::exception& error) {
   std::fprintf(stderr, "%s\n", error.what());

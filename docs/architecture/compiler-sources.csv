@@ -737,3 +737,6 @@ src/main.cpp,src/driver/identity_record.cc,driver,src/driver/identity_record.cc,
 src/main.cpp,src/driver/identity_record.h,driver,src/driver/identity_record.h,5,all,,Compiled identity and retained preflight record
 src/build_cache.cpp,src/base/digest.cc,base,src/base/digest.cc,3,all,agni_base,split by responsibility
 src/build_cache.cpp,src/platform/file_stat.cc,platform,src/platform/file_stat.cc,3,all,agni_platform,split by responsibility
+src/build_cache.cpp,src/base/length_prefix.h,base,src/base/length_prefix.h,3,all,,split by responsibility
+src/build_cache.cpp,src/model/type_encoding.h,model,src/model/type_encoding.h,3,all,,split by responsibility
+src/build_cache.cpp,src/model/type_encoding.cc,model,src/model/type_encoding.cc,3,all,crux_frontend,split by responsibility

@@ -52,6 +52,7 @@
 #include "model/store_plan.h"
 #include "model/traits.h"
 #include "model/type.h"
+#include "model/type_encoding.h"
 #include "model/type_facts.h"
 #include "model/type_name.h"
 #include "model/unit.h"

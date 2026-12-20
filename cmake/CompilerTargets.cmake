@@ -94,6 +94,7 @@ target_link_libraries(crux_frontend PRIVATE agni_snapshot_format agni_syntax_cod
 target_sources(crux_frontend PRIVATE src/cache/snapshot/pointer_lookup.cc src/cache/snapshot/model_writer.cc src/cache/snapshot/model_reader.cc)
 target_sources(crux_frontend PRIVATE src/cache/snapshot/package_surface.cc src/cache/snapshot/hydrate.cc)
 target_sources(crux_frontend PRIVATE src/cache/snapshot/manifest.cc src/cache/snapshot/snapshot_store.cc src/cache/snapshot/snapshot_writer.cc src/cache/snapshot/package_store.cc)
+target_sources(crux_frontend PRIVATE src/model/type_encoding.cc)
 target_link_libraries(crux_frontend PUBLIC agni_base agni_platform Threads::Threads crux_blake3)
 if(WIN32)
   target_sources(crux_frontend PRIVATE src/windows_sdk.cpp)
