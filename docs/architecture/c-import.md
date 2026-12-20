@@ -10,7 +10,7 @@
 
 ## 1. Problem Statement & Baseline Audit
 
-Agni already provides low-level C interop primitives (`extern C fn`, `c struct`, `c union`, `c enum`, `c opaque`), a runtime-loaded `libclang` translator (`agni bind-c`, implemented in `src/bind_c/`), and manifest-based `[c-import.<name>]` / `[c-source.<name>]` tables (`src/project.hpp`, `src/project.cpp`, `docs/manual/17-c-interop.md`).
+Agni already provides low-level C interop primitives (`extern C fn`, `c struct`, `c union`, `c enum`, `c opaque`), a runtime-loaded `libclang` translator (`agni bind-c`, implemented in `src/bind_c/`), and manifest-based `[c-import.<name>]` / `[c-source.<name>]` tables (`src/package/c_inputs.h`, `src/package/c_import_table.cc`, `src/package/c_source_table.cc`, `docs/manual/17-c-interop.md`).
 
 However, real C libraries still require multi-step ceremony:
 
@@ -138,11 +138,11 @@ defines = ["_CRT_SECURE_NO_WARNINGS"]
 pkg_config = ["sqlite3", "zlib", "wayland-client"]
 ```
 
-For multi-header disambiguation or multiple distinct symbol-prefix / overlay configs in one package, named sub-tables `[c-interop.<name>]` inherit defaults from `[c-interop]`. Existing `[c-import.<name>]` tables (`src/project.hpp`) remain supported as aliases feeding the same cache pipeline (`PKG0001` rejects conflicting duplicate rules).
+For multi-header disambiguation or multiple distinct symbol-prefix / overlay configs in one package, named sub-tables `[c-interop.<name>]` inherit defaults from `[c-interop]`. Existing `[c-import.<name>]` tables (`src/package/c_inputs.h`) remain supported as aliases feeding the same cache pipeline (`PKG0001` rejects conflicting duplicate rules).
 
 ### 3.2 Field Reference & Security Validation
 
-All manifest values remain untrusted input governed by strict bounds (extending `max_c_imports` / `max_c_import_includes` / `max_c_import_define_bytes` in `src/project.hpp`):
+All manifest values remain untrusted input governed by strict bounds (extending `kMaxCImports` / `kMaxCImportIncludes` / `kMaxCImportDefineBytes` in `src/package/c_inputs.h`):
 
 | Field | Semantics | Validation & Confinement |
 |---|---|---|
