@@ -256,10 +256,14 @@ Value Backend::attempt_new(const Expr& e, const Addr& dest) {
     }
     consume(*made.args[0]);
     const auto held = ir(payload);
-    auto allocated =
-        *fn.call(module.callee("crux_try_allocate"),
-                 {fn.size_of(held), fn.integer(types.i64(), std::to_string(types.alignment(held))),
-                  box_label(payload).value(types)});
+    const auto allocated_opt =
+        fn.call(module.callee("crux_try_allocate"),
+                {fn.size_of(held), fn.integer(types.i64(), std::to_string(types.alignment(held))),
+                 box_label(payload).value(types)});
+    if (!allocated_opt || has_failure()) {
+        return {};
+    }
+    auto allocated = *allocated_opt;
     auto failed = fn.icmp(Pred::Eq, fn.cast(CastOp::PtrToAddr, allocated, types.i64()),
                           fn.integer(types.i64(), "0"));
     auto error = label(), success = label();

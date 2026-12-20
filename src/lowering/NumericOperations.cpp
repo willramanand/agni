@@ -386,14 +386,17 @@ Value Backend::float_fma(const Value& a, const Value& b, const Value& c) {
     const auto& callee =
         module.callee(scalar->kind == IrTypeNode::Float ? "crux_math_fmaf" : "crux_math_fma");
     if (!vector) {
-        return *fn.call(callee, {a, b, c});
+        return fn.call(callee, {a, b, c}).value_or(Value{});
     }
     Value r = fn.poison(type);
     for (uint64_t i = 0; i < type->length; ++i) {
         const auto at = fn.integer(types.i64(), std::to_string(i));
-        const auto lane = *fn.call(callee, {fn.extract_element(a, at), fn.extract_element(b, at),
-                                            fn.extract_element(c, at)});
-        r = fn.insert_element(r, lane, at);
+        const auto lane = fn.call(callee, {fn.extract_element(a, at), fn.extract_element(b, at),
+                                           fn.extract_element(c, at)});
+        if (!lane || has_failure()) {
+            return {};
+        }
+        r = fn.insert_element(r, *lane, at);
     }
     return r;
 }
@@ -417,7 +420,7 @@ Value Backend::float_method(const Expr& e) {
     const auto runtime = [&](std::string_view name, const std::vector<Value>& args) {
         const auto& callee = module.callee("crux_math_" + std::string(name) + (f32 ? "f" : ""));
         std::vector<Arg> passed(args.begin(), args.end());
-        return *fn.call(callee, passed);
+        return fn.call(callee, passed).value_or(Value{});
     };
     if (op == "floor" || op == "ceil" || op == "round" || op == "trunc") {
         return float_rounding(op, x);
@@ -502,13 +505,13 @@ Value Backend::int_method(const Expr& e) {
     const auto unary = [&](const char* name, const Value& x) {
         const auto& callee =
             module.intrinsic({std::string("llvm.") + name + "." + it.text(), it, {it}, {{}}, {}});
-        return *fn.call(callee, {x});
+        return fn.call(callee, {x}).value_or(Value{});
     };
     const auto zeros = [&](const char* name, const Value& x) {
         // `is_zero_poison` false: the bit width for zero (spec rule 6).
         const auto& callee = module.intrinsic(
             {std::string("llvm.") + name + "." + it.text(), it, {it, types.i1()}, {{}, {}}, {}});
-        return *fn.call(callee, {x, fn.boolean(false)});
+        return fn.call(callee, {x, fn.boolean(false)}).value_or(Value{});
     };
     // bswap needs whole 16-bit multiples: one byte swaps to itself.
     const auto swap = [&](const Value& x) { return width == 8 ? x : unary("bswap", x); };
@@ -557,7 +560,7 @@ Value Backend::int_method(const Expr& e) {
              {it, it, it},
              {{}, {}, {}},
              {}});
-        return *fn.call(callee, {x, x, n});
+        return fn.call(callee, {x, x, n}).value_or(Value{});
     }
     if (op == "swap_bytes" || op == "to_be" || op == "from_be") {
         return swap(x);

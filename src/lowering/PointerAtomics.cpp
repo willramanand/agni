@@ -152,7 +152,7 @@ Value Backend::pointer_method(const Expr& e, Value* present) {
         const auto zero = fn.integer(i64, "0");
         fn.br(fn.icmp(Pred::Eq, loaded, zero), detect, done);
         begin(detect);
-        const auto filled = *fn.call(module.callee("crux_cpu_detect"), {});
+        const auto filled = fn.call(module.callee("crux_cpu_detect"), {}).value_or(Value{});
         const auto detected = fn.current();
         jump(done);
         begin(done);

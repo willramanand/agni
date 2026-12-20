@@ -20,9 +20,11 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace crux::lowering {
 // The IR type of an Agni type, interned in `types`.
@@ -308,17 +310,19 @@ class Backend {
                (failure_kind_ == LowerFailureKind::None && types.has_error());
     }
     void fail_internal(std::string message) const {
-        if (failure_kind_ == LowerFailureKind::None) {
-            failure_kind_ = LowerFailureKind::InternalError;
-            failure_message_ = std::move(message);
+        if (has_failure()) {
+            return;
         }
+        failure_kind_ = LowerFailureKind::InternalError;
+        failure_message_ = std::move(message);
         types.fail(failure_message_);
     }
     void fail_summary_stale() const {
-        if (failure_kind_ == LowerFailureKind::None) {
-            failure_kind_ = LowerFailureKind::SummaryStale;
-            failure_message_ = "summary stale";
+        if (has_failure()) {
+            return;
         }
+        failure_kind_ = LowerFailureKind::SummaryStale;
+        failure_message_ = "summary stale";
         types.fail("summary stale");
     }
 

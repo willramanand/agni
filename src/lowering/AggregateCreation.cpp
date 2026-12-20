@@ -32,6 +32,9 @@ bool Backend::memory(const Type& type) const {
 }
 // Writes `e`'s value into `dest`, which nothing else can reach until the consumer marks it live.
 void Backend::into(const Expr& e, const Addr& dest) {
+    if (has_failure()) {
+        return;
+    }
     const ValueScope value_scope(raw_place); // H2.4a nit: a value is never a `&raw` operand
     const DebugRestore at(*this, e.span.start);
     if (!memory(e.type)) {

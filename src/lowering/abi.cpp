@@ -473,7 +473,13 @@ Value Backend::call_value(const Expr& call, const Addr& dest) {
         return *inlined;
     }
     auto args = operands(call);
+    if (has_failure()) {
+        return {};
+    }
     auto value = invoke(call, args, dest);
+    if (has_failure()) {
+        return {};
+    }
     if (const auto* c = c_callee(call)) {
         // R6a.6: C argument copies are freed with the statement's scratch. A Coerce scalar
         // result (Win64 `i128` as `<2 x i64>`) is reread through a scratch slot.

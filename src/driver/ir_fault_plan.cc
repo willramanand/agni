@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "backend/ir_failure.h"
 #include "backend/llvm/llvm_api.h"

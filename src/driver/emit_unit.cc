@@ -8,6 +8,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "backend/ir_failure.h"
 #include "backend/llvm/emit.h"

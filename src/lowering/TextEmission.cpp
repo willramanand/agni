@@ -1,6 +1,7 @@
 #include "lowering/api/emit.h"
 #include <cstddef>
 #include <string>
+#include <utility>
 #include "ir/builder.h"
 #include "ir/text_sink.h"
 #include "lowering/api/lower.h"

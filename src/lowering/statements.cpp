@@ -362,7 +362,7 @@ std::optional<bool> const_bool(const Expr& e) {
 } // namespace
 
 void Backend::statement(const Stmt& st) {
-    if (fn.ended()) {
+    if (fn.ended() || has_failure()) {
         return;
     }
     const auto mark = taken_scratch.size();
