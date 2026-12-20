@@ -724,3 +724,5 @@ src/main.cpp,src/driver/shared_dependencies.cc,driver,src/driver/shared_dependen
 src/main.cpp,src/driver/shared_dependencies.h,driver,src/driver/shared_dependencies.h,5,all,,Development shared library selection and platform partitioning
 src/body_result.hpp,src/sema/body/instance_request.h,sema,src/sema/body/instance_request.h,6,all,,describe a request for serial instantiation
 src/checker.cpp,src/sema/body/worker_context.h,sema,src/sema/body/worker_context.h,6,all,,route worker-local source and type state
+src/checker.cpp,src/sema/effects/record.h,sema,src/sema/effects/record.h,6,all,,record bounded body effects into a caller-selected destination
+src/checker.cpp,src/sema/effects/record.cc,sema,src/sema/effects/record.cc,6,all,crux_frontend,record bounded body effects into a caller-selected destination
