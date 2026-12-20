@@ -3,16 +3,16 @@
 // the callee is resolved by the checker, from the document's own analysis, else
 // from one probe analysis of the text with the call's arguments cut away (the
 // call is closed there, so mid-edit text still resolves).
-#include "analysis/resolution_index.h"
-#include "doc/editor.h"
-#include "lsp/docs.h"
-#include "model/display.h"
-#include "lsp/server.h"
-#include "lsp/text_scan.h"
-
 #include <algorithm>
 #include <array>
 #include <string_view>
+
+#include "analysis/resolution_index.h"
+#include "doc/editor.h"
+#include "lsp/docs.h"
+#include "lsp/server.h"
+#include "lsp/text_scan.h"
+#include "model/display.h"
 
 namespace crux::lsp {
 namespace {

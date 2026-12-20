@@ -2,9 +2,9 @@
 #include "lsp/worker.h"
 
 #include "base/cancellation.h"
+#include "lsp/transport.h"
 #include "stack.hpp"
 #include "support/tool_name.h"
-#include "lsp/transport.h"
 
 namespace crux::lsp {
 AnalysisWorker::AnalysisWorker(std::function<void()> done_hook)

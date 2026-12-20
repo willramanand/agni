@@ -3,9 +3,6 @@
 
 // Text positions (compiler spans are UTF-8 bytes; LSP positions use the
 // negotiated encoding), paths and URIs.
-#include "protocol/json.h"
-#include "source/span.h"
-
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +10,9 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "protocol/json.h"
+#include "source/span.h"
 
 namespace crux::lsp {
 namespace fs = std::filesystem;

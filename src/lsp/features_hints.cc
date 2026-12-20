@@ -6,12 +6,12 @@
 //   is that name;
 //   - borrow sources: ` from p` after a borrow-returning signature that left
 //   `from` implied.
+#include <unordered_set>
+
 #include "analysis/resolution_index.h"
-#include "sema/reflection.h"
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
-
-#include <unordered_set>
+#include "sema/reflection.h"
 
 namespace crux::lsp {
 namespace {

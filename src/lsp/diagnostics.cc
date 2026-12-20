@@ -1,8 +1,8 @@
 // Diagnostics: compiler diagnostics as LSP publishDiagnostics.
-#include "lsp/internal/project_context.h"
 #include "../diagnostic_index.hpp"
 #include "../diagnostic_related.hpp"
 #include "../diagnostic_rules.hpp"
+#include "lsp/internal/project_context.h"
 #include "lsp/server.h"
 #include "support/tool_name.h"
 

@@ -2,13 +2,13 @@
 // table of short docs (size / align / range, one line each) with the manual
 // section that explains them. Sizes are the 64-bit layouts every target uses
 // today (manual ch. 3 "Scalar types").
-#include "sema/name_lookup.h"
+#include <algorithm>
+
 #include "lsp/server.h"
+#include "lsp/text_scan.h"
+#include "sema/name_lookup.h"
 #include "syntax/lexer.h"
 #include "syntax/token.h"
-#include "lsp/text_scan.h"
-
-#include <algorithm>
 
 namespace crux::lsp {
 namespace {

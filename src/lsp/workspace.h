@@ -7,10 +7,10 @@
 // every `.agni` file of that root. Its references and declarations serve
 // textDocument/references and workspace/symbol. Built on the analysis worker
 // from an immutable job; the main thread only reads a finished index.
-#include "lsp/documents.h"
-
 #include <tuple>
 #include <unordered_map>
+
+#include "lsp/documents.h"
 
 namespace crux::lsp {
 // The synthetic entry's file name under each indexed root. It is never read

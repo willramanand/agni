@@ -1,9 +1,6 @@
 // Documents and analysis: the store, overlays, project context and
 // the document-sync notifications.
-#include "lsp/internal/project_context.h"
 #include "analysis/recheck.h"
-#include "support/generated_source_tree.h"
-#include "target.hpp"
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
 #include "async_checks.hpp"
@@ -13,17 +10,20 @@
 #include "doc/check.h"
 #include "lint/lint.h"
 #include "lint_policy.hpp"
+#include "lsp/internal/project_context.h"
+#include "lsp/server.h"
 #include "model/display.h"
 #include "modules/load.h"
 #include "platform/environment.h"
 #include "sema/check_program.h"
-#include "lsp/server.h"
 #include "source/package_spelling.h"
 #include "support/fingerprint.h"
+#include "support/generated_source_tree.h"
 #include "support/tool_name.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "syntax/selection.h"
+#include "target.hpp"
 
 namespace crux::lsp {
 namespace {

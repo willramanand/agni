@@ -1,9 +1,9 @@
 #include "lsp/docs.h"
 
-#include "doc/editor.h"
-
 #include <algorithm>
 #include <string_view>
+
+#include "doc/editor.h"
 
 namespace crux::lsp {
 namespace {

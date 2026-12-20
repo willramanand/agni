@@ -5,10 +5,10 @@
 // (its `data` is never read, Security); a call is any reference site to a
 // function or method that lies inside another function's declaration. Results
 // are capped at max_call_hierarchy_calls.
+#include <map>
+
 #include "lsp/server.h"
 #include "lsp/workspace.h"
-
-#include <map>
 
 namespace crux::lsp {
 namespace {

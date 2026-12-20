@@ -2,24 +2,24 @@
 // D232): the text is re-analyzed with the probe identifier at the cursor; the
 // checker records what it knew where that lookup failed (CompletionProbe) and
 // the candidates are read from the checked Program.
-#include "syntax/annotations.h"
-#include "../memory_ops.hpp"
-#include "analysis/resolution.h"
-#include "analysis/resolution_index.h"
-#include "lsp/docs.h"
-#include "model/display.h"
-#include "model/type.h"
-#include "sema/name_lookup.h"
-#include "lsp/server.h"
-#include "source/package_spelling.h"
-#include "syntax/path_spans.h"
-#include "lsp/text_scan.h"
-
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <map>
 #include <set>
+
+#include "../memory_ops.hpp"
+#include "analysis/resolution.h"
+#include "analysis/resolution_index.h"
+#include "lsp/docs.h"
+#include "lsp/server.h"
+#include "lsp/text_scan.h"
+#include "model/display.h"
+#include "model/type.h"
+#include "sema/name_lookup.h"
+#include "source/package_spelling.h"
+#include "syntax/annotations.h"
+#include "syntax/path_spans.h"
 
 namespace crux::lsp {
 namespace {

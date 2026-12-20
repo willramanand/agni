@@ -1,8 +1,8 @@
 // textDocument/documentSymbol (syntax only).
 #include "diagnostics/stop.h"
+#include "lsp/server.h"
 #include "model/display.h"
 #include "model/type.h"
-#include "lsp/server.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "syntax/path_spans.h"

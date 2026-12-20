@@ -1,14 +1,14 @@
 #ifndef AGNI_SRC_LSP_PROJECT_NAVIGATION_H_
 #define AGNI_SRC_LSP_PROJECT_NAVIGATION_H_
 
-#include "protocol/json.h"
-
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+
+#include "protocol/json.h"
 
 namespace crux::project {
 struct Graph;

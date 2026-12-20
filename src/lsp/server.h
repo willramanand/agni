@@ -3,11 +3,11 @@
 
 // The language server: inbox, documents, diagnostics, requests and dispatch.
 #include "analysis/resolution_index.h"
-#include "lsp/documents.h"
 #include "import_insertion.hpp"
+#include "lsp/documents.h"
 #include "lsp/protocol.h"
-#include "syntax/token.h"
 #include "lsp/worker.h"
+#include "syntax/token.h"
 
 namespace crux::lsp {
 class Server {

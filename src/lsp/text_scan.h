@@ -5,14 +5,14 @@
 // R3b.7, D236): bracket pairs, text literals, comments and `import` statements,
 // found without a parser so folding, selection and signature help keep working
 // on text that does not parse (mid-edit).
-#include "lsp/bounds.h"
-#include "source/span.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <vector>
+
+#include "lsp/bounds.h"
+#include "source/span.h"
 
 namespace crux::lsp {
 struct ScanFrame {

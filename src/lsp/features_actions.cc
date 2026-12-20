@@ -25,16 +25,16 @@
 #include "analysis/resolution_index.h"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/stop.h"
-#include "model/display.h"
-#include "model/type.h"
 #include "lsp/reviewed_edit.h"
-#include "sema/name_lookup.h"
-#include "sema/receiver_view.h"
 #include "lsp/server.h"
-#include "syntax/lexer.h"
-#include "syntax/token.h"
 #include "lsp/text_scan.h"
 #include "lsp/workspace.h"
+#include "model/display.h"
+#include "model/type.h"
+#include "sema/name_lookup.h"
+#include "sema/receiver_view.h"
+#include "syntax/lexer.h"
+#include "syntax/token.h"
 
 namespace crux::lsp {
 namespace {

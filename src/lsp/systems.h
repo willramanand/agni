@@ -3,10 +3,10 @@
 
 // Systems hover (R3d.4, D262): layout, folded constants, `@target` state, `new`
 // allocation sizes, all for the configured target only.
+#include <string_view>
+
 #include "analysis/resolution_index.h"
 #include "lsp/documents.h"
-
-#include <string_view>
 
 namespace crux::lsp {
 // The markdown block under the declaration `found` names: size / align / field

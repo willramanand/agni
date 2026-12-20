@@ -1,23 +1,23 @@
 // textDocument/hover and textDocument/definition.
+#include <array>
+#include <set>
+
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
 #include "bind_c/bind_c.hpp"
 #include "doc/model.h"
 #include "lsp/docs.h"
+#include "lsp/server.h"
+#include "lsp/systems.h"
 #include "model/display.h"
 #include "model/type.h"
 #include "sema/name_lookup.h"
 #include "sema/receiver_view.h"
-#include "lsp/server.h"
 #include "support/tool_name.h"
 #include "syntax/lexer.h"
 #include "syntax/literals.h"
 #include "syntax/path_spans.h"
 #include "syntax/token.h"
-#include "lsp/systems.h"
-
-#include <array>
-#include <set>
 
 namespace crux::lsp {
 // Interval indexes over this document's references and type paths, built once

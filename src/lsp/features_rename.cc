@@ -5,14 +5,14 @@
 // outside the workspace folders, and answers versioned documentChanges
 // (`changes` for a client without workspaceEdit.documentChanges). Builtin type
 // names are refused as new names.
-#include "analysis/resolution_index.h"
-#include "lsp/server.h"
-#include "syntax/identifier.h"
-#include "lsp/text_scan.h"
-
 #include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
+
+#include "analysis/resolution_index.h"
+#include "lsp/server.h"
+#include "lsp/text_scan.h"
+#include "syntax/identifier.h"
 
 namespace crux::lsp {
 namespace {

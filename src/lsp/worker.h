@@ -5,8 +5,6 @@
 // analysis. The main thread owns documents and output, hands the worker an
 // immutable job and gets an immutable Analysis back; nothing else is shared
 // between the two.
-#include "lsp/workspace.h"
-
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -17,6 +15,8 @@
 #include <optional>
 #include <string>
 #include <thread>
+
+#include "lsp/workspace.h"
 
 namespace crux::lsp {
 // Everything one analysis reads, copied or shared immutably at submission.
