@@ -32,7 +32,7 @@ struct Markdown {
 };
 
 Markdown RenderMarkdown(std::string_view text,
-                         const MarkdownOptions& options = {});
+                        const MarkdownOptions& options = {});
 
 }  // namespace crux::doc
 

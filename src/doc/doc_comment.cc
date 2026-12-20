@@ -88,7 +88,7 @@ bool IsTagNameChar(char c) {
 }  // namespace
 
 std::vector<DocBlock> DocBlocks(const std::string& text,
-                                 const std::vector<Trivia>& trivia) {
+                                const std::vector<Trivia>& trivia) {
   std::vector<DocBlock> blocks;
   for (size_t i = 0; i < trivia.size();) {
     if (!IsDocLine(text, trivia[i])) {
@@ -130,9 +130,9 @@ std::vector<DocBlock> DocBlocks(const std::string& text,
 }
 
 std::vector<Diagnostic> AttachDocComments(const Source& source,
-                                            const std::vector<Token>& tokens,
-                                            const std::vector<Trivia>& trivia,
-                                            Module& module) {
+                                          const std::vector<Token>& tokens,
+                                          const std::vector<Trivia>& trivia,
+                                          Module& module) {
   // First-token offset -> the doc span of the item starting there.
   std::map<size_t, Span*> items;
   auto register_field = [&](Field& field) {
@@ -381,8 +381,7 @@ std::vector<DocExample> DocExamples(std::string_view text, Span span) {
         IsTagNameChar(stripped[1])) {
       flush();
       size_t name_end = 1;
-      while (name_end < stripped.size() &&
-             IsTagNameChar(stripped[name_end])) {
+      while (name_end < stripped.size() && IsTagNameChar(stripped[name_end])) {
         ++name_end;
       }
       if (stripped.substr(1, name_end - 1) == "example") {

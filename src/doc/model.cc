@@ -10,13 +10,13 @@
 #include <unordered_set>
 #include <vector>
 
-#include "model/module.h"
+#include "language/builtin_roles.h"
+#include "model/annotation.h"
+#include "model/ast.h"
 #include "model/declarations.h"
 #include "model/function.h"
+#include "model/module.h"
 #include "model/program.h"
-#include "model/annotation.h"
-#include "language/builtin_roles.h"
-#include "model/ast.h"
 #include "model/qualified_member.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
@@ -58,7 +58,7 @@ bool HasItem(const Module& module, std::string_view name) {
 }
 
 bool HasDataMember(const Module& module, const std::string& owner,
-                     std::string_view member) {
+                   std::string_view member) {
   for (const auto& structure : module.structures) {
     if (structure.name == owner &&
         std::any_of(structure.fields.begin(), structure.fields.end(),
@@ -78,8 +78,8 @@ bool HasDataMember(const Module& module, const std::string& owner,
 }
 
 std::optional<std::string> MemberName(const Module& module,
-                                       const std::string& owner,
-                                       std::string_view member) {
+                                      const std::string& owner,
+                                      std::string_view member) {
   const bool call = member.ends_with("()");
   if (call) {
     member.remove_suffix(2);
@@ -122,7 +122,7 @@ std::optional<std::string> MemberName(const Module& module,
 }
 
 std::optional<size_t> UnitNamed(const Program& program,
-                                 std::string_view dotted) {
+                                std::string_view dotted) {
   for (size_t i = 0; i < program.units.size(); ++i) {
     if (program.units[i]->module.name == dotted) {
       return i;
@@ -212,7 +212,7 @@ std::vector<DocLink> DocLinks(std::string_view text, Span doc) {
 }
 
 std::optional<std::string> ResolveLink(const Program& program, size_t from,
-                                        std::string_view path) {
+                                       std::string_view path) {
   std::string_view head = path, member;
   if (auto dot = path.find('.'); dot != std::string_view::npos) {
     head = path.substr(0, dot);
@@ -307,7 +307,7 @@ ContractLevel Escalate(ContractLevel inner, bool conditional) {
     return ContractLevel::kNo;
   }
   return conditional && inner == ContractLevel::kYes ? ContractLevel::kMay
-                                                    : inner;
+                                                     : inner;
 }
 
 void MergeLevel(ContractLevel& dst, ContractLevel found, bool conditional) {
@@ -315,7 +315,7 @@ void MergeLevel(ContractLevel& dst, ContractLevel found, bool conditional) {
 }
 
 bool HasAnnotation(const std::vector<BuiltinAnnotation>& annotations,
-                    std::string_view space, std::string_view name) {
+                   std::string_view space, std::string_view name) {
   return std::any_of(annotations.begin(), annotations.end(),
                      [&](const BuiltinAnnotation& ann) {
                        return ann.space == space && ann.name == name;
@@ -323,7 +323,7 @@ bool HasAnnotation(const std::vector<BuiltinAnnotation>& annotations,
 }
 
 bool HasUserAnnotation(const std::vector<UserAnnotation>& annotations,
-                         std::string_view space, std::string_view name) {
+                       std::string_view space, std::string_view name) {
   const std::string dotted = std::string(space) + "." + std::string(name);
   const std::string scoped = std::string(space) + "::" + std::string(name);
   return std::any_of(annotations.begin(), annotations.end(),
@@ -372,8 +372,8 @@ bool IsIntegerType(const Type& t) {
     return false;
   }
   const auto n = t.name.str();
-  return IntegerBitWidth(t).has_value() || n == "c_short" ||
-         n == "c_ushort" || n == "c_schar" || n == "c_uchar" || n == "c_char";
+  return IntegerBitWidth(t).has_value() || n == "c_short" || n == "c_ushort" ||
+         n == "c_schar" || n == "c_uchar" || n == "c_char";
 }
 
 bool IsPanickingBinaryOp(std::string_view op, const Type& operand_type) {
@@ -637,7 +637,7 @@ class ContractAnalyzer {
       const bool is_assert =
           sym == "assert" || sym == "debug_assert" || sym.ends_with(".assert");
       MergeLevel(card.panics,
-                  is_assert ? ContractLevel::kMay : ContractLevel::kYes, false);
+                 is_assert ? ContractLevel::kMay : ContractLevel::kYes, false);
     }
     if (IsBlockingExternSymbol(sym)) {
       MergeLevel(card.blocks, ContractLevel::kMay, false);
@@ -679,7 +679,7 @@ class ContractAnalyzer {
         break;
       case Expr::Binary:
         if (IsPanickingBinaryOp(e.text,
-                                   e.args.empty() ? e.type : e.args[0]->type) &&
+                                e.args.empty() ? e.type : e.args[0]->type) &&
             !BinaryCannotPanic(e)) {
           MergeLevel(card.panics, ContractLevel::kMay, conditional);
         }
@@ -719,8 +719,8 @@ class ContractAnalyzer {
             const bool is_assert = sym == "assert" || sym == "debug_assert" ||
                                    sym.ends_with(".assert");
             MergeLevel(card.panics,
-                        is_assert ? ContractLevel::kMay : ContractLevel::kYes,
-                        conditional);
+                       is_assert ? ContractLevel::kMay : ContractLevel::kYes,
+                       conditional);
           }
           if (IsBlockingExternSymbol(sym)) {
             MergeLevel(card.blocks, ContractLevel::kMay, conditional);
@@ -796,10 +796,10 @@ class ContractAnalyzer {
             if (call_text == "panic" || call_text == "unreachable" ||
                 call_text == "assert" || call_text == "debug_assert") {
               MergeLevel(card.panics,
-                          (call_text == "panic" || call_text == "unreachable")
-                              ? ContractLevel::kYes
-                              : ContractLevel::kMay,
-                          conditional);
+                         (call_text == "panic" || call_text == "unreachable")
+                             ? ContractLevel::kYes
+                             : ContractLevel::kMay,
+                         conditional);
             }
           }
         }
@@ -966,7 +966,7 @@ ContractIndex BuildContractIndex(const Program& program) {
 }
 
 ContractCard DeriveContract(const Program& program, const Unit& /*unit*/,
-                             const Function& fn, ContractIndex* cache) {
+                            const Function& fn, ContractIndex* cache) {
   if (cache) {
     return ContractAnalyzer(program, *cache).Analyze(fn);
   }
@@ -975,7 +975,7 @@ ContractCard DeriveContract(const Program& program, const Unit& /*unit*/,
 }
 
 ContractCard DeriveSignatureContract(const Program& /*program*/,
-                                       const Function& fn) {
+                                     const Function& fn) {
   ContractCard card;
   card.thread = ThreadFromSignature(fn);
   return card;

@@ -2,13 +2,13 @@
 
 #include <array>
 #include <charconv>
-#include <cstdint>
-#include <string>
-#include <utility>
-#include <optional>
-#include <system_error>
-#include <string_view>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
 
 #include "utf8.h"
 
@@ -89,8 +89,8 @@ Json& Json::Push(Json value) {
 namespace {
 void DumpString(std::string& out, const std::string& value) {
   static constexpr std::array<char, 16> kHex = {'0', '1', '2', '3', '4', '5',
-                                               '6', '7', '8', '9', 'a', 'b',
-                                               'c', 'd', 'e', 'f'};
+                                                '6', '7', '8', '9', 'a', 'b',
+                                                'c', 'd', 'e', 'f'};
   out += '"';
   for (char raw : value) {
     const auto c = static_cast<unsigned char>(raw);
@@ -168,8 +168,9 @@ class JsonParser {
     throw JsonError(message + " at byte " + std::to_string(at_));
   }
   void Space() {
-    while (at_ < input_.size() && (input_[at_] == ' ' || input_[at_] == '\t' ||
-                                 input_[at_] == '\n' || input_[at_] == '\r')) {
+    while (at_ < input_.size() &&
+           (input_[at_] == ' ' || input_[at_] == '\t' || input_[at_] == '\n' ||
+            input_[at_] == '\r')) {
       ++at_;
     }
   }

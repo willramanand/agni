@@ -36,11 +36,11 @@ std::string TargetCapabilities() {
         description + ",\"triple\":" + JsonString(ordered[i]->llvm_triple) +
         ",\"code_generation\":" +
         JsonString(native_target_available(*ordered[i]) ? "host_only"
-                                                         : "codegen_only") +
+                                                        : "codegen_only") +
         ",\"native_execution\":" +
         JsonString(native_target_available(*ordered[i])
-                        ? "available_requires_host_C_toolchain"
-                        : "unavailable") +
+                       ? "available_requires_host_C_toolchain"
+                       : "unavailable") +
         ",\"standard_library\":\"source_modules\"}";
   }
   return result + ']';

@@ -13,8 +13,8 @@
 #include "integrations/veyl/cache.h"
 #include "lsp/positions.hpp"
 #include "lsp/project_navigation.h"
-#include "protocol/json.h"
 #include "platform/files.h"
+#include "protocol/json.h"
 #include "source/span.h"
 
 namespace crux::lsp {

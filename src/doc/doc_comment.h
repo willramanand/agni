@@ -32,16 +32,16 @@ struct DocBlock {
   size_t target;
 };
 std::vector<DocBlock> DocBlocks(const std::string& text,
-                                 const std::vector<Trivia>& trivia);
+                                const std::vector<Trivia>& trivia);
 
 // Sets `doc` on the module (block above `module x;`) and on every fn, method,
 // const, type alias, struct, field, enum, variant and global whose first token
 // sits directly below a block. Returns a W0701 warning per block that attaches
 // to nothing (not followed by an item).
 std::vector<Diagnostic> AttachDocComments(const Source& source,
-                                            const std::vector<Token>& tokens,
-                                            const std::vector<Trivia>& trivia,
-                                            Module& module);
+                                          const std::vector<Token>& tokens,
+                                          const std::vector<Trivia>& trivia,
+                                          Module& module);
 
 // One block tag (`@name argument text`). `argument` = first word for tags keyed
 // by a name

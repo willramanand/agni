@@ -371,7 +371,7 @@ class LinkScan {
 
 // LINK_RE `\[((?:[^\]`]|`[^`]*`)+)\]\(([^)\s]+)\)` anchored at `pos`.
 std::optional<LinkMatch> MatchLink(std::string_view text, size_t pos,
-                                    const LinkScan& scan) {
+                                   const LinkScan& scan) {
   const size_t at = scan.Close(pos + 1);
   if (at == std::string_view::npos || at == pos + 1 || at + 1 >= text.size() ||
       text[at + 1] != '(') {
@@ -850,8 +850,7 @@ class Converter {
 
 }  // namespace
 
-Markdown RenderMarkdown(std::string_view text,
-                         const MarkdownOptions& options) {
+Markdown RenderMarkdown(std::string_view text, const MarkdownOptions& options) {
   Converter converter(text, options);
   Markdown result;
   try {

@@ -22,13 +22,13 @@
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "lint_policy.hpp"
-#include "protocol/json.h"
 #include "package/error.h"
 #include "package/features.h"
 #include "package/package_graph.h"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
+#include "protocol/json.h"
 #include "source/source_limits.h"
 #include "target.hpp"
 
@@ -341,9 +341,8 @@ ParsedMigrationDiagnostics CollectMigrationDiagnostics(
   for (const auto& diag : diagnostics.Items()) {
     const auto code =
         diag.StringAt("code") ? *diag.StringAt("code") : std::string();
-    const auto severity = diag.StringAt("severity")
-                              ? *diag.StringAt("severity")
-                              : std::string();
+    const auto severity =
+        diag.StringAt("severity") ? *diag.StringAt("severity") : std::string();
     const auto msg =
         diag.StringAt("message") ? *diag.StringAt("message") : std::string();
     const auto rule =
@@ -367,8 +366,7 @@ ParsedMigrationDiagnostics CollectMigrationDiagnostics(
     const std::size_t primary_line = static_cast<std::size_t>(
         primary_span ? primary_span->IntegerAt("start_line").value_or(0) : 0);
     const std::size_t primary_col = static_cast<std::size_t>(
-        primary_span ? primary_span->IntegerAt("start_column").value_or(0)
-                     : 0);
+        primary_span ? primary_span->IntegerAt("start_column").value_or(0) : 0);
 
     const auto* fixes = diag.Get("fixes");
     bool has_any_fix = false;
@@ -388,8 +386,7 @@ ParsedMigrationDiagnostics CollectMigrationDiagnostics(
                                    code);
         }
         const auto* edit_list = fix.Get("edits");
-        if (!edit_list || !edit_list->IsArray() ||
-            edit_list->Items().empty()) {
+        if (!edit_list || !edit_list->IsArray() || edit_list->Items().empty()) {
           throw project::Error(
               "PKG0011",
               "malformed machine_applicable fix without edits for " + code);
@@ -734,8 +731,8 @@ int FixRequest::RunFix(bool dry_run, const std::set<std::string>& code_filters,
     // Strict findings still carry the same machine-applicable edits. Never
     // continue after a compiler, configuration or exception error.
     const bool only_lints =
-        status && *status == "error" && diagnostics &&
-        diagnostics->IsArray() && !diagnostics->Items().empty() &&
+        status && *status == "error" && diagnostics && diagnostics->IsArray() &&
+        !diagnostics->Items().empty() &&
         std::all_of(diagnostics->Items().begin(), diagnostics->Items().end(),
                     [](const auto& d) {
                       const auto* severity = d.string_at("severity");
@@ -784,12 +781,11 @@ int FixRequest::RunFix(bool dry_run, const std::set<std::string>& code_filters,
       if (!fixes || !fixes->IsArray()) {
         continue;
       }
-      const auto msg = diag.StringAt("message") ? *diag.StringAt("message")
-                                                 : std::string();
+      const auto msg =
+          diag.StringAt("message") ? *diag.StringAt("message") : std::string();
       const auto* primary_span = diag.Get("primary_span");
       const std::size_t primary_line = static_cast<std::size_t>(
-          primary_span ? primary_span->IntegerAt("start_line").value_or(0)
-                       : 0);
+          primary_span ? primary_span->IntegerAt("start_line").value_or(0) : 0);
       const std::size_t primary_col = static_cast<std::size_t>(
           primary_span ? primary_span->IntegerAt("start_column").value_or(0)
                        : 0);

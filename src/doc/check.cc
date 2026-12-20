@@ -4,8 +4,8 @@
 #include <array>
 #include <cctype>
 #include <cstddef>
-#include <functional>
 #include <filesystem>
+#include <functional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -15,13 +15,13 @@
 
 #include "doc/doc_comment.h"
 #include "doc/model.h"
-#include "model/program.h"
-#include "source/span.h"
 #include "model/declarations.h"
-#include "model/type.h"
 #include "model/function.h"
-#include "model/unit.h"
 #include "model/generic_param.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "source/span.h"
 #include "syntax/lexer.h"
 
 namespace crux::doc {
@@ -121,7 +121,7 @@ struct Checker {
   }
 
   const Enumeration* ErrorEnum(const Type& error,
-                                const std::string& module_name) const {
+                               const std::string& module_name) const {
     // Keys are `module.Name` (checker.cpp enumeration table): qualified first,
     // so a local enum wins over a same-named one elsewhere; bare = an
     // already-qualified type name.
@@ -138,7 +138,7 @@ struct Checker {
   // A group is shorthand for one tag per listed case. Account for every member
   // individually so adding a variant still produces a missing-case diagnostic.
   void FailureCases(const DocTag& tag, const Enumeration& errors,
-                     std::set<std::string, std::less<>>& covered) {
+                    std::set<std::string, std::less<>>& covered) {
     if (tag.argument.find(',') != std::string::npos &&
         tag.text.find_first_not_of(" \t\r\n") == std::string::npos) {
       Report("E0704", "grouped @fails cases require a shared explanation",
@@ -384,8 +384,8 @@ void PromoteStd(std::vector<Diagnostic>& out, size_t first) {
 }  // namespace
 
 std::vector<Diagnostic> CheckDocs(Program& program,
-                                   const std::filesystem::path& std_root,
-                                   const Source* only) {
+                                  const std::filesystem::path& std_root,
+                                  const Source* only) {
   std::vector<Diagnostic> out;
   if (program.units.empty()) {
     return out;

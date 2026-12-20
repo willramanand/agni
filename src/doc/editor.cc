@@ -4,9 +4,10 @@
 #include <cctype>
 #include <cstddef>
 #include <optional>
-#include <string_view>
 #include <string>
+#include <string_view>
 #include <vector>
+
 #include "doc/doc_comment.h"
 
 namespace crux::doc {

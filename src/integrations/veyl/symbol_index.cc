@@ -16,9 +16,9 @@
 
 #include "diagnostic_render.hpp"
 #include "diagnostics/stop.h"
-#include "protocol/json.h"
 #include "package/package_graph.h"
 #include "platform/files.h"
+#include "protocol/json.h"
 #include "source/source_file.h"
 #include "source/span.h"
 #include "syntax/lexer.h"
@@ -803,8 +803,7 @@ std::string BindingNotes(const fs::path& revision, const fs::path& src,
       it->second = ReadWholeFile(path);
     }
     const auto& text = it->second;
-    const auto start =
-        static_cast<size_t>(location.IntegerAt("start").value());
+    const auto start = static_cast<size_t>(location.IntegerAt("start").value());
     if (start >= text.size()) {
       throw std::runtime_error("stale UIX declaration");
     }

@@ -37,8 +37,8 @@ Site RenderSite(std::string_view doc_json, const SourceTexts& sources);
 // `-3`, ... (D350). Adds the final ids to `used`; the caller owns `used` per
 // page (D352).
 std::string DedupeHeadingIds(std::string html,
-                               const std::set<std::string, std::less<>>& items,
-                               std::set<std::string, std::less<>>& used);
+                             const std::set<std::string, std::less<>>& items,
+                             std::set<std::string, std::less<>>& used);
 
 // Module id `a::b` -> page stem `a.b` (D323).
 std::string ModuleStem(std::string_view module_id);

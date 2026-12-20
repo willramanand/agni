@@ -41,10 +41,9 @@ struct ContractIndex {
 
 ContractIndex BuildContractIndex(const Program& program);
 ContractCard DeriveContract(const Program& program, const Unit& unit,
-                             const Function& fn,
-                             ContractIndex* cache = nullptr);
+                            const Function& fn, ContractIndex* cache = nullptr);
 ContractCard DeriveSignatureContract(const Program& program,
-                                       const Function& fn);
+                                     const Function& fn);
 const char* ContractLevelName(ContractLevel level);
 const char* ThreadContractName(ThreadContract thread);
 std::string ContractSummaryText(const ContractCard& card);
@@ -65,7 +64,7 @@ std::vector<DocLink> DocLinks(std::string_view text, Span doc);
 // optionally followed by `.member` (field, variant or method). Returns the
 // canonical id (`a::b::Item`, `a::b::Type.member`, `a::b`).
 std::optional<std::string> ResolveLink(const Program& program, size_t from,
-                                        std::string_view path);
+                                       std::string_view path);
 
 // `a.b` (internal module name) -> `a::b`, package identities spelled for users
 // (display_name).
@@ -78,7 +77,7 @@ std::string SpellModule(std::string_view dotted);
 // (D319, D328); without one the name is the entry module path and the version
 // `null`.
 std::string DocJson(const Program& program, const SourcePlan* plan = nullptr,
-                     SourceTexts* sources = nullptr);
+                    SourceTexts* sources = nullptr);
 
 }  // namespace crux::doc
 

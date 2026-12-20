@@ -12,10 +12,10 @@
 #include "git_source.hpp"
 #include "hash.hpp"
 #include "integrations/veyl/manifest.h"
-#include "protocol/json.h"
 #include "package/error.h"
 #include "package/package_graph.h"
 #include "platform/files.h"
+#include "protocol/json.h"
 
 namespace crux::project {
 namespace fs = std::filesystem;

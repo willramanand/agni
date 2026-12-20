@@ -125,9 +125,8 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
   auto& source = session.source;
   auto& checks = session.checks;
   doc::SourceTexts sources;
-  const auto text =
-      doc::DocJson(program, file_plan.source_plan.get(),
-                    file_request.html_format ? &sources : nullptr);
+  const auto text = doc::DocJson(program, file_plan.source_plan.get(),
+                                 file_request.html_format ? &sources : nullptr);
   progress::stop();
   source.report(false, checks, "check",
                 file_request.target);  // warnings, stderr

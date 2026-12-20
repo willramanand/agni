@@ -210,8 +210,8 @@ std::vector<std::string> BuildMetadata::Write(const Source& source,
   metadata += "{\"schema_version\":\"0.2\",\"source_fingerprint\":";
   metadata += JsonString(content_fingerprint(source.text));
   metadata += ",\"public_interface_fingerprint\":";
-  metadata += JsonString(
-      content_fingerprint(interface_text(program.units[0]->module)));
+  metadata +=
+      JsonString(content_fingerprint(interface_text(program.units[0]->module)));
   metadata += ",\"target\":";
   metadata += JsonString(file_plan.triple);
   metadata += ",\"target_model\":";

@@ -93,8 +93,7 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
   std::cout << "],\"packages\":"
             << (graph ? project::RenderGraphJson(*graph) : "[]");
   if (compiler) {
-    std::cout << ",\"compiler_report_json\":"
-              << crux::JsonString(compiler->out)
+    std::cout << ",\"compiler_report_json\":" << crux::JsonString(compiler->out)
               << ",\"compiler_stderr\":" << crux::JsonString(compiler->err)
               << ",\"compiler_output_truncated\":"
               << (compiler->truncated ? "true" : "false");
@@ -203,8 +202,7 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
         << ",\"registry\":" << crux::JsonString(publish_summary->registry)
         << ",\"archive_sha256\":"
         << crux::JsonString(publish_summary->archive_sha256)
-        << ",\"tree_blake3\":"
-        << crux::JsonString(publish_summary->tree_blake3)
+        << ",\"tree_blake3\":" << crux::JsonString(publish_summary->tree_blake3)
         << ",\"uncompressed_bytes\":" << publish_summary->uncompressed_bytes
         << ",\"compressed_bytes\":" << publish_summary->compressed_bytes
         << ",\"dry_run\":" << (publish_summary->dry_run ? "true" : "false")
@@ -256,8 +254,7 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
               << ",\"deferred\":[";
     for (std::size_t i = 0; i < migration.deferred.size(); ++i) {
       const auto& item = migration.deferred[i];
-      std::cout << (i ? "," : "")
-                << "{\"file\":" << crux::JsonString(item.file)
+      std::cout << (i ? "," : "") << "{\"file\":" << crux::JsonString(item.file)
                 << ",\"line\":" << item.line << ",\"column\":" << item.column
                 << ",\"code\":" << crux::JsonString(item.code)
                 << ",\"rule\":" << crux::JsonString(item.rule)

@@ -5,8 +5,8 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -419,12 +419,12 @@ class Renderer {
   // the page's taken ids reset when the page starts rendering (begin_page), so
   // a page renders the same however often or in whatever order pages render.
   std::string RenameHeadings(std::string html,
-                              std::string_view page_path) const {
+                             std::string_view page_path) const {
     static const std::set<std::string, std::less<>> kNone;
     auto taken = anchors_.find(page_path);
     return DedupeHeadingIds(std::move(html),
-                              taken == anchors_.end() ? kNone : taken->second,
-                              headings_[std::string(page_path)]);
+                            taken == anchors_.end() ? kNone : taken->second,
+                            headings_[std::string(page_path)]);
   }
 
   void BeginPage(std::string_view page_path) const {
@@ -587,7 +587,7 @@ class Renderer {
 
   // One-paragraph text (tag text, summaries) without the `<p>` wrapper.
   std::string InlineText(std::string_view text, const Block& block,
-                          std::string_view page_path) const {
+                         std::string_view page_path) const {
     auto out = Body(text, block, page_path);
     while (out.ends_with('\n')) {
       out.pop_back();
@@ -602,8 +602,8 @@ class Renderer {
   std::string Tags(const Block& block, std::string_view page_path) const {
     static const std::vector<std::pair<std::string_view, std::string_view>>
         kSections = {{"param", "Parameters"}, {"returns", "Returns"},
-                    {"fails", "Fails"},      {"panics", "Panics"},
-                    {"see", "See also"},     {"since", "Since"}};
+                     {"fails", "Fails"},      {"panics", "Panics"},
+                     {"see", "See also"},     {"since", "Since"}};
     std::string out;
     for (const auto& [name, title] : kSections) {
       std::string rows;
@@ -811,9 +811,8 @@ class Renderer {
       if (url == urls_.end() || url->second.empty()) {
         continue;
       }
-      out += "[" + JsonString(entry.path) + "," + JsonString(entry.kind) +
-             "," + JsonString(entry.summary) + "," + JsonString(url->second) +
-             "],\n";
+      out += "[" + JsonString(entry.path) + "," + JsonString(entry.kind) + "," +
+             JsonString(entry.summary) + "," + JsonString(url->second) + "],\n";
     }
     return out + "];\n";
   }
@@ -873,7 +872,7 @@ class Renderer {
   }
 
   std::string TypePageHtml(const ModuleDoc& module, const Item& type,
-                             const std::string& path) {
+                           const std::string& path) {
     BeginPage(path);
     std::string out = "<h1>" + Escape(type.kind) + " <code>" + Escape(type.id) +
                       "</code>" + Badges(type) + "</h1>\n" +
@@ -902,7 +901,7 @@ class Renderer {
   }
 
   std::string SourcePage(const std::string& file, std::string_view text,
-                          const std::string& path) const {
+                         const std::string& path) const {
     std::string out =
         "<h1><code>" + Escape(file) + "</code></h1>\n<pre class=\"source\">";
     size_t number = 1;
@@ -934,8 +933,8 @@ class Renderer {
 }  // namespace
 
 std::string DedupeHeadingIds(std::string html,
-                               const std::set<std::string, std::less<>>& items,
-                               std::set<std::string, std::less<>>& used) {
+                             const std::set<std::string, std::less<>>& items,
+                             std::set<std::string, std::less<>>& used) {
   std::set<std::string, std::less<>> ids;
   for (size_t at = 0; (at = html.find("<h", at)) != std::string::npos; ++at) {
     if (at + 8 < html.size() && html.compare(at + 3, 5, " id=\"") == 0) {
@@ -1002,8 +1001,7 @@ Site RenderSite(std::string_view doc_json, const SourceTexts& sources) {
     if (const auto* list = root.Get("modules"); list && list->IsArray()) {
       for (const auto& entry : list->Items()) {
         ModuleDoc module{Str(entry, "path"), ReadBlock(entry), {}};
-        if (const auto* items = entry.Get("items");
-            items && items->IsArray()) {
+        if (const auto* items = entry.Get("items"); items && items->IsArray()) {
           for (const auto& value : items->Items()) {
             Item item{Str(value, "id"),
                       Str(value, "kind"),

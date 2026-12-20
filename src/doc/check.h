@@ -24,8 +24,8 @@ namespace crux::doc {
 // location. `only` (the editor, D347): check just the unit whose source it is,
 // leaving the others untouched.
 std::vector<Diagnostic> CheckDocs(Program& program,
-                                   const std::filesystem::path& std_root = {},
-                                   const Source* only = nullptr);
+                                  const std::filesystem::path& std_root = {},
+                                  const Source* only = nullptr);
 
 // Convention check (`--check-conventions`, LD-040): distinguishes explicit `new
 // T` heap allocation from `T.new()` constructors and flags constructors with

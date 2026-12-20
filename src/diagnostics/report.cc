@@ -104,8 +104,8 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
          "\",\"compiler_version\":\"" CRUX_COMPILER_VERSION "\",\"command\":"
       << JsonString(command) << ",\"status\":"
       << JsonString(diagnostics.empty() && !denied_warnings ? "success"
-                     : unsupported                           ? "unsupported"
-                                                             : "error")
+                    : unsupported                           ? "unsupported"
+                                                            : "error")
       << ",\"target\":" << JsonString(target) << ",\"checks\":{";
   size_t count = 0;
   for (const auto& [name, status] : checks) {

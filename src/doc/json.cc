@@ -15,13 +15,13 @@
 
 #include "doc/doc_comment.h"
 #include "doc/model.h"
-#include "model/program.h"
 #include "doc/source_texts.h"
+#include "model/program.h"
 #include "model/qualified_member.h"
 #include "model/unit.h"
 #include "protocol/json_string.h"
-#include "source/span.h"
 #include "source/package_plan.h"
+#include "source/span.h"
 #include "syntax/selection.h"
 
 namespace crux::doc {
@@ -139,8 +139,7 @@ struct Writer {
            JsonString(ContractLevelName(card.alloc)) +
            ",\"panics\":" + JsonString(ContractLevelName(card.panics)) +
            ",\"blocks\":" + JsonString(ContractLevelName(card.blocks)) +
-           ",\"thread\":" + JsonString(ThreadContractName(card.thread)) +
-           '}';
+           ",\"thread\":" + JsonString(ThreadContractName(card.thread)) + '}';
   }
 
   void Item(const std::string& kind, const std::string& name, bool is_public,
@@ -151,8 +150,7 @@ struct Writer {
     const auto location = unit.source->locate(span);
     std::ostringstream out;
     out << "{\"id\":" << JsonString(entry.id)
-        << ",\"kind\":" << JsonString(kind)
-        << ",\"name\":" << JsonString(name)
+        << ",\"kind\":" << JsonString(kind) << ",\"name\":" << JsonString(name)
         << ",\"visibility\":" << (is_public ? "\"pub\"" : "\"private\"")
         << ",\"signature\":"
         << JsonString(Signature(unit.source->text, span.start, stops))
@@ -265,7 +263,7 @@ struct Writer {
 }  // namespace
 
 std::string DocJson(const Program& program, const SourcePlan* plan,
-                     SourceTexts* sources) {
+                    SourceTexts* sources) {
   std::ostringstream out;
   if (program.units.empty()) {
     return "{}";
