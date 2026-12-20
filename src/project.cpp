@@ -75,8 +75,6 @@ bool valid_library_dir(std::string_view text) {
     }
     return true;
 }
-// RF2.c PK.1: whether resolve may fetch a git dependency missing from the cache (set per resolve).
-GitFetch git_fetch = GitFetch::unprepared;
 // H5.3a slice 2: agni.lock format 2 adds per-package `features`. VG G3a (PK.2): format 3 adds
 // `[[c_source]]` pins & license metadata. G0.2: format 4 adds registry packages.
 constexpr int64_t lock_format_version = 3;
@@ -1107,7 +1105,7 @@ void check_package_name(std::string_view name) {
     }
 }
 
-Package package_at(const fs::path& root, const fs::path& workspace,
+Package package_at(GitFetch git_fetch, const fs::path& root, const fs::path& workspace,
                    const fs::path& logical_root = {}, const fs::path& workspace_logical = {},
                    const toml::table* replacement = nullptr,
                    const GitResolverFn* git_resolver = nullptr, bool resolve_dependencies = true,
@@ -2387,6 +2385,8 @@ struct RegistryKeepPin {
     std::string checksum;
 };
 struct GitRepoCache {
+    explicit GitRepoCache(GitFetch fetch) : git_fetch(fetch) {}
+    const GitFetch git_fetch;
     std::map<std::pair<std::string, std::string>, std::string> tags;
     std::map<std::pair<std::string, std::string>, std::string> branches;
     std::map<std::string, std::vector<GitTagRef>> tag_lists;
@@ -2435,7 +2435,7 @@ std::string describe_git_constraint(const GitDepSpec& spec) {
 // `entries` (D-B20 workspaces): the member roots, walked in order into one graph (default: just
 // `root`); `replaced` is the package whose manifest `replacement` stands for (default `root`).
 Graph fresh_graph(
-    const fs::path& root, const toml::table* replacement = nullptr,
+    GitFetch git_fetch, const fs::path& root, const toml::table* replacement = nullptr,
     const std::vector<fs::path>& entries = {}, const fs::path& replaced = {},
     const fs::path& logical_root = {}, const std::vector<fs::path>& logical_entries = {},
     const std::map<std::pair<std::string, std::string>, GitKeepPin>* kept_pins = nullptr,
@@ -2569,7 +2569,7 @@ Graph fresh_graph(
         rg.chosen_archive_sha256 = best->cksum;
         rg.chosen_tree_blake3 = best->tree_blake3;
     };
-    GitRepoCache repo_cache;
+    GitRepoCache repo_cache(git_fetch);
     std::map<std::pair<std::string, std::string>, GroupState> groups;
     std::map<std::pair<std::string, std::string>, std::pair<std::string, std::string>> unified_keys;
     const auto canonical_key = [&](const std::string& url, const std::string& target) {
@@ -3145,7 +3145,7 @@ Graph fresh_graph(
                 pkg_logical.empty() ? normalize_logical(canonical) : normalize_logical(pkg_logical);
             current_requirer_root = canonical;
             std::shared_ptr<const ProjectInputs> extension;
-            auto package = package_at(canonical, root, eff_logical, graph.logical_root,
+            auto package = package_at(git_fetch, canonical, root, eff_logical, graph.logical_root,
                                       canonical == replaced_root ? replacement : nullptr, &resolver,
                                       true, &reg_resolver, &extension);
             if (need_restart) {
@@ -3505,7 +3505,7 @@ fs::path locked_path(const fs::path& root, const std::string& path) {
 // `members` (D-B20): the canonical member roots of the workspace at `root`, in manifest order
 // (empty: a single package at `root`). A lock of the other shape, or naming other members, is
 // stale.
-std::optional<Graph> locked_selection(const fs::path& root, const toml::table& data,
+std::optional<Graph> locked_selection(GitFetch git_fetch, const fs::path& root, const toml::table& data,
                                       const std::vector<fs::path>& members = {},
                                       const fs::path& logical_root = {}, bool locked = false,
                                       bool offline = false) {
@@ -3859,7 +3859,7 @@ std::optional<Graph> locked_selection(const fs::path& root, const toml::table& d
                                           cfg};
         };
         std::shared_ptr<const ProjectInputs> extension;
-        auto package = package_at(row.selected, root, row.logical_selected, eff_logical_root,
+        auto package = package_at(git_fetch, row.selected, root, row.logical_selected, eff_logical_root,
                                   nullptr, &resolver, true, &reg_resolver, &extension);
         if (!row.registry.empty() && !stale &&
             (package.name != row.name || package.version != row.version)) {
@@ -4183,7 +4183,7 @@ void collect_sources(const fs::path& directory, const fs::path* package_root,
 }
 } // namespace
 std::vector<fs::path> package_sources(const fs::path& root) {
-    const auto package = package_at(root, root, {}, {}, nullptr, nullptr, false);
+    const auto package = package_at(GitFetch::unprepared, root, root, {}, {}, nullptr, nullptr, false);
     std::set<fs::path> sources;
     for (const auto& directory : {package.source_root, root / "tests", root / "examples"}) {
         collect_sources(directory, &root, sources);
@@ -4659,13 +4659,13 @@ std::optional<fs::path> configured_build_dir(const fs::path& root) {
 }
 Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
               const fs::path& logical_root) {
-    git_fetch = !prepare ? GitFetch::unprepared : offline ? GitFetch::offline : GitFetch::allowed;
+    const auto git_fetch = !prepare ? GitFetch::unprepared : offline ? GitFetch::offline : GitFetch::allowed;
     const auto scope = lock_scope(root, logical_root);
     const auto lock = lock_path(scope.root);
     if (fs::is_regular_file(lock)) {
         auto data = document(lock);
         check_lock_format(data, lock);
-        if (auto graph = locked_selection(scope.root, data, scope.members, scope.logical_root,
+        if (auto graph = locked_selection(git_fetch, scope.root, data, scope.members, scope.logical_root,
                                           locked, offline)) {
             if (prepare && !locked) {
                 const auto raw = ReadBounded(lock, metadata_size_limit());
@@ -4683,7 +4683,7 @@ Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
         std::map<std::pair<std::string, std::string>, RegistryKeepPin> kept_reg_pins;
         const auto kept_pins = extract_lock_pins(data, scope.root, scope.logical_root, root, {},
                                                  nullptr, &kept_reg_pins);
-        auto graph = fresh_graph(scope.root, nullptr, scope.members, {}, scope.logical_root,
+        auto graph = fresh_graph(git_fetch, scope.root, nullptr, scope.members, {}, scope.logical_root,
                                  scope.logical_members, &kept_pins, &kept_reg_pins);
         write_metadata(lock, text(with_c_import_rows(locked_graph(graph), data)));
         member_view(graph, root, scope);
@@ -4693,7 +4693,7 @@ Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
         fail("PKG0007", "missing " + lock.filename().string() + "; run " + std::string(tool_name) +
                             " fetch before using --locked");
     }
-    auto graph = fresh_graph(scope.root, nullptr, scope.members, {}, scope.logical_root,
+    auto graph = fresh_graph(git_fetch, scope.root, nullptr, scope.members, {}, scope.logical_root,
                              scope.logical_members);
     if (!prepare && graph.packages.size() > 1) {
         fail("PKG0007", "dependencies are not prepared; run " + std::string(tool_name) +
@@ -6969,8 +6969,8 @@ void add_dependency(const fs::path& root, const std::string& alias, const AddSou
     }
     const auto manifest_text = update_manifest_dependency(manifest_path, alias, entry);
     dependencies->insert_or_assign(alias, entry);
-    git_fetch = offline ? GitFetch::offline : GitFetch::allowed;
-    auto candidate = fresh_graph(scope.root, &manifest, scope.members, root, scope.logical_root,
+    const auto git_fetch = offline ? GitFetch::offline : GitFetch::allowed;
+    auto candidate = fresh_graph(git_fetch, scope.root, &manifest, scope.members, root, scope.logical_root,
                                  scope.logical_members, existing_lock ? &kept_pins : nullptr,
                                  existing_lock ? &kept_reg_pins : nullptr);
     writable_metadata(manifest_path);
@@ -6989,7 +6989,7 @@ void add_dependency(const fs::path& root, const std::string& alias, const AddSou
 }
 Graph update(const fs::path& root, const std::string& alias, bool offline,
              const fs::path& logical_root) {
-    git_fetch = offline ? GitFetch::offline : GitFetch::allowed;
+    const auto git_fetch = offline ? GitFetch::offline : GitFetch::allowed;
     const auto scope = lock_scope(root, logical_root);
     const auto lock = lock_path(scope.root);
     std::optional<toml::table> old;
@@ -7082,7 +7082,7 @@ Graph update(const fs::path& root, const std::string& alias, bool offline,
             }
         }
     }
-    auto graph = fresh_graph(scope.root, nullptr, scope.members, {}, scope.logical_root,
+    auto graph = fresh_graph(git_fetch, scope.root, nullptr, scope.members, {}, scope.logical_root,
                              scope.logical_members, (!alias.empty() && old) ? &kept_pins : nullptr,
                              (!alias.empty() && old) ? &kept_reg_pins : nullptr);
     if (old) {
