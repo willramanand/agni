@@ -21,6 +21,7 @@
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
+namespace fs = std::filesystem;
 
 std::string NormalizeLf(std::string_view value) {
   std::string out;

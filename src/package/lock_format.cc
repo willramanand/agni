@@ -13,7 +13,8 @@
 
 namespace crux::project::internal {
 
-void CheckLockFormat(const toml::table& data, const fs::path& lock_file) {
+void CheckLockFormat(const toml::table& data,
+                     const std::filesystem::path& lock_file) {
   const int64_t ver = data["format_version"].value_or(int64_t{0});
   if (ver != kLockFormatVersion && ver != kLockRegistryFormatVersion) {
     const std::string name = lock_file.filename().string();
