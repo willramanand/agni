@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <expected>
 #include <iostream>
 #include <mutex>
 #include <optional>
@@ -20,8 +21,8 @@
 #include "support/tool_name.h"
 
 namespace crux::cli {
-void CompilerTransport::Execute(CompilerCommand request,
-                                CompileResult& out) const {
+std::expected<void, project::Error> CompilerTransport::Execute(
+    CompilerCommand request, CompileResult& out) const {
   auto& command = request.arguments;
   // Re-read per invocation. A project can run multiple builds, and
   // even a replacement with identical metadata invalidates both shortcuts.
@@ -115,9 +116,13 @@ void CompilerTransport::Execute(CompilerCommand request,
       fallback_command.push_back("--no-daemon");
     }
     const std::vector<std::string> drop_hint{"AGNI_INTERNAL_NOOP_CHECKED"};
-    out.compiler = crux::CaptureProcess(
+    auto captured = crux::TryCaptureProcess(
         fallback_command, SIZE_MAX, false, 0, nullptr,
         compiler_matches_toolchain ? nullptr : &drop_hint, &origin);
+    if (!captured) {
+      return std::unexpected(project::Error("PKG0002", captured.error()));
+    }
+    out.compiler = std::move(*captured);
   }
   if (explain_cache && !request.noop_explain.empty()) {
 #ifdef _WIN32
@@ -136,5 +141,6 @@ void CompilerTransport::Execute(CompilerCommand request,
   out.phases.push_back(
       {request.checking ? "compiler_check" : "compiler_build_and_link",
        ElapsedMilliseconds(phase_start), std::nullopt});
+  return {};
 }
 }  // namespace crux::cli

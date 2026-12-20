@@ -2,10 +2,13 @@
 
 #include <chrono>
 #include <cstdint>
+#include <exception>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 #ifdef _WIN32
@@ -75,30 +78,43 @@ bool OpenDetached(const std::string& opener, const std::string& target) {
 }
 }  // namespace
 
-bool EmitConventionViolations(const ProjectBuild& build,
-                              const project::FeatureSets& feature_sets,
-                              ProjectReport& report) {
+std::expected<bool, project::Error> EmitConventionViolations(
+    const ProjectBuild& build, const project::FeatureSets& feature_sets,
+    ProjectReport& report) {
   const auto& graph = build.package_graph;
   const auto& options = build.options;
   if (!options.check.check_conventions) {
     return false;
   }
   const auto& entry_pkg = graph.packages.at(graph.entry);
+  const auto read =
+      crux::ReadBounded(entry_pkg.entry, size_t{256} * 1024 * 1024);
+  if (read.status != crux::BoundedRead::kOk) {
+    return std::unexpected(project::Error(
+        "PKG0002", "cannot read entry source: " + entry_pkg.entry.string()));
+  }
   const std::string plan_text =
       cp::RenderSourcePlan(graph, feature_sets, build.profile_chain);
-  crux::Source src{
-      entry_pkg.entry.string(), crux::ReadWholeFile(entry_pkg.entry), {}};
-  src.validate();
-  const auto sp = crux::read_source_plan(src, fs::path(), &plan_text);
-  auto tokens = crux::Lex(src);
-  auto mod = crux::Parse(src, tokens);
-  auto prog =
-      crux::LoadProgram(src, std::move(mod), entry_pkg.entry.parent_path(),
-                        sp.get(), build.selected);
-  crux::check(prog, false);
-  uint64_t borrow_work = 0;
-  crux::check_borrows(prog, borrow_work);
-  const auto findings = crux::doc::CheckConventions(prog);
+  std::vector<crux::Diagnostic> findings;
+  // Wave R6: remove once frontend/doc checkers switch to Try*
+  try {
+    crux::Source src{entry_pkg.entry.string(), read.text, {}};
+    src.validate();
+    const auto sp = crux::read_source_plan(src, fs::path(), &plan_text);
+    auto tokens = crux::Lex(src);
+    auto mod = crux::Parse(src, tokens);
+    auto prog =
+        crux::LoadProgram(src, std::move(mod), entry_pkg.entry.parent_path(),
+                          sp.get(), build.selected);
+    crux::check(prog, false);
+    uint64_t borrow_work = 0;
+    crux::check_borrows(prog, borrow_work);
+    findings = crux::doc::CheckConventions(prog);
+  } catch (const project::Error& e) {
+    return std::unexpected(e);
+  } catch (const std::exception& e) {
+    return std::unexpected(project::Error("PKG0002", e.what()));
+  }
   if (findings.empty()) {
     return false;
   }
@@ -118,9 +134,9 @@ bool EmitConventionViolations(const ProjectBuild& build,
   return true;
 }
 
-int RunDocCommand(const ProjectBuild& build,
-                  const project::FeatureSets& feature_sets,
-                  ProjectReport& report) {
+std::expected<int, project::Error> RunDocCommand(
+    const ProjectBuild& build, const project::FeatureSets& feature_sets,
+    ProjectReport& report) {
   const auto& options = build.options;
   const auto& root = build.root;
   const auto& custom_cache_root = build.custom_cache_root;
@@ -129,14 +145,26 @@ int RunDocCommand(const ProjectBuild& build,
   const auto& entry = graph.packages.at(graph.entry);
   const auto doc_state_dir = std::string(".agni");
   if (!custom_cache) {
-    crux::RequireNoLinks(root, fs::path(doc_state_dir) / "compiler",
-                         "cache directory");
+    if (const auto ok = crux::TryRequireNoLinks(
+            root, fs::path(doc_state_dir) / "compiler", "cache directory");
+        !ok) {
+      return std::unexpected(project::Error("PKG0002", ok.error()));
+    }
   }
   const auto cache_root =
       custom_cache ? custom_cache_root : (root / doc_state_dir / "compiler");
-  const auto site = (options.doc_out.empty() ? root / "build" / "doc"
-                                             : fs::absolute(options.doc_out))
-                        .lexically_normal();
+  fs::path site;
+  if (options.doc_out.empty()) {
+    site = (root / "build" / "doc").lexically_normal();
+  } else {
+    std::error_code ec;
+    const auto abs_out = fs::absolute(options.doc_out, ec);
+    if (ec) {
+      return std::unexpected(
+          project::Error("PKG0002", "cannot resolve --out path"));
+    }
+    site = abs_out.lexically_normal();
+  }
   auto plan = crux::cli::PlanFile::Create(
       cp::RenderSourcePlan(graph, feature_sets, build.profile_chain));
   if (!plan) {
@@ -163,9 +191,13 @@ int RunDocCommand(const ProjectBuild& build,
     command.push_back("--priority=" + options.priority_flag);
   }
   const auto start = std::chrono::steady_clock::now();
-  report.compiler =
-      crux::CaptureProcess(command, SIZE_MAX, false, 0, nullptr, nullptr,
-                           &build.transport.diag_environment);
+  auto captured = crux::TryCaptureProcess(command, SIZE_MAX, false, 0, nullptr,
+                                          nullptr,
+                                          &build.transport.diag_environment);
+  if (!captured) {
+    return std::unexpected(project::Error("PKG0002", captured.error()));
+  }
+  report.compiler = std::move(*captured);
   report.phases.push_back(
       {"compiler_doc", crux::cli::ElapsedMilliseconds(start), std::nullopt});
   const int code = report.compiler->exit_code;
@@ -182,8 +214,15 @@ int RunDocCommand(const ProjectBuild& build,
     // No desktop opener: the site is written; the path is in the report.
     (void)OpenDetached(opener, (site / "index.html").string());
   }
-  if (code == 0 && EmitConventionViolations(build, feature_sets, report)) {
-    return 1;
+  if (code == 0) {
+    const auto violations =
+        EmitConventionViolations(build, feature_sets, report);
+    if (!violations) {
+      return std::unexpected(violations.error());
+    }
+    if (*violations) {
+      return 1;
+    }
   }
   report.Emit(code);
   return code;

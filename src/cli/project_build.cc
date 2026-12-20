@@ -413,10 +413,18 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
         crux::noop_toolchain(build.transport.compiler, crux::kCompilerBuildId);
     // As the compiler derives them from `build <entry> --source-plan P
     // --cache-root C -o D`.
-    request.source_path = fs::absolute(entry.entry).lexically_normal().string();
+    std::error_code ec;
+    const auto abs_entry = fs::absolute(entry.entry, ec);
+    if (ec) {
+      return std::nullopt;
+    }
+    request.source_path = abs_entry.lexically_normal().string();
     request.module_root = fs::path(request.source_path).parent_path();
-    request.requested_output =
-        fs::absolute(task.destination).lexically_normal();
+    const auto abs_output = fs::absolute(task.destination, ec);
+    if (ec) {
+      return std::nullopt;
+    }
+    request.requested_output = abs_output.lexically_normal();
     request.cache_root = cache_root;
     request.timings_path = report_path;
     crux::Source diagnostics{"<source plan>", "", {}};
@@ -463,8 +471,11 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
       return std::nullopt;
     }
     if (!report_path.empty()) {
-      crux::WriteWholeFile(report_path,
-                           timings.json(crux::native_tools::IsLlvmMapped()));
+      if (const auto written = crux::TryWriteWholeFile(
+              report_path, timings.json(crux::native_tools::IsLlvmMapped()));
+          !written) {
+        return std::nullopt;
+      }
     }
     auto [out, err] = crux::noop_hit_report(
         request, build.json, build.selected.name, hit->output,
@@ -711,16 +722,16 @@ std::expected<void, project::Error> BuildPlan::InvokeCompiler(
   if (!options.priority_flag.empty()) {
     command.push_back("--priority=" + options.priority_flag);
   }
-  build.transport.Execute({.arguments = std::move(command),
-                           .destination = task.destination,
-                           .checking = build.checking,
-                           .timings = !report_path.empty(),
-                           .noop_missed = noop_missed,
-                           .noop_explain = std::move(noop_explain),
-                           .suppress_tty_progress = task.suppress_tty_progress,
-                           .daemon_pool_slot = task.daemon_pool_slot},
-                          out);
-  return {};
+  return build.transport.Execute(
+      {.arguments = std::move(command),
+       .destination = task.destination,
+       .checking = build.checking,
+       .timings = !report_path.empty(),
+       .noop_missed = noop_missed,
+       .noop_explain = std::move(noop_explain),
+       .suppress_tty_progress = task.suppress_tty_progress,
+       .daemon_pool_slot = task.daemon_pool_slot},
+      out);
 }
 
 std::expected<void, project::Error> BuildPlan::PublishAndRun(

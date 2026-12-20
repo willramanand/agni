@@ -717,14 +717,14 @@ std::expected<void, Error> extract_archive_checked(const fs::path& archive_path,
     for (fs::recursive_directory_iterator
              it(extract_dir, fs::directory_options::skip_permission_denied, ec),
          end;
-         it != end; it.increment(ec)) {
-        if (ec) {
-            return make_error("PKG0007", "failed to scan extracted archive tree");
-        }
+         !ec && it != end; it.increment(ec)) {
         const auto st = fs::symlink_status(it->path(), ec);
         if (ec || st.type() == fs::file_type::symlink) {
             return make_error("PKG0007", "extracted archive contains forbidden symbolic link");
         }
+    }
+    if (ec) {
+        return make_error("PKG0007", "failed to scan extracted archive tree");
     }
     return {};
 }
@@ -772,11 +772,7 @@ std::expected<void, Error> copy_dir_recursive(const fs::path& src_dir, const fs:
         return make_error("PKG0003",
                           "cannot create directory " + dst_dir.string() + ": " + ec.message());
     }
-    for (fs::recursive_directory_iterator it(src_dir, ec), end; it != end; it.increment(ec)) {
-        if (ec) {
-            return make_error("PKG0003", "cannot iterate directory " + src_dir.string() + ": " +
-                                             ec.message());
-        }
+    for (fs::recursive_directory_iterator it(src_dir, ec), end; !ec && it != end; it.increment(ec)) {
         const auto rel = it->path().lexically_relative(src_dir);
         const fs::path target = dst_dir / rel;
         const auto st = fs::symlink_status(it->path(), ec);
@@ -800,6 +796,10 @@ std::expected<void, Error> copy_dir_recursive(const fs::path& src_dir, const fs:
         } else {
             return make_error("PKG0007", "unexpected upgrade entry: " + rel.string());
         }
+    }
+    if (ec) {
+        return make_error("PKG0003",
+                          "cannot iterate directory " + src_dir.string() + ": " + ec.message());
     }
     return {};
 }

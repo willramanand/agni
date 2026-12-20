@@ -154,12 +154,15 @@ std::vector<std::string> TestModuleNames(const project::Package& package) {
 fs::path ResolveBuildRoot(const fs::path& root,
                           const std::string& cli_build_dir,
                           const std::optional<fs::path>& manifest_build_dir) {
+  std::error_code ec;
   if (!cli_build_dir.empty()) {
-    return fs::absolute(cli_build_dir).lexically_normal();
+    const auto abs = fs::absolute(cli_build_dir, ec);
+    return (ec ? fs::path(cli_build_dir) : abs).lexically_normal();
   }
   if (const auto env_build = crux::AgniEnv("BUILD_DIR");
       env_build && !env_build->empty()) {
-    return fs::absolute(*env_build).lexically_normal();
+    const auto abs = fs::absolute(*env_build, ec);
+    return (ec ? fs::path(*env_build) : abs).lexically_normal();
   }
   if (manifest_build_dir && !manifest_build_dir->empty()) {
     return *manifest_build_dir;

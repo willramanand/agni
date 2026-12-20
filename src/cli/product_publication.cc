@@ -165,6 +165,10 @@ std::expected<void, project::Error> ProductPublication::Publish(
   if (runtime.effective_dev_shared_deps) {
     std::error_code abs_ec;
     const auto abs_src = fs::absolute(runtime.source, abs_ec);
+    if (abs_ec) {
+      return std::unexpected(
+          project::Error("PKG0002", "cannot resolve dev-shared-deps paths"));
+    }
     const auto abs_dst = fs::absolute(destination, abs_ec);
     if (abs_ec) {
       return std::unexpected(

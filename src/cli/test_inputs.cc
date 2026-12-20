@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -16,10 +17,14 @@ namespace fs = std::filesystem;
 std::vector<fs::path> CollectTestPrograms(const fs::path& root) {
   std::vector<fs::path> found;
   const auto directory = root / "tests";
-  if (fs::is_directory(directory)) {
-    for (const auto& file : fs::directory_iterator(directory)) {
-      if (file.is_regular_file() && file.path().extension() == ".agni") {
-        found.push_back(file.path());
+  std::error_code ec;
+  if (fs::is_directory(directory, ec) && !ec) {
+    for (fs::directory_iterator it(directory, ec), end; !ec && it != end;
+         it.increment(ec)) {
+      std::error_code entry_ec;
+      if (it->is_regular_file(entry_ec) && !entry_ec &&
+          it->path().extension() == ".agni") {
+        found.push_back(it->path());
       }
     }
   }

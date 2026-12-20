@@ -221,7 +221,9 @@ std::expected<int, cp::Error> RunTestCommand(
     if (tty_progress) {
       labels.reserve(files.size());
       for (const auto& file : files) {
-        labels.push_back(fs::relative(file, root).generic_string());
+        std::error_code rel_ec;
+        const auto rel = fs::relative(file, root, rel_ec);
+        labels.push_back((rel_ec || rel.empty() ? file : rel).generic_string());
       }
       stage.emplace(crux::progress::Stage::tests, files.size());
     }
@@ -289,7 +291,12 @@ std::expected<int, cp::Error> RunTestCommand(
             outcome.result = std::move(*compiled);
             code = outcome.result.exit_code;
           }
-          outcome.rel_path = fs::relative(file, root).generic_string();
+          {
+            std::error_code rel_ec;
+            const auto rel = fs::relative(file, root, rel_ec);
+            outcome.rel_path =
+                (rel_ec || rel.empty() ? file : rel).generic_string();
+          }
           {
             const std::lock_guard<std::mutex> lock(flush_mu);
             outcome.completed = true;

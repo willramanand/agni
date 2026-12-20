@@ -3,12 +3,15 @@
 
 #include <chrono>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "package/error.h"
 
 namespace crux::cli {
 struct CompileResult;
@@ -37,7 +40,8 @@ struct CompilerTransport {
   bool explain_cache;
   std::mutex& verbose_mu;
 
-  void Execute(CompilerCommand request, CompileResult& out) const;
+  [[nodiscard]] std::expected<void, project::Error> Execute(
+      CompilerCommand request, CompileResult& out) const;
 };
 }  // namespace crux::cli
 

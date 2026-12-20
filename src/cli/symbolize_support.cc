@@ -437,8 +437,9 @@ std::string SymbolizeLog(const fs::path& executable, const std::string& log,
   const auto timeout_ms = static_cast<unsigned>(std::max<size_t>(
       1, ReadLoweredLimit("AGNI_INTERNAL_SYMBOLIZER_TIMEOUT_MS",
                           SymbolizeLimits::kTimeoutMs)));
+  std::error_code file_ec;
   if (symbolizer.empty() || symbolizer.ends_with("-NOTFOUND") ||
-      !fs::is_regular_file(symbolizer)) {
+      !fs::is_regular_file(symbolizer, file_ec) || file_ec) {
     warning = "no llvm-symbolizer configured; frames left raw";
     return log;
   }

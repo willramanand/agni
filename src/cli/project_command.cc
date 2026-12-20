@@ -402,16 +402,12 @@ std::expected<int, cp::Error> CompileProject(const ProjectBuild& project_build,
     }
   }
   if (code == 0) {
-    bool violations = false;
-    // Wave R6: remove once callees switch to Try*
-    try {
-      violations = EmitConventionViolations(project_build, feature_sets, report);
-    } catch (const cp::Error& e) {
-      return std::unexpected(e);
-    } catch (const std::exception& e) {
-      return std::unexpected(cp::Error("PKG0002", e.what()));
+    const auto violations =
+        EmitConventionViolations(project_build, feature_sets, report);
+    if (!violations) {
+      return std::unexpected(violations.error());
     }
-    if (violations) {
+    if (*violations) {
       return 1;
     }
   }
@@ -461,14 +457,7 @@ std::expected<int, cp::Error> Execute(
       .transport = transport,
   };
   if (report.command == "doc") {
-    // Wave R6: remove once callees switch to Try*
-    try {
-      return RunDocCommand(project_build, feature_sets, report);
-    } catch (const cp::Error& e) {
-      return std::unexpected(e);
-    } catch (const std::exception& e) {
-      return std::unexpected(cp::Error("PKG0002", e.what()));
-    }
+    return RunDocCommand(project_build, feature_sets, report);
   }
   if (report.command == "test") {
     return RunTestCommand(report, project_build, feature_sets, test_filter);
