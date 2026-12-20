@@ -645,3 +645,7 @@ src/main.cpp,src/driver/emit_unit.h,driver,src/driver/emit_unit.h,5,all,,emit on
 src/main.cpp,src/driver/cgu_artifacts.h,driver,src/driver/cgu_artifacts.h,5,all,,own per-unit products from cache validation through publication
 src/main.cpp,src/driver/emit_batch.cc,driver,src/driver/emit_batch.cc,5,all,,schedule backend fallback and publish joined results in order
 src/main.cpp,src/driver/emit_batch.h,driver,src/driver/emit_batch.h,5,all,,schedule backend fallback and publish joined results in order
+src/std_snapshot.cpp,src/cache/snapshot/binary.h,cache/snapshot,src/cache/snapshot/binary.h,7,all,,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/program_tables.h,cache/snapshot,src/cache/snapshot/program_tables.h,7,all,,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/program_tables.cc,cache/snapshot,src/cache/snapshot/program_tables.cc,7,all,agni_snapshot_format,split by responsibility
+src/std_snapshot.hpp,src/cache/snapshot/format.h,cache/snapshot,src/cache/snapshot/format.h,7,all,,split by responsibility
