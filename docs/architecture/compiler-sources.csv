@@ -416,3 +416,5 @@ src/project_main.cpp,src/cli/program_run.cc,cli,src/cli/program_run.cc,5,all,,ex
 src/project_main.cpp,src/cli/program_run.h,cli,src/cli/program_run.h,5,all,,extract program run
 src/project_main.cpp,src/cli/product_publication.cc,cli,src/cli/product_publication.cc,5,all,,extract product publication
 src/project_main.cpp,src/cli/product_publication.h,cli,src/cli/product_publication.h,5,all,,extract product publication
+src/project_main.cpp,src/cli/compiler_transport.cc,cli,src/cli/compiler_transport.cc,5,all,,extract compiler transport
+src/project_main.cpp,src/cli/compiler_transport.h,cli,src/cli/compiler_transport.h,5,all,,extract compiler transport

@@ -6,6 +6,7 @@
 #include "build_id.hpp"
 #include "c_source.hpp"
 #include "cli/clean_command.h"
+#include "cli/compiler_transport.h"
 #include "cli/product_publication.h"
 #include "cli/program_run.h"
 #include "cli/compiler_inputs.h"
@@ -2945,8 +2946,16 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         bool bench_build = false;
         const auto root_state_dir = std::string(".agni");
         std::mutex verbose_mu;
-        const std::vector<std::pair<std::string, std::string>> suppressed_progress_environment{
-            {"AGNI_PROGRESS", "never"}, {"AGNI_INTERNAL_PROGRESS_CONSOLE", ""}};
+        const CompilerTransport transport{
+            .compiler = compiler,
+            .started = invocation.started,
+            .progress_environment = progress_environment,
+            .diag_environment = diag_environment,
+            .daemon_flag = options.build.daemon_flag,
+            .verbose = options.verbose && !report.json,
+            .explain_cache = options.build.explain_cache,
+            .verbose_mu = verbose_mu,
+        };
         auto compile_into = [&](const cp::Graph& graph, fs::path destination,
                                 const cp::FeatureSets& active_features, bool is_unit_tests,
                                 bool is_bench_build, bool suppress_tty_progress, CompileResult& out,
@@ -3384,111 +3393,15 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 if (!options.priority_flag.empty()) {
                     command.push_back("--priority=" + options.priority_flag);
                 }
-                // Re-read per invocation. A project can run multiple builds, and
-                // even a replacement with identical metadata invalidates both shortcuts.
-                const bool compiler_matches_toolchain = crux::compiler_has_identity(compiler, CRUX_BUILD_ID);
-                if (!compiler_matches_toolchain) {
-                    command.push_back("--no-daemon");
-                    noop_missed = false;
-                    noop_explain.clear();
-                } else if (options.build.daemon_flag) {
-                    command.push_back(*options.build.daemon_flag ? "--daemon" : "--no-daemon");
-                }
-                if (!checking) {
-                    command.insert(command.end(), {"-o", destination.string()});
-                }
-                phase_start = std::chrono::steady_clock::now();
-                // P2 a0: the timings report's clock starts at this driver's start; the compiler
-                // records the driver's work so far as stage `driver` (the spawn lands in
-                // untimed_ms).
-                std::vector<std::pair<std::string, std::string>> origin;
-                if (!report_path.empty()) {
-                    origin.emplace_back("AGNI_INTERNAL_TIMINGS_ORIGIN",
-                                        crux::Timings::driver_origin(invocation.started));
-                }
-                // P2 b1: the no-op check above ran to a miss on these inputs; the compiler skips
-                // its own copy of it (a wrong hint only costs a rebuild, never a stale hit).
-                if (noop_missed) {
-                    origin.emplace_back("AGNI_INTERNAL_NOOP_CHECKED", "miss");
-                }
-                const auto& child_progress =
-                    suppress_tty_progress ? suppressed_progress_environment : progress_environment;
-                origin.insert(origin.end(), child_progress.begin(), child_progress.end());
-                origin.insert(origin.end(), diag_environment.begin(), diag_environment.end());
-                std::optional<crux::progress::Hold> compiler_draws;
-                if (!suppress_tty_progress) {
-                    compiler_draws.emplace(); // the compiler owns the progress line meanwhile
-                }
-                if (options.verbose && !report.json) {
-                    const std::lock_guard<std::mutex> lock(verbose_mu);
-                    const crux::progress::Hold quiet_progress;
-                    std::cerr << '[' << crux::tool_name << "] running:";
-                    for (const auto& part : command) {
-                        std::cerr << ' ' << part;
-                    }
-                    std::cerr << '\n';
-                }
-                // Phase 6B: the project driver can send requests directly to the daemon.
-                const bool want_daemon =
-                    options.build.daemon_flag.value_or(crux::daemon_env_enabled().value_or(false));
-                const bool try_direct_daemon = want_daemon && compiler_matches_toolchain &&
-                                               !crux::daemon_should_bypass(command);
-                bool used_direct_daemon = false;
-                if (try_direct_daemon) {
-                    std::vector<std::pair<std::string, std::string>> daemon_env = origin;
-                    if (!suppress_tty_progress &&
-                        crux::progress::mode() == crux::progress::Mode::tty) {
-                        // A detached daemon has no attached console; suppress TTY progress lines
-                        // rather than letting `\r` updates land in captured stderr.
-                        for (auto& [k, v] : daemon_env) {
-                            if (k == "AGNI_PROGRESS") {
-                                v = "never";
-                            } else if (k == "AGNI_INTERNAL_PROGRESS_CONSOLE") {
-                                v.clear();
-                            }
-                        }
-                    }
-                    auto req = crux::build_daemon_compile_req(command, daemon_env, true);
-                    crux::DaemonCompileResp resp;
-                    if (crux::daemon_try_compile(CRUX_BUILD_ID, compiler, std::move(req), resp,
-                                                 true, daemon_pool_slot)) {
-                        out.compiler =
-                            crux::ProcessOutput{resp.exit_code, std::move(resp.stdout_bytes),
-                                                std::move(resp.stderr_bytes), false};
-                        used_direct_daemon = true;
-                    }
-                }
-                if (!used_direct_daemon) {
-                    std::vector<std::string> fallback_command = command;
-                    if (try_direct_daemon) {
-                        // Direct IPC failed or timed out: pass `--no-daemon` so the fallback
-                        // the compiler handles the request without retrying the daemon.
-                        fallback_command.erase(std::remove(fallback_command.begin() + 1,
-                                                           fallback_command.end(), "--daemon"),
-                                               fallback_command.end());
-                        fallback_command.push_back("--no-daemon");
-                    }
-                    const std::vector<std::string> drop_hint{"AGNI_INTERNAL_NOOP_CHECKED"};
-                    out.compiler = crux::CaptureProcess(
-                        fallback_command, SIZE_MAX, false, 0, nullptr,
-                        compiler_matches_toolchain ? nullptr : &drop_hint, &origin);
-                }
-                if (options.build.explain_cache && !noop_explain.empty()) {
-#ifdef _WIN32
-                    std::string translated;
-                    for (char c : noop_explain) {
-                        if (c == '\n') {
-                            translated += '\r';
-                        }
-                        translated += c;
-                    }
-                    out.compiler->err = translated + out.compiler->err;
-#else
-                    out.compiler->err = noop_explain + out.compiler->err;
-#endif
-                }
-                out.phases.push_back({checking ? "compiler_check" : "compiler_build_and_link",
-                                      crux::cli::ElapsedMilliseconds(phase_start), std::nullopt});
+                transport.Execute({.arguments = std::move(command),
+                                   .destination = destination,
+                                   .checking = checking,
+                                   .timings = !report_path.empty(),
+                                   .noop_missed = noop_missed,
+                                   .noop_explain = std::move(noop_explain),
+                                   .suppress_tty_progress = suppress_tty_progress,
+                                   .daemon_pool_slot = daemon_pool_slot},
+                                  out);
             }
             if (out.compiler->exit_code) {
                 out.exit_code = out.compiler->exit_code;

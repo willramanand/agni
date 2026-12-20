@@ -40,6 +40,7 @@ add_executable(agni src/cli/main.cc src/cli/daemon_command.cc src/cli/symbolize_
   src/cli/compiler_inputs.cc src/cli/clean_command.cc src/cli/fix_command.cc
   src/cli/program_run.cc
   src/cli/product_publication.cc
+  src/cli/compiler_transport.cc
   src/project_main.cpp src/terminal_menu.cpp src/project_symbolize.cpp src/bind_c/bind_c.cpp src/bind_c/libclang.cpp src/bind_c/manifest.cpp src/bind_c/overlay.cpp)
 target_link_libraries(agni PRIVATE crux_tool agni_compiler agni_veyl_export agni_veyl_project agni_cli_route)
 target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
