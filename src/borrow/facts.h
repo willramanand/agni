@@ -6,8 +6,8 @@
 // markers, loan regions) and tests. Nothing outside the engine reads engine
 // state: consumers read these facts only.
 //
-// Contract (test_borrow_harness.py `FactsTests`): every engine (dense today,
-// the sp6 sparse engine next) calls record_move at each `move` of a whole local
+// Contract (test_borrow_harness.py `FactsTests`): both the dense and
+// sparse engines call record_move at each `move` of a whole local
 // or field and record_loan at each loan it creates. A null sink (the default)
 // costs one thread-local load per hook.
 
@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "source/source_file.h"
+#include "source/span.h"
 
 namespace crux {
 // `move value` at `site`. `certain`: the move happens whenever `site` runs

@@ -1,5 +1,6 @@
 #include "borrow/pinning.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>

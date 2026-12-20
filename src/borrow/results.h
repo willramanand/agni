@@ -2,6 +2,8 @@
 #define AGNI_SRC_BORROW_RESULTS_H_
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <optional>
 #include <set>

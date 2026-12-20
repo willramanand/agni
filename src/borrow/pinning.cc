@@ -1,11 +1,29 @@
 #include "borrow/pinning.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "borrow/cfg.h"
 #include "diagnostic_rules.hpp"
+#include "language/lang_items.h"
+#include "model/annotation.h"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/generic_param.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "source/source_file.h"
+#include "source/span.h"
 
 namespace crux::pinning {
 namespace {

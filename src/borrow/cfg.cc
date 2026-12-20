@@ -1,9 +1,15 @@
 #include "borrow/cfg.h"
 
 #include <algorithm>
-#include <functional>
+#include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <utility>
+#include <vector>
+
+#include "model/arena.h"
+#include "model/ast.h"
+#include "model/type.h"
 
 namespace crux::borrow_cfg {
 // A generic body is checked once for every instance: a type parameter (not

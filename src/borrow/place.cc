@@ -1,5 +1,10 @@
 #include "borrow/place.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <vector>
+
 namespace crux::borrow_place {
 
 uint32_t PlaceIndex::add_loan(Root root, const std::vector<size_t>& fields,

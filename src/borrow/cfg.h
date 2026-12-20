@@ -6,6 +6,7 @@
 // existing statements and expressions, no new IR. borrow/ssa.h computes
 // liveness over it; the borrow checker prunes at its record points (sp3, D155).
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>

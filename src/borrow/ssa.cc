@@ -1,11 +1,17 @@
 #include "borrow/ssa.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
+#include <vector>
+
+#include "borrow/cfg.h"
 
 namespace crux::borrow_ssa {
 namespace {

@@ -12,6 +12,7 @@
 #include <initializer_list>
 #include <map>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 // A loan set over loans 0..63 as a bitmask (its own interned id).

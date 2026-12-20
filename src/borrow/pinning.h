@@ -5,6 +5,8 @@
 // @task::fixed). Single shared post-check pass invoked after borrow checking
 // (and before async_transform).
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
