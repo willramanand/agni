@@ -1,5 +1,6 @@
 #include "sema/generics/parameters.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <set>
 #include <string>
@@ -14,6 +15,18 @@
 #include "source/span.h"
 
 namespace crux {
+bool TypeMentionsParameter(const Type& t) {
+  // RF2.d.6 (F-035): `ArenaList<&Fn(&mut Pass<T>)>` is parametric through the
+  // Fn leaf's params, so a generic body's clone substitutes it.
+  return t.form == Type::Parameter || (t.traits && t.traits->parametric) ||
+         (t.form == Type::Array && t.length_expr != nullptr) ||
+         (t.element && TypeMentionsParameter(*t.element)) ||
+         (t.error && TypeMentionsParameter(*t.error)) ||
+         ((t.signature_leaf() || t.is_tuple_type()) &&
+          std::ranges::any_of(*t.params, [](const Type& p) {
+            return TypeMentionsParameter(p);
+          }));
+}
 
 namespace {
 // Functions additionally reject names that would mask a module alias.

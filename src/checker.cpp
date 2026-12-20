@@ -4568,17 +4568,6 @@ void finish_alias(Program& program, Unit& owner, TypeAlias& alias, size_t outer_
     alias.resolved = std::move(resolved);
     alias.active = false;
 }
-bool type_mentions_parameter(const Type& t) {
-    // RF2.d.6 (F-035): `ArenaList<&Fn(&mut Pass<T>)>` is parametric through the Fn leaf's
-    // params, so a generic body's clone substitutes it.
-    return t.form == Type::Parameter || (t.traits && t.traits->parametric) ||
-           (t.form == Type::Array && t.length_expr != nullptr) ||
-           (t.element && type_mentions_parameter(*t.element)) ||
-           (t.error && type_mentions_parameter(*t.error)) ||
-           ((t.signature_leaf() || t.is_tuple_type()) &&
-            std::ranges::any_of(*t.params,
-                                [](const Type& p) { return type_mentions_parameter(p); }));
-}
 // SA.12: whether `text` holds the identifier `name` as a whole token (`Fn(): T`, `T.Item`).
 bool names_token(std::string_view text, std::string_view name) {
     const auto word = [](char c) {
@@ -5195,7 +5184,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                    p.owned_bound || p.fn_signature.has_value() || !p.interfaces.empty();
         });
         const bool concrete =
-            std::ranges::none_of(args, [](const Type& a) { return type_mentions_parameter(a); });
+            std::ranges::none_of(args, [](const Type& a) { return TypeMentionsParameter(a); });
         if (bounded && !program.navigating) {
             if (!concrete || program.instance_bounds_ready) {
                 check_instance_bounds(program, generics, args, alias->name, unit, span);
@@ -5746,7 +5735,7 @@ static bool satisfies_no_drop(const Type& t, const GenericParam* declared) {
     if (t.needs_cleanup()) {
         return false;
     }
-    return t.copyable() || !type_mentions_parameter(t);
+    return t.copyable() || !TypeMentionsParameter(t);
 }
 static bool satisfies_owned(const Type& t, const GenericParam* declared) {
     if (declared) {
@@ -6095,7 +6084,7 @@ void check_instance_bound_param(Program& program, const std::vector<GenericParam
         if (!declared) {
             return; // a projection `T.Name` or a parameter outside any scope: not checked
         }
-    } else if (type_mentions_parameter(argument)) {
+    } else if (TypeMentionsParameter(argument)) {
         return; // a parametric composite (`S<Opt<T>>`): checked per concrete instance
     }
     const auto unmet = [&](const std::string& bound_name, const char* code,
@@ -6305,7 +6294,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
     if (use && !program.navigating) {
         bool concrete = true;
         for (const auto& a : args) {
-            concrete = concrete && !type_mentions_parameter(a);
+            concrete = concrete && !TypeMentionsParameter(a);
         }
         if (bounded && (!concrete || program.instance_bounds_ready)) {
             check_instance_bounds(program, generics, args,
@@ -6324,7 +6313,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
     std::string name = (structure ? structure->type.name : enumeration->type.name).str() + "<";
     bool parametric = false;
     for (size_t i = 0; i < args.size(); ++i) {
-        parametric = parametric || type_mentions_parameter(args[i]);
+        parametric = parametric || TypeMentionsParameter(args[i]);
         if (i) {
             name += ", ";
         }
@@ -6641,7 +6630,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
                             }
                             return t;
                         }
-                        if (!type_mentions_parameter(t)) {
+                        if (!TypeMentionsParameter(t)) {
                             return t;
                         }
                         if (t.form == Type::Named) {
@@ -6783,7 +6772,7 @@ Type make_tuple(Program& program, Unit* use, std::vector<Type> elements, Span sp
     if (program.navigating) {
         throw Poisoned{};
     }
-    const bool parametric = std::ranges::any_of(elements, type_mentions_parameter);
+    const bool parametric = std::ranges::any_of(elements, TypeMentionsParameter);
     if (active_body_ctx && active_body_ctx->speculative) {
         if (!parametric) {
             DeferredInstanceRequest req;
@@ -7484,7 +7473,7 @@ Type result_shape(Program& program, const Unit& unit, const Type& result, Span s
         return shape.type;
     }
     if (active_body_ctx && active_body_ctx->speculative) {
-        if (!type_mentions_parameter(result) && result.element && result.error) {
+        if (!TypeMentionsParameter(result) && result.element && result.error) {
             DeferredInstanceRequest req;
             req.kind = DeferredInstanceRequest::Kind::ResultShape;
             req.canonical_key = result.name.str();
@@ -8044,7 +8033,7 @@ Type project_associated(const Program& program, const GenericParam& parameter, c
             continue;
         }
         if (auto type = found->second.find(parts->second); type != found->second.end()) {
-            if (!template_params || !type_mentions_parameter(type->second)) {
+            if (!template_params || !TypeMentionsParameter(type->second)) {
                 return type->second;
             }
             // is1-a7: a template parameter anywhere in the definition (`T`, `Pair<T>`,
@@ -8067,7 +8056,7 @@ Type project_associated(const Program& program, const GenericParam& parameter, c
                     }
                     return t;
                 }
-                if (!type_mentions_parameter(t)) {
+                if (!TypeMentionsParameter(t)) {
                     return t;
                 }
                 if (t.form == Type::Named) {
@@ -8121,7 +8110,7 @@ static void reproject_instance_fields(Program& program) {
                 }
                 return t;
             }
-            if (t.form == Type::Named && type_mentions_parameter(t)) {
+            if (t.form == Type::Named && TypeMentionsParameter(t)) {
                 // A generic instance in the field (`raw: Hold<B.Device>`) was made with the
                 // projection as its argument: re-make it over the projected arguments, only
                 // when one changes (making an instance counts a body effect, which the LSP
@@ -8156,7 +8145,7 @@ static void reproject_instance_fields(Program& program) {
             return Type::compose(t.form, std::move(element));
         };
         for (auto& field : structure->fields) {
-            if (type_mentions_parameter(field.type)) {
+            if (TypeMentionsParameter(field.type)) {
                 field.type = map(field.type);
             }
         }
@@ -8189,7 +8178,7 @@ static const char* associated_marker_miss(const Program& program, const GenericP
 std::string associated_bound_miss(const Program& program, const GenericParam& parameter,
                                   const Type& argument, const std::string& name,
                                   const Type& projected) {
-    if (type_mentions_parameter(projected)) {
+    if (TypeMentionsParameter(projected)) {
         return {};
     }
     for (const auto& [_, owner] : parameter.interfaces) {
@@ -9532,7 +9521,7 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
                     source.fail("E0102", "interface type arguments are types", argument.span);
                 }
                 auto resolved = resolve_type(program, unit, argument.type, argument.span);
-                if (type_mentions_parameter(resolved)) {
+                if (TypeMentionsParameter(resolved)) {
                     source.fail("E0901",
                                 "a bound argument naming a type parameter is not implemented; "
                                 "write a concrete type",
@@ -10554,7 +10543,7 @@ class Checker {
     // (instances copy the paths; a flag whose field needs no cleanup there is never read).
     void record_partial_move(const Expr& moved) {
         if (!current_function || moved.kind != Expr::Member ||
-            !(moved.type.needs_cleanup() || type_mentions_parameter(moved.type))) {
+            !(moved.type.needs_cleanup() || TypeMentionsParameter(moved.type))) {
             return;
         }
         std::vector<size_t> path;
@@ -10762,7 +10751,7 @@ class Checker {
     // type may need cleanup in some instance: record it (instances substitute the type and
     // lowering skips paths whose concrete type needs none).
     static bool may_need_drop(const Type& t) {
-        return t.needs_cleanup() || type_mentions_parameter(t);
+        return t.needs_cleanup() || TypeMentionsParameter(t);
     }
     void check_match_subpattern(MatchArm& arm, MatchPattern& pat, const Type& expected_type,
                                 bool borrowed, Type::Form ref_form, const std::vector<size_t>& path,
@@ -19613,7 +19602,7 @@ class Checker {
         }
     }
     void validate_meta_annotation_type(const Type& ann, Span span) {
-        if (type_mentions_parameter(ann)) {
+        if (TypeMentionsParameter(ann)) {
             return;
         }
         const auto found = ann.form == Type::Named ? program.structures->find(ann.name)
@@ -19636,7 +19625,7 @@ class Checker {
         return crux::display_type(t);
     }
     void fold_meta_fn_query(E& e, bool has_only, const Function& target_fn, const Type& ann_type) {
-        if (!type_mentions_parameter(ann_type) && user_annotations_checked) {
+        if (!TypeMentionsParameter(ann_type) && user_annotations_checked) {
             const UserAnnotation* hit = nullptr;
             for (const auto& ua : target_fn.user_annotations) {
                 if (ua.resolved_struct == ann_type.name.str()) {
@@ -19774,7 +19763,7 @@ class Checker {
             const Type t = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
             const Type ann = resolve_local((*e->type_args)[1].type, (*e->type_args)[1].span);
             validate_meta_annotation_type(ann, e->span);
-            if (!type_mentions_parameter(t)) {
+            if (!TypeMentionsParameter(t)) {
                 if (name == "reflect_field_annotation") {
                     reflect_check(t, e->span);
                 } else if (name == "reflect_variant_annotation" && !is_meta_enum(program, t)) {
@@ -19913,7 +19902,7 @@ class Checker {
                        " does not implement meta::Record (expected a `struct` or `c struct`)",
                    e->span);
         }
-        if (!type_mentions_parameter(t)) {
+        if (!TypeMentionsParameter(t)) {
             const bool hidden = meta_has_hidden(program, t, module.name);
             e->kind = Expr::Boolean;
             e->text = hidden ? "true" : "false";
@@ -20076,7 +20065,7 @@ class Checker {
     // generic layout query (`size_of<T>` etc.) stays E0835 (test_static_assert pins it).
     bool asks_generic_query(const Expr& e) const {
         if (e.kind == Expr::PointerMethod && e.text == "meta_has_hidden" &&
-            type_mentions_parameter(e.cast_type)) {
+            TypeMentionsParameter(e.cast_type)) {
             return true;
         }
         if (e.kind == Expr::Call && e.instance_call && e.instance_call->generic) {
@@ -20086,14 +20075,14 @@ class Checker {
                                          g->name.starts_with("Type.");
             const bool parametric_arg =
                 std::ranges::any_of(e.instance_call->args,
-                                    [](const Type& t) { return type_mentions_parameter(t); }) ||
-                (!e.args.empty() && e.args[0] && type_mentions_parameter(e.args[0]->type));
+                                    [](const Type& t) { return TypeMentionsParameter(t); }) ||
+                (!e.args.empty() && e.args[0] && TypeMentionsParameter(e.args[0]->type));
             if (meta_type_query && parametric_arg) {
                 return true;
             }
             if (const_callee(e, true) != nullptr &&
                 std::ranges::any_of(e.instance_call->args,
-                                    [](const Type& t) { return type_mentions_parameter(t); })) {
+                                    [](const Type& t) { return TypeMentionsParameter(t); })) {
                 return true;
             }
         }
@@ -20232,7 +20221,7 @@ class Checker {
             // RF1.d (D1027): a side naming a type parameter is sized per instance
             // (byte_cast_instance_error, run by the generic clone pass).
             const bool generic_side =
-                (!a && type_mentions_parameter(from)) || (!b && type_mentions_parameter(*target));
+                (!a && TypeMentionsParameter(from)) || (!b && TypeMentionsParameter(*target));
             if (generic_side) {
                 produced = *target;
             } else if (!a || !b || *a != *b) {
@@ -21185,14 +21174,14 @@ class Checker {
                     auto call = std::make_shared<InstanceCall>();
                     call->generic = poll;
                     call->args = instance.instance_args;
-                    if (!type_mentions_parameter(op)) {
+                    if (!TypeMentionsParameter(op)) {
                         out_link = instance_link_name(poll->link_name, call->args);
                     }
                     out_call = std::move(call);
                     {
                         const EffectCaptureScope fx_scope(program);
                         capture_fn_args_effect(program, SummaryEffect::AsyncPoll, *poll,
-                                               out_call->args, !type_mentions_parameter(op));
+                                               out_call->args, !TypeMentionsParameter(op));
                     }
                 }
                 return;
@@ -21213,7 +21202,7 @@ class Checker {
                     // R9 s5 (Rhift F-046 rest): in a generic body (`await GenOp<B> { .. }`) the
                     // args are parametric; each instance's clone substitutes them.
                     const Function* poll = nullptr;
-                    const bool concrete = !type_mentions_parameter(op);
+                    const bool concrete = !TypeMentionsParameter(op);
                     if (structure.instance_of) {
                         const std::string key = conformance_key(program, op);
                         if (auto met =
@@ -21678,7 +21667,7 @@ class Checker {
             for (auto* f : candidates) {
                 const Type& param = f->parameters[1].type;
                 Type want = param.reference() ? *param.element : param;
-                if (role == LangItem::Eq && type_mentions_parameter(want)) {
+                if (role == LangItem::Eq && TypeMentionsParameter(want)) {
                     if (const auto* args = instance_parts(*left).second) {
                         want = substitute_type_params(program, f->generics, *args, want);
                     }
@@ -24874,7 +24863,7 @@ class Checker {
                 if (meta_method_builtin && f.name == "Method.as_fn" && e->instance_call &&
                     e->instance_call->args.size() >= 2) {
                     const Type& f_arg = e->instance_call->args[1];
-                    if (!type_mentions_parameter(f_arg) && f_arg.form != Type::FnPointer) {
+                    if (!TypeMentionsParameter(f_arg) && f_arg.form != Type::FnPointer) {
                         s.fail("E0102",
                                "`meta::Method.as_fn<F>()` requires a function pointer type "
                                "`fn(..): R`",
@@ -24891,7 +24880,7 @@ class Checker {
                      role == ReflectRole::Has)) {
                     if (role == ReflectRole::VariantAnnotation) {
                         const Type& enum_arg = e->instance_call->args[0];
-                        if (!type_mentions_parameter(enum_arg) &&
+                        if (!TypeMentionsParameter(enum_arg) &&
                             !is_meta_enum(program, enum_arg)) {
                             s.fail("E0102",
                                    "type " + display_type(enum_arg) +
@@ -24984,12 +24973,12 @@ class Checker {
                 const auto recv = program.structures->find(e->args[0]->type.name.str());
                 if (recv != program.structures->end() && !recv->second->instance_args.empty()) {
                     const Type& target = recv->second->instance_args[0];
-                    if (f.name == "Type.name" && !type_mentions_parameter(target)) {
+                    if (f.name == "Type.name" && !TypeMentionsParameter(target)) {
                         fold_meta_type_query(e, f.name, target, nullptr);
                     } else if ((f.name == "Type.annotation" || f.name == "Type.has") &&
                                e->instance_call && e->instance_call->args.size() >= 2) {
                         const Type& ann = e->instance_call->args[1];
-                        if (!type_mentions_parameter(target) && !type_mentions_parameter(ann) &&
+                        if (!TypeMentionsParameter(target) && !TypeMentionsParameter(ann) &&
                             user_annotations_checked) {
                             fold_meta_type_query(e, f.name, target, &ann);
                         }
@@ -26916,7 +26905,7 @@ class Checker {
             }
             st.const_for->param_name = field_param.name;
             if (!st.const_for->bounds.empty()) {
-                if (!type_mentions_parameter(target)) {
+                if (!TypeMentionsParameter(target)) {
                     if (is_variant_fields) {
                         const auto found = program.enumerations->find(target.name);
                         if (found != program.enumerations->end()) {
@@ -29211,7 +29200,7 @@ class Checker {
             }
             if (ex->kind == Expr::PointerMethod &&
                 (ex->text == "meta_fn_annotation" || ex->text == "meta_fn_has_annotation") &&
-                !type_mentions_parameter(ex->cast_type)) {
+                !TypeMentionsParameter(ex->cast_type)) {
                 for (const auto& u : program.units) {
                     for (const auto& fn_item : u->module.functions) {
                         if (fn_item.link_name == ex->link_name) {
@@ -29233,7 +29222,7 @@ class Checker {
                     if (recv != program.structures->end() && !recv->second->instance_args.empty()) {
                         const Type target = recv->second->instance_args[0];
                         const Type ann = ex->instance_call->args[1];
-                        if (!type_mentions_parameter(target) && !type_mentions_parameter(ann)) {
+                        if (!TypeMentionsParameter(target) && !TypeMentionsParameter(ann)) {
                             fold_meta_type_query(ex, ex->instance_call->generic->name, target,
                                                  &ann);
                         }
@@ -30320,7 +30309,7 @@ bool verify_copy_promise_type(const Program& program, const Type& t,
                               const std::vector<GenericParam>& generics,
                               const std::vector<uint8_t>& needs, std::set<std::string>& open,
                               std::string& why) {
-    if (!type_mentions_parameter(t)) {
+    if (!TypeMentionsParameter(t)) {
         if (t.copyable()) {
             return true;
         }
@@ -30946,7 +30935,7 @@ bool verify_plain_promise_type(const Program& program, const Type& t,
                                const std::vector<GenericParam>& generics,
                                const std::vector<uint8_t>& needs, std::set<std::string>& open,
                                std::string& why) {
-    if (!type_mentions_parameter(t)) {
+    if (!TypeMentionsParameter(t)) {
         if (plain_type(program, t)) {
             return true;
         }
@@ -31435,7 +31424,7 @@ struct VerdictBypassContext {
     }
 
     bool type_unchanged(const Type& t, std::unordered_set<std::string>& visited_nominals) const {
-        if (type_mentions_parameter(t)) {
+        if (TypeMentionsParameter(t)) {
             return false;
         }
         if (t.form == Type::Named) {
@@ -31651,7 +31640,7 @@ static void check_concrete_calls_const_for(
                         found_reqs != reqs_by_fn.end()) {
                         for (const auto& req : found_reqs->second) {
                             const Type target = substitute_generic(program, *fn, req.target, bound);
-                            if (type_mentions_parameter(target)) {
+                            if (TypeMentionsParameter(target)) {
                                 continue;
                             }
                             // Reconstruct the first path to this instance only on a bound miss.
@@ -31761,7 +31750,7 @@ static void check_concrete_calls_deferred_ref_results(
                     }
                     if (pos > 0 && deferred_fns.contains(fn)) {
                         const Type sub_res = substitute_generic(program, *fn, fn->result, bound);
-                        if (!type_mentions_parameter(sub_res)) {
+                        if (!TypeMentionsParameter(sub_res)) {
                             validate_instantiated_borrow_result(program, *call.unit->source,
                                                                 call.call_span, *fn, sub_res);
                         }
@@ -31963,13 +31952,13 @@ class Phases {
         params.reserve(f.parameters.size());
         for (size_t i = 0; i < f.parameters.size(); ++i) {
             params.push_back(f.parameters[i].type);
-            if (defer_parametric && type_mentions_parameter(f.parameters[i].type)) {
+            if (defer_parametric && TypeMentionsParameter(f.parameters[i].type)) {
                 continue;
             }
             check_c_signature_type(program, unit, f.abi, f.parameters[i].type, written[i],
                                    f.parameters[i].span, false);
         }
-        if (!defer_parametric || !type_mentions_parameter(f.result)) {
+        if (!defer_parametric || !TypeMentionsParameter(f.result)) {
             check_c_signature_type(program, unit, f.abi, f.result, written.back(), f.span, true);
         }
         if (!defer_parametric) {
@@ -34013,7 +34002,7 @@ class Phases {
                         source.fail("E0102", "interface type arguments are types", argument.span);
                     }
                     auto resolved = resolve_type(program, unit, argument.type, argument.span);
-                    if (type_mentions_parameter(resolved)) {
+                    if (TypeMentionsParameter(resolved)) {
                         source.fail("E0901",
                                     "a bound argument naming a type parameter is not "
                                     "implemented; write a concrete type",
@@ -35607,7 +35596,7 @@ class Phases {
                     // here when no instance can conform (the template has no conformance);
                     // a bare `T` or a conditional / arg-carrying conformance is checked per
                     // instance (instances.cpp, associated_bound_miss).
-                    const bool generic = type_mentions_parameter(b.type);
+                    const bool generic = TypeMentionsParameter(b.type);
                     // RF2.d.7 (F-049): marker bounds wait for final traits (the traits phase
                     // runs after signatures: a destructor clears Copy there).
                     if (!generic && (bound->copy_bound || bound->plain_bound ||
@@ -36284,7 +36273,7 @@ class Phases {
         auto ic = std::make_shared<InstanceCall>();
         ic->generic = tmpl;
         ic->args = ic_args;
-        if (std::ranges::none_of(ic->args, type_mentions_parameter)) {
+        if (std::ranges::none_of(ic->args, TypeMentionsParameter)) {
             call->link_name = instance_link_name(tmpl->link_name, ic->args);
         }
         call->instance_call = std::move(ic);
@@ -36318,7 +36307,7 @@ class Phases {
                 auto poll_ic = std::make_shared<InstanceCall>();
                 poll_ic->generic = tmpl->async_poll;
                 poll_ic->args = std::move(ic_args);
-                if (!type_mentions_parameter(target)) {
+                if (!TypeMentionsParameter(target)) {
                     awaited->link_name =
                         instance_link_name(tmpl->async_poll->link_name, poll_ic->args);
                 }
@@ -36704,7 +36693,7 @@ class Phases {
                                     std::map<std::string, std::pair<Function*, const Module*>>>();
                             }
                             (*st_it->second->interface_methods)[r.name] = {f, &module};
-                            if (!type_mentions_parameter(target) && st_it->second->linear &&
+                            if (!TypeMentionsParameter(target) && st_it->second->linear &&
                                 !f->parameters.empty() && f->parameters[0].name == "self" &&
                                 !f->parameters[0].type.reference() &&
                                 f->parameters[0].type.form != Type::Owner) {
@@ -37466,7 +37455,7 @@ class Phases {
                 for (const auto& s : encoded) {
                     std::string_view cur = s;
                     auto t = decode_type(cur, 0);
-                    if (!t || !cur.empty() || type_mentions_parameter(*t)) {
+                    if (!t || !cur.empty() || TypeMentionsParameter(*t)) {
                         return std::nullopt;
                     }
                     out.push_back(std::move(*t));
@@ -38841,7 +38830,7 @@ class Phases {
                             if (call.instance_call) {
                                 auto next_ic = std::make_shared<InstanceCall>(*call.instance_call);
                                 next_ic->generic = spec_slot;
-                                if (!type_mentions_parameter(use.target)) {
+                                if (!TypeMentionsParameter(use.target)) {
                                     call.link_name =
                                         instance_link_name(spec_slot->link_name, next_ic->args);
                                 }
@@ -38851,7 +38840,7 @@ class Phases {
                                 top->instance_call) {
                                 auto poll_ic = std::make_shared<InstanceCall>(*top->instance_call);
                                 poll_ic->generic = spec_slot->async_poll;
-                                if (!type_mentions_parameter(use.target)) {
+                                if (!TypeMentionsParameter(use.target)) {
                                     top->link_name = instance_link_name(
                                         spec_slot->async_poll->link_name, poll_ic->args);
                                 }
@@ -38896,7 +38885,7 @@ class Phases {
             }
             if (!open_args) {
                 for (const auto& arg : args) {
-                    if (type_mentions_parameter(arg)) {
+                    if (TypeMentionsParameter(arg)) {
                         return;
                     }
                 }
@@ -39159,7 +39148,7 @@ class Phases {
                         continue;
                     }
                 }
-                if (type_mentions_parameter(use.target)) {
+                if (TypeMentionsParameter(use.target)) {
                     // UA2: `Wrap<T> impl Decode` with a hidden field fails for every T.
                     std::vector<Type> open_args{use.target};
                     open_args.insert(open_args.end(), use.interface_args.begin(),
@@ -39195,7 +39184,7 @@ class Phases {
                         if (both_kinds) {
                             if (!cur_args.empty() && !is_meta_record(program, cur_args[0]) &&
                                 !is_meta_enum(program, cur_args[0]) &&
-                                !type_mentions_parameter(cur_args[0])) {
+                                !TypeMentionsParameter(cur_args[0])) {
                                 use.unit->source->fail(
                                     "E0102",
                                     "in conformance " + display_type(use.target) + " impl " +
@@ -39207,7 +39196,7 @@ class Phases {
                             }
                         } else {
                             if (fn->default_needs_record && !cur_args.empty() &&
-                                !type_mentions_parameter(cur_args[0]) &&
+                                !TypeMentionsParameter(cur_args[0]) &&
                                 !is_meta_record(program, cur_args[0])) {
                                 use.unit->source->fail("E0102",
                                                        "in conformance " +
@@ -39219,7 +39208,7 @@ class Phases {
                                                        use.span);
                             }
                             if (fn->default_needs_enum && !cur_args.empty() &&
-                                !type_mentions_parameter(cur_args[0]) &&
+                                !TypeMentionsParameter(cur_args[0]) &&
                                 !is_meta_enum(program, cur_args[0])) {
                                 use.unit->source->fail("E0102",
                                                        "in conformance " +
@@ -39241,7 +39230,7 @@ class Phases {
                             for (const auto& req : found_reqs->second) {
                                 const Type sub_target =
                                     substitute_generic(program, *fn, req.target, bound);
-                                if (type_mentions_parameter(sub_target)) {
+                                if (TypeMentionsParameter(sub_target)) {
                                     continue;
                                 }
                                 if (both_kinds && fn == use.default_template &&
@@ -39310,7 +39299,7 @@ class Phases {
                                      k < next_args.size() && k < edge.callee->generics.size();
                                      ++k) {
                                     if (edge.callee->generics[k].record_bound &&
-                                        !type_mentions_parameter(next_args[k]) &&
+                                        !TypeMentionsParameter(next_args[k]) &&
                                         !is_meta_record(program, next_args[k])) {
                                         use.unit->source->fail(
                                             "E0102",
@@ -39322,7 +39311,7 @@ class Phases {
                                             use.span);
                                     }
                                     if (edge.callee->generics[k].enum_bound &&
-                                        !type_mentions_parameter(next_args[k]) &&
+                                        !TypeMentionsParameter(next_args[k]) &&
                                         !is_meta_enum(program, next_args[k])) {
                                         use.unit->source->fail(
                                             "E0102",
@@ -39496,7 +39485,7 @@ class Phases {
                                     bool all_concrete = true;
                                     for (const auto& p : fn->parameters) {
                                         Type sub = substitute_generic(program, *fn, p.type, bound);
-                                        if (type_mentions_parameter(sub)) {
+                                        if (TypeMentionsParameter(sub)) {
                                             all_concrete = false;
                                         } else {
                                             check_c_signature_type(program, *call.unit, fn->abi,
@@ -39506,7 +39495,7 @@ class Phases {
                                     }
                                     const Type sub_res =
                                         substitute_generic(program, *fn, fn->result, bound);
-                                    if (type_mentions_parameter(sub_res)) {
+                                    if (TypeMentionsParameter(sub_res)) {
                                         all_concrete = false;
                                     } else {
                                         check_c_signature_type(program, *call.unit, fn->abi,
@@ -40109,7 +40098,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
                         return;
                     }
                     for (const auto& arg : args) {
-                        if (type_mentions_parameter(arg)) {
+                        if (TypeMentionsParameter(arg)) {
                             return;
                         }
                     }

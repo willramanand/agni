@@ -14,6 +14,8 @@ struct Source;
 struct Type;
 struct Unit;
 
+bool TypeMentionsParameter(const Type& type);
+
 // A parameter's spelling alone cannot distinguish two methods' V (only one
 // may be Copy). Use the declaration site, even when a lifted closure or
 // member inherits a parameter from its owner.
