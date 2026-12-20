@@ -1,5 +1,7 @@
 // Documents and analysis: the store, overlays, project context and
 // the document-sync notifications.
+#include "lsp/documents.h"
+
 #include "analysis/recheck.h"
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
