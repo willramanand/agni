@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <iostream>
 #include <memory>
 #include <string_view>
@@ -22,12 +21,19 @@
 namespace crux {
 
 namespace {
-void CloneBody(const MemoBodyJob& job, Partition& result,
+bool CloneBody(const MemoBodyJob& job, Partition& result,
                Instantiator& instantiator) {
   auto f = instantiator.CreateMemoShell(*job.tmpl, job.args, job.unit,
                                         job.link_name);
+  if (instantiator.Bailed()) {
+    return false;
+  }
   instantiator.CloneMemoBody(*f, *job.tmpl, job.args, job.unit, job.next_sym);
+  if (instantiator.Bailed()) {
+    return false;
+  }
   result.instances[job.idx] = std::move(f);
+  return true;
 }
 }  // namespace
 
@@ -65,11 +71,10 @@ size_t MemoBodyJobs::RunParallel(Program& program, Partition& result,
     w_inst->SetHasGenericFrames(instantiator.GetHasGenericFrames());
     for (size_t j = lo; j < hi; ++j) {
       const auto& job = parallel[j];
-      try {
-        CloneBody(job, result, *w_inst);
-      } catch (const Instantiator::MemoNeedsSerial& ex) {
+      if (!CloneBody(job, result, *w_inst)) {
         needs_serial[j] = 1;
-        bail_why[j] = ex.why;
+        bail_why[j] = w_inst->BailReason();
+        w_inst->ResetBail();
       }
     }
     worker_arenas[w] = std::move(arena);

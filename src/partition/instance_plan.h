@@ -2,6 +2,7 @@
 #define AGNI_SRC_PARTITION_INSTANCE_PLAN_H_
 
 #include <cstdint>
+#include <expected>
 #include <memory>
 
 #include "partition/reachability.h"
@@ -37,10 +38,11 @@ struct ReachablePlan {
 
 // Compute whole-program reachability with demand-driven generic
 // instantiation and expansion of concrete constant loops.
-ReachablePlan PlanReachableInstances(Program& program, Partition& result,
-                                     const ReachabilityOptions& opts,
-                                     const ReachabilityReplay& replay,
-                                     InstanceCounters counters);
+[[nodiscard]] std::expected<ReachablePlan, ReachabilityError>
+PlanReachableInstances(Program& program, Partition& result,
+                       const ReachabilityOptions& opts,
+                       const ReachabilityReplay& replay,
+                       InstanceCounters counters);
 
 // Place the reached instances after assigning ordinary functions to units.
 void FinalizeReachableInstances(Program& program, Partition& result,

@@ -145,6 +145,7 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
            "`meta::Field.default` called on field '" + fld.name +
                "' which has no default value",
            e.span);
+      return make_expr();
     }
     const std::string cname = default_constant_name(own->name, fld.name);
     for (const auto& u : program_.units) {
@@ -163,6 +164,7 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
          "`meta::Field.default` could not resolve default value for field '" +
              fld.name + "'",
          e.span);
+    return make_expr();
   }
   if (method == "Field.get" || method == "Field.get_mut") {
     const bool is_mut = method == "Field.get_mut";

@@ -189,7 +189,8 @@ size_t Instantiator::Create(const InstantiationRequest& request) {
   }
   if (f->receiver_view_written) {
     if (!writable_program_) {
-      throw MemoNeedsSerial{"rcv"};
+      RequestSerialBail("rcv");
+      return 0;
     }
     resolve_receiver_view(*program_.units[current_unit_]->source, program_, *f);
   }

@@ -39,6 +39,9 @@
 namespace crux {
 
 E Instantiator::Clone(const Expr& e) {
+  if (Bailed()) {
+    return make_expr();
+  }
   const bool keep_place = preserve_place_;
   preserve_place_ = false;
   if (e.kind == Expr::PointerMethod && e.text == "meta_has_hidden") {
@@ -74,6 +77,7 @@ E Instantiator::Clone(const Expr& e) {
            "type " + display_diagnostic_type(program_, ann) +
                " is not a `@meta::annotation` struct",
            e.span);
+      return make_expr();
     }
     const UserAnnotation* hit = nullptr;
     for (const auto& u : program_.units) {
@@ -131,11 +135,13 @@ E Instantiator::Clone(const Expr& e) {
            "type " + display_diagnostic_type(program_, ann) +
                " is not a `@meta::annotation` struct",
            e.span);
+      return make_expr();
     }
     if (e.text == "reflect_field_annotation") {
       std::string why;
       if (!ReflectDescriptor(program_, target, why)) {
         Fail(current_unit_, "E0102", why, e.span);
+        return make_expr();
       }
     } else if (e.text == "reflect_variant_annotation" &&
                !is_meta_enum(program_, target)) {
@@ -143,6 +149,7 @@ E Instantiator::Clone(const Expr& e) {
            "type " + display_diagnostic_type(program_, target) +
                " is not an enum (expected an `enum`)",
            e.span);
+      return make_expr();
     }
   }
   if (e.kind == Expr::Call && e.instance_call && e.instance_call->generic &&
@@ -156,6 +163,7 @@ E Instantiator::Clone(const Expr& e) {
           Fail(current_unit_, "E0805",
                "`meta::Field` method has no enclosing `const for` iteration",
                e.span);
+          return make_expr();
         }
         const MetaScope scope_copy = *scope;
         return RewriteMetaFieldCall(e, e.instance_call->generic->name,
@@ -168,6 +176,7 @@ E Instantiator::Clone(const Expr& e) {
           Fail(current_unit_, "E0805",
                "`meta::Variant` method has no enclosing `const for` iteration",
                e.span);
+          return make_expr();
         }
         const MetaScope scope_copy = *scope;
         return RewriteMetaVariantCall(e, e.instance_call->generic->name,
@@ -181,6 +190,7 @@ E Instantiator::Clone(const Expr& e) {
           Fail(current_unit_, "E0805",
                "`meta::Method` method has no enclosing `const for` iteration",
                e.span);
+          return make_expr();
         }
         const MetaScope scope_copy = *scope;
         return RewriteMetaMethodCall(e, e.instance_call->generic->name,
@@ -223,6 +233,7 @@ E Instantiator::Clone(const Expr& e) {
                "type " + display_diagnostic_type(program_, ann) +
                    " is not a `@meta::annotation` struct",
                e.span);
+          return make_expr();
         }
         const std::vector<UserAnnotation>* list = nullptr;
         if (target.form == Type::Named) {

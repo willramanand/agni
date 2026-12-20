@@ -154,6 +154,7 @@ void Instantiator::AssociatedConstant(Expr& c) const {
              display_diagnostic_type(program_, self) +
              " found for this generic instance",
          c.span);
+    return;
   }
   c.link_name = given->link_name;
   c.symbol = -1;
@@ -278,6 +279,7 @@ std::string Instantiator::ImplMethod(const Expr& e, const Type& type) const {
              display_diagnostic_type(program_, type) +
              " found for a bound call in a generic instance",
          e.span);
+    return {};
   }
   const std::string& name = type.name;
   const auto dot = name.rfind('.');

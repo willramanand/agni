@@ -182,7 +182,8 @@ std::unique_ptr<Function> Instantiator::CreateMemoShell(
   }
   if (f->receiver_view_written) {
     if (!writable_program_) {
-      throw MemoNeedsSerial{"rcv"};
+      RequestSerialBail("rcv");
+      return f;
     }
     resolve_receiver_view(*program_.units[current_unit_]->source, program_, *f);
   }
@@ -206,6 +207,9 @@ void Instantiator::CloneMemoBody(Function& f, const Function& g,
   current_unit_ = owner_unit;
   next_symbol_ = next_sym_val;
   active_partial_moves_ = &f.partial_moves;
+  if (Bailed() || !g.body) {
+    return;
+  }
   f.body = Clone(*g.body);
   active_partial_moves_ = nullptr;
 }

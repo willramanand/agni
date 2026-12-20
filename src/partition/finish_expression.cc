@@ -272,7 +272,8 @@ E Instantiator::FinishClone(const Expr& e, E c) {
             return arg->type.contains_released_linear();
           })) {
         if (!writable_program_) {
-          throw MemoNeedsSerial{"unsafe"};
+          RequestSerialBail("unsafe");
+          return c;
         }
         diagnostic_rules::require_unsafe(*program_.units[current_unit_]->source,
                                          "storing a value whose cleanup may "

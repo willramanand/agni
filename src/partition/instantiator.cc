@@ -5,6 +5,8 @@
 #endif
 
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -66,7 +68,10 @@ static_assert(sizeof(Function) == 1504,
 #endif
 Program& Instantiator::MutableProgram() const {
   if (!writable_program_) {
-    throw MemoNeedsSerial{};
+    std::fputs(
+        "internal error: MutableProgram called during parallel replay\n",
+        stderr);
+    std::abort();
   }
   return *writable_program_;
 }

@@ -331,12 +331,12 @@ ReachablePlan::~ReachablePlan() = default;
 ReachablePlan::ReachablePlan(ReachablePlan&&) noexcept = default;
 ReachablePlan& ReachablePlan::operator=(ReachablePlan&&) noexcept = default;
 
-ReachablePlan PlanReachableInstances(Program& program, Partition& result,
-                                     const ReachabilityOptions& opts,
-                                     const ReachabilityReplay& replay,
-                                     InstanceCounters counters) {
+std::expected<ReachablePlan, ReachabilityError> PlanReachableInstances(
+    Program& program, Partition& result, const ReachabilityOptions& opts,
+    const ReachabilityReplay& replay, InstanceCounters counters) {
   AstArenaScope arena_scope(ensure_arena(result).get());
   ReachablePlan plan;
+  std::optional<ReachabilityError> reach_error;
   MarkGenericUnitExports(program, result);
   auto run = [&] {
     plan.instantiator =
@@ -350,12 +350,20 @@ ReachablePlan PlanReachableInstances(Program& program, Partition& result,
           (void)plan.instantiator->Instantiate(call, span, span_unit);
         },
     };
-    plan.reach = ComputeReachability(program, result, opts, expander, replay);
+    auto reach = ComputeReachability(program, result, opts, expander, replay);
+    if (!reach) {
+      reach_error = std::move(reach).error();
+      return;
+    }
+    plan.reach = std::move(*reach);
   };
   if (program.units.empty()) {
     run();
   } else {
     with_merged_diagnostics(*program.units[0]->source, program.units, run);
+  }
+  if (reach_error) {
+    return std::unexpected(std::move(*reach_error));
   }
   return plan;
 }

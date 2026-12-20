@@ -9,6 +9,7 @@
 // invalid instantiations remain harmless. Reachable ones still fail the build.
 
 #include <cstddef>
+#include <expected>
 #include <functional>
 #include <memory>
 #include <span>
@@ -109,13 +110,20 @@ void WalkReachStmt(const Stmt& s,
                    const std::function<void(const Expr&)>& on_expr,
                    const std::function<void(const Type&)>& on_type);
 
+struct ReachabilityError {
+  enum class Kind { kSummaryStale, kInternalError };
+  Kind kind = Kind::kInternalError;
+  std::string message;
+};
+
 // Computes the conservative whole-program reachability closure over `program`,
 // driving demand-driven `const for` expansion and generic monomorphization
 // through `expander`.
-Reachability ComputeReachability(const Program& program, Partition& partition,
-                                 const ReachabilityOptions& opts,
-                                 const ReachabilityExpander& expander,
-                                 const ReachabilityReplay& replay);
+[[nodiscard]] std::expected<Reachability, ReachabilityError>
+ComputeReachability(const Program& program, Partition& partition,
+                    const ReachabilityOptions& opts,
+                    const ReachabilityExpander& expander,
+                    const ReachabilityReplay& replay);
 
 // Extracts direct outgoing reachability targets from a checked function (used
 // for `summaries.reach`).

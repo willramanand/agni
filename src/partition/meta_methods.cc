@@ -189,7 +189,8 @@ E Instantiator::RewriteMetaMethodCall(const Expr& e, const std::string& method,
 
 void Instantiator::CheckDeferredAssert(const Expr& e) {
   if (!writable_program_) {
-    throw MemoNeedsSerial{};
+    RequestSerialBail();
+    return;
   }
   struct ConcreteGuard {
     bool& flag;

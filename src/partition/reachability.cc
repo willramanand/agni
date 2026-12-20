@@ -3,10 +3,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -20,7 +21,6 @@
 #include "model/link_name.h"
 #include "model/program.h"
 #include "model/statement_queries.h"
-#include "model/summary_stale.h"
 #include "model/type.h"
 #include "model/unit.h"
 #include "partition/partition.h"
@@ -43,10 +43,10 @@ bool ReachabilityEnabled(const ReachabilityOptions& opts) {
   const auto raw = EnvironmentValue("AGNI_INTERNAL_REACHABILITY");
   return !raw || *raw != "off";
 }
-Reachability ComputeReachability(const Program& program, Partition& partition,
-                                 const ReachabilityOptions& opts,
-                                 const ReachabilityExpander& expander,
-                                 const ReachabilityReplay& replay) {
+std::expected<Reachability, ReachabilityError> ComputeReachability(
+    const Program& program, Partition& partition,
+    const ReachabilityOptions& opts, const ReachabilityExpander& expander,
+    const ReachabilityReplay& replay) {
   Reachability reach;
   if (!ReachabilityEnabled(opts)) {
     reach.pruned = false;
@@ -56,6 +56,7 @@ Reachability ComputeReachability(const Program& program, Partition& partition,
   if (program.units.empty()) {
     return reach;
   }
+  std::optional<ReachabilityError> fatal_error;
 
   std::unordered_map<const Function*, size_t> fn_unit;
   size_t est_fns = 0;
@@ -96,13 +97,17 @@ Reachability ComputeReachability(const Program& program, Partition& partition,
       }
     }
   }
-  auto require_fn_unit = [&](const Function* f) -> size_t {
+  auto require_fn_unit = [&](const Function* f) -> std::optional<size_t> {
     const auto it = fn_unit.find(f);
     if (it == fn_unit.end()) {
-      throw std::runtime_error(
-          "internal compiler error: missing declaring unit for reachable "
-          "function '" +
-          f->link_name + "'");
+      if (!fatal_error) {
+        fatal_error = ReachabilityError{
+            ReachabilityError::Kind::kInternalError,
+            "internal compiler error: missing declaring unit for reachable "
+            "function '" +
+                f->link_name + "'"};
+      }
+      return std::nullopt;
     }
     return it->second;
   };
@@ -147,10 +152,13 @@ Reachability ComputeReachability(const Program& program, Partition& partition,
       }
       return;
     }
-    const size_t u = require_fn_unit(f);
+    const auto u = require_fn_unit(f);
+    if (!u) {
+      return;
+    }
     if (reach.reachable_functions.insert(f).second) {
       fn_worklist.push_back(f);
-      mark_unit_live_if_summary_eligible(u);
+      mark_unit_live_if_summary_eligible(*u);
     }
   };
 
@@ -334,7 +342,11 @@ Reachability ComputeReachability(const Program& program, Partition& partition,
     if (f.summary_skipped) {
       const auto* outgoing = replay.Outgoing(unit_idx, f);
       if (!outgoing) {
-        throw SummaryStale{};
+        if (!fatal_error) {
+          fatal_error =
+              ReachabilityError{ReachabilityError::Kind::kSummaryStale, {}};
+        }
+        return;
       }
       for (const auto& c : outgoing->callees) {
         mark_link_name(c);
@@ -398,12 +410,16 @@ Reachability ComputeReachability(const Program& program, Partition& partition,
 
   // --- Fixpoint Worklist ---
   size_t walked_instances = 0;
-  while (!fn_worklist.empty() || !nominal_worklist.empty() ||
-         !inst_worklist.empty()) {
-    while (!fn_worklist.empty()) {
+  while (!fatal_error && (!fn_worklist.empty() || !nominal_worklist.empty() ||
+                          !inst_worklist.empty())) {
+    while (!fatal_error && !fn_worklist.empty()) {
       const Function* f = fn_worklist.back();
       fn_worklist.pop_back();
-      const size_t unit_idx = require_fn_unit(f);
+      const auto unit_opt = require_fn_unit(f);
+      if (!unit_opt) {
+        break;
+      }
+      const size_t unit_idx = *unit_opt;
       const Function* walked = f;
       if (program.has_const_for && !f->summary_skipped && f->body &&
           ContainsConstFor(*f->body) && expander.expand_concrete) {
@@ -424,7 +440,7 @@ Reachability ComputeReachability(const Program& program, Partition& partition,
       }
       walk_function_body(*walked, unit_idx);
     }
-    while (!nominal_worklist.empty()) {
+    while (!fatal_error && !nominal_worklist.empty()) {
       const std::string_view name = nominal_worklist.back();
       nominal_worklist.pop_back();
       if (program.structures) {
@@ -441,8 +457,11 @@ Reachability ComputeReachability(const Program& program, Partition& partition,
               auto call = std::make_shared<InstanceCall>();
               call->generic = s->instance_of->destructor;
               call->args = s->instance_args;
-              const size_t u = require_fn_unit(call->generic);
-              queue_instance(call, call->generic->span, u);
+              const auto u = require_fn_unit(call->generic);
+              if (!u) {
+                break;
+              }
+              queue_instance(call, call->generic->span, *u);
             }
           }
           if (s->closure) {
@@ -454,8 +473,11 @@ Reachability ComputeReachability(const Program& program, Partition& partition,
               auto call = std::make_shared<InstanceCall>();
               call->generic = s->instance_of->closure;
               call->args = s->instance_args;
-              const size_t u = require_fn_unit(call->generic);
-              queue_instance(call, call->generic->span, u);
+              const auto u = require_fn_unit(call->generic);
+              if (!u) {
+                break;
+              }
+              queue_instance(call, call->generic->span, *u);
             }
           }
           for (const auto& field : s->fields) {
@@ -481,8 +503,11 @@ Reachability ComputeReachability(const Program& program, Partition& partition,
               auto call = std::make_shared<InstanceCall>();
               call->generic = en->instance_of->destructor;
               call->args = en->instance_args;
-              const size_t u = require_fn_unit(call->generic);
-              queue_instance(call, call->generic->span, u);
+              const auto u = require_fn_unit(call->generic);
+              if (!u) {
+                break;
+              }
+              queue_instance(call, call->generic->span, *u);
             }
           }
           if (en->repr_type) {
@@ -499,13 +524,13 @@ Reachability ComputeReachability(const Program& program, Partition& partition,
         }
       }
     }
-    if (!inst_worklist.empty()) {
+    if (!fatal_error && !inst_worklist.empty()) {
       const InstReq req = std::move(inst_worklist.back());
       inst_worklist.pop_back();
       if (expander.instantiate) {
         expander.instantiate(req.call, req.span, req.span_unit);
       }
-      while (walked_instances < partition.instances.size()) {
+      while (!fatal_error && walked_instances < partition.instances.size()) {
         const size_t idx = walked_instances++;
         const size_t inst_unit = idx < partition.instance_units.size()
                                      ? partition.instance_units[idx]
@@ -513,6 +538,9 @@ Reachability ComputeReachability(const Program& program, Partition& partition,
         walk_function_body(*partition.instances[idx], inst_unit);
       }
     }
+  }
+  if (fatal_error) {
+    return std::unexpected(std::move(*fatal_error));
   }
   return reach;
 }

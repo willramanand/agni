@@ -96,6 +96,9 @@ static std::optional<bool> EvalMetaConstBool(const Expr& e) {
 }
 }  // namespace
 S Instantiator::Clone(const Stmt& s) {
+  if (Bailed()) {
+    return make_stmt();
+  }
   if (s.kind == Stmt::ConstFor && s.const_for && s.body) {
     const std::string& site_module = program_.units[current_unit_]->module.name;
     auto out = make_stmt();
@@ -112,6 +115,7 @@ S Instantiator::Clone(const Stmt& s) {
              "type " + display_diagnostic_type(program_, target) +
                  " does not implement meta::Enum (expected an `enum`)",
              s.span);
+        return out;
       }
       const Enumeration* en = FindEnumeration(target.name);
       if (!en) {
@@ -119,6 +123,7 @@ S Instantiator::Clone(const Stmt& s) {
              "type " + display_diagnostic_type(program_, target) +
                  " is not a concrete enum",
              s.span);
+        return out;
       }
       for (size_t i = 0; i < en->variants.size(); ++i) {
         if (en->variants[i].inactive) {
@@ -147,6 +152,7 @@ S Instantiator::Clone(const Stmt& s) {
         Fail(request_unit_, "E0805",
              "`v.fields()` has no enclosing `meta::variants<E>()` iteration",
              s.span);
+        return out;
       }
       const Enumeration* parent_enum = parent->enumeration;
       const size_t parent_variant_index = parent->variant_index;
@@ -155,6 +161,10 @@ S Instantiator::Clone(const Stmt& s) {
       for (size_t i = 0; i < var.fields.size(); ++i) {
         const Field& field = var.fields[i];
         if (!s.const_for->bounds.empty()) {
+          if (!writable_program_) {
+            RequestSerialBail();
+            return out;
+          }
           if (const auto why = const_for_bound_miss(
                   MutableProgram(), s.const_for->bounds[0], field.type);
               !why.empty()) {
@@ -205,6 +215,7 @@ S Instantiator::Clone(const Stmt& s) {
         Fail(request_unit_, "E0805",
              "`m.match_fn*()` has no enclosing `meta::methods<T>()` iteration",
              s.span);
+        return out;
       }
       const MetaScope parent_copy = *parent;
       std::vector<Type> m_params;
@@ -242,6 +253,10 @@ S Instantiator::Clone(const Stmt& s) {
         return chain;
       };
       for (size_t j = 0; j < trailing_n; ++j) {
+        if (!writable_program_) {
+          RequestSerialBail();
+          return out;
+        }
         if (const auto why =
                 const_for_bound_miss(MutableProgram(), s.const_for->bounds[j],
                                      m_params[prefix_n + j]);
@@ -254,6 +269,10 @@ S Instantiator::Clone(const Stmt& s) {
               s.const_for->bounds[j].name + "': " + why + build_chain();
           Fail(request_unit_, "E0806", message, request_span_);
         }
+      }
+      if (!writable_program_) {
+        RequestSerialBail();
+        return out;
       }
       if (const auto why = const_for_bound_miss(
               MutableProgram(), s.const_for->bounds.back(), m_ret);
@@ -313,6 +332,7 @@ S Instantiator::Clone(const Stmt& s) {
                " does not implement meta::Record (expected a `struct` or `c "
                "struct`)",
            s.span);
+      return out;
     }
     const Structure* st = FindStructure(target.name);
     if (!st) {
@@ -320,6 +340,7 @@ S Instantiator::Clone(const Stmt& s) {
            "type " + display_diagnostic_type(program_, target) +
                " is not a concrete struct",
            s.span);
+      return out;
     }
     if (s.const_for->kind == Stmt::ConstForInfo::Kind::Methods) {
       const auto methods = meta_collect_methods(program_, *st, site_module);
@@ -348,6 +369,10 @@ S Instantiator::Clone(const Stmt& s) {
         continue;
       }
       if (!s.const_for->bounds.empty()) {
+        if (!writable_program_) {
+          RequestSerialBail();
+          return out;
+        }
         if (const auto why = const_for_bound_miss(
                 MutableProgram(), s.const_for->bounds[0], field.type);
             !why.empty()) {

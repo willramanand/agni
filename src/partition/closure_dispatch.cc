@@ -62,6 +62,7 @@ void Instantiator::ClosureCall(Expr& c, Span span) {
          "internal: a closure-bound call in a generic instance got " +
              display_diagnostic_type(program_, target),
          span);
+    return;
   }
   const Function& closure = *found->closure;
   // `move f` on an Fn / FnMut closure type: its fn takes the env by reference,
@@ -144,6 +145,7 @@ E Instantiator::FnVtable(E c) {
          "internal: a bounded `&F` as `&Fn` in a generic instance got " +
              display_diagnostic_type(program_, concrete),
          c->span);
+    return c;
   }
   c->link_name = "crux_vt$" + concrete.name.str() + '$' +
                  sig.name.str().substr(0, sig.name.str().find('('));

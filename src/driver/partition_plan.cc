@@ -8,6 +8,7 @@
 #include <iostream>
 #include <optional>
 #include <ratio>
+#include <stdexcept>
 #include <system_error>
 #include <utility>
 
@@ -19,6 +20,7 @@
 #include "driver/partition_strategy.h"
 #include "model/body_summaries.h"
 #include "model/program.h"
+#include "model/summary_stale.h"
 #include "model/unit.h"
 #include "partition/codegen_units.h"
 #include "partition/instance_counters.h"
@@ -148,8 +150,15 @@ Partition PlanPartition(Program& program, int opt_level,
   std::optional<ReachablePlan> plan;
   const Reachability* reach = nullptr;
   if (pruning) {
-    plan.emplace(
-        PlanReachableInstances(program, result, reach_opts, replay, counters));
+    auto planned =
+        PlanReachableInstances(program, result, reach_opts, replay, counters);
+    if (!planned) {
+      if (planned.error().kind == ReachabilityError::Kind::kSummaryStale) {
+        throw SummaryStale{};
+      }
+      throw std::runtime_error(planned.error().message);
+    }
+    plan.emplace(std::move(*planned));
     reach = &plan->reach;
   }
   BuildCodegenUnits(program, result, strategy, reach);

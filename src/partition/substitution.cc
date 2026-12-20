@@ -69,7 +69,8 @@ Type Instantiator::SubstituteProjection(const GenericParam& owner,
                                         const Type& argument, const Type& t,
                                         const std::string& path) const {
   if (!writable_program_) {
-    throw MemoNeedsSerial{"proj"};
+    RequestSerialBail("proj");
+    return t;
   }
   const auto step = [&](const GenericParam& bound, const Type& receiver,
                         const std::string& member) {
@@ -244,7 +245,8 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
       if (const auto fast = try_read_only()) {
         return *fast;
       }
-      throw MemoNeedsSerial{"param_miss"};
+      RequestSerialBail("param_miss");
+      return t;
     }
     // R4c c5 (D473): `Pair<T, u8>` -> the concrete instance (the checker makes
     // it once; partition runs on one thread before lowering reads the type
@@ -276,7 +278,8 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
         if (const Enumeration* found = FindEnumeration(made.name)) {
           return found->type;
         }
-        throw MemoNeedsSerial{"res_miss"};
+        RequestSerialBail("res_miss");
+        return made;
       }
       return made;
     }
@@ -291,7 +294,9 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
             ? Type::array(std::move(element), t.length, t.length_text)
             : [&] {
                 if (!writable_program_) {
-                  throw MemoNeedsSerial{"arr"};
+                  RequestSerialBail("arr");
+                  return Type::array(std::move(element), t.length,
+                                     t.length_text);
                 }
                 return substitute_array_length(
                     program_, std::move(element), t,
@@ -322,11 +327,11 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
   return made;
 }
 
-[[noreturn]] void Instantiator::Fail(size_t unit, const std::string& code,
-                                     const std::string& message,
-                                     Span span) const {
+void Instantiator::Fail(size_t unit, const std::string& code,
+                        const std::string& message, Span span) const {
   if (!writable_program_) {
-    throw MemoNeedsSerial{};
+    RequestSerialBail();
+    return;
   }
   program_.units[unit]->source->fail(code, message, span);
 }

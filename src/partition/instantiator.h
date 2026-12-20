@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <functional>
 #include <map>
 #include <memory>
@@ -45,11 +44,6 @@ struct InstantiationRequest {
 
 class Instantiator {
  public:
-  struct MemoNeedsSerial : std::exception {
-    const char* why = "";
-    explicit MemoNeedsSerial(const char* why = "") noexcept : why(why) {}
-    const char* what() const noexcept override { return why; }
-  };
   enum class Mode { kInstantiate, kReplay, kParallelReplay };
   Instantiator(Program& program, Partition& result, InstanceCounters counters,
                Mode mode = Mode::kInstantiate);
@@ -84,6 +78,9 @@ class Instantiator {
   void CloneMemoBody(Function& f, const Function& g,
                      const std::vector<Type>& args, size_t owner_unit,
                      int next_sym_val);
+  [[nodiscard]] bool Bailed() const noexcept { return bail_why_ != nullptr; }
+  [[nodiscard]] const char* BailReason() const noexcept { return bail_why_; }
+  void ResetBail() noexcept { bail_why_ = nullptr; }
   void MergeStorage(const Instantiator& other);
   size_t Instantiate(const std::shared_ptr<const InstanceCall>& call, Span span,
                      size_t span_unit);
@@ -127,6 +124,12 @@ class Instantiator {
   bool memo_replay_ = false;
   bool preserve_place_ = false;
   bool in_unsafe_block_ = false;
+  mutable const char* bail_why_ = nullptr;
+  void RequestSerialBail(const char* why = "") const noexcept {
+    if (!bail_why_) {
+      bail_why_ = why;
+    }
+  }
   std::unordered_map<const Function*, int> max_sym_cache_;
   int CachedMaxSymbol(const Function& g);
   std::map<int, const Expr*> const_struct_bindings_;
@@ -184,8 +187,8 @@ class Instantiator {
                             const Type& t, const std::string& path) const;
   Type SubstituteIn(const Type& t, const Function* g,
                     const std::vector<Type>* args, bool use_meta_scopes) const;
-  [[noreturn]] void Fail(size_t unit, const std::string& code,
-                         const std::string& message, Span span) const;
+  void Fail(size_t unit, const std::string& code, const std::string& message,
+            Span span) const;
   size_t Create(const InstantiationRequest& request);
   // R9 s5: an instance of a generic `async fn` constructs the instance of its
   // operation template (`run$op<Tag>`), whose frame the async transform lays
