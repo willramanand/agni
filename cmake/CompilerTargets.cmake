@@ -213,7 +213,7 @@ target_link_libraries(crux_frontend PUBLIC agni_abi agni_ir agni_protocol agni_p
 if(WIN32)
   target_sources(crux_frontend PRIVATE src/windows_sdk.cpp)
 endif()
-target_sources(crux_frontend PRIVATE src/sema/surface/describe.cc)
+target_sources(crux_frontend PRIVATE src/sema/surface/describe.cc src/sema/surface/DescribeTypes.cpp src/sema/surface/DescribeDecls.cpp)
 target_sources(crux_frontend PRIVATE src/sema/surface/dependencies.cc)
 target_sources(crux_frontend PRIVATE src/sema/surface/hash.cc)
 target_sources(crux_frontend PRIVATE src/sema/context.cc src/sema/declaration_index.cc)

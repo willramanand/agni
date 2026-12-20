@@ -512,6 +512,9 @@ src/project_main.cpp,src/cli/fix_command.cc,cli,src/cli/fix_command.cc,5,all,,ex
 src/project_main.cpp,src/cli/fix_command.h,cli,src/cli/fix_command.h,5,all,,extract fix command
 src/checker.cpp,src/sema/surface/describe.h,sema,src/sema/surface/describe.h,6,all,,extract interface surface
 src/checker.cpp,src/sema/surface/describe.cc,sema,src/sema/surface/describe.cc,6,all,crux_frontend,extract interface surface
+src/checker.cpp,src/sema/surface/DescribeInternal.hpp,sema,src/sema/surface/DescribeInternal.hpp,6,all,,shared interface surface formatting helpers and const fn speller
+src/checker.cpp,src/sema/surface/DescribeTypes.cpp,sema,src/sema/surface/DescribeTypes.cpp,6,all,crux_frontend,generic names constant values const fn speller and inline projections
+src/checker.cpp,src/sema/surface/DescribeDecls.cpp,sema,src/sema/surface/DescribeDecls.cpp,6,all,crux_frontend,full module interface text emission
 src/checker.cpp,src/sema/surface/dependencies.h,sema,src/sema/surface/dependencies.h,6,all,,extract interface surface
 src/checker.cpp,src/sema/surface/dependencies.cc,sema,src/sema/surface/dependencies.cc,6,all,crux_frontend,extract interface surface
 src/checker.cpp,src/sema/surface/hash.cc,sema,src/sema/surface/hash.cc,6,all,crux_frontend,extract interface surface
