@@ -1,461 +1,496 @@
-// H1.6 (D85, D86, D519-D525): out-of-process symbolization of an Agni panic trace. The program
-// prints `crux-trace build-id=<hex>` + `crux-frame <n> 0x<image-relative return address>` after
-// the panic line (runtime/panic.c); this rewrites each frame line through llvm-symbolizer
-// (argv spawn, never a shell) into `  #<n> <function> at <file:line:col>`.
+// H1.6 (D85, D86, D519-D525): out-of-process symbolization of an Agni panic
+// trace. The program prints `crux-trace build-id=<hex>` + `crux-frame <n>
+// 0x<image-relative return address>` after the panic line (runtime/panic.c);
+// this rewrites each frame line through llvm-symbolizer (argv spawn, never a
+// shell) into `  #<n> <function> at <file:line:col>`.
 //
-// Trust (docs/history.md#2026-11-21-h1-security): the log, the executable and the symbolizer's
-// output are all untrusted bytes. Every count is bounded (SymbolizeLimits), every read is
-// bounds-checked, and any failure leaves the log as it was plus a warning. The pure parts
-// (ScanTrace, RewriteTrace, ExecutableBuildId) are what tests/fuzz/fuzz_symbolize.cpp fuzzes.
+// Trust (docs/history.md#2026-11-21-h1-security): the log, the executable and
+// the symbolizer's output are all untrusted bytes. Every count is bounded
+// (SymbolizeLimits), every read is bounds-checked, and any failure leaves the
+// log as it was plus a warning. The pure parts (ScanTrace, RewriteTrace,
+// ExecutableBuildId) are what tests/fuzz/fuzz_symbolize.cpp fuzzes.
 #include "cli/symbolize_support.h"
+
+#include <algorithm>
+#include <charconv>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
 
 #include "config.hpp"
 #include "native_tools.hpp"
 #include "platform/environment.h"
+#include "platform/input_limits.h"
 #include "platform/subprocess.h"
 #include "source/package_spelling.h"
-#include "platform/input_limits.h"
-
-#include <algorithm>
-#include <charconv>
-#include <cstdint>
-#include <filesystem>
-#include <fstream>
-#include <system_error>
-#include <cstddef>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
 
 namespace crux::cli {
 namespace fs = std::filesystem;
 namespace {
 std::string_view Trimmed(std::string_view line) {
-    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
-        line.remove_suffix(1);
-    }
-    return line;
+  while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
+    line.remove_suffix(1);
+  }
+  return line;
 }
 bool AllDigits(std::string_view text) {
-    if (text.empty()) {
-        return false;
+  if (text.empty()) {
+    return false;
+  }
+  for (char c : text) {
+    if (c < '0' || c > '9') {
+      return false;
     }
-    for (char c : text) {
-        if (c < '0' || c > '9') {
-            return false;
-        }
-    }
-    return true;
+  }
+  return true;
 }
 bool AllHex(std::string_view text) {
-    for (char c : text) {
-        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
-            return false;
-        }
+  for (char c : text) {
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+      return false;
     }
-    return true;
+  }
+  return true;
 }
 // `crux-frame <n> 0x<hex>` (line already Trimmed and within max_line).
 bool ParseFrame(std::string_view line, TraceFrame& frame) {
-    constexpr std::string_view kPrefix = "crux-frame ";
-    if (!line.starts_with(kPrefix)) {
-        return false;
-    }
-    line.remove_prefix(kPrefix.size());
-    const auto space = line.find(' ');
-    if (space == std::string_view::npos || space > 9 || !AllDigits(line.substr(0, space))) {
-        return false;
-    }
-    unsigned index = 0;
-    const auto digits = line.substr(0, space);
-    std::from_chars(digits.data(), digits.data() + digits.size(), index);
-    auto hex = line.substr(space + 1);
-    if (!hex.starts_with("0x") || hex.size() < 3 || hex.size() > 18) {
-        return false;
-    }
-    hex.remove_prefix(2);
-    unsigned long long value = 0;
-    const auto [end, error] = std::from_chars(hex.data(), hex.data() + hex.size(), value, 16);
-    if (error != std::errc() || end != hex.data() + hex.size() || value == 0) {
-        return false;
-    }
-    frame.index = index;
-    frame.address = value;
-    return true;
+  constexpr std::string_view kPrefix = "crux-frame ";
+  if (!line.starts_with(kPrefix)) {
+    return false;
+  }
+  line.remove_prefix(kPrefix.size());
+  const auto space = line.find(' ');
+  if (space == std::string_view::npos || space > 9 ||
+      !AllDigits(line.substr(0, space))) {
+    return false;
+  }
+  unsigned index = 0;
+  const auto digits = line.substr(0, space);
+  std::from_chars(digits.data(), digits.data() + digits.size(), index);
+  auto hex = line.substr(space + 1);
+  if (!hex.starts_with("0x") || hex.size() < 3 || hex.size() > 18) {
+    return false;
+  }
+  hex.remove_prefix(2);
+  unsigned long long value = 0;
+  const auto [end, error] =
+      std::from_chars(hex.data(), hex.data() + hex.size(), value, 16);
+  if (error != std::errc() || end != hex.data() + hex.size() || value == 0) {
+    return false;
+  }
+  frame.index = index;
+  frame.address = value;
+  return true;
 }
-// DWARF and the ELF symbol table carry the linkage name: `crux_fn_p_<hash>.<module>$<fn>` in a
-// package, `crux_fn_<module>$<fn>` outside one (PDB the short one): show `<module>::<fn>`.
+// DWARF and the ELF symbol table carry the linkage name:
+// `crux_fn_p_<hash>.<module>$<fn>` in a package, `crux_fn_<module>$<fn>`
+// outside one (PDB the short one): show `<module>::<fn>`.
 std::string DisplayName(std::string_view name) {
-    constexpr std::string_view kPackagePrefix = "crux_fn_p_";
-    constexpr std::string_view kPrefix = "crux_fn_";
-    const auto dot = name.find('.');
-    std::string_view rest;
-    if (name.starts_with(kPackagePrefix) && dot != std::string_view::npos) {
-        rest = name.substr(dot + 1);
-    } else if (name.starts_with(kPrefix) && name.find('$') != std::string_view::npos) {
-        rest = name.substr(kPrefix.size());
-    } else {
-        return std::string(name);
-    }
-    std::string shown;
-    for (char c : rest) {
-        shown += c == '$' ? std::string("::") : std::string(1, c);
-    }
-    return shown;
+  constexpr std::string_view kPackagePrefix = "crux_fn_p_";
+  constexpr std::string_view kPrefix = "crux_fn_";
+  const auto dot = name.find('.');
+  std::string_view rest;
+  if (name.starts_with(kPackagePrefix) && dot != std::string_view::npos) {
+    rest = name.substr(dot + 1);
+  } else if (name.starts_with(kPrefix) &&
+             name.find('$') != std::string_view::npos) {
+    rest = name.substr(kPrefix.size());
+  } else {
+    return std::string(name);
+  }
+  std::string shown;
+  for (char c : rest) {
+    shown += c == '$' ? std::string("::") : std::string(1, c);
+  }
+  return shown;
 }
-// `file:line:col` -> line == 0 (compiler-generated code: no source line to show).
+// `file:line:col` -> line == 0 (compiler-generated code: no source line to
+// show).
 bool LineZero(std::string_view location) {
-    const auto col = location.rfind(':');
-    if (col == std::string_view::npos || col == 0) {
-        return false;
-    }
-    const auto line = location.rfind(':', col - 1);
-    return line != std::string_view::npos && location.substr(line + 1, col - line - 1) == "0";
+  const auto col = location.rfind(':');
+  if (col == std::string_view::npos || col == 0) {
+    return false;
+  }
+  const auto line = location.rfind(':', col - 1);
+  return line != std::string_view::npos &&
+         location.substr(line + 1, col - line - 1) == "0";
 }
 // Little-endian reads with bounds checks: `image` is an untrusted file.
 struct Reader {
-    std::string_view bytes;
-    bool Fits(uint64_t offset, uint64_t size) const {
-        return offset <= bytes.size() && size <= bytes.size() - offset;
+  std::string_view bytes;
+  bool Fits(uint64_t offset, uint64_t size) const {
+    return offset <= bytes.size() && size <= bytes.size() - offset;
+  }
+  uint64_t Number(uint64_t offset, unsigned size) const {
+    uint64_t value = 0;
+    for (unsigned i = 0; i < size; ++i) {
+      value |= uint64_t{static_cast<unsigned char>(bytes[offset + i])}
+               << (8 * i);
     }
-    uint64_t Number(uint64_t offset, unsigned size) const {
-        uint64_t value = 0;
-        for (unsigned i = 0; i < size; ++i) {
-            value |= uint64_t{static_cast<unsigned char>(bytes[offset + i])} << (8 * i);
-        }
-        return value;
-    }
+    return value;
+  }
 };
 std::string HexOf(std::string_view bytes) {
-    static constexpr char kDigits[] = "0123456789abcdef";
-    std::string text;
-    for (char c : bytes) {
-        const auto byte = static_cast<unsigned char>(c);
-        text += kDigits[byte >> 4];
-        text += kDigits[byte & 15];
-    }
-    return text;
+  static constexpr char kDigits[] = "0123456789abcdef";
+  std::string text;
+  for (char c : bytes) {
+    const auto byte = static_cast<unsigned char>(c);
+    text += kDigits[byte >> 4];
+    text += kDigits[byte & 15];
+  }
+  return text;
 }
 std::string PeBuildId(const Reader& r) {
-    if (!r.Fits(0x3c, 4)) {
-        return {};
+  if (!r.Fits(0x3c, 4)) {
+    return {};
+  }
+  const auto nt = r.Number(0x3c, 4);
+  if (!r.Fits(nt, 24) ||
+      r.bytes.substr(nt, 4) != std::string_view("PE\0\0", 4)) {
+    return {};
+  }
+  const auto sections = r.Number(nt + 6, 2),
+             optional_size = r.Number(nt + 20, 2);
+  const auto stamp = r.bytes.substr(nt + 8, 4);
+  const auto optional = nt + 24;
+  if (!r.Fits(optional, optional_size) || optional_size < 2) {
+    return {};
+  }
+  const auto magic = r.Number(optional, 2);
+  const uint64_t directories = magic == 0x20b ? 112 : magic == 0x10b ? 96 : 0;
+  // Data directories are 8 bytes each: debug = entry 6 (offset 48), 7 entries
+  // needed (56).
+  constexpr uint64_t kDebugEntry = 48, kThroughDebug = 56;
+  if (directories == 0 || optional_size < directories + kThroughDebug ||
+      optional_size < 60) {
+    return {};
+  }
+  const auto image_size = r.bytes.substr(optional + 56, 4);
+  const auto debug_rva = r.Number(optional + directories + kDebugEntry, 4),
+             debug_size = r.Number(optional + directories + kDebugEntry + 4, 4);
+  // Debug directory RVA -> file offset through the section table.
+  uint64_t debug_offset = 0;
+  bool mapped = false;
+  const auto table = optional + optional_size;
+  for (uint64_t i = 0; i < sections && i < 96 && debug_rva && debug_size; ++i) {
+    const auto at = table + i * 40;
+    if (!r.Fits(at, 40)) {
+      break;
     }
-    const auto nt = r.Number(0x3c, 4);
-    if (!r.Fits(nt, 24) || r.bytes.substr(nt, 4) != std::string_view("PE\0\0", 4)) {
-        return {};
+    const auto address = r.Number(at + 12, 4), raw_size = r.Number(at + 16, 4),
+               raw = r.Number(at + 20, 4);
+    if (debug_rva >= address && debug_rva - address < raw_size) {
+      debug_offset = raw + (debug_rva - address);
+      mapped = true;
+      break;
     }
-    const auto sections = r.Number(nt + 6, 2), optional_size = r.Number(nt + 20, 2);
-    const auto stamp = r.bytes.substr(nt + 8, 4);
-    const auto optional = nt + 24;
-    if (!r.Fits(optional, optional_size) || optional_size < 2) {
-        return {};
+  }
+  for (uint64_t i = 0; mapped && i < debug_size / 28 && i < 64; ++i) {
+    const auto entry = debug_offset + i * 28;
+    if (!r.Fits(entry, 28)) {
+      break;
     }
-    const auto magic = r.Number(optional, 2);
-    const uint64_t directories = magic == 0x20b ? 112 : magic == 0x10b ? 96 : 0;
-    // Data directories are 8 bytes each: debug = entry 6 (offset 48), 7 entries needed (56).
-    constexpr uint64_t kDebugEntry = 48, kThroughDebug = 56;
-    if (directories == 0 || optional_size < directories + kThroughDebug || optional_size < 60) {
-        return {};
+    const auto type = r.Number(entry + 12, 4), size = r.Number(entry + 16, 4),
+               rva = r.Number(entry + 20, 4), raw = r.Number(entry + 24, 4);
+    // IMAGE_DEBUG_TYPE_CODEVIEW (2) with an RSDS record: GUID + age, as stored.
+    if (type == 2 && rva && size >= 24 && r.Fits(raw, 24) &&
+        r.bytes.substr(raw, 4) == "RSDS") {
+      return HexOf(r.bytes.substr(raw + 4, 20));
     }
-    const auto image_size = r.bytes.substr(optional + 56, 4);
-    const auto debug_rva = r.Number(optional + directories + kDebugEntry, 4),
-               debug_size = r.Number(optional + directories + kDebugEntry + 4, 4);
-    // Debug directory RVA -> file offset through the section table.
-    uint64_t debug_offset = 0;
-    bool mapped = false;
-    const auto table = optional + optional_size;
-    for (uint64_t i = 0; i < sections && i < 96 && debug_rva && debug_size; ++i) {
-        const auto at = table + i * 40;
-        if (!r.Fits(at, 40)) {
-            break;
-        }
-        const auto address = r.Number(at + 12, 4), raw_size = r.Number(at + 16, 4),
-                   raw = r.Number(at + 20, 4);
-        if (debug_rva >= address && debug_rva - address < raw_size) {
-            debug_offset = raw + (debug_rva - address);
-            mapped = true;
-            break;
-        }
-    }
-    for (uint64_t i = 0; mapped && i < debug_size / 28 && i < 64; ++i) {
-        const auto entry = debug_offset + i * 28;
-        if (!r.Fits(entry, 28)) {
-            break;
-        }
-        const auto type = r.Number(entry + 12, 4), size = r.Number(entry + 16, 4),
-                   rva = r.Number(entry + 20, 4), raw = r.Number(entry + 24, 4);
-        // IMAGE_DEBUG_TYPE_CODEVIEW (2) with an RSDS record: GUID + age, as stored.
-        if (type == 2 && rva && size >= 24 && r.Fits(raw, 24) && r.bytes.substr(raw, 4) == "RSDS") {
-            return HexOf(r.bytes.substr(raw + 4, 20));
-        }
-    }
-    return HexOf(std::string(stamp) + std::string(image_size));
+  }
+  return HexOf(std::string(stamp) + std::string(image_size));
 }
 std::string ElfBuildId(const Reader& r) {
-    // ELF64 little-endian only (the hosts Agni targets); anything else = unknown.
-    if (!r.Fits(0, 64) || r.bytes[4] != 2 || r.bytes[5] != 1) {
-        return {};
-    }
-    const auto phoff = r.Number(0x20, 8), entsize = r.Number(0x36, 2), count = r.Number(0x38, 2);
-    if (entsize < 56) {
-        return {};
-    }
-    for (uint64_t i = 0; i < count; ++i) {
-        if (phoff > r.bytes.size() || i > (r.bytes.size() - phoff) / entsize) {
-            break;
-        }
-        const auto at = phoff + i * entsize;
-        if (!r.Fits(at, 56) || r.Number(at, 4) != 4) { // PT_NOTE
-            continue;
-        }
-        auto note = r.Number(at + 8, 8);
-        const auto size = r.Number(at + 32, 8);
-        if (!r.Fits(note, size)) {
-            continue;
-        }
-        const auto limit = note + size;
-        while (limit - note >= 12) {
-            const auto name_size = r.Number(note, 4), desc_size = r.Number(note + 4, 4),
-                       type = r.Number(note + 8, 4);
-            const auto name = note + 12, desc = name + ((name_size + 3) & ~uint64_t{3});
-            if (desc > limit || desc_size > limit - desc) {
-                break;
-            }
-            if (type == 3 && name_size == 4 &&
-                r.bytes.substr(name, 4) == std::string_view("GNU\0", 4)) {
-                return HexOf(r.bytes.substr(desc, desc_size));
-            }
-            const auto next = desc + ((desc_size + 3) & ~uint64_t{3});
-            if (next > limit) {
-                break;
-            }
-            note = next;
-        }
-    }
+  // ELF64 little-endian only (the hosts Agni targets); anything else = unknown.
+  if (!r.Fits(0, 64) || r.bytes[4] != 2 || r.bytes[5] != 1) {
     return {};
+  }
+  const auto phoff = r.Number(0x20, 8), entsize = r.Number(0x36, 2),
+             count = r.Number(0x38, 2);
+  if (entsize < 56) {
+    return {};
+  }
+  for (uint64_t i = 0; i < count; ++i) {
+    if (phoff > r.bytes.size() || i > (r.bytes.size() - phoff) / entsize) {
+      break;
+    }
+    const auto at = phoff + i * entsize;
+    if (!r.Fits(at, 56) || r.Number(at, 4) != 4) {  // PT_NOTE
+      continue;
+    }
+    auto note = r.Number(at + 8, 8);
+    const auto size = r.Number(at + 32, 8);
+    if (!r.Fits(note, size)) {
+      continue;
+    }
+    const auto limit = note + size;
+    while (limit - note >= 12) {
+      const auto name_size = r.Number(note, 4),
+                 desc_size = r.Number(note + 4, 4),
+                 type = r.Number(note + 8, 4);
+      const auto name = note + 12,
+                 desc = name + ((name_size + 3) & ~uint64_t{3});
+      if (desc > limit || desc_size > limit - desc) {
+        break;
+      }
+      if (type == 3 && name_size == 4 &&
+          r.bytes.substr(name, 4) == std::string_view("GNU\0", 4)) {
+        return HexOf(r.bytes.substr(desc, desc_size));
+      }
+      const auto next = desc + ((desc_size + 3) & ~uint64_t{3});
+      if (next > limit) {
+        break;
+      }
+      note = next;
+    }
+  }
+  return {};
 }
 std::string ReadImage(const fs::path& path) {
-    std::error_code error;
-    const auto size = fs::file_size(path, error);
-    if (error || size > SymbolizeLimits::kImage) {
-        return {};
-    }
-    std::ifstream in(path, std::ios::binary);
-    std::string bytes(static_cast<size_t>(size), '\0');
-    in.read(bytes.data(), static_cast<std::streamsize>(size));
-    if (static_cast<uint64_t>(in.gcount()) != size) {
-        return {};
-    }
-    return bytes;
+  std::error_code error;
+  const auto size = fs::file_size(path, error);
+  if (error || size > SymbolizeLimits::kImage) {
+    return {};
+  }
+  std::ifstream in(path, std::ios::binary);
+  std::string bytes(static_cast<size_t>(size), '\0');
+  in.read(bytes.data(), static_cast<std::streamsize>(size));
+  if (static_cast<uint64_t>(in.gcount()) != size) {
+    return {};
+  }
+  return bytes;
 }
-} // namespace
+}  // namespace
 
 TraceScan ScanTrace(std::string_view log) {
-    TraceScan scan;
-    size_t start = 0;
-    while (start < log.size()) {
-        auto end = log.find('\n', start);
-        const size_t next = end == std::string_view::npos ? log.size() : end + 1;
-        if (end == std::string_view::npos) {
-            end = log.size();
-        }
-        auto content = end - start;
-        const bool crlf = content > 0 && log[end - 1] == '\r';
-        const auto line = Trimmed(log.substr(start, content));
-        if (line.size() <= SymbolizeLimits::kLine) {
-            constexpr std::string_view kHeader = "crux-trace build-id=";
-            TraceFrame frame{start, next, crlf ? "\r\n" : (next > end ? "\n" : ""), 0, 0};
-            if (line.starts_with(kHeader)) {
-                const auto id = line.substr(kHeader.size());
-                if (id.size() <= 128 && AllHex(id) &&
-                    scan.build_ids.size() < SymbolizeLimits::kFrames) {
-                    scan.build_ids.emplace_back(id);
-                }
-            } else if (ParseFrame(line, frame)) {
-                if (scan.frames.size() < SymbolizeLimits::kFrames) {
-                    scan.frames.push_back(frame);
-                } else {
-                    scan.over_frames = true;
-                }
-            }
-        }
-        start = next;
+  TraceScan scan;
+  size_t start = 0;
+  while (start < log.size()) {
+    auto end = log.find('\n', start);
+    const size_t next = end == std::string_view::npos ? log.size() : end + 1;
+    if (end == std::string_view::npos) {
+      end = log.size();
     }
-    return scan;
+    auto content = end - start;
+    const bool crlf = content > 0 && log[end - 1] == '\r';
+    const auto line = Trimmed(log.substr(start, content));
+    if (line.size() <= SymbolizeLimits::kLine) {
+      constexpr std::string_view kHeader = "crux-trace build-id=";
+      TraceFrame frame{start, next, crlf ? "\r\n" : (next > end ? "\n" : ""), 0,
+                       0};
+      if (line.starts_with(kHeader)) {
+        const auto id = line.substr(kHeader.size());
+        if (id.size() <= 128 && AllHex(id) &&
+            scan.build_ids.size() < SymbolizeLimits::kFrames) {
+          scan.build_ids.emplace_back(id);
+        }
+      } else if (ParseFrame(line, frame)) {
+        if (scan.frames.size() < SymbolizeLimits::kFrames) {
+          scan.frames.push_back(frame);
+        } else {
+          scan.over_frames = true;
+        }
+      }
+    }
+    start = next;
+  }
+  return scan;
 }
 
 std::string RewriteTrace(std::string_view log, const TraceScan& scan,
-                          std::string_view symbolizer_output, bool& resolved) {
+                         std::string_view symbolizer_output, bool& resolved) {
+  resolved = false;
+  // LLVM output style: per address, (function, file:line:col) pairs (inlined
+  // frames first), then a blank line.
+  std::vector<std::vector<std::pair<std::string_view, std::string_view>>>
+      blocks(1);
+  size_t start = 0;
+  while (start < symbolizer_output.size() &&
+         blocks.size() <= scan.frames.size()) {
+    const auto end = symbolizer_output.find('\n', start);
+    const auto line = Trimmed(symbolizer_output.substr(
+        start,
+        end == std::string_view::npos ? std::string_view::npos : end - start));
+    start = end == std::string_view::npos ? symbolizer_output.size() : end + 1;
+    if (line.empty()) {
+      if (!blocks.back().empty()) {
+        blocks.emplace_back();
+      }
+      continue;
+    }
+    std::string_view location;
+    if (start < symbolizer_output.size()) {
+      const auto after = symbolizer_output.find('\n', start);
+      location = Trimmed(symbolizer_output.substr(
+          start, after == std::string_view::npos ? std::string_view::npos
+                                                 : after - start));
+      start = after == std::string_view::npos ? symbolizer_output.size()
+                                              : after + 1;
+    }
+    if (blocks.back().size() < SymbolizeLimits::kInlined) {
+      blocks.back().emplace_back(line, location);
+    }
+  }
+  std::string rewritten;
+  size_t copied = 0, number = 0;
+  bool stopped = false, located = false;
+  for (size_t f = 0; f < scan.frames.size(); ++f) {
+    const auto& frame = scan.frames[f];
+    if (frame.index ==
+        0) {  // a new trace: numbering restarts, main not seen yet
+      number = 0;
+      stopped = false;
+    }
+    rewritten.append(log.substr(copied, frame.begin - copied));
+    copied = frame.begin;
+    if (f >= blocks.size()) {
+      continue;  // no symbolizer answer: the raw line stays
+    }
+    std::string text;
+    bool known = false, entry = false;
+    for (const auto& [function, location] : blocks[f]) {
+      if (function == "??" && location.starts_with("??")) {
+        continue;
+      }
+      known = true;
+      const auto name = DisplayName(function);
+      if (stopped || location.starts_with("??") || LineZero(location)) {
+        continue;  // runtime glue / CRT / libc frames, or past the Crux entry
+                   // point
+      }
+      text += "  #" + std::to_string(number++) + ' ' + name + " at " +
+              std::string(location) +
+              std::string(frame.ending.empty() ? std::string_view("\n")
+                                               : frame.ending);
+      entry = entry || name == "main" || name == "main::main";
+      located = true;
+    }
+    stopped = stopped || entry;
+    if (!known) {
+      continue;  // unresolved: the raw line stays
+    }
+    resolved = true;
+    if (!text.empty() && frame.ending.empty()) {
+      text.pop_back();  // the log's last line had no line break
+    }
+    rewritten += text;
+    copied = frame.end;
+  }
+  if (!located) {
+    // Names but no file:line anywhere (an unstripped --release ELF: `<fn>` +
+    // `??:0:0` per frame): dropping the name-only frames would delete the whole
+    // trace. Leave it raw, so the caller warns that there is no debug info
+    // (D520, D526).
     resolved = false;
-    // LLVM output style: per address, (function, file:line:col) pairs (inlined frames first),
-    // then a blank line.
-    std::vector<std::vector<std::pair<std::string_view, std::string_view>>> blocks(1);
-    size_t start = 0;
-    while (start < symbolizer_output.size() && blocks.size() <= scan.frames.size()) {
-        const auto end = symbolizer_output.find('\n', start);
-        const auto line = Trimmed(symbolizer_output.substr(
-            start, end == std::string_view::npos ? std::string_view::npos : end - start));
-        start = end == std::string_view::npos ? symbolizer_output.size() : end + 1;
-        if (line.empty()) {
-            if (!blocks.back().empty()) {
-                blocks.emplace_back();
-            }
-            continue;
-        }
-        std::string_view location;
-        if (start < symbolizer_output.size()) {
-            const auto after = symbolizer_output.find('\n', start);
-            location = Trimmed(symbolizer_output.substr(
-                start, after == std::string_view::npos ? std::string_view::npos : after - start));
-            start = after == std::string_view::npos ? symbolizer_output.size() : after + 1;
-        }
-        if (blocks.back().size() < SymbolizeLimits::kInlined) {
-            blocks.back().emplace_back(line, location);
-        }
-    }
-    std::string rewritten;
-    size_t copied = 0, number = 0;
-    bool stopped = false, located = false;
-    for (size_t f = 0; f < scan.frames.size(); ++f) {
-        const auto& frame = scan.frames[f];
-        if (frame.index == 0) { // a new trace: numbering restarts, main not seen yet
-            number = 0;
-            stopped = false;
-        }
-        rewritten.append(log.substr(copied, frame.begin - copied));
-        copied = frame.begin;
-        if (f >= blocks.size()) {
-            continue; // no symbolizer answer: the raw line stays
-        }
-        std::string text;
-        bool known = false, entry = false;
-        for (const auto& [function, location] : blocks[f]) {
-            if (function == "??" && location.starts_with("??")) {
-                continue;
-            }
-            known = true;
-            const auto name = DisplayName(function);
-            if (stopped || location.starts_with("??") || LineZero(location)) {
-                continue; // runtime glue / CRT / libc frames, or past the Crux entry point
-            }
-            text += "  #" + std::to_string(number++) + ' ' + name + " at " + std::string(location) +
-                    std::string(frame.ending.empty() ? std::string_view("\n") : frame.ending);
-            entry = entry || name == "main" || name == "main::main";
-            located = true;
-        }
-        stopped = stopped || entry;
-        if (!known) {
-            continue; // unresolved: the raw line stays
-        }
-        resolved = true;
-        if (!text.empty() && frame.ending.empty()) {
-            text.pop_back(); // the log's last line had no line break
-        }
-        rewritten += text;
-        copied = frame.end;
-    }
-    if (!located) {
-        // Names but no file:line anywhere (an unstripped --release ELF: `<fn>` + `??:0:0` per
-        // frame): dropping the name-only frames would delete the whole trace. Leave it raw, so
-        // the caller warns that there is no debug info (D520, D526).
-        resolved = false;
-        return std::string(log);
-    }
-    rewritten.append(log.substr(copied));
-    return rewritten;
+    return std::string(log);
+  }
+  rewritten.append(log.substr(copied));
+  return rewritten;
 }
 
 std::string ExecutableBuildId(std::string_view image) {
-    const Reader reader{image};
-    if (image.starts_with("MZ")) {
-        return PeBuildId(reader);
-    }
-    if (image.starts_with("\x7f"
-                          "ELF")) {
-        return ElfBuildId(reader);
-    }
-    return {};
+  const Reader reader{image};
+  if (image.starts_with("MZ")) {
+    return PeBuildId(reader);
+  }
+  if (image.starts_with("\x7f"
+                        "ELF")) {
+    return ElfBuildId(reader);
+  }
+  return {};
 }
 
 std::string SymbolizeLog(const fs::path& executable, const std::string& log,
-                          std::string& warning) {
-    const auto scan = ScanTrace(log);
-    if (scan.frames.empty()) {
-        return log;
+                         std::string& warning) {
+  const auto scan = ScanTrace(log);
+  if (scan.frames.empty()) {
+    return log;
+  }
+  // D525: a log from another build would name the wrong lines; leave it raw.
+  const auto image = ReadImage(executable);
+  if (image.empty()) {
+    warning = "cannot read " + executable.string() + "; frames left raw";
+    return log;
+  }
+  const auto id = ExecutableBuildId(image);
+  for (const auto& logged : scan.build_ids) {
+    if (!id.empty() && !logged.empty() && logged != id) {
+      warning = "build id mismatch: the trace is from another build of " +
+                executable.string() + "; frames left raw";
+      return log;
     }
-    // D525: a log from another build would name the wrong lines; leave it raw.
-    const auto image = ReadImage(executable);
-    if (image.empty()) {
-        warning = "cannot read " + executable.string() + "; frames left raw";
-        return log;
-    }
-    const auto id = ExecutableBuildId(image);
-    for (const auto& logged : scan.build_ids) {
-        if (!id.empty() && !logged.empty() && logged != id) {
-            warning = "build id mismatch: the trace is from another build of " +
-                      executable.string() + "; frames left raw";
-            return log;
-        }
-    }
-    // Test-only (D528): AGNI_INTERNAL_SYMBOLIZER names a fake symbolizer (hanging, chatty,
-    // failing) and AGNI_INTERNAL_SYMBOLIZER_TIMEOUT_MS can only lower the wall-time bound, so
-    // the timeout and output bounds are testable without a 30 s wait. The override is clamped
-    // to >= 1 ms: process() reads 0 as "no timeout", so a 0 override would remove the bound (D529).
-    std::string symbolizer = native_tools::symbolizer().string();
-    if (auto fake = EnvironmentValue("AGNI_INTERNAL_SYMBOLIZER")) {
-        symbolizer = *fake;
-    }
-    const auto timeout_ms = static_cast<unsigned>(
-        std::max<size_t>(1, ReadLoweredLimit("AGNI_INTERNAL_SYMBOLIZER_TIMEOUT_MS",
-                                                   SymbolizeLimits::kTimeoutMs)));
-    if (symbolizer.empty() || symbolizer.ends_with("-NOTFOUND") ||
-        !fs::is_regular_file(symbolizer)) {
-        warning = "no llvm-symbolizer configured; frames left raw";
-        return log;
-    }
-    // --relativenames: DWARF paths without the compile directory (the remapped source path,
-    // as the panic line prints it, D523).
-    std::vector<std::string> command{symbolizer, "--obj=" + executable.string(), "--relativenames"};
+  }
+  // Test-only (D528): AGNI_INTERNAL_SYMBOLIZER names a fake symbolizer
+  // (hanging, chatty, failing) and AGNI_INTERNAL_SYMBOLIZER_TIMEOUT_MS can only
+  // lower the wall-time bound, so the timeout and output bounds are testable
+  // without a 30 s wait. The override is clamped to >= 1 ms: process() reads 0
+  // as "no timeout", so a 0 override would remove the bound (D529).
+  std::string symbolizer = native_tools::symbolizer().string();
+  if (auto fake = EnvironmentValue("AGNI_INTERNAL_SYMBOLIZER")) {
+    symbolizer = *fake;
+  }
+  const auto timeout_ms = static_cast<unsigned>(std::max<size_t>(
+      1, ReadLoweredLimit("AGNI_INTERNAL_SYMBOLIZER_TIMEOUT_MS",
+                          SymbolizeLimits::kTimeoutMs)));
+  if (symbolizer.empty() || symbolizer.ends_with("-NOTFOUND") ||
+      !fs::is_regular_file(symbolizer)) {
+    warning = "no llvm-symbolizer configured; frames left raw";
+    return log;
+  }
+  // --relativenames: DWARF paths without the compile directory (the remapped
+  // source path, as the panic line prints it, D523).
+  std::vector<std::string> command{symbolizer, "--obj=" + executable.string(),
+                                   "--relativenames"};
 #ifdef _WIN32
-    command.push_back("--relative-address"); // PE frames are RVAs; ELF ones are file vaddrs
+  command.push_back(
+      "--relative-address");  // PE frames are RVAs; ELF ones are file vaddrs
 #endif
-    char buffer[24];
-    for (const auto& frame : scan.frames) {
-        // A return address points past the call: look up the call instruction itself.
-        const auto [end, error] =
-            std::to_chars(buffer, buffer + sizeof(buffer), frame.address - 1, 16);
-        (void)error;
-        command.push_back("0x" + std::string(buffer, end));
-    }
-    ProcessOutput result{0, {}, {}};
-    try {
-        result = CaptureProcess(command, SymbolizeLimits::kSymbolizerOutput, false, timeout_ms);
-    } catch (const std::exception& error) {
-        warning = std::string(error.what()) + "; frames left raw";
-        return log;
-    }
-    if (result.exit_code != 0) {
-        warning = "llvm-symbolizer failed; frames left raw";
-        return log;
-    }
-    if (result.truncated) {
-        warning = "llvm-symbolizer output over " +
-                  std::to_string(SymbolizeLimits::kSymbolizerOutput >> 20) +
-                  " MiB; frames left raw";
-        return log;
-    }
-    bool resolved = false;
-    auto rewritten = RewriteTrace(log, scan, result.out, resolved);
-    if (!resolved) {
-        // D520: say why nothing changed (a --release build has no debug info by default).
-        warning =
-            "no debug info in " + executable.string() + "; frames left raw (build with --debug)";
-        return log;
-    }
-    if (scan.over_frames) {
-        warning = "over " + std::to_string(SymbolizeLimits::kFrames) + " frames; the rest left raw";
-    }
-    return rewritten;
+  char buffer[24];
+  for (const auto& frame : scan.frames) {
+    // A return address points past the call: look up the call instruction
+    // itself.
+    const auto [end, error] =
+        std::to_chars(buffer, buffer + sizeof(buffer), frame.address - 1, 16);
+    (void)error;
+    command.push_back("0x" + std::string(buffer, end));
+  }
+  ProcessOutput result{0, {}, {}};
+  try {
+    result = CaptureProcess(command, SymbolizeLimits::kSymbolizerOutput, false,
+                            timeout_ms);
+  } catch (const std::exception& error) {
+    warning = std::string(error.what()) + "; frames left raw";
+    return log;
+  }
+  if (result.exit_code != 0) {
+    warning = "llvm-symbolizer failed; frames left raw";
+    return log;
+  }
+  if (result.truncated) {
+    warning = "llvm-symbolizer output over " +
+              std::to_string(SymbolizeLimits::kSymbolizerOutput >> 20) +
+              " MiB; frames left raw";
+    return log;
+  }
+  bool resolved = false;
+  auto rewritten = RewriteTrace(log, scan, result.out, resolved);
+  if (!resolved) {
+    // D520: say why nothing changed (a --release build has no debug info by
+    // default).
+    warning = "no debug info in " + executable.string() +
+              "; frames left raw (build with --debug)";
+    return log;
+  }
+  if (scan.over_frames) {
+    warning = "over " + std::to_string(SymbolizeLimits::kFrames) +
+              " frames; the rest left raw";
+  }
+  return rewritten;
 }
-} // namespace crux::cli
+}  // namespace crux::cli

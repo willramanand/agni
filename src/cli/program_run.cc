@@ -23,9 +23,9 @@
 
 #include "cli/project_report.h"
 #include "cli/relay.h"
+#include "cli/symbolize_support.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
-#include "cli/symbolize_support.h"
 #include "support/tool_name.h"
 
 namespace crux::cli {
@@ -86,8 +86,7 @@ int ProgramRun::Execute(CompileResult& out) const {
     if (out.program->err.find("crux-frame ") != std::string::npos) {
       std::string warning;
       try {
-        out.program->err =
-            SymbolizeLog(destination, out.program->err, warning);
+        out.program->err = SymbolizeLog(destination, out.program->err, warning);
       } catch (const std::exception& error) {
         warning = error.what();
       }

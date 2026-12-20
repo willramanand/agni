@@ -47,13 +47,11 @@ int RunSymbolizeCommand(int argc, const char* const* argv) {
       log.append(chunk.data(), static_cast<std::size_t>(in.gcount()));
       if (log.size() > SymbolizeLimits::kLog) {
         throw std::runtime_error(
-            "log over " + std::to_string(SymbolizeLimits::kLog >> 20) +
-            " MiB");
+            "log over " + std::to_string(SymbolizeLimits::kLog >> 20) + " MiB");
       }
     }
     std::string warning;
-    std::cout << SymbolizeLog(std::filesystem::path(argv[2]), log,
-                                        warning);
+    std::cout << SymbolizeLog(std::filesystem::path(argv[2]), log, warning);
     std::cout.flush();
     if (!warning.empty()) {
       std::cerr << crux::tool_name << ": warning: " << warning << '\n';

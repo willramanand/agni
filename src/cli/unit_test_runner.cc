@@ -22,10 +22,10 @@
 #include "cli/project_options.h"
 #include "cli/project_report.h"
 #include "cli/relay.h"
+#include "cli/symbolize_support.h"
 #include "diagnostic_render.hpp"
 #include "platform/subprocess.h"
 #include "progress.hpp"
-#include "cli/symbolize_support.h"
 #include "project.hpp"
 #include "support/parse_count.h"
 
