@@ -174,7 +174,7 @@ Digest ConstantDigest(const std::vector<Type>& args, const Function& f) {
     if (IsConstArgument(args[ai])) {
       VerdictU64(h, ai);
       VerdictField(h, args[ai].m_Name.Str());
-      HashWide(h, const_argument_value(args[ai]));
+      HashWide(h, ConstArgumentValue(args[ai]));
     }
   }
   if (f.m_Body) {

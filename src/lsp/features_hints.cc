@@ -402,7 +402,7 @@ Json Server::InlayHints(Document& document, const Json& params) {
                 if (found != analysis->program->m_Structures->end()) {
                   size_t count = 0;
                   for (const auto& field : found->second->m_Fields) {
-                    if (meta_field_visible(*found->second, field,
+                    if (MetaFieldVisible(*found->second, field,
                                            root_mod.m_Name)) {
                       ++count;
                     }

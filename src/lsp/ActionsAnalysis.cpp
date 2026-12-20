@@ -34,17 +34,17 @@ namespace Agni::lsp {
 // Match the workspace's LSP SymbolKind to the lookup the checker attempted.
 // A bare binding can be a function value as well as a constant.
 bool ImportCandidate(const DiagnosticFacts& facts, int kind) {
-  if (facts.m_Rule == diagnostic_rules::unknown_type.name) {
+  if (facts.m_Rule == DiagnosticRules::unknown_type.name) {
     return kind == 23 || kind == 10 ||
            kind == 26;  // struct, enum or type alias
   }
-  if (facts.m_Rule == diagnostic_rules::unknown_function.name) {
+  if (facts.m_Rule == DiagnosticRules::unknown_function.name) {
     return kind == 12;
   }
-  if (facts.m_Rule == diagnostic_rules::unknown_constant.name) {
+  if (facts.m_Rule == DiagnosticRules::unknown_constant.name) {
     return kind == 14;
   }
-  return facts.m_Rule == diagnostic_rules::unknown_binding.name &&
+  return facts.m_Rule == DiagnosticRules::unknown_binding.name &&
          (kind == 12 || kind == 14);
 }
 
@@ -197,7 +197,7 @@ std::optional<std::string> RequirementSignature(
       if (&home == &root) {
         continue;
       }
-      const auto* unit = exact_unit(program, home, prefix);
+      const auto* unit = ExactUnit(program, home, prefix);
       if (!unit) {
         return std::nullopt;
       }
@@ -527,7 +527,7 @@ std::optional<std::string> AssocConstStub(const Program& program,
   const Unit* unit = &home;
   auto name = base.m_Name.Str();
   if (const auto dot = name.rfind('.'); dot != std::string::npos) {
-    unit = exact_unit(program, home, name.substr(0, dot));
+    unit = ExactUnit(program, home, name.substr(0, dot));
     if (!unit) {
       return std::nullopt;
     }

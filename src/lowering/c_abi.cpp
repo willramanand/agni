@@ -54,7 +54,7 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 namespace {
 enum class Eight : uint8_t { None, Integer, Sse, Memory };
 Eight merge(Eight a, Eight b) {
@@ -158,7 +158,7 @@ CPass Backend::sysv_pass(const Type& type, bool result, CRegisters* registers) {
             std::vector<StorageLayout> own;
             own.reserve(record->m_Fields.size());
             for (const auto& field : record->m_Fields) {
-                own.push_back(layout::FieldLayout(storage_layout(program, field.m_Type), *record,
+                own.push_back(Layout::FieldLayout(storage_layout(program, field.m_Type), *record,
                                                    field, *program.m_Target));
             }
             if (record->m_CUnion) {
@@ -180,8 +180,8 @@ CPass Backend::sysv_pass(const Type& type, bool result, CRegisters* registers) {
                 }
                 return;
             }
-            if (layout::HasBitfields(*record)) {
-                const auto places = layout::CStructPlaces(*record, own, *program.m_Target);
+            if (Layout::HasBitfields(*record)) {
+                const auto places = Layout::CStructPlaces(*record, own, *program.m_Target);
                 for (size_t i = 0; i < own.size(); ++i) {
                     const auto& place = places.fields[i];
                     const uint64_t offset = at + place.byte_offset;
@@ -357,12 +357,12 @@ std::optional<Backend::Homogeneous> Backend::homogeneous(const Type& type, bool 
             return walk(record->m_Fields.at(0).m_Type, at, members);
         }
         if (record && record->m_CLayout) {
-            if (layout::HasBitfields(*record) || record->m_Fields.empty()) {
+            if (Layout::HasBitfields(*record) || record->m_Fields.empty()) {
                 return false;
             }
             uint64_t offset = 0;
             for (const auto& field : record->m_Fields) {
-                const auto own = layout::FieldLayout(storage_layout(program, field.m_Type), *record,
+                const auto own = Layout::FieldLayout(storage_layout(program, field.m_Type), *record,
                                                       field, *program.m_Target);
                 uint64_t one = 0;
                 offset = record->m_CUnion ? 0 : round_up(offset, own.m_Align);
@@ -776,4 +776,4 @@ Value Backend::c_load_result(const CPass& how, const Addr& slot) {
     pair = fn.insert(pair, lo, 0);
     return fn.insert(pair, hi, 1);
 }
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

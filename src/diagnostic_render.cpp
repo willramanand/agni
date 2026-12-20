@@ -319,14 +319,14 @@ void render_diagnostics_human(const Source& primary_source,
             const auto sev_color = is_err ? p.red_bold : p.yellow_bold;
             err << location.m_File << ':' << line << ':' << col << ": " << sev_color << severity
                 << ' ' << d->m_Code << p.reset << ": "
-                << (plain ? diagnostic_rules::human_summary(*d) : UserText(d->m_Message)) << '\n';
+                << (plain ? DiagnosticRules::human_summary(*d) : UserText(d->m_Message)) << '\n';
             for_each_related(*d, plain, [&](const Location& related, const std::string& message) {
                 err << related.m_File << ':' << related.m_Start.first << ':' << related.m_Start.second
                     << ": " << p.cyan_bold << "note:" << p.reset << ' ' << UserText(message)
                     << '\n';
             });
             if (plain) {
-                diagnostic_rules::for_each_help(*d, [&](const std::string& note) {
+                DiagnosticRules::for_each_help(*d, [&](const std::string& note) {
                     err << location.m_File << ':' << line << ':' << col << ": " << p.cyan_bold
                         << "help:" << p.reset << ' ' << note << '\n';
                 });
@@ -343,7 +343,7 @@ void render_diagnostics_human(const Source& primary_source,
         const auto sev_color = is_err ? p.red_bold : p.yellow_bold;
 
         err << sev_color << severity << '[' << d->m_Code << ']' << p.reset << p.bold << ": "
-            << diagnostic_rules::human_summary(*d) << p.reset << '\n';
+            << DiagnosticRules::human_summary(*d) << p.reset << '\n';
 
         size_t max_line = line;
         for_each_related(*d, true, [&](const Location& related, const std::string&) {
@@ -416,7 +416,7 @@ void render_diagnostics_human(const Source& primary_source,
                 err << UserText(rel_msg) << '\n';
             }
         });
-        diagnostic_rules::for_each_help(*d, [&](const std::string& note) {
+        DiagnosticRules::for_each_help(*d, [&](const std::string& note) {
             err << pad << ' ' << p.blue_bold << '=' << p.reset << ' ' << p.cyan_bold
                 << "help:" << p.reset << ' ' << note << '\n';
         });

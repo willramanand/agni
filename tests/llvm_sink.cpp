@@ -14,7 +14,7 @@
 #include <string>
 
 using namespace Agni;
-using namespace Agni::lowering;
+using namespace Agni::Lowering;
 
 namespace {
 void require(bool condition, const std::string& message) {

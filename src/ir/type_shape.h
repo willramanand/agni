@@ -19,7 +19,7 @@ struct Program;
 struct Type;
 }  // namespace Agni
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 // Answers a named type that is no builtin (a user struct / enum, `void`);
 // nullopt stops the walk.
 using NamedShape = std::function<std::optional<IrType>(const Type&)>;
@@ -41,6 +41,6 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
 // invalid field index (recorded on `types`).
 std::optional<uint64_t> FieldOffset(IrTypes& types, IrType shape,
                                     const std::vector<size_t>& indices);
-}  // namespace Agni::lowering
+}  // namespace Agni::Lowering
 
 #endif  // AGNI_SRC_IR_TYPE_SHAPE_H_

@@ -4,19 +4,20 @@
 #include <expected>
 #include <string>
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 
-struct SplitInterfaceText {
-  std::string decl;
-  std::string layout;
-  std::string borrow_export;
-  std::string inline_body;
+struct SplitInterfaceText
+{
+    std::string m_Decl;
+    std::string m_Layout;
+    std::string m_BorrowExport;
+    std::string m_InlineBody;
 };
 
 // Spell the four separately invalidated facets in their persisted byte order.
-std::expected<SplitInterfaceText, std::string> DescribeInterface(
-    const Program& program, size_t unit);
+auto DescribeInterface(const Program& program, size_t unit) -> std::expected<SplitInterfaceText, std::string>;
 
-}  // namespace Agni
+} // namespace Agni

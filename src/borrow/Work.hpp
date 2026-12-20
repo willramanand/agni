@@ -93,16 +93,16 @@ inline void FailBorrow(Source& source, std::string code, std::string message, Sp
     FailBorrow(source, Diagnostic{std::move(code), std::move(message), span, source.Locate(span)});
 }
 
-inline void FailBorrowRule(Source& source, diagnostic_rules::Rule rule, Span span, std::string message,
+inline void FailBorrowRule(Source& source, DiagnosticRules::Rule rule, Span span, std::string message,
                            std::string operation, std::string note, std::string place = {},
-                           std::initializer_list<diagnostic_rules::LocalOrigin> origins = {})
+                           std::initializer_list<DiagnosticRules::LocalOrigin> origins = {})
 {
     if (BorrowAborted())
     {
         return;
     }
     auto diagnostic =
-        diagnostic_rules::error(source, rule, span, std::move(message), std::move(operation), std::move(note));
+        DiagnosticRules::error(source, rule, span, std::move(message), std::move(operation), std::move(note));
     if (!diagnostic.m_Facts.has_value())
     {
         FailBorrow(source, std::move(diagnostic));

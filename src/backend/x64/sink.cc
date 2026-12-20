@@ -19,12 +19,12 @@
 
 namespace Agni::x64 {
 
-using lowering::Attributes;
-using lowering::Callee;
-using lowering::IrType;
-using lowering::IrTypes;
-using lowering::Parameter;
-using lowering::Ref;
+using Lowering::Attributes;
+using Lowering::Callee;
+using Lowering::IrType;
+using Lowering::IrTypes;
+using Lowering::Parameter;
+using Lowering::Ref;
 
 FastX64Sink::FastX64Sink(IrTypes& ir_types, bool is_windows, bool debug_lines)
     : types_(ir_types), is_windows_(is_windows), debug_lines_(debug_lines) {
@@ -53,7 +53,7 @@ void FastX64Sink::debug_file(const std::string& directory,
 
 void FastX64Sink::debug_function(
     const std::string& name, const std::string& /*link_name*/, size_t line,
-    const lowering::DebugSignature& /*signature*/) {
+    const Lowering::DebugSignature& /*signature*/) {
   if (!debug_lines_ || !has_dbg_file_) {
     return;
   }
@@ -121,7 +121,7 @@ void FastX64Sink::define(const std::string& linkage_str, const Callee& callee,
   }
 
   cur_ = FastFunc{};
-  cur_.name = lowering::symbol_of(callee);
+  cur_.name = Lowering::symbol_of(callee);
   cur_.linkage = link;
   cur_.callee = callee;
   // Reserve value 0 as unused sentinel

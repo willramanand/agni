@@ -107,7 +107,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
       (e.m_Text == "transmute" || e.m_Text == "bitcast") && c->m_Args.size() == 1 &&
       (TypeMentionsAnyParameter(e.m_Args[0]->m_Type) ||
        TypeMentionsAnyParameter(e.m_Type))) {
-    if (const auto why = byte_cast_instance_error(program_, e.m_Text,
+    if (const auto why = ByteCastInstanceError(program_, e.m_Text,
                                                   c->m_Args[0]->m_Type, c->m_Type);
         !why.empty()) {
       Fail(current_unit_,
@@ -191,19 +191,19 @@ E Instantiator::FinishClone(const Expr& e, E c) {
       const auto& gp = generic_->m_Generics[i];
       if (gp.m_ConstType && gp.m_Name == e.m_Text &&
           IsConstArgument((*arguments_)[i])) {
-        const Wide value = const_argument_value((*arguments_)[i]);
+        const Wide value = ConstArgumentValue((*arguments_)[i]);
         c->m_Constant = value;
         c->m_Literal = Expr::Literal::Number;
         if (value >= 0) {
           c->m_Kind = Expr::Kind::Integer;
-          c->m_Text = const_argument_text(value);
+          c->m_Text = ConstArgumentText(value);
         } else {
           c->m_Kind = Expr::Kind::Unary;
           c->m_Text = "-";
           auto pos = MakeExpr();
           pos->m_Kind = Expr::Kind::Integer;
           pos->m_Span = e.m_Span;
-          pos->m_Text = const_argument_text(-value);
+          pos->m_Text = ConstArgumentText(-value);
           pos->m_Type = c->m_Type;
           pos->m_Literal = Expr::Literal::Number;
           c->m_Args.clear();
@@ -288,7 +288,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
           return c;
         }
         RecordFailure(*program_.m_Units[current_unit_]->m_Source,
-                      diagnostic_rules::make_unsafe_diagnostic(
+                      DiagnosticRules::make_unsafe_diagnostic(
                           *program_.m_Units[current_unit_]->m_Source,
                           "storing a value whose cleanup may "
                           "release a Linear value in Uninit "
@@ -304,7 +304,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
     if (call->m_Generic->m_ForeignTable && !call->m_Args.empty() &&
         !TypeMentionsAnyParameter(call->m_Args[0])) {
       std::string why;
-      if (!symbol_table_shape(program_, call->m_Args[0], why)) {
+      if (!SymbolTableShape(program_, call->m_Args[0], why)) {
         Fail(current_unit_, "E0872", why + " ('" + call->m_Generic->m_Name + "')",
              e.m_Span);
         return c;

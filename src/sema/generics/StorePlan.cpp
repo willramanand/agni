@@ -27,14 +27,14 @@ namespace
 // T`, `T.Item`).
 auto NamesToken(std::string_view text, std::string_view name) -> bool
 {
-    const auto word = [](char c)
+    const auto k_Word = [](char c)
     {
         return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
     };
     for (size_t at = text.find(name); at != std::string_view::npos; at = text.find(name, at + 1))
     {
         const size_t end = at + name.size();
-        if ((at == 0 || !word(text[at - 1])) && (end == text.size() || !word(text[end])))
+        if ((at == 0 || !k_Word(text[at - 1])) && (end == text.size() || !k_Word(text[end])))
         {
             return true;
         }
@@ -51,17 +51,17 @@ auto MayDeliver(const Type& t, const Function& f, std::string_view name, bool st
 {
     if (t.m_Form == Type::Form::Parameter)
     {
-        const std::string_view text = t.m_Name.Str();
-        if (NamesToken(text, name))
+        const std::string_view k_Text = t.m_Name.Str();
+        if (NamesToken(k_Text, name))
         {
             return true;
         }
-        const auto found = std::find_if(f.m_Generics.begin(), f.m_Generics.end(),
-                                        [&](const GenericParam& g)
-                                        {
-                                            return g.m_Name == text;
-                                        });
-        return !strict && (found == f.m_Generics.end() || !found->m_Bounds.empty());
+        const auto k_Found = std::find_if(f.m_Generics.begin(), f.m_Generics.end(),
+                                          [&](const GenericParam& g)
+                                          {
+                                              return g.m_Name == k_Text;
+                                          });
+        return !strict && (k_Found == f.m_Generics.end() || !k_Found->m_Bounds.empty());
     }
     if ((t.m_Form == Type::Form::Interface || t.m_Form == Type::Form::FnPointer) && NamesToken(t.m_Name.Str(), name))
     {
@@ -81,7 +81,8 @@ auto MayDeliver(const Type& t, const Function& f, std::string_view name, bool st
             }
         }
     }
-    return (t.m_Element && MayDeliver(*t.m_Element, f, name, strict)) || (t.m_Error && MayDeliver(*t.m_Error, f, name, strict));
+    return (t.m_Element && MayDeliver(*t.m_Element, f, name, strict)) ||
+           (t.m_Error && MayDeliver(*t.m_Error, f, name, strict));
 }
 // R4-5 (D1023): whether a value of `t` has a reference position a source of the
 // type parameter `generic` coerces into: an `&mut FnMut` / `&Fn` view for an
@@ -96,8 +97,9 @@ auto HoldsView(const Program& program, const Type& t, const GenericParam& generi
     if (t.Reference() && t.m_Element)
     {
         const Type& view = *t.m_Element;
-        if (view.FnInterface() ? generic.m_FnBound.HasValue()
-                                : view.m_Form == Type::Form::Interface && !generic.m_FnBound && !generic.m_Bounds.empty())
+        if (view.FnInterface()
+                ? generic.m_FnBound.HasValue()
+                : view.m_Form == Type::Form::Interface && !generic.m_FnBound && !generic.m_Bounds.empty())
         {
             return true;
         }
@@ -123,7 +125,7 @@ auto HoldsView(const Program& program, const Type& t, const GenericParam& generi
     }
     // An instance keeps its arguments beside the fields (`ArenaList<T>` holds raw
     // `T?*`).
-    const auto any_type = [&](const std::vector<Type>& types)
+    const auto k_AnyType = [&](const std::vector<Type>& types)
     {
         return std::ranges::any_of(types,
                                    [&](const Type& x)
@@ -131,7 +133,7 @@ auto HoldsView(const Program& program, const Type& t, const GenericParam& generi
                                        return HoldsView(program, x, generic, seen);
                                    });
     };
-    const auto any_field = [&](const std::vector<Field>& fields)
+    const auto k_AnyField = [&](const std::vector<Field>& fields)
     {
         return std::ranges::any_of(fields,
                                    [&](const Field& field)
@@ -141,15 +143,15 @@ auto HoldsView(const Program& program, const Type& t, const GenericParam& generi
     };
     if (auto s = program.m_Structures->find(t.m_Name); s != program.m_Structures->end())
     {
-        return any_type(s->second->m_InstanceArgs) || any_field(s->second->m_Fields);
+        return k_AnyType(s->second->m_InstanceArgs) || k_AnyField(s->second->m_Fields);
     }
     if (auto e = program.m_Enumerations->find(t.m_Name); e != program.m_Enumerations->end())
     {
-        return any_type(e->second->m_InstanceArgs) || std::ranges::any_of(e->second->m_Variants,
-                                                                         [&](const auto& v)
-                                                                         {
-                                                                             return any_field(v.m_Fields);
-                                                                         });
+        return k_AnyType(e->second->m_InstanceArgs) || std::ranges::any_of(e->second->m_Variants,
+                                                                           [&](const auto& v)
+                                                                           {
+                                                                               return k_AnyField(v.m_Fields);
+                                                                           });
     }
     return false;
 }
@@ -165,14 +167,14 @@ auto BuildStorePlan(const Program& program, const Function& f, const Type* bound
     // capturing closure.
     const size_t begin = bound ? 1 : 0;
     const size_t end = bound ? bound->m_Params->size() + 1 : f.m_Parameters.size();
-    const auto parameter = [&](size_t i) -> const Type&
+    const auto k_Parameter = [&](size_t i) -> const Type&
     {
         return bound ? (*bound->m_Params)[i - 1] : f.m_Parameters[i].m_Type;
     };
     std::vector<StoreInto> plan;
     for (size_t d = begin; d < end; ++d)
     {
-        const auto& type = parameter(d);
+        const auto& type = k_Parameter(d);
         if (type.m_Form != Type::Form::MutableReference)
         {
             continue;
@@ -186,12 +188,12 @@ auto BuildStorePlan(const Program& program, const Function& f, const Type* bound
             {
                 continue;
             }
-            const auto named = [&](const Type& t)
+            const auto k_Named = [&](const Type& t)
             {
                 return t.m_Form == Type::Form::Parameter && t.m_Name.Str() == generic.m_Name;
             };
-            const bool exact = named(referent);
-            const bool mentions = exact || MayDeliver(referent, f, generic.m_Name, true);
+            const bool k_Exact = k_Named(referent);
+            const bool k_Mentions = k_Exact || MayDeliver(referent, f, generic.m_Name, true);
             // R4-5 (D1023): a container store: `d: &mut R`, `R` borrow-carrying and
             // not `T` itself, that can hold a value built from `T`: it mentions `T`
             // (`Bag<T>`) or has a reference position `T`'s sources coerce into
@@ -199,17 +201,17 @@ auto BuildStorePlan(const Program& program, const Function& f, const Type* bound
             // that mentions `T` anywhere (`whole`). A borrow- carrying `R` that
             // cannot hold one (`Tokens{text: &i32}`) is no store.
             std::set<std::string> seen;
-            const bool container =
-                !exact && referent.ContainsBorrow() && (mentions || HoldsView(program, referent, generic, seen));
-            if (!mentions && !container)
+            const bool k_Container =
+                !k_Exact && referent.ContainsBorrow() && (k_Mentions || HoldsView(program, referent, generic, seen));
+            if (!k_Mentions && !k_Container)
             {
                 continue;
             }
-            StoreInto entry{{}, d, exact};
-            entry.m_Whole = container;
+            StoreInto entry{{}, d, k_Exact};
+            entry.m_Whole = k_Container;
             for (size_t s = begin; s < end; ++s)
             {
-                const auto& source = parameter(s);
+                const auto& source = k_Parameter(s);
                 if (s == d || !MayDeliver(source, f, generic.m_Name))
                 {
                     continue;
@@ -217,11 +219,11 @@ auto BuildStorePlan(const Program& program, const Function& f, const Type* bound
                 // A container store has no position map either way: every loan a source
                 // carries (by value: `T`, `&mut F`, `T?`) may land anywhere in `*d`.
                 auto kind = StoreInto::Kind::Other;
-                if (container || (exact && named(source)))
+                if (k_Container || (k_Exact && k_Named(source)))
                 {
                     kind = StoreInto::Kind::Value;
                 }
-                else if (exact && source.Reference() && named(*source.m_Element))
+                else if (k_Exact && source.Reference() && k_Named(*source.m_Element))
                 {
                     kind = StoreInto::Kind::Referent;
                 }

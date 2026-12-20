@@ -9,7 +9,7 @@ namespace Agni
 struct Program;
 struct Function;
 struct Source;
-auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& f,
-                          ContractRole contract) -> SemaBailKind;
+auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& f, ContractRole contract)
+    -> SemaBailKind;
 
 } // namespace Agni

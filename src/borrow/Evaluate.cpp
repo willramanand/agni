@@ -341,7 +341,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                     m_RootScopes.find(m_Loans.at(static_cast<size_t>(reference.m_Loan)).m_Path.m_Root);
                 if (k_Origin != m_RootScopes.end() && k_Origin->second >= m_Scope)
                 {
-                    FailBorrowRule(m_Source, diagnostic_rules::borrow_arm_escape, arm->m_Span,
+                    FailBorrowRule(m_Source, DiagnosticRules::borrow_arm_escape, arm->m_Span,
                                    e.m_Text.starts_with("if") ? "an `if` expression value cannot borrow a local of its "
                                                                 "arm"
                                                               : "a match result cannot borrow an arm-local payload",

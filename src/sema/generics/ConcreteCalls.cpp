@@ -37,17 +37,17 @@ void IncludeCallers(std::unordered_set<const Function*>& reachable, const Generi
     {
         grew = false;
         // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
-        for (const auto& [caller, edges] : callEdges)
+        for (const auto& [k_Caller, k_Edges] : callEdges)
         {
-            if (reachable.contains(caller))
+            if (reachable.contains(k_Caller))
             {
                 continue;
             }
-            for (const auto& edge : edges)
+            for (const auto& edge : k_Edges)
             {
                 if (reachable.contains(edge.m_Callee))
                 {
-                    reachable.insert(caller);
+                    reachable.insert(k_Caller);
                     grew = true;
                     break;
                 }
@@ -60,9 +60,9 @@ auto ConstForCallers(const ConstForRequirements& requirements, const GenericCall
 {
     std::unordered_set<const Function*> reachable;
     // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
-    for (const auto& [fn, _] : requirements)
+    for (const auto& [k_Fn, k__] : requirements)
     {
-        reachable.insert(fn);
+        reachable.insert(k_Fn);
     }
 
     IncludeCallers(reachable, edges);
@@ -79,16 +79,16 @@ void ConstForChecks::Check(std::span<const ConcreteGenericCall> calls) const
 {
     for (const auto& call : calls)
     {
-        if (!m_Reaches.contains(call.fn))
+        if (!m_Reaches.contains(call.m_Fn))
         {
             continue;
         }
-        const bool cached_pass = m_Bypass.CachedPass(*call.fn, call.args, m_Edges);
+        const bool k_CachedPass = m_Bypass.CachedPass(*call.m_Fn, call.m_Args, m_Edges);
         if (HasThreadBail())
         {
             return;
         }
-        if (cached_pass)
+        if (k_CachedPass)
         {
             ++m_Program.m_InstanceVerdictCheckerHits;
             continue;
@@ -97,103 +97,104 @@ void ConstForChecks::Check(std::span<const ConcreteGenericCall> calls) const
         {
             ++m_Program.m_InstanceVerdictCheckerMisses;
         }
-        const auto outcome = RecoverNonThrowing(
-            *call.unit->m_Source,
-            [&]
-            {
-                struct CallStep
-                {
-                    const Function* fn;
-                    std::vector<Type> args;
-                    size_t parent;
-                };
-                std::vector<CallStep> worklist{{call.fn, call.args, 0}};
-                std::set<std::pair<const Function*, std::string>> visited;
-                for (size_t pos = 0; pos < worklist.size(); ++pos)
-                {
-                    const auto* fn = worklist[pos].fn;
-                    const auto& currentArgs = worklist[pos].args;
-                    std::string argsKey;
-                    for (const auto& a : currentArgs)
-                    {
-                        argsKey += DisplayType(a) + ',';
-                    }
-                    if (!visited.emplace(fn, argsKey).second)
-                    {
-                        continue;
-                    }
-                    std::vector<std::optional<Type>> bound;
-                    bound.reserve(currentArgs.size());
-                    for (const auto& a : currentArgs)
-                    {
-                        bound.push_back(a);
-                    }
-                    if (const auto k_FoundRequirements = m_Requirements.find(fn);
-                        k_FoundRequirements != m_Requirements.end())
-                    {
-                        for (const auto& req : k_FoundRequirements->second)
-                        {
-                            const Type target = SubstituteGeneric(m_Program, *fn, req.m_Target, bound);
-                            if (HasThreadBail())
-                            {
-                                return;
-                            }
-                            if (TypeMentionsParameter(target))
-                            {
-                                continue;
-                            }
-                            // Reconstruct the first path to this instance only on a bound miss.
-                            const auto context = [&]
-                            {
-                                std::string prefix = "in call to '" + call.fn->m_Name + "'";
-                                if (pos != 0)
-                                {
-                                    std::vector<const Function*> chain;
-                                    for (size_t i = pos; i != 0; i = worklist[i].parent)
-                                    {
-                                        chain.push_back(worklist[i].fn);
-                                    }
-                                    prefix += " (instantiation chain: " + call.fn->m_Name;
-                                    for (auto it = chain.rbegin(); it != chain.rend(); ++it)
-                                    {
-                                        prefix += " -> " + (*it)->m_Name;
-                                    }
-                                    prefix += ')';
-                                }
-                                return prefix;
-                            };
-                            CheckConstForTarget(m_Program, req, target, *call.unit->m_Source, call.call_span,
-                                                context);
-                            if (HasThreadBail())
-                            {
-                                return;
-                            }
-                        }
-                    }
-                    if (const auto k_FoundEdges = m_Edges.find(fn); k_FoundEdges != m_Edges.end())
-                    {
-                        for (const auto& edge : k_FoundEdges->second)
-                        {
-                            if (!m_Reaches.contains(edge.m_Callee))
-                            {
-                                continue;
-                            }
-                            std::vector<Type> nextArgs;
-                            nextArgs.reserve(edge.m_Args.size());
-                            for (const auto& a : edge.m_Args)
-                            {
-                                nextArgs.push_back(SubstituteGeneric(m_Program, *fn, a, bound));
-                                if (HasThreadBail())
-                                {
-                                    return;
-                                }
-                            }
-                            worklist.push_back({edge.m_Callee, std::move(nextArgs), pos});
-                        }
-                    }
-                }
-            });
-        if (outcome.bail != SemaBailKind::None)
+        const auto k_Outcome =
+            RecoverNonThrowing(*call.m_Unit->m_Source,
+                               [&]
+                               {
+                                   struct CallStep
+                                   {
+                                       const Function* m_Fn;
+                                       std::vector<Type> m_Args;
+                                       size_t m_Parent;
+                                   };
+                                   std::vector<CallStep> worklist{{call.m_Fn, call.m_Args, 0}};
+                                   std::set<std::pair<const Function*, std::string>> visited;
+                                   for (size_t pos = 0; pos < worklist.size(); ++pos)
+                                   {
+                                       const auto* fn = worklist[pos].m_Fn;
+                                       const auto& currentArgs = worklist[pos].m_Args;
+                                       std::string argsKey;
+                                       for (const auto& a : currentArgs)
+                                       {
+                                           argsKey += DisplayType(a) + ',';
+                                       }
+                                       if (!visited.emplace(fn, argsKey).second)
+                                       {
+                                           continue;
+                                       }
+                                       std::vector<std::optional<Type>> bound;
+                                       bound.reserve(currentArgs.size());
+                                       for (const auto& a : currentArgs)
+                                       {
+                                           bound.emplace_back(a);
+                                       }
+                                       if (const auto k_FoundRequirements = m_Requirements.find(fn);
+                                           k_FoundRequirements != m_Requirements.end())
+                                       {
+                                           for (const auto& req : k_FoundRequirements->second)
+                                           {
+                                               const Type k_Target =
+                                                   SubstituteGeneric(m_Program, *fn, req.m_Target, bound);
+                                               if (HasThreadBail())
+                                               {
+                                                   return;
+                                               }
+                                               if (TypeMentionsParameter(k_Target))
+                                               {
+                                                   continue;
+                                               }
+                                               // Reconstruct the first path to this instance only on a bound miss.
+                                               const auto k_Context = [&]
+                                               {
+                                                   std::string prefix = "in call to '" + call.m_Fn->m_Name + "'";
+                                                   if (pos != 0)
+                                                   {
+                                                       std::vector<const Function*> chain;
+                                                       for (size_t i = pos; i != 0; i = worklist[i].m_Parent)
+                                                       {
+                                                           chain.push_back(worklist[i].m_Fn);
+                                                       }
+                                                       prefix += " (instantiation chain: " + call.m_Fn->m_Name;
+                                                       for (auto it = chain.rbegin(); it != chain.rend(); ++it)
+                                                       {
+                                                           prefix += " -> " + (*it)->m_Name;
+                                                       }
+                                                       prefix += ')';
+                                                   }
+                                                   return prefix;
+                                               };
+                                               CheckConstForTarget(m_Program, req, k_Target, *call.m_Unit->m_Source,
+                                                                   call.m_CallSpan, k_Context);
+                                               if (HasThreadBail())
+                                               {
+                                                   return;
+                                               }
+                                           }
+                                       }
+                                       if (const auto k_FoundEdges = m_Edges.find(fn); k_FoundEdges != m_Edges.end())
+                                       {
+                                           for (const auto& edge : k_FoundEdges->second)
+                                           {
+                                               if (!m_Reaches.contains(edge.m_Callee))
+                                               {
+                                                   continue;
+                                               }
+                                               std::vector<Type> nextArgs;
+                                               nextArgs.reserve(edge.m_Args.size());
+                                               for (const auto& a : edge.m_Args)
+                                               {
+                                                   nextArgs.push_back(SubstituteGeneric(m_Program, *fn, a, bound));
+                                                   if (HasThreadBail())
+                                                   {
+                                                       return;
+                                                   }
+                                               }
+                                               worklist.push_back({edge.m_Callee, std::move(nextArgs), pos});
+                                           }
+                                       }
+                                   }
+                               });
+        if (k_Outcome.m_Bail != SemaBailKind::None)
         {
             return;
         }
@@ -227,44 +228,44 @@ void DeferredReferenceChecks::Check(std::span<const ConcreteGenericCall> calls) 
 {
     for (const auto& call : calls)
     {
-        if (!m_Reaches.contains(call.fn))
+        if (!m_Reaches.contains(call.m_Fn))
         {
             continue;
         }
-        const auto outcome = RecoverNonThrowing(
-            *call.unit->m_Source,
+        const auto k_Outcome = RecoverNonThrowing(
+            *call.m_Unit->m_Source,
             [&]
             {
-                std::vector<std::pair<const Function*, std::vector<Type>>> worklist{{call.fn, call.args}};
+                std::vector<std::pair<const Function*, std::vector<Type>>> worklist{{call.m_Fn, call.m_Args}};
                 std::set<std::pair<const Function*, std::string>> visited;
                 for (size_t pos = 0; pos < worklist.size(); ++pos)
                 {
-                    const auto [fn, currentArgs] = worklist[pos];
+                    const auto [k_Fn, k_CurrentArgs] = worklist[pos];
                     std::string argsKey;
-                    for (const auto& a : currentArgs)
+                    for (const auto& a : k_CurrentArgs)
                     {
                         argsKey += DisplayType(a) + ',';
                     }
-                    if (!visited.emplace(fn, argsKey).second)
+                    if (!visited.emplace(k_Fn, argsKey).second)
                     {
                         continue;
                     }
                     std::vector<std::optional<Type>> bound;
-                    bound.reserve(currentArgs.size());
-                    for (const auto& a : currentArgs)
+                    bound.reserve(k_CurrentArgs.size());
+                    for (const auto& a : k_CurrentArgs)
                     {
-                        bound.push_back(a);
+                        bound.emplace_back(a);
                     }
-                    if (pos > 0 && m_Deferred.contains(fn))
+                    if (pos > 0 && m_Deferred.contains(k_Fn))
                     {
-                        const Type k_SubstitutedResult = SubstituteGeneric(m_Program, *fn, fn->m_Result, bound);
+                        const Type k_SubstitutedResult = SubstituteGeneric(m_Program, *k_Fn, k_Fn->m_Result, bound);
                         if (HasThreadBail())
                         {
                             return;
                         }
                         if (!TypeMentionsParameter(k_SubstitutedResult))
                         {
-                            ValidateInstantiatedBorrowResult(m_Program, *call.unit->m_Source, call.call_span, *fn,
+                            ValidateInstantiatedBorrowResult(m_Program, *call.m_Unit->m_Source, call.m_CallSpan, *k_Fn,
                                                              k_SubstitutedResult);
                             if (HasThreadBail())
                             {
@@ -272,7 +273,7 @@ void DeferredReferenceChecks::Check(std::span<const ConcreteGenericCall> calls) 
                             }
                         }
                     }
-                    if (const auto k_FoundEdges = m_Edges.find(fn); k_FoundEdges != m_Edges.end())
+                    if (const auto k_FoundEdges = m_Edges.find(k_Fn); k_FoundEdges != m_Edges.end())
                     {
                         for (const auto& edge : k_FoundEdges->second)
                         {
@@ -284,7 +285,7 @@ void DeferredReferenceChecks::Check(std::span<const ConcreteGenericCall> calls) 
                             nextArgs.reserve(edge.m_Args.size());
                             for (const auto& a : edge.m_Args)
                             {
-                                nextArgs.push_back(SubstituteGeneric(m_Program, *fn, a, bound));
+                                nextArgs.push_back(SubstituteGeneric(m_Program, *k_Fn, a, bound));
                                 if (HasThreadBail())
                                 {
                                     return;
@@ -295,7 +296,7 @@ void DeferredReferenceChecks::Check(std::span<const ConcreteGenericCall> calls) 
                     }
                 }
             });
-        if (outcome.bail != SemaBailKind::None)
+        if (k_Outcome.m_Bail != SemaBailKind::None)
         {
             return;
         }

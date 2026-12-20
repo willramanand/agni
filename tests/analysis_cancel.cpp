@@ -74,7 +74,7 @@ void checker_polls() {
     auto program = LoadProgram(source, std::move(module), ".");
     require(!HasThreadBail(), "loader must not cancel while flag is clear");
     flag.store(true);
-    require(cancels([&] { check(program, false); }),
+    require(cancels([&] { Check(program, false); }),
             "checking stops a cancelled analysis at its first declaration");
     require(source.m_Diagnostics.empty(), "cancellation reports nothing");
 }

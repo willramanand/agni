@@ -34,7 +34,7 @@ namespace Agni
 {
 namespace
 {
-using testing::Require;
+using Testing::Require;
 
 [[nodiscard]]
 auto MakePackedAnnotation() -> BuiltinAnnotation
@@ -60,7 +60,7 @@ auto MakeCleanupType(const char* name) -> Type
 
 void CheckPackedFieldRejection()
 {
-    auto unit = testing::ParseModule("", "packed_test", false);
+    auto unit = Testing::ParseModule("", "packed_test", false);
     Function dummyDrop;
 
     Structure clean;
@@ -105,7 +105,7 @@ void CheckPackedFieldRejection()
 
 void CheckMarkerOverrideRejection()
 {
-    auto nonStdUnit = testing::ParseModule("", "user_mod", false);
+    auto nonStdUnit = Testing::ParseModule("", "user_mod", false);
     {
         Structure plain;
         plain.m_Name = "Plain";
@@ -127,7 +127,7 @@ void CheckMarkerOverrideRejection()
         Require(nonStdUnit->m_Source->m_Diagnostics.empty(), "non-std unit should skip redundant override check");
     }
 
-    auto stdUnit = testing::ParseModule("", "std_mod", false);
+    auto stdUnit = Testing::ParseModule("", "std_mod", false);
     stdUnit->m_ShippedStd = true;
     {
         Structure shareStruct;
@@ -183,7 +183,8 @@ void CheckMarkerOverrideRejection()
 
         const auto& diags = stdUnit->m_Source->m_Diagnostics;
         Require(diags.size() == 2, "expected E0863 and E0864 for redundant std marker overrides");
-        Require(diags[0].m_Code == "E0863" && diags[0].m_Span.m_Start == 11, "redundant Share override did not emit E0863");
+        Require(diags[0].m_Code == "E0863" && diags[0].m_Span.m_Start == 11,
+                "redundant Share override did not emit E0863");
         Require(diags[1].m_Code == "E0864" && diags[1].m_Span.m_Start == 31,
                 "redundant ReloadSafe override did not emit E0864");
         Require(stdUnit->m_Module.m_Conformances[0].m_Poisoned && !stdUnit->m_Module.m_Conformances[1].m_Poisoned &&
@@ -194,7 +195,7 @@ void CheckMarkerOverrideRejection()
 
 void CheckDistinctAndEnumValidation()
 {
-    auto unit = testing::ParseModule("", "distinct_test", false);
+    auto unit = Testing::ParseModule("", "distinct_test", false);
     Function dummyDrop;
 
     Structure badReprCEnum;
@@ -272,12 +273,12 @@ void CheckDistinctAndEnumValidation()
     std::size_t cEnumRangeCalls = 0;
     std::size_t backedEnumRangeCalls = 0;
     DistinctTypeRangeChecks callbacks;
-    callbacks.cEnumRanges = [&](const Structure& s)
+    callbacks.m_CEnumRanges = [&](const Structure& s)
     {
         Require(s.m_Name == "ValidC", "unexpected c_enum_ranges callback target");
         ++cEnumRangeCalls;
     };
-    callbacks.backedEnumRanges = [&](Enumeration& e)
+    callbacks.m_BackedEnumRanges = [&](Enumeration& e)
     {
         Require(e.m_Name == "OkBacked", "unexpected backed_enum_ranges callback target");
         ++backedEnumRangeCalls;
@@ -290,7 +291,8 @@ void CheckDistinctAndEnumValidation()
     Require(diags.size() == 6, "expected 6 diagnostics for distinct/enum validation");
     Require(diags[0].m_Code == "E0609" && diags[0].m_Span.m_Start == 1, "i128 c enum repr was not rejected");
     Require(diags[1].m_Code == "E0101" && diags[1].m_Span.m_Start == 12, "duplicate c enum constant was not rejected");
-    Require(diags[2].m_Code == "E0101" && diags[2].m_Span.m_Start == 18, "distinct from_repr collision was not rejected");
+    Require(diags[2].m_Code == "E0101" && diags[2].m_Span.m_Start == 18,
+            "distinct from_repr collision was not rejected");
     Require(diags[3].m_Code == "E0901" && diags[3].m_Span.m_Start == 20, "distinct destructor was not rejected");
     Require(diags[4].m_Code == "E0901" && diags[4].m_Span.m_Start == 35, "non-Copy distinct repr was not rejected");
     Require(diags[5].m_Code == "E0101" && diags[5].m_Span.m_Start == 50, "backed enum raw collision was not rejected");
@@ -304,7 +306,7 @@ void CheckDistinctAndEnumValidation()
 
 void CheckTraitValidationOrchestration()
 {
-    auto unit = testing::ParseModule("", "trait_validation_test", false);
+    auto unit = Testing::ParseModule("", "trait_validation_test", false);
     Structure validStruct;
     validStruct.m_Name = "Point";
     validStruct.m_Type = Type{"Point"};
@@ -339,16 +341,16 @@ void CheckTraitValidationOrchestration()
     Program program;
     program.m_Units.push_back(std::move(unit));
     program.m_NominalLayouts = std::make_unique<StringUnorderedMap<StorageLayout>>();
-    const PhaseUnits units(program, CheckScope::kFull);
+    const PhaseUnits k_Units(program, CheckScope::Full);
     DeclarationRecovery recovery;
 
     std::size_t backedCalls = 0;
-    CheckTraits(program, units, recovery, false,
+    CheckTraits(program, k_Units, recovery, false,
                 [&](std::size_t unitIndex)
                 {
                     Require(unitIndex == 0, "unexpected unit index passed to range callback provider");
                     DistinctTypeRangeChecks checks;
-                    checks.backedEnumRanges = [&](Enumeration& e)
+                    checks.m_BackedEnumRanges = [&](Enumeration& e)
                     {
                         Require(e.m_Name == "Code", "unexpected backed enum passed to range callback");
                         ++backedCalls;
@@ -371,7 +373,7 @@ void CheckTraitValidationOrchestration()
 
 void CheckDeferredStaticAssertParity()
 {
-    auto program = testing::CheckModule("fn entry(){} fn inner<T>(){}");
+    auto program = Testing::CheckModule("fn entry(){} fn inner<T>(){}");
     auto& unit = *program.m_Units.front();
     auto& entry = unit.m_Module.m_Functions.at(0);
     auto& inner = unit.m_Module.m_Functions.at(1);
@@ -380,15 +382,15 @@ void CheckDeferredStaticAssertParity()
     falseCond->m_Kind = Expr::Kind::Boolean;
     falseCond->m_Text = "false";
 
-    const ProgramStaticAssertReq assertReq{&inner, falseCond.get(), "boom", "test", falseCond};
-    const ProgramGenericCallEdge edge{&entry, &inner, {Type{"u32"}}};
-    const std::vector<ProgramStaticAssertReq> assertReqs{assertReq};
-    const std::vector<ProgramGenericCallEdge> edges{edge};
-    const std::vector<ConcreteGenericCall> calls{{&entry, {}, &unit, {7, 9}}};
+    const ProgramStaticAssertReq k_AssertReq{&inner, falseCond.get(), "boom", "test", falseCond};
+    const ProgramGenericCallEdge k_Edge{&entry, &inner, {Type{"u32"}}};
+    const std::vector<ProgramStaticAssertReq> k_AssertReqs{k_AssertReq};
+    const std::vector<ProgramGenericCallEdge> k_Edges{k_Edge};
+    const std::vector<ConcreteGenericCall> k_Calls{{&entry, {}, &unit, {7, 9}}};
 
-    const std::vector<DeferredUnitChecks> unitChecks{{&unit, {}, edges, assertReqs, {}, calls}};
-    const PhaseUnits snapshotUnits(program, CheckScope::kDependencySnapshot);
-    CheckDeferredBodyObligations(program, snapshotUnits, {}, unitChecks);
+    const std::vector<DeferredUnitChecks> k_UnitChecks{{&unit, {}, k_Edges, k_AssertReqs, {}, k_Calls}};
+    const PhaseUnits k_SnapshotUnits(program, CheckScope::DependencySnapshot);
+    CheckDeferredBodyObligations(program, k_SnapshotUnits, {}, k_UnitChecks);
 
     Require(program.m_NonRootBodyChecks != nullptr, "snapshot check did not retain non-root body checks");
     Require(program.m_NonRootBodyChecks->m_StaticAssertReqs.size() == 1,
@@ -398,15 +400,15 @@ void CheckDeferredStaticAssertParity()
                 fullDiags[0].m_Message == "in call to 'entry' (through 'inner'): static_assert failed: boom",
             "full deferred static_assert diagnostic mismatch");
 
-    const auto fullMsg = fullDiags[0].m_Message;
+    const auto k_FullMsg = fullDiags[0].m_Message;
     unit.m_Source->m_Diagnostics.clear();
-    const std::vector<std::span<const ConcreteGenericCall>> dirtyCallLists{calls};
-    Require(CheckDirtyDeferredObligations(program, dirtyCallLists) == SemaBailKind::None,
+    const std::vector<std::span<const ConcreteGenericCall>> k_DirtyCallLists{k_Calls};
+    Require(CheckDirtyDeferredObligations(program, k_DirtyCallLists) == SemaBailKind::None,
             "dirty deferred static_assert check stopped unexpectedly");
 
     const auto& dirtyDiags = unit.m_Source->m_Diagnostics;
     Require(dirtyDiags.size() == 1 && dirtyDiags[0].m_Code == "E0835" && dirtyDiags[0].m_Span.m_Start == 7 &&
-                dirtyDiags[0].m_Message == fullMsg,
+                dirtyDiags[0].m_Message == k_FullMsg,
             "dirty deferred static_assert diagnostic did not match full check");
 }
 } // namespace

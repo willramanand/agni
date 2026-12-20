@@ -17,7 +17,7 @@
 #include "ir/sink.h"
 #include "target/ObjectFormat.hpp"
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 
 // The textual IR, byte for byte what lowering printed before the Sink existed.
 // A Ref points at the operand's spelling (`%v3`, `@.msg0`, `42`); named
@@ -163,6 +163,6 @@ class TextSink final : public Sink {
   uint64_t temporary = 0;
 };
 
-}  // namespace Agni::lowering
+}  // namespace Agni::Lowering
 
 #endif  // AGNI_SRC_IR_TEXT_SINK_H_

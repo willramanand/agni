@@ -36,7 +36,7 @@ void CheckEligibility() {
                             bool compare = false) {
     return Agni::FastX64Eligible(target, opt, options, unit, ir, lto, compare);
   };
-  const Agni::lowering::ErrorTraceScope disabled(false);
+  const Agni::Lowering::ErrorTraceScope disabled(false);
   int accepted = 0;
   for (const auto& target : Agni::target_descriptions()) {
     const std::string_view name(target.name);
@@ -75,7 +75,7 @@ void CheckEligibility() {
     options.abi_symbol = "abi";
     Require(!eligible(target), "ABI symbol");
     options.abi_symbol.clear();
-    const Agni::lowering::ErrorTraceScope enabled(true);
+    const Agni::Lowering::ErrorTraceScope enabled(true);
     Require(!eligible(target), "error traces");
   }
   Require(accepted == 2, "expected both supported x64 targets");
@@ -83,8 +83,8 @@ void CheckEligibility() {
 
 void CheckCallingConventions() {
   namespace x64 = Agni::x64;
-  Agni::lowering::IrTypes types;
-  Agni::lowering::Callee call;
+  Agni::Lowering::IrTypes types;
+  Agni::Lowering::Callee call;
   call.result = types.integer(128);
   const auto result_res = x64::PlanReturnAbi(types, call);
   Require(result_res.has_value(), result_res ? "" : result_res.error());
@@ -128,10 +128,10 @@ void CheckCallingConventions() {
 }
 
 void CheckUnsupportedSignatures() {
-  Agni::lowering::IrTypes types;
-  const auto rejected = [&](Agni::lowering::IrType type,
+  Agni::Lowering::IrTypes types;
+  const auto rejected = [&](Agni::Lowering::IrType type,
                             std::string_view reason) {
-    Agni::lowering::Callee call;
+    Agni::Lowering::Callee call;
     call.result = types.i32();
     call.params = {type};
     const auto res = Agni::x64::PlanReturnAbi(types, call);

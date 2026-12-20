@@ -413,7 +413,7 @@ std::shared_ptr<Analysis> AnalyzeOnce(
         result->origins =
             unit_origins(program, overlays);  // right after the reads
         program.m_Resolutions = &result->index;
-        check(program, false);
+        Check(program, false);
         if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
           return nullptr;
         }

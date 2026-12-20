@@ -9,7 +9,8 @@
 #include "model/StorageLayout.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Source;
@@ -17,9 +18,10 @@ struct Type;
 
 // A speculative body reads shared measurements but publishes only here.
 // The worker owns this cache until its check completes.
-struct WorkerLayouts {
-  StringUnorderedMap<StorageLayout> layouts;
-  StringUnorderedMap<size_t> depths;
+struct WorkerLayouts
+{
+    StringUnorderedMap<StorageLayout> m_Layouts;
+    StringUnorderedMap<size_t> m_Depths;
 };
 
 using MeasuredLayout = std::pair<StorageLayout, size_t>;
@@ -30,8 +32,7 @@ using MeasuredLayout = std::pair<StorageLayout, size_t>;
 // way. Owning indirection breaks recursion (`active` holds the types being
 // measured).
 
-MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
-                             std::set<std::string>& active, const Type& type,
-                             Source& source, Span span);
+auto MeasureLayout(Program& program, WorkerLayouts* worker, std::set<std::string>& active, const Type& type,
+                   Source& source, Span span) -> MeasuredLayout;
 
-}  // namespace Agni
+} // namespace Agni

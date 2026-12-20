@@ -12,7 +12,7 @@
 #include "ir/sink.h"
 #include "model/Function.hpp"
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 namespace {
 bool integer(IrType type) { return type->kind == IrTypeNode::Int; }
 bool floating(IrType type) {
@@ -31,7 +31,7 @@ unsigned float_rank(IrType type) {
 IrType lane_of(IrType type) {
   return type->kind == IrTypeNode::Vector ? type->element : type;
 }
-bool integer_lanes(IrType type) { return lowering::integer(lane_of(type)); }
+bool integer_lanes(IrType type) { return Lowering::integer(lane_of(type)); }
 bool floating_lanes(IrType type) { return floating(lane_of(type)); }
 // Same vector shape (lane count) on both sides of a lane-wise cast, or both
 // scalars.
@@ -331,7 +331,7 @@ Value FunctionBuilder::integer(IrType type, const std::string& digits) {
     types.fail_null_type();
     return {};
   }
-  if (!lowering::integer(type)) {
+  if (!Lowering::integer(type)) {
     mismatch("integer constant", "an integer type", type);
     return {};
   }
@@ -345,7 +345,7 @@ Value FunctionBuilder::floating_constant(IrType type, const std::string& bits) {
     types.fail_null_type();
     return {};
   }
-  if (!lowering::floating(type)) {
+  if (!Lowering::floating(type)) {
     mismatch("floating constant", "float or double", type);
     return {};
   }
@@ -496,20 +496,20 @@ Value FunctionBuilder::cast(CastOp op, const Value& value, IrType to) {
   switch (op) {
     case CastOp::Sext:
     case CastOp::Zext:
-      ok = lowering::integer(from) && lowering::integer(to) &&
+      ok = Lowering::integer(from) && Lowering::integer(to) &&
            from->bits < to->bits;
       break;
     case CastOp::Trunc:
-      ok = lowering::integer(from) && lowering::integer(to) &&
+      ok = Lowering::integer(from) && Lowering::integer(to) &&
            from->bits > to->bits;
       break;
     case CastOp::SIToFP:
     case CastOp::UIToFP:
-      ok = lowering::integer(from) && floating(to);
+      ok = Lowering::integer(from) && floating(to);
       break;
     case CastOp::FPToSI:
     case CastOp::FPToUI:
-      ok = floating(from) && lowering::integer(to);
+      ok = floating(from) && Lowering::integer(to);
       break;
     case CastOp::FPTrunc:
       ok = floating(from) && floating(to) && float_rank(from) > float_rank(to);
@@ -518,7 +518,7 @@ Value FunctionBuilder::cast(CastOp op, const Value& value, IrType to) {
       ok = floating(from) && floating(to) && float_rank(from) < float_rank(to);
       break;
     case CastOp::PtrToInt:
-      ok = from->kind == IrTypeNode::Ptr && lowering::integer(to);
+      ok = from->kind == IrTypeNode::Ptr && Lowering::integer(to);
       break;
     case CastOp::PtrToAddr:
       // The address type of addrspace 0 is i64 (the only data layout Agni
@@ -526,12 +526,12 @@ Value FunctionBuilder::cast(CastOp op, const Value& value, IrType to) {
       ok = from->kind == IrTypeNode::Ptr && to == types.i64();
       break;
     case CastOp::IntToPtr:
-      ok = lowering::integer(from) && to->kind == IrTypeNode::Ptr;
+      ok = Lowering::integer(from) && to->kind == IrTypeNode::Ptr;
       break;
     case CastOp::Bitcast: {
       const auto bits = [](IrType t) -> uint64_t {
         const auto lane = lane_of(t);
-        const uint64_t width = lowering::integer(lane)            ? lane->bits
+        const uint64_t width = Lowering::integer(lane)            ? lane->bits
                                : lane->kind == IrTypeNode::Double ? 64
                                : lane->kind == IrTypeNode::Float  ? 32
                                : floating(lane)                   ? 16
@@ -795,7 +795,7 @@ void FunctionBuilder::switch_(
     types.fail_null_type();
     return;
   }
-  if (!lowering::integer(value.type)) {
+  if (!Lowering::integer(value.type)) {
     mismatch("switch", "an integer type", value.type);
     return;
   }
@@ -982,4 +982,4 @@ std::optional<Value> FunctionBuilder::call_through(
   }
   return Value{callee.result, ref};
 }
-}  // namespace Agni::lowering
+}  // namespace Agni::Lowering

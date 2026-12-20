@@ -199,9 +199,9 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
     }
   } else if (root && diagnostic.m_Facts &&
              (diagnostic.m_Facts->m_Rule ==
-                  diagnostic_rules::missing_unsafe.name ||
+                  DiagnosticRules::missing_unsafe.name ||
               diagnostic.m_Facts->m_Rule ==
-                  diagnostic_rules::missing_storage_unsafe.name) &&
+                  DiagnosticRules::missing_storage_unsafe.name) &&
              source.m_Text == document.text) {
     const auto found = FindStmtInModule(root->m_Module, span, text);
     if (!found || !found->stmt || !found->function ||
@@ -232,7 +232,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
               UnsafeWrapEdits(text, stmt_span), false);
   } else if (diagnostic.m_Facts && root &&
              diagnostic.m_Facts->m_Rule ==
-                 diagnostic_rules::ambiguous_function.name) {
+                 DiagnosticRules::ambiguous_function.name) {
     for (const auto& function : root->m_Module.m_Functions) {
       if (function.m_Span.m_Start != span.m_Start ||
           function.m_Span.m_End != span.m_End || !function.m_Body ||

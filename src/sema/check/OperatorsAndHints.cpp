@@ -14,14 +14,16 @@
 #include <utility>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 
-bool Checker::user_operand(const Type& t) const {
+auto Checker::UserOperand(const Type& t) const -> bool
+{
     // D780: the StringView lang item keeps its built-in text operators (`+` fold, slicing).
     // A scalar name is reserved (E0101), so it skips the two program-wide map lookups (P2 a2:
     // every `i32 + i32` paid them, a cache-missing walk that grows with the program).
     return t.m_Form == Type::Form::Named && !t.Bits() && !t.StringView() &&
-           (program.m_Structures->contains(t.m_Name) || program.m_Enumerations->contains(t.m_Name));
+           (m_Program.m_Structures->contains(t.m_Name) || m_Program.m_Enumerations->contains(t.m_Name));
 }
 // A Binary / Unary whose left (only) operand is a user struct / enum becomes a call of its
 // std::ops conformance method (`a * b` -> `Vec3.Mul<f32>.mul(a, b)`): the left type selects
@@ -30,67 +32,82 @@ bool Checker::user_operand(const Type& t) const {
 // Search visible statement methods even when a private implementation was
 // rejected before registration, so the call retains its E0111 diagnostic.
 // Compare the resolved interface, including aliases and re-exports.
-std::vector<Function*> Checker::statement_operator_methods(const Type& left, const Interface* interface,
-                                                  std::string_view method, const E& operand,
-                                                  Span span) {
-    if (!interface) {
+auto Checker::StatementOperatorMethods(const Type& left, const Interface* interface, std::string_view method,
+                                       const E& operand, Span span) -> std::vector<Function*>
+{
+    if (!interface)
+    {
         return {};
     }
-    const bool floating = IsFloatingLiteral(operand);
-    const bool integral = !floating && operand->m_Kind == Expr::Kind::Integer &&
-                          operand->m_Literal == Expr::Literal::Number;
-    const auto& homes = reexport_homes();
+    const bool k_Floating = IsFloatingLiteral(operand);
+    const bool k_Integral =
+        !k_Floating && operand->m_Kind == Expr::Kind::Integer && operand->m_Literal == Expr::Literal::Number;
+    const auto& homes = ReexportHomes();
     std::vector<Function*> found;
-    const auto* ci = program.m_CheckIndex ? program.m_CheckIndex->BodyDeclarations() : nullptr;
-    for (auto* home : homes) {
-        auto visit_fn = [&](Function& g) {
+    const auto* ci = m_Program.m_CheckIndex ? m_Program.m_CheckIndex->BodyDeclarations() : nullptr;
+    for (auto* home : homes)
+    {
+        auto visitFn = [&](Function& g)
+        {
             // An untyped literal left operand (`2.0 * v`) takes any scalar of its kind.
-            const bool fits = g.m_MethodType && (*g.m_MethodType == left ||
-                                                (floating && g.m_MethodType->Floating()) ||
-                                                (integral && g.m_MethodType->Integer()));
-            if (!g.m_ConformanceStatement || !fits || g.m_Parameters.size() != 2) {
+            const bool k_Fits =
+                g.m_MethodType && (*g.m_MethodType == left || (k_Floating && g.m_MethodType->Floating()) ||
+                                   (k_Integral && g.m_MethodType->Integer()));
+            if (!g.m_ConformanceStatement || !k_Fits || g.m_Parameters.size() != 2)
+            {
                 return;
             }
-            auto* owner = FindDeclaringUnit(program, *home);
-            const auto implements = [&](size_t index) {
-                if (!owner || index >= home->m_StatementRecords.size()) {
+            auto* owner = FindDeclaringUnit(m_Program, *home);
+            const auto k_Implements = [&](size_t index)
+            {
+                if (!owner || index >= home->m_StatementRecords.size())
+                {
                     return false;
                 }
                 const auto& written = home->m_StatementRecords[index].m_InterfaceType;
-                return FindWrittenInterface(program, *owner, written) == interface;
+                return FindWrittenInterface(m_Program, *owner, written) == interface;
             };
-            if ((implements(*g.m_ConformanceStatement) ||
-                 std::ranges::any_of(g.m_AlsoImplements, implements)) &&
-                std::ranges::find(found, &g) == found.end()) {
+            if ((k_Implements(*g.m_ConformanceStatement) || std::ranges::any_of(g.m_AlsoImplements, k_Implements)) &&
+                std::ranges::find(found, &g) == found.end())
+            {
                 // As impl_method: a private statement method of another module is E0111,
                 // a poisoned one silences the call (D201).
-                if (home != &module && !g.m_PublicSymbol) {
-                    fail_nonthrowing(s, "E0111",
-                                     "method '" + g.m_Name + "' is private to module " + home->m_Name,
-                                     span);
+                if (home != &m_Module && !g.m_PublicSymbol)
+                {
+                    FailNonthrowing(m_S, "E0111", "method '" + g.m_Name + "' is private to module " + home->m_Name,
+                                    span);
                     return;
                 }
-                note_import_use(home);
-                if (Function* target = usable(&g)) {
+                NoteImportUse(home);
+                if (Function* target = Usable(&g))
+                {
                     found.push_back(target);
                 }
             }
         };
-        if (ci) {
-            for (Function* g : ci->ImplementationsNamed(home, method)) {
-                if (DeclarationIndex::IsDeclaredFunction(*home, g)) {
-                    visit_fn(*g);
-                    if (aborted()) {
+        if (ci)
+        {
+            for (Function* g : ci->ImplementationsNamed(home, method))
+            {
+                if (DeclarationIndex::IsDeclaredFunction(*home, g))
+                {
+                    visitFn(*g);
+                    if (Aborted())
+                    {
                         return {};
                     }
                 }
             }
-        } else {
-            for (auto& g : home->m_Functions) {
-                if (g.m_ConformanceStatement &&
-                    std::string_view(g.m_Name).substr(g.m_Name.rfind('.') + 1) == method) {
-                    visit_fn(g);
-                    if (aborted()) {
+        }
+        else
+        {
+            for (auto& g : home->m_Functions)
+            {
+                if (g.m_ConformanceStatement && std::string_view(g.m_Name).substr(g.m_Name.rfind('.') + 1) == method)
+                {
+                    visitFn(g);
+                    if (Aborted())
+                    {
                         return {};
                     }
                 }
@@ -100,17 +117,20 @@ std::vector<Function*> Checker::statement_operator_methods(const Type& left, con
     return found;
 }
 // L-6 (D1045): the element enum `E` of an expected `std::flags::Flags<E>`, else null.
-const Type* Checker::flags_element(const Type& type) const {
-    if (type.m_Form != Type::Form::Named) {
+auto Checker::FlagsElement(const Type& type) const -> const Type*
+{
+    if (type.m_Form != Type::Form::Named)
+    {
         return nullptr;
     }
-    const auto found = program.m_Structures->find(type.m_Name);
-    if (found == program.m_Structures->end()) {
+    const auto k_Found = m_Program.m_Structures->find(type.m_Name);
+    if (k_Found == m_Program.m_Structures->end())
+    {
         return nullptr;
     }
-    const Structure& structure = *found->second;
-    if (!program.IsLangItem(LangItem::Flags, &structure) ||
-        structure.m_InstanceArgs.size() != 1) {
+    const Structure& structure = *k_Found->second;
+    if (!m_Program.IsLangItem(LangItem::Flags, &structure) || structure.m_InstanceArgs.size() != 1)
+    {
         return nullptr;
     }
     return &structure.m_InstanceArgs[0];
@@ -118,53 +138,62 @@ const Type* Checker::flags_element(const Type& type) const {
 // L-6 (D1045, D1046): where a `Flags<E>` is expected, the variant literal `.v` / `E.v` of
 // a fieldless enum `E` is the one-bit set `{ bits: 1 << index }` (index = declaration
 // order, at most 32 variants). The node becomes that initializer; false = not a flags use.
-bool Checker::flag_literal(E& e, const Type& expected) {
-    const Type* element = flags_element(expected);
-    if (!element) {
+auto Checker::FlagLiteral(E& e, const Type& expected) -> bool
+{
+    const Type* element = FlagsElement(expected);
+    if (!element)
+    {
         return false;
     }
-    const auto variant = variant_named(e->m_Text, e->m_Span, *element, e.Get());
-    if (aborted() || !variant || variant->first->m_Type != *element) {
+    const auto k_Variant = VariantNamed(e->m_Text, e->m_Span, *element, e.Get());
+    if (Aborted() || !k_Variant || k_Variant->first->m_Type != *element)
+    {
         return false; // not a variant of E: the ordinary path reports it
     }
-    const Enumeration& enumeration = *variant->first;
+    const Enumeration& enumeration = *k_Variant->first;
     // A bad element enum is reported once per enum (not per literal x variant); the
     // literal then becomes the empty set so no shift by >= 64 is ever computed.
-    const auto payload = std::ranges::find_if(enumeration.m_Variants,
-                                              [](const auto& v) { return !v.m_Fields.empty(); });
-    const bool backed = enumeration.HasBackingInt();
-    const bool too_many = enumeration.m_Variants.size() > 32;
-    const bool bad = backed || payload != enumeration.m_Variants.end() || too_many;
-    if (bad && flag_enums_reported.insert(&enumeration).second) {
-        if (backed) {
-            fail_nonthrowing(s, "E0102",
-                             "Flags<" + display_type(*element) +
-                                 "> requires an unbacked fieldless enum; '" + enumeration.m_Name +
-                                 "' has explicit backing type '" +
-                                 display_type(*enumeration.m_ReprType) + "'",
-                             e->m_Span);
+    const auto k_Payload = std::ranges::find_if(enumeration.m_Variants,
+                                                [](const auto& v)
+                                                {
+                                                    return !v.m_Fields.empty();
+                                                });
+    const bool k_Backed = enumeration.HasBackingInt();
+    const bool k_TooMany = enumeration.m_Variants.size() > 32;
+    const bool k_Bad = k_Backed || k_Payload != enumeration.m_Variants.end() || k_TooMany;
+    if (k_Bad && m_FlagEnumsReported.insert(&enumeration).second)
+    {
+        if (k_Backed)
+        {
+            FailNonthrowing(m_S, "E0102",
+                            "Flags<" + DisplayType(*element) + "> requires an unbacked fieldless enum; '" +
+                                enumeration.m_Name + "' has explicit backing type '" +
+                                DisplayType(*enumeration.m_ReprType) + "'",
+                            e->m_Span);
             return false;
-        } else if (payload != enumeration.m_Variants.end()) {
-            fail_nonthrowing(s, "E0102",
-                             "Flags<" + display_type(*element) +
-                                 "> needs a fieldless enum; variant '" + payload->m_Name +
-                                 "' has a payload",
-                             e->m_Span);
+        }
+        if (k_Payload != enumeration.m_Variants.end())
+        {
+            FailNonthrowing(m_S, "E0102",
+                            "Flags<" + DisplayType(*element) + "> needs a fieldless enum; variant '" +
+                                k_Payload->m_Name + "' has a payload",
+                            e->m_Span);
             return false;
-        } else {
-            fail_nonthrowing(s, "E0102",
-                             "Flags<" + display_type(*element) + "> holds at most 32 variants; " +
-                                 display_type(*element) + " has " +
-                                 std::to_string(enumeration.m_Variants.size()),
-                             e->m_Span);
+        }
+        else
+        {
+            FailNonthrowing(m_S, "E0102",
+                            "Flags<" + DisplayType(*element) + "> holds at most 32 variants; " + DisplayType(*element) +
+                                " has " + std::to_string(enumeration.m_Variants.size()),
+                            e->m_Span);
             return false;
         }
     }
-    links_.IndexVariant(e->m_Text, e->m_Span, enumeration, variant->second);
-    auto bits = make_expr();
+    m_Links.IndexVariant(e->m_Text, e->m_Span, enumeration, k_Variant->second);
+    auto bits = MakeExpr();
     bits->m_Kind = Expr::Kind::Integer;
     bits->m_Literal = Expr::Literal::Number;
-    bits->m_Text = bad ? "0" : std::to_string(uint64_t{1} << variant->second);
+    bits->m_Text = k_Bad ? "0" : std::to_string(uint64_t{1} << k_Variant->second);
     bits->m_Span = e->m_Span;
     e->m_Kind = Expr::Kind::Initializer;
     e->m_Text.clear();
@@ -172,150 +201,173 @@ bool Checker::flag_literal(E& e, const Type& expected) {
     e->m_FieldIndices.clear();
     e->m_Args.clear();
     e->m_Args.push_back(std::move(bits));
-    expression(e, expected);
-    if (aborted()) {
-        return false;
-    }
-    return true;
+    Expression(e, expected);
+    return !Aborted();
 }
-std::optional<std::pair<LangItem, std::string_view>>
-Checker::operator_interface_method(std::string_view op, bool is_unary, bool allow_comparison) {
-    if (is_unary) {
-        if (op == "-") {
+auto Checker::OperatorInterfaceMethod(std::string_view op, bool isUnary, bool allowComparison)
+    -> std::optional<std::pair<LangItem, std::string_view>>
+{
+    if (isUnary)
+    {
+        if (op == "-")
+        {
             return std::pair<LangItem, std::string_view>{LangItem::Neg, "neg"};
         }
-        if (op == "~") {
+        if (op == "~")
+        {
             return std::pair<LangItem, std::string_view>{LangItem::BitNot, "bitnot"};
         }
         return std::nullopt;
     }
-    static constexpr std::array<
-        std::pair<std::string_view, std::pair<LangItem, std::string_view>>, 16>
-        table{{{"+", {LangItem::Add, "add"}},
-               {"-", {LangItem::Sub, "sub"}},
-               {"*", {LangItem::Mul, "mul"}},
-               {"/", {LangItem::Div, "div"}},
-               {"%", {LangItem::Rem, "rem"}},
-               {"&", {LangItem::BitAnd, "bitand"}},
-               {"|", {LangItem::BitOr, "bitor"}},
-               {"^", {LangItem::BitXor, "bitxor"}},
-               {"<<", {LangItem::Shl, "shl"}},
-               {">>", {LangItem::Shr, "shr"}},
-               {"==", {LangItem::Eq, "eq"}},
-               {"!=", {LangItem::Eq, "eq"}},
-               {"<", {LangItem::Order, "compare"}},
-               {"<=", {LangItem::Order, "compare"}},
-               {">", {LangItem::Order, "compare"}},
-               {">=", {LangItem::Order, "compare"}}}};
-    const size_t limit = allow_comparison ? table.size() : 10;
-    for (size_t i = 0; i < limit; ++i) {
-        if (table[i].first == op) {
-            return table[i].second;
+    static constexpr std::array<std::pair<std::string_view, std::pair<LangItem, std::string_view>>, 16> k_Table{
+        {{"+", {LangItem::Add, "add"}},
+         {"-", {LangItem::Sub, "sub"}},
+         {"*", {LangItem::Mul, "mul"}},
+         {"/", {LangItem::Div, "div"}},
+         {"%", {LangItem::Rem, "rem"}},
+         {"&", {LangItem::BitAnd, "bitand"}},
+         {"|", {LangItem::BitOr, "bitor"}},
+         {"^", {LangItem::BitXor, "bitxor"}},
+         {"<<", {LangItem::Shl, "shl"}},
+         {">>", {LangItem::Shr, "shr"}},
+         {"==", {LangItem::Eq, "eq"}},
+         {"!=", {LangItem::Eq, "eq"}},
+         {"<", {LangItem::Order, "compare"}},
+         {"<=", {LangItem::Order, "compare"}},
+         {">", {LangItem::Order, "compare"}},
+         {">=", {LangItem::Order, "compare"}}}};
+    const size_t k_Limit = allowComparison ? k_Table.size() : 10;
+    for (size_t i = 0; i < k_Limit; ++i)
+    {
+        if (k_Table[i].first == op)
+        {
+            return k_Table[i].second;
         }
     }
     return std::nullopt;
 }
-bool Checker::operator_call(E& e, ExpectedType expected) {
-    const bool is_unary = e->m_Kind == Expr::Kind::Unary;
+auto Checker::OperatorCall(E& e, ExpectedType expected) -> bool
+{
+    const bool k_IsUnary = e->m_Kind == Expr::Kind::Unary;
     // L-6 (D1045): `.a | .b` (or `E.a | E.b`) where a `Flags<E>` is expected: the left
     // variant literal is a one-bit set, so the operator is the set's (no hint: `.a` alone
     // has no type).
-    const Type* flag_element = !is_unary && expected ? flags_element(*expected) : nullptr;
-    bool flag_left =
-        flag_element && e->m_Args[0]->m_Kind == Expr::Kind::Variant && e->m_Args[0]->m_Args.empty();
-    auto left = flag_left ? std::optional<Type>(*expected) : hint(e->m_Args[0]);
-    if (aborted()) {
+    const Type* flagElement = !k_IsUnary && expected ? FlagsElement(*expected) : nullptr;
+    bool flagLeft = flagElement && e->m_Args[0]->m_Kind == Expr::Kind::Variant && e->m_Args[0]->m_Args.empty();
+    auto left = flagLeft ? std::optional<Type>(*expected) : Hint(e->m_Args[0]);
+    if (Aborted())
+    {
         return false;
     }
-    if (flag_element && left && *left == *flag_element) {
-        flag_left = true; // `E.a | ..`: checked as the one-bit set too
+    if (flagElement && left && *left == *flagElement)
+    {
+        flagLeft = true; // `E.a | ..`: checked as the one-bit set too
         left = *expected;
     }
     // RF2.d.6 (Rhift F-031): `.a | .b | .c` = `(.a | .b) | .c`; the untyped left chain
     // checks as the expected set too (its own left variant then does).
-    if (flag_element && !left && e->m_Args[0]->m_Kind == Expr::Kind::Binary) {
-        flag_left = true;
+    if (flagElement && !left && e->m_Args[0]->m_Kind == Expr::Kind::Binary)
+    {
+        flagLeft = true;
         left = *expected;
     }
     // A borrowed operand (`a: &V`, `a == b`) selects the conformances of the pointee;
     // `receiver` re-borrows / copies it out of the reference.
-    while (left && left->Reference()) {
+    while (left && left->Reference())
+    {
         left = *left->m_Element;
     }
     // H3.1c (D706): a `distinct D: T` keeps its built-in `==` / `!=` (and refusal of every
     // other operator) through `distinct_compare`; it never dispatches to std::ops.
     // c7 slice 3: a type parameter (`a + b`, a: T) dispatches through its bounds; the
     // instance turns a scalar receiver back into the built-in operator (instances.cpp).
-    const bool parameter = left && left->m_Form == Type::Form::Parameter;
+    const bool k_Parameter = left && left->m_Form == Type::Form::Parameter;
     // c7 slice 3: a scalar left operand with a user-type right one (`2.0 * v`) dispatches to
     // the scalar's statement conformance `f32 impl ops::Mul<V>;` (D735).
-    if (!left && !is_unary &&
+    if (!left && !k_IsUnary &&
         (IsFloatingLiteral(e->m_Args[0]) ||
-         (e->m_Args[0]->m_Kind == Expr::Kind::Integer && e->m_Args[0]->m_Literal == Expr::Literal::Number))) {
+         (e->m_Args[0]->m_Kind == Expr::Kind::Integer && e->m_Args[0]->m_Literal == Expr::Literal::Number)))
+    {
         left = Type{IsFloatingLiteral(e->m_Args[0]) ? "f64" : "i32"}; // an untyped literal
     }
-    const std::string_view text = e->m_Text;
-    const bool comparison = text == "==" || text == "!=" || text == "<" || text == "<=" ||
-                            text == ">" || text == ">="; // Eq / Order take no Rhs
-    const bool scalar_left =
-        !is_unary && !comparison && left && !parameter && left->m_Form == Type::Form::Named &&
-        (left->Numeric() || left->m_Name == "bool" || left->Character()) && [&] {
-            auto right = hint(e->m_Args[1]);
-            if (aborted()) {
-                return false;
-            }
-            while (right && right->Reference()) {
-                right = *right->m_Element;
-            }
-            return right && user_operand(*right) && !DistinctStructure(program, *right);
-        }();
-    if (aborted()) {
+    const std::string_view k_Text = e->m_Text;
+    const bool k_Comparison = k_Text == "==" || k_Text == "!=" || k_Text == "<" || k_Text == "<=" || k_Text == ">" ||
+                              k_Text == ">="; // Eq / Order take no Rhs
+    const bool k_ScalarLeft = !k_IsUnary && !k_Comparison && left && !k_Parameter &&
+                              left->m_Form == Type::Form::Named &&
+                              (left->Numeric() || left->m_Name == "bool" || left->Character()) && [&]
+    {
+        auto right = Hint(e->m_Args[1]);
+        if (Aborted())
+        {
+            return false;
+        }
+        while (right && right->Reference())
+        {
+            right = *right->m_Element;
+        }
+        return right && UserOperand(*right) && !DistinctStructure(m_Program, *right);
+    }();
+    if (Aborted())
+    {
         return false;
     }
-    const bool sv_eq = !is_unary && (text == "==" || text == "!=") && left &&
-                       left->StringView() && program.LangInterface(LangItem::Eq) != nullptr;
-    if (!left || (!parameter && !scalar_left && !sv_eq && !user_operand(*left)) ||
-        DistinctStructure(program, *left) ||
-        ((text == "==" || text == "!=") && BackedEnumeration(program, *left))) {
+    const bool k_SvEq = !k_IsUnary && (k_Text == "==" || k_Text == "!=") && left && left->StringView() &&
+                        m_Program.LangInterface(LangItem::Eq) != nullptr;
+    if (!left || (!k_Parameter && !k_ScalarLeft && !k_SvEq && !UserOperand(*left)) ||
+        DistinctStructure(m_Program, *left) ||
+        ((k_Text == "==" || k_Text == "!=") && BackedEnumeration(m_Program, *left)))
+    {
         return false;
     }
-    const std::string op = e->m_Text;
-    const auto entry = operator_interface_method(op, is_unary, true);
-    if (!entry) {
-        fail_nonthrowing(s, "E0102",
-                         "operator '" + op + "' cannot be overloaded (spec 11 Operators); " +
-                             display_type(*left) + " has no built-in '" + op + "'",
-                         e->m_Span);
+    const std::string k_Op = e->m_Text;
+    const auto k_Entry = OperatorInterfaceMethod(k_Op, k_IsUnary, true);
+    if (!k_Entry)
+    {
+        FailNonthrowing(m_S, "E0102",
+                        "operator '" + k_Op + "' cannot be overloaded (spec 11 Operators); " + DisplayType(*left) +
+                            " has no built-in '" + k_Op + "'",
+                        e->m_Span);
         return false;
     }
-    const auto [role, method] = *entry;
-    const auto interface_name = LangItemSpec(role).Name();
-    const Interface* interface = program.LangInterface(role);
-    const auto key = ConformanceKey(program, *left);
+    const auto [k_Role, k_Method] = *k_Entry;
+    const auto k_InterfaceName = LangItemSpec(k_Role).Name();
+    const Interface* interface = m_Program.LangInterface(k_Role);
+    const auto k_Key = ConformanceKey(m_Program, *left);
     std::vector<Function*> candidates;
-    if (parameter) {
-        if (interface && SatisfiesInterface(program, *left, interface)) {
-            Function* bm = bound_method(*left, std::string(method), e->m_Span);
-            if (aborted()) {
+    if (k_Parameter)
+    {
+        if (interface && SatisfiesInterface(m_Program, *left, interface))
+        {
+            Function* bm = BoundMethod(*left, std::string(k_Method), e->m_Span);
+            if (Aborted())
+            {
                 return false;
             }
             candidates.push_back(bm);
         }
-    } else if (scalar_left) {
-        candidates = statement_operator_methods(*left, interface, method, e->m_Args[0], e->m_Span);
-        if (aborted()) {
+    }
+    else if (k_ScalarLeft)
+    {
+        candidates = StatementOperatorMethods(*left, interface, k_Method, e->m_Args[0], e->m_Span);
+        if (Aborted())
+        {
             return false;
         }
-    } else if (interface) {
-        const bool conditional = program.m_ConformanceConditions.contains({interface, key});
+    }
+    else if (interface)
+    {
+        const bool k_Conditional = m_Program.m_ConformanceConditions.contains({interface, k_Key});
         bool excluded = false;
-        for (auto it = program.m_ConformanceMethods.lower_bound({interface, key, "", ""});
-             it != program.m_ConformanceMethods.end() && std::get<0>(it->first) == interface &&
-             std::get<1>(it->first) == key;
-             ++it) {
-            if (std::get<3>(it->first) == method) {
-                if (conditional &&
-                    !SatisfiesInterface(program, *left, interface, &std::get<2>(it->first))) {
+        for (auto it = m_Program.m_ConformanceMethods.lower_bound({interface, k_Key, "", ""});
+             it != m_Program.m_ConformanceMethods.end() && std::get<0>(it->first) == interface &&
+             std::get<1>(it->first) == k_Key;
+             ++it)
+        {
+            if (std::get<3>(it->first) == k_Method)
+            {
+                if (k_Conditional && !SatisfiesInterface(m_Program, *left, interface, &std::get<2>(it->first)))
+                {
                     excluded = true;
                     continue;
                 }
@@ -324,377 +376,435 @@ bool Checker::operator_call(E& e, ExpectedType expected) {
         }
         // R5c.1 slice 3 (D-C294): a conditional conformance answers only the instances
         // meeting its head.
-        if (excluded && candidates.empty()) {
+        if (excluded && candidates.empty())
+        {
             std::string message = "operator '";
-            message += op;
+            message += k_Op;
             message += "' needs ";
-            message += display_type(*left);
+            message += DisplayType(*left);
             message += " to implement ops::";
-            message += interface_name;
+            message += k_InterfaceName;
             message += "; its conformance holds only when the type arguments meet its bounds";
-            fail_nonthrowing(s, "E0414", message, e->m_Span);
+            FailNonthrowing(m_S, "E0414", message, e->m_Span);
             return false;
         }
     }
-    const std::string what = "ops::" + std::string(interface_name);
-    if (candidates.empty()) {
-        fail_nonthrowing(s, "E0102",
-                         "operator '" + op + "' needs " + display_type(*left) + " to implement " +
-                             what + " (spec 11 Operators)",
-                         e->m_Span);
+    const std::string k_What = "ops::" + std::string(k_InterfaceName);
+    if (candidates.empty())
+    {
+        FailNonthrowing(m_S, "E0102",
+                        "operator '" + k_Op + "' needs " + DisplayType(*left) + " to implement " + k_What +
+                            " (spec 11 Operators)",
+                        e->m_Span);
         return false;
     }
     // Spec 11: concrete comparisons also require equality with Self (D732).
-    const bool ordering = role == LangItem::Order;
-    if (const Interface* eq = program.LangInterface(LangItem::Eq);
-        ordering && eq && !SatisfiesBound(program, *left, eq, {})) {
-        fail_nonthrowing(s, "E0102",
-                         display_type(*left) +
-                             " implements ops::Order but not ops::Eq; Order requires Eq"
-                             " (spec 11 Operators)",
-                         e->m_Span);
+    const bool k_Ordering = k_Role == LangItem::Order;
+    if (const Interface* eq = m_Program.LangInterface(LangItem::Eq);
+        k_Ordering && eq && !SatisfiesBound(m_Program, *left, eq, {}))
+    {
+        FailNonthrowing(m_S, "E0102",
+                        DisplayType(*left) + " implements ops::Order but not ops::Eq; Order requires Eq"
+                                             " (spec 11 Operators)",
+                        e->m_Span);
         return false;
     }
     Function* chosen = candidates.size() == 1 ? candidates[0] : nullptr;
-    if (!chosen) {
+    if (!chosen)
+    {
         // Several `Mul<A>` conformances: the right operand's type picks one; an untyped
         // literal picks the only integer / floating right operand type.
-        auto right = hint(e->m_Args[1]);
-        if (aborted()) {
+        auto right = Hint(e->m_Args[1]);
+        if (Aborted())
+        {
             return false;
         }
-        while (right && right->Reference()) {
+        while (right && right->Reference())
+        {
             right = *right->m_Element;
         }
-        const bool floating = IsFloatingLiteral(e->m_Args[1]);
-        const bool integral = !floating && e->m_Args[1]->m_Kind == Expr::Kind::Integer &&
-                              e->m_Args[1]->m_Literal == Expr::Literal::Number;
-        for (auto* f : candidates) {
+        const bool k_Floating = IsFloatingLiteral(e->m_Args[1]);
+        const bool k_Integral = !k_Floating && e->m_Args[1]->m_Kind == Expr::Kind::Integer &&
+                                e->m_Args[1]->m_Literal == Expr::Literal::Number;
+        for (auto* f : candidates)
+        {
             const Type& param = f->m_Parameters[1].m_Type;
             Type want = param.Reference() ? *param.m_Element : param;
-            if (role == LangItem::Eq && TypeMentionsParameter(want)) {
-                if (const auto* args = instance_parts(*left).second) {
-                    want = substitute_type_params(program, f->m_Generics, *args, want);
+            if (k_Role == LangItem::Eq && TypeMentionsParameter(want))
+            {
+                if (const auto* args = InstanceParts(*left).second)
+                {
+                    want = SubstituteTypeParams(m_Program, f->m_Generics, *args, want);
                 }
             }
-            const bool fits = right      ? *right == want
-                              : floating ? want.Floating()
-                              : integral ? want.Integer()
-                                         : false;
-            if (fits) {
-                if (chosen) {
-                    std::string message = "operator '" + op;
+            const bool k_Fits = right        ? *right == want
+                                : k_Floating ? want.Floating()
+                                : k_Integral ? want.Integer()
+                                             : false;
+            if (k_Fits)
+            {
+                if (chosen)
+                {
+                    std::string message = "operator '" + k_Op;
                     message += "': the right operand fits several ";
-                    message += what;
+                    message += k_What;
                     message += " conformances of ";
-                    message += display_type(*left);
+                    message += DisplayType(*left);
                     message += "; give it a type";
-                    fail_nonthrowing(s, "E0102", message, e->m_Args[1]->m_Span);
+                    FailNonthrowing(m_S, "E0102", message, e->m_Args[1]->m_Span);
                     return false;
                 }
                 chosen = f;
             }
         }
-        if (!chosen) {
-            fail_nonthrowing(s, "E0102",
-                             "operator '" + op + "': no " + what + " conformance of " +
-                                 display_type(*left) + " takes this right operand" +
-                                 (right ? " (" + display_type(*right) + ")" : std::string()),
-                             e->m_Args[1]->m_Span);
+        if (!chosen)
+        {
+            FailNonthrowing(m_S, "E0102",
+                            "operator '" + k_Op + "': no " + k_What + " conformance of " + DisplayType(*left) +
+                                " takes this right operand" +
+                                (right ? " (" + DisplayType(*right) + ")" : std::string()),
+                            e->m_Args[1]->m_Span);
             return false;
         }
     }
-    if (e->m_Args[0]->m_Kind == Expr::Kind::PlaceValue && !left->Copyable()) {
-        fail_nonthrowing(s, "E0102",
-                         "compound assignment '" + op + "=' needs a copyable " +
-                             display_type(*left) + " (spec 11 Operators); write `a = a " + op +
-                             " b`",
-                         e->m_Span);
+    if (e->m_Args[0]->m_Kind == Expr::Kind::PlaceValue && !left->Copyable())
+    {
+        FailNonthrowing(m_S, "E0102",
+                        "compound assignment '" + k_Op + "=' needs a copyable " + DisplayType(*left) +
+                            " (spec 11 Operators); write `a = a " + k_Op + " b`",
+                        e->m_Span);
         return false;
     }
-    auto call = make_expr();
+    auto call = MakeExpr();
     call->m_Kind = Expr::Kind::MethodCall;
-    call->m_Text = std::string(method);
+    call->m_Text = std::string(k_Method);
     call->m_Span = e->m_Span;
     call->m_Args = std::move(e->m_Args);
-    operator_methods[call.Get()] = chosen;
-    if (flag_left) {
-        flag_receivers[call.Get()] = *left;
+    m_OperatorMethods[call.Get()] = chosen;
+    if (flagLeft)
+    {
+        m_FlagReceivers[call.Get()] = *left;
     }
-    invalidate_hint(e.Get());
-    if (op == "!=") {
+    InvalidateHint(e.Get());
+    if (k_Op == "!=")
+    {
         e->m_Args.clear();
         e->m_Kind = Expr::Kind::Unary;
         e->m_Text = "!";
         e->m_Args.push_back(std::move(call));
-    } else if (ordering) {
+    }
+    else if (k_Ordering)
+    {
         // `a < b` = `a.compare(&b).is_lt()` (std::ops Ordering methods).
         e->m_Args.clear();
         e->m_Kind = Expr::Kind::MethodCall;
-        e->m_Text = op == "<" ? "is_lt" : op == "<=" ? "is_le" : op == ">" ? "is_gt" : "is_ge";
+        e->m_Text = k_Op == "<" ? "is_lt" : k_Op == "<=" ? "is_le" : k_Op == ">" ? "is_gt" : "is_ge";
         e->m_Args.push_back(std::move(call));
-    } else {
+    }
+    else
+    {
         e = std::move(call);
     }
-    expression_value(e, expected);
-    if (aborted()) {
-        return false;
-    }
-    return true;
+    ExpressionValue(e, expected);
+    return !Aborted();
 }
-Function* Checker::index_method(const Type& base, LangItem role, std::string_view method,
-                       const E& index) {
-    const Interface* interface = program.LangInterface(role);
-    if (!interface) {
+auto Checker::IndexMethod(const Type& base, LangItem role, std::string_view method, const E& index) -> Function*
+{
+    const Interface* interface = m_Program.LangInterface(role);
+    if (!interface)
+    {
         return nullptr;
     }
     std::vector<Function*> candidates;
-    if (base.m_Form == Type::Form::Parameter) {
-        if (SatisfiesInterface(program, base, interface)) {
-            Function* bm = bound_method(base, std::string(method), index->m_Span);
-            if (aborted()) {
+    if (base.m_Form == Type::Form::Parameter)
+    {
+        if (SatisfiesInterface(m_Program, base, interface))
+        {
+            Function* bm = BoundMethod(base, std::string(method), index->m_Span);
+            if (Aborted())
+            {
                 return nullptr;
             }
             candidates.push_back(bm);
         }
-    } else {
-        const auto key = ConformanceKey(program, base);
-        for (auto it = program.m_ConformanceMethods.lower_bound({interface, key, "", ""});
-             it != program.m_ConformanceMethods.end() && std::get<0>(it->first) == interface &&
-             std::get<1>(it->first) == key;
-             ++it) {
-            if (std::get<3>(it->first) == method) {
+    }
+    else
+    {
+        const auto k_Key = ConformanceKey(m_Program, base);
+        for (auto it = m_Program.m_ConformanceMethods.lower_bound({interface, k_Key, "", ""});
+             it != m_Program.m_ConformanceMethods.end() && std::get<0>(it->first) == interface &&
+             std::get<1>(it->first) == k_Key;
+             ++it)
+        {
+            if (std::get<3>(it->first) == method)
+            {
                 candidates.push_back(it->second.first);
             }
         }
     }
-    if (candidates.size() <= 1) {
+    if (candidates.size() <= 1)
+    {
         return candidates.empty() ? nullptr : candidates[0];
     }
     // `Index<usize>` + `Index<Key>`: the index operand's type picks; an untyped integer
     // literal picks `usize` (else the only integer Idx).
-    auto given = hint(index);
-    if (aborted()) {
+    auto given = Hint(index);
+    if (Aborted())
+    {
         return nullptr;
     }
     // `-1` is a unary minus over a literal: still a literal, and only a signed Idx takes it.
     const Expr* operand = index.Get();
-    const bool negated =
+    const bool k_Negated =
         operand->m_Kind == Expr::Kind::Unary && operand->m_Text == "-" && operand->m_Args.size() == 1;
-    if (negated) {
+    if (k_Negated)
+    {
         operand = operand->m_Args[0].Get();
     }
-    const bool literal =
+    const bool k_Literal =
         !given && operand->m_Kind == Expr::Kind::Integer && operand->m_Literal == Expr::Literal::Number;
     Function* chosen = nullptr;
     Function* widened = nullptr;
     Function* integral = nullptr;
-    for (auto* f : candidates) {
+    for (auto* f : candidates)
+    {
         const Type& want = f->m_Parameters[1].m_Type;
-        if (given && *given == want) {
+        if (given && *given == want)
+        {
             chosen = f;
         }
-        if (given && !widened && index_widens(*given, want)) {
+        if (given && !widened && IndexWidens(*given, want))
+        {
             widened = f;
         }
-        if (literal && want.Integer() && (!negated || want.SignedInt())) {
-            if (want.m_Name == (negated ? "isize" : "usize")) {
+        if (k_Literal && want.Integer() && (!k_Negated || want.SignedInt()))
+        {
+            if (want.m_Name == (k_Negated ? "isize" : "usize"))
+            {
                 chosen = f;
             }
             integral = integral ? integral : f;
         }
     }
-    if (!chosen && widened) {
+    if (!chosen && widened)
+    {
         chosen = widened;
     }
-    if (!chosen && literal) {
+    if (!chosen && k_Literal)
+    {
         chosen = integral;
     }
-    if (!chosen) {
-        fail_nonthrowing(s, "E0102",
-                         "indexing: no ops::" + interface->m_Name + " conformance of " +
-                             display_type(base) + " takes this index" +
-                             (given ? " (" + display_type(*given) + ")" : std::string()),
-                         index->m_Span);
+    if (!chosen)
+    {
+        FailNonthrowing(m_S, "E0102",
+                        "indexing: no ops::" + interface->m_Name + " conformance of " + DisplayType(base) +
+                            " takes this index" + (given ? " (" + DisplayType(*given) + ")" : std::string()),
+                        index->m_Span);
         return nullptr;
     }
     return chosen;
 }
-bool Checker::index_operator(E& e, const std::optional<Type>& expected) {
-    auto base = hint(e->m_Args[0]);
-    if (aborted()) {
+auto Checker::IndexOperator(E& e, const std::optional<Type>& expected) -> bool
+{
+    auto base = Hint(e->m_Args[0]);
+    if (Aborted())
+    {
         return false;
     }
-    if (!base && e->m_Args[0]->m_Kind != Expr::Kind::ArrayLiteral &&
-        e->m_Args[0]->m_Kind != Expr::Kind::ArrayRepeat && e->m_Args[0]->m_Kind != Expr::Kind::Null) {
+    if (!base && e->m_Args[0]->m_Kind != Expr::Kind::ArrayLiteral && e->m_Args[0]->m_Kind != Expr::Kind::ArrayRepeat &&
+        e->m_Args[0]->m_Kind != Expr::Kind::Null)
+    {
         {
-            const bool prev_unsized = allow_unsized;
-            allow_unsized = true;
-            PlaceMark operand{place_operands, e->m_Args[0].Get()};
-            expression(e->m_Args[0]);
-            allow_unsized = prev_unsized;
+            const bool k_PrevUnsized = m_AllowUnsized;
+            m_AllowUnsized = true;
+            PlaceMark operand{m_PlaceOperands, e->m_Args[0].Get()};
+            Expression(e->m_Args[0]);
+            m_AllowUnsized = k_PrevUnsized;
         }
-        if (aborted()) {
+        if (Aborted())
+        {
             return false;
         }
         e->m_Args[0]->m_Prechecked = true;
         base = e->m_Args[0]->m_Type;
     }
     Function* read = nullptr;
-    for (size_t deref_steps = 0;; ++deref_steps) {
-        while (base && (base->Reference() || base->m_Form == Type::Form::Owner)) {
+    for (size_t derefSteps = 0;; ++derefSteps)
+    {
+        while (base && (base->Reference() || base->m_Form == Type::Form::Owner))
+        {
             base = *base->m_Element;
         }
-        if (!base || (base->m_Form != Type::Form::Parameter &&
-                      (!user_operand(*base) || DistinctStructure(program, *base)))) {
+        if (!base ||
+            (base->m_Form != Type::Form::Parameter && (!UserOperand(*base) || DistinctStructure(m_Program, *base))))
+        {
             return false;
         }
-        read = index_method(*base, LangItem::Index, "index", e->m_Args[1]);
-        if (aborted()) {
+        read = IndexMethod(*base, LangItem::Index, "index", e->m_Args[1]);
+        if (Aborted())
+        {
             return false;
         }
-        if (read) {
+        if (read)
+        {
             break;
         }
-        if (deref_steps >= max_deref_steps ||
-            !lookup_deref_fn(*base, LangItem::Deref, "deref", e->m_Span)) {
-            if (aborted()) {
+        if (derefSteps >= k_MaxDerefSteps || !LookupDerefFn(*base, LangItem::Deref, "deref", e->m_Span))
+        {
+            if (Aborted())
+            {
                 return false;
             }
-            fail_nonthrowing(s, "E0102",
-                             "indexing needs " + display_type(*base) +
-                                 " to implement ops::Index (spec 11 Operators)",
-                             e->m_Span);
+            FailNonthrowing(m_S, "E0102",
+                            "indexing needs " + DisplayType(*base) + " to implement ops::Index (spec 11 Operators)",
+                            e->m_Span);
             return false;
         }
-        if (aborted()) {
+        if (Aborted())
+        {
             return false;
         }
-        if (!e->m_Args[0]->m_Prechecked) {
+        if (!e->m_Args[0]->m_Prechecked)
+        {
             {
-                const bool prev_unsized = allow_unsized;
-                allow_unsized = true;
-                PlaceMark operand{place_operands, e->m_Args[0].Get()};
-                expression(e->m_Args[0]);
-                allow_unsized = prev_unsized;
+                const bool k_PrevUnsized = m_AllowUnsized;
+                m_AllowUnsized = true;
+                PlaceMark operand{m_PlaceOperands, e->m_Args[0].Get()};
+                Expression(e->m_Args[0]);
+                m_AllowUnsized = k_PrevUnsized;
             }
-            if (aborted()) {
+            if (Aborted())
+            {
                 return false;
             }
             e->m_Args[0]->m_Prechecked = true;
         }
-        if (!try_deref_step(e->m_Args[0], e->m_Span)) {
+        if (!TryDerefStep(e->m_Args[0], e->m_Span))
+        {
             return false;
         }
         e->m_Args[0]->m_Prechecked = true;
         base = e->m_Args[0]->m_Type;
     }
-    Function* write = index_method(*base, LangItem::IndexMut, "index_mut", e->m_Args[1]);
-    if (aborted()) {
+    Function* write = IndexMethod(*base, LangItem::IndexMut, "index_mut", e->m_Args[1]);
+    if (Aborted())
+    {
         return false;
     }
-    if (write && base->m_Form != Type::Form::Parameter && read->m_Result.m_Element &&
-        write->m_Result.m_Element && *read->m_Result.m_Element != *write->m_Result.m_Element) {
-        fail_nonthrowing(
-            s, "E0102",
-            display_type(*base) + ": the ops::IndexMut Output must be the ops::Index one",
-            e->m_Span);
+    if (write && base->m_Form != Type::Form::Parameter && read->m_Result.m_Element && write->m_Result.m_Element &&
+        *read->m_Result.m_Element != *write->m_Result.m_Element)
+    {
+        FailNonthrowing(m_S, "E0102", DisplayType(*base) + ": the ops::IndexMut Output must be the ops::Index one",
+                        e->m_Span);
         return false;
     }
-    auto call = make_expr();
+    auto call = MakeExpr();
     call->m_Kind = Expr::Kind::MethodCall;
     call->m_Text = "index";
     call->m_Span = e->m_Span;
     call->m_Args = std::move(e->m_Args);
-    if (read->m_Parameters.size() == 2 && read->m_Parameters[1].m_Type == Type{"usize"}) {
-        check_index_operand(call->m_Args[1]);
-        if (aborted()) {
+    if (read->m_Parameters.size() == 2 && read->m_Parameters[1].m_Type == Type{"usize"})
+    {
+        CheckIndexOperand(call->m_Args[1]);
+        if (Aborted())
+        {
             return false;
         }
         call->m_Args[1]->m_Prechecked = true;
     }
-    operator_methods[call.Get()] = read;
+    m_OperatorMethods[call.Get()] = read;
     // The Index node itself becomes the Dereference, so place marks on it stay valid.
     e->m_Args.clear();
     e->m_Kind = Expr::Kind::Dereference;
     e->m_Args.push_back(std::move(call));
-    index_places[e.Get()] = write;
-    expression_value(e, expected);
-    if (aborted()) {
-        return false;
-    }
-    return true;
+    m_IndexPlaces[e.Get()] = write;
+    ExpressionValue(e, expected);
+    return !Aborted();
 }
 // A mutable use of `place` (assignment target, `&mut`, `&mut self` receiver): switch the
 // `*a.index(i)` it projects from (field / built-in element of it) to `*a.index_mut(i)`.
 // False when there is none or the base is not mutable (the caller reports E0104).
-bool Checker::mutable_index(Expr& place) {
+auto Checker::MutableIndex(Expr& place) -> bool
+{
     if ((place.m_Kind == Expr::Kind::Member || place.m_Kind == Expr::Kind::Index) && !place.m_Args.empty() &&
-        place.m_Args[0] && !place.m_Args[0]->m_Type.Reference()) {
-        if (!mutable_index(*place.m_Args[0])) {
+        place.m_Args[0] && !place.m_Args[0]->m_Type.Reference())
+    {
+        if (!MutableIndex(*place.m_Args[0]))
+        {
             return false;
         }
         place.m_MutablePlace = place.m_Args[0]->m_MutablePlace;
         return true;
     }
-    const auto found = index_places.find(&place);
-    if (found == index_places.end() || place.m_MutablePlace || place.m_Args.empty()) {
+    const auto k_Found = m_IndexPlaces.find(&place);
+    if (k_Found == m_IndexPlaces.end() || place.m_MutablePlace || place.m_Args.empty())
+    {
         return false;
     }
-    Function* write = found->second;
+    Function* write = k_Found->second;
     Expr& call = *place.m_Args[0];
-    const bool is_deref = call.m_Text == "deref";
-    if (!write) {
+    const bool k_IsDeref = call.m_Text == "deref";
+    if (!write)
+    {
         auto base = call.m_Args.empty() ? Type{} : call.m_Args[0]->m_Type;
-        while (base.Reference()) {
+        while (base.Reference())
+        {
             base = *base.m_Element;
         }
-        fail_nonthrowing(s, "E0104",
-                         is_deref ? ("this dereference needs mutable access: " + display_type(base) +
+        FailNonthrowing(m_S, "E0104",
+                        k_IsDeref ? ("this dereference needs mutable access: " + DisplayType(base) +
                                      " implements read-only deref without mutable deref")
-                                  : ("this `a[i]` needs mutable access: " + display_type(base) +
+                                  : ("this `a[i]` needs mutable access: " + DisplayType(base) +
                                      " implements ops::Index but not ops::IndexMut (spec 11 Operators)"),
-                         place.m_Span);
+                        place.m_Span);
         return false;
     }
-    if (call.m_Args.empty() || call.m_Args[0]->m_Kind != Expr::Kind::Borrow || call.m_Args[0]->m_Args.empty()) {
+    if (call.m_Args.empty() || call.m_Args[0]->m_Kind != Expr::Kind::Borrow || call.m_Args[0]->m_Args.empty())
+    {
         return false;
     }
     Expr& borrow = *call.m_Args[0];
     Expr& base = *borrow.m_Args[0];
-    if (!base.m_MutablePlace && !mutable_index(base)) {
+    if (!base.m_MutablePlace && !MutableIndex(base))
+    {
         return false;
     }
-    if (!base.m_MutablePlace) {
+    if (!base.m_MutablePlace)
+    {
         return false;
     }
     borrow.m_Text = "&mut";
     borrow.m_Type = Type::Compose(Type::Form::MutableReference, *borrow.m_Type.m_Element);
-    call.m_Text = is_deref ? "deref_mut" : "index_mut";
+    call.m_Text = k_IsDeref ? "deref_mut" : "index_mut";
     call.m_OperandsFirst = true;
     call.m_LinkName = write->m_LinkName;
     // HX1.4 (L324): conformance (E0413) gives index_mut exactly the owner's generics, so a
     // count unlike index's is a checker bug: raise it instead of linking the generic body.
-    if (call.m_InstanceCall && write->m_Generics.size() != call.m_InstanceCall->m_Args.size()) {
+    if (call.m_InstanceCall && write->m_Generics.size() != call.m_InstanceCall->m_Args.size())
+    {
         std::fputs("internal error: index_mut type parameters differ from index\n", stderr);
         std::fflush(stderr);
         std::abort();
     }
-    if (call.m_InstanceCall) {
+    if (call.m_InstanceCall)
+    {
         // A generic owner (`ArrayList<T>`): index_mut binds the same owner args as index.
         auto instance = std::make_shared<InstanceCall>(*call.m_InstanceCall);
         instance->m_Generic = write;
         bool concrete = true;
-        for (const auto& argument : instance->m_Args) {
+        for (const auto& argument : instance->m_Args)
+        {
             concrete = concrete && !NeedsSubstitution(argument);
         }
-        if (concrete) {
+        if (concrete)
+        {
             call.m_LinkName = InstanceLinkName(write->m_LinkName, instance->m_Args);
         }
         call.m_InstanceCall = std::move(instance);
         {
-            const EffectCaptureScope fx_scope(program);
-            if (auto effect = fx_scope.Recorder()) {
+            const EffectCaptureScope k_FxScope(m_Program);
+            if (auto effect = k_FxScope.Recorder())
+            {
                 effect->FunctionArgs(SummaryEffect::WriteInstance, *write, call.m_InstanceCall->m_Args, concrete);
             }
         }
@@ -706,83 +816,98 @@ bool Checker::mutable_index(Expr& place) {
     call.m_BorrowCarried = write->m_BorrowCarried;
     call.m_BorrowSourcesMore = write->m_BorrowSourcesMore;
     call.m_Type = Type::Compose(Type::Form::MutableReference, *call.m_Type.m_Element);
-    operator_methods[&call] = write;
+    m_OperatorMethods[&call] = write;
     place.m_MutablePlace = true;
-    links_.RefreshDerefNotes(&call);
+    m_Links.RefreshDerefNotes(&call);
     return true;
 }
-Function* Checker::lookup_deref_fn(const Type& base, LangItem role, std::string_view method, Span span,
-                          bool fail_ambiguous) {
-    const Interface* interface = program.LangInterface(role);
-    if (!interface) {
+auto Checker::LookupDerefFn(const Type& base, LangItem role, std::string_view method, Span span, bool failAmbiguous)
+    -> Function*
+{
+    const Interface* interface = m_Program.LangInterface(role);
+    if (!interface)
+    {
         return nullptr;
     }
     std::vector<Function*> candidates;
-    if (base.m_Form == Type::Form::Parameter) {
-        if (SatisfiesInterface(program, base, interface)) {
-            Function* bm = bound_method(base, std::string(method), span, nullptr, false);
-            if (aborted()) {
+    if (base.m_Form == Type::Form::Parameter)
+    {
+        if (SatisfiesInterface(m_Program, base, interface))
+        {
+            Function* bm = BoundMethod(base, std::string(method), span, nullptr, false);
+            if (Aborted())
+            {
                 return nullptr;
             }
             candidates.push_back(bm);
         }
-    } else {
-        const auto key = ConformanceKey(program, base);
-        for (auto it = program.m_ConformanceMethods.lower_bound({interface, key, "", ""});
-             it != program.m_ConformanceMethods.end() && std::get<0>(it->first) == interface &&
-             std::get<1>(it->first) == key;
-             ++it) {
-            if (std::get<3>(it->first) == method && it->second.first) {
+    }
+    else
+    {
+        const auto k_Key = ConformanceKey(m_Program, base);
+        for (auto it = m_Program.m_ConformanceMethods.lower_bound({interface, k_Key, "", ""});
+             it != m_Program.m_ConformanceMethods.end() && std::get<0>(it->first) == interface &&
+             std::get<1>(it->first) == k_Key;
+             ++it)
+        {
+            if (std::get<3>(it->first) == method && it->second.first)
+            {
                 candidates.push_back(it->second.first);
             }
         }
     }
-    if (candidates.size() > 1) {
-        if (!fail_ambiguous) {
+    if (candidates.size() > 1)
+    {
+        if (!failAmbiguous)
+        {
             return nullptr;
         }
-        fail_nonthrowing(s, "E0416",
-                         "ambiguous " + interface->m_Name + " conformance on " + display_type(base),
-                         span);
+        FailNonthrowing(m_S, "E0416", "ambiguous " + interface->m_Name + " conformance on " + DisplayType(base), span);
         return nullptr;
     }
     return candidates.empty() ? nullptr : candidates[0];
 }
 
-bool Checker::try_raw_pointer_deref_step(E& expr, Span span, const std::string& context) {
-    while (expr->m_Type.Reference() && expr->m_Type.m_Element && expr->m_Type.m_Element->Pointer()) {
-        dereference_one(expr);
-        if (aborted()) {
+auto Checker::TryRawPointerDerefStep(E& expr, Span span, const std::string& context) -> bool
+{
+    while (expr->m_Type.Reference() && expr->m_Type.m_Element && expr->m_Type.m_Element->Pointer())
+    {
+        DereferenceOne(expr);
+        if (Aborted())
+        {
             return false;
         }
     }
-    if (!expr->m_Type.Pointer() || !expr->m_Type.m_Element) {
+    if (!expr->m_Type.Pointer() || !expr->m_Type.m_Element)
+    {
         return false;
     }
-    if (expr->m_Type.m_Element->m_Form == Type::Form::Named && expr->m_Type.m_Element->m_Name == "void") {
+    if (expr->m_Type.m_Element->m_Form == Type::Form::Named && expr->m_Type.m_Element->m_Name == "void")
+    {
         return false;
     }
-    if (unsafe_depth == 0) {
-        record_stop(
-            s, diagnostic_rules::error(
-                   s, diagnostic_rules::missing_unsafe, span,
-                   "dereferencing a raw pointer for " + context +
-                       " requires an `unsafe { }` block (the pointer must be valid, aligned and "
-                       "point to a live value)",
-                   "unsafe-operation",
-                   "Verify the operation's safety requirements before introducing an unsafe block."));
+    if (m_UnsafeDepth == 0)
+    {
+        RecordStop(m_S, DiagnosticRules::error(
+                            m_S, DiagnosticRules::missing_unsafe, span,
+                            "dereferencing a raw pointer for " + context +
+                                " requires an `unsafe { }` block (the pointer must be valid, aligned and "
+                                "point to a live value)",
+                            "unsafe-operation",
+                            "Verify the operation's safety requirements before introducing an unsafe block."));
         return false;
     }
-    if (const auto opaque = program.m_Structures->find(expr->m_Type.m_Element->m_Name);
-        expr->m_Type.m_Element->m_Form == Type::Form::Named && opaque != program.m_Structures->end() &&
-        opaque->second->m_COpaque) {
-        fail_nonthrowing(s, "E0607",
-                         "dereferencing needs a sized pointee; c opaque type '" +
-                             opaque->second->m_Name + "' has no size or value",
-                         span);
+    if (const auto k_Opaque = m_Program.m_Structures->find(expr->m_Type.m_Element->m_Name);
+        expr->m_Type.m_Element->m_Form == Type::Form::Named && k_Opaque != m_Program.m_Structures->end() &&
+        k_Opaque->second->m_COpaque)
+    {
+        FailNonthrowing(m_S, "E0607",
+                        "dereferencing needs a sized pointee; c opaque type '" + k_Opaque->second->m_Name +
+                            "' has no size or value",
+                        span);
         return false;
     }
-    auto deref = make_expr();
+    auto deref = MakeExpr();
     deref->m_Kind = Expr::Kind::Dereference;
     deref->m_Span = expr->m_Span;
     deref->m_Type = *expr->m_Type.m_Element;
@@ -793,81 +918,94 @@ bool Checker::try_raw_pointer_deref_step(E& expr, Span span, const std::string& 
     return true;
 }
 
-bool Checker::try_deref_step(E& receiver_expr, Span span) {
-    Type base = receiver_expr->m_Type;
-    while (base.Reference() || base.m_Form == Type::Form::Owner) {
+auto Checker::TryDerefStep(E& receiverExpr, Span span) -> bool
+{
+    Type base = receiverExpr->m_Type;
+    while (base.Reference() || base.m_Form == Type::Form::Owner)
+    {
         base = *base.m_Element;
     }
-    Function* read = lookup_deref_fn(base, LangItem::Deref, "deref", span);
-    if (aborted() || !read) {
+    Function* read = LookupDerefFn(base, LangItem::Deref, "deref", span);
+    if (Aborted() || !read)
+    {
         return false;
     }
-    Function* write = lookup_deref_fn(base, LangItem::DerefMut, "deref_mut", span);
-    if (aborted()) {
+    Function* write = LookupDerefFn(base, LangItem::DerefMut, "deref_mut", span);
+    if (Aborted())
+    {
         return false;
     }
-    auto call = make_expr();
+    auto call = MakeExpr();
     call->m_Kind = Expr::Kind::MethodCall;
     call->m_Text = "deref";
-    call->m_Span = receiver_expr->m_Span;
-    call->m_Args.push_back(std::move(receiver_expr));
-    operator_methods[call.Get()] = read;
-    links_.RecordSyntheticCall(call.Get());
-    expression(call);
-    if (aborted()) {
+    call->m_Span = receiverExpr->m_Span;
+    call->m_Args.push_back(std::move(receiverExpr));
+    m_OperatorMethods[call.Get()] = read;
+    m_Links.RecordSyntheticCall(call.Get());
+    Expression(call);
+    if (Aborted())
+    {
         return false;
     }
-    if (!call->m_Type.Reference() || !call->m_Type.m_Element) {
-        fail_nonthrowing(s, "E0102", "deref method must return a reference", span);
+    if (!call->m_Type.Reference() || !call->m_Type.m_Element)
+    {
+        FailNonthrowing(m_S, "E0102", "deref method must return a reference", span);
         return false;
     }
-    if (write) {
-        std::optional<Type> write_result;
-        if (write->m_Generics.empty()) {
-            write_result = write->m_Result;
-        } else {
-            write_result = method_hint(write, base);
-            if (aborted()) {
+    if (write)
+    {
+        std::optional<Type> writeResult;
+        if (write->m_Generics.empty())
+        {
+            writeResult = write->m_Result;
+        }
+        else
+        {
+            writeResult = MethodHint(write, base);
+            if (Aborted())
+            {
                 return false;
             }
         }
-        const bool mismatched_generics =
+        const bool k_MismatchedGenerics =
             call->m_InstanceCall && write->m_Generics.size() != call->m_InstanceCall->m_Args.size();
-        if (mismatched_generics ||
-            (base.m_Form != Type::Form::Parameter &&
-             (!write_result || write_result->m_Form != Type::Form::MutableReference ||
-              !write_result->m_Element || *write_result->m_Element != *call->m_Type.m_Element))) {
-            fail_nonthrowing(s, "E0102",
-                             display_type(base) +
-                                 ": the ops::DerefMut Target must match ops::Deref Target",
-                             span);
+        if (k_MismatchedGenerics || (base.m_Form != Type::Form::Parameter &&
+                                     (!writeResult || writeResult->m_Form != Type::Form::MutableReference ||
+                                      !writeResult->m_Element || *writeResult->m_Element != *call->m_Type.m_Element)))
+        {
+            FailNonthrowing(m_S, "E0102", DisplayType(base) + ": the ops::DerefMut Target must match ops::Deref Target",
+                            span);
             return false;
         }
     }
-    const Expr* call_ptr = call.Get();
-    auto deref = make_expr();
+    const Expr* callPtr = call.Get();
+    auto deref = MakeExpr();
     deref->m_Kind = Expr::Kind::Dereference;
     deref->m_Span = call->m_Span;
     deref->m_Type = *call->m_Type.m_Element;
     deref->m_IsPlace = true;
     deref->m_MutablePlace = false;
     deref->m_Args.push_back(std::move(call));
-    index_places[deref.Get()] = write;
-    links_.RecordDeref(*deref, call_ptr, base);
-    receiver_expr = std::move(deref);
+    m_IndexPlaces[deref.Get()] = write;
+    m_Links.RecordDeref(*deref, callPtr, base);
+    receiverExpr = std::move(deref);
     return true;
 }
 
 // Whether `place` projects from a `*a.index_mut(i)` (c7 slice 4): the write evaluates its
 // right side first (Stmt::value_first).
-bool Checker::through_index_mut(const Expr* place) {
-    while (place && !place->m_Args.empty()) {
+auto Checker::ThroughIndexMut(const Expr* place) -> bool
+{
+    while (place && !place->m_Args.empty())
+    {
         if (place->m_Kind == Expr::Kind::Dereference && place->m_Args[0]->m_Kind == Expr::Kind::Call &&
-            place->m_Args[0]->m_OperandsFirst) {
+            place->m_Args[0]->m_OperandsFirst)
+        {
             return true;
         }
         if (place->m_Kind != Expr::Kind::Member && place->m_Kind != Expr::Kind::Index &&
-            place->m_Kind != Expr::Kind::Dereference) {
+            place->m_Kind != Expr::Kind::Dereference)
+        {
             return false;
         }
         place = place->m_Args[0].Get();
@@ -878,46 +1016,57 @@ bool Checker::through_index_mut(const Expr* place) {
 // (`memory::replace<T>(..): T`) checks against the whole expected optional: `T` may be the
 // optional itself (`replace(&mut s.item, null)` on a `Token?` field), so peeling `T?` to `T`
 // first would bind `T` to the payload and clash with the arguments.
-bool Checker::returns_bare_parameter(const E& e) {
-    if (e->m_Kind != Expr::Kind::Call || e->m_TypeArgs || e->m_Text.empty() || scopes.HasLocalRoot(e->m_Text)) {
+auto Checker::ReturnsBareParameter(const E& e) -> bool
+{
+    if (e->m_Kind != Expr::Kind::Call || e->m_TypeArgs || e->m_Text.empty() || m_Scopes.HasLocalRoot(e->m_Text))
+    {
         return false;
     }
-    const auto fn_it = functions.find(e->m_Text);
-    const auto* f = fn_it != functions.end() ? fn_it->second : nullptr;
-    if (!f && e->m_Text.find('.') != std::string::npos) {
-        f = find_function(e->m_Text, e->m_Span);
-        if (aborted()) {
+    const auto k_FnIt = m_Functions.find(e->m_Text);
+    const auto* f = k_FnIt != m_Functions.end() ? k_FnIt->second : nullptr;
+    if (!f && e->m_Text.find('.') != std::string::npos)
+    {
+        f = FindFunction(e->m_Text, e->m_Span);
+        if (Aborted())
+        {
             return false;
         }
     }
-    if (!f || f->m_Generics.empty() || f->m_Result.m_Form != Type::Form::Parameter ||
-        !parameter_index(*f, f->m_Result)) {
+    if (!f || f->m_Generics.empty() || f->m_Result.m_Form != Type::Form::Parameter || !ParameterIndex(*f, f->m_Result))
+    {
         return false;
     }
     // Only when an argument already says `T` is an optional (`&mut s.item` with an optional
     // field); `replace(&mut map_value, move v)` with expected `V?` still wraps the `V`.
-    for (size_t i = 0; i < f->m_Parameters.size() && i < e->m_Args.size(); ++i) {
+    for (size_t i = 0; i < f->m_Parameters.size() && i < e->m_Args.size(); ++i)
+    {
         const auto& p = f->m_Parameters[i].m_Type;
-        const bool direct = p.m_Form == Type::Form::Parameter && p.m_Name == f->m_Result.m_Name;
-        const bool through = p.Reference() && p.m_Element && p.m_Element->m_Form == Type::Form::Parameter &&
-                             p.m_Element->m_Name == f->m_Result.m_Name;
-        if (!direct && !through) {
+        const bool k_Direct = p.m_Form == Type::Form::Parameter && p.m_Name == f->m_Result.m_Name;
+        const bool k_Through = p.Reference() && p.m_Element && p.m_Element->m_Form == Type::Form::Parameter &&
+                               p.m_Element->m_Name == f->m_Result.m_Name;
+        if (!k_Direct && !k_Through)
+        {
             continue;
         }
-        auto argument = hint(e->m_Args[i]);
-        if (aborted()) {
+        auto argument = Hint(e->m_Args[i]);
+        if (Aborted())
+        {
             return false;
         }
-        if (argument && through && argument->Reference() && argument->m_Element) {
+        if (argument && k_Through && argument->Reference() && argument->m_Element)
+        {
             argument = *argument->m_Element;
-        } else if (through) {
+        }
+        else if (k_Through)
+        {
             argument.reset();
         }
-        if (argument) {
+        if (argument)
+        {
             return argument->m_Form == Type::Form::Optional;
         }
     }
     return false;
 }
 
-}  // namespace Agni
+} // namespace Agni

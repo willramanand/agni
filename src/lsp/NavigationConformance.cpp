@@ -33,7 +33,7 @@ std::pair<const Interface*, const Unit*> InterfaceNamed(
   std::string name = path;
   if (const auto dot = path.rfind('.'); dot != std::string::npos) {
     name = path.substr(dot + 1);
-    home = exact_unit(program, unit, path.substr(0, dot));
+    home = ExactUnit(program, unit, path.substr(0, dot));
     if (!home) {
       return {nullptr, nullptr};
     }

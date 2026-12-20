@@ -14,10 +14,10 @@
 
 namespace Agni {
 
-using lowering::AtomicOrder;
-using lowering::AtomicRmw;
-using lowering::IrType;
-using lowering::Ref;
+using Lowering::AtomicOrder;
+using Lowering::AtomicRmw;
+using Lowering::IrType;
+using Lowering::Ref;
 
 Ref LlvmSink::integer(IrType ir, const std::string& digits) {
   std::optional<bool> literal;

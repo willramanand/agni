@@ -13,16 +13,16 @@
 
 namespace Agni::x64 {
 
-using lowering::AtomicOrder;
-using lowering::AtomicRmw;
-using lowering::BinOp;
-using lowering::Callee;
-using lowering::CastOp;
-using lowering::FPred;
-using lowering::IrType;
-using lowering::IrTypeNode;
-using lowering::Pred;
-using lowering::Ref;
+using Lowering::AtomicOrder;
+using Lowering::AtomicRmw;
+using Lowering::BinOp;
+using Lowering::Callee;
+using Lowering::CastOp;
+using Lowering::FPred;
+using Lowering::IrType;
+using Lowering::IrTypeNode;
+using Lowering::Pred;
+using Lowering::Ref;
 
 void FastX64Sink::open(const std::string&, IrType) {
   cur_.blocks.clear();
@@ -577,7 +577,7 @@ Ref FastX64Sink::phi(IrType type,
 
 Ref FastX64Sink::call(const Callee& callee, const std::vector<Ref>& arguments,
                       Ref sret) {
-  const std::string sym = lowering::symbol_of(callee);
+  const std::string sym = Lowering::symbol_of(callee);
   if (sym.starts_with("llvm.")) {
     CheckSupportedIntrinsic(sym, callee);
     if (HasError()) {

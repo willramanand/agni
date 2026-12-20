@@ -57,47 +57,47 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
             *unit.m_Source, f,
             [&]() -> SemaBailKind
             {
-                const DeprecatedSuppressGuard fn_dep(FindDeprecation(f.m_Annotations).has_value());
-                const void* sig_owner = nullptr;
-                if (const auto dot = f.m_ConformanceStatement ? f.m_Name.rfind('.') : f.m_Name.find('.');
-                    dot != std::string::npos && !f.m_DefaultBodyTemplate)
+                const DeprecatedSuppressGuard k_FnDep(FindDeprecation(f.m_Annotations).has_value());
+                const void* sigOwner = nullptr;
+                if (const auto k_Dot = f.m_ConformanceStatement ? f.m_Name.rfind('.') : f.m_Name.find('.');
+                    k_Dot != std::string::npos && !f.m_DefaultBodyTemplate)
                 {
-                    const std::string key = unit.m_Module.m_Name + '.' + f.m_Name.substr(0, dot);
-                    if (auto st = program.m_Structures->find(key); st != program.m_Structures->end())
+                    const std::string k_Key = unit.m_Module.m_Name + '.' + f.m_Name.substr(0, k_Dot);
+                    if (auto st = program.m_Structures->find(k_Key); st != program.m_Structures->end())
                     {
-                        sig_owner = st->second;
+                        sigOwner = st->second;
                     }
-                    else if (auto en = program.m_Enumerations->find(key); en != program.m_Enumerations->end())
+                    else if (auto en = program.m_Enumerations->find(k_Key); en != program.m_Enumerations->end())
                     {
-                        sig_owner = en->second;
+                        sigOwner = en->second;
                     }
                 }
-                const DeprecatedOwnerGuard owner_guard(sig_owner);
-                const auto binding = f.m_Generics.empty() ? lexicalBinders.end() : lexicalBinders.find(&f);
-                const auto* parent = binding == lexicalBinders.end() ? nullptr : binding->second.parent;
+                const DeprecatedOwnerGuard k_OwnerGuard(sigOwner);
+                const auto k_Binding = f.m_Generics.empty() ? lexicalBinders.end() : lexicalBinders.find(&f);
+                const auto* parent = k_Binding == lexicalBinders.end() ? nullptr : k_Binding->second.m_Parent;
                 if (parent)
                 {
                     // The parser emits parents first. A failed bound has no
                     // usable resolution. Other signature errors do not affect
                     // the binder or prevent a literal's own diagnostics.
-                    if (!lexicalBinders.at(parent).bounds_ready)
+                    if (!lexicalBinders.at(parent).m_BoundsReady)
                     {
                         return SemaBailKind::Poisoned;
                     }
                     f.m_Generics = parent->m_Generics;
                 }
-                const TypeParameters scope(program, f);
+                const TypeParameters k_Scope(program, f);
                 if (!parent)
                 {
-                    ResolveBounds(program, unit, f.m_Generics, BoundSite::kFunction);
+                    ResolveBounds(program, unit, f.m_Generics, BoundSite::Function);
                     if (HasThreadBail())
                     {
                         return CurrentThreadBail();
                     }
                 }
-                if (binding != lexicalBinders.end())
+                if (k_Binding != lexicalBinders.end())
                 {
-                    binding->second.bounds_ready = true;
+                    k_Binding->second.m_BoundsReady = true;
                 }
                 std::vector<Type> written;
                 if (f.m_CAbi != Function::CAbi::None)
@@ -125,22 +125,22 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                                                parameter.m_Span);
                     }
                     if (ReferencesBorrowing(parameter.m_Type) &&
-                        !(parameter.m_Type.Reference() && !ReferencesBorrowing(*parameter.m_Type.m_Element)))
+                        (!parameter.m_Type.Reference() || ReferencesBorrowing(*parameter.m_Type.m_Element)))
                     {
-                        auto d = diagnostic_rules::error(
-                            *unit.m_Source, diagnostic_rules::nested_parameter, parameter.m_Span,
-                            "a reference to a ref struct is supported only as a whole "
-                            "parameter type",
-                            "declare-parameter",
-                            "The checker cannot track inner loans through this wrapper. "
-                            "Pass a reference to the record as a separate parameter.");
+                        auto d =
+                            DiagnosticRules::error(*unit.m_Source, DiagnosticRules::nested_parameter, parameter.m_Span,
+                                                   "a reference to a ref struct is supported only as a whole "
+                                                   "parameter type",
+                                                   "declare-parameter",
+                                                   "The checker cannot track inner loans through this wrapper. "
+                                                   "Pass a reference to the record as a separate parameter.");
                         d.m_Facts->m_Place = parameter.m_Name;
                         if (parameter.m_Span.m_Start < parameter.m_Span.m_End &&
                             parameter.m_Span.m_End <= unit.m_Source->m_Text.size())
                         {
                             d.m_Facts->m_Origin.push_back({"declaration", unit.m_Source->Locate(parameter.m_Span),
-                                                       "this parameter nests a reference to a value carrying "
-                                                       "borrows"});
+                                                           "this parameter nests a reference to a value carrying "
+                                                           "borrows"});
                         }
                         return RecordStop(*unit.m_Source, std::move(d));
                     }
@@ -165,86 +165,87 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                 }
                 // LC5 (D1032 / D1034): sealed FreshLoan / CarriedView results carry the
                 // referent's loans without needing a named-module special case.
-                const auto contract = program.ContractRole(f);
-                const bool sealed_carrier =
-                    contract == ContractRole::FreshLoan || contract == ContractRole::CarriedView ||
-                    (contract == ContractRole::StaticEmptySlice && f.m_Result.m_Form == Type::Form::SharedReference &&
+                const auto k_Contract = program.ContractRole(f);
+                const bool k_SealedCarrier =
+                    k_Contract == ContractRole::FreshLoan || k_Contract == ContractRole::CarriedView ||
+                    (k_Contract == ContractRole::StaticEmptySlice && f.m_Result.m_Form == Type::Form::SharedReference &&
                      f.m_Result.Slice()) ||
                     (program.BuiltinFamily(f) == BuiltinFamily::Meta && f.m_Name.starts_with("Field."));
-                bool has_borrowed_input = false;
+                bool hasBorrowedInput = false;
                 for (const auto& parameter : f.m_Parameters)
                 {
                     if (parameter.m_Type.ContainsBorrow())
                     {
-                        has_borrowed_input = true;
+                        hasBorrowedInput = true;
                         break;
                     }
                 }
-                const bool static_slice_result =
-                    !has_borrowed_input && f.m_Result.Slice() && !ReferencesBorrowing(*f.m_Result.m_Element);
-                if (ReferencesBorrowing(f.m_Result) && !sealed_carrier && !static_slice_result &&
+                const bool k_StaticSliceResult =
+                    !hasBorrowedInput && f.m_Result.Slice() && !ReferencesBorrowing(*f.m_Result.m_Element);
+                if (ReferencesBorrowing(f.m_Result) && !k_SealedCarrier && !k_StaticSliceResult &&
                     !IsDeferredParamRefResult(f) &&
-                    !(f.m_Result.m_Form == Type::Form::SharedReference && f.m_Result.m_Element->m_Form == Type::Form::Named &&
-                      f.m_Result.m_Element->RefStruct() && !TupleStructure(program, *f.m_Result.m_Element)))
+                    (f.m_Result.m_Form != Type::Form::SharedReference ||
+                     f.m_Result.m_Element->m_Form != Type::Form::Named || !f.m_Result.m_Element->RefStruct() ||
+                     TupleStructure(program, *f.m_Result.m_Element)))
                 {
-                    auto d = diagnostic_rules::error(
-                        *unit.m_Source, diagnostic_rules::nested_result, f.m_Span,
-                        "only a top-level shared reference to a ref struct or ref enum can "
-                        "be "
-                        "returned",
-                        "declare-result",
-                        "The checker cannot track nested loans in this result. Return the "
-                        "borrowed record by value or a direct shared reference with only "
-                        "shared loans.");
-                    const Span sig = diagnostic_rules::signature(f);
-                    if (sig.m_Start < sig.m_End && sig.m_End <= unit.m_Source->m_Text.size())
+                    auto d = DiagnosticRules::error(*unit.m_Source, DiagnosticRules::nested_result, f.m_Span,
+                                                    "only a top-level shared reference to a ref struct or ref enum can "
+                                                    "be "
+                                                    "returned",
+                                                    "declare-result",
+                                                    "The checker cannot track nested loans in this result. Return the "
+                                                    "borrowed record by value or a direct shared reference with only "
+                                                    "shared loans.");
+                    const Span k_Sig = DiagnosticRules::signature(f);
+                    if (k_Sig.m_Start < k_Sig.m_End && k_Sig.m_End <= unit.m_Source->m_Text.size())
                     {
-                        d.m_Facts->m_Origin.push_back({"contract", unit.m_Source->Locate(sig),
-                                                   "this result requires tracking a reference carrying other "
-                                                   "loans"});
+                        d.m_Facts->m_Origin.push_back({"contract", unit.m_Source->Locate(k_Sig),
+                                                       "this result requires tracking a reference carrying other "
+                                                       "loans"});
                     }
                     return RecordStop(*unit.m_Source, std::move(d));
                 }
-                if (const auto bail = CheckClosureParameters(program, *unit.m_Source, f); bail != SemaBailKind::None)
+                if (const auto k_Bail = CheckClosureParameters(program, *unit.m_Source, f);
+                    k_Bail != SemaBailKind::None)
                 {
-                    return bail;
+                    return k_Bail;
                 }
-                if (const auto bail =
-                        ValidateCallerParameters(program, *unit.m_Source, f.m_Parameters, f.m_CAbi != Function::CAbi::None);
-                    bail != SemaBailKind::None)
+                if (const auto k_Bail = ValidateCallerParameters(program, *unit.m_Source, f.m_Parameters,
+                                                                 f.m_CAbi != Function::CAbi::None);
+                    k_Bail != SemaBailKind::None)
                 {
-                    return bail;
+                    return k_Bail;
                 }
                 if (f.m_CAbi != Function::CAbi::None)
                 {
-                    if (const auto bail = CheckCSignature(program, unit, f, written); bail != SemaBailKind::None)
+                    if (const auto k_Bail = CheckCSignature(program, unit, f, written); k_Bail != SemaBailKind::None)
                     {
-                        return bail;
+                        return k_Bail;
                     }
                 }
                 if (!f.m_DestructorTarget.empty())
                 {
                     return ResolveDestructor(program, unit, f);
                 }
-                if (const auto bail = ResolveMethod(program, unit, f); bail != SemaBailKind::None)
+                if (const auto k_Bail = ResolveMethod(program, unit, f); k_Bail != SemaBailKind::None)
                 {
-                    return bail;
+                    return k_Bail;
                 }
-                if (const auto bail = ResolveRuntimeSignature(program, unit, f, contract);
-                    bail != SemaBailKind::None)
+                if (const auto k_Bail = ResolveRuntimeSignature(program, unit, f, k_Contract);
+                    k_Bail != SemaBailKind::None)
                 {
-                    return bail;
+                    return k_Bail;
                 }
-                return ResolveResultBorrows(program, *unit.m_Source, f, contract);
+                return ResolveResultBorrows(program, *unit.m_Source, f, k_Contract);
             });
     };
     for (auto& f : unit.m_Module.m_Functions)
     {
         resolveFunction(f);
     }
-    if (const auto bail = CheckScopeEntries(program, unit); bail != SemaBailKind::None)
+    if (const auto k_Bail = CheckScopeEntries(program, unit); k_Bail != SemaBailKind::None)
     {
-        recovery.Stop(bail);
+        recovery.Stop(k_Bail);
         return;
     }
     for (auto& fp : unit.m_Module.m_SynthesizedMethods)

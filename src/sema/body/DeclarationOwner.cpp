@@ -11,35 +11,41 @@
 #include "sema/Context.hpp"
 #include "sema/DeclarationIndex.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
+namespace
+{
 template <typename Declaration>
-const Unit* UnitOwning(const Program& program, const Declaration& declaration,
-                       std::vector<Declaration> Module::* members) {
-  if constexpr (std::is_same_v<Declaration, Function>) {
-    if (program.m_CheckIndex && members == &Module::m_Functions) {
-      return program.m_CheckIndex->Declarations().UnitFor(&declaration);
+auto UnitOwning(const Program& program, const Declaration& declaration, std::vector<Declaration> Module::* members)
+    -> const Unit*
+{
+    if constexpr (std::is_same_v<Declaration, Function>)
+    {
+        if (program.m_CheckIndex && members == &Module::m_Functions)
+        {
+            return program.m_CheckIndex->Declarations().UnitFor(&declaration);
+        }
     }
-  }
-  for (const auto& candidate : program.m_Units) {
-    const auto& list = candidate->m_Module.*members;
-    if (!list.empty() && &declaration >= list.data() &&
-        &declaration < list.data() + list.size()) {
-      return candidate.get();
+    for (const auto& candidate : program.m_Units)
+    {
+        const auto& list = candidate->m_Module.*members;
+        if (!list.empty() && &declaration >= list.data() && &declaration < list.data() + list.size())
+        {
+            return candidate.get();
+        }
     }
-  }
-  return nullptr;
+    return nullptr;
 }
 
-}  // namespace
-const Unit* FindDeclarationOwner(const Program& program,
-                                 const Function& declaration) {
-  return UnitOwning(program, declaration, &Module::m_Functions);
+} // namespace
+auto FindDeclarationOwner(const Program& program, const Function& declaration) -> const Unit*
+{
+    return UnitOwning(program, declaration, &Module::m_Functions);
 }
-const Unit* FindDeclarationOwner(const Program& program,
-                                 const Constant& declaration) {
-  return UnitOwning(program, declaration, &Module::m_Constants);
+auto FindDeclarationOwner(const Program& program, const Constant& declaration) -> const Unit*
+{
+    return UnitOwning(program, declaration, &Module::m_Constants);
 }
 
-}  // namespace Agni
+} // namespace Agni

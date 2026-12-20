@@ -10,9 +10,9 @@
 
 namespace Agni::x64 {
 
-using lowering::FPred;
-using lowering::IrTypeNode;
-using lowering::Pred;
+using Lowering::FPred;
+using Lowering::IrTypeNode;
+using Lowering::Pred;
 
 void FunctionEncoder::EmitICmp(const FastInst& inst) {
   const auto pred = static_cast<Pred>(inst.op);

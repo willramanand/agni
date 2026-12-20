@@ -12,8 +12,8 @@ class DeclarationRecovery;
 
 struct DistinctTypeRangeChecks
 {
-    std::function<void(const Structure&)> cEnumRanges;
-    std::function<void(Enumeration&)> backedEnumRanges;
+    std::function<void(const Structure&)> m_CEnumRanges;
+    std::function<void(Enumeration&)> m_BackedEnumRanges;
 };
 
 // H3.1c / R6a.7 / HX1.5: validate distinct types, c enums, and integer-backed

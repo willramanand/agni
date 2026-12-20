@@ -30,14 +30,16 @@ namespace
 
 void CheckInstanceArrays(Program& program, DeclarationRecovery& recovery)
 {
-    const auto check = [&](const auto& instance)
+    const auto k_Check = [&](const auto& instance)
     {
-        if (instance->m_Type.m_Traits->m_Parametric || !program.m_NominalLayouts->contains(instance->m_Type.m_Name.Str()))
+        if (instance->m_Type.m_Traits->m_Parametric ||
+            !program.m_NominalLayouts->contains(instance->m_Type.m_Name.Str()))
         {
             return;
         }
-        auto& source = *(instance->m_InstanceOf ? instance->m_InstanceOf->m_GenericUnit : instance->m_GenericUnit)->m_Source;
-        const auto fields = [&](const auto& list)
+        auto& source =
+            *(instance->m_InstanceOf ? instance->m_InstanceOf->m_GenericUnit : instance->m_GenericUnit)->m_Source;
+        const auto k_Fields = [&](const auto& list)
         {
             for (const auto& field : list)
             {
@@ -49,28 +51,28 @@ void CheckInstanceArrays(Program& program, DeclarationRecovery& recovery)
                        {
                            if constexpr (requires { instance->m_Fields; })
                            {
-                               fields(instance->m_Fields);
+                               k_Fields(instance->m_Fields);
                            }
                            else
                            {
                                for (const auto& variant : instance->m_Variants)
                                {
-                                   fields(variant.m_Fields);
+                                   k_Fields(variant.m_Fields);
                                }
                            }
                        });
     };
     for (const auto& instance : program.m_StructureInstances)
     {
-        check(instance);
+        k_Check(instance);
     }
     for (const auto& instance : program.m_EnumerationInstances)
     {
-        check(instance);
+        k_Check(instance);
     }
     for (const auto& tuple : program.m_TupleStructures)
     {
-        check(tuple);
+        k_Check(tuple);
     }
 }
 
@@ -91,7 +93,7 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
     for (size_t index : units.DeclarationOrder())
     {
         auto& unit = program.m_Units[index];
-        const ScopedUnitVisit visiting(program, unit.get());
+        const ScopedUnitVisit k_Visiting(program, unit.get());
         for (auto& structure : unit->m_Module.m_Structures)
         {
             if (!structure.m_Poisoned && !structure.m_SnapshotHydrated)
@@ -142,13 +144,13 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
     {
         auto& unit = program.m_Units[index];
         CheckRedundantMarkerOverrides(*unit, recovery);
-        if (recovery.stopped())
+        if (recovery.Stopped())
         {
             return;
         }
-        if (const auto bail = CheckCapabilityPromises(program, *unit); bail != SemaBailKind::None)
+        if (const auto k_Bail = CheckCapabilityPromises(program, *unit); k_Bail != SemaBailKind::None)
         {
-            recovery.Stop(bail);
+            recovery.Stop(k_Bail);
             return;
         }
     }
@@ -160,15 +162,19 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
     {
         program.m_TypeFacts->clear();
     }
-    const auto bounds = std::move(program.m_DeferredBounds);
+    const auto k_Bounds = std::move(program.m_DeferredBounds);
     program.m_DeferredBounds.clear();
     program.m_DeferredCopy.clear();
-    for (const auto& check : bounds)
+    for (const auto& check : k_Bounds)
     {
-        const auto outcome = RecoverNonThrowing(*check.m_Unit->m_Source, [&] { RecheckBounds(program, check); });
-        if (outcome.bail != SemaBailKind::None)
+        const auto k_Outcome = RecoverNonThrowing(*check.m_Unit->m_Source,
+                                                  [&]
+                                                  {
+                                                      RecheckBounds(program, check);
+                                                  });
+        if (k_Outcome.m_Bail != SemaBailKind::None)
         {
-            recovery.Stop(outcome.bail);
+            recovery.Stop(k_Outcome.m_Bail);
             return;
         }
     }
@@ -179,8 +185,8 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
     }
     for (size_t index : units.DeclarationOrder())
     {
-        const DistinctTypeRangeChecks checks = rangeChecks ? rangeChecks(index) : DistinctTypeRangeChecks{};
-        CheckDistinctTypesAndEnums(*program.m_Units[index], recovery, checks);
+        const DistinctTypeRangeChecks k_Checks = rangeChecks ? rangeChecks(index) : DistinctTypeRangeChecks{};
+        CheckDistinctTypesAndEnums(*program.m_Units[index], recovery, k_Checks);
     }
 }
 

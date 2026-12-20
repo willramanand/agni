@@ -93,30 +93,30 @@ VerdictBypassContext::VerdictBypassContext(Program& owner) : m_Program(owner)
             m_InterfaceUnits.emplace(&iface, u);
         }
     }
-    auto addImplementation = [&](const std::string& target_name, size_t u)
+    auto addImplementation = [&](const std::string& targetName, size_t u)
     {
-        if (target_name.empty() || u >= m_Program.m_Units.size())
+        if (targetName.empty() || u >= m_Program.m_Units.size())
         {
             return;
         }
-        auto& list = m_ImplementationUnits[target_name];
+        auto& list = m_ImplementationUnits[targetName];
         if (std::ranges::find(list, u) == list.end())
         {
             list.push_back(u);
         }
     };
-    for (const auto& [key, mod] : m_Program.m_ConformanceHomes)
+    for (const auto& [k_Key, k_Mod] : m_Program.m_ConformanceHomes)
     {
-        if (const auto mit = m_ModuleUnits.find(mod); mit != m_ModuleUnits.end())
+        if (const auto k_Mit = m_ModuleUnits.find(k_Mod); k_Mit != m_ModuleUnits.end())
         {
-            addImplementation(std::get<1>(key), mit->second);
+            addImplementation(std::get<1>(k_Key), k_Mit->second);
         }
     }
-    for (const auto& [key, entry] : m_Program.m_ConformanceMethods)
+    for (const auto& [k_Key, k_Entry] : m_Program.m_ConformanceMethods)
     {
-        if (const auto mit = m_ModuleUnits.find(entry.second); mit != m_ModuleUnits.end())
+        if (const auto k_Mit = m_ModuleUnits.find(k_Entry.second); k_Mit != m_ModuleUnits.end())
         {
-            addImplementation(std::get<1>(key), mit->second);
+            addImplementation(std::get<1>(k_Key), k_Mit->second);
         }
     }
     for (size_t u = 0; u < m_Program.m_Units.size(); ++u)
@@ -168,31 +168,32 @@ auto VerdictBypassContext::NominalOwnerUnit(const Type& t, const Structure*& out
     outEnumeration = nullptr;
     if (m_Program.m_Structures)
     {
-        if (const auto sit = m_Program.m_Structures->find(t.m_Name.Str());
-            sit != m_Program.m_Structures->end() && sit->second)
+        if (const auto k_Sit = m_Program.m_Structures->find(t.m_Name.Str());
+            k_Sit != m_Program.m_Structures->end() && k_Sit->second)
         {
-            outStructure = sit->second->m_InstanceOf ? sit->second->m_InstanceOf : sit->second;
+            outStructure = k_Sit->second->m_InstanceOf ? k_Sit->second->m_InstanceOf : k_Sit->second;
         }
     }
     if (m_Program.m_Enumerations)
     {
-        if (const auto eit = m_Program.m_Enumerations->find(t.m_Name.Str());
-            eit != m_Program.m_Enumerations->end() && eit->second)
+        if (const auto k_Eit = m_Program.m_Enumerations->find(t.m_Name.Str());
+            k_Eit != m_Program.m_Enumerations->end() && k_Eit->second)
         {
-            outEnumeration = eit->second->m_InstanceOf ? eit->second->m_InstanceOf : eit->second;
+            outEnumeration = k_Eit->second->m_InstanceOf ? k_Eit->second->m_InstanceOf : k_Eit->second;
         }
     }
-    if (const auto nit = m_NominalUnits.find(t.m_Name.Str()); nit != m_NominalUnits.end())
+    if (const auto k_Nit = m_NominalUnits.find(t.m_Name.Str()); k_Nit != m_NominalUnits.end())
     {
-        return nit->second;
+        return k_Nit->second;
     }
     if (outStructure)
     {
         if (!outStructure->m_Type.m_Name.Empty())
         {
-            if (const auto nit = m_NominalUnits.find(outStructure->m_Type.m_Name.Str()); nit != m_NominalUnits.end())
+            if (const auto k_Nit = m_NominalUnits.find(outStructure->m_Type.m_Name.Str());
+                k_Nit != m_NominalUnits.end())
             {
-                return nit->second;
+                return k_Nit->second;
             }
         }
         if (outStructure->m_GenericUnit)
@@ -210,9 +211,10 @@ auto VerdictBypassContext::NominalOwnerUnit(const Type& t, const Structure*& out
     {
         if (!outEnumeration->m_Type.m_Name.Empty())
         {
-            if (const auto nit = m_NominalUnits.find(outEnumeration->m_Type.m_Name.Str()); nit != m_NominalUnits.end())
+            if (const auto k_Nit = m_NominalUnits.find(outEnumeration->m_Type.m_Name.Str());
+                k_Nit != m_NominalUnits.end())
             {
-                return nit->second;
+                return k_Nit->second;
             }
         }
         if (outEnumeration->m_GenericUnit)
@@ -231,12 +233,12 @@ auto VerdictBypassContext::NominalOwnerUnit(const Type& t, const Structure*& out
 
 auto VerdictBypassContext::ImplUnitsUnchanged(std::string_view name) const -> bool
 {
-    const auto it = m_ImplementationUnits.find(std::string(name));
-    if (it == m_ImplementationUnits.end())
+    const auto k_It = m_ImplementationUnits.find(std::string(name));
+    if (k_It == m_ImplementationUnits.end())
     {
         return true;
     }
-    return std::ranges::all_of(it->second,
+    return std::ranges::all_of(k_It->second,
                                [&](size_t u)
                                {
                                    return UnitUnchanged(u);
@@ -253,8 +255,8 @@ auto VerdictBypassContext::TypeUnchanged(const Type& t, std::unordered_set<std::
     {
         const Structure* st = nullptr;
         const Enumeration* en = nullptr;
-        const size_t owner = NominalOwnerUnit(t, st, en);
-        if (owner == SIZE_MAX || !UnitUnchanged(owner) || !ImplUnitsUnchanged(t.m_Name.Str()))
+        const size_t k_Owner = NominalOwnerUnit(t, st, en);
+        if (k_Owner == SIZE_MAX || !UnitUnchanged(k_Owner) || !ImplUnitsUnchanged(t.m_Name.Str()))
         {
             return false;
         }
@@ -338,20 +340,20 @@ auto VerdictBypassContext::CachedPass(const Function& rootFunction, const std::v
         {
             id.push_back(',');
         }
-        const std::string enc = EncodeMemoType(m_Program, rootArgs[i]);
-        if (enc.empty())
+        const std::string k_Enc = EncodeMemoType(m_Program, rootArgs[i]);
+        if (k_Enc.empty())
         {
             return false;
         }
-        id += enc;
+        id += k_Enc;
     }
     id.push_back(')');
-    const auto vit = m_Program.m_VerifiedInstanceVerdicts.find(id);
-    if (vit == m_Program.m_VerifiedInstanceVerdicts.end())
+    const auto k_Vit = m_Program.m_VerifiedInstanceVerdicts.find(id);
+    if (k_Vit == m_Program.m_VerifiedInstanceVerdicts.end())
     {
         return false;
     }
-    const auto& v = vit->second;
+    const auto& v = k_Vit->second;
     if (!v.m_Passed || v.m_VerdictKey == Digest{} || v.m_TemplateDigest == Digest{} || v.m_LayoutDigest == Digest{} ||
         v.m_ImplDigest == Digest{} || v.m_ConstDigest == Digest{})
     {
@@ -362,62 +364,62 @@ auto VerdictBypassContext::CachedPass(const Function& rootFunction, const std::v
     std::vector<std::pair<const Function*, std::vector<Type>>> worklist{{&rootFunction, rootArgs}};
     for (size_t pos = 0; pos < worklist.size(); ++pos)
     {
-        const auto [fn, currentArgs] = worklist[pos];
-        if (!fn)
+        const auto [k_Fn, k_CurrentArgs] = worklist[pos];
+        if (!k_Fn)
         {
             return false;
         }
-        std::string args_key;
-        for (const auto& a : currentArgs)
+        std::string argsKey;
+        for (const auto& a : k_CurrentArgs)
         {
-            args_key += DisplayType(a) + ',';
+            argsKey += DisplayType(a) + ',';
         }
-        if (!visitedCalls.emplace(fn, args_key).second)
+        if (!visitedCalls.emplace(k_Fn, argsKey).second)
         {
             continue;
         }
-        const auto u_it = m_FunctionUnits.find(fn);
-        if (u_it == m_FunctionUnits.end() || !UnitUnchanged(u_it->second))
+        const auto k_UIt = m_FunctionUnits.find(k_Fn);
+        if (k_UIt == m_FunctionUnits.end() || !UnitUnchanged(k_UIt->second))
         {
             return false;
         }
-        for (const auto& gp : fn->m_Generics)
+        for (const auto& gp : k_Fn->m_Generics)
         {
-            for (const auto& [iu, iface] : gp.m_Interfaces)
+            for (const auto& [k_Iu, k_Iface] : gp.m_Interfaces)
             {
-                (void)iu;
-                if (iface)
+                (void)k_Iu;
+                if (k_Iface)
                 {
-                    const auto iit = m_InterfaceUnits.find(iface);
-                    if (iit == m_InterfaceUnits.end() || !UnitUnchanged(iit->second))
+                    const auto k_Iit = m_InterfaceUnits.find(k_Iface);
+                    if (k_Iit == m_InterfaceUnits.end() || !UnitUnchanged(k_Iit->second))
                     {
                         return false;
                     }
                 }
             }
         }
-        for (const auto& a : currentArgs)
+        for (const auto& a : k_CurrentArgs)
         {
             if (!TypeUnchanged(a, visitedNominals))
             {
                 return false;
             }
         }
-        if (const auto edge_it = edgesByFunction.find(fn); edge_it != edgesByFunction.end())
+        if (const auto k_EdgeIt = edgesByFunction.find(k_Fn); k_EdgeIt != edgesByFunction.end())
         {
             std::vector<std::optional<Type>> bound;
-            bound.reserve(currentArgs.size());
-            for (const auto& a : currentArgs)
+            bound.reserve(k_CurrentArgs.size());
+            for (const auto& a : k_CurrentArgs)
             {
-                bound.push_back(a);
+                bound.emplace_back(a);
             }
-            for (const auto& edge : edge_it->second)
+            for (const auto& edge : k_EdgeIt->second)
             {
                 std::vector<Type> nextArgs;
                 nextArgs.reserve(edge.m_Args.size());
                 for (const auto& ea : edge.m_Args)
                 {
-                    nextArgs.push_back(SubstituteGeneric(m_Program, *fn, ea, bound));
+                    nextArgs.push_back(SubstituteGeneric(m_Program, *k_Fn, ea, bound));
                     if (HasThreadBail())
                     {
                         return false;

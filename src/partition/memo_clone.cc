@@ -186,7 +186,7 @@ std::unique_ptr<Function> Instantiator::CreateMemoShell(
       RequestSerialBail("rcv");
       return f;
     }
-    resolve_receiver_view(*program_.m_Units[current_unit_]->m_Source, program_, *f);
+    ResolveReceiverView(*program_.m_Units[current_unit_]->m_Source, program_, *f);
   }
   f->m_ReplacesParameters = g.m_ReplacesParameters;
   f->m_ReplacementSpans = g.m_ReplacementSpans;

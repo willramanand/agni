@@ -20,31 +20,31 @@
 
 namespace Agni {
 
-using namespace capability_detail;
+using namespace CapabilityDetail;
 
 bool instance_linear_root(const Structure& instance, bool declared_linear) {
-    return derive_linear_root(instance, declared_linear);
+    return DeriveLinearRoot(instance, declared_linear);
 }
 
 void settle_instance_traits(Structure& instance, bool no_padding, bool strict_promises) {
-    settle_instance_traits_impl(instance, *instance.m_Type.m_Traits, no_padding, strict_promises);
+    SettleInstanceTraitsImpl(instance, *instance.m_Type.m_Traits, no_padding, strict_promises);
 }
 
 void settle_instance_traits(Enumeration& instance, bool strict_promises) {
-    settle_instance_traits_impl(instance, *instance.m_Type.m_Traits, false, strict_promises);
+    SettleInstanceTraitsImpl(instance, *instance.m_Type.m_Traits, false, strict_promises);
 }
 
 void settle_fields(Structure& structure, bool no_padding, bool strict_promises) {
-    settle_traits_direct(*structure.m_Type.m_Traits, structure, false, no_padding, strict_promises);
-    apply_instance_overrides(*structure.m_Type.m_Traits, structure);
+    SettleTraitsDirect(*structure.m_Type.m_Traits, structure, false, no_padding, strict_promises);
+    ApplyInstanceOverrides(*structure.m_Type.m_Traits, structure);
 }
 
 bool marker_override_is_redundant(const Structure& item, CapProp prop) {
-    return marker_override_is_redundant_impl(item, prop);
+    return MarkerOverrideIsRedundantImpl(item, prop);
 }
 
 bool marker_override_is_redundant(const Enumeration& item, CapProp prop) {
-    return marker_override_is_redundant_impl(item, prop);
+    return MarkerOverrideIsRedundantImpl(item, prop);
 }
 
 
@@ -59,7 +59,7 @@ void CapabilityGraph::add(Enumeration& enumeration) {
 CapabilityGraph::Work CapabilityGraph::settle() const {
     Work work;
     work.nodes = entries.size();
-    work.prop_nodes = entries.size() * kSolverProps;
+    work.prop_nodes = entries.size() * k_SolverProps;
     if (entries.empty()) {
         return work;
     }
@@ -73,7 +73,7 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                 const auto inserted = writers.emplace(item->m_Type.m_Traits.get(), id).second;
                 assert(inserted);
                 (void)inserted;
-                seed_item(*item, entry.interior, entry.no_padding);
+                SeedItem(*item, entry.interior, entry.no_padding);
             },
             entry.item);
     }
@@ -85,20 +85,20 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
             return;
         }
         auto& inp = pnodes[from_v];
-        if (inp.last_reader != to_v) {
-            inp.last_reader = to_v;
-            pnodes[to_v].inputs.push_back(from_v);
-            inp.readers.push_back(to_v);
+        if (inp.m_LastReader != to_v) {
+            inp.m_LastReader = to_v;
+            pnodes[to_v].m_Inputs.push_back(from_v);
+            inp.m_Readers.push_back(to_v);
             ++work.prop_edges;
         }
-        const size_t from_item = from_v / kSolverProps;
-        const size_t to_item = to_v / kSolverProps;
+        const size_t from_item = from_v / k_SolverProps;
+        const size_t to_item = to_v / k_SolverProps;
         if (from_item != to_item) {
             auto& i_inp = inodes[from_item];
-            if (i_inp.last_reader != to_item) {
-                i_inp.last_reader = to_item;
-                inodes[to_item].inputs.push_back(from_item);
-                i_inp.readers.push_back(to_item);
+            if (i_inp.m_LastReader != to_item) {
+                i_inp.m_LastReader = to_item;
+                inodes[to_item].m_Inputs.push_back(from_item);
+                i_inp.m_Readers.push_back(to_item);
                 ++work.edges;
             }
         }
@@ -106,8 +106,8 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
 
     auto add_type_edges = [&](const Type& type, size_t reader_id, CapProp reader_prop,
                               CapProp query_prop) {
-        const size_t to_v = prop_vertex(reader_id, reader_prop);
-        walk_type_prop(
+        const size_t to_v = PropVertex(reader_id, reader_prop);
+        WalkTypeProp(
             type, query_prop,
             [&](const Type& nominal, CapProp target_prop) {
                 if (!nominal.m_Traits) {
@@ -118,10 +118,10 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                     return;
                 }
                 if (target_prop == CapProp::LoanDrop) {
-                    add_prop_edge(prop_vertex(wit->second, CapProp::Borrows), to_v);
-                    add_prop_edge(prop_vertex(wit->second, CapProp::LoanDrop), to_v);
+                    add_prop_edge(PropVertex(wit->second, CapProp::Borrows), to_v);
+                    add_prop_edge(PropVertex(wit->second, CapProp::LoanDrop), to_v);
                 } else if (target_prop != CapProp::NullableZeroValid) {
-                    add_prop_edge(prop_vertex(wit->second, target_prop), to_v);
+                    add_prop_edge(PropVertex(wit->second, target_prop), to_v);
                 }
             },
             [](const Type&, CapProp) {});
@@ -130,19 +130,19 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
     for (size_t id = 0; id < entries.size(); ++id) {
         std::visit(
             [&](auto* item) {
-                const auto* root = root_decl(*item);
+                const auto* root = RootDecl(*item);
                 const auto& traits = *item->m_Type.m_Traits;
 
                 // Intra-item property dependencies.
-                add_prop_edge(prop_vertex(id, CapProp::LinearRoot),
-                              prop_vertex(id, CapProp::Linear));
-                add_prop_edge(prop_vertex(id, CapProp::LinearRoot),
-                              prop_vertex(id, CapProp::Copyable));
+                add_prop_edge(PropVertex(id, CapProp::LinearRoot),
+                              PropVertex(id, CapProp::Linear));
+                add_prop_edge(PropVertex(id, CapProp::LinearRoot),
+                              PropVertex(id, CapProp::Copyable));
                 if constexpr (requires { item->m_Tuple; }) {
                     if (item->m_Tuple) {
-                        add_prop_edge(prop_vertex(id, CapProp::Borrows),
-                                      prop_vertex(id, CapProp::ReloadSafe));
-                        each_field(*item, [&](const Type& f) {
+                        add_prop_edge(PropVertex(id, CapProp::Borrows),
+                                      PropVertex(id, CapProp::ReloadSafe));
+                        EachField(*item, [&](const Type& f) {
                             add_type_edges(f, id, CapProp::Borrows, CapProp::Borrows);
                         });
                     }
@@ -156,7 +156,7 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                             add_type_edges(item->m_InstanceArgs[i], id, CapProp::LinearRoot,
                                            CapProp::Linear);
                         }
-                        if (traits.m_Destructor && !is_view_type(*item) && !traits.m_NeverDrops) {
+                        if (traits.m_Destructor && !IsViewType(*item) && !traits.m_NeverDrops) {
                             add_type_edges(item->m_InstanceArgs[i], id, CapProp::ReleasedLinear,
                                            CapProp::ReleasedLinear);
                         }
@@ -164,11 +164,11 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                 }
 
                 // Field edges per property.
-                each_field(*item, [&](const Type& f) {
+                EachField(*item, [&](const Type& f) {
                     add_type_edges(f, id, CapProp::Copyable, CapProp::Copyable);
                     if (!traits.m_NeverDrops) {
                         add_type_edges(f, id, CapProp::Cleanup, CapProp::Cleanup);
-                        if (drop_fn_releases(traits, f)) {
+                        if (DropFnReleases(traits, f)) {
                             add_type_edges(f, id, CapProp::ReleasedLinear, CapProp::Linear);
                         } else {
                             add_type_edges(f, id, CapProp::Linear, CapProp::Linear);
@@ -201,7 +201,7 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                         }
                     }
                 };
-                if (strict_promises && root->m_PublicSymbol && !is_tuple_decl(*root) &&
+                if (strict_promises && root->m_PublicSymbol && !IsTupleDecl(*root) &&
                     item->m_InstanceOf) {
                     if (root->m_PromisedCopy && !root->m_CopyNeeds.empty()) {
                         add_override_edges(CapProp::Copyable, root->m_CopyNeeds);
@@ -235,14 +235,14 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                         if (root->m_UnsafeShare) {
                             add_override_edges(CapProp::Share, root->m_ShareNeeds);
                         } else {
-                            each_field(*item, [&](const Type& f) {
+                            EachField(*item, [&](const Type& f) {
                                 add_type_edges(f, id, CapProp::Share, CapProp::Share);
                             });
                         }
                         if (root->m_UnsafeTransfer) {
                             add_override_edges(CapProp::Transfer, root->m_TransferNeeds);
                         } else {
-                            each_field(*item, [&](const Type& f) {
+                            EachField(*item, [&](const Type& f) {
                                 add_type_edges(f, id, CapProp::Transfer, CapProp::Transfer);
                             });
                         }
@@ -251,14 +251,14 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                     if (root->m_UnsafeShare) {
                         add_override_edges(CapProp::Share, root->m_ShareNeeds);
                     } else {
-                        each_field(*item, [&](const Type& f) {
+                        EachField(*item, [&](const Type& f) {
                             add_type_edges(f, id, CapProp::Share, CapProp::Share);
                         });
                     }
                     if (root->m_UnsafeTransfer) {
                         add_override_edges(CapProp::Transfer, root->m_TransferNeeds);
                     } else {
-                        each_field(*item, [&](const Type& f) {
+                        EachField(*item, [&](const Type& f) {
                             add_type_edges(f, id, CapProp::Transfer, CapProp::Transfer);
                         });
                     }
@@ -267,7 +267,7 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                 if (root->m_UnsafeReloadSafe) {
                     add_override_edges(CapProp::ReloadSafe, root->m_ReloadSafeNeeds);
                 } else {
-                    each_field(*item, [&](const Type& f) {
+                    EachField(*item, [&](const Type& f) {
                         add_type_edges(f, id, CapProp::ReloadSafe, CapProp::ReloadSafe);
                     });
                 }
@@ -275,9 +275,9 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
             entries[id].item);
     }
 
-    work.components = count_item_components(inodes);
+    work.components = CountItemComponents(inodes);
 
-    const auto p_order = postorder_readers(pnodes);
+    const auto p_order = PostorderReaders(pnodes);
     struct QueueEntry {
         size_t v = 0;
         size_t wave = 0;
@@ -287,15 +287,15 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
     size_t next_wave = 0;
 
     for (const size_t root_v : std::views::reverse(p_order)) {
-        if (pnodes[root_v].component != 0) {
+        if (pnodes[root_v].m_Component != 0) {
             continue;
         }
         ++work.prop_components;
         const size_t base_wave = next_wave;
         size_t max_wave = base_wave;
         auto enqueue = [&](size_t v, size_t w) {
-            pnodes[v].component = work.prop_components;
-            pnodes[v].queued = true;
+            pnodes[v].m_Component = work.prop_components;
+            pnodes[v].m_Queued = true;
             queue.push_back({v, w});
             if (w > max_wave) {
                 max_wave = w;
@@ -304,8 +304,8 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
         queue.clear();
         enqueue(root_v, base_wave);
         for (size_t i = 0; i < queue.size(); ++i) {
-            for (const size_t inp : pnodes[queue[i].v].inputs) {
-                if (pnodes[inp].component == 0) {
+            for (const size_t inp : pnodes[queue[i].v].m_Inputs) {
+                if (pnodes[inp].m_Component == 0) {
                     enqueue(inp, base_wave);
                 }
             }
@@ -314,9 +314,9 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
         // acyclic passes count 1 evaluation/item and intra-item prop updates stay in the same wave.
         for (size_t i = 0; i < queue.size(); ++i) {
             const auto [v, w] = queue[i];
-            pnodes[v].queued = false;
-            const size_t id = v / kSolverProps;
-            const CapProp prop = static_cast<CapProp>(v % kSolverProps);
+            pnodes[v].m_Queued = false;
+            const size_t id = v / k_SolverProps;
+            const CapProp prop = static_cast<CapProp>(v % k_SolverProps);
             if (prop == CapProp::NullableZeroValid) {
                 continue;
             }
@@ -333,15 +333,15 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
             const auto& entry = entries[id];
             const bool changed = std::visit(
                 [&](auto* item) {
-                    return evaluate_prop(*item, prop, entry.interior, entry.no_padding,
+                    return EvaluateProp(*item, prop, entry.interior, entry.no_padding,
                                          strict_promises);
                 },
                 entry.item);
             if (changed) {
-                for (const size_t reader : pnodes[v].readers) {
-                    if (pnodes[reader].component == work.prop_components &&
-                        !pnodes[reader].queued) {
-                        const size_t rw = (reader / kSolverProps == id) ? w : (w + 1);
+                for (const size_t reader : pnodes[v].m_Readers) {
+                    if (pnodes[reader].m_Component == work.prop_components &&
+                        !pnodes[reader].m_Queued) {
+                        const size_t rw = (reader / k_SolverProps == id) ? w : (w + 1);
                         enqueue(reader, rw);
                     }
                 }
@@ -356,7 +356,7 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
         for (const auto& e : entries) {
             items.push_back(e.item);
         }
-        build_template_formulas(items, writers, formula_graph, strict_promises);
+        BuildTemplateFormulas(items, writers, formula_graph, strict_promises);
         work.formula_nodes = formula_graph->m_Nodes.size();
         work.formula_edges = formula_graph->UniqueEdges();
     }

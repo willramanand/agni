@@ -20,12 +20,12 @@ struct Unit;
 
 struct DeferredUnitChecks
 {
-    Unit* unit = nullptr;
-    std::span<const ProgramConstForReq> constForReqs;
-    std::span<const ProgramGenericCallEdge> genericEdges;
-    std::span<const ProgramStaticAssertReq> staticAssertReqs;
-    std::span<const std::pair<const Function*, std::string>> defaultSelfHits;
-    std::span<const ConcreteGenericCall> concreteCalls;
+    Unit* m_Unit = nullptr;
+    std::span<const ProgramConstForReq> m_ConstForReqs;
+    std::span<const ProgramGenericCallEdge> m_GenericEdges;
+    std::span<const ProgramStaticAssertReq> m_StaticAssertReqs;
+    std::span<const std::pair<const Function*, std::string>> m_DefaultSelfHits;
+    std::span<const ConcreteGenericCall> m_ConcreteCalls;
 };
 
 // Full, snapshot, and root-recheck deferred body obligations: collect non-root

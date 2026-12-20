@@ -17,11 +17,11 @@
 
 namespace Agni::x64 {
 
-using lowering::BinOp;
-using lowering::CastOp;
-using lowering::IrType;
-using lowering::IrTypeNode;
-using lowering::Ref;
+using Lowering::BinOp;
+using Lowering::CastOp;
+using Lowering::IrType;
+using Lowering::IrTypeNode;
+using Lowering::Ref;
 
 uint64_t FunctionEncoder::PlanFrame() {
   // Frame layout
@@ -93,7 +93,7 @@ uint64_t FunctionEncoder::PlanFrame() {
   for (const auto& blk : function_.blocks) {
     for (const auto& inst : blk.insts) {
       if (inst.kind == InstKind::kCall) {
-        const std::string sym = lowering::symbol_of(inst.callee);
+        const std::string sym = Lowering::symbol_of(inst.callee);
         if (!sym.starts_with("llvm.")) {
           has_any_call = true;
           const auto plan = PlanCallAbi(environment_.types, inst.callee,

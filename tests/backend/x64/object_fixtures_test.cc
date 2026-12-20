@@ -16,12 +16,12 @@
 
 namespace Agni::x64 {
 
-using lowering::BinOp;
-using lowering::Callee;
-using lowering::Init;
-using lowering::IrType;
-using lowering::IrTypes;
-using lowering::Ref;
+using Lowering::BinOp;
+using Lowering::Callee;
+using Lowering::Init;
+using Lowering::IrType;
+using Lowering::IrTypes;
+using Lowering::Ref;
 
 // Manufacture a reciprocal backedge without exposing a test-only sink API.
 struct PhiTestPeer {

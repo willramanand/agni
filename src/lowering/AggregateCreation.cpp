@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 bool Backend::memory(const Type& type) const {
     if (type.m_Form == Type::Form::Array) {
         return type.m_Length != Type::k_Unsized;
@@ -641,4 +641,4 @@ void Backend::repeat(const Expr& e, const Addr& dest) {
         copy(fn.element(dest, next, true), first);
     });
 }
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

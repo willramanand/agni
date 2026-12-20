@@ -2,7 +2,8 @@
 
 #include <string>
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Type;
@@ -11,11 +12,11 @@ struct Enumeration;
 
 // A reference parameter can make individual instances borrow after
 // substitution. A raw pointer never participates in that inference.
-bool TemplateStoresRefParam(const Structure& structure);
-bool TemplateStoresRefParam(const Enumeration& enumeration);
+auto TemplateStoresRefParam(const Structure& structure) -> bool;
+auto TemplateStoresRefParam(const Enumeration& enumeration) -> bool;
 void ComputeInstanceBorrows(Structure& instance);
 void ComputeInstanceBorrows(Enumeration& instance);
-bool FieldLiterallyBorrows(const Program& program, const Type& type);
-std::string BorrowedInstanceNote(const Program& program, const Type& type);
+auto FieldLiterallyBorrows(const Program& program, const Type& type) -> bool;
+auto BorrowedInstanceNote(const Program& program, const Type& type) -> std::string;
 
-}  // namespace Agni
+} // namespace Agni

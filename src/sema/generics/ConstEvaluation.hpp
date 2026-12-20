@@ -2,18 +2,20 @@
 
 #include <string>
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
-namespace lowering {
+namespace Lowering
+{
 class IrTypes;
 }
-namespace const_eval {
+namespace ConstEval
+{
 struct Generics;
 }
 
 // Both the program and the layout cache must outlive these evaluation hooks.
-const_eval::Generics ConstGenericsOf(Program& program, lowering::IrTypes& types,
-                                     std::string site_module = {});
+auto ConstGenericsOf(Program& program, Lowering::IrTypes& types, std::string siteModule = {}) -> ConstEval::Generics;
 
-}  // namespace Agni
+} // namespace Agni

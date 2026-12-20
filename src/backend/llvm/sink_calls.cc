@@ -12,11 +12,11 @@
 
 namespace Agni {
 
-using lowering::IrType;
-using lowering::IrTypeNode;
-using lowering::Ref;
+using Lowering::IrType;
+using Lowering::IrTypeNode;
+using Lowering::Ref;
 
-Ref LlvmSink::call(const lowering::Callee& callee,
+Ref LlvmSink::call(const Lowering::Callee& callee,
                    const std::vector<Ref>& arguments, Ref sret) {
   auto* target = FunctionFor(callee);
   LLVMValueRef small_ops[16];
@@ -46,7 +46,7 @@ Ref LlvmSink::call(const lowering::Callee& callee,
   return MakeRef(built);
 }
 
-Ref LlvmSink::call_indirect(const lowering::Callee& callee, Ref target,
+Ref LlvmSink::call_indirect(const Lowering::Callee& callee, Ref target,
                             const std::vector<Ref>& arguments, Ref sret) {
   std::vector<LLVMTypeRef> params;
   params.reserve(callee.params.size() + 1);
@@ -78,11 +78,11 @@ Ref LlvmSink::call_indirect(const lowering::Callee& callee, Ref target,
   }
   return MakeRef(built);
 }
-Ref LlvmSink::function_address(const lowering::Callee& callee) {
+Ref LlvmSink::function_address(const Lowering::Callee& callee) {
   return MakeAddress(FunctionFor(callee));
 }
 Ref LlvmSink::vtable(const std::string& name, bool comdat,
-                     const std::vector<lowering::Callee>& slots,
+                     const std::vector<Lowering::Callee>& slots,
                      const std::vector<uint64_t>& words) {
   auto* ptr = api_.LLVMPointerTypeInContext(context_, 0);
   std::vector<LLVMValueRef> entries;

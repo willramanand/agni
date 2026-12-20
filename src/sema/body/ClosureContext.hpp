@@ -6,21 +6,21 @@
 #include "model/Type.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Function;
 struct Source;
-struct ClosureContext {
-  std::optional<std::vector<Type>> params;
-  std::optional<Type> result;
+struct ClosureContext
+{
+    std::optional<std::vector<Type>> m_Params;
+    std::optional<Type> m_Result;
 };
 
-bool ClosureNeedsInference(const Function& function);
+auto ClosureNeedsInference(const Function& function) -> bool;
 // Prefer the expected signature. The callback fills only missing pieces.
-ClosureContext ClosureContextOf(const Type* expected,
-                                const Type* callback_result);
-bool FillClosureContext(Source& source, const Function* enclosing,
-                        Function& closure, const ClosureContext& context,
-                        Span literal_span);
+auto ClosureContextOf(const Type* expected, const Type* callbackResult) -> ClosureContext;
+auto FillClosureContext(Source& source, const Function* enclosing, Function& closure, const ClosureContext& context,
+                        Span literalSpan) -> bool;
 
-}  // namespace Agni
+} // namespace Agni

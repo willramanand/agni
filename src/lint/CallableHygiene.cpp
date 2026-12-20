@@ -267,14 +267,14 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
             seen_ref_spans.push_back(key);
 
             Diagnostic d;
-            d.m_Code = diagnostic_rules::callable_redundant_ref.code;
+            d.m_Code = DiagnosticRules::callable_redundant_ref.code;
             d.m_Message = "redundant `ref` on `" + gp.m_Name + "`: `Fn` bounds imply `ref`";
             d.m_Span = *rm;
             d.m_Location = source.Locate(d.m_Span);
             d.m_Fix = std::string{};
             auto& facts = d.m_Facts.emplace();
-            facts.m_Kind = diagnostic_rules::callable_redundant_ref.kind;
-            facts.m_Rule = diagnostic_rules::callable_redundant_ref.name;
+            facts.m_Kind = DiagnosticRules::callable_redundant_ref.kind;
+            facts.m_Rule = DiagnosticRules::callable_redundant_ref.name;
             facts.m_Operation = "declare-bound";
             facts.m_Place = gp.m_Name;
             facts.m_Notes.push_back(
@@ -522,7 +522,7 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
                 gp.m_Name.starts_with("$Fn") ? target_param.m_Name : gp.m_Name;
 
             Diagnostic d;
-            d.m_Code = diagnostic_rules::callable_stricter_bound.code;
+            d.m_Code = DiagnosticRules::callable_stricter_bound.code;
             d.m_Message = "callable bound `";
             d.m_Message += current_kind;
             d.m_Message += "` on `";
@@ -536,8 +536,8 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
                 d.m_Fix = target_kind;
             }
             auto& facts = d.m_Facts.emplace();
-            facts.m_Kind = diagnostic_rules::callable_stricter_bound.kind;
-            facts.m_Rule = diagnostic_rules::callable_stricter_bound.name;
+            facts.m_Kind = DiagnosticRules::callable_stricter_bound.kind;
+            facts.m_Rule = DiagnosticRules::callable_stricter_bound.name;
             facts.m_Operation = "declare-bound";
             facts.m_Place = display_param;
             std::string note = "Relax `";

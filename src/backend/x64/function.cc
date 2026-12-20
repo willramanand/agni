@@ -15,8 +15,8 @@
 
 namespace Agni::x64 {
 
-using lowering::AtomicOrder;
-using lowering::IrTypeNode;
+using Lowering::AtomicOrder;
+using Lowering::IrTypeNode;
 
 void FunctionEncoder::EmitInstruction(const FastInst& inst, uint32_t bi) {
   switch (inst.kind) {
@@ -181,7 +181,7 @@ void FunctionEncoder::EmitInstruction(const FastInst& inst, uint32_t bi) {
       break;
     }
     case InstKind::kCall: {
-      const std::string sym = lowering::symbol_of(inst.callee);
+      const std::string sym = Lowering::symbol_of(inst.callee);
       if (sym.starts_with("llvm.")) {
         EmitIntrinsic(inst);
       } else {

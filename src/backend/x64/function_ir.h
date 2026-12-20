@@ -17,9 +17,9 @@ namespace Agni::x64 {
 // Per-function records owned by one sink. References encode indices, never
 // pointers into vectors that can reallocate while recording instructions.
 
-using lowering::Callee;
-using lowering::IrType;
-using lowering::Ref;
+using Lowering::Callee;
+using Lowering::IrType;
+using Lowering::Ref;
 
 // Tagged Ref encoding (non-null):
 //   tag 1: module value index (globals, null ptr, function addresses)

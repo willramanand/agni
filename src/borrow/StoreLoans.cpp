@@ -170,7 +170,7 @@ void BorrowChecker::SameLoanStore(const Expr& place, const std::vector<Access>& 
                                    "first)";
     if (indexed)
     {
-        FailBorrowRule(m_Source, diagnostic_rules::borrow_indexed_store, span, k_Rule, "store-through-reference",
+        FailBorrowRule(m_Source, DiagnosticRules::borrow_indexed_store, span, k_Rule, "store-through-reference",
                        "Update the owning collection directly instead of retaining a "
                        "new borrow through an index.");
         return;
@@ -182,7 +182,7 @@ void BorrowChecker::SameLoanStore(const Expr& place, const std::vector<Access>& 
         // the target extends by exactly `extra`.
         if (target.m_Path.m_Fields.size() < extra.size())
         {
-            FailBorrowRule(m_Source, diagnostic_rules::borrow_same_loan_store, span, k_Rule, "store-through-reference",
+            FailBorrowRule(m_Source, DiagnosticRules::borrow_same_loan_store, span, k_Rule, "store-through-reference",
                            "Keep the original borrow in this field or update "
                            "the owner directly.");
             return;
@@ -233,14 +233,14 @@ void BorrowChecker::SameLoanStore(const Expr& place, const std::vector<Access>& 
         {
             if (destinationLoan)
             {
-                FailBorrowRule(m_Source, diagnostic_rules::borrow_same_loan_store, span, k_Rule,
+                FailBorrowRule(m_Source, DiagnosticRules::borrow_same_loan_store, span, k_Rule,
                                "store-through-reference",
                                "Keep the original borrow in this field or update the owner "
                                "directly.",
                                {}, {{"loan", *destinationLoan, "the destination is borrowed here"}});
                 return;
             }
-            FailBorrowRule(m_Source, diagnostic_rules::borrow_same_loan_store, span, k_Rule, "store-through-reference",
+            FailBorrowRule(m_Source, DiagnosticRules::borrow_same_loan_store, span, k_Rule, "store-through-reference",
                            "Keep the original borrow in this field or update "
                            "the owner directly.");
             return;
@@ -257,7 +257,7 @@ void BorrowChecker::SameLoanStore(const Expr& place, const std::vector<Access>& 
                             });
             if (!k_Held)
             {
-                FailBorrowRule(m_Source, diagnostic_rules::borrow_same_loan_store, span, k_Rule,
+                FailBorrowRule(m_Source, DiagnosticRules::borrow_same_loan_store, span, k_Rule,
                                "store-through-reference",
                                "Keep the original borrow in this field or update the owner "
                                "directly.",
@@ -294,7 +294,7 @@ void BorrowChecker::SameLoanCallStore(const Expr& e, const Reference& target, co
     }
     if (!carried)
     {
-        FailBorrowRule(m_Source, diagnostic_rules::borrow_same_loan_call, e.m_Span, k_Rule, "pass-destination",
+        FailBorrowRule(m_Source, DiagnosticRules::borrow_same_loan_call, e.m_Span, k_Rule, "pass-destination",
                        "Pass a mutable reference to a whole local when the call needs "
                        "to store a new borrow.",
                        {}, {{"loan", loan.m_Span, "the destination is borrowed here"}});
@@ -311,7 +311,7 @@ void BorrowChecker::SameLoanCallStore(const Expr& e, const Reference& target, co
                         });
         if (!k_Held)
         {
-            FailBorrowRule(m_Source, diagnostic_rules::borrow_same_loan_call, span, k_Rule, "pass-destination",
+            FailBorrowRule(m_Source, DiagnosticRules::borrow_same_loan_call, span, k_Rule, "pass-destination",
                            "Pass a mutable reference to a whole local when the call "
                            "needs to store a new borrow.",
                            {},
@@ -518,7 +518,7 @@ void BorrowChecker::WholeStoreCall(const Expr& e, const StoreInto& entry, const 
                 continue;
             }
         }
-        FailBorrowRule(m_Source, diagnostic_rules::borrow_indirect_store, k_Span,
+        FailBorrowRule(m_Source, DiagnosticRules::borrow_indirect_store, k_Span,
                        entry.m_Opaque ? "`ArenaList.push` of a borrowed value needs the list itself as a "
                                         "local (`list.push(v)` on a `var list`), or `self` of a function "
                                         "whose signature may store a by-value `<ref T>` parameter into "
@@ -550,7 +550,7 @@ auto BorrowChecker::StoreCall(const Expr& e, const std::vector<LoanSet>& stored,
             const auto& from = stored[sourceEntry.m_Index];
             if (sourceEntry.m_Kind == StoreInto::Kind::Other && !from.Empty() && m_RegionChecks)
             {
-                FailBorrowRule(m_Source, diagnostic_rules::borrow_store_argument, e.m_Args[sourceEntry.m_Index]->m_Span,
+                FailBorrowRule(m_Source, DiagnosticRules::borrow_store_argument, e.m_Args[sourceEntry.m_Index]->m_Span,
                                "this call may store a borrow from an argument whose type only "
                                "mentions `T` into a `&mut` parameter; only `T`, `&T` and `&mut "
                                "T` arguments are tracked (pass the value itself)",

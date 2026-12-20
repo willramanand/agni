@@ -15,20 +15,20 @@ struct Partition;
 
 struct LowerTextOutcome {
   std::string text;
-  lowering::LowerFailureKind failure = lowering::LowerFailureKind::None;
+  Lowering::LowerFailureKind failure = Lowering::LowerFailureKind::None;
   std::string message;
-  std::optional<lowering::LowerDiagnostic> diagnostic;
+  std::optional<Lowering::LowerDiagnostic> diagnostic;
   [[nodiscard]] bool ok() const noexcept {
-    return failure == lowering::LowerFailureKind::None;
+    return failure == Lowering::LowerFailureKind::None;
   }
   [[nodiscard]] bool summary_stale() const noexcept {
-    return failure == lowering::LowerFailureKind::SummaryStale;
+    return failure == Lowering::LowerFailureKind::SummaryStale;
   }
   [[nodiscard]] bool internal_error() const noexcept {
-    return failure == lowering::LowerFailureKind::InternalError;
+    return failure == Lowering::LowerFailureKind::InternalError;
   }
   [[nodiscard]] bool has_diagnostic() const noexcept {
-    return failure == lowering::LowerFailureKind::Diagnostic &&
+    return failure == Lowering::LowerFailureKind::Diagnostic &&
            diagnostic.has_value();
   }
 };

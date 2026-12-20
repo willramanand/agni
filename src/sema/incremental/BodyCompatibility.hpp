@@ -3,7 +3,8 @@
 #include <cstddef>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 
 struct Module;
 struct Source;
@@ -12,9 +13,7 @@ struct Unit;
 
 // Compare declarations and the tokens outside editable plain bodies before
 // mutating checked state. Only use the replacement indices on success.
-bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
-                          const Module& new_module,
-                          const std::vector<Token>& new_tokens,
-                          std::vector<size_t>& replaceable_fn_indices);
+auto IsBodyOnlyCompatible(const Unit& oldUnit, const Source& newSource, const Module& newModule,
+                          const std::vector<Token>& newTokens, std::vector<size_t>& replaceableFnIndices) -> bool;
 
-}  // namespace Agni
+} // namespace Agni

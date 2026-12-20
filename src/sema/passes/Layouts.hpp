@@ -1,6 +1,7 @@
 #pragma once
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Unit;
@@ -10,10 +11,9 @@ class DeclarationRecovery;
 
 // Measure nominal declarations in dependency order, then validate their GPU
 // representation and measure the instances produced by signatures.
-void CheckLayouts(Program& program, const PhaseUnits& units,
-                  DeclarationRecovery& recovery, WorkerLayouts* worker);
+void CheckLayouts(Program& program, const PhaseUnits& units, DeclarationRecovery& recovery, WorkerLayouts* worker);
 
 // Newly synthesized result shapes become visible at each body boundary.
 void CheckResultLayouts(Program& program, Unit& unit, WorkerLayouts* worker);
 
-}  // namespace Agni
+} // namespace Agni

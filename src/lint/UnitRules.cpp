@@ -30,8 +30,8 @@ bool span_is_inactive(const std::vector<Span>& merged_inactive, Span s) {
     return prev.m_Start <= s.m_Start && s.m_End <= prev.m_End;
 }
 
-const diagnostic_rules::Rule& idiom_rule(Idiom id) {
-    static constexpr diagnostic_rules::Rule entries[] = {
+const DiagnosticRules::Rule& idiom_rule(Idiom id) {
+    static constexpr DiagnosticRules::Rule entries[] = {
 #define AGNI_IDIOM(name, code, severity, description) {#code, "conservative", #name},
 #include "lint_idioms.def"
 #include "lint_quality.def"
@@ -41,7 +41,7 @@ const diagnostic_rules::Rule& idiom_rule(Idiom id) {
 }
 
 void UnitRules::invalid(Span span, std::string message) {
-    const auto& rule = diagnostic_rules::invalid_lint_directive;
+    const auto& rule = DiagnosticRules::invalid_lint_directive;
     Diagnostic d;
     d.m_Code = rule.code;
     d.m_Message = std::move(message);

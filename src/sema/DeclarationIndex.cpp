@@ -17,143 +17,166 @@
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-DeclarationIndex::DeclarationIndex(const Program& program) {
-  units_by_name_.reserve(program.m_Units.size());
-  module_to_unit_.reserve(program.m_Units.size());
-  fn_ranges_.reserve(program.m_Units.size());
-  for (auto& u : program.m_Units) {
-    units_by_name_[u->m_Module.m_Name].push_back(u.get());
-    if (u->m_ShippedStd) {
-      if (u->m_Module.m_Name == k_FastMathModule) {
-        fast_math_owner_ = &u->m_Module;
-      }
-      for (size_t i = 0; i < arch_modules.size(); ++i) {
-        if (u->m_Module.m_Name == arch_modules[i].path) {
-          arch_owners_[i] = &u->m_Module;
+DeclarationIndex::DeclarationIndex(const Program& program)
+{
+    m_UnitsByName.reserve(program.m_Units.size());
+    m_ModuleToUnit.reserve(program.m_Units.size());
+    m_FnRanges.reserve(program.m_Units.size());
+    for (auto& u : program.m_Units)
+    {
+        m_UnitsByName[u->m_Module.m_Name].push_back(u.get());
+        if (u->m_ShippedStd)
+        {
+            if (u->m_Module.m_Name == k_FastMathModule)
+            {
+                m_FastMathOwner = &u->m_Module;
+            }
+            for (size_t i = 0; i < arch_modules.size(); ++i)
+            {
+                if (u->m_Module.m_Name == arch_modules[i].path)
+                {
+                    m_ArchOwners[i] = &u->m_Module;
+                }
+            }
         }
-      }
-    }
-    module_to_unit_.emplace(&u->m_Module, u.get());
-    if (!u->m_Module.m_Functions.empty()) {
-      fn_ranges_.push_back(
-          {u->m_Module.m_Functions.data(),
-           u->m_Module.m_Functions.data() + u->m_Module.m_Functions.size(), u.get()});
-    }
-  }
-  std::sort(fn_ranges_.begin(), fn_ranges_.end(),
-            [](const FnRange& a, const FnRange& b) {
-              return std::less<const Function*>{}(a.begin, b.begin);
-            });
-}
-void DeclarationIndex::BuildBodyIndexes(const Program& program) {
-  mod_fns_.clear();
-  mod_fns_.reserve(program.m_Units.size());
-  for (auto& u : program.m_Units) {
-    ModuleFnIndex idx;
-    const size_t n =
-        u->m_Module.m_Functions.size() + u->m_Module.m_SynthesizedMethods.size();
-    idx.by_name.reserve(n);
-    auto add_fn = [&](Function& f) {
-      idx.by_name[f.m_Name].push_back(&f);
-      if (f.m_ConformanceStatement) {
-        const auto dot = f.m_Name.rfind('.');
-        const std::string_view bare =
-            dot == std::string::npos ? std::string_view(f.m_Name)
-                                     : std::string_view(f.m_Name).substr(dot + 1);
-        auto it = idx.impl_by_method.find(bare);
-        if (it == idx.impl_by_method.end()) {
-          it = idx.impl_by_method
-                   .emplace(std::string(bare), std::vector<Function*>{})
-                   .first;
+        m_ModuleToUnit.emplace(&u->m_Module, u.get());
+        if (!u->m_Module.m_Functions.empty())
+        {
+            m_FnRanges.push_back({u->m_Module.m_Functions.data(),
+                                  u->m_Module.m_Functions.data() + u->m_Module.m_Functions.size(), u.get()});
         }
-        it->second.push_back(&f);
-      }
-    };
-    for (auto& f : u->m_Module.m_Functions) {
-      add_fn(f);
     }
-    for (auto& fp : u->m_Module.m_SynthesizedMethods) {
-      if (fp) {
-        add_fn(*fp);
-      }
-    }
-    mod_fns_.emplace(&u->m_Module, std::move(idx));
-  }
-  conformance_target_method_.clear();
-  conformance_target_method_.reserve(program.m_ConformanceMethods.size());
-  for (const auto& [key, _] : program.m_ConformanceMethods) {
-    const auto& [interface, target, arguments, requirement] = key;
-    conformance_target_method_.emplace(target, requirement);
-  }
-  body_indexes_ready_ = true;
+    std::sort(m_FnRanges.begin(), m_FnRanges.end(),
+              [](const FnRange& a, const FnRange& b)
+              {
+                  return std::less<const Function*>{}(a.m_Begin, b.m_Begin);
+              });
 }
-bool DeclarationIndex::IsDeclaredFunction(const Module& m,
-                                          const Function* f) noexcept {
-  if (m.m_Functions.empty()) {
-    return false;
-  }
-  constexpr std::less<const Function*> kPtrLess{};
-  return !kPtrLess(f, m.m_Functions.data()) &&
-         kPtrLess(f, m.m_Functions.data() + m.m_Functions.size());
-}
-const Unit* DeclarationIndex::UnitFor(const Function* f) const {
-  constexpr std::less<const Function*> kPtrLess{};
-  auto it =
-      std::upper_bound(fn_ranges_.begin(), fn_ranges_.end(), f,
-                       [](const Function* ptr, const FnRange& r) {
-                         return std::less<const Function*>{}(ptr, r.begin);
-                       });
-  if (it != fn_ranges_.begin()) {
-    --it;
-    if (!kPtrLess(f, it->begin) && kPtrLess(f, it->end)) {
-      return it->unit;
+void DeclarationIndex::BuildBodyIndexes(const Program& program)
+{
+    m_ModFns.clear();
+    m_ModFns.reserve(program.m_Units.size());
+    for (auto& u : program.m_Units)
+    {
+        ModuleFnIndex idx;
+        const size_t k_N = u->m_Module.m_Functions.size() + u->m_Module.m_SynthesizedMethods.size();
+        idx.m_ByName.reserve(k_N);
+        auto addFn = [&](Function& f)
+        {
+            idx.m_ByName[f.m_Name].push_back(&f);
+            if (f.m_ConformanceStatement)
+            {
+                const auto k_Dot = f.m_Name.rfind('.');
+                const std::string_view k_Bare = k_Dot == std::string::npos
+                                                    ? std::string_view(f.m_Name)
+                                                    : std::string_view(f.m_Name).substr(k_Dot + 1);
+                auto it = idx.m_ImplByMethod.find(k_Bare);
+                if (it == idx.m_ImplByMethod.end())
+                {
+                    it = idx.m_ImplByMethod.emplace(std::string(k_Bare), std::vector<Function*>{}).first;
+                }
+                it->second.push_back(&f);
+            }
+        };
+        for (auto& f : u->m_Module.m_Functions)
+        {
+            addFn(f);
+        }
+        for (auto& fp : u->m_Module.m_SynthesizedMethods)
+        {
+            if (fp)
+            {
+                addFn(*fp);
+            }
+        }
+        m_ModFns.emplace(&u->m_Module, std::move(idx));
     }
-  }
-  return nullptr;
+    m_ConformanceTargetMethod.clear();
+    m_ConformanceTargetMethod.reserve(program.m_ConformanceMethods.size());
+    for (const auto& [k_Key, k__] : program.m_ConformanceMethods)
+    {
+        const auto& [k_Interface, k_Target, k_Arguments, k_Requirement] = k_Key;
+        m_ConformanceTargetMethod.emplace(k_Target, k_Requirement);
+    }
+    m_BodyIndexesReady = true;
+}
+auto DeclarationIndex::IsDeclaredFunction(const Module& m, const Function* f) noexcept -> bool
+{
+    if (m.m_Functions.empty())
+    {
+        return false;
+    }
+    constexpr std::less<const Function*> k_PtrLess{};
+    return !k_PtrLess(f, m.m_Functions.data()) && k_PtrLess(f, m.m_Functions.data() + m.m_Functions.size());
+}
+auto DeclarationIndex::UnitFor(const Function* f) const -> const Unit*
+{
+    constexpr std::less<const Function*> k_PtrLess{};
+    auto it = std::upper_bound(m_FnRanges.begin(), m_FnRanges.end(), f,
+                               [](const Function* ptr, const FnRange& r)
+                               {
+                                   return std::less<const Function*>{}(ptr, r.m_Begin);
+                               });
+    if (it != m_FnRanges.begin())
+    {
+        --it;
+        if (!k_PtrLess(f, it->m_Begin) && k_PtrLess(f, it->m_End))
+        {
+            return it->m_Unit;
+        }
+    }
+    return nullptr;
 }
 
-namespace {
+namespace
+{
 template <class T>
-std::span<T* const> Named(const StringUnorderedMap<std::vector<T*>>& table,
-                          std::string_view name) {
-  if (auto it = table.find(name); it != table.end()) {
-    return it->second;
-  }
-  return {};
+auto Named(const StringUnorderedMap<std::vector<T*>>& table, std::string_view name) -> std::span<T* const>
+{
+    if (auto it = table.find(name); it != table.end())
+    {
+        return it->second;
+    }
+    return {};
 }
-}  // namespace
+} // namespace
 
-std::span<Unit* const> DeclarationIndex::UnitsNamed(
-    std::string_view name) const {
-  return Named(units_by_name_, name);
-}
-
-Unit* DeclarationIndex::UnitFor(const Module& module) const {
-  const auto it = module_to_unit_.find(&module);
-  return it != module_to_unit_.end() ? it->second : nullptr;
+auto DeclarationIndex::UnitsNamed(std::string_view name) const -> std::span<Unit* const>
+{
+    return Named(m_UnitsByName, name);
 }
 
-std::span<Function* const> DeclarationIndex::FunctionsNamed(
-    const Module* module, std::string_view name) const {
-  if (auto it = mod_fns_.find(module); it != mod_fns_.end()) {
-    return Named(it->second.by_name, name);
-  }
-  return {};
+auto DeclarationIndex::UnitFor(const Module& module) const -> Unit*
+{
+    const auto k_It = m_ModuleToUnit.find(&module);
+    return k_It != m_ModuleToUnit.end() ? k_It->second : nullptr;
 }
 
-std::span<Function* const> DeclarationIndex::ImplementationsNamed(
-    const Module* module, std::string_view name) const {
-  if (auto it = mod_fns_.find(module); it != mod_fns_.end()) {
-    return Named(it->second.impl_by_method, name);
-  }
-  return {};
+auto DeclarationIndex::FunctionsNamed(const Module* module, std::string_view name) const -> std::span<Function* const>
+{
+    if (auto it = m_ModFns.find(module); it != m_ModFns.end())
+    {
+        return Named(it->second.m_ByName, name);
+    }
+    return {};
 }
 
-bool DeclarationIndex::HasConformanceMethod(std::string_view target,
-                                            std::string_view method) const {
-  return conformance_target_method_.contains({target, method});
+auto DeclarationIndex::ImplementationsNamed(const Module* module, std::string_view name) const
+    -> std::span<Function* const>
+{
+    if (auto it = m_ModFns.find(module); it != m_ModFns.end())
+    {
+        return Named(it->second.m_ImplByMethod, name);
+    }
+    return {};
 }
 
-}  // namespace Agni
+auto DeclarationIndex::HasConformanceMethod(std::string_view target, std::string_view method) const -> bool
+{
+    return m_ConformanceTargetMethod.contains({target, method});
+}
+
+} // namespace Agni

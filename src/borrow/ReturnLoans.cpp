@@ -525,7 +525,7 @@ void BorrowChecker::VerifyReturn(const Value& value, Span span)
                 const bool k_Certain = CertainReference(value, reference);
                 FailBorrowRule(
                     m_Source,
-                    k_Certain ? diagnostic_rules::borrow_nonstatic_result : diagnostic_rules::possible_return_source,
+                    k_Certain ? DiagnosticRules::borrow_nonstatic_result : DiagnosticRules::possible_return_source,
                     span,
                     "a returned borrow with no borrowed input may only hold static "
                     "text; add a borrowed input",
@@ -590,11 +590,11 @@ void BorrowChecker::VerifyReturn(const Value& value, Span span)
             // A union of loans at a join loses correlations between branches.
             // A candidate outside the contract need not reach this return.
             const bool k_Certain = CertainReference(value, reference);
-            auto diagnostic = diagnostic_rules::error(
+            auto diagnostic = DiagnosticRules::error(
                 m_Source,
-                !k_Certain          ? diagnostic_rules::possible_return_source
-                : k_ReceiverDefault ? diagnostic_rules::borrow_return_receiver
-                                    : diagnostic_rules::borrow_return_input,
+                !k_Certain          ? DiagnosticRules::possible_return_source
+                : k_ReceiverDefault ? DiagnosticRules::borrow_return_receiver
+                                    : DiagnosticRules::borrow_return_input,
                 span, "returned reference must borrow from input '" + name + "'", "return",
                 !k_Certain          ? "The compiler cannot rule out another source. Return the "
                                       "allowed "
@@ -690,7 +690,7 @@ void BorrowChecker::VerifySplitReturn(const Value& value, const Parameter& param
                        "could return it again; move the view out and split it "
                        "(`(move self.rest).split_first_mut()`), restore the rest, and "
                        "return the split part";
-            FailBorrowRule(m_Source, diagnostic_rules::borrow_split_result, span, message, "return",
+            FailBorrowRule(m_Source, DiagnosticRules::borrow_split_result, span, message, "return",
                            "Move the exclusive view out of the field, split it and "
                            "restore the remainder before returning.",
                            name,

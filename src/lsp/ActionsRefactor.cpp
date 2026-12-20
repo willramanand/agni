@@ -181,7 +181,7 @@ void EmitReceiverViewActions(const ActionSink& sink, const Analysis& analysis,
       continue;
     }
     const std::string suffix =
-        format_receiver_view(*analysis.program, f, f.m_InferredReceiverView);
+        FormatReceiverView(*analysis.program, f, f.m_InferredReceiverView);
     if (!suffix.empty()) {
       sink.emit("Write inferred receiver view", source.m_Path, text,
                 {{Span{*insert_at, *insert_at}, suffix}}, false);

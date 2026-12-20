@@ -12,9 +12,9 @@
 
 namespace Agni::x64 {
 
-using lowering::CastOp;
-using lowering::IrType;
-using lowering::IrTypeNode;
+using Lowering::CastOp;
+using Lowering::IrType;
+using Lowering::IrTypeNode;
 
 void FunctionEncoder::EmitCast(const FastInst& inst) {
   const auto cop = static_cast<CastOp>(inst.op);

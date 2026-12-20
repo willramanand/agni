@@ -351,7 +351,7 @@ struct GlobalDeclaration
     // H4.3 (spec 12 rule 8): `static NAME: T = init;`. The checker fills `image`
     // (the initializer's bytes, size_of<T> long; empty = all zero), `align` (T's
     // alignment raised by
-    // `@layout::align`) and `writable` (T holds an InteriorMut: .data / .bss,
+    // `@Layout::align`) and `writable` (T holds an InteriorMut: .data / .bss,
     // else .rodata). R8.5: `per_thread` = `thread_local static` (one copy per
     // thread, LLVM thread_local).
     bool m_IsStatic = false, m_Writable = false, m_PerThread = false;

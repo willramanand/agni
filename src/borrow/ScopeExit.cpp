@@ -320,7 +320,7 @@ void BorrowChecker::Close(State& state, int level, const int* symbols, size_t co
     }
     if (outliving)
     {
-        FailBorrowRule(m_Source, diagnostic_rules::borrow_storage_escape, outliving->m_Span,
+        FailBorrowRule(m_Source, DiagnosticRules::borrow_storage_escape, outliving->m_Span,
                        "a reference would outlive its source storage", "retain-reference",
                        "Keep the owner alive until the last use of this reference.", {},
                        {{"loan", outliving->m_Span, "this borrow survives the end of its source scope"}});

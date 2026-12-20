@@ -414,7 +414,7 @@ auto Parser::AsyncClosureFollows() const -> bool
 
 void Parser::FailAsyncGenerator(Span span, const char* message)
 {
-    FailRule(diagnostic_rules::async_generator, span, message, "async-generator",
+    FailRule(DiagnosticRules::async_generator, span, message, "async-generator",
              "Use `async fn` or implement `std::iter::Iterator` with `type Item = "
              "...;`.",
              "async gen", {{"syntax", span, "async generator syntax"}});

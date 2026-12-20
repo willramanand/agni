@@ -814,7 +814,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
         if (!replaced.empty())
         {
             // It would store a result at scope exit, where nothing can handle it.
-            FailBorrowRule(m_Source, diagnostic_rules::deferred_result, e.m_Span,
+            FailBorrowRule(m_Source, DiagnosticRules::deferred_result, e.m_Span,
                            "a deferred call cannot take '&mut' to result-bearing storage", "defer-call",
                            "A result written at scope exit cannot be checked. Call the "
                            "function "

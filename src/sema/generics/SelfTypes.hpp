@@ -4,7 +4,8 @@
 
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Function;
 struct GenericParam;
@@ -13,15 +14,12 @@ struct Program;
 struct Type;
 struct Unit;
 
-bool SpellsSelf(const Type& type);
-Type ResolveSelfArgs(Program& program, Unit& unit, const Interface* interface,
-                     const Type& want, const Type& self, Span span);
-bool AsyncRequirementBorrows(Program& program, Unit* owner,
-                             const Interface& interface,
-                             const Function& requirement);
-void AppendAsyncOpProjections(Program& program, GenericParam& owner_param,
-                              const Type& self_type, Unit* owner,
-                              const Interface& interface, Span span,
-                              const std::string& prefix);
+auto SpellsSelf(const Type& type) -> bool;
+auto ResolveSelfArgs(Program& program, Unit& unit, const Interface* interface, const Type& want, const Type& self,
+                     Span span) -> Type;
+auto AsyncRequirementBorrows(Program& program, Unit* owner, const Interface& interface, const Function& requirement)
+    -> bool;
+void AppendAsyncOpProjections(Program& program, GenericParam& ownerParam, const Type& selfType, Unit* owner,
+                              const Interface& interface, Span span, const std::string& prefix);
 
-}  // namespace Agni
+} // namespace Agni

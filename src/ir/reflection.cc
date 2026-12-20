@@ -94,13 +94,13 @@ std::optional<std::string> ReflectDescriptor(const Program& program,
     return std::nullopt;
   }
   const Structure& structure = *found->second;
-  if (structure.m_CUnion || layout::HasBitfields(structure)) {
+  if (structure.m_CUnion || Layout::HasBitfields(structure)) {
     why = "reflect struct " + DisplayDiagnosticType(program, t) +
           " has no byte offset per field (a `c union` or bitfields); v1 "
           "reflects plain fields";
     return std::nullopt;
   }
-  lowering::IrTypes types;
+  Lowering::IrTypes types;
   std::set<std::string> open;
   const auto laid = CheckedIrShape(types, program, t, open);
   if (!laid) {
@@ -126,7 +126,7 @@ std::optional<std::string> ReflectDescriptor(const Program& program,
     std::set<std::string> field_open;
     const auto shape = CheckedIrShape(types, program, field.m_Type, field_open);
     text += field.m_Name + '\0';
-    const auto field_offset = lowering::FieldOffset(types, *laid, {i});
+    const auto field_offset = Lowering::FieldOffset(types, *laid, {i});
     if (!field_offset) {
       why = std::string(types.error());
       return std::nullopt;

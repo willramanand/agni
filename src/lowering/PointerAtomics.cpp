@@ -14,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 namespace {
 AtomicOrder atomic_order(std::string_view name) {
     if (name == "relaxed") {
@@ -451,4 +451,4 @@ Value Backend::pointer_method(const Expr& e, Value* present) {
     }
     return result;
 }
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

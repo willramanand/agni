@@ -7,25 +7,36 @@
 #include "model/Program.hpp"
 #include "source/SourceFile.hpp"
 
-namespace Agni {
+namespace Agni
+{
 CheckIndex::CheckIndex(Program& program, Start start)
-    : program_(program), outer_(program.m_CheckIndex), declarations_(program) {
-  if (start == Start::kBodies) {
-    PrepareBodies();
-  }
-  program_.m_CheckIndex = this;
+    : m_Program(program), m_Outer(program.m_CheckIndex), m_Declarations(program)
+{
+    if (start == Start::Bodies)
+    {
+        PrepareBodies();
+    }
+    m_Program.m_CheckIndex = this;
 }
 
-CheckIndex::~CheckIndex() { program_.m_CheckIndex = outer_; }
-
-void CheckIndex::PrepareBodies() { declarations_.BuildBodyIndexes(program_); }
-
-std::string CheckIndex::EditHash(const Source& source) const {
-  std::lock_guard guard(edit_lock_);
-  const auto [entry, inserted] = edit_hashes_.try_emplace(&source);
-  if (inserted) {
-    entry->second = sha256_hex(source.m_Text);
-  }
-  return entry->second;
+CheckIndex::~CheckIndex()
+{
+    m_Program.m_CheckIndex = m_Outer;
 }
-}  // namespace Agni
+
+void CheckIndex::PrepareBodies()
+{
+    m_Declarations.BuildBodyIndexes(m_Program);
+}
+
+auto CheckIndex::EditHash(const Source& source) const -> std::string
+{
+    std::lock_guard guard(m_EditLock);
+    const auto [k_Entry, k_Inserted] = m_EditHashes.try_emplace(&source);
+    if (k_Inserted)
+    {
+        k_Entry->second = sha256_hex(source.m_Text);
+    }
+    return k_Entry->second;
+}
+} // namespace Agni

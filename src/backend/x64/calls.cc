@@ -12,9 +12,9 @@
 
 namespace Agni::x64 {
 
-using lowering::IrType;
-using lowering::IrTypeNode;
-using lowering::Ref;
+using Lowering::IrType;
+using Lowering::IrTypeNode;
+using Lowering::Ref;
 
 // Helper to emit a direct or indirect call
 void FunctionEncoder::EmitCall(const FastInst& inst, bool is_indirect) {
@@ -175,7 +175,7 @@ void FunctionEncoder::EmitCall(const FastInst& inst, bool is_indirect) {
   if (is_indirect) {
     assembler_.CallR(kR11);
   } else {
-    assembler_.CallSym(lowering::symbol_of(inst.callee));
+    assembler_.CallSym(Lowering::symbol_of(inst.callee));
   }
 
   // 5. Store return value into result slot (and always pop any x87 return

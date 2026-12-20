@@ -7,38 +7,40 @@
 #include <tuple>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 
 // Deterministic identity and reserved local symbol budget for one function body
 // task.
-struct BodyTaskKey {
-  size_t unit_index = 0;
-  uint32_t decl_index = 0;
-  bool is_synthesized = false;
-  int32_t base_symbol = 0;
-  int32_t symbol_stride = 0;
+struct BodyTaskKey
+{
+    size_t m_UnitIndex = 0;
+    uint32_t m_DeclIndex = 0;
+    bool m_IsSynthesized = false;
+    int32_t m_BaseSymbol = 0;
+    int32_t m_SymbolStride = 0;
 
-  bool operator==(const BodyTaskKey& other) const noexcept {
-    return unit_index == other.unit_index &&
-           is_synthesized == other.is_synthesized &&
-           decl_index == other.decl_index;
-  }
+    auto operator==(const BodyTaskKey& other) const noexcept -> bool
+    {
+        return m_UnitIndex == other.m_UnitIndex && m_IsSynthesized == other.m_IsSynthesized &&
+               m_DeclIndex == other.m_DeclIndex;
+    }
 
-  bool operator<(const BodyTaskKey& other) const noexcept {
-    return std::tie(unit_index, is_synthesized, decl_index) <
-           std::tie(other.unit_index, other.is_synthesized, other.decl_index);
-  }
+    auto operator<(const BodyTaskKey& other) const noexcept -> bool
+    {
+        return std::tie(m_UnitIndex, m_IsSynthesized, m_DeclIndex) <
+               std::tie(other.m_UnitIndex, other.m_IsSynthesized, other.m_DeclIndex);
+    }
 };
 
 // Assigns non-overlapping local symbol intervals `[base_symbol, base_symbol +
 // stride)` in fixed
 // `(unit_index, is_synthesized, decl_index)` order for all eligible functions
 // in `unit_order`.
-std::expected<std::vector<BodyTaskKey>, std::string> PlanBodyTasks(
-    const Program& program, const std::vector<size_t>& unit_order,
-    int32_t initial_base_symbol, int32_t symbol_stride = 1 << 16,
-    bool include_synthesized = true);
+auto PlanBodyTasks(const Program& program, const std::vector<size_t>& unitOrder, int32_t initialBaseSymbol,
+                   int32_t symbolStride = 1 << 16, bool includeSynthesized = true)
+    -> std::expected<std::vector<BodyTaskKey>, std::string>;
 
-}  // namespace Agni
+} // namespace Agni

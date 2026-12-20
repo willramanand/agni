@@ -6,7 +6,8 @@
 #include "sema/types/Resolve.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Enumeration;
 struct Module;
@@ -17,12 +18,10 @@ struct Unit;
 
 // Non-diagnostic lookup. A structure or enumeration result borrows from the
 // program. The selected module is returned through owner.
-std::pair<Structure*, Enumeration*> FindTemplate(Program& program, Unit& unit,
-                                                 const std::string& name,
-                                                 Module** owner);
+auto FindTemplate(Program& program, Unit& unit, const std::string& name, Module** owner)
+    -> std::pair<Structure*, Enumeration*>;
 // Resolve a type with a written argument list against a nominal or alias
 // template.
-Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
-                         Span span, const LocalNames* locals);
+auto ResolveTemplateType(Program& program, Unit& unit, const Type& type, Span span, const LocalNames* locals) -> Type;
 
-}  // namespace Agni
+} // namespace Agni

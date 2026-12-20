@@ -34,8 +34,8 @@
 namespace Agni
 {
 
-Type projection_type(const Type& parameter, const std::string& name, bool borrows, bool copies, bool plain, bool share,
-                     bool transfer, bool reload_safe)
+auto ProjectionType(const Type& parameter, const std::string& name, bool borrows, bool copies, bool plain, bool share,
+                    bool transfer, bool reloadSafe) -> Type
 {
     Type projection{parameter.m_Name.Str() + "." + name};
     projection.m_Form = Type::Form::Parameter;
@@ -45,7 +45,7 @@ Type projection_type(const Type& parameter, const std::string& name, bool borrow
     projection.m_Traits->m_Plain = plain;
     projection.m_Traits->m_Share = share;
     projection.m_Traits->m_Transfer = transfer;
-    projection.m_Traits->m_ReloadSafe = reload_safe;
+    projection.m_Traits->m_ReloadSafe = reloadSafe;
     projection.m_Traits->m_ZeroValid = false;
     if (borrows)
     {
@@ -56,60 +56,61 @@ Type projection_type(const Type& parameter, const std::string& name, bool borrow
     }
     return projection;
 }
-bool associated_copies(const AssociatedType& a)
+auto AssociatedCopies(const AssociatedType& a) -> bool
 {
     return !a.m_Bound.empty() && std::ranges::any_of(a.m_Bound.front().m_Bounds,
-                                                   [](const auto& b)
-                                                   {
-                                                       return b == "Copy" || b == "Plain";
-                                                   });
+                                                     [](const auto& b)
+                                                     {
+                                                         return b == "Copy" || b == "Plain";
+                                                     });
 }
-std::optional<std::pair<std::string, std::string>> projection_parts(const Type& t)
+auto ProjectionParts(const Type& t) -> std::optional<std::pair<std::string, std::string>>
 {
     if (t.m_Form != Type::Form::Parameter)
     {
         return std::nullopt;
     }
-    const std::string name = t.m_Name.Str();
-    const auto dot = name.find('.');
-    if (dot == std::string::npos)
+    const std::string k_Name = t.m_Name.Str();
+    const auto k_Dot = k_Name.find('.');
+    if (k_Dot == std::string::npos)
     {
         return std::nullopt;
     }
-    return std::pair{name.substr(0, dot), name.substr(dot + 1)};
+    return std::pair{k_Name.substr(0, k_Dot), k_Name.substr(k_Dot + 1)};
 }
-Type project_associated(Program& program, const GenericParam& parameter, const Type& argument, const Type& projection)
+auto ProjectAssociated(Program& program, const GenericParam& parameter, const Type& argument, const Type& projection)
+    -> Type
 {
-    const auto parts = projection_parts(projection);
-    if (!parts)
+    const auto k_Parts = ProjectionParts(projection);
+    if (!k_Parts)
     {
         return projection;
     }
     if (argument.m_Form == Type::Form::Parameter)
     {
-        if (parts->second == "Output")
+        if (k_Parts->second == "Output")
         {
-            if (const auto arg_parts = projection_parts(argument); arg_parts && arg_parts->second.ends_with(".Op"))
+            if (const auto k_ArgParts = ProjectionParts(argument); k_ArgParts && k_ArgParts->second.ends_with(".Op"))
             {
-                const auto method = arg_parts->second.substr(0, arg_parts->second.size() - 3);
+                const auto k_Method = k_ArgParts->second.substr(0, k_ArgParts->second.size() - 3);
                 Type resolved;
-                bool found_op = false;
+                bool foundOp = false;
                 EachNamedParameter(
-                    ActiveTypeParameters(program), arg_parts->first,
+                    ActiveTypeParameters(program), k_ArgParts->first,
                     [&](const GenericParam& base)
                     {
-                        for (size_t j = 0; j < base.m_Interfaces.size() && !found_op; ++j)
+                        for (size_t j = 0; j < base.m_Interfaces.size() && !foundOp; ++j)
                         {
-                            const auto& [owner, interface] = base.m_Interfaces[j];
+                            const auto& [k_Owner, k_Interface] = base.m_Interfaces[j];
                             const std::vector<Type>* written =
                                 j < base.m_InterfaceArgs.size() ? &base.m_InterfaceArgs[j] : nullptr;
-                            for (const auto& r : interface->m_Requirements)
+                            for (const auto& r : k_Interface->m_Requirements)
                             {
-                                if (r.m_Name != method || !r.m_AsyncFunction)
+                                if (r.m_Name != k_Method || !r.m_AsyncFunction)
                                 {
                                     continue;
                                 }
-                                auto map_assoc = [&](const auto& self, const Type& t) -> Type
+                                auto mapAssoc = [&](const auto& self, const Type& t) -> Type
                                 {
                                     if (t.m_Form == Type::Form::Named)
                                     {
@@ -119,45 +120,46 @@ Type project_associated(Program& program, const GenericParam& parameter, const T
                                         }
                                         if (t.m_Name.StartsWith("Self."))
                                         {
-                                            const auto sub = t.m_Name.Str().substr(5);
-                                            const auto q =
+                                            const auto k_Sub = t.m_Name.Str().substr(5);
+                                            const auto k_Q =
                                                 std::ranges::find_if(base.m_Projections,
                                                                      [&](const GenericParam& qp)
                                                                      {
-                                                                         return qp.m_Name == base.m_Name + "." + sub;
+                                                                         return qp.m_Name == base.m_Name + "." + k_Sub;
                                                                      });
-                                            if (q != base.m_Projections.end())
+                                            if (k_Q != base.m_Projections.end())
                                             {
-                                                return q->m_Type;
+                                                return k_Q->m_Type;
                                             }
-                                            const bool is_ref = std::ranges::any_of(interface->m_Types,
-                                                                                    [&](const auto& a)
-                                                                                    {
-                                                                                        return a.m_Name == sub && a.m_Ref;
-                                                                                    });
-                                            const bool is_cp =
-                                                std::ranges::any_of(interface->m_Types,
+                                            const bool k_IsRef =
+                                                std::ranges::any_of(k_Interface->m_Types,
                                                                     [&](const auto& a)
                                                                     {
-                                                                        return a.m_Name == sub && associated_copies(a);
+                                                                        return a.m_Name == k_Sub && a.m_Ref;
                                                                     });
-                                            return projection_type(base.m_Type, sub, is_ref, is_cp);
+                                            const bool k_IsCp =
+                                                std::ranges::any_of(k_Interface->m_Types,
+                                                                    [&](const auto& a)
+                                                                    {
+                                                                        return a.m_Name == k_Sub && AssociatedCopies(a);
+                                                                    });
+                                            return ProjectionType(base.m_Type, k_Sub, k_IsRef, k_IsCp);
                                         }
-                                        for (size_t gi = 0; gi < interface->m_Generics.size(); ++gi)
+                                        for (size_t gi = 0; gi < k_Interface->m_Generics.size(); ++gi)
                                         {
-                                            if (t.m_Name == interface->m_Generics[gi].m_Name)
+                                            if (t.m_Name == k_Interface->m_Generics[gi].m_Name)
                                             {
                                                 if (written && gi < written->size())
                                                 {
                                                     return (*written)[gi];
                                                 }
-                                                if (interface->m_Generics[gi].m_DefaultType)
+                                                if (k_Interface->m_Generics[gi].m_DefaultType)
                                                 {
-                                                    return self(self, *interface->m_Generics[gi].m_DefaultType);
+                                                    return self(self, *k_Interface->m_Generics[gi].m_DefaultType);
                                                 }
                                             }
                                         }
-                                        return owner ? ResolveType(program, *owner, t, base.m_Span) : t;
+                                        return k_Owner ? ResolveType(program, *k_Owner, t, base.m_Span) : t;
                                     }
                                     if (!t.m_Element || t.SignatureLeaf())
                                     {
@@ -174,21 +176,21 @@ Type project_associated(Program& program, const GenericParam& parameter, const T
                                     }
                                     return Type::Compose(t.m_Form, std::move(elem));
                                 };
-                                resolved = map_assoc(map_assoc, r.m_Result);
-                                found_op = true;
+                                resolved = mapAssoc(mapAssoc, r.m_Result);
+                                foundOp = true;
                                 break;
                             }
                         }
                     });
-                if (found_op)
+                if (foundOp)
                 {
                     return resolved;
                 }
             }
         }
-        const Caps pc = projection.Caps();
-        return projection_type(argument, parts->second, projection.BorrowParameter(), projection.Copyable(), pc.m_Plain,
-                               pc.m_Share, pc.m_Transfer, pc.m_ReloadSafe);
+        const Caps k_Pc = projection.Caps();
+        return ProjectionType(argument, k_Parts->second, projection.BorrowParameter(), projection.Copyable(),
+                              k_Pc.m_Plain, k_Pc.m_Share, k_Pc.m_Transfer, k_Pc.m_ReloadSafe);
     }
     // c7 slice 3 (D735): a builtin scalar's operator Output is the scalar itself.
     // With bound args naming another type (`f32 impl ops::Mul<V>;`, bound
@@ -197,9 +199,10 @@ Type project_associated(Program& program, const GenericParam& parameter, const T
     for (size_t j = 0; j < parameter.m_Interfaces.size(); ++j)
     {
         const auto* interface = parameter.m_Interfaces[j].second;
-        const auto written = j < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[j] : std::vector<Type>{};
-        if (parts->second == "Output" && BuiltinOperatorConformance(program, argument, interface) &&
-            std::ranges::all_of(written,
+        const auto k_Written =
+            j < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[j] : std::vector<Type>{};
+        if (k_Parts->second == "Output" && BuiltinOperatorConformance(program, argument, interface) &&
+            std::ranges::all_of(k_Written,
                                 [&](const Type& a)
                                 {
                                     return a == argument;
@@ -211,21 +214,22 @@ Type project_associated(Program& program, const GenericParam& parameter, const T
     // is1-a2 review: a generic template's list conformance keys its associated
     // types by the template; a template parameter maps to the instance's
     // argument.
-    const std::vector<GenericParam>* template_params = nullptr;
-    const std::vector<Type>* instance_args = nullptr;
-    std::string template_key;
-    if (auto s = program.m_Structures->find(argument.m_Name); s != program.m_Structures->end() && s->second->m_InstanceOf)
+    const std::vector<GenericParam>* templateParams = nullptr;
+    const std::vector<Type>* instanceArgs = nullptr;
+    std::string templateKey;
+    if (auto s = program.m_Structures->find(argument.m_Name);
+        s != program.m_Structures->end() && s->second->m_InstanceOf)
     {
-        template_params = &s->second->m_InstanceOf->m_Generics;
-        instance_args = &s->second->m_InstanceArgs;
-        template_key = s->second->m_InstanceOf->m_Type.m_Name.Str();
+        templateParams = &s->second->m_InstanceOf->m_Generics;
+        instanceArgs = &s->second->m_InstanceArgs;
+        templateKey = s->second->m_InstanceOf->m_Type.m_Name.Str();
     }
     else if (auto e = program.m_Enumerations->find(argument.m_Name);
              e != program.m_Enumerations->end() && e->second->m_InstanceOf)
     {
-        template_params = &e->second->m_InstanceOf->m_Generics;
-        instance_args = &e->second->m_InstanceArgs;
-        template_key = e->second->m_InstanceOf->m_Type.m_Name.Str();
+        templateParams = &e->second->m_InstanceOf->m_Generics;
+        instanceArgs = &e->second->m_InstanceArgs;
+        templateKey = e->second->m_InstanceOf->m_Type.m_Name.Str();
     }
     for (size_t j = 0; j < parameter.m_Interfaces.size(); ++j)
     {
@@ -234,7 +238,7 @@ Type project_associated(Program& program, const GenericParam& parameter, const T
         // c7 slice 5 (D737): the conformance with the bound's args first (`T:
         // ops::Mul<f32>` with V's `Mul<f32>` and `Mul<V>` projects
         // `Mul<f32>.Output`).
-        if (!interface->m_Generics.empty() && template_key.empty())
+        if (!interface->m_Generics.empty() && templateKey.empty())
         {
             static const std::vector<Type> k_None;
             const auto& written = j < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[j] : k_None;
@@ -245,17 +249,17 @@ Type project_associated(Program& program, const GenericParam& parameter, const T
         {
             found = program.m_AssociatedTypes.find({interface, argument.m_Name.Str()});
         }
-        if (found == program.m_AssociatedTypes.end() && !template_key.empty())
+        if (found == program.m_AssociatedTypes.end() && !templateKey.empty())
         {
-            found = program.m_AssociatedTypes.find({interface, template_key});
+            found = program.m_AssociatedTypes.find({interface, templateKey});
         }
         if (found == program.m_AssociatedTypes.end())
         {
             continue;
         }
-        if (auto type = found->second.find(parts->second); type != found->second.end())
+        if (auto type = found->second.find(k_Parts->second); type != found->second.end())
         {
-            if (!template_params || !TypeMentionsParameter(type->second))
+            if (!templateParams || !TypeMentionsParameter(type->second))
             {
                 return type->second;
             }
@@ -270,16 +274,16 @@ Type project_associated(Program& program, const GenericParam& parameter, const T
                 {
                     // RF2.d.6 (F-045): `type W.T = B.T;` projects the instance's
                     // argument.
-                    const auto inner = projection_parts(t);
-                    for (size_t i = 0; i < template_params->size() && i < instance_args->size(); ++i)
+                    const auto k_Inner = ProjectionParts(t);
+                    for (size_t i = 0; i < templateParams->size() && i < instanceArgs->size(); ++i)
                     {
-                        if (inner && (*template_params)[i].m_Name == inner->first)
+                        if (k_Inner && (*templateParams)[i].m_Name == k_Inner->first)
                         {
-                            return project_associated(program, (*template_params)[i], (*instance_args)[i], t);
+                            return ProjectAssociated(program, (*templateParams)[i], (*instanceArgs)[i], t);
                         }
-                        if ((*template_params)[i].m_Name == t.m_Name.Str())
+                        if ((*templateParams)[i].m_Name == t.m_Name.Str())
                         {
-                            return (*instance_args)[i];
+                            return (*instanceArgs)[i];
                         }
                     }
                     return t;
@@ -292,7 +296,7 @@ Type project_associated(Program& program, const GenericParam& parameter, const T
                 {
                     // Instances are made on one thread (checker / partition), as in
                     // instances.cpp substitute.
-                    return substitute_instance_type(program, t, map);
+                    return SubstituteInstanceType(program, t, map);
                 }
                 if (t.SignatureLeaf())
                 { // H9.3d: a fn-type alias target keeps its
@@ -306,7 +310,7 @@ Type project_associated(Program& program, const GenericParam& parameter, const T
                 }
                 if (t.m_Form == Type::Form::Array)
                 {
-                    return rebuild_array_type(std::move(element), t);
+                    return RebuildArrayType(std::move(element), t);
                 }
                 return Type::Compose(t.m_Form, std::move(element));
             };
@@ -322,14 +326,14 @@ Type project_associated(Program& program, const GenericParam& parameter, const T
 // conformance is known, project such fields through the instance's arguments.
 void ReprojectInstanceFields(Program& program)
 {
-    const DeprecatedSuppressGuard dep_guard(true);
+    const DeprecatedSuppressGuard k_DepGuard(true);
     std::vector<Structure*> instances;
     instances.reserve(program.m_StructureInstances.size());
-    for (const auto& [name, structure] : *program.m_Structures)
+    for (const auto& [k_Name, k_Structure] : *program.m_Structures)
     {
-        if (structure->m_InstanceOf)
+        if (k_Structure->m_InstanceOf)
         {
-            instances.push_back(structure);
+            instances.push_back(k_Structure);
         }
     }
     std::ranges::sort(instances,
@@ -342,14 +346,14 @@ void ReprojectInstanceFields(Program& program)
         const Structure* generic = structure->m_InstanceOf;
         std::function<Type(const Type&)> map = [&](const Type& t) -> Type
         {
-            if (const auto parts = projection_parts(t))
+            if (const auto k_Parts = ProjectionParts(t))
             {
                 for (size_t i = 0; i < generic->m_Generics.size() && i < structure->m_InstanceArgs.size(); ++i)
                 {
                     const auto& arg = structure->m_InstanceArgs[i];
-                    if (generic->m_Generics[i].m_Name == parts->first && arg.m_Form != Type::Form::Parameter)
+                    if (generic->m_Generics[i].m_Name == k_Parts->first && arg.m_Form != Type::Form::Parameter)
                     {
-                        return project_associated(program, generic->m_Generics[i], arg, t);
+                        return ProjectAssociated(program, generic->m_Generics[i], arg, t);
                     }
                 }
                 return t;
@@ -361,13 +365,14 @@ void ReprojectInstanceFields(Program& program)
                 // arguments, only when one changes (making an instance counts a body
                 // effect, which the LSP probe reads: an untouched instance must not).
                 const std::vector<Type>* args = nullptr;
-                if (const auto s = program.m_Structures->find(t.m_Name.Str()); s != program.m_Structures->end())
+                if (const auto k_S = program.m_Structures->find(t.m_Name.Str()); k_S != program.m_Structures->end())
                 {
-                    args = &s->second->m_InstanceArgs;
+                    args = &k_S->second->m_InstanceArgs;
                 }
-                else if (const auto e = program.m_Enumerations->find(t.m_Name.Str()); e != program.m_Enumerations->end())
+                else if (const auto k_E = program.m_Enumerations->find(t.m_Name.Str());
+                         k_E != program.m_Enumerations->end())
                 {
-                    args = &e->second->m_InstanceArgs;
+                    args = &k_E->second->m_InstanceArgs;
                 }
                 if (args && std::ranges::any_of(*args,
                                                 [&](const Type& a)
@@ -375,7 +380,7 @@ void ReprojectInstanceFields(Program& program)
                                                     return map(a).m_Name != a.m_Name;
                                                 }))
                 {
-                    return substitute_instance_type(program, t, map);
+                    return SubstituteInstanceType(program, t, map);
                 }
                 return t;
             }
@@ -394,7 +399,7 @@ void ReprojectInstanceFields(Program& program)
             }
             if (t.m_Form == Type::Form::Array)
             {
-                return rebuild_array_type(std::move(element), t);
+                return RebuildArrayType(std::move(element), t);
             }
             return Type::Compose(t.m_Form, std::move(element));
         };
@@ -410,7 +415,7 @@ void ReprojectInstanceFields(Program& program)
 // RF2.d.7 (F-049): the first marker of associated type bound `bound` that
 // binding `t` misses
 // ("Copy" / "Plain" / "Share" / "Transfer"), or null.
-const char* AssociatedMarkerMiss(const Program& program, const GenericParam& bound, const Type& t)
+auto AssociatedMarkerMiss(const Program& program, const GenericParam& bound, const Type& t) -> const char*
 {
     if ((bound.m_CopyBound || bound.m_PlainBound) && !t.Copyable())
     {
@@ -438,20 +443,20 @@ const char* AssociatedMarkerMiss(const Program& program, const GenericParam& bou
     }
     return nullptr;
 }
-std::string associated_bound_miss(Program& program, const GenericParam& parameter, const Type& argument,
-                                  const std::string& name, const Type& projected)
+auto AssociatedBoundMiss(Program& program, const GenericParam& parameter, const Type& argument, const std::string& name,
+                         const Type& projected) -> std::string
 {
     if (TypeMentionsParameter(projected))
     {
         return {};
     }
-    for (const auto& [_, owner] : parameter.m_Interfaces)
+    for (const auto& [k__, k_Owner] : parameter.m_Interfaces)
     {
-        if (!owner)
+        if (!k_Owner)
         {
             continue;
         }
-        for (const auto& a : owner->m_Types)
+        for (const auto& a : k_Owner->m_Types)
         {
             if (a.m_Name != name || !a.m_BoundResolved || a.m_Bound.empty())
             {
@@ -460,10 +465,10 @@ std::string associated_bound_miss(Program& program, const GenericParam& paramete
             const auto& bound = a.m_Bound.front();
             if (const char* marker = AssociatedMarkerMiss(program, bound, projected))
             {
-                return "associated type '" + name + "' of " + owner->m_Name + " for " +
-                       DisplayDiagnosticType(program, argument) + " is `" +
-                       DisplayDiagnosticType(program, projected) + "`, which is not " + marker +
-                       " (its bound in the interface)" + BoundFailureTail(program, marker, projected);
+                return "associated type '" + name + "' of " + k_Owner->m_Name + " for " +
+                       DisplayDiagnosticType(program, argument) + " is `" + DisplayDiagnosticType(program, projected) +
+                       "`, which is not " + marker + " (its bound in the interface)" +
+                       BoundFailureTail(program, marker, projected);
             }
             for (size_t j = 0; j < bound.m_Interfaces.size(); ++j)
             {
@@ -472,7 +477,7 @@ std::string associated_bound_miss(Program& program, const GenericParam& paramete
                 const auto& written = j < bound.m_InterfaceArgs.size() ? bound.m_InterfaceArgs[j] : k_None;
                 if (interface && !SatisfiesBound(program, projected, interface, written))
                 {
-                    return "associated type '" + name + "' of " + owner->m_Name + " for " +
+                    return "associated type '" + name + "' of " + k_Owner->m_Name + " for " +
                            DisplayDiagnosticType(program, argument) + " is `" +
                            DisplayDiagnosticType(program, projected) + "`, which does not implement " +
                            BoundDisplay(program, interface, written) + " (its bound in the interface)";

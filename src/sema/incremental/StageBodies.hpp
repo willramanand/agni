@@ -10,30 +10,33 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct DirtyUnitInput;
 
-struct StagedBody {
-  size_t unit_index = 0;
-  std::unique_ptr<Source> source;
-  Module module;
-  std::vector<Span> inactive;
-  std::vector<size_t> replaceable_fns;
+struct StagedBody
+{
+    size_t m_UnitIndex = 0;
+    std::unique_ptr<Source> m_Source;
+    Module m_Module;
+    std::vector<Span> m_Inactive;
+    std::vector<size_t> m_ReplaceableFns;
 };
 
-struct StagedBodies {
-  // Keep input order so each edit is paired with its original read metadata.
-  std::vector<StagedBody> parsed;
-  std::unordered_map<size_t, size_t> parsed_pos;
-  size_t type_name_budget = 0;
-  size_t alias_result_budget = 0;
+struct StagedBodies
+{
+    // Keep input order so each edit is paired with its original read metadata.
+    std::vector<StagedBody> m_Parsed;
+    std::unordered_map<size_t, size_t> m_ParsedPos;
+    size_t m_TypeNameBudget = 0;
+    size_t m_AliasResultBudget = 0;
 };
 
 // A failed preflight leaves all checked state intact. No edit can be
 // installed until all affected units and the combined budgets are valid.
-std::optional<StagedBodies> StageBodyChanges(
-    const Program& program, const std::vector<DirtyUnitInput>& dirty_units);
+auto StageBodyChanges(const Program& program, const std::vector<DirtyUnitInput>& dirtyUnits)
+    -> std::optional<StagedBodies>;
 
-}  // namespace Agni
+} // namespace Agni

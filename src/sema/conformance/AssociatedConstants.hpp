@@ -23,8 +23,8 @@ public:
                const std::string& key, const std::string& what, Span span);
     [[nodiscard]]
     auto CheckNonThrowing(Program& program, Unit& unit, Unit* interfaceUnit, Interface& interface,
-                          const std::string& written, const std::string& key, const std::string& what,
-                          Span span) -> SemaBailKind;
+                          const std::string& written, const std::string& key, const std::string& what, Span span)
+        -> SemaBailKind;
     void CheckUnclaimed(DeclarationRecovery& recovery, Unit& unit) const;
 
 private:

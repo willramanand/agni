@@ -27,11 +27,11 @@ namespace Agni
 // R8.1: a generic instance's clone forms `T fails E` shapes nothing spelled
 // (`JoinHandle<bool> fails i32` from `R fails i32`); lowering matches on them,
 // so make the enum on demand.
-Type instance_result_shape(Program& program, size_t unit, const Type& result)
+auto InstanceResultShape(Program& program, size_t unit, const Type& result) -> Type
 {
-    const bool existed = program.m_Enumerations && program.m_Enumerations->contains(result.m_Name);
+    const bool k_Existed = program.m_Enumerations && program.m_Enumerations->contains(result.m_Name);
     Type out = ResolveResultShape(program, *program.m_Units[unit], result, Span{});
-    if (!existed && program.m_Enumerations)
+    if (!k_Existed && program.m_Enumerations)
     {
         if (auto found = program.m_Enumerations->find(out.m_Name); found != program.m_Enumerations->end())
         {
@@ -43,17 +43,17 @@ Type instance_result_shape(Program& program, size_t unit, const Type& result)
 // R4c c5 (D473): a generic fn instance's clone maps a parametric shape
 // (`Pair<T, u8>`) to the concrete instance for its substituted arguments, made
 // on demand after checking.
-Type operation_instance_type(Program& program, const Structure& op, const std::vector<Type>& args)
+auto OperationInstanceType(Program& program, const Structure& op, const std::vector<Type>& args) -> Type
 {
     return InstantiateType(program, &op, nullptr, args);
 }
-Type substitute_instance_type(Program& program, const Type& parametric,
-                              const std::function<Type(const Type&)>& substitute)
+auto SubstituteInstanceType(Program& program, const Type& parametric,
+                            const std::function<Type(const Type&)>& substitute) -> Type
 {
     // A substitution can form a new Result inside a by-value argument (for
     // example Poll<Result<T?, E>>). Its enclosing instance needs the enum
     // before it can settle its fields, just as a directly spelled Result does.
-    const auto argument = [&](const Type& arg)
+    const auto k_Argument = [&](const Type& arg)
     {
         Type mapped = substitute(arg);
         const Type* inner = &mapped;
@@ -88,7 +88,7 @@ Type substitute_instance_type(Program& program, const Type& parametric,
             concrete.reserve(s->second->m_InstanceArgs.size());
             for (const auto& arg : s->second->m_InstanceArgs)
             {
-                concrete.push_back(argument(arg));
+                concrete.push_back(k_Argument(arg));
                 if (HasThreadBail())
                 {
                     return Type{};
@@ -111,7 +111,7 @@ Type substitute_instance_type(Program& program, const Type& parametric,
     std::vector<Type> concrete;
     for (const auto& arg : *args)
     {
-        concrete.push_back(argument(arg));
+        concrete.push_back(k_Argument(arg));
         if (HasThreadBail())
         {
             return Type{};
@@ -123,51 +123,52 @@ Type substitute_instance_type(Program& program, const Type& parametric,
 // type-parameter side, checked per instance once both sides are concrete: why
 // the instance is refused (E0831 sizes differ, E0832 bitcast of a non-Plain
 // type), or empty.
-std::string byte_cast_instance_error(const Program& program, const std::string& name, const Type& from, const Type& to)
+auto ByteCastInstanceError(const Program& program, const std::string& name, const Type& from, const Type& to)
+    -> std::string
 {
-    const std::string spelled = "memory::" + name;
+    const std::string k_Spelled = "memory::" + name;
     if (name == "bitcast")
     {
         for (const Type* t : {&from, &to})
         {
             if (!PlainType(program, *t))
             {
-                return spelled + " needs a Plain type; this generic instance makes it `" +
+                return k_Spelled + " needs a Plain type; this generic instance makes it `" +
                        DisplayDiagnosticType(program, *t) + "`";
             }
         }
     }
-    lowering::IrTypes types;
+    Lowering::IrTypes types;
     std::set<std::string> open;
-    const auto a = CheckedIrShape(types, program, from, open);
+    const auto k_A = CheckedIrShape(types, program, from, open);
     open.clear();
-    const auto b = CheckedIrShape(types, program, to, open);
-    const auto size = [&](const std::optional<lowering::IrType>& t)
+    const auto k_B = CheckedIrShape(types, program, to, open);
+    const auto k_Size = [&](const std::optional<Lowering::IrType>& t)
     {
         return t ? std::to_string(types.alloc_size(*t)) + " bytes" : std::string("not sized");
     };
-    if (!a || !b || types.alloc_size(*a) != types.alloc_size(*b))
+    if (!k_A || !k_B || types.alloc_size(*k_A) != types.alloc_size(*k_B))
     {
-        return spelled + " needs equal sizes; this generic instance makes `" + DisplayDiagnosticType(program, from) +
-               "` " + size(a) + " and `" + DisplayDiagnosticType(program, to) + "` " + size(b);
+        return k_Spelled + " needs equal sizes; this generic instance makes `" + DisplayDiagnosticType(program, from) +
+               "` " + k_Size(k_A) + " and `" + DisplayDiagnosticType(program, to) + "` " + k_Size(k_B);
     }
     return {};
 }
 // H4.2: why `type` is an `Atomic<T>` instance whose T has no lock-free atomic
 // (E0860), or empty. A generic clone's `Atomic<T>` is made by substitution with
 // no use site, so the clone pass checks it.
-std::string atomic_instance_lock_free(const Program& program, const Type& type)
+auto AtomicInstanceLockFree(const Program& program, const Type& type) -> std::string
 {
     if (type.m_Form != Type::Form::Named)
     {
         return {};
     }
-    const auto found = program.m_Structures->find(type.m_Name.Str());
-    if (found == program.m_Structures->end())
+    const auto k_Found = program.m_Structures->find(type.m_Name.Str());
+    if (k_Found == program.m_Structures->end())
     {
         return {};
     }
-    const Structure* atomic = found->second;
+    const Structure* atomic = k_Found->second;
     if (!program.IsLangItem(LangItem::Atomic, atomic) || atomic->m_InstanceArgs.size() != 1)
     {
         return {};

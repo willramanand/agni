@@ -372,8 +372,8 @@ CollectMigrationDiagnostics(const Agni::Protocol::Json& diagnostics,
     const auto* explicit_mig = diag.StringAt("migration_id");
     const auto* guide =
         (explicit_mig && !explicit_mig->empty())
-            ? Agni::diagnostic_rules::find_migration_guide(*explicit_mig)
-            : Agni::diagnostic_rules::migration_guide_for(rule, code);
+            ? Agni::DiagnosticRules::find_migration_guide(*explicit_mig)
+            : Agni::DiagnosticRules::migration_guide_for(rule, code);
     const std::string diag_mig_id = (explicit_mig && !explicit_mig->empty())
                                         ? *explicit_mig
                                         : (guide ? guide->id() : std::string());
@@ -595,11 +595,11 @@ std::expected<int, project::Error> FixRequest::RunMigration(
   const bool dry_run = !options.apply_flag;
   const auto& diagnostics_json_path = options.diagnostics_json_path;
   if (migrate_target.empty() ||
-      !Agni::diagnostic_rules::is_valid_migration_target(migrate_target)) {
+      !Agni::DiagnosticRules::is_valid_migration_target(migrate_target)) {
     return std::unexpected(project::Error(
         "PKG0001", "unknown migration id '" + migrate_target +
                        "'; valid ids: " +
-                       Agni::diagnostic_rules::valid_migration_targets_list()));
+                       Agni::DiagnosticRules::valid_migration_targets_list()));
   }
   Agni::Protocol::Json parsed;
   std::error_code ec;

@@ -15,10 +15,10 @@
 
 namespace Agni::x64 {
 
-using lowering::AtomicRmw;
-using lowering::IrType;
-using lowering::IrTypeNode;
-using lowering::Ref;
+using Lowering::AtomicRmw;
+using Lowering::IrType;
+using Lowering::IrTypeNode;
+using Lowering::Ref;
 
 void FunctionEncoder::EmitAtomicRmw(const FastInst& inst) {
   const unsigned b = ValBytes(inst.type);

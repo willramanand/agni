@@ -136,9 +136,9 @@ void RestoreInstanceVerdicts(const FileRequest& file_request,
   }
 }
 void RecordBodyWork(Timings& timings, const BodyCheckRunStats& bstats) {
-  timings.counters.parallel_body_tasks = bstats.tasks;
-  timings.counters.parallel_body_workers = bstats.workers;
-  timings.counters.parallel_body_fallbacks = bstats.fallbacks;
+  timings.counters.parallel_body_tasks = bstats.m_Tasks;
+  timings.counters.parallel_body_workers = bstats.m_Workers;
+  timings.counters.parallel_body_fallbacks = bstats.m_Fallbacks;
 }
 
 [[nodiscard]] std::expected<void, SummaryStale> CheckTypes(
@@ -151,7 +151,7 @@ void RecordBodyWork(Timings& timings, const BodyCheckRunStats& bstats) {
   bool stopped = false;
   ClearThreadBail();
   timings.measure("resolve_and_typecheck",
-                  [&] { check(program, is_exec, &body_stats, &report); });
+                  [&] { Check(program, is_exec, &body_stats, &report); });
   if (HasThreadBail()) {
     stopped = true;
     ClearThreadBail();
@@ -179,7 +179,7 @@ void RecordBodyWork(Timings& timings, const BodyCheckRunStats& bstats) {
     }
     ClearThreadBail();
     timings.measure("resolve_and_typecheck",
-                    [&] { check(program, is_exec, &body_stats, &report); });
+                    [&] { Check(program, is_exec, &body_stats, &report); });
     if (summaries && summaries->m_Stale) {
       ClearThreadBail();
       return std::unexpected(SummaryStale{});

@@ -9,97 +9,120 @@
 #include <string_view>
 #include <utility>
 
-namespace Agni {
+namespace Agni
+{
 
 // H4.2 (history.md#memory-model B, D-H4.3): `Atomic<T>` from std::atomic (an instance), or
 // null.
-const Structure* Checker::atomic_structure(const Type& type) const {
+auto Checker::AtomicStructure(const Type& type) const -> const Structure*
+{
     const Type* viewed = &type;
-    while (viewed->Reference() || viewed->m_Form == Type::Form::Owner) {
+    while (viewed->Reference() || viewed->m_Form == Type::Form::Owner)
+    {
         viewed = viewed->m_Element.get();
     }
-    if (viewed->m_Form != Type::Form::Named) {
+    if (viewed->m_Form != Type::Form::Named)
+    {
         return nullptr;
     }
-    const auto found = program.m_Structures->find(viewed->m_Name.Str());
-    if (found == program.m_Structures->end()) {
+    const auto k_Found = m_Program.m_Structures->find(viewed->m_Name.Str());
+    if (k_Found == m_Program.m_Structures->end())
+    {
         return nullptr;
     }
-    const Structure* atomic = found->second;
-    if (!program.IsLangItem(LangItem::Atomic, atomic) || atomic->m_InstanceArgs.size() != 1) {
+    const Structure* atomic = k_Found->second;
+    if (!m_Program.IsLangItem(LangItem::Atomic, atomic) || atomic->m_InstanceArgs.size() != 1)
+    {
         return nullptr;
     }
     return atomic;
 }
 // The result type of an Atomic<T> method (hints), or nothing.
-std::optional<Type> Checker::atomic_method_type(const Type& receiver, const std::string& name,
-                                       Span span) {
-    const Structure* atomic = atomic_structure(receiver);
-    bool is_explicit = false;
-    const auto* op = atomic ? find_atomic_method(name, is_explicit) : nullptr;
-    if (!op) {
+auto Checker::AtomicMethodType(const Type& receiver, const std::string& name, Span span) -> std::optional<Type>
+{
+    const Structure* atomic = AtomicStructure(receiver);
+    bool isExplicit = false;
+    const auto* op = atomic ? find_atomic_method(name, isExplicit) : nullptr;
+    if (!op)
+    {
         return std::nullopt;
     }
     const Type& value = atomic->m_InstanceArgs[0];
-    if (op->name == "store") {
+    if (op->name == "store")
+    {
         return Type{"void"};
     }
-    if (op->orders == 2) {
-        auto out = ResolveLocalType(program, unit, scopes, Type::Result(value, value), span);
-        return aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
+    if (op->orders == 2)
+    {
+        auto out = ResolveLocalType(m_Program, m_Unit, m_Scopes, Type::Result(value, value), span);
+        return Aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
     }
     return value;
 }
 // The type `MemoryOrder` (std::atomic), loaded whenever Atomic<T> / a fence is in use.
-Type Checker::memory_order_type(Span span) const {
-    if (const auto* order = program.LangEnum(LangItem::MemoryOrder)) {
+auto Checker::MemoryOrderType(Span span) const -> Type
+{
+    if (const auto* order = m_Program.LangEnum(LangItem::MemoryOrder))
+    {
         return order->m_Type;
     }
     // Private helper called only from non-const atomic_order.
-    const_cast<Checker*>(this)->fail_nonthrowing(
-        s, "E0801", "atomic ordering requires the shipped MemoryOrder declaration", span);
+    const_cast<Checker*>(this)->FailNonthrowing(m_S, "E0801",
+                                                "atomic ordering requires the shipped MemoryOrder declaration", span);
     return Type{};
 }
 // E0861: an ordering argument must be a `MemoryOrder` case written at the call
 // (`.acquire`, `MemoryOrder.acquire`) and valid for the operation (`role`).
-std::string Checker::atomic_order(E& arg, std::string_view role) {
-    const Type order_type = memory_order_type(arg->m_Span);
-    if (aborted()) {
+auto Checker::AtomicOrder(E& arg, std::string_view role) -> std::string
+{
+    const Type k_OrderType = MemoryOrderType(arg->m_Span);
+    if (Aborted())
+    {
         return {};
     }
-    expression(arg, order_type);
-    if (aborted()) {
+    Expression(arg, k_OrderType);
+    if (Aborted())
+    {
         return {};
     }
     std::string name;
-    if (arg->m_Kind == Expr::Kind::Variant && arg->m_Args.empty()) {
-        const auto dot = arg->m_Text.find_last_of('.');
-        name = dot == std::string::npos ? arg->m_Text : arg->m_Text.substr(dot + 1);
+    if (arg->m_Kind == Expr::Kind::Variant && arg->m_Args.empty())
+    {
+        const auto k_Dot = arg->m_Text.find_last_of('.');
+        name = k_Dot == std::string::npos ? arg->m_Text : arg->m_Text.substr(k_Dot + 1);
     }
-    if (name.empty()) {
-        fail_nonthrowing(s, "E0861",
-                         "a memory order must be a constant `MemoryOrder` case written at the call "
-                         "(`.acquire`), not a computed value",
-                         arg->m_Span);
+    if (name.empty())
+    {
+        FailNonthrowing(m_S, "E0861",
+                        "a memory order must be a constant `MemoryOrder` case written at the call "
+                        "(`.acquire`), not a computed value",
+                        arg->m_Span);
         return {};
     }
-    const bool release_like = name == "release" || name == "acq_rel";
-    const bool acquire_like = name == "acquire" || name == "acq_rel";
+    const bool k_ReleaseLike = name == "release" || name == "acq_rel";
+    const bool k_AcquireLike = name == "acquire" || name == "acq_rel";
     std::string_view why;
-    if (role == "load" && release_like) {
+    if (role == "load" && k_ReleaseLike)
+    {
         why = "a load cannot release; use .acquire, .relaxed or .seq_cst";
-    } else if (role == "store" && acquire_like) {
+    }
+    else if (role == "store" && k_AcquireLike)
+    {
         why = "a store cannot acquire; use .release, .relaxed or .seq_cst";
-    } else if (role == "failure" && release_like) {
+    }
+    else if (role == "failure" && k_ReleaseLike)
+    {
         why = "a failed compare_exchange only loads, so its failure order cannot release; "
               "use .acquire, .relaxed or .seq_cst";
-    } else if (role == "fence" && name == "relaxed") {
+    }
+    else if (role == "fence" && name == "relaxed")
+    {
         why = "a relaxed fence orders nothing; use .acquire, .release, .acq_rel or .seq_cst";
     }
-    if (!why.empty()) {
-        fail_nonthrowing(s, "E0861",
-                         std::string("invalid memory order .").append(name).append(": ").append(why),
-                         arg->m_Span);
+    if (!why.empty())
+    {
+        FailNonthrowing(m_S, "E0861", std::string("invalid memory order .").append(name).append(": ").append(why),
+                        arg->m_Span);
         return {};
     }
     return name;
@@ -107,140 +130,171 @@ std::string Checker::atomic_order(E& arg, std::string_view role) {
 // E0860: only lock-free atomics exist (spec 12 Atomics rule 2, history.md#memory-model B
 // table). The type check runs where an `Atomic<T>` instance is made (`AtomicLockFree`), so
 // the operation check only has the operation / T match left.
-void Checker::atomic_width(const Type& value, const AtomicOperation& op, Span span) {
-    if (value.m_Form == Type::Form::Parameter) {
+void Checker::AtomicWidth(const Type& value, const AtomicOperation& op, Span span)
+{
+    if (value.m_Form == Type::Form::Parameter)
+    {
         return; // a generic body: each instance is checked at its own calls
     }
-    const bool pointer = value.Pointer() || value.NullNiche(); // H4.2c: `T*?` too
-    const bool flag = value.m_Form == Type::Form::Named && value.m_Name.Str() == "bool";
-    if (!atomic_method_allowed(op, pointer, flag)) {
-        fail_nonthrowing(s, "E0102",
-                         std::string(op.name)
-                             .append(" needs an integer Atomic<T>; `")
-                             .append(display_type(value))
-                             .append(pointer ? "` atomics have load / store / swap / compare_exchange "
-                                               "only"
-                                             : "` atomics have no arithmetic or nand; use fetch_and / "
-                                               "fetch_or / fetch_xor"),
-                         span);
+    const bool k_Pointer = value.Pointer() || value.NullNiche(); // H4.2c: `T*?` too
+    const bool k_Flag = value.m_Form == Type::Form::Named && value.m_Name.Str() == "bool";
+    if (!atomic_method_allowed(op, k_Pointer, k_Flag))
+    {
+        FailNonthrowing(m_S, "E0102",
+                        std::string(op.name)
+                            .append(" needs an integer Atomic<T>; `")
+                            .append(DisplayType(value))
+                            .append(k_Pointer ? "` atomics have load / store / swap / compare_exchange "
+                                                "only"
+                                              : "` atomics have no arithmetic or nand; use fetch_and / "
+                                                "fetch_or / fetch_xor"),
+                        span);
         return;
     }
 }
 // `a.load()`, `a.store_explicit(v, .release)`, ..: rewritten to Expr::Kind::PointerMethod
 // `atomic.<op>` (args = `&Atomic<T>` + the values, link_name = the orderings `a[,b]`,
 // cast_type = T); false when `e` is no Atomic<T> method.
-bool Checker::atomic_method(E& e) {
-    bool is_explicit = false;
-    const AtomicOperation* op = find_atomic_method(e->m_Text, is_explicit);
-    if (!op) {
+auto Checker::AtomicMethod(E& e) -> bool
+{
+    bool isExplicit = false;
+    const AtomicOperation* op = find_atomic_method(e->m_Text, isExplicit);
+    if (!op)
+    {
         return false;
     }
-    const auto receiver_hint = hint(e->m_Args[0]);
-    if (aborted()) {
+    const auto k_ReceiverHint = Hint(e->m_Args[0]);
+    if (Aborted())
+    {
         return false;
     }
-    const Structure* atomic = receiver_hint ? atomic_structure(*receiver_hint) : nullptr;
-    if (!atomic) {
+    const Structure* atomic = k_ReceiverHint ? AtomicStructure(*k_ReceiverHint) : nullptr;
+    if (!atomic)
+    {
         return false;
     }
-    const Type value = atomic->m_InstanceArgs[0];
-    const size_t want = 1 + op->values + (is_explicit ? op->orders : 0);
-    if (e->m_TypeArgs) {
-        fail_nonthrowing(s, "E0127",
-                         std::string(e->m_Text).append(" is not generic; drop the type arguments"),
-                         e->m_Span);
+    const Type k_Value = atomic->m_InstanceArgs[0];
+    const size_t k_Want = 1 + op->values + (isExplicit ? op->orders : 0);
+    if (e->m_TypeArgs)
+    {
+        FailNonthrowing(m_S, "E0127", std::string(e->m_Text).append(" is not generic; drop the type arguments"),
+                        e->m_Span);
         return false;
     }
-    if (e->m_Args.size() != want) {
-        fail_nonthrowing(s, "E0127",
-                         std::string(e->m_Text)
-                             .append(" takes ")
-                             .append(std::to_string(want - 1))
-                             .append(want == 2 ? " argument" : " arguments"),
-                         e->m_Span);
+    if (e->m_Args.size() != k_Want)
+    {
+        FailNonthrowing(m_S, "E0127",
+                        std::string(e->m_Text)
+                            .append(" takes ")
+                            .append(std::to_string(k_Want - 1))
+                            .append(k_Want == 2 ? " argument" : " arguments"),
+                        e->m_Span);
         return false;
     }
-    atomic_width(value, *op, e->m_Span);
-    if (aborted()) {
+    AtomicWidth(k_Value, *op, e->m_Span);
+    if (Aborted())
+    {
         return false;
     }
-    expression(e->m_Args[0]);
-    if (aborted()) {
+    Expression(e->m_Args[0]);
+    if (Aborted())
+    {
         return false;
     }
-    receiver(e->m_Args[0], Type::Compose(Type::Form::SharedReference, atomic->m_Type));
-    if (aborted()) {
+    Receiver(e->m_Args[0], Type::Compose(Type::Form::SharedReference, atomic->m_Type));
+    if (Aborted())
+    {
         return false;
     }
-    for (size_t i = 1; i <= op->values; ++i) {
-        expression(e->m_Args[i], value);
-        if (aborted()) {
+    for (size_t i = 1; i <= op->values; ++i)
+    {
+        Expression(e->m_Args[i], k_Value);
+        if (Aborted())
+        {
             return false;
         }
     }
     std::string orders = "seq_cst";
-    if (is_explicit) {
-        const std::string_view role = op->name == "load"    ? "load"
-                                      : op->name == "store" ? "store"
-                                                            : "rmw";
-        orders = atomic_order(e->m_Args[1 + op->values], role);
-        if (aborted()) {
+    if (isExplicit)
+    {
+        const std::string_view k_Role = op->name == "load" ? "load" : op->name == "store" ? "store" : "rmw";
+        orders = AtomicOrder(e->m_Args[1 + op->values], k_Role);
+        if (Aborted())
+        {
             return false;
         }
-        if (op->orders == 2) {
-            orders.append(",").append(atomic_order(e->m_Args[2 + op->values], "failure"));
-            if (aborted()) {
+        if (op->orders == 2)
+        {
+            orders.append(",").append(AtomicOrder(e->m_Args[2 + op->values], "failure"));
+            if (Aborted())
+            {
                 return false;
             }
         }
         e->m_Args.resize(1 + op->values); // constant cases: nothing to evaluate
-    } else if (op->orders == 2) {
+    }
+    else if (op->orders == 2)
+    {
         orders = "seq_cst,seq_cst";
     }
     e->m_Kind = Expr::Kind::PointerMethod;
     e->m_LinkName = orders;
-    e->m_CastType = value;
+    e->m_CastType = k_Value;
     e->m_IsPlace = false;
-    if (op->name == "store") {
+    if (op->name == "store")
+    {
         e->m_Type = Type{"void"};
-    } else if (op->orders == 2) {
-        e->m_Type = ResolveLocalType(program, unit, scopes, Type::Result(value, value), e->m_Span);
-        if (aborted()) {
+    }
+    else if (op->orders == 2)
+    {
+        e->m_Type = ResolveLocalType(m_Program, m_Unit, m_Scopes, Type::Result(k_Value, k_Value), e->m_Span);
+        if (Aborted())
+        {
             return false;
         }
-    } else {
-        e->m_Type = value;
+    }
+    else
+    {
+        e->m_Type = k_Value;
     }
     e->m_Text = std::string("atomic.").append(op->name);
     return true;
 }
 // `atomic::fence(.acquire)` / `atomic::compiler_fence(.seq_cst)`; false for any other call.
 // H4.2b (D867): also the bare `fence(..)` after `import std::atomic::fence;`.
-bool Checker::atomic_fence(E& e) {
-    if (scopes.HasLocalRoot(e->m_Text)) {
+auto Checker::AtomicFence(E& e) -> bool
+{
+    if (m_Scopes.HasLocalRoot(e->m_Text))
+    {
         return false;
     }
     std::string name;
-    if (const auto local = functions.find(e->m_Text);
-        local != functions.end() && e->m_Text.find('.') == std::string::npos) {
-        if (program.BuiltinFamily(*local->second) != BuiltinFamily::Atomic) {
+    if (const auto k_Local = m_Functions.find(e->m_Text);
+        k_Local != m_Functions.end() && e->m_Text.find('.') == std::string::npos)
+    {
+        if (m_Program.BuiltinFamily(*k_Local->second) != BuiltinFamily::Atomic)
+        {
             return false;
         }
-        name = local->second->m_Name;
-    } else {
-        const auto selected = FindModuleMember(program, unit, e->m_Text);
-        if (!selected || program.BuiltinFamily(*selected->first, selected->second) !=
-                             BuiltinFamily::Atomic) {
-            return false;
-        }
-        name = selected->second;
+        name = k_Local->second->m_Name;
     }
-    if (e->m_TypeArgs || e->m_Args.size() != 1) {
-        fail_nonthrowing(s, "E0127", name + " takes one argument: the MemoryOrder", e->m_Span);
+    else
+    {
+        const auto k_Selected = FindModuleMember(m_Program, m_Unit, e->m_Text);
+        if (!k_Selected || m_Program.BuiltinFamily(*k_Selected->first, k_Selected->second) != BuiltinFamily::Atomic)
+        {
+            return false;
+        }
+        name = k_Selected->second;
+    }
+    if (e->m_TypeArgs || e->m_Args.size() != 1)
+    {
+        FailNonthrowing(m_S, "E0127", name + " takes one argument: the MemoryOrder", e->m_Span);
         return false;
     }
-    e->m_LinkName = atomic_order(e->m_Args[0], "fence");
-    if (aborted()) {
+    e->m_LinkName = AtomicOrder(e->m_Args[0], "fence");
+    if (Aborted())
+    {
         return false;
     }
     e->m_Args.clear();
@@ -252,36 +306,43 @@ bool Checker::atomic_fence(E& e) {
 }
 // Built-in array/view methods: `len()` gives usize; `slice(start, end)` gives a view that is
 // mutable when the receiver is a mutable reference (the checker refines this by expectation).
-std::optional<Type> Checker::array_method(const Type& receiver, const std::string& name) {
+auto Checker::ArrayMethod(const Type& receiver, const std::string& name) -> std::optional<Type>
+{
     auto viewed = receiver;
-    while (viewed.Reference() || viewed.m_Form == Type::Form::Owner) {
+    while (viewed.Reference() || viewed.m_Form == Type::Form::Owner)
+    {
         viewed = *viewed.m_Element;
     }
     auto type = receiver;
-    while (type.Reference() || type.m_Form == Type::Form::Owner) {
+    while (type.Reference() || type.m_Form == Type::Form::Owner)
+    {
         type = *type.m_Element;
     }
-    if (type.m_Form != Type::Form::Array) {
+    if (type.m_Form != Type::Form::Array)
+    {
         return {};
     }
-    if (name == "len") {
+    if (name == "len")
+    {
         return Type{"usize"};
     }
-    if (name == "slice") {
+    if (name == "slice")
+    {
         return Type::Compose(receiver.m_Form == Type::Form::MutableReference ? Type::Form::MutableReference
-                                                                     : Type::Form::SharedReference,
+                                                                             : Type::Form::SharedReference,
                              Type::Array(*type.m_Element, Type::k_Unsized));
     }
     // H2.2c (D573): a view's data pointer (checked where the call is, raw_view callers).
-    if (receiver.Slice() && (name == "as_ptr" || name == "as_mut_ptr")) {
-        return Type::Compose(name == "as_ptr" ? Type::Form::ConstPointer : Type::Form::Pointer,
-                             *type.m_Element);
+    if (receiver.Slice() && (name == "as_ptr" || name == "as_mut_ptr"))
+    {
+        return Type::Compose(name == "as_ptr" ? Type::Form::ConstPointer : Type::Form::Pointer, *type.m_Element);
     }
     return {};
 }
-std::optional<Checker::PointerMethodInfo> Checker::pointer_method_info(const std::string& name) {
+auto Checker::LookupPointerMethodInfo(const std::string& name) -> std::optional<Checker::PointerMethodInfo>
+{
     using O = PointerOperand;
-    static const std::map<std::string, PointerMethodInfo, std::less<>> table{
+    static const std::map<std::string, PointerMethodInfo, std::less<>> k_Table{
         {"add", {true, true, O::Count}},
         {"sub", {true, true, O::Count}},
         {"offset", {true, true, O::Offset}},
@@ -304,228 +365,268 @@ std::optional<Checker::PointerMethodInfo> Checker::pointer_method_info(const std
         {"write_volatile", {true, true, O::Value}},
         {"drop_in_place", {true, true, O::None}},
     };
-    const auto found = table.find(name);
-    return found == table.end() ? std::nullopt : std::optional{found->second};
+    const auto k_Found = k_Table.find(name);
+    return k_Found == k_Table.end() ? std::nullopt : std::optional{k_Found->second};
 }
 // The result type of `receiver.name(..)` (receiver a pointer, name in the table); nothing
 // when it depends on a missing or wrong `cast<U>` argument or a wrong cast direction.
-std::optional<Type> Checker::pointer_method_type(const Type& receiver, const std::string& name,
-                                        const TypeArguments* type_args) {
-    if (name == "add" || name == "sub" || name == "offset") {
+auto Checker::PointerMethodType(const Type& receiver, const std::string& name, const TypeArguments* typeArgs)
+    -> std::optional<Type>
+{
+    if (name == "add" || name == "sub" || name == "offset")
+    {
         return receiver;
     }
-    if (name.starts_with("wrapping_") || name == "with_addr") {
+    if (name.starts_with("wrapping_") || name == "with_addr")
+    {
         return Type::Compose(Type::Form::Optional, receiver);
     }
-    if (name == "diff") {
+    if (name == "diff")
+    {
         return Type{"isize"};
     }
-    if (name.starts_with("read")) {
+    if (name.starts_with("read"))
+    {
         return *receiver.m_Element;
     }
-    if (name.starts_with("write") || name == "drop_in_place") {
+    if (name.starts_with("write") || name == "drop_in_place")
+    {
         return Type{"void"};
     }
-    if (name == "addr" || name == "expose_provenance") {
+    if (name == "addr" || name == "expose_provenance")
+    {
         return Type{"usize"};
     }
-    if (name == "cast") {
-        if (!type_args || type_args->size() != 1 || (*type_args)[0].m_Value) {
+    if (name == "cast")
+    {
+        if (!typeArgs || typeArgs->size() != 1 || (*typeArgs)[0].m_Value)
+        {
             return {};
         }
         // RF1.k (Rhift F-014): resolve `U*` as a whole, so a `c opaque` U is a pointee
         // (forming `U*` needs no size), not a refused value type (E0607).
-        auto out = ResolveLocalType(program, unit, scopes, Type::Compose(receiver.m_Form, (*type_args)[0].m_Type),
-                                    (*type_args)[0].m_Span);
-        return aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
+        auto out = ResolveLocalType(m_Program, m_Unit, m_Scopes, Type::Compose(receiver.m_Form, (*typeArgs)[0].m_Type),
+                                    (*typeArgs)[0].m_Span);
+        return Aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
     }
-    if (name == "cast_mut" && receiver.m_Form == Type::Form::ConstPointer) {
+    if (name == "cast_mut" && receiver.m_Form == Type::Form::ConstPointer)
+    {
         return Type::Compose(Type::Form::Pointer, *receiver.m_Element);
     }
-    if (name == "cast_const" && receiver.m_Form == Type::Form::Pointer) {
+    if (name == "cast_const" && receiver.m_Form == Type::Form::Pointer)
+    {
         return Type::Compose(Type::Form::ConstPointer, *receiver.m_Element);
     }
     return {};
 }
-void Checker::pointer_method(E& e) {
-    const auto info = *pointer_method_info(e->m_Text);
-    expression(e->m_Args[0]);
-    if (aborted()) {
+void Checker::PointerMethod(E& e)
+{
+    const auto k_Info = *LookupPointerMethodInfo(e->m_Text);
+    Expression(e->m_Args[0]);
+    if (Aborted())
+    {
         return;
     }
-    const Type receiver_type = e->m_Args[0]->m_Type;
-    if (!receiver_type.Pointer()) {
-        fail_nonthrowing(s, "E0102", "'" + e->m_Text + "' is a pointer method", e->m_Span);
+    const Type k_ReceiverType = e->m_Args[0]->m_Type;
+    if (!k_ReceiverType.Pointer())
+    {
+        FailNonthrowing(m_S, "E0102", "'" + e->m_Text + "' is a pointer method", e->m_Span);
         return;
     }
-    const bool access = e->m_Text.starts_with("read") || e->m_Text.starts_with("write") ||
-                        e->m_Text == "drop_in_place";
-    if (info.unsafe && unsafe_depth == 0) {
-        record_stop(
-            s, diagnostic_rules::error(
-                   s, diagnostic_rules::missing_unsafe, e->m_Span,
-                   "'p." + e->m_Text + "' requires an `unsafe { }` block (" +
-                       (access              ? std::string("p must point to a live, initialized value")
-                        : e->m_Text == "diff" ? std::string("both pointers must be in one allocation")
-                                            : "the result must stay inside one allocation; wrapping_" +
-                                                  e->m_Text + " is the safe form") +
-                       ")",
-                   "unsafe-operation",
-                   "Verify the operation's safety requirements before introducing an unsafe block."));
+    const bool k_Access =
+        e->m_Text.starts_with("read") || e->m_Text.starts_with("write") || e->m_Text == "drop_in_place";
+    if (k_Info.m_Unsafe && m_UnsafeDepth == 0)
+    {
+        RecordStop(m_S, DiagnosticRules::error(
+                            m_S, DiagnosticRules::missing_unsafe, e->m_Span,
+                            "'p." + e->m_Text + "' requires an `unsafe { }` block (" +
+                                (k_Access              ? std::string("p must point to a live, initialized value")
+                                 : e->m_Text == "diff" ? std::string("both pointers must be in one allocation")
+                                                       : "the result must stay inside one allocation; wrapping_" +
+                                                             e->m_Text + " is the safe form") +
+                                ")",
+                            "unsafe-operation",
+                            "Verify the operation's safety requirements before introducing an unsafe block."));
         return;
     }
-    if (access && !e->m_Text.starts_with("read") && receiver_type.m_Form != Type::Form::Pointer) {
-        fail_nonthrowing(s, "E0102",
-                         "'" + e->m_Text +
-                             "' writes through the pointer; it needs a `T*`, not `const T*` "
-                             "(cast_mut() if the memory is mutable)",
-                         e->m_Span);
+    if (k_Access && !e->m_Text.starts_with("read") && k_ReceiverType.m_Form != Type::Form::Pointer)
+    {
+        FailNonthrowing(m_S, "E0102",
+                        "'" + e->m_Text +
+                            "' writes through the pointer; it needs a `T*`, not `const T*` "
+                            "(cast_mut() if the memory is mutable)",
+                        e->m_Span);
         return;
     }
     // H2.2b slice 2 (D663): every sized pointee reads / writes, aggregates and owners too
     // (read = bitwise move out, write = no drop of the old value, A15 / A16); an unsized
     // array pointee never forms (E0102 "unsized arrays exist only behind views").
-    if (e->m_TypeArgs && e->m_Text != "cast") {
-        fail_nonthrowing(s, "E0127",
-                         "'" + e->m_Text + "' is not generic; drop the type arguments", e->m_Span);
+    if (e->m_TypeArgs && e->m_Text != "cast")
+    {
+        FailNonthrowing(m_S, "E0127", "'" + e->m_Text + "' is not generic; drop the type arguments", e->m_Span);
         return;
     }
-    const size_t want = info.operand == PointerOperand::None ? 1 : 2;
-    if (e->m_Args.size() != want) {
-        fail_nonthrowing(s, "E0127",
-                         e->m_Text + (want == 1 ? "() takes no arguments" : "() takes one argument"),
-                         e->m_Span);
+    const size_t k_Want = k_Info.m_Operand == PointerOperand::None ? 1 : 2;
+    if (e->m_Args.size() != k_Want)
+    {
+        FailNonthrowing(m_S, "E0127", e->m_Text + (k_Want == 1 ? "() takes no arguments" : "() takes one argument"),
+                        e->m_Span);
         return;
     }
-    const Type& pointee = *receiver_type.m_Element;
-    if (const auto opaque = program.m_Structures->find(pointee.m_Name);
-        pointee.m_Form == Type::Form::Named && opaque != program.m_Structures->end() &&
-        opaque->second->m_COpaque && (access || info.arithmetic)) {
+    const Type& pointee = *k_ReceiverType.m_Element;
+    if (const auto k_Opaque = m_Program.m_Structures->find(pointee.m_Name);
+        pointee.m_Form == Type::Form::Named && k_Opaque != m_Program.m_Structures->end() &&
+        k_Opaque->second->m_COpaque && (k_Access || k_Info.m_Arithmetic))
+    {
         // R6a.7 slice 3: a `c opaque` pointee has no size: no read / write / arithmetic.
-        fail_nonthrowing(s, "E0607",
-                         "'" + e->m_Text + "' needs a sized pointee; c opaque type '" +
-                             opaque->second->m_Name + "' has no size or value",
-                         e->m_Span);
+        FailNonthrowing(m_S, "E0607",
+                        "'" + e->m_Text + "' needs a sized pointee; c opaque type '" + k_Opaque->second->m_Name +
+                            "' has no size or value",
+                        e->m_Span);
         return;
     }
-    if (PointerReadMethod(e->m_Text) && StoresBorrow(pointee)) {
-        fail_nonthrowing(s, "E0102",
-                         "'" + e->m_Text + "' copies `" + display_type(pointee) +
-                             "` out of raw memory with no lifetime; a pointee holding a borrow cannot "
-                             "be read; reborrow the pointee with `&*p` instead",
-                         e->m_Span);
+    if (PointerReadMethod(e->m_Text) && StoresBorrow(pointee))
+    {
+        FailNonthrowing(m_S, "E0102",
+                        "'" + e->m_Text + "' copies `" + DisplayType(pointee) +
+                            "` out of raw memory with no lifetime; a pointee holding a borrow cannot "
+                            "be read; reborrow the pointee with `&*p` instead",
+                        e->m_Span);
         return;
     }
-    if (info.arithmetic && pointee == Type{"void"}) {
-        fail_nonthrowing(s, "E0102",
-                         std::string(access ? "'" + e->m_Text + "' needs a sized pointee to access"
-                                            : "pointer arithmetic needs a sized pointee") +
-                             "; cast `void*` with cast<u8>() first",
-                         e->m_Span);
+    if (k_Info.m_Arithmetic && pointee == Type{"void"})
+    {
+        FailNonthrowing(m_S, "E0102",
+                        std::string(k_Access ? "'" + e->m_Text + "' needs a sized pointee to access"
+                                             : "pointer arithmetic needs a sized pointee") +
+                            "; cast `void*` with cast<u8>() first",
+                        e->m_Span);
         return;
     }
-    switch (info.operand) {
+    switch (k_Info.m_Operand)
+    {
     case PointerOperand::Count:
     case PointerOperand::Address:
-        expression(e->m_Args[1], Type{"usize"});
+        Expression(e->m_Args[1], Type{"usize"});
         break;
     case PointerOperand::Offset:
-        expression(e->m_Args[1], Type{"isize"});
+        Expression(e->m_Args[1], Type{"isize"});
         break;
     case PointerOperand::Origin:
-        expression(e->m_Args[1], Type::Compose(Type::Form::ConstPointer, pointee));
+        Expression(e->m_Args[1], Type::Compose(Type::Form::ConstPointer, pointee));
         break;
     case PointerOperand::Value:
-        expression(e->m_Args[1], pointee);
+        Expression(e->m_Args[1], pointee);
         break;
     case PointerOperand::None:
         break;
     }
-    if (aborted()) {
+    if (Aborted())
+    {
         return;
     }
-    auto method_type = pointer_method_type(receiver_type, e->m_Text, e->m_TypeArgs.get());
-    if (aborted()) {
+    auto methodType = PointerMethodType(k_ReceiverType, e->m_Text, e->m_TypeArgs.get());
+    if (Aborted())
+    {
         return;
     }
-    if (!method_type) {
-        if (e->m_Text == "cast") {
-            fail_nonthrowing(s, e->m_TypeArgs && e->m_TypeArgs->size() == 1 ? "E0102" : "E0127",
-                             "cast takes one type argument: p.cast<U>()", e->m_Span);
+    if (!methodType)
+    {
+        if (e->m_Text == "cast")
+        {
+            FailNonthrowing(m_S, e->m_TypeArgs && e->m_TypeArgs->size() == 1 ? "E0102" : "E0127",
+                            "cast takes one type argument: p.cast<U>()", e->m_Span);
             return;
         }
-        fail_nonthrowing(
-            s, "E0102",
-            e->m_Text == "cast_mut"
-                ? "cast_mut() turns a `const T*` into `T*`; this pointer is already `T*`"
-                : "cast_const() turns a `T*` into `const T*`; this pointer is already const",
-            e->m_Span);
+        FailNonthrowing(m_S, "E0102",
+                        e->m_Text == "cast_mut"
+                            ? "cast_mut() turns a `const T*` into `T*`; this pointer is already `T*`"
+                            : "cast_const() turns a `T*` into `const T*`; this pointer is already const",
+                        e->m_Span);
         return;
     }
     e->m_Kind = Expr::Kind::PointerMethod;
-    e->m_Type = *method_type;
+    e->m_Type = *methodType;
     e->m_TypeArgs.reset();
     e->m_IsPlace = false;
 }
 // R6a.7 slice 3: the `c enum` a path prefix names (`Status`, `m::Status`), else null. No
 // failure on a non-type prefix (`local.field`), so Name checking may ask first.
-const Structure* Checker::c_enum_named(const std::string& name) {
-    if (name.empty() || scopes.HasLocalRoot(name)) {
+auto Checker::CEnumNamed(const std::string& name) -> const Structure*
+{
+    if (name.empty() || m_Scopes.HasLocalRoot(name))
+    {
         return nullptr;
     }
-    const Module* target = &module;
+    const Module* target = &m_Module;
     auto member = name;
-    if (auto selected = FindModuleMember(program, unit, name)) {
+    if (auto selected = FindModuleMember(m_Program, m_Unit, name))
+    {
         target = selected->first;
         member = selected->second;
-    } else if (name.find('.') != std::string::npos) {
+    }
+    else if (name.find('.') != std::string::npos)
+    {
         return nullptr;
     }
-    auto found = program.m_Structures->find(target->m_Name + '.' + member);
-    if (found == program.m_Structures->end() || !found->second->m_CEnum) {
+    auto found = m_Program.m_Structures->find(target->m_Name + '.' + member);
+    if (found == m_Program.m_Structures->end() || !found->second->m_CEnum)
+    {
         return nullptr;
     }
     return found->second;
 }
 // The constant `E.member` (or `.member` against an expected E) of a c enum, else null.
-std::pair<const Structure*, const Structure::CEnumMember*>
-Checker::c_enum_member(const std::string& text, ExpectedType expected) {
-    const auto dot = text.find_last_of('.');
-    if (dot == std::string::npos) {
+auto Checker::CEnumMember(const std::string& text, ExpectedType expected)
+    -> std::pair<const Structure*, const Structure::CEnumMember*>
+{
+    const auto k_Dot = text.find_last_of('.');
+    if (k_Dot == std::string::npos)
+    {
         return {};
     }
     const Structure* d = nullptr;
-    if (dot == 0) {
-        if (expected) {
-            if (auto found = program.m_Structures->find(expected->m_Name);
-                found != program.m_Structures->end() && found->second->m_CEnum) {
+    if (k_Dot == 0)
+    {
+        if (expected)
+        {
+            if (auto found = m_Program.m_Structures->find(expected->m_Name);
+                found != m_Program.m_Structures->end() && found->second->m_CEnum)
+            {
                 d = found->second;
             }
         }
-    } else {
-        d = c_enum_named(text.substr(0, dot));
     }
-    if (!d) {
+    else
+    {
+        d = CEnumNamed(text.substr(0, k_Dot));
+    }
+    if (!d)
+    {
         return {};
     }
-    for (const auto& member : d->m_CEnumMembers) {
-        if (member.m_Name == text.substr(dot + 1)) {
+    for (const auto& member : d->m_CEnumMembers)
+    {
+        if (member.m_Name == text.substr(k_Dot + 1))
+        {
             return {d, &member};
         }
     }
     return {d, nullptr};
 }
 // The member's value as a checked literal of the representation (sign kept as a unary).
-E Checker::c_enum_literal(const Structure::CEnumMember& member, Span span) {
-    auto value = make_expr();
+auto Checker::CEnumLiteral(const Structure::CEnumMember& member, Span span) -> E
+{
+    auto value = MakeExpr();
     value->m_Kind = Expr::Kind::Integer;
     value->m_Span = span;
-    const bool negative = member.m_Value.starts_with('-');
-    value->m_Text = negative ? member.m_Value.substr(1) : member.m_Value;
-    if (!negative) {
+    const bool k_Negative = member.m_Value.starts_with('-');
+    value->m_Text = k_Negative ? member.m_Value.substr(1) : member.m_Value;
+    if (!k_Negative)
+    {
         return value;
     }
-    auto unary = make_expr();
+    auto unary = MakeExpr();
     unary->m_Kind = Expr::Kind::Unary;
     unary->m_Text = "-";
     unary->m_Span = span;
@@ -533,36 +634,43 @@ E Checker::c_enum_literal(const Structure::CEnumMember& member, Span span) {
     return unary;
 }
 // `E.member` -> the identity "distinct_repr" over its literal (type E), like E.from_raw(v).
-bool Checker::c_enum_constant(E& e, ExpectedType expected) {
-    const auto [d, member] = c_enum_member(e->m_Text, expected);
-    if (!d) {
+auto Checker::CEnumConstant(E& e, ExpectedType expected) -> bool
+{
+    const auto [k_D, k_Member] = CEnumMember(e->m_Text, expected);
+    if (!k_D)
+    {
         return false;
     }
-    if (!member) {
-        fail_nonthrowing(s, "E0100",
-                         "c enum '" + d->m_Name + "' has no constant '" +
-                             e->m_Text.substr(e->m_Text.find_last_of('.') + 1) + "'",
-                         e->m_Span);
+    if (!k_Member)
+    {
+        FailNonthrowing(m_S, "E0100",
+                        "c enum '" + k_D->m_Name + "' has no constant '" +
+                            e->m_Text.substr(e->m_Text.find_last_of('.') + 1) + "'",
+                        e->m_Span);
         return false;
     }
-    if (d->m_ModuleName != module.m_Name && !d->m_PublicSymbol) {
-        fail_nonthrowing(s, "E0111", "c enum '" + d->m_Name + "' is private", e->m_Span);
+    if (k_D->m_ModuleName != m_Module.m_Name && !k_D->m_PublicSymbol)
+    {
+        FailNonthrowing(m_S, "E0111", "c enum '" + k_D->m_Name + "' is private", e->m_Span);
         return false;
     }
-    auto literal = c_enum_literal(*member, e->m_Span);
-    expression(literal, d->m_Fields[0].m_Type);
-    if (aborted()) {
+    auto literal = CEnumLiteral(*k_Member, e->m_Span);
+    Expression(literal, k_D->m_Fields[0].m_Type);
+    if (Aborted())
+    {
         return false;
     }
-    const auto dot = e->m_Text.find_last_of('.');
-    if (dot == 0) {
-        if (const auto info = FindDeprecation(d->m_Annotations)) {
-            EmitDeprecationWarning(program, unit, s, e->m_Span, d->m_Name, *info, d);
+    const auto k_Dot = e->m_Text.find_last_of('.');
+    if (k_Dot == 0)
+    {
+        if (const auto k_Info = FindDeprecation(k_D->m_Annotations))
+        {
+            EmitDeprecationWarning(m_Program, m_Unit, m_S, e->m_Span, k_D->m_Name, *k_Info, k_D);
         }
     }
-    e->m_Type = dot == 0 ? *expected
-                       : ResolveType(program, unit, Type{e->m_Text.substr(0, dot)}, e->m_Span);
-    if (aborted()) {
+    e->m_Type = k_Dot == 0 ? *expected : ResolveType(m_Program, m_Unit, Type{e->m_Text.substr(0, k_Dot)}, e->m_Span);
+    if (Aborted())
+    {
         return false;
     }
     e->m_Kind = Expr::Kind::PointerMethod;
@@ -579,211 +687,250 @@ bool Checker::c_enum_constant(E& e, ExpectedType expected) {
 // The type a `D.from_repr(..)` / `d.repr()` call has (hint), else nullopt.
 // R6a.7 slice 3: a `c enum` also spells them `E.from_raw(t)` / `e.raw()` (spec 14); the
 // suffix length of a builder call `D.from_repr` / `D.from_raw`, else 0 (raw = c enum only).
-size_t Checker::from_suffix(std::string_view text, bool& raw) {
-    static constexpr std::string_view repr = ".from_repr", from_raw = ".from_raw";
-    raw = text.ends_with(from_raw);
-    return text.ends_with(repr) ? repr.size() : raw ? from_raw.size() : 0;
+auto Checker::FromSuffix(std::string_view text, bool& raw) -> size_t
+{
+    static constexpr std::string_view k_Repr = ".from_repr", k_FromRaw = ".from_raw";
+    raw = text.ends_with(k_FromRaw);
+    return text.ends_with(k_Repr) ? k_Repr.size() : raw ? k_FromRaw.size() : 0;
 }
-size_t Checker::read_suffix(std::string_view text, bool& raw) {
-    static constexpr std::string_view repr = ".repr", read_raw = ".raw";
-    raw = text.ends_with(read_raw);
-    return text.ends_with(repr) ? repr.size() : raw ? read_raw.size() : 0;
+auto Checker::ReadSuffix(std::string_view text, bool& raw) -> size_t
+{
+    static constexpr std::string_view k_Repr = ".repr", k_ReadRaw = ".raw";
+    raw = text.ends_with(k_ReadRaw);
+    return text.ends_with(k_Repr) ? k_Repr.size() : raw ? k_ReadRaw.size() : 0;
 }
-bool Checker::conversion_fits(const Structure* d, bool raw) {
+auto Checker::ConversionFits(const Structure* d, bool raw) -> bool
+{
     return d && (!raw || d->m_CEnum);
 }
 // `S.b.raw()` / `S.b.repr()`: the call path is a c enum constant plus the read suffix, so
 // the receiver is the constant, not a module alias (a local root is the usual receiver).
 // RF1.j (F-013): a Call `E.v.m` / `q::E.v.m` whose `E.v` is a payload-less variant of a
 // (non-generic) enum or a `c enum` member, and no function has that name.
-bool Checker::payloadless_variant_receiver(const Expr& e) {
-    if (e.m_TypeArgs || scopes.HasLocalRoot(e.m_Text) || functions.contains(e.m_Text)) {
+auto Checker::PayloadlessVariantReceiver(const Expr& e) -> bool
+{
+    if (e.m_TypeArgs || m_Scopes.HasLocalRoot(e.m_Text) || m_Functions.contains(e.m_Text))
+    {
         return false;
     }
-    const auto last = e.m_Text.find_last_of('.');
-    if (last == std::string::npos || last == 0) {
+    const auto k_Last = e.m_Text.find_last_of('.');
+    if (k_Last == std::string::npos || k_Last == 0)
+    {
         return false;
     }
-    const auto prefix = e.m_Text.substr(0, last);
-    const auto tag_dot = prefix.find_last_of('.');
-    if (tag_dot == std::string::npos || tag_dot == 0) {
+    const auto k_Prefix = e.m_Text.substr(0, k_Last);
+    const auto k_TagDot = k_Prefix.find_last_of('.');
+    if (k_TagDot == std::string::npos || k_TagDot == 0)
+    {
         return false;
     }
     size_t boundary = 0;
-    for (size_t i = 0; i < e.m_ModuleSegments; ++i) {
+    for (size_t i = 0; i < e.m_ModuleSegments; ++i)
+    {
         boundary = e.m_Text.find('.', boundary + (i == 0 ? 0 : 1));
     }
-    if (e.m_ModuleSegments && tag_dot <= boundary) {
+    if (e.m_ModuleSegments && k_TagDot <= boundary)
+    {
         return false; // `q::v.m`: the variant needs its enum
     }
-    if (c_enum_member(prefix, {}).first) {
+    if (CEnumMember(k_Prefix, {}).first)
+    {
         return true; // `vk::Bits.B.raw()`, `Bits.B.m()`
     }
-    const auto* enumeration = enum_named(prefix.substr(0, tag_dot), e.m_Span);
-    if (aborted() || !enumeration || !enumeration->m_Generics.empty()) {
+    const auto* enumeration = EnumNamed(k_Prefix.substr(0, k_TagDot), e.m_Span);
+    if (Aborted() || !enumeration || !enumeration->m_Generics.empty())
+    {
         return false;
     }
-    const auto tag = prefix.substr(tag_dot + 1);
-    return std::ranges::any_of(enumeration->m_Variants, [&](const auto& v) {
-        return v.m_Name == tag && v.m_Fields.empty() && !v.m_Inactive;
-    });
+    const auto k_Tag = k_Prefix.substr(k_TagDot + 1);
+    return std::ranges::any_of(enumeration->m_Variants,
+                               [&](const auto& v)
+                               {
+                                   return v.m_Name == k_Tag && v.m_Fields.empty() && !v.m_Inactive;
+                               });
 }
 // Both `q::C.m(..)` and `C.m(..)` after an item import call m on the constant.
 // Explicit arguments can belong to m, but a constant cannot take type arguments.
-bool Checker::imported_constant_receiver(const Expr& e) {
-    const auto last = e.m_Text.find_last_of('.');
-    if (last == std::string::npos || last == 0 || e.m_TypeArgsOnType ||
-        functions.contains(e.m_Text)) {
+auto Checker::ImportedConstantReceiver(const Expr& e) -> bool
+{
+    const auto k_Last = e.m_Text.find_last_of('.');
+    if (k_Last == std::string::npos || k_Last == 0 || e.m_TypeArgsOnType || m_Functions.contains(e.m_Text))
+    {
         return false;
     }
-    const auto receiver = e.m_Text.substr(0, last);
-    if (!e.m_ModuleSegments) {
-        const auto item = unit.m_ImportedSymbols.find(receiver);
-        return item != unit.m_ImportedSymbols.end() &&
-               item->second.m_Kind == Unit::ImportedSymbol::Kind::Constant && !scopes.HasLocalRoot(e.m_Text) &&
-               !static_bound_param(e.m_Text);
+    const auto k_Receiver = e.m_Text.substr(0, k_Last);
+    if (!e.m_ModuleSegments)
+    {
+        const auto k_Item = m_Unit.m_ImportedSymbols.find(k_Receiver);
+        return k_Item != m_Unit.m_ImportedSymbols.end() &&
+               k_Item->second.m_Kind == Unit::ImportedSymbol::Kind::Constant && !m_Scopes.HasLocalRoot(e.m_Text) &&
+               !StaticBoundParam(e.m_Text);
     }
-    if (static_cast<size_t>(std::ranges::count(receiver, '.')) != e.m_ModuleSegments) {
+    if (static_cast<size_t>(std::ranges::count(k_Receiver, '.')) != e.m_ModuleSegments)
+    {
         return false; // The method must follow a dot, not another module separator.
     }
-    const auto selected = FindModuleMember(program, unit, receiver);
-    if (!selected || !selected->first->m_ConstantIndex ||
-        selected->second.find('.') != std::string::npos) {
+    const auto k_Selected = FindModuleMember(m_Program, m_Unit, k_Receiver);
+    if (!k_Selected || !k_Selected->first->m_ConstantIndex || k_Selected->second.find('.') != std::string::npos)
+    {
         return false;
     }
-    return LookupConstantOrAbort(*selected->first, selected->second) !=
-           nullptr;
+    return LookupConstantOrAbort(*k_Selected->first, k_Selected->second) != nullptr;
 }
-bool Checker::constant_receiver(const std::string& text) {
+auto Checker::ConstantReceiver(const std::string& text) -> bool
+{
     bool raw = false;
-    const auto suffix = read_suffix(text, raw);
-    return suffix && text.size() > suffix && !scopes.HasLocalRoot(text) &&
-           c_enum_member(text.substr(0, text.size() - suffix), {}).first;
+    const auto k_Suffix = ReadSuffix(text, raw);
+    return k_Suffix && text.size() > k_Suffix && !m_Scopes.HasLocalRoot(text) &&
+           CEnumMember(text.substr(0, text.size() - k_Suffix), {}).first;
 }
-std::optional<Type> Checker::distinct_conversion_type(const Expr& e) {
+auto Checker::DistinctConversionType(const Expr& e) -> std::optional<Type>
+{
     bool raw = false;
-    if (const auto from = from_suffix(e.m_Text, raw); e.m_Kind == Expr::Kind::Call && !e.m_TypeArgs &&
-                                                    from && !scopes.HasLocalRoot(e.m_Text) &&
-                                                    !functions.contains(e.m_Text)) {
-        Type d =
-            ResolveType(program, unit, Type{e.m_Text.substr(0, e.m_Text.size() - from)}, e.m_Span);
-        if (aborted()) {
+    if (const auto k_From = FromSuffix(e.m_Text, raw); e.m_Kind == Expr::Kind::Call && !e.m_TypeArgs && k_From &&
+                                                       !m_Scopes.HasLocalRoot(e.m_Text) &&
+                                                       !m_Functions.contains(e.m_Text))
+    {
+        Type d = ResolveType(m_Program, m_Unit, Type{e.m_Text.substr(0, e.m_Text.size() - k_From)}, e.m_Span);
+        if (Aborted())
+        {
             return std::nullopt;
         }
-        if (conversion_fits(DistinctStructure(program, d), raw)) {
+        if (ConversionFits(DistinctStructure(m_Program, d), raw))
+        {
             return d;
         }
-        if (raw && BackedEnumeration(program, d)) {
+        if (raw && BackedEnumeration(m_Program, d))
+        {
             return Type::Compose(Type::Form::Optional, d);
         }
         return std::nullopt;
     }
     std::optional<Type> receiver;
-    if (const auto repr = read_suffix(e.m_Text, raw);
-        e.m_Kind == Expr::Kind::Call && e.m_Args.empty() && repr &&
-        (scopes.HasLocalRoot(e.m_Text) || constant_receiver(e.m_Text) ||
-         (raw && payloadless_variant_receiver(e)))) {
-        if (aborted()) {
+    if (const auto k_Repr = ReadSuffix(e.m_Text, raw);
+        e.m_Kind == Expr::Kind::Call && e.m_Args.empty() && k_Repr &&
+        (m_Scopes.HasLocalRoot(e.m_Text) || ConstantReceiver(e.m_Text) || (raw && PayloadlessVariantReceiver(e))))
+    {
+        if (Aborted())
+        {
             return std::nullopt;
         }
-        auto object = make_expr();
+        auto object = MakeExpr();
         object->m_Kind = Expr::Kind::Name;
-        object->m_Text = e.m_Text.substr(0, e.m_Text.size() - repr);
+        object->m_Text = e.m_Text.substr(0, e.m_Text.size() - k_Repr);
         object->m_ModuleSegments = e.m_ModuleSegments; // RF1.j `vk::E.V.raw()`
         object->m_Span = e.m_Span;
-        receiver = hint_uncached(object);
-    } else if (e.m_Kind == Expr::Kind::MethodCall && (e.m_Text == "repr" || e.m_Text == "raw") &&
-               e.m_Args.size() == 1) {
-        raw = e.m_Text == "raw";
-        receiver = hint(e.m_Args[0]);
+        receiver = HintUncached(object);
     }
-    if (aborted() || !receiver) {
+    else if (e.m_Kind == Expr::Kind::MethodCall && (e.m_Text == "repr" || e.m_Text == "raw") && e.m_Args.size() == 1)
+    {
+        raw = e.m_Text == "raw";
+        receiver = Hint(e.m_Args[0]);
+    }
+    if (Aborted() || !receiver)
+    {
         return std::nullopt;
     }
-    const Type recv_base = receiver->Reference() ? *receiver->m_Element : *receiver;
-    if (const auto* d = DistinctStructure(program, recv_base); conversion_fits(d, raw)) {
+    const Type k_RecvBase = receiver->Reference() ? *receiver->m_Element : *receiver;
+    if (const auto* d = DistinctStructure(m_Program, k_RecvBase); ConversionFits(d, raw))
+    {
         return d->m_Fields[0].m_Type;
     }
-    if (raw) {
-        if (const auto* backed = BackedEnumeration(program, recv_base)) {
+    if (raw)
+    {
+        if (const auto* backed = BackedEnumeration(m_Program, k_RecvBase))
+        {
             return *backed->m_ReprType;
         }
     }
     return std::nullopt;
 }
-bool Checker::distinct_conversion(E& e) {
+auto Checker::DistinctConversion(E& e) -> bool
+{
     bool raw = false;
-    if (const auto from = from_suffix(e->m_Text, raw); e->m_Kind == Expr::Kind::Call && !e->m_TypeArgs &&
-                                                     from && !scopes.HasLocalRoot(e->m_Text) &&
-                                                     !functions.contains(e->m_Text)) {
-        const Type d = ResolveType(program, unit,
-                                    Type{e->m_Text.substr(0, e->m_Text.size() - from)}, e->m_Span);
-        if (aborted()) {
+    if (const auto k_From = FromSuffix(e->m_Text, raw); e->m_Kind == Expr::Kind::Call && !e->m_TypeArgs && k_From &&
+                                                        !m_Scopes.HasLocalRoot(e->m_Text) &&
+                                                        !m_Functions.contains(e->m_Text))
+    {
+        const Type k_D =
+            ResolveType(m_Program, m_Unit, Type{e->m_Text.substr(0, e->m_Text.size() - k_From)}, e->m_Span);
+        if (Aborted())
+        {
             return false;
         }
-        if (const auto* backed = raw ? BackedEnumeration(program, d) : nullptr) {
-            if (backed->m_ModuleName != module.m_Name && !backed->m_PublicSymbol) {
-                fail_nonthrowing(s, "E0111", "enum '" + backed->m_Name + "' is private", e->m_Span);
+        if (const auto* backed = raw ? BackedEnumeration(m_Program, k_D) : nullptr)
+        {
+            if (backed->m_ModuleName != m_Module.m_Name && !backed->m_PublicSymbol)
+            {
+                FailNonthrowing(m_S, "E0111", "enum '" + backed->m_Name + "' is private", e->m_Span);
                 return false;
             }
-            if (e->m_Args.size() != 1) {
-                fail_nonthrowing(s, "E0127",
-                                 e->m_Text + " takes one " + display_type(*backed->m_ReprType) +
-                                     " value",
-                                 e->m_Span);
+            if (e->m_Args.size() != 1)
+            {
+                FailNonthrowing(m_S, "E0127", e->m_Text + " takes one " + DisplayType(*backed->m_ReprType) + " value",
+                                e->m_Span);
                 return false;
             }
-            expression(e->m_Args[0], *backed->m_ReprType);
-            if (aborted()) {
+            Expression(e->m_Args[0], *backed->m_ReprType);
+            if (Aborted())
+            {
                 return false;
             }
-            e->m_Type = Type::Compose(Type::Form::Optional, d);
+            e->m_Type = Type::Compose(Type::Form::Optional, k_D);
             e->m_Kind = Expr::Kind::PointerMethod;
             e->m_Text = "enum_from_raw";
-            e->m_CastType = d;
+            e->m_CastType = k_D;
             e->m_IsPlace = false;
             return true;
         }
-        const auto* target = DistinctStructure(program, d);
-        if (!conversion_fits(target, raw)) {
+        const auto* target = DistinctStructure(m_Program, k_D);
+        if (!ConversionFits(target, raw))
+        {
             return false;
         }
-        if (target->m_ModuleName != module.m_Name && !target->m_PublicSymbol) {
-            fail_nonthrowing(s, "E0111", "distinct type '" + target->m_Name + "' is private",
-                             e->m_Span);
+        if (target->m_ModuleName != m_Module.m_Name && !target->m_PublicSymbol)
+        {
+            FailNonthrowing(m_S, "E0111", "distinct type '" + target->m_Name + "' is private", e->m_Span);
             return false;
         }
-        if (e->m_Args.size() != 1) {
-            fail_nonthrowing(s, "E0127",
-                             e->m_Text + " takes one " + display_type(target->m_Fields[0].m_Type) +
-                                 " value",
-                             e->m_Span);
+        if (e->m_Args.size() != 1)
+        {
+            FailNonthrowing(m_S, "E0127",
+                            e->m_Text + " takes one " + DisplayType(target->m_Fields[0].m_Type) + " value", e->m_Span);
             return false;
         }
-        expression(e->m_Args[0], target->m_Fields[0].m_Type);
-        if (aborted()) {
+        Expression(e->m_Args[0], target->m_Fields[0].m_Type);
+        if (Aborted())
+        {
             return false;
         }
-        e->m_Type = d;
-    } else if (e->m_Kind == Expr::Kind::MethodCall && (e->m_Text == "repr" || e->m_Text == "raw") &&
-               !e->m_Args.empty()) {
-        const auto receiver = hint(e->m_Args[0]);
-        if (aborted() || !receiver) {
+        e->m_Type = k_D;
+    }
+    else if (e->m_Kind == Expr::Kind::MethodCall && (e->m_Text == "repr" || e->m_Text == "raw") && !e->m_Args.empty())
+    {
+        const auto k_Receiver = Hint(e->m_Args[0]);
+        if (Aborted() || !k_Receiver)
+        {
             return false;
         }
-        const Type recv_base = receiver->Reference() ? *receiver->m_Element : *receiver;
-        if (e->m_Text == "raw") {
-            if (const auto* backed = BackedEnumeration(program, recv_base)) {
-                if (e->m_Args.size() != 1) {
-                    fail_nonthrowing(s, "E0127", "raw() takes no arguments", e->m_Span);
+        const Type k_RecvBase = k_Receiver->Reference() ? *k_Receiver->m_Element : *k_Receiver;
+        if (e->m_Text == "raw")
+        {
+            if (const auto* backed = BackedEnumeration(m_Program, k_RecvBase))
+            {
+                if (e->m_Args.size() != 1)
+                {
+                    FailNonthrowing(m_S, "E0127", "raw() takes no arguments", e->m_Span);
                     return false;
                 }
-                expression(e->m_Args[0]);
-                if (aborted()) {
+                Expression(e->m_Args[0]);
+                if (Aborted())
+                {
                     return false;
                 }
-                dereference(e->m_Args[0]);
-                if (aborted()) {
+                Dereference(e->m_Args[0]);
+                if (Aborted())
+                {
                     return false;
                 }
                 e->m_Type = *backed->m_ReprType;
@@ -793,24 +940,30 @@ bool Checker::distinct_conversion(E& e) {
                 return true;
             }
         }
-        const auto* target = DistinctStructure(program, recv_base);
-        if (!conversion_fits(target, e->m_Text == "raw")) {
+        const auto* target = DistinctStructure(m_Program, k_RecvBase);
+        if (!ConversionFits(target, e->m_Text == "raw"))
+        {
             return false;
         }
-        if (e->m_Args.size() != 1) {
-            fail_nonthrowing(s, "E0127", e->m_Text + "() takes no arguments", e->m_Span);
+        if (e->m_Args.size() != 1)
+        {
+            FailNonthrowing(m_S, "E0127", e->m_Text + "() takes no arguments", e->m_Span);
             return false;
         }
-        expression(e->m_Args[0]); // a Copy value (the declaration requires a Copy T)
-        if (aborted()) {
+        Expression(e->m_Args[0]); // a Copy value (the declaration requires a Copy T)
+        if (Aborted())
+        {
             return false;
         }
-        dereference(e->m_Args[0]);
-        if (aborted()) {
+        Dereference(e->m_Args[0]);
+        if (Aborted())
+        {
             return false;
         }
         e->m_Type = target->m_Fields[0].m_Type;
-    } else {
+    }
+    else
+    {
         return false;
     }
     e->m_Kind = Expr::Kind::PointerMethod;
@@ -821,112 +974,135 @@ bool Checker::distinct_conversion(E& e) {
 // `X.eq(a, b)` may be a backed enum's static eq only when `X` can name a type: a module
 // function (`slice::eq(..)`, member without a dot) is an ordinary call, and resolving its
 // module alias as a type would fail E0100.
-bool Checker::static_eq_candidate(const E& e) {
-    if (!e->m_Text.ends_with(".eq") || e->m_Text.size() <= 3 || e->m_TypeArgs ||
-        scopes.HasLocalRoot(e->m_Text) || functions.contains(e->m_Text)) {
+auto Checker::StaticEqCandidate(const E& e) -> bool
+{
+    if (!e->m_Text.ends_with(".eq") || e->m_Text.size() <= 3 || e->m_TypeArgs || m_Scopes.HasLocalRoot(e->m_Text) ||
+        m_Functions.contains(e->m_Text))
+    {
         return false;
     }
-    const auto member = FindModuleMember(program, unit, e->m_Text);
-    return !member || member->second.find('.') != std::string::npos;
+    const auto k_Member = FindModuleMember(m_Program, m_Unit, e->m_Text);
+    return !k_Member || k_Member->second.find('.') != std::string::npos;
 }
-bool Checker::backed_enum_eq_method(E& e) {
+auto Checker::BackedEnumEqMethod(E& e) -> bool
+{
     const Enumeration* backed = nullptr;
-    Type enum_type;
-    if (e->m_Kind == Expr::Kind::MethodCall && e->m_Text == "eq" && !e->m_Args.empty()) {
-        const auto receiver = hint(e->m_Args[0]);
-        if (aborted() || !receiver) {
+    Type enumType;
+    if (e->m_Kind == Expr::Kind::MethodCall && e->m_Text == "eq" && !e->m_Args.empty())
+    {
+        const auto k_Receiver = Hint(e->m_Args[0]);
+        if (Aborted() || !k_Receiver)
+        {
             return false;
         }
-        Type base = *receiver;
-        while (base.Reference()) {
+        Type base = *k_Receiver;
+        while (base.Reference())
+        {
             base = *base.m_Element;
         }
-        backed = BackedEnumeration(program, base);
-        if (!backed || enum_method(base, "eq", e->m_Span) || aborted() ||
-            impl_method(base, "eq", e->m_Span, true) || aborted()) {
+        backed = BackedEnumeration(m_Program, base);
+        if (!backed || EnumMethod(base, "eq", e->m_Span) || Aborted() || ImplMethod(base, "eq", e->m_Span, true) ||
+            Aborted())
+        {
             return false;
         }
-        enum_type = base;
-        if (e->m_Args.size() != 2) {
-            fail_nonthrowing(s, "E0127",
-                             "eq() takes one &" + display_type(enum_type) + " argument", e->m_Span);
+        enumType = base;
+        if (e->m_Args.size() != 2)
+        {
+            FailNonthrowing(m_S, "E0127", "eq() takes one &" + DisplayType(enumType) + " argument", e->m_Span);
             return false;
         }
-        expression(e->m_Args[0]);
-        if (aborted()) {
+        Expression(e->m_Args[0]);
+        if (Aborted())
+        {
             return false;
         }
-        dereference(e->m_Args[0]);
-        if (aborted()) {
+        Dereference(e->m_Args[0]);
+        if (Aborted())
+        {
             return false;
         }
-        coerce(e->m_Args[0], enum_type);
-        if (aborted()) {
+        Coerce(e->m_Args[0], enumType);
+        if (Aborted())
+        {
             return false;
         }
-        expression(e->m_Args[1], Type::Compose(Type::Form::SharedReference, enum_type));
-        if (aborted()) {
+        Expression(e->m_Args[1], Type::Compose(Type::Form::SharedReference, enumType));
+        if (Aborted())
+        {
             return false;
         }
-        if (!e->m_Args[1]->m_Type.Reference()) {
-            fail_nonthrowing(s, "E0102", "eq() argument must be &" + display_type(enum_type),
-                             e->m_Args[1]->m_Span);
+        if (!e->m_Args[1]->m_Type.Reference())
+        {
+            FailNonthrowing(m_S, "E0102", "eq() argument must be &" + DisplayType(enumType), e->m_Args[1]->m_Span);
             return false;
         }
-        dereference(e->m_Args[1]);
-        if (aborted()) {
+        Dereference(e->m_Args[1]);
+        if (Aborted())
+        {
             return false;
         }
-        coerce(e->m_Args[1], enum_type);
-        if (aborted()) {
+        Coerce(e->m_Args[1], enumType);
+        if (Aborted())
+        {
             return false;
         }
-    } else if (e->m_Kind == Expr::Kind::Call && static_eq_candidate(e)) {
-        const Type d =
-            ResolveType(program, unit, Type{e->m_Text.substr(0, e->m_Text.size() - 3)}, e->m_Span);
-        if (aborted()) {
+    }
+    else if (e->m_Kind == Expr::Kind::Call && StaticEqCandidate(e))
+    {
+        const Type k_D = ResolveType(m_Program, m_Unit, Type{e->m_Text.substr(0, e->m_Text.size() - 3)}, e->m_Span);
+        if (Aborted())
+        {
             return false;
         }
-        backed = BackedEnumeration(program, d);
-        if (!backed || enum_method(d, "eq", e->m_Span) || aborted() ||
-            impl_method(d, "eq", e->m_Span, true) || aborted()) {
+        backed = BackedEnumeration(m_Program, k_D);
+        if (!backed || EnumMethod(k_D, "eq", e->m_Span) || Aborted() || ImplMethod(k_D, "eq", e->m_Span, true) ||
+            Aborted())
+        {
             return false;
         }
-        enum_type = d;
-        if (backed->m_ModuleName != module.m_Name && !backed->m_PublicSymbol) {
-            fail_nonthrowing(s, "E0111", "enum '" + backed->m_Name + "' is private", e->m_Span);
+        enumType = k_D;
+        if (backed->m_ModuleName != m_Module.m_Name && !backed->m_PublicSymbol)
+        {
+            FailNonthrowing(m_S, "E0111", "enum '" + backed->m_Name + "' is private", e->m_Span);
             return false;
         }
-        if (e->m_Args.size() != 2) {
-            fail_nonthrowing(s, "E0127",
-                             e->m_Text + " takes two &" + display_type(enum_type) + " arguments",
-                             e->m_Span);
+        if (e->m_Args.size() != 2)
+        {
+            FailNonthrowing(m_S, "E0127", e->m_Text + " takes two &" + DisplayType(enumType) + " arguments", e->m_Span);
             return false;
         }
-        for (auto& arg : e->m_Args) {
-            expression(arg, Type::Compose(Type::Form::SharedReference, enum_type));
-            if (aborted()) {
+        for (auto& arg : e->m_Args)
+        {
+            Expression(arg, Type::Compose(Type::Form::SharedReference, enumType));
+            if (Aborted())
+            {
                 return false;
             }
-            if (!arg->m_Type.Reference()) {
-                fail_nonthrowing(s, "E0102", e->m_Text + " expects &" + display_type(enum_type),
-                                 arg->m_Span);
+            if (!arg->m_Type.Reference())
+            {
+                FailNonthrowing(m_S, "E0102", e->m_Text + " expects &" + DisplayType(enumType), arg->m_Span);
                 return false;
             }
-            dereference(arg);
-            if (aborted()) {
+            Dereference(arg);
+            if (Aborted())
+            {
                 return false;
             }
-            coerce(arg, enum_type);
-            if (aborted()) {
+            Coerce(arg, enumType);
+            if (Aborted())
+            {
                 return false;
             }
         }
-    } else {
+    }
+    else
+    {
         return false;
     }
-    for (auto& arg : e->m_Args) {
-        auto wrapped = make_expr();
+    for (auto& arg : e->m_Args)
+    {
+        auto wrapped = MakeExpr();
         wrapped->m_Kind = Expr::Kind::PointerMethod;
         wrapped->m_Text = "distinct_repr";
         wrapped->m_Span = arg->m_Span;
@@ -941,4 +1117,4 @@ bool Checker::backed_enum_eq_method(E& e) {
     return true;
 }
 
-}  // namespace Agni
+} // namespace Agni

@@ -13,122 +13,122 @@
 
 namespace Agni {
 
-using lowering::IrType;
-using lowering::Ref;
+using Lowering::IrType;
+using Lowering::Ref;
 
 namespace {
-LLVMIntPredicate Predicate(lowering::Pred pred) {
+LLVMIntPredicate Predicate(Lowering::Pred pred) {
   switch (pred) {
-    case lowering::Pred::Eq:
+    case Lowering::Pred::Eq:
       return LLVMIntEQ;
-    case lowering::Pred::Ne:
+    case Lowering::Pred::Ne:
       return LLVMIntNE;
-    case lowering::Pred::Slt:
+    case Lowering::Pred::Slt:
       return LLVMIntSLT;
-    case lowering::Pred::Sle:
+    case Lowering::Pred::Sle:
       return LLVMIntSLE;
-    case lowering::Pred::Sgt:
+    case Lowering::Pred::Sgt:
       return LLVMIntSGT;
-    case lowering::Pred::Sge:
+    case Lowering::Pred::Sge:
       return LLVMIntSGE;
-    case lowering::Pred::Ult:
+    case Lowering::Pred::Ult:
       return LLVMIntULT;
-    case lowering::Pred::Ule:
+    case Lowering::Pred::Ule:
       return LLVMIntULE;
-    case lowering::Pred::Ugt:
+    case Lowering::Pred::Ugt:
       return LLVMIntUGT;
-    case lowering::Pred::Uge:
+    case Lowering::Pred::Uge:
       return LLVMIntUGE;
   }
   llvm_internal::SinkError("unknown icmp predicate");
 }
-LLVMRealPredicate Predicate(lowering::FPred pred) {
+LLVMRealPredicate Predicate(Lowering::FPred pred) {
   switch (pred) {
-    case lowering::FPred::Oeq:
+    case Lowering::FPred::Oeq:
       return LLVMRealOEQ;
-    case lowering::FPred::Une:
+    case Lowering::FPred::Une:
       return LLVMRealUNE;
-    case lowering::FPred::Olt:
+    case Lowering::FPred::Olt:
       return LLVMRealOLT;
-    case lowering::FPred::Ole:
+    case Lowering::FPred::Ole:
       return LLVMRealOLE;
-    case lowering::FPred::Ogt:
+    case Lowering::FPred::Ogt:
       return LLVMRealOGT;
-    case lowering::FPred::Oge:
+    case Lowering::FPred::Oge:
       return LLVMRealOGE;
-    case lowering::FPred::Uno:
+    case Lowering::FPred::Uno:
       return LLVMRealUNO;
   }
   llvm_internal::SinkError("unknown fcmp predicate");
 }
-LLVMOpcode Opcode(lowering::BinOp op) {
+LLVMOpcode Opcode(Lowering::BinOp op) {
   switch (op) {
-    case lowering::BinOp::Add:
+    case Lowering::BinOp::Add:
       return LLVMAdd;
-    case lowering::BinOp::Sub:
+    case Lowering::BinOp::Sub:
       return LLVMSub;
-    case lowering::BinOp::Mul:
+    case Lowering::BinOp::Mul:
       return LLVMMul;
-    case lowering::BinOp::SDiv:
+    case Lowering::BinOp::SDiv:
       return LLVMSDiv;
-    case lowering::BinOp::UDiv:
+    case Lowering::BinOp::UDiv:
       return LLVMUDiv;
-    case lowering::BinOp::SRem:
+    case Lowering::BinOp::SRem:
       return LLVMSRem;
-    case lowering::BinOp::URem:
+    case Lowering::BinOp::URem:
       return LLVMURem;
-    case lowering::BinOp::Shl:
+    case Lowering::BinOp::Shl:
       return LLVMShl;
-    case lowering::BinOp::AShr:
+    case Lowering::BinOp::AShr:
       return LLVMAShr;
-    case lowering::BinOp::LShr:
+    case Lowering::BinOp::LShr:
       return LLVMLShr;
-    case lowering::BinOp::And:
+    case Lowering::BinOp::And:
       return LLVMAnd;
-    case lowering::BinOp::Or:
+    case Lowering::BinOp::Or:
       return LLVMOr;
-    case lowering::BinOp::Xor:
+    case Lowering::BinOp::Xor:
       return LLVMXor;
-    case lowering::BinOp::FAdd:
+    case Lowering::BinOp::FAdd:
       return LLVMFAdd;
-    case lowering::BinOp::FSub:
+    case Lowering::BinOp::FSub:
       return LLVMFSub;
-    case lowering::BinOp::FMul:
+    case Lowering::BinOp::FMul:
       return LLVMFMul;
-    case lowering::BinOp::FDiv:
+    case Lowering::BinOp::FDiv:
       return LLVMFDiv;
-    case lowering::BinOp::ExactSDiv:
+    case Lowering::BinOp::ExactSDiv:
       return LLVMSDiv;
   }
   llvm_internal::SinkError("unknown binary operator");
 }
-LLVMOpcode Opcode(lowering::CastOp op) {
+LLVMOpcode Opcode(Lowering::CastOp op) {
   switch (op) {
-    case lowering::CastOp::Sext:
+    case Lowering::CastOp::Sext:
       return LLVMSExt;
-    case lowering::CastOp::Zext:
+    case Lowering::CastOp::Zext:
       return LLVMZExt;
-    case lowering::CastOp::Trunc:
+    case Lowering::CastOp::Trunc:
       return LLVMTrunc;
-    case lowering::CastOp::SIToFP:
+    case Lowering::CastOp::SIToFP:
       return LLVMSIToFP;
-    case lowering::CastOp::UIToFP:
+    case Lowering::CastOp::UIToFP:
       return LLVMUIToFP;
-    case lowering::CastOp::FPToSI:
+    case Lowering::CastOp::FPToSI:
       return LLVMFPToSI;
-    case lowering::CastOp::FPToUI:
+    case Lowering::CastOp::FPToUI:
       return LLVMFPToUI;
-    case lowering::CastOp::FPTrunc:
+    case Lowering::CastOp::FPTrunc:
       return LLVMFPTrunc;
-    case lowering::CastOp::FPExt:
+    case Lowering::CastOp::FPExt:
       return LLVMFPExt;
-    case lowering::CastOp::PtrToInt:
+    case Lowering::CastOp::PtrToInt:
       return LLVMPtrToInt;
-    case lowering::CastOp::PtrToAddr:
+    case Lowering::CastOp::PtrToAddr:
       return LLVMPtrToAddr;
-    case lowering::CastOp::IntToPtr:
+    case Lowering::CastOp::IntToPtr:
       return LLVMIntToPtr;
-    case lowering::CastOp::Bitcast:
+    case Lowering::CastOp::Bitcast:
       return LLVMBitCast;
   }
   llvm_internal::SinkError("unknown cast");
@@ -175,11 +175,11 @@ bool LlvmSink::folded(Ref folded_value) const {
   }
   return static_cast<const Record*>(folded_value.p)->folded_gep;
 }
-Ref LlvmSink::icmp(lowering::Pred pred, IrType, Ref a, Ref b) {
+Ref LlvmSink::icmp(Lowering::Pred pred, IrType, Ref a, Ref b) {
   return MakeRef(api_.LLVMBuildICmp(resources_.builder, Predicate(pred),
                                     ValueOf(a), ValueOf(b), TemporaryName()));
 }
-Ref LlvmSink::fcmp(lowering::FPred pred, IrType, Ref a, Ref b) {
+Ref LlvmSink::fcmp(Lowering::FPred pred, IrType, Ref a, Ref b) {
   return MakeRef(api_.LLVMBuildFCmp(resources_.builder, Predicate(pred),
                                     ValueOf(a), ValueOf(b), TemporaryName()));
 }
@@ -187,8 +187,8 @@ Ref LlvmSink::select(IrType, Ref condition, Ref a, Ref b) {
   return MakeRef(api_.LLVMBuildSelect(resources_.builder, ValueOf(condition),
                                       ValueOf(a), ValueOf(b), TemporaryName()));
 }
-Ref LlvmSink::binary(lowering::BinOp op, IrType, Ref a, Ref b) {
-  if (op == lowering::BinOp::ExactSDiv) {
+Ref LlvmSink::binary(Lowering::BinOp op, IrType, Ref a, Ref b) {
+  if (op == Lowering::BinOp::ExactSDiv) {
     return MakeRef(api_.LLVMBuildExactSDiv(resources_.builder, ValueOf(a),
                                            ValueOf(b), TemporaryName()));
   }
@@ -199,7 +199,7 @@ Ref LlvmSink::fneg(IrType, Ref a) {
   return MakeRef(
       api_.LLVMBuildFNeg(resources_.builder, ValueOf(a), TemporaryName()));
 }
-Ref LlvmSink::cast(lowering::CastOp op, IrType, Ref operand, IrType to) {
+Ref LlvmSink::cast(Lowering::CastOp op, IrType, Ref operand, IrType to) {
   return MakeRef(api_.LLVMBuildCast(resources_.builder, Opcode(op),
                                     ValueOf(operand), LlvmType(to),
                                     TemporaryName()));

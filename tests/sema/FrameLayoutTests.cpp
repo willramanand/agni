@@ -18,7 +18,7 @@ using Agni::StringUnorderedMap;
 using Agni::Structure;
 using Agni::Type;
 
-bool CheckDependentFrames()
+auto CheckDependentFrames() -> bool
 {
     Agni::Source source;
     Structure frame;
@@ -55,7 +55,7 @@ bool CheckDependentFrames()
 }
 } // namespace
 
-int main()
+auto main() -> int
 {
     if (!CheckDependentFrames())
     {

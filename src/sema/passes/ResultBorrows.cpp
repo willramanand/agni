@@ -23,15 +23,15 @@
 namespace Agni
 {
 
-auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& f,
-                          ContractRole contract) -> SemaBailKind
+auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& f, ContractRole contract)
+    -> SemaBailKind
 {
-    const auto fail_rule = [&](diagnostic_rules::Rule rule, Span span, std::string message, std::string operation,
-                               std::string note, std::string place = {},
-                               std::initializer_list<diagnostic_rules::LocalOrigin> origins = {}) -> SemaBailKind
+    const auto k_FailRule = [&](DiagnosticRules::Rule rule, Span span, const std::string& message,
+                                const std::string& operation, const std::string& note, std::string place = {},
+                                std::initializer_list<DiagnosticRules::LocalOrigin> origins = {}) -> SemaBailKind
     {
-        auto d = diagnostic_rules::error(sourceFile, rule, span, std::move(message), std::move(operation),
-                                         std::move(note));
+        auto d =
+            DiagnosticRules::error(sourceFile, rule, span, std::move(message), std::move(operation), std::move(note));
         auto& facts = *d.m_Facts;
         facts.m_Place = std::move(place);
         for (const auto& item : origins)
@@ -43,7 +43,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
         }
         return RecordStop(sourceFile, std::move(d));
     };
-    resolve_receiver_view(sourceFile, program, f);
+    ResolveReceiverView(sourceFile, program, f);
     if (HasThreadBail())
     {
         return CurrentThreadBail();
@@ -78,9 +78,9 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
     {
         if (!f.m_BorrowFrom.empty())
         {
-            return fail_rule(diagnostic_rules::borrow_source_without_borrow, f.m_Span,
-                             "'from' requires a borrowed result", "declare-source",
-                             "Remove the `from` clause when the result owns its data.", f.m_BorrowFrom);
+            return k_FailRule(DiagnosticRules::borrow_source_without_borrow, f.m_Span,
+                              "'from' requires a borrowed result", "declare-source",
+                              "Remove the `from` clause when the result owns its data.", f.m_BorrowFrom);
         }
         return SemaBailKind::None;
     }
@@ -93,7 +93,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
                              })))
     {
         return SemaBailKind::None; // `$env` / omitted params are resolved in closure_value /
-                                    // infer_closure.
+                                   // infer_closure.
     }
     if (f.m_BorrowFrom.empty() &&
         ((program.BuiltinFamily(f) == BuiltinFamily::Meta &&
@@ -102,8 +102,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
          (program.BuiltinFamily(f) == BuiltinFamily::Reflect &&
           (f.m_Name == "reflect_field_annotation" || f.m_Name == "reflect_type_annotation" ||
            f.m_Name == "reflect_variant_annotation" || f.m_Name == "fn_annotation")) ||
-         program.ReflectRole(f) == ReflectRole::Annotation ||
-         program.ReflectRole(f) == ReflectRole::VariantAnnotation))
+         program.ReflectRole(f) == ReflectRole::Annotation || program.ReflectRole(f) == ReflectRole::VariantAnnotation))
     {
         // UA.6: static meta / reflect annotations carry no borrow from `&self`.
         f.m_BorrowSource.reset();
@@ -121,11 +120,11 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
         }
         if (!f.m_BorrowSource || !f.m_Parameters[*f.m_BorrowSource].m_Type.ContainsBorrow())
         {
-            return fail_rule(diagnostic_rules::borrow_invalid_input, f.m_Span, "'from' must name a borrowed input",
-                             "declare-source", "Name a borrowed parameter that can supply the returned reference.",
-                             f.m_BorrowFrom,
-                             {{"declaration", f.m_BorrowSource ? f.m_Parameters[*f.m_BorrowSource].m_Span : Span{},
-                               "this parameter does not carry a borrow"}});
+            return k_FailRule(DiagnosticRules::borrow_invalid_input, f.m_Span, "'from' must name a borrowed input",
+                              "declare-source", "Name a borrowed parameter that can supply the returned reference.",
+                              f.m_BorrowFrom,
+                              {{"declaration", f.m_BorrowSource ? f.m_Parameters[*f.m_BorrowSource].m_Span : Span{},
+                                "this parameter does not carry a borrow"}});
         }
         // R4-14 (D949): further listed inputs; each a distinct borrowed one.
         if (!f.m_BorrowFromMore.empty())
@@ -144,18 +143,18 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
                 }
                 if (!index || !f.m_Parameters[*index].m_Type.ContainsBorrow())
                 {
-                    return fail_rule(diagnostic_rules::borrow_invalid_input, f.m_Span,
-                                     "'from' must name a borrowed input", "declare-source",
-                                     "Name a borrowed parameter that can supply the returned "
-                                     "reference.",
-                                     name,
-                                     {{"declaration", index ? f.m_Parameters[*index].m_Span : Span{},
-                                       "this parameter does not carry a borrow"}});
+                    return k_FailRule(DiagnosticRules::borrow_invalid_input, f.m_Span,
+                                      "'from' must name a borrowed input", "declare-source",
+                                      "Name a borrowed parameter that can supply the returned "
+                                      "reference.",
+                                      name,
+                                      {{"declaration", index ? f.m_Parameters[*index].m_Span : Span{},
+                                        "this parameter does not carry a borrow"}});
                 }
                 if (*index == *f.m_BorrowSource || std::find(more->begin(), more->end(), *index) != more->end())
                 {
-                    return fail_rule(
-                        diagnostic_rules::borrow_duplicate_input, f.m_Span, "'from' names an input more than once",
+                    return k_FailRule(
+                        DiagnosticRules::borrow_duplicate_input, f.m_Span, "'from' names an input more than once",
                         "declare-source", "List each borrowed input only once.", name,
                         {{"declaration", f.m_Parameters[*index].m_Span, "this input was already listed"}});
                 }
@@ -175,11 +174,11 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
         f.m_BorrowField.clear();
         for (const auto& name : f.m_BorrowFromFields)
         {
-            const auto found = program.m_Structures->find(source.m_Name.Str());
+            const auto k_Found = program.m_Structures->find(source.m_Name.Str());
             const Field* field = nullptr;
-            if (source.RefStruct() && found != program.m_Structures->end())
+            if (source.RefStruct() && k_Found != program.m_Structures->end())
             {
-                const auto& fields = found->second->m_Fields;
+                const auto& fields = k_Found->second->m_Fields;
                 for (size_t i = 0; i < fields.size(); ++i)
                 {
                     if (fields[i].m_Name == name)
@@ -191,11 +190,11 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
             }
             if (!field)
             {
-                return fail_rule(
-                    diagnostic_rules::borrow_invalid_field, f.m_Span,
-                    "'from' field '" + name + "' is not a ref struct field", "declare-source",
-                    "Name a field on the borrowed input that carries the result.", name,
-                    {{"contract", f.m_Parameters[*f.m_BorrowSource].m_Span, "the source path starts at this parameter"}});
+                return k_FailRule(DiagnosticRules::borrow_invalid_field, f.m_Span,
+                                  "'from' field '" + name + "' is not a ref struct field", "declare-source",
+                                  "Name a field on the borrowed input that carries the result.", name,
+                                  {{"contract", f.m_Parameters[*f.m_BorrowSource].m_Span,
+                                    "the source path starts at this parameter"}});
             }
             source = field->m_Type;
         }
@@ -203,20 +202,21 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
         {
             if (!source.ContainsBorrow())
             {
-                return fail_rule(
-                    diagnostic_rules::borrow_unborrowed_field, f.m_Span, "'from' must name a borrowed field",
-                    "declare-source", "Choose a field that carries a borrow.", f.m_BorrowFromFields.back(),
-                    {{"contract", f.m_Parameters[*f.m_BorrowSource].m_Span, "the source path starts at this parameter"}});
+                return k_FailRule(DiagnosticRules::borrow_unborrowed_field, f.m_Span,
+                                  "'from' must name a borrowed field", "declare-source",
+                                  "Choose a field that carries a borrow.", f.m_BorrowFromFields.back(),
+                                  {{"contract", f.m_Parameters[*f.m_BorrowSource].m_Span,
+                                    "the source path starts at this parameter"}});
             }
             if (f.m_Result.ContainsMutableBorrow() && (!exclusive || !source.ContainsMutableBorrow()))
             {
-                return fail_rule(
-                    diagnostic_rules::borrow_exclusive_input, f.m_Span,
-                    "a mutable returned borrow requires an exclusive input", "declare-result",
-                    "Return a shared view for read-only access or borrow from an "
-                    "exclusive input.",
-                    f.m_BorrowFrom,
-                    {{"contract", f.m_Parameters[*f.m_BorrowSource].m_Span, "the source path starts at this parameter"}});
+                return k_FailRule(DiagnosticRules::borrow_exclusive_input, f.m_Span,
+                                  "a mutable returned borrow requires an exclusive input", "declare-result",
+                                  "Return a shared view for read-only access or borrow from an "
+                                  "exclusive input.",
+                                  f.m_BorrowFrom,
+                                  {{"contract", f.m_Parameters[*f.m_BorrowSource].m_Span,
+                                    "the source path starts at this parameter"}});
             }
         }
     }
@@ -248,9 +248,9 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
             f.m_BorrowSourcesMore = std::make_shared<const std::vector<size_t>>(std::move(more));
         }
         if (!f.m_BorrowSource && (StaticTextResult(f.m_Result) ||
-                                 (contract == ContractRole::StaticEmptySlice &&
-                                  f.m_Result.m_Form == Type::Form::SharedReference && f.m_Result.Slice()) ||
-                                 (program.BuiltinFamily(f) == BuiltinFamily::Meta && f.m_Name == "Field.default")))
+                                  (contract == ContractRole::StaticEmptySlice &&
+                                   f.m_Result.m_Form == Type::Form::SharedReference && f.m_Result.Slice()) ||
+                                  (program.BuiltinFamily(f) == BuiltinFamily::Meta && f.m_Name == "Field.default")))
         {
             // D776: no borrowed input -> only static text (or Field.default
             // constants) can be returned.
@@ -258,43 +258,45 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
         }
         if (!f.m_BorrowSource)
         {
-            return fail_rule(diagnostic_rules::borrow_missing_input, f.m_Span,
-                             "a returned borrow requires a borrowed input", "declare-result",
-                             "Return an owned value or borrow from an input that lives long "
-                             "enough.");
+            return k_FailRule(DiagnosticRules::borrow_missing_input, f.m_Span,
+                              "a returned borrow requires a borrowed input", "declare-result",
+                              "Return an owned value or borrow from an input that lives long "
+                              "enough.");
         }
     }
     // LC5 (D838 / D1034 / H9.2): sealed capabilities driven by ContractRole.
     f.m_FreshLoan = contract == ContractRole::FreshLoan && f.m_BorrowFrom.empty() && !f.m_Parameters.empty() &&
-                   f.m_Parameters[0].m_Type.m_Form == Type::Form::SharedReference;
+                    f.m_Parameters[0].m_Type.m_Form == Type::Form::SharedReference;
     f.m_CarriedView = contract == ContractRole::CarriedView && f.m_Receiver && !f.m_Parameters.empty() &&
-                     f.m_Parameters[0].m_Type.m_Form == Type::Form::SharedReference;
+                      f.m_Parameters[0].m_Type.m_Form == Type::Form::SharedReference;
     f.m_ForeignSymbol = contract == ContractRole::ForeignSymbol;
     // SA.12 (D-C314 rule 4): `fn r<ref T>(d: &mut T, ..): T from d` returns a
     // `T` the callee held: the loans `*d` held plus those the call stores.
-    if (f.m_StoreInto && f.m_BorrowField.empty() && !f.m_BorrowSourcesMore && f.m_Result.m_Form == Type::Form::Parameter)
+    if (f.m_StoreInto && f.m_BorrowField.empty() && !f.m_BorrowSourcesMore &&
+        f.m_Result.m_Form == Type::Form::Parameter)
     {
         for (const auto& entry : *f.m_StoreInto)
         {
-            f.m_StoreResult = f.m_StoreResult || (entry.m_Exact && entry.m_Dest == *f.m_BorrowSource &&
-                                                f.m_Parameters[entry.m_Dest].m_Type.m_Element->m_Name == f.m_Result.m_Name);
+            f.m_StoreResult =
+                f.m_StoreResult || (entry.m_Exact && entry.m_Dest == *f.m_BorrowSource &&
+                                    f.m_Parameters[entry.m_Dest].m_Type.m_Element->m_Name == f.m_Result.m_Name);
         }
     }
     // R4-14 (D949): with `from a, b`, any listed exclusive input will do.
     if (f.m_BorrowFromFields.empty())
     {
-        bool exclusive_source = f.m_Parameters[*f.m_BorrowSource].m_Type.ContainsMutableBorrow();
+        bool exclusiveSource = f.m_Parameters[*f.m_BorrowSource].m_Type.ContainsMutableBorrow();
         if (f.m_BorrowSourcesMore)
         {
-            for (const size_t i : *f.m_BorrowSourcesMore)
+            for (const size_t k_I : *f.m_BorrowSourcesMore)
             {
-                exclusive_source = exclusive_source || f.m_Parameters[i].m_Type.ContainsMutableBorrow();
+                exclusiveSource = exclusiveSource || f.m_Parameters[k_I].m_Type.ContainsMutableBorrow();
             }
         }
-        if (f.m_Result.ContainsMutableBorrow() && !f.m_FreshLoan && !f.m_CarriedView && !exclusive_source)
+        if (f.m_Result.ContainsMutableBorrow() && !f.m_FreshLoan && !f.m_CarriedView && !exclusiveSource)
         {
-            return fail_rule(
-                diagnostic_rules::borrow_exclusive_input, f.m_Span,
+            return k_FailRule(
+                DiagnosticRules::borrow_exclusive_input, f.m_Span,
                 "a mutable returned borrow requires an exclusive input", "declare-result",
                 "Return a shared view for read-only access or borrow from an "
                 "exclusive input.",

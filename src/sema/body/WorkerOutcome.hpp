@@ -15,7 +15,8 @@
 #include "sema/body/InstanceRequest.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Unit;
 struct Program;
@@ -26,75 +27,82 @@ struct Enumeration;
 struct InstanceCall;
 struct GenericParam;
 
-struct ConcreteGenericCall {
-  const Function* fn = nullptr;
-  std::vector<Type> args;
-  Unit* unit = nullptr;
-  Span call_span;
+struct ConcreteGenericCall
+{
+    const Function* m_Fn = nullptr;
+    std::vector<Type> m_Args;
+    Unit* m_Unit = nullptr;
+    Span m_CallSpan;
 };
-struct VoidCallback {
-  size_t slot;
-  Span use;
-  const GenericParam* bound;
+struct VoidCallback
+{
+    size_t m_Slot;
+    Span m_Use;
+    const GenericParam* m_Bound;
 };
-struct VoidCall {
-  std::shared_ptr<const InstanceCall> call;
-  Span use;
-  std::vector<VoidCallback> callbacks;
-  const Source* declaration;
+struct VoidCall
+{
+    std::shared_ptr<const InstanceCall> m_Call;
+    Span m_Use;
+    std::vector<VoidCallback> m_Callbacks;
+    const Source* m_Declaration;
 
-  const VoidCallback* CallbackFor(size_t slot) const {
-    const VoidCallback* match = nullptr;
-    for (const auto& callback : callbacks) {
-      if (callback.slot == slot) {
-        if (match) {
-          return nullptr;  // Several callbacks share this result slot.
+    auto CallbackFor(size_t slot) const -> const VoidCallback*
+    {
+        const VoidCallback* match = nullptr;
+        for (const auto& callback : m_Callbacks)
+        {
+            if (callback.m_Slot == slot)
+            {
+                if (match)
+                {
+                    return nullptr; // Several callbacks share this result slot.
+                }
+                match = &callback;
+            }
         }
-        match = &callback;
-      }
+        return match;
     }
-    return match;
-  }
 };
 
 // Each task owns a draft and the side effects to adopt if it commits.
 // Declaration pointers refer to the canonical program across worker joins.
-struct WorkerOutcome {
-  bool skipped = false;
-  bool deferred = false;
-  bool defer_non_instance = false;
-  bool checked = false;
-  bool stopped = false;
-  bool plain = false;
-  bool capture_failed = false;
-  uint64_t non_replayable_effects = 0;
-  BodyEffects active_effects;
-  std::optional<DeferredInstanceRequest> miss_request;
-  std::unique_ptr<Function> draft;
-  std::vector<ProgramConstForReq> const_for_reqs;
-  std::vector<ProgramStaticAssertReq> static_assert_reqs;
-  std::vector<ConcreteGenericCall> concrete_calls;
-  std::vector<ProgramGenericCallEdge> generic_edges;
-  std::vector<VoidCall> void_calls_out;
-  std::vector<std::pair<const Function*, std::string>> self_hits;
-  std::vector<const Structure*> touched_non_root_structs;
-  std::vector<const Enumeration*> touched_non_root_enums;
-  std::vector<const Module*> implicit_import_uses;
-  size_t delta_alias_result_positions = 0;
-  size_t delta_root_result_positions = 0;
-  size_t delta_std_result_positions = 0;
-  bool has_const_for = false;
-  bool reclaim_failed = false;
-  bool snapshot_reclaim_failed = false;
-  size_t diag_count = 0;
-  size_t warn_count = 0;
+struct WorkerOutcome
+{
+    bool m_Skipped = false;
+    bool m_Deferred = false;
+    bool m_DeferNonInstance = false;
+    bool m_Checked = false;
+    bool m_Stopped = false;
+    bool m_Plain = false;
+    bool m_CaptureFailed = false;
+    uint64_t m_NonReplayableEffects = 0;
+    BodyEffects m_ActiveEffects;
+    std::optional<DeferredInstanceRequest> m_MissRequest;
+    std::unique_ptr<Function> m_Draft;
+    std::vector<ProgramConstForReq> m_ConstForReqs;
+    std::vector<ProgramStaticAssertReq> m_StaticAssertReqs;
+    std::vector<ConcreteGenericCall> m_ConcreteCalls;
+    std::vector<ProgramGenericCallEdge> m_GenericEdges;
+    std::vector<VoidCall> m_VoidCallsOut;
+    std::vector<std::pair<const Function*, std::string>> m_SelfHits;
+    std::vector<const Structure*> m_TouchedNonRootStructs;
+    std::vector<const Enumeration*> m_TouchedNonRootEnums;
+    std::vector<const Module*> m_ImplicitImportUses;
+    size_t m_DeltaAliasResultPositions = 0;
+    size_t m_DeltaRootResultPositions = 0;
+    size_t m_DeltaStdResultPositions = 0;
+    bool m_HasConstFor = false;
+    bool m_ReclaimFailed = false;
+    bool m_SnapshotReclaimFailed = false;
+    size_t m_DiagCount = 0;
+    size_t m_WarnCount = 0;
 };
 
 // Clone the body onto the heap even when a unit arena is active. Commit
 // transfers only checked fields and moves local IDs into the serial range.
-std::unique_ptr<Function> CloneFunctionForBody(const Function& f);
-void CommitFunctionDraft(Function& orig, Function& draft, int32_t old_base,
-                         int32_t next_local_symbol, int& next_id);
+auto CloneFunctionForBody(const Function& f) -> std::unique_ptr<Function>;
+void CommitFunctionDraft(Function& orig, Function& draft, int32_t oldBase, int32_t nextLocalSymbol, int& nextId);
 void ApplyWorkerState(Program& program, Unit& unit, const WorkerOutcome& out);
 
-}  // namespace Agni
+} // namespace Agni

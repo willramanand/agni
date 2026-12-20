@@ -5,7 +5,7 @@
 #include "partition/cross_unit.h"
 #include "partition/partition.h"
 
-namespace Agni::lowering
+namespace Agni::Lowering
 {
 namespace
 {
@@ -70,4 +70,4 @@ void CopyBudget::Record(const CguFunction& imported, bool loopHot, std::size_t d
         pool.m_Bytes += k_Cost->m_Bytes;
     }
 }
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

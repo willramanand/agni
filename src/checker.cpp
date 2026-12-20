@@ -15,14 +15,14 @@
 
 namespace Agni {
 // Non-replayable body effect (e.g. Closure) that still taints plain functions conservatively.
-void record_body_effect(Program& program, SummaryEffect effect) {
-    if (auto* ctx = active_body_ctx) {
-        if (ctx->replaying_effects) {
+void RecordBodyEffect(Program& program, SummaryEffect effect) {
+    if (auto* ctx = g_ActiveBodyCtx) {
+        if (ctx->m_ReplayingEffects) {
             return;
         }
-        ++ctx->non_replayable_effects;
-        if (ctx->trace_effects) {
-            ctx->active_effects.Add(effect);
+        ++ctx->m_NonReplayableEffects;
+        if (ctx->m_TraceEffects) {
+            ctx->m_ActiveEffects.Add(effect);
         }
         return;
     }
@@ -36,7 +36,7 @@ void record_body_effect(Program& program, SummaryEffect effect) {
 }
 // P2 b4: grows whenever a body check adds program-wide state (every registry a body may add to).
 // Memos are left out: they hold the same answer whoever fills them.
-uint64_t registry_effect_mark(const Program& program) {
+uint64_t RegistryEffectMark(const Program& program) {
     uint64_t mark = 0;
     mark += program.m_Structures ? program.m_Structures->size() : 0;
     mark += program.m_Enumerations ? program.m_Enumerations->size() : 0;
@@ -53,128 +53,128 @@ uint64_t registry_effect_mark(const Program& program) {
     return mark;
 }
 
-EffectCaptureScope::EffectCaptureScope(const Program& p) : program_(p) {
-    if (auto* active = active_body_ctx) {
-        if (!active->recording_plain || active->replaying_effects) {
+EffectCaptureScope::EffectCaptureScope(const Program& p) : m_Program(p) {
+    if (auto* active = g_ActiveBodyCtx) {
+        if (!active->m_RecordingPlain || active->m_ReplayingEffects) {
             return;
         }
-        ctx_ = active;
-        entered_ = true;
-        ++ctx_->effect_scope_depth;
+        m_Ctx = active;
+        m_Entered = true;
+        ++m_Ctx->m_EffectScopeDepth;
         return;
     }
     auto* s = p.m_BodySummaries;
     if (!s || !s->m_RecordingPlain || s->m_ReplayingEffects) {
         return;
     }
-    summaries_ = s;
-    entered_ = true;
+    m_Summaries = s;
+    m_Entered = true;
     if (s->m_EffectScopeDepth == 0) {
-        s->m_ScopeEntryReg = registry_effect_mark(p);
+        s->m_ScopeEntryReg = RegistryEffectMark(p);
     }
     ++s->m_EffectScopeDepth;
 }
 // Nested operations contribute to the outer registry delta. Recording
 // them again would replay the same effect twice.
 std::optional<EffectRecorder> EffectCaptureScope::Recorder() const {
-    if (ctx_ && !ctx_->capture_failed && ctx_->effect_scope_depth == 1) {
-        return EffectRecorder(program_, ctx_->current_plain_fn, ctx_->capture_failed,
-                              ctx_->result ? &ctx_->result->effects : nullptr,
-                              ctx_->trace_effects ? &ctx_->active_effects : nullptr);
+    if (m_Ctx && !m_Ctx->m_CaptureFailed && m_Ctx->m_EffectScopeDepth == 1) {
+        return EffectRecorder(m_Program, m_Ctx->m_CurrentPlainFn, m_Ctx->m_CaptureFailed,
+                              m_Ctx->m_Result ? &m_Ctx->m_Result->m_Effects : nullptr,
+                              m_Ctx->m_TraceEffects ? &m_Ctx->m_ActiveEffects : nullptr);
     }
-    if (summaries_ && !summaries_->m_CaptureFailed && summaries_->m_EffectScopeDepth == 1) {
-        return EffectRecorder(program_, summaries_->m_CurrentPlainFn, summaries_->m_CaptureFailed,
-                              &summaries_->m_PendingEffects,
-                              summaries_->m_Trace ? &summaries_->m_ActiveEffects : nullptr);
+    if (m_Summaries && !m_Summaries->m_CaptureFailed && m_Summaries->m_EffectScopeDepth == 1) {
+        return EffectRecorder(m_Program, m_Summaries->m_CurrentPlainFn, m_Summaries->m_CaptureFailed,
+                              &m_Summaries->m_PendingEffects,
+                              m_Summaries->m_Trace ? &m_Summaries->m_ActiveEffects : nullptr);
     }
     return std::nullopt;
 }
 EffectCaptureScope::~EffectCaptureScope() {
-    if (!entered_) {
+    if (!m_Entered) {
         return;
     }
-    if (ctx_) {
-        --ctx_->effect_scope_depth;
+    if (m_Ctx) {
+        --m_Ctx->m_EffectScopeDepth;
         return;
     }
-    --summaries_->m_EffectScopeDepth;
-    if (summaries_->m_EffectScopeDepth == 0) {
-        summaries_->m_ScopeRegDelta +=
-            registry_effect_mark(program_) - summaries_->m_ScopeEntryReg;
+    --m_Summaries->m_EffectScopeDepth;
+    if (m_Summaries->m_EffectScopeDepth == 0) {
+        m_Summaries->m_ScopeRegDelta +=
+            RegistryEffectMark(m_Program) - m_Summaries->m_ScopeEntryReg;
     }
 }
     Checker::Checker(Program& program, Unit& unit, SemanticOptions options, const PassReport* report)
         : Checker(program, unit, options, *unit.m_Source, nullptr) {
         if (auto* work = report ? report->m_Work.ForUnit(unit.m_ShippedStd) : nullptr) {
-            bodies_checked_ = &work->m_BodiesChecked;
+            m_BodiesChecked = &work->m_BodiesChecked;
         }
     }
     Checker::Checker(Program& program, Unit& unit, SemanticOptions options, Source& source_override,
             uint64_t* bodies_checked)
-        : options_(options), bodies_checked_(bodies_checked), s(source_override),
-          module(unit.m_Module), unit(unit), program(program) {}
-    void Checker::init_worker_from(Checker& parent) {
-        functions = parent.functions;
-        scopes.ModuleScope() = parent.scopes.ModuleScope();
-        cached_reexport_homes_ = parent.reexport_homes();
-        cached_reexport_homes_ready_ = true;
-        user_annotations_checked = parent.user_annotations_checked;
-        symbols_.InitializeWorkerFrom(parent.symbols_);
+        : k_Options(options), m_BodiesChecked(bodies_checked), m_S(source_override),
+          m_Module(unit.m_Module), m_Unit(unit), m_Program(program) {}
+    void Checker::InitWorkerFrom(Checker& parent) {
+        m_Functions = parent.m_Functions;
+        m_Scopes.ModuleScope() = parent.m_Scopes.ModuleScope();
+        m_CachedReexportHomes = parent.ReexportHomes();
+        m_CachedReexportHomesReady = true;
+        m_UserAnnotationsChecked = parent.m_UserAnnotationsChecked;
+        m_Symbols.InitializeWorkerFrom(parent.m_Symbols);
     }
-    bool Checker::focused_cursor() const noexcept {
-        auto* index = program.m_Resolutions;
-        return index && index->m_Probing && index->m_ProbeFocus && !program.m_Units.empty() &&
-               &unit == program.m_Units[0].get();
+    bool Checker::FocusedCursor() const noexcept {
+        auto* index = m_Program.m_Resolutions;
+        return index && index->m_Probing && index->m_ProbeFocus && !m_Program.m_Units.empty() &&
+               &m_Unit == m_Program.m_Units[0].get();
     }
-    const Function* Checker::canonical_current_fn(const Function* f) const noexcept {
-        return (active_body_ctx && active_body_ctx->canonical_fn) ? active_body_ctx->canonical_fn
+    const Function* Checker::CanonicalCurrentFn(const Function* f) const noexcept {
+        return (g_ActiveBodyCtx && g_ActiveBodyCtx->m_CanonicalFn) ? g_ActiveBodyCtx->m_CanonicalFn
                                                                   : f;
     }
     // Runs before signatures resolve (units deps first) so array lengths can name constants
     // declared anywhere in a module or in its imports. Forward const-to-const references stay
     // unsupported. Loop 1 (register_functions) runs first, apart, so the types dump can show its
     // diagnostics (P3.4b s8 L4).
-    void Checker::register_functions() {
-        for (auto& f : module.m_Functions) {
+    void Checker::RegisterFunctions() {
+        for (auto& f : m_Module.m_Functions) {
             // A parser placeholder (D227) registers poisoned: calls to it abort silently.
             if (!f.m_DestructorTarget.empty() || (f.m_Poisoned && !f.m_Placeholder)) {
                 continue;
             }
-            if (!recover_nonthrowing(s, [&] {
+            if (!RecoverNonthrowing(m_S, [&] {
                     // A real function takes a placeholder's name over (D227).
                     // IS1 A6: a qualified member keys by name + qualifier.
                     const auto key = f.m_ConformanceQualifier ? QualifiedMemberName(f) : f.m_Name;
-                    if (const auto found = functions.find(key);
-                        found != functions.end() && !found->second->m_Placeholder) {
-                        fail_nonthrowing(s, "E0101", "duplicate function '" + key + "'", f.m_Span);
+                    if (const auto found = m_Functions.find(key);
+                        found != m_Functions.end() && !found->second->m_Placeholder) {
+                        FailNonthrowing(m_S, "E0101", "duplicate function '" + key + "'", f.m_Span);
                         return;
                     }
                     // D670: `static_assert` names the assertion in both forms (spec section 13).
                     if (f.m_Name == "static_assert") {
-                        fail_nonthrowing(s, "E0101", "'static_assert' is reserved for static assertions",
+                        FailNonthrowing(m_S, "E0101", "'static_assert' is reserved for static assertions",
                                          f.m_Span);
                         return;
                     }
-                    functions[key] = &f;
+                    m_Functions[key] = &f;
                 })) {
                 f.m_Poisoned = true;
             }
-            if (aborted()) {
+            if (Aborted()) {
                 break;
             }
         }
     }
-    const std::vector<Checker::ConstForReq>& Checker::const_for_reqs() const {
-        return fn_const_for_reqs;
+    const std::vector<Checker::ConstForReq>& Checker::ConstForReqs() const {
+        return m_FnConstForReqs;
     }
-    const std::vector<Checker::StaticAssertReq>& Checker::static_assert_reqs() const {
-        return fn_static_assert_reqs;
+    const std::vector<Checker::StaticAssertReq>& Checker::StaticAssertReqs() const {
+        return m_FnStaticAssertReqs;
     }
-    const std::vector<ConcreteGenericCall>& Checker::concrete_calls() const {
-        return concrete_generic_calls;
+    const std::vector<ConcreteGenericCall>& Checker::ConcreteCalls() const {
+        return m_ConcreteGenericCalls;
     }
-    const std::vector<Checker::GenericCallEdge>& Checker::generic_edges() const {
-        return generic_call_edges;
+    const std::vector<Checker::GenericCallEdge>& Checker::GenericEdges() const {
+        return m_GenericCallEdges;
     }
 namespace {
 // The semantic phases of check(), in order. Each walks every unit (declaration order or
@@ -191,8 +191,8 @@ class Phases {
     CSymbolTable c_symbols;
     bool aborted_ = false;
   public:
-    bool aborted() const noexcept { return aborted_ || recovery_.stopped(); }
-    SemaBailKind stopped_bail() const noexcept { return recovery_.stopped_bail(); }
+    bool aborted() const noexcept { return aborted_ || recovery_.Stopped(); }
+    SemaBailKind stopped_bail() const noexcept { return recovery_.StoppedBail(); }
     void propagate() { recovery_.Propagate(program); }
     Phases(Program& program, bool executable, CheckScope scope, SemanticOptions options,
            const PassReport* report)
@@ -213,13 +213,13 @@ class Phases {
             const ScopedUnitVisit visiting(program, program.m_Units[index].get());
             auto& unit = *program.m_Units[index];
             checkers[index] = std::make_unique<Checker>(program, unit, options_, report_);
-            checkers[index]->register_functions();
-            if (checkers[index]->aborted()) {
+            checkers[index]->RegisterFunctions();
+            if (checkers[index]->Aborted()) {
                 aborted_ = true;
                 return;
             }
-            checkers[index]->constants();
-            if (checkers[index]->aborted()) {
+            checkers[index]->Constants();
+            if (checkers[index]->Aborted()) {
                 aborted_ = true;
                 return;
             }
@@ -231,8 +231,8 @@ class Phases {
         for (size_t index : phase_units.DependencyOrder()) {
             const ScopedUnitVisit visiting(program, program.m_Units[index].get());
             if (checkers[index]) {
-                checkers[index]->layout_constants();
-                if (checkers[index]->aborted()) {
+                checkers[index]->LayoutConstants();
+                if (checkers[index]->Aborted()) {
                     aborted_ = true;
                     return;
                 }
@@ -356,11 +356,11 @@ class Phases {
                         DistinctTypeRangeChecks range_checks;
                         if (checkers[index]) {
                             auto& checker = *checkers[index];
-                            range_checks.cEnumRanges = [&](const Structure& s) {
-                                checker.c_enum_ranges(s);
+                            range_checks.m_CEnumRanges = [&](const Structure& s) {
+                                checker.CEnumRanges(s);
                             };
-                            range_checks.backedEnumRanges = [&](Enumeration& e) {
-                                checker.backed_enum_ranges(e);
+                            range_checks.m_BackedEnumRanges = [&](Enumeration& e) {
+                                checker.BackedEnumRanges(e);
                             };
                         }
                         return range_checks;
@@ -371,7 +371,7 @@ class Phases {
     }
     [[nodiscard]] std::expected<void, SummaryStale> bodies(CheckIndex& check_scope,
                                                            BodyCheckRunStats& total_stats) {
-        return Checker::schedule_bodies(program, phase_units, checkers, recovery_,
+        return Checker::ScheduleBodies(program, phase_units, checkers, recovery_,
                                         associated_checks_, default_conformance_uses, check_scope,
                                         total_stats, report_, executable);
     }
@@ -383,7 +383,7 @@ void run_phases(Program& program, bool executable, CheckScope scope,
     if (stats) {
         *stats = {};
     }
-    const bool root_only = scope == CheckScope::kRootOnly;
+    const bool root_only = scope == CheckScope::RootOnly;
     // Every unit keeps checking after an error (D201); its diagnostics reach the entry source
     // once, in report order, so the first is the one a stop-at-first checker would report (D202).
     auto& root = *program.m_Units[0]->m_Source;
@@ -497,13 +497,13 @@ void run_phases(Program& program, bool executable, CheckScope scope,
     }
 }
 } // namespace
-void check(Program& program, bool executable, BodyCheckRunStats* stats, const PassReport* report) {
+void Check(Program& program, bool executable, BodyCheckRunStats* stats, const PassReport* report) {
     program.m_BorrowsChecked = false;
-    run_phases(program, executable, CheckScope::kFull, stats, report);
+    run_phases(program, executable, CheckScope::Full, stats, report);
 }
-void check_package_for_snapshot(Program& program, const PassReport* report) {
+void CheckPackageForSnapshot(Program& program, const PassReport* report) {
     program.m_BorrowsChecked = false;
-    run_phases(program, false, CheckScope::kDependencySnapshot, nullptr, report);
+    run_phases(program, false, CheckScope::DependencySnapshot, nullptr, report);
 }
 void RecheckRoot(Program& program, bool executable, bool& needs_full, const PassReport* report) {
     needs_full = false;
@@ -515,7 +515,7 @@ void RecheckRoot(Program& program, bool executable, bool& needs_full, const Pass
                             [](const auto& shape) { return shape->m_Reclaim; });
     };
     const bool forgot = std::exchange(program.m_InstancesForgotten, false);
-    run_phases(program, executable, CheckScope::kRootOnly, nullptr, report);
+    run_phases(program, executable, CheckScope::RootOnly, nullptr, report);
     needs_full = forgot || !reclaimed();
 }
 
@@ -523,13 +523,13 @@ auto CheckDirtyBodies(Program& program, StagedBodies& edits,
                       const std::vector<std::size_t>& orderedDirty, bool executable,
                       const PassReport* report) -> BodyCheckStatus {
     ClearThreadBail();
-    const CheckIndex check_scope(program, CheckIndex::Start::kBodies);
+    const CheckIndex check_scope(program, CheckIndex::Start::Bodies);
 
     ResetTypeInterning();
     program.m_ExecutableBuild = executable;
     program.m_CheckingPhase = Program::k_PhaseBodies;
-    program.m_TypeNameBudget = edits.type_name_budget;
-    program.m_AliasResultBudget = edits.alias_result_budget;
+    program.m_TypeNameBudget = edits.m_TypeNameBudget;
+    program.m_AliasResultBudget = edits.m_AliasResultBudget;
     program.m_TypeNameBytesPrior = program.m_TypeNameBytesFull;
     program.m_TypeNameBytesStart = InternedTypeNameBytes();
     if (!program.m_NominalContainsArray) {
@@ -579,14 +579,14 @@ auto CheckDirtyBodies(Program& program, StagedBodies& edits,
     };
     for (const size_t u : orderedDirty) {
         auto& unit = *program.m_Units[u];
-        auto& parsed_dirty = edits.parsed[edits.parsed_pos.at(u)];
-        const ScopedUnitVisit visiting(program, &unit, EnsureArena(parsed_dirty.module).get());
+        auto& parsed_dirty = edits.m_Parsed[edits.m_ParsedPos.at(u)];
+        const ScopedUnitVisit visiting(program, &unit, EnsureArena(parsed_dirty.m_Module).get());
         auto checker = std::make_unique<Checker>(program, unit, options, report);
-        checker->prepare_for_body_recheck();
-        const auto& repl = parsed_dirty.replaceable_fns;
+        checker->PrepareForBodyRecheck();
+        const auto& repl = parsed_dirty.m_ReplaceableFns;
         for (const size_t fi : repl) {
-            checker->check_plain_body(unit.m_Module.m_Functions[fi]);
-            if (checker->aborted()) {
+            checker->CheckPlainBody(unit.m_Module.m_Functions[fi]);
+            if (checker->Aborted()) {
                 clear_non_cancelled();
                 return BodyCheckStatus::Stopped;
             }
@@ -594,8 +594,8 @@ auto CheckDirtyBodies(Program& program, StagedBodies& edits,
         dirty_checkers.push_back(std::move(checker));
     }
     for (const auto& checker : dirty_checkers) {
-        checker->check_void_calls();
-        if (checker->aborted()) {
+        checker->CheckVoidCalls();
+        if (checker->Aborted()) {
             clear_non_cancelled();
             return BodyCheckStatus::Stopped;
         }
@@ -604,7 +604,7 @@ auto CheckDirtyBodies(Program& program, StagedBodies& edits,
     dirty_calls.reserve(dirty_checkers.size());
     for (const auto& ch : dirty_checkers) {
         if (ch) {
-            dirty_calls.push_back(ch->concrete_calls());
+            dirty_calls.push_back(ch->ConcreteCalls());
         }
     }
     if (CheckDirtyDeferredObligations(program, dirty_calls) != SemaBailKind::None) {
@@ -757,10 +757,10 @@ SemaBailKind resolve_receiver_view_nonthrowing(Source& source, const Program& pr
     return SemaBailKind::None;
 }
 } // namespace
-void resolve_receiver_view(Source& source, const Program& program, Function& f) {
+void ResolveReceiverView(Source& source, const Program& program, Function& f) {
     (void)resolve_receiver_view_nonthrowing(source, program, f);
 }
-std::string format_receiver_view(const Program& program, const Function& f,
+std::string FormatReceiverView(const Program& program, const Function& f,
                                  const ReceiverView& view) {
     if (!view.m_Active) {
         return {};
@@ -810,7 +810,7 @@ std::string format_receiver_view(const Program& program, const Function& f,
     return out;
 }
 std::expected<void, std::string> CollectConsumedSurfaces(const Program& program) {
-    return surface::CollectDependencies(program, [](const Program& checked, size_t unit) {
+    return Surface::CollectDependencies(program, [](const Program& checked, size_t unit) {
         return checked.m_BodySummaries && checked.m_BodySummaries->Skips(unit);
     });
 }
@@ -848,8 +848,8 @@ std::optional<SymbolReference> ResolveTypeReference(Program& program, size_t uni
     } bail_restore{saved_bail};
     // A name that spells a type alias navigates to the alias, not through it to its target
     // (R3b.4). Only an alias checking resolved: this never resolves one (see above).
-    if (const auto found = FindVisibleAlias(program, unit, name); found && found->alias.m_Resolved) {
-        return Describe(found->owner, found->alias);
+    if (const auto found = FindVisibleAlias(program, unit, name); found && found->m_Alias.m_Resolved) {
+        return Describe(found->m_Owner, found->m_Alias);
     }
     const auto type = ResolveType(program, unit, Type{name}, {0, 0});
     if (const ThreadBailKind bail = CurrentThreadBail(); bail != ThreadBailKind::None) {

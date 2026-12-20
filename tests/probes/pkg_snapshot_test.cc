@@ -383,7 +383,7 @@ Program check_pkg(const fs::path& entry_path, const fs::path& root_dir,
         u->m_PackageId = pkg_id;
       }
     }
-      check(p, true);
+      Check(p, true);
       if (HasThreadBail()) {
         ClearThreadBail();
         fail_stopped(p);
@@ -422,7 +422,7 @@ pub interface Metric {
     const SCALE: i32;
     fn measure(self: &Self): Self.Output;
 }
-@layout::align(16)
+@Layout::align(16)
 pub struct Vec2 impl Copy { pub x: i32; pub y: i32; }
 pub struct Boxed<T: Copy> impl Copy { pub val: T; }
 pub struct Counter impl Metric { pub hits: i32; }
@@ -677,7 +677,7 @@ pub fn main(): i32 {
     Program base =
         LoadProgram(*std_only_src, std::move(m), work, nullptr, target);
     require(!HasThreadBail(), "stub load bailed");
-    check(base, true);
+    Check(base, true);
     require(!HasThreadBail(), "stub check bailed");
     uint64_t bw = 0;
     require(TryCheckBorrows(base, bw) && !HasThreadBail(),
@@ -799,7 +799,7 @@ pub fn main(): i32 {
     ClearThreadBail();
     p = LoadProgram(*stub_src, std::move(m), work, nullptr, target);
     require(!HasThreadBail(), "stub2 load bailed");
-    check(p, true);
+    Check(p, true);
     require(!HasThreadBail(), "stub2 check bailed");
     uint64_t bw = 0;
     require(TryCheckBorrows(p, bw) && !HasThreadBail(),
@@ -989,7 +989,7 @@ pub fn main(): i32 {
       ClearThreadBail();
       Program p = LoadProgram(*stub_src, std::move(m), work, nullptr, target);
       require(!HasThreadBail(), "stub2 load bailed");
-      check(p, true);
+      Check(p, true);
       require(!HasThreadBail(), "stub2 check bailed");
       uint64_t bw = 0;
       require(TryCheckBorrows(p, bw) && !HasThreadBail(),

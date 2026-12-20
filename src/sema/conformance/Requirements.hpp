@@ -57,8 +57,8 @@ private:
     auto MatchesType(const Type& want, const Type& got, const RequirementBindings& c, Span span,
                      SemaBailKind& bail) const -> bool;
     [[nodiscard]]
-    auto MatchesInScope(const Function& r, const Function& f, const RequirementBindings& c,
-                        SemaBailKind& bail) const -> bool;
+    auto MatchesInScope(const Function& r, const Function& f, const RequirementBindings& c, SemaBailKind& bail) const
+        -> bool;
     Program& m_Program;
     RequirementParts m_Parts;
     std::map<std::pair<const Interface*, const Type*>, uint64_t> m_Lengths;

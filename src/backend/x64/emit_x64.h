@@ -18,12 +18,12 @@ struct TargetDescription;
 
 struct FastX64Result {
   bool supported = false;
-  lowering::LowerFailureKind failure = lowering::LowerFailureKind::None;
+  Lowering::LowerFailureKind failure = Lowering::LowerFailureKind::None;
   std::string fallback_reason;
-  std::optional<lowering::LowerDiagnostic> diagnostic;
+  std::optional<Lowering::LowerDiagnostic> diagnostic;
   // COFF (.obj) on Windows x86_64, ELF64 (.o) on Linux x86_64.
   std::string object;
-  lowering::IrCounts counts;
+  Lowering::IrCounts counts;
   double lowering_ms = 0.0;
   double emit_ms = 0.0;
 };

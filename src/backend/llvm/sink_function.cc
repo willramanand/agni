@@ -12,13 +12,13 @@
 
 namespace Agni {
 
-using lowering::IrType;
-using lowering::Ref;
+using Lowering::IrType;
+using Lowering::Ref;
 
 void LlvmSink::define(const std::string& linkage,
-                      const lowering::Callee& callee,
-                      const std::vector<lowering::Parameter>& parameter_list,
-                      const lowering::Attributes& attributes) {
+                      const Lowering::Callee& callee,
+                      const std::vector<Lowering::Parameter>& parameter_list,
+                      const Lowering::Attributes& attributes) {
   current_ = FunctionFor(callee);
   if (resources_.di) {
     // A function without debug_function() (drop helper, fault) has no
@@ -51,10 +51,10 @@ void LlvmSink::define(const std::string& linkage,
     if (comdats_) {
       api_.LLVMSetComdat(current_, api_.LLVMGetOrInsertComdat(
                                        resources_.module,
-                                       lowering::symbol_of(callee).c_str()));
+                                       Lowering::symbol_of(callee).c_str()));
     }
   } else {
-    llvm_internal::SinkError("define @" + lowering::symbol_of(callee) +
+    llvm_internal::SinkError("define @" + Lowering::symbol_of(callee) +
                              " linkage " + linkage);
   }
   AddAttributes(current_, nullptr,

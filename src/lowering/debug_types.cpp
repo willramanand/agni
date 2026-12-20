@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 namespace {
 uint64_t align_up(uint64_t value, uint64_t align) {
     return align <= 1 ? value : (value + align - 1) / align * align;
@@ -95,14 +95,14 @@ std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
                             const Structure* owner) {
         uint64_t offset = 0, align = 1;
         // H3.3a: a bitfield record's members at the engine's places (bit offsets).
-        if (owner && layout::HasBitfields(*owner)) {
+        if (owner && Layout::HasBitfields(*owner)) {
             std::vector<StorageLayout> own;
             own.reserve(fields.size());
             for (const auto& field : fields) {
-                own.push_back(layout::FieldLayout(storage_layout(program, field.m_Type), *owner,
+                own.push_back(Layout::FieldLayout(storage_layout(program, field.m_Type), *owner,
                                                    field, *program.m_Target));
             }
-            const auto places = layout::CStructPlaces(*owner, own, *program.m_Target);
+            const auto places = Layout::CStructPlaces(*owner, own, *program.m_Target);
             for (size_t i = 0; i < fields.size(); ++i) {
                 const auto& at = places.fields[i];
                 const uint64_t bit = at.byte_offset * 8 + at.bit_offset;
@@ -117,7 +117,7 @@ std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
                     {fields[i].m_Name, bit, std::move(member_type), at.bit_width, storage});
             }
             const auto whole =
-                layout::Aligned(places.whole, layout::RecordAlignment(owner->m_Annotations));
+                Layout::Aligned(places.whole, Layout::RecordAlignment(owner->m_Annotations));
             into.size_bits = whole.m_Size * 8;
             into.align_bits = static_cast<uint32_t>(whole.m_Align * 8);
             return;
@@ -125,9 +125,9 @@ std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
         for (size_t i = 0; i < fields.size(); ++i) {
             const auto natural = storage_layout(program, fields[i].m_Type);
             const auto field_layout =
-                owner ? layout::FieldLayout(natural, *owner, fields[i], *program.m_Target)
-                      : layout::FieldAligned(natural,
-                                              layout::RecordAlignment(fields[i].m_Annotations));
+                owner ? Layout::FieldLayout(natural, *owner, fields[i], *program.m_Target)
+                      : Layout::FieldAligned(natural,
+                                              Layout::RecordAlignment(fields[i].m_Annotations));
             offset = align_up(offset, field_layout.m_Align);
             align = std::max<uint64_t>(align, field_layout.m_Align);
             auto name = fields[i].m_Name.empty() ? "_" + std::to_string(i) : fields[i].m_Name;
@@ -312,4 +312,4 @@ void Backend::debug_variable(const std::string& name, size_t at, const Type& typ
         async_frame->declared.push_back({name, at, type, storage});
     }
 }
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

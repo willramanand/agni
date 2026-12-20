@@ -28,13 +28,13 @@ namespace Agni
 
 auto ResolveDestructor(Program& program, Unit& unit, Function& f) -> SemaBailKind
 {
-    const auto key = unit.m_Module.m_Name + '.' + f.m_DestructorTarget;
-    auto found = program.m_Structures->find(key);
+    const auto k_Key = unit.m_Module.m_Name + '.' + f.m_DestructorTarget;
+    auto found = program.m_Structures->find(k_Key);
     // c5 slice 7 (D486): an enum (generic or not) takes a destructor too.
     Enumeration* enumeration = nullptr;
     if (found == program.m_Structures->end())
     {
-        if (auto e = program.m_Enumerations->find(key); e != program.m_Enumerations->end())
+        if (auto e = program.m_Enumerations->find(k_Key); e != program.m_Enumerations->end())
         {
             enumeration = e->second;
         }
@@ -49,32 +49,32 @@ auto ResolveDestructor(Program& program, Unit& unit, Function& f) -> SemaBailKin
     const auto& type = enumeration ? enumeration->m_Type : found->second->m_Type;
     // c5 slice 5: a generic struct's destructor takes the parametric
     // `&mut Holder<T>` (its own params, in order; `Self` spells it).
-    const auto receiver_matches = [&](const Type& t)
+    const auto k_ReceiverMatches = [&](const Type& t)
     {
         if (t == type)
         {
             return true;
         }
         const auto& generics = enumeration ? enumeration->m_Generics : found->second->m_Generics;
-        const std::vector<Type>* instance_args = nullptr;
+        const std::vector<Type>* instanceArgs = nullptr;
         if (enumeration)
         {
-            const auto e = program.m_Enumerations->find(t.m_Name);
-            if (e != program.m_Enumerations->end() && e->second->m_InstanceOf == enumeration)
+            const auto k_E = program.m_Enumerations->find(t.m_Name);
+            if (k_E != program.m_Enumerations->end() && k_E->second->m_InstanceOf == enumeration)
             {
-                instance_args = &e->second->m_InstanceArgs;
+                instanceArgs = &k_E->second->m_InstanceArgs;
             }
         }
-        else if (const auto s = program.m_Structures->find(t.m_Name);
-                 s != program.m_Structures->end() && s->second->m_InstanceOf == found->second)
+        else if (const auto k_S = program.m_Structures->find(t.m_Name);
+                 k_S != program.m_Structures->end() && k_S->second->m_InstanceOf == found->second)
         {
-            instance_args = &s->second->m_InstanceArgs;
+            instanceArgs = &k_S->second->m_InstanceArgs;
         }
-        if (generics.empty() || !instance_args)
+        if (generics.empty() || !instanceArgs)
         {
             return false;
         }
-        const auto& args = *instance_args;
+        const auto& args = *instanceArgs;
         for (size_t i = 0; i < args.size(); ++i)
         {
             if (args[i].m_Form != Type::Form::Parameter || args[i].m_Name != generics[i].m_Name)
@@ -85,7 +85,8 @@ auto ResolveDestructor(Program& program, Unit& unit, Function& f) -> SemaBailKin
         return args.size() == generics.size();
     };
     if (f.m_Parameters.size() != 1 || f.m_Parameters[0].m_Name != "self" || f.m_Parameters[0].m_MutableBinding ||
-        f.m_Parameters[0].m_Type.m_Form != Type::Form::MutableReference || !receiver_matches(*f.m_Parameters[0].m_Type.m_Element))
+        f.m_Parameters[0].m_Type.m_Form != Type::Form::MutableReference ||
+        !k_ReceiverMatches(*f.m_Parameters[0].m_Type.m_Element))
     {
         return FailNonThrowing(*unit.m_Source, "E0102",
                                "a destructor requires exactly self: &mut " + f.m_DestructorTarget, f.m_Span);
@@ -95,7 +96,8 @@ auto ResolveDestructor(Program& program, Unit& unit, Function& f) -> SemaBailKin
         if (enumeration->HasBackingInt())
         {
             return FailNonThrowing(*unit.m_Source, "E0102",
-                                   "integer-backed enum '" + enumeration->m_Name + "' cannot have a destructor", f.m_Span);
+                                   "integer-backed enum '" + enumeration->m_Name + "' cannot have a destructor",
+                                   f.m_Span);
         }
         enumeration->m_Destructor = &f;
     }
@@ -120,23 +122,24 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
     if (dot != std::string::npos && !f.m_DefaultBodyTemplate)
     {
         auto owner = f.m_Name.substr(0, dot), method = f.m_Name.substr(dot + 1);
-        auto found_it = program.m_Structures->find(unit.m_Module.m_Name + '.' + owner);
-        Structure* structure = found_it != program.m_Structures->end() ? found_it->second : nullptr;
+        auto foundIt = program.m_Structures->find(unit.m_Module.m_Name + '.' + owner);
+        Structure* structure = foundIt != program.m_Structures->end() ? foundIt->second : nullptr;
         // c5 slice 4: inherent methods on an enum (generic or not) in its module.
         const Enumeration* enumeration = nullptr;
-        static const std::vector<Field> no_fields;
+        static const std::vector<Field> k_NoFields;
         if (!f.m_ConformanceStatement && !structure)
         {
-            if (auto e = program.m_Enumerations->find(unit.m_Module.m_Name + '.' + owner); e != program.m_Enumerations->end())
+            if (auto e = program.m_Enumerations->find(unit.m_Module.m_Name + '.' + owner);
+                e != program.m_Enumerations->end())
             {
                 enumeration = e->second;
             }
         }
-        const SealedOwner sealed = f.m_ConformanceStatement || f.m_ConformanceQualifier || structure || enumeration ||
-                                           method.find('.') != std::string::npos
-                                       ? SealedOwner::kNone
-                                       : ClassifySealedOwner(program, unit, owner);
-        if (sealed != SealedOwner::kNone)
+        const SealedOwner k_Sealed = f.m_ConformanceStatement || f.m_ConformanceQualifier || structure || enumeration ||
+                                             method.find('.') != std::string::npos
+                                         ? SealedOwner::None
+                                         : ClassifySealedOwner(program, unit, owner);
+        if (k_Sealed != SealedOwner::None)
         {
             // R5c.1 (D-R5c.10): sealed std methods on built-in types, only
             // from shipped std; the built-in accessors are not redefinable.
@@ -161,13 +164,13 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
             {
                 receiver = *receiver.m_Element;
             }
-            const bool fits = sealed == SealedOwner::kView
-                                  ? receiver.m_Form == Type::Form::Array && receiver.m_Length == Type::k_Unsized
-                              : sealed == SealedOwner::kOptional   ? receiver.m_Form == Type::Form::Optional
-                              : sealed == SealedOwner::kResult     ? receiver.m_Form == Type::Form::Result
-                              : unit.m_BuiltinTypes.contains(owner) ? receiver.StringView()
-                                                                   : receiver == Type{owner};
-            if (!fits)
+            const bool k_Fits = k_Sealed == SealedOwner::View
+                                    ? receiver.m_Form == Type::Form::Array && receiver.m_Length == Type::k_Unsized
+                                : k_Sealed == SealedOwner::Optional   ? receiver.m_Form == Type::Form::Optional
+                                : k_Sealed == SealedOwner::Result     ? receiver.m_Form == Type::Form::Result
+                                : unit.m_BuiltinTypes.contains(owner) ? receiver.StringView()
+                                                                      : receiver == Type{owner};
+            if (!k_Fits)
             {
                 std::string message = "a sealed method takes self: Self (the "
                                       "built-in ";
@@ -175,8 +178,8 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
                 message += ')';
                 return FailNonThrowing(*unit.m_Source, "E0102", message, f.m_Span);
             }
-            static const std::set<std::string> view_builtins{"len", "slice", "as_ptr", "as_mut_ptr"};
-            if (sealed == SealedOwner::kView && view_builtins.contains(method))
+            static const std::set<std::string> k_ViewBuiltins{"len", "slice", "as_ptr", "as_mut_ptr"};
+            if (k_Sealed == SealedOwner::View && k_ViewBuiltins.contains(method))
             {
                 std::string message = "'";
                 message += method;
@@ -224,13 +227,12 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
                 // IS1 A6 slice 3 (D721): no statement of the target reads
                 // like the qualifier.
                 return FailNonThrowing(*unit.m_Source, "E0413",
-                                       "'" + QualifiedMemberName(f) +
-                                           "' is not a requirement of a conformance of " + owner +
-                                           " (qualifier names no conformance statement here)",
+                                       "'" + QualifiedMemberName(f) + "' is not a requirement of a conformance of " +
+                                           owner + " (qualifier names no conformance statement here)",
                                        f.m_Span);
             }
-            return FailNonThrowing(*unit.m_Source, "E0111",
-                                   "methods must be defined on a type in its defining module", f.m_Span);
+            return FailNonThrowing(*unit.m_Source, "E0111", "methods must be defined on a type in its defining module",
+                                   f.m_Span);
         }
         if (!f.m_MethodType)
         {
@@ -251,7 +253,7 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
                     return CurrentThreadBail();
                 }
             }
-            for (const auto& field : enumeration ? no_fields : structure->m_Fields)
+            for (const auto& field : enumeration ? k_NoFields : structure->m_Fields)
             {
                 if (field.m_Name == method)
                 {
@@ -274,21 +276,21 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
             }
             // A by-value method can end a declared linear root or one
             // inherited from a linear argument. Field duties remain.
-            const auto& self_type = f.m_Parameters[0].m_Type;
+            const auto& selfType = f.m_Parameters[0].m_Type;
             // Signatures precede the trait fixpoint. Read the resolved
             // owner arguments, including any narrowed method bounds.
-            bool linear_root = false;
-            if (structure && f.m_OwnerGenerics && self_type.m_Form == Type::Form::Named)
+            bool linearRoot = false;
+            if (structure && f.m_OwnerGenerics && selfType.m_Form == Type::Form::Named)
             {
-                const auto found = program.m_Structures->find(self_type.m_Name);
-                if (found != program.m_Structures->end() && found->second->m_InstanceOf == structure)
+                const auto k_Found = program.m_Structures->find(selfType.m_Name);
+                if (k_Found != program.m_Structures->end() && k_Found->second->m_InstanceOf == structure)
                 {
-                    linear_root = instance_linear_root(*found->second, false);
+                    linearRoot = instance_linear_root(*k_Found->second, false);
                 }
             }
-            f.m_LinearConsumer = !enumeration && structure && (structure->m_Linear || linear_root) &&
-                                structure->m_ModuleName == unit.m_Module.m_Name && !self_type.Reference() &&
-                                self_type.m_Form != Type::Form::Owner;
+            f.m_LinearConsumer = !enumeration && structure && (structure->m_Linear || linearRoot) &&
+                                 structure->m_ModuleName == unit.m_Module.m_Name && !selfType.Reference() &&
+                                 selfType.m_Form != Type::Form::Owner;
             if (f.m_LinearConsumer)
             {
                 auto& consumers = structure->m_LinearConsumers;

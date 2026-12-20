@@ -420,7 +420,7 @@ void CheckFnPinSignature(Source& src, const Detail::FnLookup& lookup, const Func
     {
         if (p.m_Pinning && p.m_Type.m_Form != Type::Form::MutableReference)
         {
-            auto d = diagnostic_rules::error(src, diagnostic_rules::pin_non_pin_mut,
+            auto d = DiagnosticRules::error(src, DiagnosticRules::pin_non_pin_mut,
                                              p.m_Span.m_Start < p.m_Span.m_End ? p.m_Span : fn.m_Span,
                                              "pin parameter '" + p.m_Name + "' must have '&mut' type", "pin.signature",
                                              "Pin parameters accept '&mut T' references only.");
@@ -442,7 +442,7 @@ void CheckFnPinSignature(Source& src, const Detail::FnLookup& lookup, const Func
                 if (fn.m_Parameters[i].m_Pinning && !req.m_Parameters[i].m_Pinning)
                 {
                     const Parameter& p = fn.m_Parameters[i];
-                    auto d = diagnostic_rules::error(src, diagnostic_rules::pin_non_pin_mut,
+                    auto d = DiagnosticRules::error(src, DiagnosticRules::pin_non_pin_mut,
                                                      p.m_Span.m_Start < p.m_Span.m_End ? p.m_Span : fn.m_Span,
                                                      "conformance method parameter '" + p.m_Name +
                                                          "' cannot add 'pin' when interface requirement '" +
@@ -532,7 +532,7 @@ auto CheckPinning(const Program& program, const Source& rootSource, const PinPar
                                    k_Lookup.m_CopyOrPlainNominals.contains(unit->m_Module.m_Name + "." + st.m_Name);
             if (k_BadCopy)
             {
-                auto d = diagnostic_rules::error(src, diagnostic_rules::pin_copy_trait, st.m_Span,
+                auto d = DiagnosticRules::error(src, DiagnosticRules::pin_copy_trait, st.m_Span,
                                                  "fixed type '" + st.m_Name + "' cannot implement 'Copy' or 'Plain'",
                                                  "pin.trait",
                                                  "Self-referential async frames and '@task::fixed' types must "
@@ -556,7 +556,7 @@ auto CheckPinning(const Program& program, const Source& rootSource, const PinPar
                                    k_Lookup.m_CopyOrPlainNominals.contains(unit->m_Module.m_Name + "." + en.m_Name);
             if (k_BadCopy)
             {
-                auto d = diagnostic_rules::error(src, diagnostic_rules::pin_copy_trait, en.m_Span,
+                auto d = DiagnosticRules::error(src, DiagnosticRules::pin_copy_trait, en.m_Span,
                                                  "fixed enum '" + en.m_Name + "' cannot implement 'Copy' or 'Plain'",
                                                  "pin.trait",
                                                  "Fixed enums holding immovable values cannot be bitwise copied.");

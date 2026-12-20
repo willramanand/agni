@@ -436,7 +436,7 @@ void check_discarded_error_expr(const Program& program, const Unit& unit, const 
         d.m_Message = "discarded error payload of type `" +
                     DisplayDiagnosticType(program, *scrut.m_Error) +
                     "` without comment explaining why failure is safe to ignore";
-        rules.report(std::move(d), diagnostic_rules::unexplained_error_discard,
+        rules.report(std::move(d), DiagnosticRules::unexplained_error_discard,
                      rules.error_discard, arm->m_Span, statement);
     }
 }
@@ -518,7 +518,7 @@ void check_needless_discard_stmt(const Program& program, const Source& source,
     d.m_Message = std::move(msg);
     d.m_Span = span;
     d.m_Fix = std::move(fix);
-    rules.report(std::move(d), diagnostic_rules::needless_discard, rules.discard, st.m_Span,
+    rules.report(std::move(d), DiagnosticRules::needless_discard, rules.discard, st.m_Span,
                  current_fn_span);
 }
 
@@ -578,7 +578,7 @@ void check_redundant_return_move_expr(const Source& source, const SourceIndex& i
             "automatically";
         d.m_Span = span;
         d.m_Fix = std::move(fix);
-        rules.report(std::move(d), diagnostic_rules::redundant_return_move, rules.move, statement,
+        rules.report(std::move(d), DiagnosticRules::redundant_return_move, rules.move, statement,
                      current_fn_span);
     });
 }
@@ -615,7 +615,7 @@ void check_receiver_view_fn(const Program& program, const Source& source, const 
                                 kReceiverViewWords, f.m_Doc)) {
         return;
     }
-    const std::string narrowed = format_receiver_view(program, f, f.m_InferredReceiverView);
+    const std::string narrowed = FormatReceiverView(program, f, f.m_InferredReceiverView);
     if (narrowed.empty()) {
         return;
     }

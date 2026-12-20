@@ -91,7 +91,7 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
         }
         Agni::ClearThreadBail();
         const auto k_Report = Agni::progress::CurrentPassReport();
-        Agni::check(program, false, nullptr, &k_Report);
+        Agni::Check(program, false, nullptr, &k_Report);
         if (Agni::HasThreadBail())
         {
             Agni::ClearThreadBail();
@@ -124,7 +124,7 @@ auto CheckRetry(std::size_t workers, std::uint64_t& work) -> bool
     AddUnit(program, "module util; pub fn value():i32{var n:i32=1; let r=&n; n=2; return *r;}", true);
     program.m_Units.front()->m_Imports.emplace("u", 1);
     program.m_Order = {1, 0};
-    Agni::check(program, false);
+    Agni::Check(program, false);
 
     Agni::BuildWork counters;
     const Agni::WorkScope k_WorkScope(&counters);
@@ -171,7 +171,7 @@ auto CheckReentry() -> bool
         }
         const Agni::progress::Scope k_Stage(Agni::progress::Stage::check, 2);
         const auto k_Report = Agni::progress::CurrentPassReport();
-        Agni::check(program, false, nullptr, &k_Report);
+        Agni::Check(program, false, nullptr, &k_Report);
         // The nested check did not close the caller's stage.
         if (!lines.str().empty() || Agni::progress::state.done != 2)
         {

@@ -1,16 +1,17 @@
 #pragma once
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Structure;
 struct Type;
 // A type that can be stored as a field in a c struct or union.
-bool IsCCompatible(const Program& program, const Type& type);
-const Structure* CRecord(const Program& program, const Type& type);
-const Structure* DistinctStructure(const Program& program, const Type& type);
-bool IsCDistinctValue(const Program& program, const Type& type);
+auto IsCCompatible(const Program& program, const Type& type) -> bool;
+auto CRecord(const Program& program, const Type& type) -> const Structure*;
+auto DistinctStructure(const Program& program, const Type& type) -> const Structure*;
+auto IsCDistinctValue(const Program& program, const Type& type) -> bool;
 // First nested field kind the target cannot pass by value, or null.
-const char* CRecordHolds(const Program& program, const Type& root, bool simd);
+auto CRecordHolds(const Program& program, const Type& root, bool simd) -> const char*;
 
-}  // namespace Agni
+} // namespace Agni

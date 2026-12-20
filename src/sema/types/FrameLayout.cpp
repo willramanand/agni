@@ -56,20 +56,22 @@ void RemeasureAsyncFrames(Program& program, const std::vector<const Structure*>&
             }
         }
     };
-    for (const auto& [name, s] : *program.m_Structures)
+    for (const auto& [k_Name, k_S] : *program.m_Structures)
     {
-        if (s->m_Generics.empty() && !s->m_Poisoned && !(s->m_Type.m_Traits && s->m_Type.m_Traits->m_Parametric))
+        if (k_S->m_Generics.empty() && !k_S->m_Poisoned &&
+            !(k_S->m_Type.m_Traits && k_S->m_Type.m_Traits->m_Parametric))
         {
-            k_Index(s->m_Type, s->m_Fields);
+            k_Index(k_S->m_Type, k_S->m_Fields);
         }
     }
-    for (const auto& [name, e] : *program.m_Enumerations)
+    for (const auto& [k_Name, k_E] : *program.m_Enumerations)
     {
-        if (e->m_Generics.empty() && !e->m_Poisoned && !(e->m_Type.m_Traits && e->m_Type.m_Traits->m_Parametric))
+        if (k_E->m_Generics.empty() && !k_E->m_Poisoned &&
+            !(k_E->m_Type.m_Traits && k_E->m_Type.m_Traits->m_Parametric))
         {
-            for (const auto& variant : e->m_Variants)
+            for (const auto& variant : k_E->m_Variants)
             {
-                k_Index(e->m_Type, variant.m_Fields);
+                k_Index(k_E->m_Type, variant.m_Fields);
             }
         }
     }
@@ -121,7 +123,7 @@ void RemeasureAsyncFrames(Program& program, const std::vector<const Structure*>&
     // The storage memo also covers structural arrays and optionals.
     if (program.m_TypeFacts)
     {
-        for (auto& [key, facts] : *program.m_TypeFacts)
+        for (auto& [k_Key, facts] : *program.m_TypeFacts)
         {
             facts.m_Layout.reset();
             facts.m_StorageValid = false;
@@ -132,12 +134,12 @@ void RemeasureAsyncFrames(Program& program, const std::vector<const Structure*>&
                       {
                           return a.m_Type->m_Name.Str();
                       });
-    for (const auto& [type, source, span] : affected)
+    for (const auto& [k_Type, k_Source, k_Span] : affected)
     {
-        if (!program.m_NominalLayouts->contains(type->m_Name.Str()))
+        if (!program.m_NominalLayouts->contains(k_Type->m_Name.Str()))
         {
             std::set<std::string> active;
-            MeasureLayout(program, ActiveWorkerLayouts(), active, *type, *source, span);
+            MeasureLayout(program, ActiveWorkerLayouts(), active, *k_Type, *k_Source, k_Span);
             if (HasThreadBail())
             {
                 return;

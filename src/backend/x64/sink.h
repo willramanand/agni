@@ -21,22 +21,22 @@ namespace Agni::x64 {
 // One sink records a single lowering session. It owns the function records
 // and sections. The caller retains the IR types until serialization ends.
 
-using lowering::AtomicOrder;
-using lowering::AtomicRmw;
-using lowering::Attributes;
-using lowering::BinOp;
-using lowering::Callee;
-using lowering::CastOp;
-using lowering::FPred;
-using lowering::Init;
-using lowering::IrType;
-using lowering::IrTypes;
-using lowering::Parameter;
-using lowering::Pred;
-using lowering::Ref;
-using lowering::Sink;
-using lowering::StartupHooks;
-using lowering::ThreadLocal;
+using Lowering::AtomicOrder;
+using Lowering::AtomicRmw;
+using Lowering::Attributes;
+using Lowering::BinOp;
+using Lowering::Callee;
+using Lowering::CastOp;
+using Lowering::FPred;
+using Lowering::Init;
+using Lowering::IrType;
+using Lowering::IrTypes;
+using Lowering::Parameter;
+using Lowering::Pred;
+using Lowering::Ref;
+using Lowering::Sink;
+using Lowering::StartupHooks;
+using Lowering::ThreadLocal;
 
 class FastX64Sink final : public Sink {
  public:
@@ -48,7 +48,7 @@ class FastX64Sink final : public Sink {
                   const std::string& file) override;
   void debug_function(const std::string& name, const std::string& /*link_name*/,
                       size_t line,
-                      const lowering::DebugSignature& /*signature*/) override;
+                      const Lowering::DebugSignature& /*signature*/) override;
   void debug_artificial(const std::string& link_name) override;
   void location(size_t line, size_t column) override;
 

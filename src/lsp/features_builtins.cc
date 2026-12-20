@@ -361,7 +361,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
       }
       const auto& program = *analysis.program;
       const auto& root = *program.m_Units.front();
-      if (const auto* owner = exact_unit(program, root, prefix)) {
+      if (const auto* owner = ExactUnit(program, root, prefix)) {
         std::string name = at->m_Text;
         if (const auto found = owner->m_ImportedSymbols.find(name);
             found != owner->m_ImportedSymbols.end() &&

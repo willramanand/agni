@@ -1,11 +1,12 @@
 #pragma once
 
-namespace Agni {
+namespace Agni
+{
 
 struct ConformanceDecl;
 struct Unit;
 class DeclarationRecovery;
-bool IsMarkerOverride(const Unit& unit, const ConformanceDecl& declaration);
+auto IsMarkerOverride(const Unit& unit, const ConformanceDecl& declaration) -> bool;
 void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery);
 
-}  // namespace Agni
+} // namespace Agni

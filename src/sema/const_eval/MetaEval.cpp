@@ -9,366 +9,435 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::const_eval::internal {
+namespace Agni::ConstEval::Internal
+{
 
-Value Machine::annotation_lookup(const std::vector<UserAnnotation>* list, const Type& ann,
-                                 bool has_only) {
+Value Machine::AnnotationLookup(const std::vector<UserAnnotation>* list, const Type& ann, bool hasOnly)
+{
     const UserAnnotation* hit = nullptr;
-    if (list) {
-        for (const auto& ua : *list) {
-            if (ua.m_ResolvedStruct == ann.m_Name.Str()) {
+    if (list)
+    {
+        for (const auto& ua : *list)
+        {
+            if (ua.m_ResolvedStruct == ann.m_Name.Str())
+            {
                 hit = &ua;
                 break;
             }
         }
     }
-    if (has_only) {
+    if (hasOnly)
+    {
         return Value{Wide{hit ? 1 : 0}};
     }
-    if (hit && hit->m_Evaluated) {
+    if (hit && hit->m_Evaluated)
+    {
         Value out(1);
-        out.parts.push_back(eval(*hit->m_Evaluated));
+        out.parts.push_back(Eval(*hit->m_Evaluated));
         return out;
     }
     return Value{0};
 }
 
-Value Machine::meta_call(const Expr& e) {
-    if (!generics || !generics->program) {
-        fail("std::meta queries cannot run here at compile time", e.m_Span);
+Value Machine::MetaCall(const Expr& e)
+{
+    if (!m_Generics || !m_Generics->program)
+    {
+        Fail("std::meta queries cannot run here at compile time", e.m_Span);
         return {};
     }
-    const Program& prog = *generics->program;
+    const Program& prog = *m_Generics->program;
     const std::string& method = e.m_InstanceCall->m_Generic->m_Name;
-    if (method.starts_with("Field.")) {
-        const MetaScope* scope = e.m_Args.empty() ? nullptr : find_meta_scope(e.m_Args[0]->m_Symbol);
-        if (!scope || (scope->kind != MetaScope::Kind::StructField &&
-                       scope->kind != MetaScope::Kind::VariantField)) {
-            fail("`meta::Field` method has no enclosing `const for` iteration", e.m_Span);
+    if (method.starts_with("Field."))
+    {
+        const MetaScope* scope = e.m_Args.empty() ? nullptr : FindMetaScope(e.m_Args[0]->m_Symbol);
+        if (!scope || (scope->m_Kind != MetaScope::Kind::StructField && scope->m_Kind != MetaScope::Kind::VariantField))
+        {
+            Fail("`meta::Field` method has no enclosing `const for` iteration", e.m_Span);
             return {};
         }
-        const Field& fld =
-            scope->kind == MetaScope::Kind::VariantField
-                ? scope->enumeration->m_Variants[scope->variant_index].m_Fields[scope->index]
-                : scope->structure->m_Fields[scope->index];
-        if (method == "Field.name") {
-            if (!charge(std::max<uint64_t>(1, fld.m_Name.size()), e.m_Span)) {
+        const Field& fld = scope->m_Kind == MetaScope::Kind::VariantField
+                               ? scope->m_Enumeration->m_Variants[scope->m_VariantIndex].m_Fields[scope->m_Index]
+                               : scope->m_Structure->m_Fields[scope->m_Index];
+        if (method == "Field.name")
+        {
+            if (!Charge(std::max<uint64_t>(1, fld.m_Name.size()), e.m_Span))
+            {
                 return {};
             }
             Value v;
             v.text = fld.m_Name;
             return v;
         }
-        if (method == "Field.index") {
-            return Value{Wide(scope->index)};
+        if (method == "Field.index")
+        {
+            return Value{Wide(scope->m_Index)};
         }
-        if (method == "Field.offset") {
-            if (scope->kind != MetaScope::Kind::StructField) {
-                fail("`meta::Field.offset` only applies to struct fields", e.m_Span);
+        if (method == "Field.offset")
+        {
+            if (scope->m_Kind != MetaScope::Kind::StructField)
+            {
+                Fail("`meta::Field.offset` only applies to struct fields", e.m_Span);
                 return {};
             }
-            return Value{Wide(meta_field_offset(prog, scope->target_type, scope->index))};
+            return Value{Wide(MetaFieldOffset(prog, scope->m_TargetType, scope->m_Index))};
         }
-        if (method == "Field.is") {
-            const Type want = concrete(e.m_InstanceCall->m_Args[2]);
-            return Value{Wide{scope->field_type == want ? 1 : 0}};
+        if (method == "Field.is")
+        {
+            const Type k_Want = Concrete(e.m_InstanceCall->m_Args[2]);
+            return Value{Wide{scope->m_FieldType == k_Want ? 1 : 0}};
         }
-        if (method == "Field.has" || method == "Field.annotation") {
-            const Type ann = concrete(e.m_InstanceCall->m_Args[2]);
-            return annotation_lookup(&fld.m_UserAnnotations, ann, method == "Field.has");
+        if (method == "Field.has" || method == "Field.annotation")
+        {
+            const Type k_Ann = Concrete(e.m_InstanceCall->m_Args[2]);
+            return AnnotationLookup(&fld.m_UserAnnotations, k_Ann, method == "Field.has");
         }
-        if (method == "Field.has_default" || method == "Field.default") {
-            const Structure* own = scope->structure ? (scope->structure->m_InstanceOf
-                                                           ? scope->structure->m_InstanceOf
-                                                           : scope->structure)
-                                                    : nullptr;
-            const bool has_def = scope->kind == MetaScope::Kind::StructField &&
-                                 own != nullptr && scope->index < own->m_Fields.size() &&
-                                 own->m_Fields[scope->index].m_HasDefault;
-            if (method == "Field.has_default") {
-                return Value{Wide{has_def ? 1 : 0}};
+        if (method == "Field.has_default" || method == "Field.default")
+        {
+            const Structure* own =
+                scope->m_Structure
+                    ? (scope->m_Structure->m_InstanceOf ? scope->m_Structure->m_InstanceOf : scope->m_Structure)
+                    : nullptr;
+            const bool k_HasDef = scope->m_Kind == MetaScope::Kind::StructField && own != nullptr &&
+                                  scope->m_Index < own->m_Fields.size() && own->m_Fields[scope->m_Index].m_HasDefault;
+            if (method == "Field.has_default")
+            {
+                return Value{Wide{k_HasDef ? 1 : 0}};
             }
-            if (!has_def) {
-                fail("`meta::Field.default` called on field '" + fld.m_Name +
-                         "' which has no default value",
-                     e.m_Span);
+            if (!k_HasDef)
+            {
+                Fail("`meta::Field.default` called on field '" + fld.m_Name + "' which has no default value", e.m_Span);
                 return {};
             }
-            const std::string cname = DefaultConstantName(own->m_Name, fld.m_Name);
-            for (const auto& u : prog.m_Units) {
-                if (u->m_Module.m_Name != own->m_ModuleName) {
+            const std::string k_Cname = DefaultConstantName(own->m_Name, fld.m_Name);
+            for (const auto& u : prog.m_Units)
+            {
+                if (u->m_Module.m_Name != own->m_ModuleName)
+                {
                     continue;
                 }
-                for (const auto& c : u->m_Module.m_Constants) {
-                    if (c.m_Name == cname && c.m_Expr) {
-                        return eval(*c.m_Expr);
+                for (const auto& c : u->m_Module.m_Constants)
+                {
+                    if (c.m_Name == k_Cname && c.m_Expr)
+                    {
+                        return Eval(*c.m_Expr);
                     }
                 }
             }
-            fail("`meta::Field.default` could not resolve default value for field '" +
-                     fld.m_Name + "'",
-                 e.m_Span);
+            Fail("`meta::Field.default` could not resolve default value for field '" + fld.m_Name + "'", e.m_Span);
             return {};
         }
-        fail("borrow method `" + method + "` cannot run inside a `const fn`", e.m_Span);
+        Fail("borrow method `" + method + "` cannot run inside a `const fn`", e.m_Span);
         return {};
     }
-    if (method.starts_with("Variant.")) {
-        const MetaScope* scope = e.m_Args.empty() ? nullptr : find_meta_scope(e.m_Args[0]->m_Symbol);
-        if (!scope || scope->kind != MetaScope::Kind::Variant) {
-            fail("`meta::Variant` method has no enclosing `const for` iteration", e.m_Span);
+    if (method.starts_with("Variant."))
+    {
+        const MetaScope* scope = e.m_Args.empty() ? nullptr : FindMetaScope(e.m_Args[0]->m_Symbol);
+        if (!scope || scope->m_Kind != MetaScope::Kind::Variant)
+        {
+            Fail("`meta::Variant` method has no enclosing `const for` iteration", e.m_Span);
             return {};
         }
-        const Variant& var = scope->enumeration->m_Variants[scope->variant_index];
-        if (method == "Variant.name") {
-            if (!charge(std::max<uint64_t>(1, var.m_Name.size()), e.m_Span)) {
+        const Variant& var = scope->m_Enumeration->m_Variants[scope->m_VariantIndex];
+        if (method == "Variant.name")
+        {
+            if (!Charge(std::max<uint64_t>(1, var.m_Name.size()), e.m_Span))
+            {
                 return {};
             }
             Value v;
             v.text = var.m_Name;
             return v;
         }
-        if (method == "Variant.tag") {
-            return Value{Wide(scope->variant_index)};
+        if (method == "Variant.tag")
+        {
+            return Value{Wide(scope->m_VariantIndex)};
         }
-        if (method == "Variant.has" || method == "Variant.annotation") {
-            const Type ann = concrete(e.m_InstanceCall->m_Args[1]);
-            return annotation_lookup(&var.m_UserAnnotations, ann, method == "Variant.has");
+        if (method == "Variant.has" || method == "Variant.annotation")
+        {
+            const Type k_Ann = Concrete(e.m_InstanceCall->m_Args[1]);
+            return AnnotationLookup(&var.m_UserAnnotations, k_Ann, method == "Variant.has");
         }
-        fail("borrow method `" + method + "` cannot run inside a `const fn`", e.m_Span);
+        Fail("borrow method `" + method + "` cannot run inside a `const fn`", e.m_Span);
         return {};
     }
-    if (method.starts_with("Method.")) {
-        const MetaScope* scope = e.m_Args.empty() ? nullptr : find_meta_scope(e.m_Args[0]->m_Symbol);
-        if (!scope || scope->kind != MetaScope::Kind::Method || !scope->method) {
-            fail("`meta::Method` method has no enclosing `const for` iteration", e.m_Span);
+    if (method.starts_with("Method."))
+    {
+        const MetaScope* scope = e.m_Args.empty() ? nullptr : FindMetaScope(e.m_Args[0]->m_Symbol);
+        if (!scope || scope->m_Kind != MetaScope::Kind::Method || !scope->m_Method)
+        {
+            Fail("`meta::Method` method has no enclosing `const for` iteration", e.m_Span);
             return {};
         }
-        if (method == "Method.name") {
-            if (!charge(std::max<uint64_t>(1, scope->method_short_name.size()), e.m_Span)) {
+        if (method == "Method.name")
+        {
+            if (!Charge(std::max<uint64_t>(1, scope->m_MethodShortName.size()), e.m_Span))
+            {
                 return {};
             }
             Value v;
-            v.text = scope->method_short_name;
+            v.text = scope->m_MethodShortName;
             return v;
         }
-        if (method == "Method.index") {
-            return Value{Wide(scope->index)};
+        if (method == "Method.index")
+        {
+            return Value{Wide(scope->m_Index)};
         }
-        if (method == "Method.arity") {
-            return Value{Wide(scope->method->m_Parameters.size())};
+        if (method == "Method.arity")
+        {
+            return Value{Wide(scope->m_Method->m_Parameters.size())};
         }
-        if (method == "Method.has_receiver") {
-            return Value{Wide{scope->method->m_Receiver ? 1 : 0}};
+        if (method == "Method.has_receiver")
+        {
+            return Value{Wide{scope->m_Method->m_Receiver ? 1 : 0}};
         }
-        if (method == "Method.has" || method == "Method.annotation") {
-            const Type ann = concrete(e.m_InstanceCall->m_Args[1]);
-            return annotation_lookup(&scope->method->m_UserAnnotations, ann,
-                                     method == "Method.has");
+        if (method == "Method.has" || method == "Method.annotation")
+        {
+            const Type k_Ann = Concrete(e.m_InstanceCall->m_Args[1]);
+            return AnnotationLookup(&scope->m_Method->m_UserAnnotations, k_Ann, method == "Method.has");
         }
-        fail("method `" + method + "` cannot run inside a `const fn`", e.m_Span);
+        Fail("method `" + method + "` cannot run inside a `const fn`", e.m_Span);
         return {};
     }
-    if (method.starts_with("Type.")) {
-        Type target = concrete(e.m_Args[0]->m_Type);
-        if (target.m_Form == Type::Form::Named && prog.m_Structures) {
-            if (const auto st = prog.m_Structures->find(target.m_Name);
-                st != prog.m_Structures->end() && !st->second->m_InstanceArgs.empty()) {
-                target = concrete(st->second->m_InstanceArgs[0]);
+    if (method.starts_with("Type."))
+    {
+        Type target = Concrete(e.m_Args[0]->m_Type);
+        if (target.m_Form == Type::Form::Named && prog.m_Structures)
+        {
+            if (const auto k_St = prog.m_Structures->find(target.m_Name);
+                k_St != prog.m_Structures->end() && !k_St->second->m_InstanceArgs.empty())
+            {
+                target = Concrete(k_St->second->m_InstanceArgs[0]);
             }
         }
-        if (method == "Type.name") {
-            const std::string s = short_type_name(prog, target);
-            if (!charge(std::max<uint64_t>(1, s.size()), e.m_Span)) {
+        if (method == "Type.name")
+        {
+            const std::string k_S = ShortTypeName(prog, target);
+            if (!Charge(std::max<uint64_t>(1, k_S.size()), e.m_Span))
+            {
                 return {};
             }
             Value v;
-            v.text = s;
+            v.text = k_S;
             return v;
         }
-        const Type ann = concrete(e.m_InstanceCall->m_Args[1]);
+        const Type k_Ann = Concrete(e.m_InstanceCall->m_Args[1]);
         const std::vector<UserAnnotation>* list = nullptr;
-        if (target.m_Form == Type::Form::Named) {
-            if (const auto st = prog.m_Structures->find(target.m_Name);
-                st != prog.m_Structures->end()) {
-                list = &st->second->m_UserAnnotations;
-            } else if (const auto en = prog.m_Enumerations->find(target.m_Name);
-                       en != prog.m_Enumerations->end()) {
-                list = &en->second->m_UserAnnotations;
+        if (target.m_Form == Type::Form::Named)
+        {
+            if (const auto k_St = prog.m_Structures->find(target.m_Name); k_St != prog.m_Structures->end())
+            {
+                list = &k_St->second->m_UserAnnotations;
+            }
+            else if (const auto k_En = prog.m_Enumerations->find(target.m_Name); k_En != prog.m_Enumerations->end())
+            {
+                list = &k_En->second->m_UserAnnotations;
             }
         }
-        return annotation_lookup(list, ann, method == "Type.has");
+        return AnnotationLookup(list, k_Ann, method == "Type.has");
     }
-    fail("unsupported std::meta call '" + method + "' in const fn", e.m_Span);
+    Fail("unsupported std::meta call '" + method + "' in const fn", e.m_Span);
     return {};
 }
 
-Flow Machine::const_for_statement(const Stmt& st) {
-    if (!st.m_ConstFor || !generics || !generics->program) {
-        fail("`const for` requires a resolved compile-time program context", st.m_Span);
+auto Machine::ConstForStatement(const Stmt& st) -> Flow
+{
+    if (!st.m_ConstFor || !m_Generics || !m_Generics->program)
+    {
+        Fail("`const for` requires a resolved compile-time program context", st.m_Span);
         return Flow::Normal;
     }
-    const Program& prog = *generics->program;
-    const auto run_body = [&](Flow& out_flow) -> bool {
-        const Flow f = st.m_Body ? statement(*st.m_Body) : Flow::Normal;
-        if (failed()) {
+    const Program& prog = *m_Generics->program;
+    const auto k_RunBody = [&](Flow& outFlow) -> bool
+    {
+        const Flow k_F = st.m_Body ? Statement(*st.m_Body) : Flow::Normal;
+        if (Failed())
+        {
             return false;
         }
-        if (f == Flow::Return) {
-            out_flow = Flow::Return;
+        if (k_F == Flow::Return)
+        {
+            outFlow = Flow::Return;
             return false;
         }
-        if (f == Flow::Break) {
+        if (k_F == Flow::Break)
+        {
             return false;
         }
         return true;
     };
-    if (st.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::Variants) {
-        const Type target = concrete(st.m_ConstFor->m_TargetType);
-        if (!prog.m_Enumerations) {
-            fail("`const for` enum target was not resolved", st.m_Span);
+    if (st.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::Variants)
+    {
+        const Type k_Target = Concrete(st.m_ConstFor->m_TargetType);
+        if (!prog.m_Enumerations)
+        {
+            Fail("`const for` enum target was not resolved", st.m_Span);
             return Flow::Normal;
         }
-        const auto en = prog.m_Enumerations->find(target.m_Name);
-        if (en == prog.m_Enumerations->end()) {
-            fail("`const for` enum target was not resolved", st.m_Span);
+        const auto k_En = prog.m_Enumerations->find(k_Target.m_Name);
+        if (k_En == prog.m_Enumerations->end())
+        {
+            Fail("`const for` enum target was not resolved", st.m_Span);
             return Flow::Normal;
         }
-        const Enumeration* en_ptr = en->second;
-        Flow exit_flow = Flow::Normal;
-        for (size_t vi = 0; vi < en_ptr->m_Variants.size(); ++vi) {
-            if (en_ptr->m_Variants[vi].m_Inactive) {
+        const Enumeration* enPtr = k_En->second;
+        Flow exitFlow = Flow::Normal;
+        for (size_t vi = 0; vi < enPtr->m_Variants.size(); ++vi)
+        {
+            if (enPtr->m_Variants[vi].m_Inactive)
+            {
                 continue;
             }
             MetaScope scope;
-            scope.kind = MetaScope::Kind::Variant;
-            scope.symbol = st.m_Symbol;
-            scope.target_type = target;
-            scope.index = vi;
-            scope.enumeration = en_ptr;
-            scope.variant_index = vi;
-            meta_scopes.push_back(std::move(scope));
-            const bool keep_going = run_body(exit_flow);
-            meta_scopes.pop_back();
-            if (failed()) {
+            scope.m_Kind = MetaScope::Kind::Variant;
+            scope.m_Symbol = st.m_Symbol;
+            scope.m_TargetType = k_Target;
+            scope.m_Index = vi;
+            scope.m_Enumeration = enPtr;
+            scope.m_VariantIndex = vi;
+            m_MetaScopes.push_back(std::move(scope));
+            const bool k_KeepGoing = k_RunBody(exitFlow);
+            m_MetaScopes.pop_back();
+            if (Failed())
+            {
                 return Flow::Normal;
             }
-            if (exit_flow == Flow::Return) {
+            if (exitFlow == Flow::Return)
+            {
                 return Flow::Return;
             }
-            if (!keep_going) {
+            if (!k_KeepGoing)
+            {
                 break;
             }
         }
         return Flow::Normal;
     }
-    if (st.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::VariantFields) {
-        const MetaScope* parent = find_meta_scope(st.m_ConstFor->m_ParentVariantSymbol);
-        if (!parent || parent->kind != MetaScope::Kind::Variant || !parent->enumeration) {
-            fail("`v.fields()` requires an enclosing `meta::variants` `const for` loop",
-                 st.m_Span);
+    if (st.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::VariantFields)
+    {
+        const MetaScope* parent = FindMetaScope(st.m_ConstFor->m_ParentVariantSymbol);
+        if (!parent || parent->m_Kind != MetaScope::Kind::Variant || !parent->m_Enumeration)
+        {
+            Fail("`v.fields()` requires an enclosing `meta::variants` `const for` loop", st.m_Span);
             return Flow::Normal;
         }
         // Copy parent values before pushing onto `meta_scopes` (push_back may reallocate).
-        const Enumeration* parent_enum = parent->enumeration;
-        const size_t parent_vi = parent->variant_index;
-        const Type parent_target = parent->target_type;
-        const auto& fields = parent_enum->m_Variants[parent_vi].m_Fields;
-        Flow exit_flow = Flow::Normal;
-        for (size_t fi = 0; fi < fields.size(); ++fi) {
+        const Enumeration* parentEnum = parent->m_Enumeration;
+        const size_t k_ParentVi = parent->m_VariantIndex;
+        const Type k_ParentTarget = parent->m_TargetType;
+        const auto& fields = parentEnum->m_Variants[k_ParentVi].m_Fields;
+        Flow exitFlow = Flow::Normal;
+        for (size_t fi = 0; fi < fields.size(); ++fi)
+        {
             MetaScope scope;
-            scope.kind = MetaScope::Kind::VariantField;
-            scope.symbol = st.m_Symbol;
-            scope.param_name = st.m_ConstFor->m_ParamName;
-            scope.target_type = parent_target;
-            scope.field_type = fields[fi].m_Type;
-            scope.index = fi;
-            scope.enumeration = parent_enum;
-            scope.variant_index = parent_vi;
-            meta_scopes.push_back(std::move(scope));
-            const bool keep_going = run_body(exit_flow);
-            meta_scopes.pop_back();
-            if (failed()) {
+            scope.m_Kind = MetaScope::Kind::VariantField;
+            scope.m_Symbol = st.m_Symbol;
+            scope.m_ParamName = st.m_ConstFor->m_ParamName;
+            scope.m_TargetType = k_ParentTarget;
+            scope.m_FieldType = fields[fi].m_Type;
+            scope.m_Index = fi;
+            scope.m_Enumeration = parentEnum;
+            scope.m_VariantIndex = k_ParentVi;
+            m_MetaScopes.push_back(std::move(scope));
+            const bool k_KeepGoing = k_RunBody(exitFlow);
+            m_MetaScopes.pop_back();
+            if (Failed())
+            {
                 return Flow::Normal;
             }
-            if (exit_flow == Flow::Return) {
+            if (exitFlow == Flow::Return)
+            {
                 return Flow::Return;
             }
-            if (!keep_going) {
+            if (!k_KeepGoing)
+            {
                 break;
             }
         }
         return Flow::Normal;
     }
-    if (st.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::MethodSig) {
-        fail("`m.match_fn*()` cannot run inside a `const fn`", st.m_Span);
+    if (st.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::MethodSig)
+    {
+        Fail("`m.match_fn*()` cannot run inside a `const fn`", st.m_Span);
         return Flow::Normal;
     }
-    const Type target = concrete(st.m_ConstFor->m_TargetType);
-    if (!prog.m_Structures) {
-        fail("`const for` record target was not resolved", st.m_Span);
+    const Type k_Target = Concrete(st.m_ConstFor->m_TargetType);
+    if (!prog.m_Structures)
+    {
+        Fail("`const for` record target was not resolved", st.m_Span);
         return Flow::Normal;
     }
-    const auto found_st = prog.m_Structures->find(target.m_Name);
-    if (found_st == prog.m_Structures->end()) {
-        fail("`const for` record target was not resolved", st.m_Span);
+    const auto k_FoundSt = prog.m_Structures->find(k_Target.m_Name);
+    if (k_FoundSt == prog.m_Structures->end())
+    {
+        Fail("`const for` record target was not resolved", st.m_Span);
         return Flow::Normal;
     }
-    const Structure* st_ptr = found_st->second;
-    if (st.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::Methods) {
-        const auto methods = meta_collect_methods(prog, *st_ptr, generics->site_module);
-        Flow exit_flow = Flow::Normal;
-        for (size_t i = 0; i < methods.size(); ++i) {
+    const Structure* stPtr = k_FoundSt->second;
+    if (st.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::Methods)
+    {
+        const auto k_Methods = MetaCollectMethods(prog, *stPtr, m_Generics->site_module);
+        Flow exitFlow = Flow::Normal;
+        for (size_t i = 0; i < k_Methods.size(); ++i)
+        {
             MetaScope scope;
-            scope.kind = MetaScope::Kind::Method;
-            scope.symbol = st.m_Symbol;
-            scope.target_type = target;
-            scope.index = i;
-            scope.structure = st_ptr;
-            scope.method = methods[i].fn;
-            scope.method_short_name = methods[i].short_name;
-            meta_scopes.push_back(std::move(scope));
-            const bool keep_going = run_body(exit_flow);
-            meta_scopes.pop_back();
-            if (failed()) {
+            scope.m_Kind = MetaScope::Kind::Method;
+            scope.m_Symbol = st.m_Symbol;
+            scope.m_TargetType = k_Target;
+            scope.m_Index = i;
+            scope.m_Structure = stPtr;
+            scope.m_Method = k_Methods[i].m_Fn;
+            scope.m_MethodShortName = k_Methods[i].m_ShortName;
+            m_MetaScopes.push_back(std::move(scope));
+            const bool k_KeepGoing = k_RunBody(exitFlow);
+            m_MetaScopes.pop_back();
+            if (Failed())
+            {
                 return Flow::Normal;
             }
-            if (exit_flow == Flow::Return) {
+            if (exitFlow == Flow::Return)
+            {
                 return Flow::Return;
             }
-            if (!keep_going) {
+            if (!k_KeepGoing)
+            {
                 break;
             }
         }
         return Flow::Normal;
     }
-    Flow exit_flow = Flow::Normal;
-    for (size_t i = 0; i < st_ptr->m_Fields.size(); ++i) {
-        if (!meta_field_visible(*st_ptr, st_ptr->m_Fields[i], generics->site_module)) {
+    Flow exitFlow = Flow::Normal;
+    for (size_t i = 0; i < stPtr->m_Fields.size(); ++i)
+    {
+        if (!MetaFieldVisible(*stPtr, stPtr->m_Fields[i], m_Generics->site_module))
+        {
             continue;
         }
         MetaScope scope;
-        scope.kind = MetaScope::Kind::StructField;
-        scope.symbol = st.m_Symbol;
-        scope.param_name = st.m_ConstFor->m_ParamName;
-        scope.target_type = target;
-        scope.field_type = st_ptr->m_Fields[i].m_Type;
-        scope.index = i;
-        scope.structure = st_ptr;
-        meta_scopes.push_back(std::move(scope));
-        const bool keep_going = run_body(exit_flow);
-        meta_scopes.pop_back();
-        if (failed()) {
+        scope.m_Kind = MetaScope::Kind::StructField;
+        scope.m_Symbol = st.m_Symbol;
+        scope.m_ParamName = st.m_ConstFor->m_ParamName;
+        scope.m_TargetType = k_Target;
+        scope.m_FieldType = stPtr->m_Fields[i].m_Type;
+        scope.m_Index = i;
+        scope.m_Structure = stPtr;
+        m_MetaScopes.push_back(std::move(scope));
+        const bool k_KeepGoing = k_RunBody(exitFlow);
+        m_MetaScopes.pop_back();
+        if (Failed())
+        {
             return Flow::Normal;
         }
-        if (exit_flow == Flow::Return) {
+        if (exitFlow == Flow::Return)
+        {
             return Flow::Return;
         }
-        if (!keep_going) {
+        if (!k_KeepGoing)
+        {
             break;
         }
     }
     return Flow::Normal;
 }
 
-} // namespace Agni::const_eval::internal
+} // namespace Agni::ConstEval::Internal

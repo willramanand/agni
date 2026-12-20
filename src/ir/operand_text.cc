@@ -2,8 +2,8 @@
 
 #include <string>
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 
 std::string SlotName(int id) { return "%s" + std::to_string(id); }
 
-}  // namespace Agni::lowering
+}  // namespace Agni::Lowering

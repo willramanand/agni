@@ -8,7 +8,8 @@
 #include "sema/passes/DeclarationRecovery.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct BuiltinAnnotation;
 struct Function;
@@ -18,39 +19,42 @@ struct Unit;
 // Owned by one declaration/signature pass. Registrations retain function
 // indices because specialization can grow the module's function vector.
 // Compare imports in registration order once every signature is resolved.
-class CSymbolTable {
- public:
-  static std::string LinkName(const std::vector<BuiltinAnnotation>& annotations,
-                              const std::string& name);
-  [[nodiscard]] static SemaBailKind CheckLocalAbi(Unit& unit,
-                                                  const Function& function);
-  [[nodiscard]] static SemaBailKind CheckGenericExport(
-      Unit& unit, const Function& function);
-  [[nodiscard]] SemaBailKind RegisterFunction(Unit& unit,
-                                              const Function& function);
-  [[nodiscard]] SemaBailKind RegisterHydratedFunction(Unit& unit, size_t index);
-  [[nodiscard]] SemaBailKind RegisterGlobal(Unit& unit,
-                                            const GlobalDeclaration& global);
-  [[nodiscard]] SemaBailKind CheckSignatures() const;
+class CSymbolTable
+{
+public:
+    static auto LinkName(const std::vector<BuiltinAnnotation>& annotations, const std::string& name) -> std::string;
+    [[nodiscard]]
+    static auto CheckLocalAbi(Unit& unit, const Function& function) -> SemaBailKind;
+    [[nodiscard]]
+    static auto CheckGenericExport(Unit& unit, const Function& function) -> SemaBailKind;
+    [[nodiscard]]
+    auto RegisterFunction(Unit& unit, const Function& function) -> SemaBailKind;
+    [[nodiscard]]
+    auto RegisterHydratedFunction(Unit& unit, size_t index) -> SemaBailKind;
+    [[nodiscard]]
+    auto RegisterGlobal(Unit& unit, const GlobalDeclaration& global) -> SemaBailKind;
+    [[nodiscard]]
+    auto CheckSignatures() const -> SemaBailKind;
 
- private:
-  struct Symbol {
-    std::string module;
-    Unit* unit = nullptr;
-    size_t function = 0;
-  };
-  struct Twin {
-    Unit* unit;
-    size_t function;
-    Symbol first;
-  };
-  [[nodiscard]] SemaBailKind Register(
-      Unit& unit, const std::string& name, Span span, bool plain,
-      const std::string& what, bool imported, size_t function,
-      const std::vector<BuiltinAnnotation>& annotations);
+private:
+    struct Symbol
+    {
+        std::string m_Module;
+        Unit* m_Unit = nullptr;
+        size_t m_Function = 0;
+    };
+    struct Twin
+    {
+        Unit* m_Unit;
+        size_t m_Function;
+        Symbol m_First;
+    };
+    [[nodiscard]]
+    auto Register(Unit& unit, const std::string& name, Span span, bool plain, const std::string& what, bool imported,
+                  size_t function, const std::vector<BuiltinAnnotation>& annotations) -> SemaBailKind;
 
-  std::unordered_map<std::string, Symbol> symbols_;
-  std::vector<Twin> twins_;
+    std::unordered_map<std::string, Symbol> m_Symbols;
+    std::vector<Twin> m_Twins;
 };
 
-}  // namespace Agni
+} // namespace Agni

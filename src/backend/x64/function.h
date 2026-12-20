@@ -13,7 +13,7 @@
 namespace Agni::x64 {
 
 struct FunctionEnvironment {
-  lowering::IrTypes& types;
+  Lowering::IrTypes& types;
   const std::vector<ModVal>& module_values;
   const std::unordered_set<std::string>& local_symbols;
   bool is_windows;

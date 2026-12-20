@@ -94,7 +94,7 @@ void check_editor_suspensions(Program& program) {
         }
         const auto outcome = recover_async_nonthrowing(*root.m_Source, [&] {
             // A by-value parameter can need rollback even before the first poll.
-            if (!async_internal::statement_awaits(*f.m_Body) &&
+            if (!AsyncInternal::StatementAwaits(*f.m_Body) &&
                 !std::ranges::any_of(f.m_Parameters, [](const Parameter& p) {
                     return p.m_Type.ContainsLinear();
                 })) {
@@ -113,9 +113,9 @@ void check_editor_suspensions(Program& program) {
                 RecordThreadCancelled();
                 return false;
             }
-            async_internal::Transform transform(program, *root.m_Source, f);
-            transform.check_suspensions({});
-            return !transform.aborted();
+            AsyncInternal::Transform transform(program, *root.m_Source, f);
+            transform.CheckSuspensions({});
+            return !transform.Aborted();
         });
         if (!outcome.ok) {
             failed = true;
@@ -165,9 +165,9 @@ bool transform_bodies_nonthrowing(Program& program, bool root_only, OriginCounte
             return;
         }
         const auto outcome = recover_async_nonthrowing(*unit.m_Source, [&] {
-            async_internal::Transform transform(program, *unit.m_Source, f);
-            transform.run(counters);
-            return !transform.aborted();
+            AsyncInternal::Transform transform(program, *unit.m_Source, f);
+            transform.Run(counters);
+            return !transform.Aborted();
         });
         if (!outcome.ok) {
             failed = true;
@@ -195,7 +195,7 @@ bool transform_bodies_nonthrowing(Program& program, bool root_only, OriginCounte
         std::set<const Structure*> open;
         open.insert(f->m_AsyncOp);
         for (const auto& field : f->m_AsyncOp->m_Fields) {
-            if (async_internal::frame_holds_self(field.m_Type, *f->m_AsyncOp, open, program)) {
+            if (AsyncInternal::FrameHoldsSelf(field.m_Type, *f->m_AsyncOp, open, program)) {
                 fail_recursive_async(*unit->m_Source, *f);
                 return false;
             }
@@ -226,9 +226,9 @@ void AsyncTransform(Program& program, bool root_only, OriginCounters counters) {
 void AsyncTransformInstance(Program& program, Source& source, Function& f,
                               OriginCounters counters) {
     ClearThreadBail();
-    async_internal::Transform transform(program, source, f);
-    transform.run(counters);
-    if (transform.aborted()) {
+    AsyncInternal::Transform transform(program, source, f);
+    transform.Run(counters);
+    if (transform.Aborted()) {
         if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
             ClearThreadBail();
         }
@@ -237,7 +237,7 @@ void AsyncTransformInstance(Program& program, Source& source, Function& f,
     std::set<const Structure*> open;
     open.insert(f.m_AsyncOp);
     for (const auto& field : f.m_AsyncOp->m_Fields) {
-        if (async_internal::frame_holds_self(field.m_Type, *f.m_AsyncOp, open, program)) {
+        if (AsyncInternal::FrameHoldsSelf(field.m_Type, *f.m_AsyncOp, open, program)) {
             fail_recursive_async(source, f);
             if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
                 ClearThreadBail();

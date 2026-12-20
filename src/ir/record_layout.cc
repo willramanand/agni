@@ -12,7 +12,7 @@
 #include "model/StorageLayout.hpp"
 #include "target.hpp"
 
-namespace Agni::layout {
+namespace Agni::Layout {
 
 std::uint64_t RecordAlignment(
     const std::vector<BuiltinAnnotation>& annotations) {
@@ -165,4 +165,4 @@ RecordPlaces CStructPlaces(const Structure& record,
   return out;
 }
 
-}  // namespace Agni::layout
+}  // namespace Agni::Layout

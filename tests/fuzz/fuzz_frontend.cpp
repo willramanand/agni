@@ -84,7 +84,7 @@ using BorrowOutcome = std::vector<std::pair<std::string, size_t>>;
             ClearThreadBail();
             return std::nullopt;
         }
-        check(program, false);
+        Check(program, false);
         if (HasThreadBail()) {
             ClearThreadBail();
             return std::nullopt;
@@ -193,7 +193,7 @@ bool run_stage(Agni::Source& source) {
             ClearThreadBail();
             return false;
         }
-        check(program, false);
+        Check(program, false);
         if (HasThreadBail()) {
             ClearThreadBail();
             return false;

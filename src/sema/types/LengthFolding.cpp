@@ -44,9 +44,11 @@
 #include "source/Span.hpp"
 #include "syntax/Annotations.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
+namespace
+{
 // Folds an array length: integer literals, integer const items, layout queries
 // (D671) and
 // + - * / with parentheses. Every operand and intermediate stays in [0, 2^64);
@@ -54,741 +56,800 @@ namespace {
 // reached a template's own const parameter (placeholder 1): arithmetic over it
 // is checked per instance, not on the template (`u8[N - 2]` is valid for N >=
 // 2).
-thread_local bool fold_placeholder = false;
+thread_local bool g_FoldPlaceholder = false;
 // L-7 slice 3: the ready const fn (checked body, v1 subset) `name` spells from
 // `unit`.
-const Function* ReadyConstFn(Program& program, Unit& unit,
-                             const std::string& name) {
-  const Module* owner = &unit.m_Module;
-  std::string member = name;
-  if (const auto selected = FindModuleMember(program, unit, name)) {
-    owner = selected->first;
-    member = selected->second;
-  }
-  for (const auto& f : owner->m_Functions) {
-    if (f.m_Name == member && f.m_ConstFn && f.m_ConstReady) {
-      return &f;
+auto ReadyConstFn(Program& program, Unit& unit, const std::string& name) -> const Function*
+{
+    const Module* owner = &unit.m_Module;
+    std::string member = name;
+    if (const auto k_Selected = FindModuleMember(program, unit, name))
+    {
+        owner = k_Selected->first;
+        member = k_Selected->second;
     }
-  }
-  return nullptr;
+    for (const auto& f : owner->m_Functions)
+    {
+        if (f.m_Name == member && f.m_ConstFn && f.m_ConstReady)
+        {
+            return &f;
+        }
+    }
+    return nullptr;
 }
-E MakeLengthInt(Wide value, Span span) {
-  auto out = MakeExpr();
-  out->m_Kind = Expr::Kind::Integer;
-  out->m_Span = span;
-  out->m_Text = const_argument_text(value);
-  out->m_Constant = value;
-  return out;
+auto MakeLengthInt(Wide value, Span span) -> E
+{
+    auto out = MakeExpr();
+    out->m_Kind = Expr::Kind::Integer;
+    out->m_Span = span;
+    out->m_Text = ConstArgumentText(value);
+    out->m_Constant = value;
+    return out;
 }
-E MakeLengthName(std::string name, Span span) {
-  auto out = MakeExpr();
-  out->m_Kind = Expr::Kind::Name;
-  out->m_Span = span;
-  out->m_Text = std::move(name);
-  return out;
+auto MakeLengthName(std::string name, Span span) -> E
+{
+    auto out = MakeExpr();
+    out->m_Kind = Expr::Kind::Name;
+    out->m_Span = span;
+    out->m_Text = std::move(name);
+    return out;
 }
-E MakeLengthUnary(std::string op, E inner, Span span) {
-  auto out = MakeExpr();
-  out->m_Kind = Expr::Kind::Unary;
-  out->m_Span = span;
-  out->m_Text = std::move(op);
-  out->m_Args.push_back(std::move(inner));
-  return out;
+auto MakeLengthUnary(std::string op, E inner, Span span) -> E
+{
+    auto out = MakeExpr();
+    out->m_Kind = Expr::Kind::Unary;
+    out->m_Span = span;
+    out->m_Text = std::move(op);
+    out->m_Args.push_back(std::move(inner));
+    return out;
 }
-E MakeLengthBinary(std::string op, E lhs, E rhs, Span span) {
-  auto out = MakeExpr();
-  out->m_Kind = Expr::Kind::Binary;
-  out->m_Span = span;
-  out->m_Text = std::move(op);
-  out->m_Args.push_back(std::move(lhs));
-  out->m_Args.push_back(std::move(rhs));
-  return out;
+auto MakeLengthBinary(std::string op, E lhs, E rhs, Span span) -> E
+{
+    auto out = MakeExpr();
+    out->m_Kind = Expr::Kind::Binary;
+    out->m_Span = span;
+    out->m_Text = std::move(op);
+    out->m_Args.push_back(std::move(lhs));
+    out->m_Args.push_back(std::move(rhs));
+    return out;
 }
 template <typename FailFn>
-Wide EvalLengthBinary(Wide a, Wide b, std::string_view op,
-                      const FailFn& invalid) {
-  const Wide limit = (Wide{1} << 64) - 1;
-  if (op == "+") {
-    if (a + b > limit) {
-      invalid("overflow");
-      return 0;
+auto EvalLengthBinary(Wide a, Wide b, std::string_view op, const FailFn& invalid) -> Wide
+{
+    const Wide k_Limit = (Wide{1} << 64) - 1;
+    if (op == "+")
+    {
+        if (a + b > k_Limit)
+        {
+            invalid("overflow");
+            return 0;
+        }
+        return a + b;
     }
-    return a + b;
-  }
-  if (op == "-") {
-    if (a < b) {
-      invalid("negative result");
-      return 0;
+    if (op == "-")
+    {
+        if (a < b)
+        {
+            invalid("negative result");
+            return 0;
+        }
+        return a - b;
     }
-    return a - b;
-  }
-  if (op == "*") {
-    if (b != 0 && a > limit / b) {
-      invalid("overflow");
-      return 0;
+    if (op == "*")
+    {
+        if (b != 0 && a > k_Limit / b)
+        {
+            invalid("overflow");
+            return 0;
+        }
+        return a * b;
     }
-    return a * b;
-  }
-  if (b == 0) {
-    invalid("division by zero");
-    return 0;
-  }
-  return a / b;
+    if (b == 0)
+    {
+        invalid("division by zero");
+        return 0;
+    }
+    return a / b;
 }
-LengthFold SubstituteLengthNode(
-    const Expr& e, const std::function<const Type*(std::string_view)>& lookup,
-    Source* source) {
-  auto invalid = [&](const std::string& what) -> void {
-    const std::string msg = "invalid array length arithmetic: " + what;
-    if (source) {
-      RecordThreadStop(*source, "E0501", msg, e.m_Span);
-      return;
-    }
-    std::fprintf(stderr, "internal error: %s\n", msg.c_str());
-    std::fflush(stderr);
-    std::abort();
-  };
-  switch (e.m_Kind) {
+auto SubstituteLengthNode(const Expr& e, const std::function<const Type*(std::string_view)>& lookup, Source* source)
+    -> LengthFold
+{
+    auto invalid = [&](const std::string& what) -> void
+    {
+        const std::string k_Msg = "invalid array length arithmetic: " + what;
+        if (source)
+        {
+            RecordThreadStop(*source, "E0501", k_Msg, e.m_Span);
+            return;
+        }
+        std::fprintf(stderr, "internal error: %s\n", k_Msg.c_str());
+        std::fflush(stderr);
+        std::abort();
+    };
+    switch (e.m_Kind)
+    {
     case Expr::Kind::Integer:
-      return {*e.m_Constant, nullptr};
+        return {*e.m_Constant, nullptr};
     case Expr::Kind::Name:
-      if (const Type* bound = lookup(e.m_Text)) {
-        if (IsConstArgument(*bound)) {
-          const Wide value = const_argument_value(*bound);
-          if (value < 0) {
-            invalid("const parameter '" + e.m_Text + "' is negative");
+        if (const Type* bound = lookup(e.m_Text))
+        {
+            if (IsConstArgument(*bound))
+            {
+                const Wide k_Value = ConstArgumentValue(*bound);
+                if (k_Value < 0)
+                {
+                    invalid("const parameter '" + e.m_Text + "' is negative");
+                    return {};
+                }
+                return {k_Value, nullptr};
+            }
+            if (bound->m_Form == Type::Form::Parameter)
+            {
+                return {1, MakeLengthName(bound->m_Name.Str(), e.m_Span)};
+            }
+        }
+        return {1, MakeLengthName(e.m_Text, e.m_Span)};
+    case Expr::Kind::Unary:
+    {
+        LengthFold inner = SubstituteLengthNode(*e.m_Args[0], lookup, source);
+        if (HasThreadBail())
+        {
             return {};
-          }
-          return {value, nullptr};
         }
-        if (bound->m_Form == Type::Form::Parameter) {
-          return {1, MakeLengthName(bound->m_Name.Str(), e.m_Span)};
+        if (inner.m_Expr)
+        {
+            return {0, MakeLengthUnary(e.m_Text, std::move(inner.m_Expr), e.m_Span)};
         }
-      }
-      return {1, MakeLengthName(e.m_Text, e.m_Span)};
-    case Expr::Kind::Unary: {
-      LengthFold inner = SubstituteLengthNode(*e.m_Args[0], lookup, source);
-      if (HasThreadBail()) {
-        return {};
-      }
-      if (inner.expr) {
-        return {0, MakeLengthUnary(e.m_Text, std::move(inner.expr), e.m_Span)};
-      }
-      if (inner.value != 0) {
-        invalid("negative result");
-        return {};
-      }
-      return {0, nullptr};
+        if (inner.m_Value != 0)
+        {
+            invalid("negative result");
+            return {};
+        }
+        return {0, nullptr};
     }
-    case Expr::Kind::Binary: {
-      LengthFold a = SubstituteLengthNode(*e.m_Args[0], lookup, source);
-      if (HasThreadBail()) {
-        return {};
-      }
-      LengthFold b = SubstituteLengthNode(*e.m_Args[1], lookup, source);
-      if (HasThreadBail()) {
-        return {};
-      }
-      if (a.expr || b.expr) {
-        auto lhs = a.expr ? std::move(a.expr)
-                          : MakeLengthInt(a.value, e.m_Args[0]->m_Span);
-        auto rhs = b.expr ? std::move(b.expr)
-                          : MakeLengthInt(b.value, e.m_Args[1]->m_Span);
-        return {1, MakeLengthBinary(e.m_Text, std::move(lhs), std::move(rhs),
-                                    e.m_Span)};
-      }
-      return {EvalLengthBinary(a.value, b.value, e.m_Text, invalid), nullptr};
+    case Expr::Kind::Binary:
+    {
+        LengthFold a = SubstituteLengthNode(*e.m_Args[0], lookup, source);
+        if (HasThreadBail())
+        {
+            return {};
+        }
+        LengthFold b = SubstituteLengthNode(*e.m_Args[1], lookup, source);
+        if (HasThreadBail())
+        {
+            return {};
+        }
+        if (a.m_Expr || b.m_Expr)
+        {
+            auto lhs = a.m_Expr ? std::move(a.m_Expr) : MakeLengthInt(a.m_Value, e.m_Args[0]->m_Span);
+            auto rhs = b.m_Expr ? std::move(b.m_Expr) : MakeLengthInt(b.m_Value, e.m_Args[1]->m_Span);
+            return {1, MakeLengthBinary(e.m_Text, std::move(lhs), std::move(rhs), e.m_Span)};
+        }
+        return {EvalLengthBinary(a.m_Value, b.m_Value, e.m_Text, invalid), nullptr};
     }
     default:
-      return {1, MakeLengthName(e.m_Text, e.m_Span)};
-  }
+        return {1, MakeLengthName(e.m_Text, e.m_Span)};
+    }
 }
 
-}  // namespace
-PlaceholderScope::PlaceholderScope()
-    : saved_(std::exchange(fold_placeholder, false)) {}
-PlaceholderScope::~PlaceholderScope() { fold_placeholder = saved_; }
+} // namespace
+PlaceholderScope::PlaceholderScope() : m_Saved(std::exchange(g_FoldPlaceholder, false))
+{
+}
+PlaceholderScope::~PlaceholderScope()
+{
+    g_FoldPlaceholder = m_Saved;
+}
 // c5 slice 7 (D484): a const argument of a generic type's instance (`Buf<u8,
 // 4>`) is kept in the instance's args as a Named type spelled by its decimal
 // value (no type name starts with a digit or '-'), so names, link names and
 // lookups treat it like any other argument. The const parameter `name` in scope
 // (a generic type's own fields or an instance's), if any.
-const GenericParam* ConstParameter(const Program& program,
-                                   std::string_view name) {
-  const auto* params = ActiveTypeParameters(program);
-  if (!params) {
+auto ConstParameter(const Program& program, std::string_view name) -> const GenericParam*
+{
+    const auto* params = ActiveTypeParameters(program);
+    if (!params)
+    {
+        return nullptr;
+    }
+    for (const auto& p : *params)
+    {
+        if (p.m_ConstType && p.m_Name == name)
+        {
+            return &p;
+        }
+    }
     return nullptr;
-  }
-  for (const auto& p : *params) {
-    if (p.m_ConstType && p.m_Name == name) {
-      return &p;
-    }
-  }
-  return nullptr;
 }
-std::optional<Wide> FindCheckedIntConstant(Program& program, Unit& unit,
-                                           const std::string& name, Span span,
-                                           const LocalNames* locals,
-                                           const char* context,
-                                           bool require_found) {
-  Source* source_ptr = ActiveUnitSource(unit);
-  if (!source_ptr) {
-    return std::nullopt;
-  }
-  auto& source = *source_ptr;
-  const auto root = name.substr(0, name.find('.'));
-  if (locals && (*locals)(root)) {
-    if (!require_found) {
-      return std::nullopt;
-    }
-    RecordThreadStop(source, "E0102",
-                     std::string(context) + " name const items; '" + root +
-                         "' is a local binding",
-                     span);
-    return std::nullopt;
-  }
-  if (name.find('.') != std::string::npos) {
-    bool parameter = false;
-    EachNamedParameter(
-        ActiveTypeParameters(program), root,
-        [&](const GenericParam& p) { parameter = parameter || !p.m_ConstType; });
-    if (parameter) {
-      if (!require_found) {
+auto FindCheckedIntConstant(Program& program, Unit& unit, const std::string& name, Span span, const LocalNames* locals,
+                            const char* context, bool requireFound) -> std::optional<Wide>
+{
+    Source* sourcePtr = ActiveUnitSource(unit);
+    if (!sourcePtr)
+    {
         return std::nullopt;
-      }
-      RecordThreadStop(
-          source, "E0901",
-          "an associated constant '" + name +
-              "' as an array length in a generic body is not supported yet "
-              "(lengths fold before instances); use a concrete type's "
-              "constant, or a slice",
-          span);
-      return std::nullopt;
     }
-  }
-  Module* target = &unit.m_Module;
-  std::string member = name;
-  if (auto selected = FindModuleMember(program, unit, name)) {
-    target = selected->first;
-    member = selected->second;
-  } else if (name.find('.') != std::string::npos) {
-    if (!LookupConstantOrAbort(unit.m_Module, name)) {
-      if (!require_found) {
-        return std::nullopt;
-      }
-      RecordThreadStop(source, "E0110",
-                       std::string("unknown module qualification in ") +
-                           context + " '" + name + "'",
-                       span);
-      return std::nullopt;
-    }
-    // R4-11: a concrete conformance's `const S.N` is a module constant named
-    // "S.N".
-  }
-  if (const Constant* found = LookupConstantOrAbort(*target, member)) {
-    const Constant& constant = *found;
-    if (target != &unit.m_Module && !constant.m_PublicSymbol) {
-      RecordThreadStop(
-          source,
-          diagnostic_rules::with_subject(
-              source, "E0111",
-              "constant '" + name + "' is private to module " + target->m_Name,
-              span,
-              PrivateDeclaration{target->m_Name, constant.m_Name, constant.m_Span}));
-      return std::nullopt;
-    }
-    RequireVisibleMember(program, unit, *target, member, name, span);
-    if (HasThreadBail()) {
-      return std::nullopt;
-    }
-    if (constant.m_Poisoned) {
-      RecordThreadPoisoned();
-      return std::nullopt;
-    }
-    if (!constant.m_Expr->m_Constant) {
-      RecordThreadStop(
-          source, "E0102",
-          std::string(context) + " constant '" + name +
-              "' must be declared before use with an integer value",
-          span);
-      return std::nullopt;
-    }
-    if (!constant.m_Type.Integer()) {
-      RecordThreadStop(source, "E0102",
-                       std::string(context) + " constant '" + name +
-                           "' must have an integer type",
-                       span);
-      return std::nullopt;
-    }
-    for (const auto& u : program.m_Units) {
-      if (&u->m_Module == target && u->m_Source) {
-        Annotations::DeprecationInfo info;
-        if (Annotations::ParseLeadingDeprecation(u->m_Source->m_Text,
-                                                 constant.m_Span.m_Start,
-                                                 constant.m_Span.m_End, info)) {
-          EmitDeprecationWarning(program, unit, source, span, constant.m_Name,
-                                 info, &constant);
+    auto& source = *sourcePtr;
+    const auto k_Root = name.substr(0, name.find('.'));
+    if (locals && (*locals)(k_Root))
+    {
+        if (!requireFound)
+        {
+            return std::nullopt;
         }
-        break;
-      }
+        RecordThreadStop(source, "E0102",
+                         std::string(context) + " name const items; '" + k_Root + "' is a local binding", span);
+        return std::nullopt;
     }
-    return *constant.m_Expr->m_Constant;
-  }
-  if (require_found) {
-    RecordThreadStop(
-        source, MissingName(source, diagnostic_rules::unknown_constant, name,
-                            span,
-                            "unknown constant '" + name + "' in " + context,
-                            "resolve-constant"));
-  }
-  return std::nullopt;
+    if (name.find('.') != std::string::npos)
+    {
+        bool parameter = false;
+        EachNamedParameter(ActiveTypeParameters(program), k_Root,
+                           [&](const GenericParam& p)
+                           {
+                               parameter = parameter || !p.m_ConstType;
+                           });
+        if (parameter)
+        {
+            if (!requireFound)
+            {
+                return std::nullopt;
+            }
+            RecordThreadStop(source, "E0901",
+                             "an associated constant '" + name +
+                                 "' as an array length in a generic body is not supported yet "
+                                 "(lengths fold before instances); use a concrete type's "
+                                 "constant, or a slice",
+                             span);
+            return std::nullopt;
+        }
+    }
+    Module* target = &unit.m_Module;
+    std::string member = name;
+    if (auto selected = FindModuleMember(program, unit, name))
+    {
+        target = selected->first;
+        member = selected->second;
+    }
+    else if (name.find('.') != std::string::npos)
+    {
+        if (!LookupConstantOrAbort(unit.m_Module, name))
+        {
+            if (!requireFound)
+            {
+                return std::nullopt;
+            }
+            RecordThreadStop(source, "E0110",
+                             std::string("unknown module qualification in ") + context + " '" + name + "'", span);
+            return std::nullopt;
+        }
+        // R4-11: a concrete conformance's `const S.N` is a module constant named
+        // "S.N".
+    }
+    if (const Constant* found = LookupConstantOrAbort(*target, member))
+    {
+        const Constant& constant = *found;
+        if (target != &unit.m_Module && !constant.m_PublicSymbol)
+        {
+            RecordThreadStop(source,
+                             DiagnosticRules::with_subject(
+                                 source, "E0111", "constant '" + name + "' is private to module " + target->m_Name,
+                                 span, PrivateDeclaration{target->m_Name, constant.m_Name, constant.m_Span}));
+            return std::nullopt;
+        }
+        RequireVisibleMember(program, unit, *target, member, name, span);
+        if (HasThreadBail())
+        {
+            return std::nullopt;
+        }
+        if (constant.m_Poisoned)
+        {
+            RecordThreadPoisoned();
+            return std::nullopt;
+        }
+        if (!constant.m_Expr->m_Constant)
+        {
+            RecordThreadStop(source, "E0102",
+                             std::string(context) + " constant '" + name +
+                                 "' must be declared before use with an integer value",
+                             span);
+            return std::nullopt;
+        }
+        if (!constant.m_Type.Integer())
+        {
+            RecordThreadStop(source, "E0102",
+                             std::string(context) + " constant '" + name + "' must have an integer type", span);
+            return std::nullopt;
+        }
+        for (const auto& u : program.m_Units)
+        {
+            if (&u->m_Module == target && u->m_Source)
+            {
+                Annotations::DeprecationInfo info;
+                if (Annotations::ParseLeadingDeprecation(u->m_Source->m_Text, constant.m_Span.m_Start,
+                                                         constant.m_Span.m_End, info))
+                {
+                    EmitDeprecationWarning(program, unit, source, span, constant.m_Name, info, &constant);
+                }
+                break;
+            }
+        }
+        return *constant.m_Expr->m_Constant;
+    }
+    if (requireFound)
+    {
+        RecordThreadStop(source, MissingName(source, DiagnosticRules::unknown_constant, name, span,
+                                             "unknown constant '" + name + "' in " + context, "resolve-constant"));
+    }
+    return std::nullopt;
 }
-LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
-                          const LocalNames* locals) {
-  Source* source_ptr = ActiveUnitSource(unit);
-  if (!source_ptr) {
-    return {};
-  }
-  auto& source = *source_ptr;
-  auto invalid = [&](const std::string& what) {
-    RecordThreadStop(source, "E0501", "invalid array length arithmetic: " + what,
-                     e.m_Span);
-  };
-  const Wide limit = (Wide{1} << 64) - 1;
-  switch (e.m_Kind) {
-    case Expr::Kind::Integer: {
-      if (e.m_Literal == Expr::Literal::Text ||
-          e.m_Literal == Expr::Literal::Bytes ||
-          e.m_Literal == Expr::Literal::CText ||
-          e.m_Literal == Expr::Literal::WText ||
-          e.m_Literal == Expr::Literal::DirEntries) {
-        RecordThreadStop(
-            source, "E0102",
-            "an array length must be an integer, not a string literal", e.m_Span);
+auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalNames* locals) -> LengthFold
+{
+    Source* sourcePtr = ActiveUnitSource(unit);
+    if (!sourcePtr)
+    {
         return {};
-      }
-      // HX1.4: a char / byte literal is not a count (its scalar was folded as
-      // the length).
-      if (e.m_Literal == Expr::Literal::Char ||
-          e.m_Literal == Expr::Literal::Byte) {
-        RecordThreadStop(
-            source, "E0102",
-            "an array length must be an integer, not a character literal",
-            e.m_Span);
-        return {};
-      }
-      const auto& text = e.m_Text;
-      unsigned base = 10;
-      size_t at = 0;
-      if (text.starts_with("0x") || text.starts_with("0b")) {
-        base = text[1] == 'x' ? 16 : 2;
-        at = 2;
-      }
-      if (at == text.size()) {
-        RecordThreadStop(source, "E0003", "integer literal requires digits",
-                         e.m_Span);
-        return {};
-      }
-      Wide value = 0;
-      bool previous_digit = false;
-      for (; at < text.size(); ++at) {
-        const char c = text[at];
-        if (c == '_') {
-          if (!previous_digit || at + 1 == text.size()) {
-            RecordThreadStop(source, "E0003",
-                             "numeric separators must occur between digits",
-                             e.m_Span);
+    }
+    auto& source = *sourcePtr;
+    auto invalid = [&](const std::string& what)
+    {
+        RecordThreadStop(source, "E0501", "invalid array length arithmetic: " + what, e.m_Span);
+    };
+    const Wide k_Limit = (Wide{1} << 64) - 1;
+    switch (e.m_Kind)
+    {
+    case Expr::Kind::Integer:
+    {
+        if (e.m_Literal == Expr::Literal::Text || e.m_Literal == Expr::Literal::Bytes ||
+            e.m_Literal == Expr::Literal::CText || e.m_Literal == Expr::Literal::WText ||
+            e.m_Literal == Expr::Literal::DirEntries)
+        {
+            RecordThreadStop(source, "E0102", "an array length must be an integer, not a string literal", e.m_Span);
             return {};
-          }
-          previous_digit = false;
-          continue;
         }
-        const unsigned digit =
-            c >= '0' && c <= '9'   ? static_cast<unsigned>(c - '0')
-            : c >= 'a' && c <= 'f' ? static_cast<unsigned>(c - 'a' + 10)
-            : c >= 'A' && c <= 'F' ? static_cast<unsigned>(c - 'A' + 10)
-                                   : 99;
-        if (digit >= base) {
-          RecordThreadStop(source, "E0003", "invalid array length literal",
-                           e.m_Span);
-          return {};
+        // HX1.4: a char / byte literal is not a count (its scalar was folded as
+        // the length).
+        if (e.m_Literal == Expr::Literal::Char || e.m_Literal == Expr::Literal::Byte)
+        {
+            RecordThreadStop(source, "E0102", "an array length must be an integer, not a character literal", e.m_Span);
+            return {};
         }
-        value = value * base + digit;
-        if (value > limit) {
-          invalid("literal exceeds 2^64 - 1");
-          return {};
+        const auto& text = e.m_Text;
+        unsigned base = 10;
+        size_t at = 0;
+        if (text.starts_with("0x") || text.starts_with("0b"))
+        {
+            base = text[1] == 'x' ? 16 : 2;
+            at = 2;
         }
-        previous_digit = true;
-      }
-      return {value, nullptr};
-    }
-    case Expr::Kind::Name: {
-      if (const auto* p = ConstParameter(program, e.m_Text)) {
-        // D484: an instance's const argument; the template's own field check (a
-        // parametric leaf) folds a placeholder 1 so `T[N]` checks its element
-        // type once.
-        if (!IsConstArgument(p->m_Type)) {
-          fold_placeholder = true;
-          return {1, MakeLengthName(p->m_Name, e.m_Span)};
+        if (at == text.size())
+        {
+            RecordThreadStop(source, "E0003", "integer literal requires digits", e.m_Span);
+            return {};
         }
-        const Wide value = const_argument_value(p->m_Type);
-        if (value < 0) {
-          invalid("const parameter '" + e.m_Text + "' is negative");
-          return {};
+        Wide value = 0;
+        bool previousDigit = false;
+        for (; at < text.size(); ++at)
+        {
+            const char k_C = text[at];
+            if (k_C == '_')
+            {
+                if (!previousDigit || at + 1 == text.size())
+                {
+                    RecordThreadStop(source, "E0003", "numeric separators must occur between digits", e.m_Span);
+                    return {};
+                }
+                previousDigit = false;
+                continue;
+            }
+            const unsigned k_Digit = k_C >= '0' && k_C <= '9'   ? static_cast<unsigned>(k_C - '0')
+                                     : k_C >= 'a' && k_C <= 'f' ? static_cast<unsigned>(k_C - 'a' + 10)
+                                     : k_C >= 'A' && k_C <= 'F' ? static_cast<unsigned>(k_C - 'A' + 10)
+                                                                : 99;
+            if (k_Digit >= base)
+            {
+                RecordThreadStop(source, "E0003", "invalid array length literal", e.m_Span);
+                return {};
+            }
+            value = value * base + k_Digit;
+            if (value > k_Limit)
+            {
+                invalid("literal exceeds 2^64 - 1");
+                return {};
+            }
+            previousDigit = true;
         }
         return {value, nullptr};
-      }
-      const auto found = FindCheckedIntConstant(program, unit, e.m_Text, e.m_Span,
-                                                locals, "array length", true);
-      if (HasThreadBail() || !found) {
-        return {};
-      }
-      const Wide value = *found;
-      if (value < 0) {
-        invalid("constant '" + e.m_Text + "' is negative");
-        return {};
-      }
-      return {value, nullptr};
+    }
+    case Expr::Kind::Name:
+    {
+        if (const auto* p = ConstParameter(program, e.m_Text))
+        {
+            // D484: an instance's const argument; the template's own field check (a
+            // parametric leaf) folds a placeholder 1 so `T[N]` checks its element
+            // type once.
+            if (!IsConstArgument(p->m_Type))
+            {
+                g_FoldPlaceholder = true;
+                return {1, MakeLengthName(p->m_Name, e.m_Span)};
+            }
+            const Wide k_Value = ConstArgumentValue(p->m_Type);
+            if (k_Value < 0)
+            {
+                invalid("const parameter '" + e.m_Text + "' is negative");
+                return {};
+            }
+            return {k_Value, nullptr};
+        }
+        const auto k_Found = FindCheckedIntConstant(program, unit, e.m_Text, e.m_Span, locals, "array length", true);
+        if (HasThreadBail() || !k_Found)
+        {
+            return {};
+        }
+        const Wide k_Value = *k_Found;
+        if (k_Value < 0)
+        {
+            invalid("constant '" + e.m_Text + "' is negative");
+            return {};
+        }
+        return {k_Value, nullptr};
     }
     case Expr::Kind::Unary:
-      if (e.m_Text == "-") {
-        const bool outer = std::exchange(fold_placeholder, false);
-        LengthFold child = FoldLengthNode(program, unit, *e.m_Args[0], locals);
-        const bool parametric = fold_placeholder;
-        fold_placeholder = outer || parametric;
-        if (HasThreadBail()) {
-          return {};
+        if (e.m_Text == "-")
+        {
+            const bool k_Outer = std::exchange(g_FoldPlaceholder, false);
+            LengthFold child = FoldLengthNode(program, unit, *e.m_Args[0], locals);
+            const bool k_Parametric = g_FoldPlaceholder;
+            g_FoldPlaceholder = k_Outer || k_Parametric;
+            if (HasThreadBail())
+            {
+                return {};
+            }
+            if (child.m_Expr)
+            {
+                return {0, MakeLengthUnary("-", std::move(child.m_Expr), e.m_Span)};
+            }
+            if (child.m_Value != 0 && !k_Parametric)
+            {
+                invalid("negative result");
+                return {};
+            }
+            return {0, nullptr};
         }
-        if (child.expr) {
-          return {0, MakeLengthUnary("-", std::move(child.expr), e.m_Span)};
-        }
-        if (child.value != 0 && !parametric) {
-          invalid("negative result");
-          return {};
-        }
-        return {0, nullptr};
-      }
-      break;
-    case Expr::Kind::Binary: {
-      const auto& op = e.m_Text;
-      if (op != "+" && op != "-" && op != "*" && op != "/") {
         break;
-      }
-      const bool outer = std::exchange(fold_placeholder, false);
-      LengthFold a = FoldLengthNode(program, unit, *e.m_Args[0], locals);
-      if (HasThreadBail()) {
-        fold_placeholder = outer;
-        return {};
-      }
-      LengthFold b = FoldLengthNode(program, unit, *e.m_Args[1], locals);
-      const bool parametric = fold_placeholder;
-      fold_placeholder = outer || parametric;
-      if (HasThreadBail()) {
-        return {};
-      }
-      if (a.expr || b.expr) {
-        auto lhs = a.expr ? std::move(a.expr)
-                          : MakeLengthInt(a.value, e.m_Args[0]->m_Span);
-        auto rhs = b.expr ? std::move(b.expr)
-                          : MakeLengthInt(b.value, e.m_Args[1]->m_Span);
-        return {1,
-                MakeLengthBinary(op, std::move(lhs), std::move(rhs), e.m_Span)};
-      }
-      if (parametric) {
-        return {1, nullptr};
-      }
-      return {EvalLengthBinary(a.value, b.value, op, invalid), nullptr};
+    case Expr::Kind::Binary:
+    {
+        const auto& op = e.m_Text;
+        if (op != "+" && op != "-" && op != "*" && op != "/")
+        {
+            break;
+        }
+        const bool k_Outer = std::exchange(g_FoldPlaceholder, false);
+        LengthFold a = FoldLengthNode(program, unit, *e.m_Args[0], locals);
+        if (HasThreadBail())
+        {
+            g_FoldPlaceholder = k_Outer;
+            return {};
+        }
+        LengthFold b = FoldLengthNode(program, unit, *e.m_Args[1], locals);
+        const bool k_Parametric = g_FoldPlaceholder;
+        g_FoldPlaceholder = k_Outer || k_Parametric;
+        if (HasThreadBail())
+        {
+            return {};
+        }
+        if (a.m_Expr || b.m_Expr)
+        {
+            auto lhs = a.m_Expr ? std::move(a.m_Expr) : MakeLengthInt(a.m_Value, e.m_Args[0]->m_Span);
+            auto rhs = b.m_Expr ? std::move(b.m_Expr) : MakeLengthInt(b.m_Value, e.m_Args[1]->m_Span);
+            return {1, MakeLengthBinary(op, std::move(lhs), std::move(rhs), e.m_Span)};
+        }
+        if (k_Parametric)
+        {
+            return {1, nullptr};
+        }
+        return {EvalLengthBinary(a.m_Value, b.m_Value, op, invalid), nullptr};
     }
     case Expr::Kind::Call:
-      if (const auto query = LayoutQueryName(program, unit, e)) {
-        // D671: struct fields and signatures resolve in these phases, so no
-        // layout yet.
-        if (program.m_CheckingPhase == Program::k_PhaseConstants ||
-            program.m_CheckingPhase == Program::k_PhaseSignatures) {
-          RecordThreadStop(
-              source, "E0901",
-              "memory::" + *query +
-                  " in a struct field or signature array length is not "
-                  "implemented (fields resolve before layouts); use it in a "
-                  "body or a const item",
-              e.m_Span);
-          return {};
+        if (const auto k_Query = LayoutQueryName(program, unit, e))
+        {
+            // D671: struct fields and signatures resolve in these phases, so no
+            // layout yet.
+            if (program.m_CheckingPhase == Program::k_PhaseConstants ||
+                program.m_CheckingPhase == Program::k_PhaseSignatures)
+            {
+                RecordThreadStop(source, "E0901",
+                                 "memory::" + *k_Query +
+                                     " in a struct field or signature array length is not "
+                                     "implemented (fields resolve before layouts); use it in a "
+                                     "body or a const item",
+                                 e.m_Span);
+                return {};
+            }
+            if (const auto* code = BuiltinArgumentError(e, 1))
+            {
+                RecordThreadStop(source, code, "memory::" + *k_Query + " takes one type argument", e.m_Span);
+                return {};
+            }
+            const Type k_T = ResolveType(program, unit, (*e.m_TypeArgs)[0].m_Type, (*e.m_TypeArgs)[0].m_Span, locals);
+            if (HasThreadBail())
+            {
+                return {};
+            }
+            if (*k_Query == "offset_of")
+            {
+                const uint64_t k_Offset = OffsetPath(program, unit, k_T, e);
+                if (HasThreadBail())
+                {
+                    return {};
+                }
+                return {Wide(k_Offset), nullptr};
+            }
+            if (!e.m_Args.empty())
+            {
+                RecordThreadStop(source, "E0127", "memory::" + *k_Query + "<T>() takes no arguments", e.m_Span);
+                return {};
+            }
+            Lowering::IrTypes types;
+            std::set<std::string> open;
+            const auto k_Laid = CheckedIrShape(types, program, k_T, open);
+            if (!k_Laid)
+            {
+                RecordThreadStop(source, "E0102",
+                                 "memory::" + *k_Query + "<" + DisplayDiagnosticType(program, k_T) +
+                                     ">() is not a constant here (a sized, concrete "
+                                     "type is needed)",
+                                 e.m_Span);
+                return {};
+            }
+            return {Wide(*k_Query == "size_of" ? types.alloc_size(*k_Laid) : types.alignment(*k_Laid)), nullptr};
         }
-        if (const auto* code = BuiltinArgumentError(e, 1)) {
-          RecordThreadStop(source, code,
-                           "memory::" + *query + " takes one type argument",
-                           e.m_Span);
-          return {};
+        if (const Function* f = ReadyConstFn(program, unit, e.m_Text))
+        {
+            if (const auto k_Info = FindDeprecation(f->m_Annotations))
+            {
+                EmitDeprecationWarning(program, unit, source, e.m_Span, f->m_Name, *k_Info, f);
+            }
+            // L-7 slice 3: a const fn whose body is checked runs here (body-local
+            // types).
+            if (e.m_Args.size() != f->m_Parameters.size())
+            {
+                RecordThreadStop(source, "E0102",
+                                 "const fn '" + f->m_Name + "' takes " + std::to_string(f->m_Parameters.size()) +
+                                     " arguments",
+                                 e.m_Span);
+                return {};
+            }
+            std::vector<Wide> values;
+            values.reserve(e.m_Args.size());
+            for (const auto& arg : e.m_Args)
+            {
+                LengthFold folded = FoldLengthNode(program, unit, *arg, locals);
+                if (HasThreadBail())
+                {
+                    return {};
+                }
+                if (folded.m_Expr)
+                {
+                    RecordThreadStop(source, "E0901",
+                                     "const fn calls in array lengths cannot depend on a const "
+                                     "generic parameter yet",
+                                     arg->m_Span);
+                    return {};
+                }
+                values.push_back(folded.m_Value);
+            }
+            // L-7 slice 6 review: a generic const fn (`u8[stride_of<T>()]`) runs
+            // per instance with the same template-keyed resolver and hooks as const
+            // items.
+            std::vector<Type> typeArgs;
+            const size_t k_Written = e.m_TypeArgs ? e.m_TypeArgs->size() : 0;
+            if (k_Written != f->m_Generics.size())
+            {
+                RecordThreadStop(source, "E0102",
+                                 "const fn '" + f->m_Name + "' takes " + std::to_string(f->m_Generics.size()) +
+                                     " type argument" + (f->m_Generics.size() == 1 ? "" : "s") + ", got " +
+                                     std::to_string(k_Written),
+                                 e.m_Span);
+                return {};
+            }
+            for (size_t i = 0; i < k_Written; ++i)
+            {
+                const auto& arg = (*e.m_TypeArgs)[i];
+                if (arg.m_Value)
+                {
+                    RecordThreadStop(source, "E0102", "const fn '" + f->m_Name + "' takes types, not values",
+                                     arg.m_Span);
+                    return {};
+                }
+                auto resolved = ResolveType(program, unit, arg.m_Type, arg.m_Span, locals);
+                if (HasThreadBail())
+                {
+                    return {};
+                }
+                typeArgs.push_back(std::move(resolved));
+            }
+            Lowering::IrTypes types;
+            const auto k_Hooks = ConstGenericsOf(program, types, unit.m_Module.m_Name);
+            const auto k_Outcome = ConstEval::call(
+                *f, values,
+                [&](const Expr& call)
+                {
+                    return ConstCalleeOf(program, call, false);
+                },
+                &k_Hooks, std::move(typeArgs));
+            if (!k_Outcome.value)
+            {
+                RecordThreadStop(source, "E0835", "array length: " + k_Outcome.error, e.m_Span);
+                return {};
+            }
+            return {*k_Outcome.value, nullptr};
         }
-        const Type t = ResolveType(program, unit, (*e.m_TypeArgs)[0].m_Type,
-                                   (*e.m_TypeArgs)[0].m_Span, locals);
-        if (HasThreadBail()) {
-          return {};
-        }
-        if (*query == "offset_of") {
-          const uint64_t offset = OffsetPath(program, unit, t, e);
-          if (HasThreadBail()) {
-            return {};
-          }
-          return {Wide(offset), nullptr};
-        }
-        if (!e.m_Args.empty()) {
-          RecordThreadStop(source, "E0127",
-                           "memory::" + *query + "<T>() takes no arguments",
-                           e.m_Span);
-          return {};
-        }
-        lowering::IrTypes types;
-        std::set<std::string> open;
-        const auto laid = CheckedIrShape(types, program, t, open);
-        if (!laid) {
-          RecordThreadStop(source, "E0102",
-                           "memory::" + *query + "<" +
-                               DisplayDiagnosticType(program, t) +
-                               ">() is not a constant here (a sized, concrete "
-                               "type is needed)",
-                           e.m_Span);
-          return {};
-        }
-        return {Wide(*query == "size_of" ? types.alloc_size(*laid)
-                                         : types.alignment(*laid)),
-                nullptr};
-      }
-      if (const Function* f = ReadyConstFn(program, unit, e.m_Text)) {
-        if (const auto info = FindDeprecation(f->m_Annotations)) {
-          EmitDeprecationWarning(program, unit, source, e.m_Span, f->m_Name, *info,
-                                 f);
-        }
-        // L-7 slice 3: a const fn whose body is checked runs here (body-local
-        // types).
-        if (e.m_Args.size() != f->m_Parameters.size()) {
-          RecordThreadStop(source, "E0102",
-                           "const fn '" + f->m_Name + "' takes " +
-                               std::to_string(f->m_Parameters.size()) +
-                               " arguments",
-                           e.m_Span);
-          return {};
-        }
-        std::vector<Wide> values;
-        values.reserve(e.m_Args.size());
-        for (const auto& arg : e.m_Args) {
-          LengthFold folded = FoldLengthNode(program, unit, *arg, locals);
-          if (HasThreadBail()) {
-            return {};
-          }
-          if (folded.expr) {
-            RecordThreadStop(
-                source, "E0901",
-                "const fn calls in array lengths cannot depend on a const "
-                "generic parameter yet",
-                arg->m_Span);
-            return {};
-          }
-          values.push_back(folded.value);
-        }
-        // L-7 slice 6 review: a generic const fn (`u8[stride_of<T>()]`) runs
-        // per instance with the same template-keyed resolver and hooks as const
-        // items.
-        std::vector<Type> type_args;
-        const size_t written = e.m_TypeArgs ? e.m_TypeArgs->size() : 0;
-        if (written != f->m_Generics.size()) {
-          RecordThreadStop(source, "E0102",
-                           "const fn '" + f->m_Name + "' takes " +
-                               std::to_string(f->m_Generics.size()) +
-                               " type argument" +
-                               (f->m_Generics.size() == 1 ? "" : "s") + ", got " +
-                               std::to_string(written),
-                           e.m_Span);
-          return {};
-        }
-        for (size_t i = 0; i < written; ++i) {
-          const auto& arg = (*e.m_TypeArgs)[i];
-          if (arg.m_Value) {
-            RecordThreadStop(
-                source, "E0102",
-                "const fn '" + f->m_Name + "' takes types, not values", arg.m_Span);
-            return {};
-          }
-          auto resolved = ResolveType(program, unit, arg.m_Type, arg.m_Span, locals);
-          if (HasThreadBail()) {
-            return {};
-          }
-          type_args.push_back(std::move(resolved));
-        }
-        lowering::IrTypes types;
-        const auto hooks = ConstGenericsOf(program, types, unit.m_Module.m_Name);
-        const auto outcome = const_eval::call(
-            *f, values,
-            [&](const Expr& call) {
-              return const_callee_of(program, call, false);
-            },
-            &hooks, std::move(type_args));
-        if (!outcome.value) {
-          RecordThreadStop(source, "E0835", "array length: " + outcome.error,
-                           e.m_Span);
-          return {};
-        }
-        return {*outcome.value, nullptr};
-      }
-      [[fallthrough]];
+        [[fallthrough]];
     case Expr::Kind::MethodCall:
-      RecordThreadStop(
-          source, "E0901",
-          "array lengths call only a `const fn` whose body is checked "
-          "(a body-local "
-          "type); this call cannot run at compile time",
-          e.m_Span);
-      return {};
+        RecordThreadStop(source, "E0901",
+                         "array lengths call only a `const fn` whose body is checked "
+                         "(a body-local "
+                         "type); this call cannot run at compile time",
+                         e.m_Span);
+        return {};
     default:
-      break;
-  }
-  RecordThreadStop(
-      source, "E0102",
-      "array length must be a constant expression of integer literals, "
-      "const names and "
-      "+ - * /",
-      e.m_Span);
-  return {};
-}
-Wide FoldLengthValue(Program& program, Unit& unit, const Expr& e,
-                     const LocalNames* locals) {
-  return FoldLengthNode(program, unit, e, locals).value;
-}
-uint64_t FoldLength(Program& program, Unit& unit, const Expr& e,
-                    const LocalNames* locals) {
-  const PlaceholderScope placeholder_scope;
-  const Wide value = FoldLengthValue(program, unit, e, locals);
-  if (HasThreadBail()) {
-    return 0;
-  }
-  // Representation bound: lowering indexes and counts elements in i64.
-  if (value > Wide{INT64_MAX}) {
-    if (Source* err_src = ActiveUnitSource(unit)) {
-      RecordThreadStop(
-          *err_src, "E0002",
-          "array length exceeds 2^63 - 1 elements (64-bit signed index)",
-          e.m_Span);
+        break;
     }
-    return 0;
-  }
-  return static_cast<uint64_t>(value);
+    RecordThreadStop(source, "E0102",
+                     "array length must be a constant expression of integer literals, "
+                     "const names and "
+                     "+ - * /",
+                     e.m_Span);
+    return {};
 }
-Type ResolveArrayType(Program& program, Unit& unit, Type element,
-                      const Expr& length_expr, const LocalNames* locals) {
-  const PlaceholderScope placeholder_scope;
-  LengthFold folded = [&] {
-    AstArenaPauseGuard pause;
-    return FoldLengthNode(program, unit, length_expr, locals);
-  }();
-  if (HasThreadBail()) {
-    return Type{};
-  }
-  if (folded.expr) {
-    std::shared_ptr<const Expr> shared_expr =
-        ToSharedExpr(std::move(folded.expr));
-    Type made =
-        Type::Array(std::move(element), 1, canonical_length_text(*shared_expr));
-    made.m_LengthExpr = std::move(shared_expr);
-    return made;
-  }
-  if (folded.value > Wide{INT64_MAX}) {
-    if (Source* err_src = ActiveUnitSource(unit)) {
-      RecordThreadStop(
-          *err_src, "E0002",
-          "array length exceeds 2^63 - 1 elements (64-bit signed index)",
-          length_expr.m_Span);
+auto FoldLengthValue(Program& program, Unit& unit, const Expr& e, const LocalNames* locals) -> Wide
+{
+    return FoldLengthNode(program, unit, e, locals).m_Value;
+}
+auto FoldLength(Program& program, Unit& unit, const Expr& e, const LocalNames* locals) -> uint64_t
+{
+    const PlaceholderScope k_PlaceholderScope;
+    const Wide k_Value = FoldLengthValue(program, unit, e, locals);
+    if (HasThreadBail())
+    {
+        return 0;
     }
-    return Type{};
-  }
-  return Type::Array(std::move(element), static_cast<uint64_t>(folded.value));
+    // Representation bound: lowering indexes and counts elements in i64.
+    if (k_Value > Wide{INT64_MAX})
+    {
+        if (Source* errSrc = ActiveUnitSource(unit))
+        {
+            RecordThreadStop(*errSrc, "E0002", "array length exceeds 2^63 - 1 elements (64-bit signed index)",
+                             e.m_Span);
+        }
+        return 0;
+    }
+    return static_cast<uint64_t>(k_Value);
 }
-Wide const_argument_value(const Type& t) {
-  const std::string text = t.m_Name.Str();
-  const bool negative = text[0] == '-';
-  Wide value = 0;
-  for (size_t i = negative ? 1 : 0; i < text.size(); ++i) {
-    value = value * 10 + (text[i] - '0');
-  }
-  return negative ? -value : value;
+auto ResolveArrayType(Program& program, Unit& unit, Type element, const Expr& lengthExpr, const LocalNames* locals)
+    -> Type
+{
+    const PlaceholderScope k_PlaceholderScope;
+    LengthFold folded = [&]
+    {
+        AstArenaPauseGuard pause;
+        return FoldLengthNode(program, unit, lengthExpr, locals);
+    }();
+    if (HasThreadBail())
+    {
+        return Type{};
+    }
+    if (folded.m_Expr)
+    {
+        std::shared_ptr<const Expr> sharedExpr = ToSharedExpr(std::move(folded.m_Expr));
+        Type made = Type::Array(std::move(element), 1, CanonicalLengthText(*sharedExpr));
+        made.m_LengthExpr = std::move(sharedExpr);
+        return made;
+    }
+    if (folded.m_Value > Wide{INT64_MAX})
+    {
+        if (Source* errSrc = ActiveUnitSource(unit))
+        {
+            RecordThreadStop(*errSrc, "E0002", "array length exceeds 2^63 - 1 elements (64-bit signed index)",
+                             lengthExpr.m_Span);
+        }
+        return Type{};
+    }
+    return Type::Array(std::move(element), static_cast<uint64_t>(folded.m_Value));
 }
-std::string const_argument_text(Wide value) {
-  const bool negative = value < 0;
-  if (negative) {
-    value = -value;
-  }
-  std::string digits;
-  do {
-    digits.insert(digits.begin(),
-                  static_cast<char>('0' + static_cast<int>(value % 10)));
-    value /= 10;
-  } while (value != 0);
-  return negative ? "-" + digits : digits;
+auto ConstArgumentValue(const Type& t) -> Wide
+{
+    const std::string k_Text = t.m_Name.Str();
+    const bool k_Negative = k_Text[0] == '-';
+    Wide value = 0;
+    for (size_t i = k_Negative ? 1 : 0; i < k_Text.size(); ++i)
+    {
+        value = value * 10 + (k_Text[i] - '0');
+    }
+    return k_Negative ? -value : value;
 }
-std::string canonical_length_text(const Expr& expr) {
-  switch (expr.m_Kind) {
+auto ConstArgumentText(Wide value) -> std::string
+{
+    const bool k_Negative = value < 0;
+    if (k_Negative)
+    {
+        value = -value;
+    }
+    std::string digits;
+    do
+    {
+        digits.insert(digits.begin(), static_cast<char>('0' + static_cast<int>(value % 10)));
+        value /= 10;
+    } while (value != 0);
+    return k_Negative ? "-" + digits : digits;
+}
+auto CanonicalLengthText(const Expr& expr) -> std::string
+{
+    switch (expr.m_Kind)
+    {
     case Expr::Kind::Integer:
-      return expr.m_Constant ? const_argument_text(*expr.m_Constant) : expr.m_Text;
+        return expr.m_Constant ? ConstArgumentText(*expr.m_Constant) : expr.m_Text;
     case Expr::Kind::Name:
-      return expr.m_Text;
+        return expr.m_Text;
     case Expr::Kind::Unary:
-      return "(" + expr.m_Text + canonical_length_text(*expr.m_Args[0]) + ")";
+        return "(" + expr.m_Text + CanonicalLengthText(*expr.m_Args[0]) + ")";
     case Expr::Kind::Binary:
-      return "(" + canonical_length_text(*expr.m_Args[0]) + " " + expr.m_Text +
-             " " + canonical_length_text(*expr.m_Args[1]) + ")";
+        return "(" + CanonicalLengthText(*expr.m_Args[0]) + " " + expr.m_Text + " " +
+               CanonicalLengthText(*expr.m_Args[1]) + ")";
     default:
-      return expr.m_Text;
-  }
-}
-Type rebuild_array_type(Type element, const Type& template_array) {
-  if (!template_array.m_LengthExpr) {
-    return Type::Array(std::move(element), template_array.m_Length,
-                       template_array.m_LengthText);
-  }
-  Type made = Type::Array(std::move(element), 1,
-                          canonical_length_text(*template_array.m_LengthExpr));
-  made.m_LengthExpr = template_array.m_LengthExpr;
-  return made;
-}
-Type substitute_array_length(
-    const Program& program, Type element, const Type& array_type,
-    const std::function<const Type*(std::string_view)>& lookup, Source* source,
-    Span span) {
-  if (!array_type.m_LengthExpr) {
-    return Type::Array(std::move(element), array_type.m_Length,
-                       array_type.m_LengthText);
-  }
-  Source* err_source =
-      source ? source
-             : (!program.m_Units.empty() ? program.m_Units[0]->m_Source : nullptr);
-  const Span use_span =
-      (span.m_Start != 0 || span.m_End != 0) ? span : array_type.m_LengthExpr->m_Span;
-  LengthFold folded = [&] {
-    AstArenaPauseGuard pause;
-    return SubstituteLengthNode(*array_type.m_LengthExpr, lookup, err_source);
-  }();
-  if (HasThreadBail()) {
-    return Type{};
-  }
-  if (folded.expr) {
-    std::shared_ptr<const Expr> shared_expr =
-        ToSharedExpr(std::move(folded.expr));
-    Type made =
-        Type::Array(std::move(element), 1, canonical_length_text(*shared_expr));
-    made.m_LengthExpr = std::move(shared_expr);
-    return made;
-  }
-  if (folded.value > Wide{INT64_MAX}) {
-    const std::string msg =
-        "array length exceeds 2^63 - 1 elements (64-bit signed index)";
-    if (err_source) {
-      RecordThreadStop(*err_source, "E0002", msg, use_span);
-      return Type{};
+        return expr.m_Text;
     }
-    std::fprintf(stderr, "internal error: %s\n", msg.c_str());
-    std::fflush(stderr);
-    std::abort();
-  }
-  return Type::Array(std::move(element), static_cast<uint64_t>(folded.value));
+}
+auto RebuildArrayType(Type element, const Type& templateArray) -> Type
+{
+    if (!templateArray.m_LengthExpr)
+    {
+        return Type::Array(std::move(element), templateArray.m_Length, templateArray.m_LengthText);
+    }
+    Type made = Type::Array(std::move(element), 1, CanonicalLengthText(*templateArray.m_LengthExpr));
+    made.m_LengthExpr = templateArray.m_LengthExpr;
+    return made;
+}
+auto SubstituteArrayLength(const Program& program, Type element, const Type& arrayType,
+                           const std::function<const Type*(std::string_view)>& lookup, Source* source, Span span)
+    -> Type
+{
+    if (!arrayType.m_LengthExpr)
+    {
+        return Type::Array(std::move(element), arrayType.m_Length, arrayType.m_LengthText);
+    }
+    Source* errSource = source ? source : (!program.m_Units.empty() ? program.m_Units[0]->m_Source : nullptr);
+    const Span k_UseSpan = (span.m_Start != 0 || span.m_End != 0) ? span : arrayType.m_LengthExpr->m_Span;
+    LengthFold folded = [&]
+    {
+        AstArenaPauseGuard pause;
+        return SubstituteLengthNode(*arrayType.m_LengthExpr, lookup, errSource);
+    }();
+    if (HasThreadBail())
+    {
+        return Type{};
+    }
+    if (folded.m_Expr)
+    {
+        std::shared_ptr<const Expr> sharedExpr = ToSharedExpr(std::move(folded.m_Expr));
+        Type made = Type::Array(std::move(element), 1, CanonicalLengthText(*sharedExpr));
+        made.m_LengthExpr = std::move(sharedExpr);
+        return made;
+    }
+    if (folded.m_Value > Wide{INT64_MAX})
+    {
+        const std::string k_Msg = "array length exceeds 2^63 - 1 elements (64-bit signed index)";
+        if (errSource)
+        {
+            RecordThreadStop(*errSource, "E0002", k_Msg, k_UseSpan);
+            return Type{};
+        }
+        std::fprintf(stderr, "internal error: %s\n", k_Msg.c_str());
+        std::fflush(stderr);
+        std::abort();
+    }
+    return Type::Array(std::move(element), static_cast<uint64_t>(folded.m_Value));
 }
 
-}  // namespace Agni
+} // namespace Agni

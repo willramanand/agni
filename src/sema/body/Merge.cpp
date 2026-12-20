@@ -19,152 +19,182 @@
 #include "sema/body/Result.hpp"
 #include "source/SourceFile.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
-void SortBodyResults(std::vector<BodyResult>& results) {
-  std::stable_sort(
-      results.begin(), results.end(),
-      [](const BodyResult& a, const BodyResult& b) { return a.key < b.key; });
-  for (auto& r : results) {
-    std::stable_sort(r.diagnostics.begin(), r.diagnostics.end(),
-                     [](const Diagnostic& a, const Diagnostic& b) {
-                       return a.m_Sequence < b.m_Sequence;
+namespace
+{
+void SortBodyResults(std::vector<BodyResult>& results)
+{
+    std::stable_sort(results.begin(), results.end(),
+                     [](const BodyResult& a, const BodyResult& b)
+                     {
+                         return a.m_Key < b.m_Key;
                      });
-    std::stable_sort(r.warnings.begin(), r.warnings.end(),
-                     [](const Diagnostic& a, const Diagnostic& b) {
-                       return a.m_Sequence < b.m_Sequence;
-                     });
-  }
+    for (auto& r : results)
+    {
+        std::stable_sort(r.m_Diagnostics.begin(), r.m_Diagnostics.end(),
+                         [](const Diagnostic& a, const Diagnostic& b)
+                         {
+                             return a.m_Sequence < b.m_Sequence;
+                         });
+        std::stable_sort(r.m_Warnings.begin(), r.m_Warnings.end(),
+                         [](const Diagnostic& a, const Diagnostic& b)
+                         {
+                             return a.m_Sequence < b.m_Sequence;
+                         });
+    }
 }
 
-std::string CanonicalInstanceRequestId(const DeferredInstanceRequest& req) {
-  return std::to_string(static_cast<unsigned>(req.kind)) + ":" +
-         req.canonical_key;
+auto CanonicalInstanceRequestId(const DeferredInstanceRequest& req) -> std::string
+{
+    return std::to_string(static_cast<unsigned>(req.m_Kind)) + ":" + req.m_CanonicalKey;
 }
-}  // namespace
+} // namespace
 
-BodyMergeStats MergeBodyResults(
-    Program& program, std::vector<BodyResult>& results,
-    const std::function<void(
-        const BodyResult&, const DeferredInstanceRequest&)>& on_unique_instance,
-    const std::function<void(const BodyResult&)>& on_unit_effects) {
-  SortBodyResults(results);
+auto MergeBodyResults(Program& program, std::vector<BodyResult>& results,
+                      const std::function<void(const BodyResult&, const DeferredInstanceRequest&)>& onUniqueInstance,
+                      const std::function<void(const BodyResult&)>& onUnitEffects) -> BodyMergeStats
+{
+    SortBodyResults(results);
 
-  uint64_t next_diag_seq = 0;
-  uint64_t next_warn_seq = 0;
-  for (const auto& u : program.m_Units) {
-    if (!u || !u->m_Source) {
-      continue;
-    }
-    for (const auto& d : u->m_Source->m_Diagnostics) {
-      next_diag_seq = std::max(next_diag_seq, d.m_Sequence);
-    }
-    for (const auto& w : u->m_Source->m_Warnings) {
-      next_warn_seq = std::max(next_warn_seq, w.m_Sequence);
-    }
-  }
-
-  std::unordered_set<std::string> seen_instances;
-  BodyMergeStats stats{};
-
-  for (auto& r : results) {
-    ++stats.tasks_merged;
-    if (r.stopped) {
-      ++stats.stopped_count;
-    }
-    if (r.symbol_budget_exhausted) {
-      ++stats.symbol_overflow_count;
-    }
-    stats.telemetry.bodies_checked += r.telemetry.bodies_checked;
-    stats.telemetry.borrow_runs += r.telemetry.borrow_runs;
-    stats.telemetry.borrow_work += r.telemetry.borrow_work;
-    stats.telemetry.instances_requested += r.telemetry.instances_requested;
-    stats.effects_merged += r.effects.size();
-
-    Source* unit_source = (r.key.unit_index < program.m_Units.size() &&
-                           program.m_Units[r.key.unit_index])
-                              ? program.m_Units[r.key.unit_index]->m_Source
-                              : nullptr;
-    if (unit_source) {
-      for (auto& d : r.diagnostics) {
-        d.m_Sequence = ++next_diag_seq;
-        unit_source->m_Diagnostics.push_back(std::move(d));
-        ++stats.diagnostics_merged;
-      }
-      for (auto& w : r.warnings) {
-        w.m_Sequence = ++next_warn_seq;
-        unit_source->m_Warnings.push_back(std::move(w));
-        ++stats.warnings_merged;
-      }
+    uint64_t nextDiagSeq = 0;
+    uint64_t nextWarnSeq = 0;
+    for (const auto& u : program.m_Units)
+    {
+        if (!u || !u->m_Source)
+        {
+            continue;
+        }
+        for (const auto& d : u->m_Source->m_Diagnostics)
+        {
+            nextDiagSeq = std::max(nextDiagSeq, d.m_Sequence);
+        }
+        for (const auto& w : u->m_Source->m_Warnings)
+        {
+            nextWarnSeq = std::max(nextWarnSeq, w.m_Sequence);
+        }
     }
 
-    if (r.loans && r.key.unit_index < program.m_Units.size() &&
-        program.m_Units[r.key.unit_index]) {
-      auto& u = *program.m_Units[r.key.unit_index];
-      Function* fn = nullptr;
-      if (!r.key.is_synthesized &&
-          r.key.decl_index < u.m_Module.m_Functions.size()) {
-        fn = &u.m_Module.m_Functions[r.key.decl_index];
-      } else if (r.key.is_synthesized &&
-                 r.key.decl_index < u.m_Module.m_SynthesizedMethods.size()) {
-        fn = u.m_Module.m_SynthesizedMethods[r.key.decl_index].get();
-      }
-      if (fn) {
-        fn->m_ReplacesParameters = std::move(r.loans->replaces_parameters);
-        fn->m_InferredReceiverView = std::move(r.loans->inferred_receiver_view);
-        fn->m_ReplacementCalls = std::move(r.loans->replacement_calls);
-      }
+    std::unordered_set<std::string> seenInstances;
+    BodyMergeStats stats{};
+
+    for (auto& r : results)
+    {
+        ++stats.m_TasksMerged;
+        if (r.m_Stopped)
+        {
+            ++stats.m_StoppedCount;
+        }
+        if (r.m_SymbolBudgetExhausted)
+        {
+            ++stats.m_SymbolOverflowCount;
+        }
+        stats.m_Telemetry.m_BodiesChecked += r.m_Telemetry.m_BodiesChecked;
+        stats.m_Telemetry.m_BorrowRuns += r.m_Telemetry.m_BorrowRuns;
+        stats.m_Telemetry.m_BorrowWork += r.m_Telemetry.m_BorrowWork;
+        stats.m_Telemetry.m_InstancesRequested += r.m_Telemetry.m_InstancesRequested;
+        stats.m_EffectsMerged += r.m_Effects.size();
+
+        Source* unitSource = (r.m_Key.m_UnitIndex < program.m_Units.size() && program.m_Units[r.m_Key.m_UnitIndex])
+                                 ? program.m_Units[r.m_Key.m_UnitIndex]->m_Source
+                                 : nullptr;
+        if (unitSource)
+        {
+            for (auto& d : r.m_Diagnostics)
+            {
+                d.m_Sequence = ++nextDiagSeq;
+                unitSource->m_Diagnostics.push_back(std::move(d));
+                ++stats.m_DiagnosticsMerged;
+            }
+            for (auto& w : r.m_Warnings)
+            {
+                w.m_Sequence = ++nextWarnSeq;
+                unitSource->m_Warnings.push_back(std::move(w));
+                ++stats.m_WarningsMerged;
+            }
+        }
+
+        if (r.m_Loans && r.m_Key.m_UnitIndex < program.m_Units.size() && program.m_Units[r.m_Key.m_UnitIndex])
+        {
+            auto& u = *program.m_Units[r.m_Key.m_UnitIndex];
+            Function* fn = nullptr;
+            if (!r.m_Key.m_IsSynthesized && r.m_Key.m_DeclIndex < u.m_Module.m_Functions.size())
+            {
+                fn = &u.m_Module.m_Functions[r.m_Key.m_DeclIndex];
+            }
+            else if (r.m_Key.m_IsSynthesized && r.m_Key.m_DeclIndex < u.m_Module.m_SynthesizedMethods.size())
+            {
+                fn = u.m_Module.m_SynthesizedMethods[r.m_Key.m_DeclIndex].get();
+            }
+            if (fn)
+            {
+                fn->m_ReplacesParameters = std::move(r.m_Loans->m_ReplacesParameters);
+                fn->m_InferredReceiverView = std::move(r.m_Loans->m_InferredReceiverView);
+                fn->m_ReplacementCalls = std::move(r.m_Loans->m_ReplacementCalls);
+            }
+        }
+
+        for (const auto& req : r.m_InstanceRequests)
+        {
+            const std::string k_DedupId = CanonicalInstanceRequestId(req);
+            if (!seenInstances.insert(k_DedupId).second)
+            {
+                ++stats.m_DuplicateInstancesDeduped;
+                continue;
+            }
+            ++stats.m_UniqueInstancesCommitted;
+            if (onUniqueInstance)
+            {
+                onUniqueInstance(r, req);
+            }
+        }
+
+        for (auto& env : r.m_ClosureEnvironments)
+        {
+            if (env)
+            {
+                program.m_ClosureEnvironments.push_back(std::move(env));
+                ++stats.m_ClosuresCommitted;
+            }
+        }
+        for (auto& poll : r.m_AsyncPolls)
+        {
+            if (poll)
+            {
+                program.m_AsyncPolls.push_back(std::move(poll));
+                ++stats.m_AsyncPollsCommitted;
+            }
+        }
+
+        if (!r.m_ConstForReqs.empty() || !r.m_GenericEdges.empty() || !r.m_StaticAssertReqs.empty())
+        {
+            if (!program.m_NonRootBodyChecks)
+            {
+                program.m_NonRootBodyChecks = std::make_shared<ProgramBodyChecks>();
+            }
+            auto& dst = *program.m_NonRootBodyChecks;
+            for (auto& req : r.m_ConstForReqs)
+            {
+                dst.m_ConstForReqs.push_back(std::move(req));
+            }
+            for (auto& edge : r.m_GenericEdges)
+            {
+                dst.m_GenericEdges.push_back(std::move(edge));
+            }
+            for (auto& req : r.m_StaticAssertReqs)
+            {
+                dst.m_StaticAssertReqs.push_back(std::move(req));
+            }
+        }
+
+        if (onUnitEffects && (!r.m_Effects.empty() || !r.m_SurfaceDeps.empty()))
+        {
+            onUnitEffects(r);
+        }
     }
 
-    for (const auto& req : r.instance_requests) {
-      const std::string dedup_id = CanonicalInstanceRequestId(req);
-      if (!seen_instances.insert(dedup_id).second) {
-        ++stats.duplicate_instances_deduped;
-        continue;
-      }
-      ++stats.unique_instances_committed;
-      if (on_unique_instance) {
-        on_unique_instance(r, req);
-      }
-    }
-
-    for (auto& env : r.closure_environments) {
-      if (env) {
-        program.m_ClosureEnvironments.push_back(std::move(env));
-        ++stats.closures_committed;
-      }
-    }
-    for (auto& poll : r.async_polls) {
-      if (poll) {
-        program.m_AsyncPolls.push_back(std::move(poll));
-        ++stats.async_polls_committed;
-      }
-    }
-
-    if (!r.const_for_reqs.empty() || !r.generic_edges.empty() ||
-        !r.static_assert_reqs.empty()) {
-      if (!program.m_NonRootBodyChecks) {
-        program.m_NonRootBodyChecks = std::make_shared<ProgramBodyChecks>();
-      }
-      auto& dst = *program.m_NonRootBodyChecks;
-      for (auto& req : r.const_for_reqs) {
-        dst.m_ConstForReqs.push_back(std::move(req));
-      }
-      for (auto& edge : r.generic_edges) {
-        dst.m_GenericEdges.push_back(std::move(edge));
-      }
-      for (auto& req : r.static_assert_reqs) {
-        dst.m_StaticAssertReqs.push_back(std::move(req));
-      }
-    }
-
-    if (on_unit_effects && (!r.effects.empty() || !r.surface_deps.empty())) {
-      on_unit_effects(r);
-    }
-  }
-
-  return stats;
+    return stats;
 }
 
-}  // namespace Agni
+} // namespace Agni

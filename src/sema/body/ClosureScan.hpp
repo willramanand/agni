@@ -4,7 +4,8 @@
 #include <string>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 
 struct Function;
 
@@ -14,7 +15,6 @@ using NestedClosureLookup = std::function<const Function*(const std::string&)>;
 
 // Scan one unmodified body. Save uses and argument slots on the function and
 // return the names introduced inside it for the caller's shadowing diagnostics.
-void ScanClosure(Function& function, std::vector<std::string>& rebound,
-                 const NestedClosureLookup& nested);
+void ScanClosure(Function& function, std::vector<std::string>& rebound, const NestedClosureLookup& nested);
 
-}  // namespace Agni
+} // namespace Agni

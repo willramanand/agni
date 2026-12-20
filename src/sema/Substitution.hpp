@@ -10,7 +10,8 @@
 #include "model/WideConstant.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Expr;
 struct Program;
@@ -19,18 +20,15 @@ struct Source;
 // DF.5: canonical spelling and substitution of parametric array length
 // expressions (`u8[N]`, `u64[(BITS + 63) / 64]`), shared between the checker
 // and generic monomorphization.
-std::string canonical_length_text(const Expr& expr);
-Type rebuild_array_type(Type element, const Type& template_array);
-Type substitute_array_length(
-    const Program& program, Type element, const Type& array_type,
-    const std::function<const Type*(std::string_view)>& lookup, Source* source,
-    Span span);
-Type substitute_type_params(Program& program,
-                            const std::vector<GenericParam>& generics,
-                            const std::vector<Type>& args, const Type& t);
-const Function* const_callee_of(const Program& program, const Expr& call,
-                                bool any = false);
-Wide const_argument_value(const Type& t);
-std::string const_argument_text(Wide value);
+auto CanonicalLengthText(const Expr& expr) -> std::string;
+auto RebuildArrayType(Type element, const Type& templateArray) -> Type;
+auto SubstituteArrayLength(const Program& program, Type element, const Type& arrayType,
+                           const std::function<const Type*(std::string_view)>& lookup, Source* source, Span span)
+    -> Type;
+auto SubstituteTypeParams(Program& program, const std::vector<GenericParam>& generics, const std::vector<Type>& args,
+                          const Type& t) -> Type;
+auto ConstCalleeOf(const Program& program, const Expr& call, bool any = false) -> const Function*;
+auto ConstArgumentValue(const Type& t) -> Wide;
+auto ConstArgumentText(Wide value) -> std::string;
 
-}  // namespace Agni
+} // namespace Agni

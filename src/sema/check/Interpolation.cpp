@@ -10,51 +10,63 @@
 #include <utility>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 
-bool Checker::text_operand(const Expr& e) {
+auto Checker::TextOperand(const Expr& e) -> bool
+{
     return (e.m_Kind == Expr::Kind::Integer && e.m_Literal == Expr::Literal::Text) ||
            (e.m_Kind == Expr::Kind::Binary && e.m_Interpolation);
 }
 // D601 / D607 (history.md#string-format Typing): `+` on text and `$"..."` fold to one static
 // literal when every operand is constant text. Runtime text has no allocation-free value:
 // `+` refuses it for good (D601); interpolation waits for R5 handlers (D600, D562).
-void Checker::concatenate_text(E& e) {
-    const Type view = StringViewType(program, s, e->m_Span);
-    if (aborted()) {
+void Checker::ConcatenateText(E& e)
+{
+    const Type k_View = StringViewType(m_Program, m_S, e->m_Span);
+    if (Aborted())
+    {
         return;
     }
-    if (e->m_Interpolation && !e->m_LinkName.Empty()) {
-        fail_nonthrowing(s, "E0901",
-                         "interpolation alignment and format need a handler target such as "
-                         "`buf.try_write($\"...\")`",
-                         {e->m_FieldIndices[0], e->m_FieldIndices[1]});
+    if (e->m_Interpolation && !e->m_LinkName.Empty())
+    {
+        FailNonthrowing(m_S, "E0901",
+                        "interpolation alignment and format need a handler target such as "
+                        "`buf.try_write($\"...\")`",
+                        {e->m_FieldIndices[0], e->m_FieldIndices[1]});
         return;
     }
-    for (auto& operand : e->m_Args) {
-        if (e->m_Interpolation) {
-            expression(operand);
-        } else {
-            expression(operand, view);
+    for (auto& operand : e->m_Args)
+    {
+        if (e->m_Interpolation)
+        {
+            Expression(operand);
         }
-        if (aborted()) {
+        else
+        {
+            Expression(operand, k_View);
+        }
+        if (Aborted())
+        {
             return;
         }
-        if (operand->m_Kind == Expr::Kind::Integer && operand->m_Literal == Expr::Literal::Text) {
+        if (operand->m_Kind == Expr::Kind::Integer && operand->m_Literal == Expr::Literal::Text)
+        {
             continue;
         }
-        if (e->m_Interpolation) {
-            fail_nonthrowing(s, "E0901",
-                             "runtime interpolation needs a handler target such as "
-                             "`buf.try_write($\"...\")`; $\"...\" folds only when every hole is "
-                             "constant text",
-                             operand->m_Span);
+        if (e->m_Interpolation)
+        {
+            FailNonthrowing(m_S, "E0901",
+                            "runtime interpolation needs a handler target such as "
+                            "`buf.try_write($\"...\")`; $\"...\" folds only when every hole is "
+                            "constant text",
+                            operand->m_Span);
             return;
         }
-        fail_nonthrowing(s, "E0102",
-                         "'+' joins only constant text; runtime text needs $\"{a}{b}\" into a "
-                         "target or String.append",
-                         operand->m_Span);
+        FailNonthrowing(m_S, "E0102",
+                        "'+' joins only constant text; runtime text needs $\"{a}{b}\" into a "
+                        "target or String.append",
+                        operand->m_Span);
         return;
     }
     // Grow the longer side in place: a long left chain folds in linear time, and a deep
@@ -62,10 +74,13 @@ void Checker::concatenate_text(E& e) {
     auto& left = e->m_Args[0]->m_Text;
     auto& right = e->m_Args[1]->m_Text;
     std::string folded;
-    if (left.size() >= right.size()) {
+    if (left.size() >= right.size())
+    {
         left += right;
         folded = std::move(left);
-    } else {
+    }
+    else
+    {
         right.insert(0, left);
         folded = std::move(right);
     }
@@ -74,108 +89,116 @@ void Checker::concatenate_text(E& e) {
     e->m_Literal = Expr::Literal::Text;
     e->m_Text = std::move(folded);
     e->m_Interpolation = false;
-    e->m_Type = view;
+    e->m_Type = k_View;
 }
 // A syntactic copy of a receiver path (`buf`, `self.buf`, `*p`), else nullptr: the handler
 // lowering names the receiver once per step, so only side-effect-free paths qualify.
-E Checker::receiver_path(const Expr& e) const {
-    if (e.m_Kind != Expr::Kind::Name && e.m_Kind != Expr::Kind::Member && e.m_Kind != Expr::Kind::Dereference) {
+auto Checker::ReceiverPath(const Expr& e) const -> E
+{
+    if (e.m_Kind != Expr::Kind::Name && e.m_Kind != Expr::Kind::Member && e.m_Kind != Expr::Kind::Dereference)
+    {
         return nullptr;
     }
-    auto copy = make_expr();
+    auto copy = MakeExpr();
     copy->m_Kind = e.m_Kind;
     copy->m_Text = e.m_Text;
     copy->m_Span = e.m_Span;
     copy->m_Parenthesized = e.m_Parenthesized;
     copy->m_ModuleSegments = e.m_ModuleSegments;
-    for (const auto& arg : e.m_Args) {
-        auto part = receiver_path(*arg);
-        if (!part) {
+    for (const auto& arg : e.m_Args)
+    {
+        auto part = ReceiverPath(*arg);
+        if (!part)
+        {
             return nullptr;
         }
         copy->m_Args.push_back(std::move(part));
     }
     return copy;
 }
-E Checker::handler_number(uint64_t value, Span span) const {
-    auto e = make_expr();
+auto Checker::HandlerNumber(uint64_t value, Span span) const -> E
+{
+    auto e = MakeExpr();
     e->m_Kind = Expr::Kind::Integer;
     e->m_Text = std::to_string(value);
     e->m_Span = span;
     return e;
 }
-E Checker::handler_cast(E value, const char* type) const {
-    auto cast = make_expr();
+auto Checker::HandlerCast(E value, const char* type) const -> E
+{
+    auto cast = MakeExpr();
     cast->m_Kind = Expr::Kind::Cast;
     cast->m_Span = value->m_Span;
     cast->m_CastType = Type{type};
     cast->m_Args.push_back(std::move(value));
     return cast;
 }
-Checker::HoleFormat Checker::hole_format(const Expr& join) {
+auto Checker::ParseHoleFormat(const Expr& join) -> Checker::HoleFormat
+{
     HoleFormat out;
-    if (join.m_LinkName.Empty()) {
+    if (join.m_LinkName.Empty())
+    {
         return out;
     }
-    const Span span = {join.m_FieldIndices[0], join.m_FieldIndices[1]};
+    const Span k_Span = {join.m_FieldIndices[0], join.m_FieldIndices[1]};
     std::string_view text = join.m_LinkName;
-    const auto colon = text.find(':');
-    auto align = text.substr(0, colon);
-    if (!align.empty()) {
+    const auto k_Colon = text.find(':');
+    auto align = text.substr(0, k_Colon);
+    if (!align.empty())
+    {
         align.remove_prefix(1); // the ','
-        while (!align.empty() && (align.front() == ' ' || align.front() == '\t')) {
+        while (!align.empty() && (align.front() == ' ' || align.front() == '\t'))
+        {
             align.remove_prefix(1);
         }
-        while (!align.empty() && (align.back() == ' ' || align.back() == '\t')) {
+        while (!align.empty() && (align.back() == ' ' || align.back() == '\t'))
+        {
             align.remove_suffix(1);
         }
         bool negative = false;
-        if (!align.empty() && (align.front() == '-' || align.front() == '+')) {
+        if (!align.empty() && (align.front() == '-' || align.front() == '+'))
+        {
             negative = align.front() == '-';
             align.remove_prefix(1);
         }
         uint64_t magnitude = 0;
-        const auto [end, error] =
-            std::from_chars(align.data(), align.data() + align.size(), magnitude);
-        if (align.empty() || error != std::errc{} || end != align.data() + align.size() ||
-            magnitude > 999999999) {
-            fail_nonthrowing(s, "E0125",
-                             "interpolation alignment must be an integer literal within +-999999999",
-                             span);
+        const auto [end, k_Error] = std::from_chars(align.data(), align.data() + align.size(), magnitude);
+        if (align.empty() || k_Error != std::errc{} || end != align.data() + align.size() || magnitude > 999999999)
+        {
+            FailNonthrowing(m_S, "E0125", "interpolation alignment must be an integer literal within +-999999999",
+                            k_Span);
             return out;
         }
-        out.align =
-            negative ? -static_cast<int64_t>(magnitude) : static_cast<int64_t>(magnitude);
+        out.m_Align = negative ? -static_cast<int64_t>(magnitude) : static_cast<int64_t>(magnitude);
     }
-    if (colon == std::string_view::npos) {
+    if (k_Colon == std::string_view::npos)
+    {
         return out;
     }
-    const auto format = text.substr(colon + 1);
-    if (format.empty() || std::string_view("DXxBF").find(format[0]) == std::string_view::npos) {
-        if (!format.empty() &&
-            std::string_view("EeG").find(format[0]) != std::string_view::npos) {
-            fail_nonthrowing(s, "E0901",
-                             "float format specifiers `E e G` are not implemented yet; floats take "
-                             "`F[n]` or no specifier",
-                             span);
+    const auto k_Format = text.substr(k_Colon + 1);
+    if (k_Format.empty() || std::string_view("DXxBF").find(k_Format[0]) == std::string_view::npos)
+    {
+        if (!k_Format.empty() && std::string_view("EeG").find(k_Format[0]) != std::string_view::npos)
+        {
+            FailNonthrowing(m_S, "E0901",
+                            "float format specifiers `E e G` are not implemented yet; floats take "
+                            "`F[n]` or no specifier",
+                            k_Span);
             return out;
         }
-        fail_nonthrowing(
-            s, "E0125",
-            "unknown format specifier; integers take `D`, `X`, `x` or `B`, floats `F`", span);
+        FailNonthrowing(m_S, "E0125", "unknown format specifier; integers take `D`, `X`, `x` or `B`, floats `F`",
+                        k_Span);
         return out;
     }
-    out.spec = format[0];
-    const auto digits = format.substr(1);
-    out.has_digits = !digits.empty();
-    if (!digits.empty()) {
-        const auto [end, error] =
-            std::from_chars(digits.data(), digits.data() + digits.size(), out.digits);
-        if (error != std::errc{} || end != digits.data() + digits.size() ||
-            out.digits > 999999999) {
-            fail_nonthrowing(s, "E0125",
-                             "format precision must be a decimal number from 0 to 999999999",
-                             span);
+    out.m_Spec = k_Format[0];
+    const auto k_Digits = k_Format.substr(1);
+    out.m_HasDigits = !k_Digits.empty();
+    if (!k_Digits.empty())
+    {
+        const auto [end, k_Error] = std::from_chars(k_Digits.data(), k_Digits.data() + k_Digits.size(), out.m_Digits);
+        if (k_Error != std::errc{} || end != k_Digits.data() + k_Digits.size() || out.m_Digits > 999999999)
+        {
+            FailNonthrowing(m_S, "E0125", "format precision must be a decimal number from 0 to 999999999", k_Span);
             return out;
         }
     }
@@ -187,113 +210,141 @@ Checker::HoleFormat Checker::hole_format(const Expr& join) {
 // the receiver borrow (operands_first): every hole runs once even after an overflow. SA.6 slice
 // 2 (D-C295): std's `fmt::Handler` marker interface; null while std::fmt is not loaded (then no
 // type is a handler).
-const Interface* Checker::handler_marker() const {
-    return program.LangInterface(LangItem::Handler);
+auto Checker::HandlerMarker() const -> const Interface*
+{
+    return m_Program.LangInterface(LangItem::Handler);
 }
-const Interface* Checker::describe_interface() const {
-    return program.LangInterface(LangItem::Describe);
+auto Checker::DescribeInterface() const -> const Interface*
+{
+    return m_Program.LangInterface(LangItem::Describe);
 }
-bool Checker::interpolation_handler(E& e) {
+auto Checker::InterpolationHandler(E& e) -> bool
+{
     // `buf.try_write(..)` / `s.write(..)` on a local parses as a dotted Call (args = the
     // arguments); `self.buf.try_write(..)` / `(*p).write(..)` as a MethodCall (args[0] =
     // receiver); `String.format(..)` as a qualified Call on `std::string::String`.
     // The receiver probe runs on a copy; `e` is rewritten only once the target is confirmed,
     // so unrelated calls keep their original AST shape.
-    if (e->m_TypeArgs && !e->m_TypeArgs->empty()) {
+    if (e->m_TypeArgs && !e->m_TypeArgs->empty())
+    {
         return false;
     }
-    const auto dot = e->m_Text.find_last_of('.');
-    const bool dotted = e->m_Kind == Expr::Kind::Call;
-    if (dot == std::string::npos && dotted) {
+    const auto k_Dot = e->m_Text.find_last_of('.');
+    const bool k_Dotted = e->m_Kind == Expr::Kind::Call;
+    if (k_Dot == std::string::npos && k_Dotted)
+    {
         return false;
     }
-    const std::string_view method =
-        dotted ? std::string_view(e->m_Text).substr(dot + 1) : std::string_view(e->m_Text);
-    const bool is_try_write = method == "try_write";
-    const bool is_write = method == "write";
-    const bool is_format = dotted && method == "format";
-    if (!is_try_write && !is_write && !is_format) {
+    const std::string_view k_Method =
+        k_Dotted ? std::string_view(e->m_Text).substr(k_Dot + 1) : std::string_view(e->m_Text);
+    const bool k_IsTryWrite = k_Method == "try_write";
+    const bool k_IsWrite = k_Method == "write";
+    const bool k_IsFormat = k_Dotted && k_Method == "format";
+    if (!k_IsTryWrite && !k_IsWrite && !k_IsFormat)
+    {
         return false;
     }
-    const auto is_std_string_name = [&](const std::string& type_name) {
-        if (auto member = FindModuleMember(program, unit, type_name)) {
+    const auto k_IsStdStringName = [&](const std::string& typeName)
+    {
+        if (auto member = FindModuleMember(m_Program, m_Unit, typeName))
+        {
             return member->first->m_Name == "std.string" && member->second == "String";
         }
-        if (const auto* sym = FindImportedSymbol(unit, type_name)) {
+        if (const auto* sym = FindImportedSymbol(m_Unit, typeName))
+        {
             return sym->m_Kind == Unit::ImportedSymbol::Kind::Structure && sym->m_Name == "String" &&
-                   program.m_Units[sym->m_Unit]->m_Module.m_Name == "std.string";
+                   m_Program.m_Units[sym->m_Unit]->m_Module.m_Name == "std.string";
         }
-        return unit.m_Module.m_Name == "std.string" && type_name == "String";
+        return m_Unit.m_Module.m_Name == "std.string" && typeName == "String";
     };
-    const auto dotted_receiver = [&] {
-        auto receiver = make_expr();
+    const auto k_DottedReceiver = [&]
+    {
+        auto receiver = MakeExpr();
         receiver->m_Kind = Expr::Kind::Name;
-        receiver->m_Text = e->m_Text.substr(0, dot);
+        receiver->m_Text = e->m_Text.substr(0, k_Dot);
         receiver->m_Span = e->m_Span;
         return receiver;
     };
-    const Span span = e->m_Span;
-    std::string format_tmp;
-    std::string format_type_prefix;
+    const Span k_Span = e->m_Span;
+    std::string formatTmp;
+    std::string formatTypePrefix;
     E receiver;
     E chain;
-    if (is_format) {
-        if (e->m_Args.size() != 1 || !text_operand(*e->m_Args[0]) || scopes.HasLocalRoot(e->m_Text)) {
+    if (k_IsFormat)
+    {
+        if (e->m_Args.size() != 1 || !TextOperand(*e->m_Args[0]) || m_Scopes.HasLocalRoot(e->m_Text))
+        {
             return false;
         }
-        format_type_prefix = e->m_Text.substr(0, dot);
-        if (!is_std_string_name(format_type_prefix)) {
+        formatTypePrefix = e->m_Text.substr(0, k_Dot);
+        if (!k_IsStdStringName(formatTypePrefix))
+        {
             return false;
         }
-        format_tmp = "$fmt" + std::to_string(print_handlers++);
-        receiver = make_expr();
+        formatTmp = "$fmt" + std::to_string(m_PrintHandlers++);
+        receiver = MakeExpr();
         receiver->m_Kind = Expr::Kind::Name;
-        receiver->m_Text = format_tmp;
-        receiver->m_Span = span;
+        receiver->m_Text = formatTmp;
+        receiver->m_Span = k_Span;
         chain = std::move(e->m_Args[0]);
-    } else if (dotted) {
-        if (e->m_Args.size() != 1 || !text_operand(*e->m_Args[0]) || !scopes.HasLocalRoot(e->m_Text)) {
+    }
+    else if (k_Dotted)
+    {
+        if (e->m_Args.size() != 1 || !TextOperand(*e->m_Args[0]) || !m_Scopes.HasLocalRoot(e->m_Text))
+        {
             return false;
         }
-        E probe = dotted_receiver();
-        expression(probe);
-        if (aborted()) {
+        E probe = k_DottedReceiver();
+        Expression(probe);
+        if (Aborted())
+        {
             return false;
         }
         const Type* target = &probe->m_Type;
-        while (target->Reference() || target->m_Form == Type::Form::Owner) {
+        while (target->Reference() || target->m_Form == Type::Form::Owner)
+        {
             target = target->m_Element.get();
         }
-        const auto* marker = handler_marker();
-        if (target->m_Form != Type::Form::Named || !marker || !satisfies(*target, marker)) {
+        const auto* marker = HandlerMarker();
+        if (target->m_Form != Type::Form::Named || !marker || !Satisfies(*target, marker))
+        {
             return false;
         }
-        if (is_write && !is_owned_string_type(*target)) {
+        if (k_IsWrite && !is_owned_string_type(*target))
+        {
             return false;
         }
-        receiver = dotted_receiver();
+        receiver = k_DottedReceiver();
         chain = std::move(e->m_Args[0]);
-    } else {
-        if (e->m_Args.size() != 2 || !text_operand(*e->m_Args[1])) {
+    }
+    else
+    {
+        if (e->m_Args.size() != 2 || !TextOperand(*e->m_Args[1]))
+        {
             return false;
         }
-        E probe = receiver_path(*e->m_Args[0]);
-        if (!probe) {
+        E probe = ReceiverPath(*e->m_Args[0]);
+        if (!probe)
+        {
             return false;
         }
-        expression(probe);
-        if (aborted()) {
+        Expression(probe);
+        if (Aborted())
+        {
             return false;
         }
         const Type* target = &probe->m_Type;
-        while (target->Reference() || target->m_Form == Type::Form::Owner) {
+        while (target->Reference() || target->m_Form == Type::Form::Owner)
+        {
             target = target->m_Element.get();
         }
-        const auto* marker = handler_marker();
-        if (target->m_Form != Type::Form::Named || !marker || !satisfies(*target, marker)) {
+        const auto* marker = HandlerMarker();
+        if (target->m_Form != Type::Form::Named || !marker || !Satisfies(*target, marker))
+        {
             return false;
         }
-        if (is_write && !is_owned_string_type(*target)) {
+        if (k_IsWrite && !is_owned_string_type(*target))
+        {
             return false;
         }
         receiver = std::move(e->m_Args[0]);
@@ -303,9 +354,11 @@ bool Checker::interpolation_handler(E& e) {
     // the join's `,alignment:format`, then the leading text segment.
     std::vector<std::pair<E, HoleFormat>> pieces;
     E* node = &chain;
-    while ((*node)->m_Kind == Expr::Kind::Binary && (*node)->m_Interpolation) {
-        auto fmt = hole_format(**node);
-        if (aborted()) {
+    while ((*node)->m_Kind == Expr::Kind::Binary && (*node)->m_Interpolation)
+    {
+        auto fmt = ParseHoleFormat(**node);
+        if (Aborted())
+        {
             return false;
         }
         pieces.emplace_back(std::move((*node)->m_Args[1]), fmt);
@@ -313,286 +366,302 @@ bool Checker::interpolation_handler(E& e) {
     }
     pieces.emplace_back(std::move(*node), HoleFormat{});
     std::reverse(pieces.begin(), pieces.end());
-    const auto step = [&](const char* step_method) {
-        auto call = make_expr();
+    const auto k_Step = [&](const char* stepMethod)
+    {
+        auto call = MakeExpr();
         call->m_Kind = Expr::Kind::MethodCall;
-        call->m_Text = step_method;
-        call->m_Span = span;
-        call->m_Args.push_back(receiver_path(*receiver));
+        call->m_Text = stepMethod;
+        call->m_Span = k_Span;
+        call->m_Args.push_back(ReceiverPath(*receiver));
         return call;
     };
-    auto finish = step("fmt_finish");
+    auto finish = k_Step("fmt_finish");
     finish->m_OperandsFirst = true;
-    finish->m_Args.push_back(step("fmt_begin"));
-    for (auto& [value, format] : pieces) {
-        const bool literal = value->m_Kind == Expr::Kind::Integer &&
-                             value->m_Literal == Expr::Literal::Text && format.align == 0 &&
-                             format.spec == 0;
-        if (literal) {
-            if (!value->m_Text.empty()) {
-                auto call = step("fmt_literal");
+    finish->m_Args.push_back(k_Step("fmt_begin"));
+    for (auto& [value, format] : pieces)
+    {
+        const bool k_Literal = value->m_Kind == Expr::Kind::Integer && value->m_Literal == Expr::Literal::Text &&
+                               format.m_Align == 0 && format.m_Spec == 0;
+        if (k_Literal)
+        {
+            if (!value->m_Text.empty())
+            {
+                auto call = k_Step("fmt_literal");
                 call->m_Args.push_back(std::move(value));
                 finish->m_Args.push_back(std::move(call));
             }
             continue;
         }
-        const Span at = value->m_Span;
-        expression(value);
-        if (aborted()) {
+        const Span k_At = value->m_Span;
+        Expression(value);
+        if (Aborted())
+        {
             return false;
         }
         value->m_Prechecked = true;
-        const Type type = value->m_Type;
-        const auto align = [&](Expr& call) {
-            auto number = handler_number(
-                static_cast<uint64_t>(format.align < 0 ? -format.align : format.align), at);
-            if (format.align < 0) {
-                auto negate = make_expr();
+        const Type k_Type = value->m_Type;
+        const auto k_Align = [&](Expr& call)
+        {
+            auto number =
+                HandlerNumber(static_cast<uint64_t>(format.m_Align < 0 ? -format.m_Align : format.m_Align), k_At);
+            if (format.m_Align < 0)
+            {
+                auto negate = MakeExpr();
                 negate->m_Kind = Expr::Kind::Unary;
                 negate->m_Text = "-";
-                negate->m_Span = at;
+                negate->m_Span = k_At;
                 negate->m_Args.push_back(std::move(number));
                 number = std::move(negate);
             }
             call.m_Args.push_back(std::move(number));
         };
-        if (type.m_Form == Type::Form::Named && type.Integer()) {
-            if (type.Bits() > 64) {
-                fail_nonthrowing(s, "E0901", "128-bit interpolation holes are not implemented yet",
-                                 at);
+        if (k_Type.m_Form == Type::Form::Named && k_Type.Integer())
+        {
+            if (k_Type.Bits() > 64)
+            {
+                FailNonthrowing(m_S, "E0901", "128-bit interpolation holes are not implemented yet", k_At);
                 return false;
             }
-            if (format.spec == 'F') {
-                fail_nonthrowing(
-                    s, "E0125",
-                    "`F` formats float holes; integer holes take `D`, `X`, `x` or `B`", at);
+            if (format.m_Spec == 'F')
+            {
+                FailNonthrowing(m_S, "E0125", "`F` formats float holes; integer holes take `D`, `X`, `x` or `B`", k_At);
                 return false;
             }
-            const char spec = format.spec ? format.spec : 'D';
+            const char k_Spec = format.m_Spec ? format.m_Spec : 'D';
             // Signed: std prints `X` / `x` / `B` as the two's-complement bits of the
             // hole's own width (.NET), so the width travels along.
-            const bool signed_hole = type.SignedInt();
-            auto call = step(signed_hole ? "fmt_signed" : "fmt_unsigned");
-            call->m_Args.push_back(handler_cast(std::move(value), signed_hole ? "i64" : "u64"));
-            if (signed_hole) {
-                call->m_Args.push_back(handler_number(static_cast<uint64_t>(type.Bits()), at));
+            const bool k_SignedHole = k_Type.SignedInt();
+            auto call = k_Step(k_SignedHole ? "fmt_signed" : "fmt_unsigned");
+            call->m_Args.push_back(HandlerCast(std::move(value), k_SignedHole ? "i64" : "u64"));
+            if (k_SignedHole)
+            {
+                call->m_Args.push_back(HandlerNumber(static_cast<uint64_t>(k_Type.Bits()), k_At));
             }
-            align(*call);
-            call->m_Args.push_back(handler_number(static_cast<unsigned char>(spec), at));
-            call->m_Args.push_back(handler_number(format.digits, at));
+            k_Align(*call);
+            call->m_Args.push_back(HandlerNumber(static_cast<unsigned char>(k_Spec), k_At));
+            call->m_Args.push_back(HandlerNumber(format.m_Digits, k_At));
             finish->m_Args.push_back(std::move(call));
             continue;
         }
         // R5.9b (D1115 / D1116): `{v}` = shortest round trip, `{v:F3}` = fixed, `F` alone
         // = `F2` (.NET); f32 travels as its exact f64 with its width, for its own digits.
-        if (type.m_Form == Type::Form::Named && type.Floating()) {
-            if (format.spec != 0 && format.spec != 'F') {
-                fail_nonthrowing(s, "E0125",
-                                 "float holes take `F[n]` or no specifier; `D`, `X`, `x` and `B` "
-                                 "format integers",
-                                 at);
+        if (k_Type.m_Form == Type::Form::Named && k_Type.Floating())
+        {
+            if (format.m_Spec != 0 && format.m_Spec != 'F')
+            {
+                FailNonthrowing(m_S, "E0125",
+                                "float holes take `F[n]` or no specifier; `D`, `X`, `x` and `B` "
+                                "format integers",
+                                k_At);
                 return false;
             }
-            const bool single = type == Type{"f32"};
-            auto call = step("fmt_float");
-            call->m_Args.push_back(single ? handler_cast(std::move(value), "f64")
-                                        : std::move(value));
-            call->m_Args.push_back(handler_number(single ? 32 : 64, at));
-            align(*call);
-            call->m_Args.push_back(handler_number(static_cast<unsigned char>(format.spec), at));
-            call->m_Args.push_back(handler_number(
-                format.spec == 'F' && !format.has_digits ? 2 : format.digits, at));
+            const bool k_Single = k_Type == Type{"f32"};
+            auto call = k_Step("fmt_float");
+            call->m_Args.push_back(k_Single ? HandlerCast(std::move(value), "f64") : std::move(value));
+            call->m_Args.push_back(HandlerNumber(k_Single ? 32 : 64, k_At));
+            k_Align(*call);
+            call->m_Args.push_back(HandlerNumber(static_cast<unsigned char>(format.m_Spec), k_At));
+            call->m_Args.push_back(
+                HandlerNumber(format.m_Spec == 'F' && !format.m_HasDigits ? 2 : format.m_Digits, k_At));
             finish->m_Args.push_back(std::move(call));
             continue;
         }
         // SA.7 (D-C304): a named type conforming to `fmt::Describe` (`String`, `io::Error`,
         // user error types) formats as its `description()` text; no name match. A type
         // parameter bounded by it (`T: fmt::Describe`) qualifies and lowers to the bound call.
-        const bool nameable = type.m_Form == Type::Form::Named || type.m_Form == Type::Form::Parameter;
-        const auto* describe = nameable ? describe_interface() : nullptr;
-        const bool described = describe && satisfies(type, describe);
-        const bool text = type.StringView() || described;
-        if (format.spec != 0 && (text || type == Type{"bool"} || type.Character())) {
-            fail_nonthrowing(s, "E0125",
-                             "format specifiers apply to integer and float holes only; bool, char "
-                             "and text holes take an alignment alone",
-                             at);
+        const bool k_Nameable = k_Type.m_Form == Type::Form::Named || k_Type.m_Form == Type::Form::Parameter;
+        const auto* describe = k_Nameable ? DescribeInterface() : nullptr;
+        const bool k_Described = describe && Satisfies(k_Type, describe);
+        const bool k_Text = k_Type.StringView() || k_Described;
+        if (format.m_Spec != 0 && (k_Text || k_Type == Type{"bool"} || k_Type.Character()))
+        {
+            FailNonthrowing(m_S, "E0125",
+                            "format specifiers apply to integer and float holes only; bool, char "
+                            "and text holes take an alignment alone",
+                            k_At);
             return false;
         }
-        if (text) {
-            if (described) {
-                auto view = make_expr();
+        if (k_Text)
+        {
+            if (k_Described)
+            {
+                auto view = MakeExpr();
                 view->m_Kind = Expr::Kind::MethodCall;
                 view->m_Text = "description";
-                view->m_Span = at;
+                view->m_Span = k_At;
                 view->m_Args.push_back(std::move(value));
                 value = std::move(view);
             }
-            auto call = step("fmt_text");
+            auto call = k_Step("fmt_text");
             call->m_Args.push_back(std::move(value));
-            align(*call);
+            k_Align(*call);
             finish->m_Args.push_back(std::move(call));
             continue;
         }
-        if (type == Type{"bool"} || type.Character()) {
-            auto call = step(type.Character() ? "fmt_char" : "fmt_bool");
+        if (k_Type == Type{"bool"} || k_Type.Character())
+        {
+            auto call = k_Step(k_Type.Character() ? "fmt_char" : "fmt_bool");
             call->m_Args.push_back(std::move(value));
-            align(*call);
+            k_Align(*call);
             finish->m_Args.push_back(std::move(call));
             continue;
         }
-        if (value->m_Kind == Expr::Kind::Name && value->m_Text == "$e") {
-            fail_nonthrowing(
-                s, "E0107",
-                "main's error type cannot be printed: 'fails E' needs an integer, bool, "
-                "char, text or a type conforming to 'fmt::Describe'",
-                at);
+        if (value->m_Kind == Expr::Kind::Name && value->m_Text == "$e")
+        {
+            FailNonthrowing(m_S, "E0107",
+                            "main's error type cannot be printed: 'fails E' needs an integer, bool, "
+                            "char, text or a type conforming to 'fmt::Describe'",
+                            k_At);
             return false;
         }
-        fail_nonthrowing(s, "E0102",
-                         "this hole type cannot be formatted: holes take integers, floats, bool, "
-                         "char, StringView or a type conforming to 'fmt::Describe'",
-                         at);
+        FailNonthrowing(m_S, "E0102",
+                        "this hole type cannot be formatted: holes take integers, floats, bool, "
+                        "char, StringView or a type conforming to 'fmt::Describe'",
+                        k_At);
         return false;
     }
     // The steps travel as one `Slice<bool>` view of a caller temp array (the R5.8a pack
     // form; std spells no `params`, which tools/fmt-cx does not parse yet).
-    auto literal = make_expr();
+    auto literal = MakeExpr();
     literal->m_Kind = Expr::Kind::ArrayLiteral;
-    literal->m_Span = span;
-    for (size_t i = 1; i < finish->m_Args.size(); ++i) {
+    literal->m_Span = k_Span;
+    for (size_t i = 1; i < finish->m_Args.size(); ++i)
+    {
         literal->m_Args.push_back(std::move(finish->m_Args[i]));
     }
     finish->m_Args.resize(1);
-    auto pack = make_expr();
+    auto pack = MakeExpr();
     pack->m_Kind = Expr::Kind::Borrow;
     pack->m_Text = "&";
-    pack->m_Span = span;
+    pack->m_Span = k_Span;
     pack->m_ParamsPack = true;
     pack->m_Args.push_back(std::move(literal));
     finish->m_Args.push_back(std::move(pack));
-    if (is_try_write) {
+    if (k_IsTryWrite)
+    {
         e = std::move(finish);
         return true;
     }
-    const auto make_builtin_assert = [&](bool holds, const std::string& link_msg) {
-        auto cond = make_expr();
+    const auto k_MakeBuiltinAssert = [&](bool holds, const std::string& linkMsg)
+    {
+        auto cond = MakeExpr();
         cond->m_Kind = Expr::Kind::Boolean;
         cond->m_Text = holds ? "true" : "false";
-        cond->m_Span = span;
+        cond->m_Span = k_Span;
         cond->m_Type = Type{"bool"};
         cond->m_Constant = Wide{holds ? 1 : 0};
         cond->m_Prechecked = true;
-        auto check = make_expr();
+        auto check = MakeExpr();
         check->m_Kind = Expr::Kind::PointerMethod;
         check->m_Text = "assert";
-        check->m_LinkName = link_msg;
-        check->m_Span = span;
+        check->m_LinkName = linkMsg;
+        check->m_Span = k_Span;
         check->m_Type = Type{"void"};
         check->m_Prechecked = true;
         check->m_Args.push_back(std::move(cond));
         return check;
     };
-    const auto wrap_panic_on_err = [&](E attempt, const char* oom_msg) {
-        auto ok_arm = MakeMatchArm();
-        ok_arm->m_Span = span;
-        ok_arm->m_Variant = ".ok";
-        ok_arm->m_Positional = true;
-        ok_arm->m_Expr = make_builtin_assert(true, oom_msg);
+    const auto k_WrapPanicOnErr = [&](E attempt, const char* oomMsg)
+    {
+        auto okArm = MakeMatchArm();
+        okArm->m_Span = k_Span;
+        okArm->m_Variant = ".ok";
+        okArm->m_Positional = true;
+        okArm->m_Expr = k_MakeBuiltinAssert(true, oomMsg);
 
-        auto err_arm = MakeMatchArm();
-        err_arm->m_Span = span;
-        err_arm->m_Wildcard = true;
-        err_arm->m_Expr =
-            make_builtin_assert(false, std::string("P0009: assertion failed: ") + oom_msg);
+        auto errArm = MakeMatchArm();
+        errArm->m_Span = k_Span;
+        errArm->m_Wildcard = true;
+        errArm->m_Expr = k_MakeBuiltinAssert(false, std::string("P0009: assertion failed: ") + oomMsg);
 
-        auto checked = make_expr();
+        auto checked = MakeExpr();
         checked->m_Kind = Expr::Kind::Match;
-        checked->m_Span = span;
+        checked->m_Span = k_Span;
         checked->m_Args.push_back(std::move(attempt));
-        checked->m_Arms.push_back(std::move(ok_arm));
-        checked->m_Arms.push_back(std::move(err_arm));
+        checked->m_Arms.push_back(std::move(okArm));
+        checked->m_Arms.push_back(std::move(errArm));
         return checked;
     };
-    if (is_write) {
-        e = wrap_panic_on_err(std::move(finish), "String.write: out of memory");
+    if (k_IsWrite)
+    {
+        e = k_WrapPanicOnErr(std::move(finish), "String.write: out of memory");
         return true;
     }
     // `String.format($"...")`: `{ var $fmtN = String.new(); <checked write>; move $fmtN }`
     // packaged in a single-arm wildcard match so value/expression contexts accept it uniformly.
-    auto init = make_expr();
+    auto init = MakeExpr();
     init->m_Kind = Expr::Kind::Call;
-    init->m_Text = format_type_prefix + ".new";
+    init->m_Text = formatTypePrefix + ".new";
     init->m_ModuleSegments = e->m_ModuleSegments;
-    init->m_Span = span;
+    init->m_Span = k_Span;
     auto binding = MakeStmt();
     binding->m_Kind = Stmt::Kind::Binding;
-    binding->m_Span = span;
-    binding->m_Name = format_tmp;
+    binding->m_Span = k_Span;
+    binding->m_Name = formatTmp;
     binding->m_MutableBinding = true;
     binding->m_Expr = std::move(init);
-    auto write_stmt = MakeStmt();
-    write_stmt->m_Kind = Stmt::Kind::Expression;
-    write_stmt->m_Span = span;
-    write_stmt->m_Expr = wrap_panic_on_err(std::move(finish), "String.format: out of memory");
+    auto writeStmt = MakeStmt();
+    writeStmt->m_Kind = Stmt::Kind::Expression;
+    writeStmt->m_Span = k_Span;
+    writeStmt->m_Expr = k_WrapPanicOnErr(std::move(finish), "String.format: out of memory");
     auto body = MakeStmt();
     body->m_Kind = Stmt::Kind::Block;
-    body->m_Span = span;
+    body->m_Span = k_Span;
     body->m_Statements.push_back(std::move(binding));
-    body->m_Statements.push_back(std::move(write_stmt));
-    auto out_name = make_expr();
-    out_name->m_Kind = Expr::Kind::Name;
-    out_name->m_Text = format_tmp;
-    out_name->m_Span = span;
-    auto moved = make_expr();
+    body->m_Statements.push_back(std::move(writeStmt));
+    auto outName = MakeExpr();
+    outName->m_Kind = Expr::Kind::Name;
+    outName->m_Text = formatTmp;
+    outName->m_Span = k_Span;
+    auto moved = MakeExpr();
     moved->m_Kind = Expr::Kind::Move;
     moved->m_Text = "move";
-    moved->m_Span = span;
-    moved->m_Args.push_back(std::move(out_name));
+    moved->m_Span = k_Span;
+    moved->m_Args.push_back(std::move(outName));
     auto arm = MakeMatchArm();
-    arm->m_Span = span;
+    arm->m_Span = k_Span;
     arm->m_Wildcard = true;
     arm->m_Body = std::move(body);
     arm->m_Expr = std::move(moved);
-    auto outer = make_expr();
+    auto outer = MakeExpr();
     outer->m_Kind = Expr::Kind::Match;
-    outer->m_Span = span;
-    outer->m_Args.push_back(handler_number(0, span));
+    outer->m_Span = k_Span;
+    outer->m_Args.push_back(HandlerNumber(0, k_Span));
     outer->m_Arms.push_back(std::move(arm));
     e = std::move(outer);
     return true;
 }
 // Only name the operand type once expression checking has resolved it. A missing
 // enclosing failure contract is diagnosed before inspecting the operand.
-void Checker::reject_try(diagnostic_rules::Rule rule, const Expr& attempt,
-                             std::string message, std::string note,
-                             const Expr* operand) {
-    auto diagnostic = diagnostic_rules::error(s, rule, attempt.m_Span, std::move(message),
-                                              attempt.m_Kind == Expr::Kind::New   ? "try-new"
-                                              : attempt.m_Text == "$return" ? "return"
-                                                                          : "try",
-                                              std::move(note));
+void Checker::RejectTry(DiagnosticRules::Rule rule, const Expr& attempt, std::string message, std::string note,
+                        const Expr* operand)
+{
+    auto diagnostic = DiagnosticRules::error(m_S, rule, attempt.m_Span, std::move(message),
+                                             attempt.m_Kind == Expr::Kind::New ? "try-new"
+                                             : attempt.m_Text == "$return"     ? "return"
+                                                                               : "try",
+                                             std::move(note));
     auto& origins = diagnostic.m_Facts->m_Origin;
-    if (operand) {
+    if (operand)
+    {
         const auto& t = operand->m_Type;
-        origins.push_back(
-            {"expression", s.Locate(operand->m_Span),
-             t.m_Form == Type::Form::Result
-                 ? "this expression fails with " + DisplayDiagnosticType(program, *t.m_Error)
-                 : "this expression has type " + DisplayDiagnosticType(program, t)});
+        origins.push_back({"expression", m_S.Locate(operand->m_Span),
+                           t.m_Form == Type::Form::Result
+                               ? "this expression fails with " + DisplayDiagnosticType(m_Program, *t.m_Error)
+                               : "this expression has type " + DisplayDiagnosticType(m_Program, t)});
     }
-    if (current_function && current_function->m_Body) {
-        Span signature{current_function->m_Span.m_Start, current_function->m_Body->m_Span.m_Start};
-        if (signature.m_Start < signature.m_End && signature.m_End <= s.m_Text.size()) {
-            origins.push_back({"contract", s.Locate(signature),
-                               result.m_Form == Type::Form::Result
-                                   ? "the enclosing function returns " +
-                                         DisplayDiagnosticType(program, result)
+    if (m_CurrentFunction && m_CurrentFunction->m_Body)
+    {
+        Span signature{m_CurrentFunction->m_Span.m_Start, m_CurrentFunction->m_Body->m_Span.m_Start};
+        if (signature.m_Start < signature.m_End && signature.m_End <= m_S.m_Text.size())
+        {
+            origins.push_back({"contract", m_S.Locate(signature),
+                               m_Result.m_Form == Type::Form::Result
+                                   ? "the enclosing function returns " + DisplayDiagnosticType(m_Program, m_Result)
                                    : "this function has no failure contract"});
         }
     }
-    record_stop(s, std::move(diagnostic));
-    return;
+    RecordStop(m_S, std::move(diagnostic));
 }
 
-}  // namespace Agni
+} // namespace Agni

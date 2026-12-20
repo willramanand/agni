@@ -23,7 +23,7 @@ void ResolveTemplateBounds(Program& program, const PhaseUnits& units, Declaratio
     // instance.
     for (size_t index : units.DeclarationOrder())
     {
-        const ScopedUnitVisit visiting(program, program.m_Units[index].get());
+        const ScopedUnitVisit k_Visiting(program, program.m_Units[index].get());
         auto& unit = program.m_Units[index];
         for (auto& structure : unit->m_Module.m_Structures)
         {
@@ -34,12 +34,12 @@ void ResolveTemplateBounds(Program& program, const PhaseUnits& units, Declaratio
                                {
                                    if (structure.m_RefStruct)
                                    {
-                                       const TypeParameters scope(program, structure.m_Generics);
-                                       ResolveBounds(program, *unit, structure.m_Generics, BoundSite::kRefStruct);
+                                       const TypeParameters k_Scope(program, structure.m_Generics);
+                                       ResolveBounds(program, *unit, structure.m_Generics, BoundSite::RefStruct);
                                    }
                                    else
                                    {
-                                       ResolveBounds(program, *unit, structure.m_Generics, BoundSite::kType);
+                                       ResolveBounds(program, *unit, structure.m_Generics, BoundSite::Type);
                                    }
                                });
             }
@@ -51,7 +51,7 @@ void ResolveTemplateBounds(Program& program, const PhaseUnits& units, Declaratio
                 recovery.Check(*unit->m_Source, enumeration,
                                [&]
                                {
-                                   ResolveBounds(program, *unit, enumeration.m_Generics, BoundSite::kType);
+                                   ResolveBounds(program, *unit, enumeration.m_Generics, BoundSite::Type);
                                });
             }
         }
@@ -65,7 +65,7 @@ void ResolveTemplateBounds(Program& program, const PhaseUnits& units, Declaratio
                 recovery.Check(*unit->m_Source, alias,
                                [&]
                                {
-                                   ResolveBounds(program, *unit, alias.m_Generics, BoundSite::kType);
+                                   ResolveBounds(program, *unit, alias.m_Generics, BoundSite::Type);
                                });
             }
         }
@@ -81,14 +81,14 @@ auto ResolveModuleAliases(Program& program, Unit& unit) -> SemaBailKind
     {
         if (!alias.m_Poisoned)
         {
-            const auto outcome = RecoverNonThrowing(*unit.m_Source,
-                                                    [&]
-                                                    {
-                                                        ResolveAlias(program, unit, alias);
-                                                    });
-            if (outcome.bail != SemaBailKind::None)
+            const auto k_Outcome = RecoverNonThrowing(*unit.m_Source,
+                                                      [&]
+                                                      {
+                                                          ResolveAlias(program, unit, alias);
+                                                      });
+            if (k_Outcome.m_Bail != SemaBailKind::None)
             {
-                return outcome.bail;
+                return k_Outcome.m_Bail;
             }
         }
     }

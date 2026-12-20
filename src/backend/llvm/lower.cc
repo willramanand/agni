@@ -18,23 +18,23 @@ namespace Agni {
 std::expected<LLVMModuleRef, std::string> LowerToLlvm(
     const Program& program, const Partition& partition, std::size_t cgu,
     const LoweringOptions& options, LLVMContextRef context, bool keep_names,
-    lowering::IrCounts* counts, lowering::LowerFailureKind* failure,
-    lowering::LowerDiagnostic* diagnostic) {
+    Lowering::IrCounts* counts, Lowering::LowerFailureKind* failure,
+    Lowering::LowerDiagnostic* diagnostic) {
   if (failure) {
-    *failure = lowering::LowerFailureKind::None;
+    *failure = Lowering::LowerFailureKind::None;
   }
   const auto api = TryGetLlvmApi();
   if (!api) {
     if (failure) {
-      *failure = lowering::LowerFailureKind::InternalError;
+      *failure = Lowering::LowerFailureKind::InternalError;
     }
     return std::unexpected(api.error());
   }
-  lowering::IrTypes types;
+  Lowering::IrTypes types;
   LlvmSink sink(**api, context, "crux", *program.m_Target, keep_names);
   sink.EnableDebug(options.debug);
   auto lowered =
-      lowering::Lower(program, partition, cgu, options, types, sink);
+      Lowering::Lower(program, partition, cgu, options, types, sink);
   if (!lowered.ok()) {
     if (failure) {
       *failure = lowered.failure;
@@ -46,7 +46,7 @@ std::expected<LLVMModuleRef, std::string> LowerToLlvm(
   }
   if (!sink.Error().empty()) {
     if (failure) {
-      *failure = lowering::LowerFailureKind::InternalError;
+      *failure = Lowering::LowerFailureKind::InternalError;
     }
     return std::unexpected(sink.Error());
   }

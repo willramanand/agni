@@ -110,7 +110,7 @@ S Instantiator::Clone(const Stmt& s) {
     out->m_Symbol = s.m_Symbol;
     if (s.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::Variants) {
       const Type target = Substitute(s.m_ConstFor->m_TargetType);
-      if (!is_meta_enum(program_, target)) {
+      if (!IsMetaEnum(program_, target)) {
         Fail(request_unit_, "E0102",
              "type " + DisplayDiagnosticType(program_, target) +
                  " does not implement meta::Enum (expected an `enum`)",
@@ -165,7 +165,7 @@ S Instantiator::Clone(const Stmt& s) {
             RequestSerialBail();
             return out;
           }
-          if (const auto why = const_for_bound_miss(
+          if (const auto why = ConstForBoundMiss(
                   MutableProgram(), s.m_ConstFor->m_Bounds[0], field.m_Type);
               !why.empty()) {
             std::string chain;
@@ -260,7 +260,7 @@ S Instantiator::Clone(const Stmt& s) {
           return out;
         }
         if (const auto why =
-                const_for_bound_miss(MutableProgram(), s.m_ConstFor->m_Bounds[j],
+                ConstForBoundMiss(MutableProgram(), s.m_ConstFor->m_Bounds[j],
                                      m_params[prefix_n + j]);
             !why.empty()) {
           std::string message =
@@ -277,7 +277,7 @@ S Instantiator::Clone(const Stmt& s) {
         RequestSerialBail();
         return out;
       }
-      if (const auto why = const_for_bound_miss(
+      if (const auto why = ConstForBoundMiss(
               MutableProgram(), s.m_ConstFor->m_Bounds.back(), m_ret);
           !why.empty()) {
         std::string message =
@@ -330,7 +330,7 @@ S Instantiator::Clone(const Stmt& s) {
       return out;
     }
     const Type target = Substitute(s.m_ConstFor->m_TargetType);
-    if (!is_meta_record(program_, target)) {
+    if (!IsMetaRecord(program_, target)) {
       Fail(request_unit_, "E0102",
            "type " + DisplayDiagnosticType(program_, target) +
                " does not implement meta::Record (expected a `struct` or `c "
@@ -347,17 +347,17 @@ S Instantiator::Clone(const Stmt& s) {
       return out;
     }
     if (s.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::Methods) {
-      const auto methods = meta_collect_methods(program_, *st, site_module);
+      const auto methods = MetaCollectMethods(program_, *st, site_module);
       for (size_t i = 0; i < methods.size(); ++i) {
         MetaScope scope;
         scope.kind = MetaScope::Kind::kMethod;
         scope.var_symbol = s.m_Symbol;
         scope.target_type = target;
         scope.structure = st;
-        scope.method = methods[i].fn;
+        scope.method = methods[i].m_Fn;
         scope.method_index = i;
-        scope.method_short_name = methods[i].short_name;
-        scope.method_unit = methods[i].unit_index;
+        scope.method_short_name = methods[i].m_ShortName;
+        scope.method_unit = methods[i].m_UnitIndex;
         scope.site_module = site_module;
         meta_scopes_.push_back(std::move(scope));
         symbol_remaps_.emplace_back();
@@ -369,7 +369,7 @@ S Instantiator::Clone(const Stmt& s) {
     }
     for (size_t i = 0; i < st->m_Fields.size(); ++i) {
       const Field& field = st->m_Fields[i];
-      if (!meta_field_visible(*st, field, site_module)) {
+      if (!MetaFieldVisible(*st, field, site_module)) {
         continue;
       }
       if (!s.m_ConstFor->m_Bounds.empty()) {
@@ -377,7 +377,7 @@ S Instantiator::Clone(const Stmt& s) {
           RequestSerialBail();
           return out;
         }
-        if (const auto why = const_for_bound_miss(
+        if (const auto why = ConstForBoundMiss(
                 MutableProgram(), s.m_ConstFor->m_Bounds[0], field.m_Type);
             !why.empty()) {
           std::string chain;

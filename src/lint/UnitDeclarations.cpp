@@ -174,7 +174,7 @@ void dead_items(const Unit& unit, UnitRules& rules,
         Diagnostic d;
         d.m_Message = "unused private " + std::string(kind) + " `" + item.m_Name + "`";
         d.m_Span = find_decl_name_span(source, item.m_Span, item.m_Name, keyword);
-        rules.report(std::move(d), diagnostic_rules::unused_private_declaration,
+        rules.report(std::move(d), DiagnosticRules::unused_private_declaration,
                      rules.unused_private, item.m_Span);
     };
 
@@ -319,7 +319,7 @@ void unused_imports(const Program& program, const Unit& unit, UnitRules& rules) 
                 }
             }
         }
-        rules.report(std::move(d), diagnostic_rules::unused_import, rules.imports, import.m_Span,
+        rules.report(std::move(d), DiagnosticRules::unused_import, rules.imports, import.m_Span,
                      declaration);
     }
 }

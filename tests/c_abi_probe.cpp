@@ -72,7 +72,7 @@ static int probe(int argc, char** argv) {
                 throw;
             }
             try {
-                Agni::check(program, true);
+                Agni::Check(program, true);
                 uint64_t work = 0;
                 Agni::CheckBorrows(program, work);
                 const auto cgus = Agni::PlanPartition(program, false);

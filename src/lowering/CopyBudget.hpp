@@ -3,7 +3,7 @@
 #include <cstddef>
 #include "partition/partition.h"
 
-namespace Agni::lowering
+namespace Agni::Lowering
 {
 // One set of counters for one CGU. Eligibility belongs to CopiedFrom.
 // Only a body actually queued for this CGU consumes a slot.
@@ -28,4 +28,4 @@ private:
     Pool m_Plain;
     Pool m_Hot;
 };
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

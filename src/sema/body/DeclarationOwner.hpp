@@ -1,6 +1,7 @@
 #pragma once
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Unit;
@@ -9,9 +10,7 @@ struct Constant;
 
 // Consult the active declaration index for functions. The unindexed path
 // requires the exact declaration in its module's storage, never just its name.
-const Unit* FindDeclarationOwner(const Program& program,
-                                 const Function& declaration);
-const Unit* FindDeclarationOwner(const Program& program,
-                                 const Constant& declaration);
+auto FindDeclarationOwner(const Program& program, const Function& declaration) -> const Unit*;
+auto FindDeclarationOwner(const Program& program, const Constant& declaration) -> const Unit*;
 
-}  // namespace Agni
+} // namespace Agni

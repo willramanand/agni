@@ -362,7 +362,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
                         std::string what = "a linear value behind a reference cannot be "
                                            "overwritten (the old value would be dropped)";
                         what += LinearConsumeHint(m_Program, st.m_Place->m_Type);
-                        FailBorrowRule(m_Source, diagnostic_rules::linear_indirect, st.m_Span, std::move(what),
+                        FailBorrowRule(m_Source, DiagnosticRules::linear_indirect, st.m_Span, std::move(what),
                                        "overwrite-through-reference",
                                        "Keep ownership of the old value so it can be consumed.", {},
                                        {{"expression", st.m_Place->m_Span, "the old value is behind this reference"}});

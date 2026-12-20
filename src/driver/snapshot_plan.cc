@@ -507,7 +507,7 @@ std::expected<void, std::string> SnapshotPlan::Load(
           }
           dep_program.m_LibraryBuild = true;
           const auto report = progress::CurrentPassReport();
-          check_package_for_snapshot(dep_program, &report);
+          CheckPackageForSnapshot(dep_program, &report);
           if (HasThreadBail()) {
             ClearThreadBail();
             continue;

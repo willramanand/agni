@@ -32,7 +32,7 @@ const Interface* InterfaceFrom(const Program& program, const Unit& unit,
   auto name = path;
   if (const auto dot = path.rfind('.'); dot != std::string::npos) {
     name = path.substr(dot + 1);
-    home = exact_unit(program, unit, path.substr(0, dot));
+    home = ExactUnit(program, unit, path.substr(0, dot));
   }
   if (!home) {
     return nullptr;
@@ -333,7 +333,7 @@ std::vector<Candidate> ConformanceCandidates(const Analysis& analysis,
           binding = alias;
         }
       }
-      const auto* home = exact_unit(program, root, binding);
+      const auto* home = ExactUnit(program, root, binding);
       if (!home || home == &root) {
         continue;
       }
@@ -475,7 +475,7 @@ std::vector<Candidate> AnnotationCandidates(const Program& program,
       return out;
     }
   }
-  const Unit* target_unit = exact_unit(program, root, qualifier);
+  const Unit* target_unit = ExactUnit(program, root, qualifier);
   if (!target_unit) {
     return out;
   }

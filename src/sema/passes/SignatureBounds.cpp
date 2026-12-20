@@ -47,7 +47,7 @@ auto ResolvePendingSignatureBounds(Program& program) -> SemaBailKind
         {
             continue; // the instance failed to make (already reported)
         }
-        const auto outcome = RecoverNonThrowing(
+        const auto k_Outcome = RecoverNonThrowing(
             *use->m_Source,
             [&]
             {
@@ -55,24 +55,24 @@ auto ResolvePendingSignatureBounds(Program& program) -> SemaBailKind
                                     s ? s->m_InstanceArgs : e->m_InstanceArgs,
                                     s ? s->m_InstanceOf->m_Name : e->m_InstanceOf->m_Name, *use, span);
             });
-        if (outcome.bail != SemaBailKind::None)
+        if (k_Outcome.m_Bail != SemaBailKind::None)
         {
-            return outcome.bail;
+            return k_Outcome.m_Bail;
         }
     }
-    auto pending_aliases = std::move(program.m_AliasBoundChecks);
+    auto pendingAliases = std::move(program.m_AliasBoundChecks);
     program.m_AliasBoundChecks.clear();
-    for (auto& [alias, args, use, span] : pending_aliases)
+    for (auto& [alias, args, use, span] : pendingAliases)
     {
-        const auto outcome = RecoverNonThrowing(*use->m_Source,
-                                                [&]
-                                                {
-                                                    CheckInstanceBounds(program, alias->m_Generics, args, alias->m_Name,
-                                                                        *use, span);
-                                                });
-        if (outcome.bail != SemaBailKind::None)
+        const auto k_Outcome =
+            RecoverNonThrowing(*use->m_Source,
+                               [&]
+                               {
+                                   CheckInstanceBounds(program, alias->m_Generics, args, alias->m_Name, *use, span);
+                               });
+        if (k_Outcome.m_Bail != SemaBailKind::None)
         {
-            return outcome.bail;
+            return k_Outcome.m_Bail;
         }
     }
     return SemaBailKind::None;

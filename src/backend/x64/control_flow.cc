@@ -11,9 +11,9 @@
 
 namespace Agni::x64 {
 
-using lowering::Attribute;
-using lowering::IrType;
-using lowering::IrTypeNode;
+using Lowering::Attribute;
+using Lowering::IrType;
+using Lowering::IrTypeNode;
 
 // Helper to emit parallel-safe PHI copies for edge (pred -> succ).
 void FunctionEncoder::CopyRbpSlot(int32_t dst_off, int32_t src_off, IrType t) {

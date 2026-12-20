@@ -11,8 +11,8 @@
 
 namespace Agni::x64 {
 
-using lowering::BinOp;
-using lowering::IrTypeNode;
+using Lowering::BinOp;
+using Lowering::IrTypeNode;
 
 void FunctionEncoder::EmitBinary(const FastInst& inst) {
   const auto bop = static_cast<BinOp>(inst.op);

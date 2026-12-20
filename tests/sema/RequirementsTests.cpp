@@ -25,10 +25,10 @@ namespace Agni
 {
 namespace
 {
-using testing::Require;
+using Testing::Require;
 void TestInterfaceArguments()
 {
-    auto program = testing::CheckModule("interface Pair<Rhs=Self> {} struct Item {x:u32;}");
+    auto program = Testing::CheckModule("interface Pair<Rhs=Self> {} struct Item {x:u32;}");
     auto& unit = *program.m_Units.front();
     const auto k_Target = ResolveConformanceTarget(program, unit, Type{"Item"}, {1, 2});
     size_t calls = 0;
@@ -76,9 +76,8 @@ void TestSafetyDiagnostics()
                                                 {
                                                     CheckConformanceSafety(source, false, raw, {5, 13});
                                                 });
-    Require(k_Continued.ok && k_Continued.bail == SemaBailKind::None &&
-                source.m_Diagnostics.size() == 1 && LastFailure().m_Source == &source &&
-                LastFailure().m_Count == k_Before.m_Count + 1,
+    Require(k_Continued.m_Ok && k_Continued.m_Bail == SemaBailKind::None && source.m_Diagnostics.size() == 1 &&
+                LastFailure().m_Source == &source && LastFailure().m_Count == k_Before.m_Count + 1,
             "a recovered marker aborted registration");
     const auto& missing = source.m_Diagnostics.front();
     Require(missing.m_Code == "E0422" && missing.m_Sequence == k_Before.m_Count + 1 &&
@@ -97,8 +96,9 @@ void TestSafetyDiagnostics()
     const auto& extra = other.m_Diagnostics.front();
     Require(extra.m_Code == "E0102" && extra.m_Sequence == k_Before.m_Count + 2 &&
                 extra.m_Message == "'unsafe' marks only a conformance to an unsafe interface or Share / Transfer; "
-                                 "interface Safe is safe" &&
-                extra.m_Span.m_Start == 0 && extra.m_Span.m_End == 16 && extra.m_Location && extra.m_Location->m_File == other.m_Path,
+                                   "interface Safe is safe" &&
+                extra.m_Span.m_Start == 0 && extra.m_Span.m_End == 16 && extra.m_Location &&
+                extra.m_Location->m_File == other.m_Path,
             "extra marker identity, location or message changed");
 
     const auto k_Recovered = RecoverNonThrowing(source,
@@ -107,9 +107,9 @@ void TestSafetyDiagnostics()
                                                     return FailNonThrowing(source, "E0102", "later", {0, 4});
                                                 });
     MergeDiagnostics(source, 0, {{&other, 0}});
-    Require(!k_Recovered.ok && k_Recovered.bail == SemaBailKind::None &&
-                source.m_Diagnostics.size() == 3 && source.m_Diagnostics[0].m_Code == "E0422" &&
-                source.m_Diagnostics[1].m_Message == extra.m_Message && source.m_Diagnostics[2].m_Message == "later" &&
+    Require(!k_Recovered.m_Ok && k_Recovered.m_Bail == SemaBailKind::None && source.m_Diagnostics.size() == 3 &&
+                source.m_Diagnostics[0].m_Code == "E0422" && source.m_Diagnostics[1].m_Message == extra.m_Message &&
+                source.m_Diagnostics[2].m_Message == "later" &&
                 source.m_Diagnostics[2].m_Sequence == k_Before.m_Count + 3 && LastFailure().m_Source == &source,
             "an ordinary failure no longer stopped or merged in report order");
 }
@@ -128,7 +128,7 @@ void TestSafetyCutoff()
                                                {
                                                    CheckConformanceSafety(source, false, raw, {0, 8});
                                                });
-    Require(k_Finished.ok && source.m_Diagnostics.size() == k_Limit && source.m_Diagnostics.back().m_Code == "E0422",
+    Require(k_Finished.m_Ok && source.m_Diagnostics.size() == k_Limit && source.m_Diagnostics.back().m_Code == "E0422",
             "a continued diagnostic triggered the fatal cutoff");
     const auto k_Stopped = RecoverNonThrowing(source,
                                               [&]
@@ -136,7 +136,7 @@ void TestSafetyCutoff()
                                                   RecordThreadStop(source, "E0102", "later", {1, 3});
                                               });
     ClearThreadBail();
-    Require(k_Stopped.bail == SemaBailKind::Stop && source.m_Diagnostics.size() == k_Limit + 2 &&
+    Require(k_Stopped.m_Bail == SemaBailKind::Stop && source.m_Diagnostics.size() == k_Limit + 2 &&
                 source.m_Diagnostics.back().m_Code == "E0002" && source.m_Diagnostics.back().m_Span.m_Start == 1 &&
                 source.m_Diagnostics.back().m_Span.m_End == 3,
             "a subsequent stop did not apply the cutoff at the new failure");
@@ -149,15 +149,15 @@ void TestSafetyCutoff()
                                                     CheckConformanceSafety(source, false, raw, {0, 8});
                                                 });
     ClearThreadBail();
-    Require(k_Cancelled.bail == SemaBailKind::Cancelled && LastFailure().m_Count == k_Count &&
+    Require(k_Cancelled.m_Bail == SemaBailKind::Cancelled && LastFailure().m_Count == k_Count &&
                 source.m_Diagnostics.size() == k_Limit + 2,
             "cancelled registration recorded a marker error");
 }
 
 void TestSafetyRegistration()
 {
-    const auto k_List = testing::CheckModule("unsafe interface Raw {} struct Item impl Raw {}", true);
-    const auto k_Statement = testing::CheckModule("interface Safe {} u32 impl unsafe Safe;", true);
+    const auto k_List = Testing::CheckModule("unsafe interface Raw {} struct Item impl Raw {}", true);
+    const auto k_Statement = Testing::CheckModule("interface Safe {} u32 impl unsafe Safe;", true);
     Require(k_List.m_Units.front()->m_Source->m_Diagnostics.front().m_Code == "E0422" &&
                 k_Statement.m_Units.front()->m_Source->m_Diagnostics.front().m_Code == "E0102" &&
                 k_List.m_RootConformances.size() == 1 && k_Statement.m_RootConformances.size() == 1,
@@ -166,7 +166,7 @@ void TestSafetyRegistration()
 
 void TestRequirementParts()
 {
-    auto program = testing::CheckModule("interface Read {type Item; fn read(self:&Self,n:u32):Self.Item;} struct "
+    auto program = Testing::CheckModule("interface Read {type Item; fn read(self:&Self,n:u32):Self.Item;} struct "
                                         "Box {v:u32;} fn readBox(self:&Box,n:u32):u32{return self.v;}");
     auto& unit = *program.m_Units.front();
     const auto& interface = unit.m_Module.m_Interfaces.front();
@@ -175,7 +175,9 @@ void TestRequirementParts()
     const auto& target = program.m_Structures->at("test.Box")->m_Type;
     RequirementMatcher matcher(program);
     for (const auto& parameter : requirement.m_Parameters)
+    {
         matcher.Resolve(unit, interface, parameter.m_Type, parameter.m_Span);
+    }
     matcher.Resolve(unit, interface, requirement.m_Result, requirement.m_Span);
     const auto& concrete = requirement.m_Parameters.at(1).m_Type;
     Require(matcher.Parts().at({&interface, &concrete}) == Type{"u32"} &&

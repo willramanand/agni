@@ -274,7 +274,7 @@ void BorrowChecker::CheckRollback(const Type& type, const Facts<Projection>& pen
         if (!at.m_Traits->m_Destructor)
         {
             auto diagnostic =
-                diagnostic_rules::error(m_Source, diagnostic_rules::linear_rollback, span,
+                DiagnosticRules::error(m_Source, DiagnosticRules::linear_rollback, span,
                                         "cancellation " + std::string(point.m_Description) +
                                             " could drop a live linear `" + DisplayDiagnosticType(m_Program, at) +
                                             "` without rollback. Supply a synchronous `drop fn` or consume "
@@ -387,8 +387,8 @@ void BorrowChecker::FailLinear(const Local& local, std::string_view what, Span s
                                 return path.empty() || (path.size() == 2 && Summary(path) &&
                                                         *m_SummaryTypes[path.back()] == local.m_Type);
                             });
-    auto diagnostic = diagnostic_rules::error(
-        m_Source, k_Definite ? diagnostic_rules::linear_pending : diagnostic_rules::linear_possible, span,
+    auto diagnostic = DiagnosticRules::error(
+        m_Source, k_Definite ? DiagnosticRules::linear_pending : DiagnosticRules::linear_possible, span,
         std::move(message), std::move(operation),
         "Ensure every incoming path transfers the "
         "outstanding value to a consumer.");

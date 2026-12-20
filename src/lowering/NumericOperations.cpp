@@ -17,7 +17,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 Value Backend::cast(const Value& v, const Type& from, const Type& to, Span span,
                     std::optional<Wide> bound) {
     if (from == to) {
@@ -586,4 +586,4 @@ Value Backend::int_method(const Expr& e) {
     const auto shift = fn.binary(BinOp::Sub, fn.integer(it, std::to_string(width)), lz);
     return fn.select(small, one, fn.binary(BinOp::Shl, one, shift));
 }
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

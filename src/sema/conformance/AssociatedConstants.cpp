@@ -91,10 +91,10 @@ auto AssociatedConstants::CheckNonThrowing(Program& program, Unit& unit, Unit* i
                                                                    std::move(message), span));
         }
         // D1016: one `const X.N` cannot serve two interfaces that both declare N.
-        if (const auto [at, fresh] = m_Claims.emplace(given, &interface); !fresh && at->second != &interface)
+        if (const auto [k_At, k_Fresh] = m_Claims.emplace(given, &interface); !k_Fresh && k_At->second != &interface)
         {
             std::string message = "associated constant '" + r.m_Name + "' is declared by both ";
-            message.append(at->second->m_Name).append(" and ").append(interface.m_Name);
+            message.append(k_At->second->m_Name).append(" and ").append(interface.m_Name);
             message.append(", which ").append(written).append(" implements; one `const ");
             message.append(written).append(".").append(r.m_Name);
             message.append("` cannot serve both (rename one of them)");
@@ -113,8 +113,7 @@ auto AssociatedConstants::CheckNonThrowing(Program& program, Unit& unit, Unit* i
         {
             return FailNonThrowing(source, "E0413",
                                    "associated constant '" + given->m_Name + "' has type " +
-                                       DisplayType(given->m_Type) + ", but " + what + " requires " +
-                                       DisplayType(*want),
+                                       DisplayType(given->m_Type) + ", but " + what + " requires " + DisplayType(*want),
                                    given->m_Span);
         }
         found.emplace(r.m_Name, given);
@@ -137,8 +136,8 @@ void AssociatedConstants::CheckUnclaimed(DeclarationRecovery& recovery, Unit& un
 {
     for (auto& c : unit.m_Module.m_Constants)
     {
-        const auto dot = c.m_Name.find('.');
-        if (dot == std::string::npos || m_Claims.contains(&c))
+        const auto k_Dot = c.m_Name.find('.');
+        if (k_Dot == std::string::npos || m_Claims.contains(&c))
         {
             continue;
         }
@@ -146,10 +145,10 @@ void AssociatedConstants::CheckUnclaimed(DeclarationRecovery& recovery, Unit& un
                        [&]() -> SemaBailKind
                        {
                            return FailNonThrowing(*unit.m_Source, "E0413",
-                                                  "'" + c.m_Name.substr(dot + 1) +
+                                                  "'" + c.m_Name.substr(k_Dot + 1) +
                                                       "' is not an associated constant of an interface "
                                                       "this module's conformances of '" +
-                                                      c.m_Name.substr(0, dot) + "' declare",
+                                                      c.m_Name.substr(0, k_Dot) + "' declare",
                                                   c.m_Span);
                        });
     }

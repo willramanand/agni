@@ -38,13 +38,13 @@ void CheckConstForTarget(Program& program, const ProgramConstForReq& req, const 
             {
                 const Type k_FieldType =
                     (!k_Found->second->m_Generics.empty() && target.m_Params && !target.m_Params->empty())
-                        ? substitute_type_params(program, k_Found->second->m_Generics, *target.m_Params, field.m_Type)
+                        ? SubstituteTypeParams(program, k_Found->second->m_Generics, *target.m_Params, field.m_Type)
                         : field.m_Type;
                 if (HasThreadBail())
                 {
                     return;
                 }
-                const auto k_Reason = const_for_bound_miss(program, req.m_Bound, k_FieldType);
+                const auto k_Reason = ConstForBoundMiss(program, req.m_Bound, k_FieldType);
                 if (HasThreadBail())
                 {
                     return;
@@ -77,19 +77,19 @@ void CheckConstForTarget(Program& program, const ProgramConstForReq& req, const 
     const std::string& siteModule = siteModuleOverride.empty() ? req.m_SiteModule : siteModuleOverride;
     for (const auto& field : k_Found->second->m_Fields)
     {
-        if (!meta_field_visible(*k_Found->second, field, siteModule))
+        if (!MetaFieldVisible(*k_Found->second, field, siteModule))
         {
             continue;
         }
         const Type k_FieldType =
             (!k_Found->second->m_Generics.empty() && target.m_Params && !target.m_Params->empty())
-                ? substitute_type_params(program, k_Found->second->m_Generics, *target.m_Params, field.m_Type)
+                ? SubstituteTypeParams(program, k_Found->second->m_Generics, *target.m_Params, field.m_Type)
                 : field.m_Type;
         if (HasThreadBail())
         {
             return;
         }
-        const auto k_Reason = const_for_bound_miss(program, req.m_Bound, k_FieldType);
+        const auto k_Reason = ConstForBoundMiss(program, req.m_Bound, k_FieldType);
         if (HasThreadBail())
         {
             return;

@@ -10,233 +10,228 @@
 #include "model/Type.hpp"
 #include "model/TypeName.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
+namespace
+{
 template <typename Method, size_t N>
-constexpr bool SortedUnique(const std::array<Method, N>& methods) {
-  for (size_t i = 1; i < N; ++i) {
-    if (methods[i - 1].name >= methods[i].name) {
-      return false;
+constexpr auto SortedUnique(const std::array<Method, N>& methods) -> bool
+{
+    for (size_t i = 1; i < N; ++i)
+    {
+        if (methods[i - 1].m_Name >= methods[i].m_Name)
+        {
+            return false;
+        }
     }
-  }
-  return true;
+    return true;
 }
 
 template <typename Method, size_t N>
-const Method* FindMethod(const std::array<Method, N>& methods,
-                         std::string_view name) {
-  const auto it = std::ranges::lower_bound(methods, name, {}, &Method::name);
-  return it != methods.end() && it->name == name ? &*it : nullptr;
+auto FindMethod(const std::array<Method, N>& methods, std::string_view name) -> const Method*
+{
+    const auto k_It = std::ranges::lower_bound(methods, name, {}, &Method::m_Name);
+    return k_It != methods.end() && k_It->m_Name == name ? &*k_It : nullptr;
 }
 
-constexpr std::array<IntegerMethod, 15> kIntegerMethods{{
-    {"count_ones", IntegerMethod::Result::kU32, false, false},
-    {"count_zeros", IntegerMethod::Result::kU32, false, false},
-    {"is_power_of_two", IntegerMethod::Result::kBool, false, true},
-    {"leading_zeros", IntegerMethod::Result::kU32, false, false},
-    {"next_power_of_two", IntegerMethod::Result::kSelf, false, true},
-    {"reverse_bits", IntegerMethod::Result::kSelf, false, false},
-    {"rotate_left", IntegerMethod::Result::kSelf, true, false},
-    {"rotate_right", IntegerMethod::Result::kSelf, true, false},
-    {"swap_bytes", IntegerMethod::Result::kSelf, false, false},
-    {"to_be", IntegerMethod::Result::kSelf, false, false},
-    {"to_be_bytes", IntegerMethod::Result::kBytes, false, false},
-    {"to_le", IntegerMethod::Result::kSelf, false, false},
-    {"to_le_bytes", IntegerMethod::Result::kBytes, false, false},
-    {"to_ne_bytes", IntegerMethod::Result::kBytes, false, false},
-    {"trailing_zeros", IntegerMethod::Result::kU32, false, false},
+constexpr std::array<IntegerMethod, 15> k_IntegerMethods{{
+    {"count_ones", IntegerMethod::Result::U32, false, false},
+    {"count_zeros", IntegerMethod::Result::U32, false, false},
+    {"is_power_of_two", IntegerMethod::Result::Bool, false, true},
+    {"leading_zeros", IntegerMethod::Result::U32, false, false},
+    {"next_power_of_two", IntegerMethod::Result::Self, false, true},
+    {"reverse_bits", IntegerMethod::Result::Self, false, false},
+    {"rotate_left", IntegerMethod::Result::Self, true, false},
+    {"rotate_right", IntegerMethod::Result::Self, true, false},
+    {"swap_bytes", IntegerMethod::Result::Self, false, false},
+    {"to_be", IntegerMethod::Result::Self, false, false},
+    {"to_be_bytes", IntegerMethod::Result::Bytes, false, false},
+    {"to_le", IntegerMethod::Result::Self, false, false},
+    {"to_le_bytes", IntegerMethod::Result::Bytes, false, false},
+    {"to_ne_bytes", IntegerMethod::Result::Bytes, false, false},
+    {"trailing_zeros", IntegerMethod::Result::U32, false, false},
 }};
-static_assert(SortedUnique(kIntegerMethods));
+static_assert(SortedUnique(k_IntegerMethods));
 
-constexpr std::array<FloatMethod, 39> kFloatMethods{{
-    {"abs", FloatMethod::Args::kNone},
-    {"acos", FloatMethod::Args::kNone},
-    {"acosh", FloatMethod::Args::kNone},
-    {"asin", FloatMethod::Args::kNone},
-    {"asinh", FloatMethod::Args::kNone},
-    {"atan", FloatMethod::Args::kNone},
-    {"atan2", FloatMethod::Args::kSame},
-    {"atanh", FloatMethod::Args::kNone},
-    {"cbrt", FloatMethod::Args::kNone},
-    {"ceil", FloatMethod::Args::kNone},
-    {"clamp", FloatMethod::Args::kSameTwo},
-    {"copysign", FloatMethod::Args::kSame},
-    {"cos", FloatMethod::Args::kNone},
-    {"cosh", FloatMethod::Args::kNone},
-    {"exp", FloatMethod::Args::kNone},
-    {"exp2", FloatMethod::Args::kNone},
-    {"exp_m1", FloatMethod::Args::kNone},
-    {"floor", FloatMethod::Args::kNone},
-    {"fract", FloatMethod::Args::kNone},
-    {"hypot", FloatMethod::Args::kSame},
-    {"ln", FloatMethod::Args::kNone},
-    {"ln_1p", FloatMethod::Args::kNone},
-    {"log10", FloatMethod::Args::kNone},
-    {"log2", FloatMethod::Args::kNone},
-    {"mul_add", FloatMethod::Args::kSameTwo},
-    {"powf", FloatMethod::Args::kSame},
-    {"powi", FloatMethod::Args::kI32},
-    {"round", FloatMethod::Args::kNone},
-    {"round_ties_even", FloatMethod::Args::kNone},
-    {"signum", FloatMethod::Args::kNone},
-    {"sin", FloatMethod::Args::kNone},
-    {"sin_cos", FloatMethod::Args::kNone, true},
-    {"sinh", FloatMethod::Args::kNone},
-    {"sqrt", FloatMethod::Args::kNone},
-    {"tan", FloatMethod::Args::kNone},
-    {"tanh", FloatMethod::Args::kNone},
-    {"to_degrees", FloatMethod::Args::kNone},
-    {"to_radians", FloatMethod::Args::kNone},
-    {"trunc", FloatMethod::Args::kNone},
+constexpr std::array<FloatMethod, 39> k_FloatMethods{{
+    {"abs", FloatMethod::Args::None},
+    {"acos", FloatMethod::Args::None},
+    {"acosh", FloatMethod::Args::None},
+    {"asin", FloatMethod::Args::None},
+    {"asinh", FloatMethod::Args::None},
+    {"atan", FloatMethod::Args::None},
+    {"atan2", FloatMethod::Args::Same},
+    {"atanh", FloatMethod::Args::None},
+    {"cbrt", FloatMethod::Args::None},
+    {"ceil", FloatMethod::Args::None},
+    {"clamp", FloatMethod::Args::SameTwo},
+    {"copysign", FloatMethod::Args::Same},
+    {"cos", FloatMethod::Args::None},
+    {"cosh", FloatMethod::Args::None},
+    {"exp", FloatMethod::Args::None},
+    {"exp2", FloatMethod::Args::None},
+    {"exp_m1", FloatMethod::Args::None},
+    {"floor", FloatMethod::Args::None},
+    {"fract", FloatMethod::Args::None},
+    {"hypot", FloatMethod::Args::Same},
+    {"ln", FloatMethod::Args::None},
+    {"ln_1p", FloatMethod::Args::None},
+    {"log10", FloatMethod::Args::None},
+    {"log2", FloatMethod::Args::None},
+    {"mul_add", FloatMethod::Args::SameTwo},
+    {"powf", FloatMethod::Args::Same},
+    {"powi", FloatMethod::Args::I32},
+    {"round", FloatMethod::Args::None},
+    {"round_ties_even", FloatMethod::Args::None},
+    {"signum", FloatMethod::Args::None},
+    {"sin", FloatMethod::Args::None},
+    {"sin_cos", FloatMethod::Args::None, true},
+    {"sinh", FloatMethod::Args::None},
+    {"sqrt", FloatMethod::Args::None},
+    {"tan", FloatMethod::Args::None},
+    {"tanh", FloatMethod::Args::None},
+    {"to_degrees", FloatMethod::Args::None},
+    {"to_radians", FloatMethod::Args::None},
+    {"trunc", FloatMethod::Args::None},
 }};
-static_assert(SortedUnique(kFloatMethods));
+static_assert(SortedUnique(k_FloatMethods));
 
-constexpr std::array<SimdMethod, 50> kSimdMethods{{
-    {"abs", SimdMethod::Result::kSelf},
-    {"acos", SimdMethod::Result::kSelf, 0},
-    {"acosh", SimdMethod::Result::kSelf, 0},
-    {"all", SimdMethod::Result::kBool},
-    {"any", SimdMethod::Result::kBool},
-    {"asin", SimdMethod::Result::kSelf, 0},
-    {"asinh", SimdMethod::Result::kSelf, 0},
-    {"atan", SimdMethod::Result::kSelf, 0},
-    {"atan2", SimdMethod::Result::kSelf, 1},
-    {"atanh", SimdMethod::Result::kSelf, 0},
-    {"cbrt", SimdMethod::Result::kSelf, 0},
-    {"ceil", SimdMethod::Result::kSelf},
-    {"cos", SimdMethod::Result::kSelf, 0},
-    {"cosh", SimdMethod::Result::kSelf, 0},
-    {"exp", SimdMethod::Result::kSelf, 0},
-    {"exp2", SimdMethod::Result::kSelf, 0},
-    {"exp_m1", SimdMethod::Result::kSelf, 0},
-    {"floor", SimdMethod::Result::kSelf},
-    {"hypot", SimdMethod::Result::kSelf, 1},
-    {"lanes_eq", SimdMethod::Result::kMask},
-    {"lanes_ge", SimdMethod::Result::kMask},
-    {"lanes_gt", SimdMethod::Result::kMask},
-    {"lanes_le", SimdMethod::Result::kMask},
-    {"lanes_lt", SimdMethod::Result::kMask},
-    {"lanes_ne", SimdMethod::Result::kMask},
-    {"ln", SimdMethod::Result::kSelf, 0},
-    {"ln_1p", SimdMethod::Result::kSelf, 0},
-    {"log10", SimdMethod::Result::kSelf, 0},
-    {"log2", SimdMethod::Result::kSelf, 0},
-    {"max", SimdMethod::Result::kSelf},
-    {"min", SimdMethod::Result::kSelf},
-    {"mul_add", SimdMethod::Result::kSelf},
-    {"powf", SimdMethod::Result::kSelf, 1},
-    {"reduce_add", SimdMethod::Result::kLane},
-    {"reduce_and", SimdMethod::Result::kLane},
-    {"reduce_max", SimdMethod::Result::kLane},
-    {"reduce_min", SimdMethod::Result::kLane},
-    {"reduce_or", SimdMethod::Result::kLane},
-    {"reduce_xor", SimdMethod::Result::kLane},
-    {"round", SimdMethod::Result::kSelf},
-    {"select", SimdMethod::Result::kSelf},
-    {"shuffle", SimdMethod::Result::kSelf},
-    {"sin", SimdMethod::Result::kSelf, 0},
-    {"sinh", SimdMethod::Result::kSelf, 0},
-    {"sqrt", SimdMethod::Result::kSelf},
-    {"store", SimdMethod::Result::kVoid},
-    {"tan", SimdMethod::Result::kSelf, 0},
-    {"tanh", SimdMethod::Result::kSelf, 0},
-    {"to_array", SimdMethod::Result::kArray},
-    {"trunc", SimdMethod::Result::kSelf},
+constexpr std::array<SimdMethod, 50> k_SimdMethods{{
+    {"abs", SimdMethod::Result::Self},        {"acos", SimdMethod::Result::Self, 0},
+    {"acosh", SimdMethod::Result::Self, 0},   {"all", SimdMethod::Result::Bool},
+    {"any", SimdMethod::Result::Bool},        {"asin", SimdMethod::Result::Self, 0},
+    {"asinh", SimdMethod::Result::Self, 0},   {"atan", SimdMethod::Result::Self, 0},
+    {"atan2", SimdMethod::Result::Self, 1},   {"atanh", SimdMethod::Result::Self, 0},
+    {"cbrt", SimdMethod::Result::Self, 0},    {"ceil", SimdMethod::Result::Self},
+    {"cos", SimdMethod::Result::Self, 0},     {"cosh", SimdMethod::Result::Self, 0},
+    {"exp", SimdMethod::Result::Self, 0},     {"exp2", SimdMethod::Result::Self, 0},
+    {"exp_m1", SimdMethod::Result::Self, 0},  {"floor", SimdMethod::Result::Self},
+    {"hypot", SimdMethod::Result::Self, 1},   {"lanes_eq", SimdMethod::Result::Mask},
+    {"lanes_ge", SimdMethod::Result::Mask},   {"lanes_gt", SimdMethod::Result::Mask},
+    {"lanes_le", SimdMethod::Result::Mask},   {"lanes_lt", SimdMethod::Result::Mask},
+    {"lanes_ne", SimdMethod::Result::Mask},   {"ln", SimdMethod::Result::Self, 0},
+    {"ln_1p", SimdMethod::Result::Self, 0},   {"log10", SimdMethod::Result::Self, 0},
+    {"log2", SimdMethod::Result::Self, 0},    {"max", SimdMethod::Result::Self},
+    {"min", SimdMethod::Result::Self},        {"mul_add", SimdMethod::Result::Self},
+    {"powf", SimdMethod::Result::Self, 1},    {"reduce_add", SimdMethod::Result::Lane},
+    {"reduce_and", SimdMethod::Result::Lane}, {"reduce_max", SimdMethod::Result::Lane},
+    {"reduce_min", SimdMethod::Result::Lane}, {"reduce_or", SimdMethod::Result::Lane},
+    {"reduce_xor", SimdMethod::Result::Lane}, {"round", SimdMethod::Result::Self},
+    {"select", SimdMethod::Result::Self},     {"shuffle", SimdMethod::Result::Self},
+    {"sin", SimdMethod::Result::Self, 0},     {"sinh", SimdMethod::Result::Self, 0},
+    {"sqrt", SimdMethod::Result::Self},       {"store", SimdMethod::Result::Void},
+    {"tan", SimdMethod::Result::Self, 0},     {"tanh", SimdMethod::Result::Self, 0},
+    {"to_array", SimdMethod::Result::Array},  {"trunc", SimdMethod::Result::Self},
 }};
-static_assert(SortedUnique(kSimdMethods));
+static_assert(SortedUnique(k_SimdMethods));
 
-const Type& Receiver(const Type& type) {
-  const auto* current = &type;
-  while (current->Reference()) {
-    current = current->m_Element.get();
-  }
-  return *current;
+auto Receiver(const Type& type) -> const Type&
+{
+    const auto* current = &type;
+    while (current->Reference())
+    {
+        current = current->m_Element.get();
+    }
+    return *current;
 }
-}  // namespace
+} // namespace
 
-bool IsIntegerReceiver(const Type& receiver) {
-  const auto& type = Receiver(receiver);
-  return type.m_Form == Type::Form::Named && type.Integer();
+auto IsIntegerReceiver(const Type& receiver) -> bool
+{
+    const auto& type = Receiver(receiver);
+    return type.m_Form == Type::Form::Named && type.Integer();
 }
 
-const IntegerMethod* FindIntegerMethod(std::string_view name) {
-  return FindMethod(kIntegerMethods, name);
+auto FindIntegerMethod(std::string_view name) -> const IntegerMethod*
+{
+    return FindMethod(k_IntegerMethods, name);
 }
 
-Type IntegerBytesType(const Type& t) {
-  return Type::Array(Type{"u8"}, static_cast<uint64_t>(t.Bits() / 8));
+auto IntegerBytesType(const Type& t) -> Type
+{
+    return Type::Array(Type{"u8"}, static_cast<uint64_t>(t.Bits() / 8));
 }
 
 // Even a rejected call counts the array type inferred before arity and
 // argument checks. The actual receiver may resolve differently during checking.
-void IntegerMethod::RegisterHint(const Type& receiver) const {
-  if (result == Result::kBytes) {
-    IntegerBytesType(Receiver(receiver));
-  }
+void IntegerMethod::RegisterHint(const Type& receiver) const
+{
+    if (m_Result == Result::Bytes)
+    {
+        IntegerBytesType(Receiver(receiver));
+    }
 }
-Type IntegerMethod::ResultType(Type receiver) const {
-  while (receiver.Reference()) {
-    receiver = *receiver.m_Element;
-  }
-  switch (result) {
-    case Result::kU32:
-      return Type{"u32"};
-    case Result::kBool:
-      return Type{"bool"};
-    case Result::kBytes:
-      return IntegerBytesType(receiver);
-    case Result::kSelf:
-      break;
-  }
-  return receiver;
+auto IntegerMethod::ResultType(Type receiver) const -> Type
+{
+    while (receiver.Reference())
+    {
+        receiver = *receiver.m_Element;
+    }
+    switch (m_Result)
+    {
+    case Result::U32:
+        return Type{"u32"};
+    case Result::Bool:
+        return Type{"bool"};
+    case Result::Bytes:
+        return IntegerBytesType(receiver);
+    case Result::Self:
+        break;
+    }
+    return receiver;
 }
-const FloatMethod* FindFloatMethod(const Type& receiver,
-                                   std::string_view name) {
-  const auto& type = Receiver(receiver);
-  if (type.m_Form != Type::Form::Named || !type.Floating() || type.Half()) {
-    return nullptr;
-  }
-  return FindMethod(kFloatMethods, name);
+auto FindFloatMethod(const Type& receiver, std::string_view name) -> const FloatMethod*
+{
+    const auto& type = Receiver(receiver);
+    if (type.m_Form != Type::Form::Named || !type.Floating() || type.Half())
+    {
+        return nullptr;
+    }
+    return FindMethod(k_FloatMethods, name);
 }
-const SimdMethod* FindSimdMethod(const Type& receiver, std::string_view name) {
-  return Receiver(receiver).Simd() ? FindMethod(kSimdMethods, name) : nullptr;
+auto FindSimdMethod(const Type& receiver, std::string_view name) -> const SimdMethod*
+{
+    return Receiver(receiver).Simd() ? FindMethod(k_SimdMethods, name) : nullptr;
 }
 // Preserve type interning order even when validation rejects this method.
-void SimdMethod::RegisterHint(const Type& receiver) const {
-  if (result == Result::kMask || result == Result::kArray) {
-    ResultType(receiver);
-  }
+void SimdMethod::RegisterHint(const Type& receiver) const
+{
+    if (m_Result == Result::Mask || m_Result == Result::Array)
+    {
+        ResultType(receiver);
+    }
 }
-Type SimdMethod::ResultType(Type receiver) const {
-  while (receiver.Reference()) {
-    receiver = *receiver.m_Element;
-  }
-  switch (result) {
-    case Result::kLane:
-      return *receiver.m_Element;
-    case Result::kMask:
-      // Masks have signed lanes with the same bit width as the operand.
-      return Type::SimdOf(
-          Type{TypeName("i" + std::to_string(receiver.m_Element->Bits()))},
-          receiver.m_Length);
-    case Result::kBool:
-      return Type{"bool"};
-    case Result::kArray:
-      return Type::Array(*receiver.m_Element, receiver.m_Length);
-    case Result::kVoid:
-      return Type{"void"};
-    case Result::kSelf:
-      break;
-  }
-  return receiver;
+auto SimdMethod::ResultType(Type receiver) const -> Type
+{
+    while (receiver.Reference())
+    {
+        receiver = *receiver.m_Element;
+    }
+    switch (m_Result)
+    {
+    case Result::Lane:
+        return *receiver.m_Element;
+    case Result::Mask:
+        // Masks have signed lanes with the same bit width as the operand.
+        return Type::SimdOf(Type{TypeName("i" + std::to_string(receiver.m_Element->Bits()))}, receiver.m_Length);
+    case Result::Bool:
+        return Type{"bool"};
+    case Result::Array:
+        return Type::Array(*receiver.m_Element, receiver.m_Length);
+    case Result::Void:
+        return Type{"void"};
+    case Result::Self:
+        break;
+    }
+    return receiver;
 }
 // `Slice<T>` / `SliceMut<T>` of the lanes of `t` (spec SIMD rule 2 load /
 // store).
-Type SimdView(const Type& t, bool exclusive) {
-  return Type::Compose(
-      exclusive ? Type::Form::MutableReference : Type::Form::SharedReference,
-      Type::Array(*t.m_Element, Type::k_Unsized));
+auto SimdView(const Type& t, bool exclusive) -> Type
+{
+    return Type::Compose(exclusive ? Type::Form::MutableReference : Type::Form::SharedReference,
+                         Type::Array(*t.m_Element, Type::k_Unsized));
 }
 
-}  // namespace Agni
+} // namespace Agni

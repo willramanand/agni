@@ -60,10 +60,10 @@ auto MentionsRequirementSelf(const Interface& interface, const Type& t) -> bool
     {
         return t.m_Name == "Self" || t.m_Name.StartsWith("Self.") || InterfaceParameter(interface, t) ||
                (t.m_Args && std::ranges::any_of(*t.m_Args,
-                                              [](const auto& a)
-                                              {
-                                                  return SpellsSelf(a.m_Type);
-                                              }));
+                                                [](const auto& a)
+                                                {
+                                                    return SpellsSelf(a.m_Type);
+                                                }));
     }
     return (t.m_Element && MentionsRequirementSelf(interface, *t.m_Element)) ||
            (t.m_Error && MentionsRequirementSelf(interface, *t.m_Error));
@@ -80,10 +80,10 @@ static auto SpellsBareSelf(const Type& t) -> bool
         return true;
     }
     if (t.m_Args && std::ranges::any_of(*t.m_Args,
-                                      [](const auto& a)
-                                      {
-                                          return SpellsBareSelf(a.m_Type);
-                                      }))
+                                        [](const auto& a)
+                                        {
+                                            return SpellsBareSelf(a.m_Type);
+                                        }))
     {
         return true;
     }
@@ -91,8 +91,8 @@ static auto SpellsBareSelf(const Type& t) -> bool
 }
 // A requirement's written type: every non-Self part resolves, `Self.Name` names
 // one of the interface's associated types.
-auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interface, const Type& t,
-                                            Span span) -> SemaBailKind
+auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interface, const Type& t, Span span)
+    -> SemaBailKind
 {
     if (!MentionsRequirementSelf(interface, t))
     {
@@ -117,34 +117,34 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
                 ResolveSelfArgs(m_Program, unit, &interface, t, ScopedParameter(unit, interface.m_Span, "Self"), span));
             return SemaBailKind::None;
         }
-        const auto name = std::string(t.m_Name).substr(5);
+        const auto k_Name = std::string(t.m_Name).substr(5);
         for (const auto& a : interface.m_Types)
         {
-            if (a.m_Name == name)
+            if (a.m_Name == k_Name)
             {
                 return SemaBailKind::None;
             }
         }
-        if (name.ends_with(".Op"))
+        if (k_Name.ends_with(".Op"))
         {
-            const auto method = std::string_view(name).substr(0, name.size() - 3);
+            const auto k_Method = std::string_view(k_Name).substr(0, k_Name.size() - 3);
             for (const auto& req : interface.m_Requirements)
             {
-                if (req.m_Name == method && req.m_AsyncFunction)
+                if (req.m_Name == k_Method && req.m_AsyncFunction)
                 {
                     return SemaBailKind::None;
                 }
             }
         }
-        return FailNonThrowing(*unit.m_Source, "E0102", "interface has no associated type '" + name + "'", span);
+        return FailNonThrowing(*unit.m_Source, "E0102", "interface has no associated type '" + k_Name + "'", span);
     }
     if (t.m_Form == Type::Form::Tuple && t.m_Params)
     {
         for (const auto& elem : *t.m_Params)
         {
-            if (const auto bail = ResolveNonThrowing(unit, interface, elem, span); bail != SemaBailKind::None)
+            if (const auto k_Bail = ResolveNonThrowing(unit, interface, elem, span); k_Bail != SemaBailKind::None)
             {
-                return bail;
+                return k_Bail;
             }
         }
         return SemaBailKind::None;
@@ -166,9 +166,9 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
     }
     if (t.m_Error)
     {
-        if (const auto bail = ResolveNonThrowing(unit, interface, *t.m_Error, span); bail != SemaBailKind::None)
+        if (const auto k_Bail = ResolveNonThrowing(unit, interface, *t.m_Error, span); k_Bail != SemaBailKind::None)
         {
-            return bail;
+            return k_Bail;
         }
     }
     if (t.m_Element)
@@ -195,34 +195,34 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
         {
             return found->second == got;
         }
-        const Type resolved = ResolveType(m_Program, *c.m_Owner, want, span);
+        const Type k_Resolved = ResolveType(m_Program, *c.m_Owner, want, span);
         if (HasThreadBail())
         {
             bail = CurrentThreadBail();
             return false;
         }
-        return resolved == got;
+        return k_Resolved == got;
     }
     if (want.m_Form == Type::Form::Named && want.m_Args)
     {
         // R9 step 1: `Poll<Self.Output>`: resolve over an opaque Self, then map
         // Self and its projections to the impl's type and associated types.
-        const Type parametric = ResolveSelfArgs(m_Program, *c.m_Owner, c.m_Interface, want,
-                                                ScopedParameter(*c.m_Owner, c.m_Interface->m_Span, "Self"), span);
+        const Type k_Parametric = ResolveSelfArgs(m_Program, *c.m_Owner, c.m_Interface, want,
+                                                  ScopedParameter(*c.m_Owner, c.m_Interface->m_Span, "Self"), span);
         std::function<Type(const Type&)> map = [&](const Type& t) -> Type
         {
             if (t.m_Form == Type::Form::Parameter)
             {
-                if (const auto parts = projection_parts(t); parts && parts->first == "Self")
+                if (const auto k_Parts = ProjectionParts(t); k_Parts && k_Parts->first == "Self")
                 {
-                    const auto found = c.m_Types.find(parts->second);
-                    return found != c.m_Types.end() ? found->second : t;
+                    const auto k_Found = c.m_Types.find(k_Parts->second);
+                    return k_Found != c.m_Types.end() ? k_Found->second : t;
                 }
                 return t.m_Name == "Self" ? *c.m_Self : t;
             }
             if (t.m_Form == Type::Form::Named && NeedsSubstitution(t))
             {
-                Type mapped = substitute_instance_type(m_Program, t, map);
+                Type mapped = SubstituteInstanceType(m_Program, t, map);
                 if (HasThreadBail())
                 {
                     bail = CurrentThreadBail();
@@ -247,13 +247,13 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
                 }
                 if (t.m_Form == Type::Form::Array)
                 {
-                    return rebuild_array_type(std::move(element), t);
+                    return RebuildArrayType(std::move(element), t);
                 }
                 return Type::Compose(t.m_Form, std::move(element));
             }
             return t;
         };
-        const Type mapped = map(parametric);
+        const Type k_Mapped = map(k_Parametric);
         if (bail != SemaBailKind::None || HasThreadBail())
         {
             if (bail == SemaBailKind::None)
@@ -262,7 +262,7 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
             }
             return false;
         }
-        return mapped == got;
+        return k_Mapped == got;
     }
     if (want.m_Form == Type::Form::Named)
     {
@@ -277,8 +277,9 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
         auto found = c.m_Types.find(std::string(want.m_Name).substr(5));
         if (found == c.m_Types.end())
         {
-            bail = FailNonThrowing(*c.m_Owner->m_Source, "E0102",
-                                   "interface has no associated type '" + std::string(want.m_Name).substr(5) + "'", span);
+            bail =
+                FailNonThrowing(*c.m_Owner->m_Source, "E0102",
+                                "interface has no associated type '" + std::string(want.m_Name).substr(5) + "'", span);
             return false;
         }
         return got == found->second;
@@ -303,9 +304,9 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
         uint64_t length = want.m_Length;
         if (want.m_Length != Type::k_Unsized && want.m_LengthExpr)
         {
-            const auto found = m_Lengths.find({c.m_Interface, &want});
-            length = found != m_Lengths.end() ? found->second
-                                              : FoldLength(m_Program, *c.m_Owner, *want.m_LengthExpr, nullptr);
+            const auto k_Found = m_Lengths.find({c.m_Interface, &want});
+            length = k_Found != m_Lengths.end() ? k_Found->second
+                                                : FoldLength(m_Program, *c.m_Owner, *want.m_LengthExpr, nullptr);
         }
         return got.m_Form == Type::Form::Array && !got.m_LengthExpr && got.m_Element && got.m_Length == length &&
                MatchesType(*want.m_Element, *got.m_Element, c, span, bail);
@@ -323,12 +324,12 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
 auto RequirementMatcher::Matches(const Function& r, const Function& f, const RequirementBindings& c) const -> bool
 {
     SemaBailKind bail = SemaBailKind::None;
-    const bool ok = MatchesNonThrowing(r, f, c, bail);
+    const bool k_Ok = MatchesNonThrowing(r, f, c, bail);
     if (bail != SemaBailKind::None)
     {
         SetThreadBail(bail);
     }
-    return ok;
+    return k_Ok;
 }
 auto RequirementMatcher::MatchesNonThrowing(const Function& r, const Function& f, const RequirementBindings& c,
                                             SemaBailKind& bail) const -> bool
@@ -346,13 +347,13 @@ auto RequirementMatcher::MatchesNonThrowing(const Function& r, const Function& f
             owner[i] = f.m_Generics[i].m_Type;
         }
         auto local = c;
-        const auto self = SubstituteGeneric(m_Program, f, *c.m_Self, owner);
-        local.m_Self = &self;
-        for (auto& [_, type] : local.m_Types)
+        const auto k_Self = SubstituteGeneric(m_Program, f, *c.m_Self, owner);
+        local.m_Self = &k_Self;
+        for (auto& [k__, type] : local.m_Types)
         {
             type = SubstituteGeneric(m_Program, f, type, owner);
         }
-        for (auto& [_, type] : local.m_Arguments)
+        for (auto& [k__, type] : local.m_Arguments)
         {
             type = SubstituteGeneric(m_Program, f, type, owner);
         }
@@ -387,14 +388,14 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
     // requirement's named parts borrow as resolved: a written `StringView` is a
     // ref struct only once resolved (SA.7: `fmt::Describe.description` returns
     // one).
-    const auto borrows = [&](const Function& g, const Type& t)
+    const auto k_Borrows = [&](const Function& g, const Type& t)
     {
         if (&g != &r || t.ContainsBorrow() || MentionsRequirementSelf(*c.m_Interface, t))
         {
             return t.ContainsBorrow();
         }
-        const auto found = m_Parts.find({c.m_Interface, &t});
-        return (found != m_Parts.end() ? found->second : ResolveType(m_Program, *c.m_Owner, t, r.m_Span))
+        const auto k_Found = m_Parts.find({c.m_Interface, &t});
+        return (k_Found != m_Parts.end() ? k_Found->second : ResolveType(m_Program, *c.m_Owner, t, r.m_Span))
             .ContainsBorrow();
     };
     auto from = [&](const Function& g) -> std::optional<size_t>
@@ -403,7 +404,7 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
         for (size_t i = 0; i < g.m_Parameters.size(); ++i)
         {
             const auto& p = g.m_Parameters[i];
-            if (!g.m_BorrowFrom.empty() ? p.m_Name == g.m_BorrowFrom : borrows(g, p.m_Type) && !found)
+            if (!g.m_BorrowFrom.empty() ? p.m_Name == g.m_BorrowFrom : k_Borrows(g, p.m_Type) && !found)
             {
                 found = i;
             }
@@ -412,7 +413,7 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
                 break;
             }
         }
-        return borrows(g, g.m_Result) ? found : std::nullopt;
+        return k_Borrows(g, g.m_Result) ? found : std::nullopt;
     };
     // R4-14 (D949): `from a, b` sets match in any order.
     auto more = [](const Function& g)

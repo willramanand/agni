@@ -26,10 +26,10 @@ namespace Agni
 {
 namespace
 {
-using testing::Require;
+using Testing::Require;
 void TestTransitiveRequirement()
 {
-    auto program = testing::CheckModule("struct Item {value:u32;} fn entry(){} fn inner(){}");
+    auto program = Testing::CheckModule("struct Item {value:u32;} fn entry(){} fn inner(){}");
     auto& unit = *program.m_Units.front();
     auto& entry = unit.m_Module.m_Functions.at(0);
     auto& inner = unit.m_Module.m_Functions.at(1);
@@ -85,7 +85,7 @@ void TestTransitiveRequirement()
 }
 void TestDeferredReference()
 {
-    auto program = testing::CheckModule("fn entry(){} fn inner<T>(){}");
+    auto program = Testing::CheckModule("fn entry(){} fn inner<T>(){}");
     auto& unit = *program.m_Units.front();
     auto& entry = unit.m_Module.m_Functions.at(0);
     auto& inner = unit.m_Module.m_Functions.at(1);

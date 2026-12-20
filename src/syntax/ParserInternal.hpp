@@ -212,11 +212,11 @@ class Parser
         RecordFailure(m_Source, std::move(diagnostic));
         m_Stopped = true;
     }
-    void FailRule(diagnostic_rules::Rule rule, Span span, std::string message, std::string operation, std::string note,
-                  std::string place = {}, std::initializer_list<diagnostic_rules::LocalOrigin> origins = {})
+    void FailRule(DiagnosticRules::Rule rule, Span span, std::string message, std::string operation, std::string note,
+                  std::string place = {}, std::initializer_list<DiagnosticRules::LocalOrigin> origins = {})
     {
         auto diagnostic =
-            diagnostic_rules::error(m_Source, rule, span, std::move(message), std::move(operation), std::move(note));
+            DiagnosticRules::error(m_Source, rule, span, std::move(message), std::move(operation), std::move(note));
         if (diagnostic.m_Facts)
         {
             auto& facts = *diagnostic.m_Facts;
@@ -500,7 +500,7 @@ class Parser
     auto DirectiveAttachable() const -> bool;
     // A struct field's `@` stack: `@target` stays top-level only (E0122). H3.4a:
     // a field of a
-    // `@layout::gpu` record also takes `@layout::vec` (GpuField); elsewhere it is
+    // `@Layout::gpu` record also takes `@Layout::vec` (GpuField); elsewhere it is
     // E0801. H9.2b: a `c struct` field also takes `@link::name` (CField).
     auto ParseFieldBuiltins(bool gpuRecord = false, bool cRecord = false, bool allowUser = true,
                             std::vector<UserAnnotation>* fieldUsers = nullptr) -> std::vector<BuiltinAnnotation>;

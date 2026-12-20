@@ -162,7 +162,7 @@ struct Function
     // (spec 15).
     bool m_UnsafeFunction = false;
     // L-7 slice 3: `const fn`; const_ready once its checked body passed the v1
-    // subset (const_eval::refused_construct), so constant contexts may run it.
+    // subset (ConstEval::refused_construct), so constant contexts may run it.
     bool m_ConstFn = false;
     bool m_ConstReady = false;
     bool m_PackageOnly = false; // D1106: declared `pub(pkg)` (public_symbol is set too)

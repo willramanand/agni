@@ -175,7 +175,7 @@ void late_singleton() {
                   "fn main() { let start: Cell<u8>? = null; }",
                   {}};
     auto program = LoadProgram(source, Parse(source, Lex(source)), ".");
-    check(program, true);
+    Check(program, true);
     require(source.m_Diagnostics.empty(), "recursive singleton must check");
     for (const auto& instance : program.m_StructureInstances) {
         if (instance->m_Name == "Cell" && !instance->m_Type.m_Traits->m_Parametric) {

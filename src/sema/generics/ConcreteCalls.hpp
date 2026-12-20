@@ -64,7 +64,9 @@ void CheckConcreteCalls(Program& program, const ConstForRequirements& requiremen
     {
         const DeferredReferenceChecks k_References(program, edges);
         if (k_References.HasWork())
+        {
             visit(k_References);
+        }
     }
 }
 

@@ -155,7 +155,7 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
         auto [endline, endcol] = location.m_End;
         out << (i ? "," : "") << "{\"code\":" << Agni::Support::JsonString(d.m_Code) << ",\"severity\":\""
             << all[i].second << "\",\"message\":"
-            << Agni::Support::JsonString(UserText(diagnostic_rules::display_message(d, k_Structured)))
+            << Agni::Support::JsonString(UserText(DiagnosticRules::display_message(d, k_Structured)))
             << ",\"primary_span\":{\"file\":" << Agni::Support::JsonString(location.m_File)
             << ",\"start_byte\":" << d.m_Span.m_Start << ",\"end_byte\":" << d.m_Span.m_End
             << ",\"start_line\":" << line << ",\"start_column\":" << col << ",\"end_line\":" << endline
@@ -219,7 +219,7 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
         if (k_Structured)
         {
             const std::string_view k_Rule = facts ? std::string_view(facts->m_Rule) : std::string_view{};
-            if (const auto* guide = diagnostic_rules::migration_guide_for(k_Rule, d.m_Code))
+            if (const auto* guide = DiagnosticRules::migration_guide_for(k_Rule, d.m_Code))
             {
                 out << ",\"migration_id\":" << Agni::Support::JsonString(guide->id());
             }

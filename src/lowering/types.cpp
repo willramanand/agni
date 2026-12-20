@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 IrType ir_type(IrTypes& types, const Program& program, const Type& t) {
     auto shape = IrShape(types, t, [&](const Type& named) -> std::optional<IrType> {
         if (named.m_Name == "void") {
@@ -233,7 +233,7 @@ void Backend::define_named(IrType named) {
     if (program.m_Structures) {
         const auto found = program.m_Structures->find(name);
         const auto cap = found != program.m_Structures->end() && !found->second->m_CUnion
-                             ? layout::PackedCap(found->second->m_Annotations)
+                             ? Layout::PackedCap(found->second->m_Annotations)
                              : 0;
         if (cap != 0) {
             std::vector<IrTypeNode::PackedMember> members;
@@ -241,14 +241,14 @@ void Backend::define_named(IrType named) {
                 const auto shape = ir(member.m_Type);
                 const auto natural = types.alignment(shape);
                 const auto align =
-                    layout::FieldAlignment(natural, *found->second, member, *program.m_Target);
+                    Layout::FieldAlignment(natural, *found->second, member, *program.m_Target);
                 members.push_back({shape, align < natural ? align : 0});
             }
             types.set_packed(named, std::move(members));
         }
         // H3.3a slice 2: a bitfield record's fields at the engine's byte / bit places.
         if (found != program.m_Structures->end() && !found->second->m_CUnion &&
-            layout::HasBitfields(*found->second)) {
+            Layout::HasBitfields(*found->second)) {
             const auto& record = *found->second;
             std::vector<StorageLayout> own;
             std::vector<IrType> shapes;
@@ -256,11 +256,11 @@ void Backend::define_named(IrType named) {
             shapes.reserve(record.m_Fields.size());
             for (const auto& member : record.m_Fields) {
                 shapes.push_back(ir(member.m_Type));
-                own.push_back(layout::FieldLayout(
+                own.push_back(Layout::FieldLayout(
                     {types.alloc_size(shapes.back()), types.alignment(shapes.back())}, record,
                     member, *program.m_Target));
             }
-            const auto places = layout::CStructPlaces(record, own, *program.m_Target);
+            const auto places = Layout::CStructPlaces(record, own, *program.m_Target);
             std::vector<IrTypeNode::BitMember> members;
             members.reserve(record.m_Fields.size());
             for (size_t i = 0; i < record.m_Fields.size(); ++i) {
@@ -349,4 +349,4 @@ const Addr& Backend::constant(const std::string& link_name) {
     return constants[link_name] =
                module.global('@' + link_name, "private constant", ir(c.m_Type), constant_value(c));
 }
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

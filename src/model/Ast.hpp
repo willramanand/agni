@@ -187,7 +187,7 @@ struct Expr
     // H3.2a: a place inside a packed record whose guaranteed alignment is below
     // its type's natural one (0 = naturally aligned); a reference to it is E0833.
     uint64_t m_PackedAlign = 0;
-    // H3.3a: a Member naming a `@layout::bits(W)` field: its W (0 = not a
+    // H3.3a: a Member naming a `@Layout::bits(W)` field: its W (0 = not a
     // bitfield); no
     // `&` / `&mut` / `&raw` (E0833).
     uint64_t m_BitWidth = 0;

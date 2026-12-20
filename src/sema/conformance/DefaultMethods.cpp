@@ -40,10 +40,10 @@ auto SubstituteDefaultType(Program& program, const Function& tmpl, const Type& t
     {
         if (t.m_Name.StartsWith("Self."))
         {
-            const auto found = associatedTypes.find(t.m_Name.Str().substr(5));
-            if (found != associatedTypes.end())
+            const auto k_Found = associatedTypes.find(t.m_Name.Str().substr(5));
+            if (k_Found != associatedTypes.end())
             {
-                return found->second;
+                return k_Found->second;
             }
         }
         return SubstituteGeneric(program, tmpl, t, bound);
@@ -54,11 +54,11 @@ auto SubstituteDefaultType(Program& program, const Function& tmpl, const Type& t
     }
     if (t.m_Form == Type::Form::Named)
     {
-        return substitute_instance_type(program, t,
-                                        [&](const Type& arg)
-                                        {
-                                            return SubstituteDefaultType(program, tmpl, arg, bound, associatedTypes);
-                                        });
+        return SubstituteInstanceType(program, t,
+                                      [&](const Type& arg)
+                                      {
+                                          return SubstituteDefaultType(program, tmpl, arg, bound, associatedTypes);
+                                      });
     }
     if (t.SignatureLeaf())
     {
@@ -81,11 +81,12 @@ auto SubstituteDefaultType(Program& program, const Function& tmpl, const Type& t
     auto element = SubstituteDefaultType(program, tmpl, *t.m_Element, bound, associatedTypes);
     if (t.m_Form == Type::Form::Result)
     {
-        return Type::Result(std::move(element), SubstituteDefaultType(program, tmpl, *t.m_Error, bound, associatedTypes));
+        return Type::Result(std::move(element),
+                            SubstituteDefaultType(program, tmpl, *t.m_Error, bound, associatedTypes));
     }
     if (t.m_Form == Type::Form::Array)
     {
-        return rebuild_array_type(std::move(element), t);
+        return RebuildArrayType(std::move(element), t);
     }
     return Type::Compose(t.m_Form, std::move(element));
 }
@@ -136,7 +137,7 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
     bound.reserve(instanceArgs.size());
     for (const auto& a : instanceArgs)
     {
-        bound.push_back(a);
+        bound.emplace_back(a);
     }
     for (size_t mi = k_MemberBegin; mi < made->m_Generics.size(); ++mi)
     {
@@ -188,8 +189,8 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
     call->m_Span = conformanceSpan;
     call->m_Text = tmpl->m_Name;
     call->m_Type = r.m_AsyncFunction && tmpl->m_AsyncOp
-                     ? InstantiateType(program, tmpl->m_AsyncOp, nullptr, instanceArgs, &unit, conformanceSpan)
-                     : made->m_Result;
+                       ? InstantiateType(program, tmpl->m_AsyncOp, nullptr, instanceArgs, &unit, conformanceSpan)
+                       : made->m_Result;
     auto ic = std::make_shared<InstanceCall>();
     ic->m_Generic = tmpl;
     ic->m_Args = instanceArgs;

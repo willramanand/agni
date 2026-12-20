@@ -26,38 +26,36 @@ namespace Agni
 
 namespace
 {
-uint64_t ProbeAppendField(StorageLayout& record, StorageLayout field)
+auto ProbeAppendField(StorageLayout& record, StorageLayout field) -> uint64_t
 {
-    const auto align = std::max<uint64_t>(field.m_Align, 1);
-    const auto offset = (record.m_Size + align - 1) / align * align;
-    record.m_Size = offset + field.m_Size;
-    record.m_Align = std::max(record.m_Align, align);
-    return offset;
+    const auto k_Align = std::max<uint64_t>(field.m_Align, 1);
+    const auto k_Offset = (record.m_Size + k_Align - 1) / k_Align * k_Align;
+    record.m_Size = k_Offset + field.m_Size;
+    record.m_Align = std::max(record.m_Align, k_Align);
+    return k_Offset;
 }
 
-StorageLayout ProbeFinishRecord(StorageLayout record)
+auto ProbeFinishRecord(StorageLayout record) -> StorageLayout
 {
     record.m_Align = std::max<uint64_t>(record.m_Align, 1);
     record.m_Size = (record.m_Size + record.m_Align - 1) / record.m_Align * record.m_Align;
     return record;
 }
 
-std::optional<StorageLayout> ProbeTypeLayout(const Program& program, const Type& t,
-                                             const std::vector<GenericParam>& generics,
-                                             const std::vector<StorageLayout>& param_layouts,
-                                             uint64_t symbolic_array_len, std::set<std::string>& active,
-                                             std::string& pad_error)
+auto ProbeTypeLayout(const Program& program, const Type& t, const std::vector<GenericParam>& generics,
+                     const std::vector<StorageLayout>& paramLayouts, uint64_t symbolicArrayLen,
+                     std::set<std::string>& active, std::string& padError) -> std::optional<StorageLayout>
 {
     switch (t.m_Form)
     {
     case Type::Form::Parameter:
     {
         size_t idx = 0;
-        if (!FindTemplateParam(generics, t.m_Name.Str(), &idx) || idx >= param_layouts.size())
+        if (!FindTemplateParam(generics, t.m_Name.Str(), &idx) || idx >= paramLayouts.size())
         {
             return std::nullopt;
         }
-        return param_layouts[idx];
+        return paramLayouts[idx];
     }
     case Type::Form::Array:
     {
@@ -65,14 +63,14 @@ std::optional<StorageLayout> ProbeTypeLayout(const Program& program, const Type&
         {
             return std::nullopt;
         }
-        const auto elem =
-            ProbeTypeLayout(program, *t.m_Element, generics, param_layouts, symbolic_array_len, active, pad_error);
-        if (!elem)
+        const auto k_Elem =
+            ProbeTypeLayout(program, *t.m_Element, generics, paramLayouts, symbolicArrayLen, active, padError);
+        if (!k_Elem)
         {
             return std::nullopt;
         }
-        const uint64_t count = (t.m_Length == 0 && !t.m_LengthText.Empty()) ? symbolic_array_len : t.m_Length;
-        return StorageLayout{elem->m_Size * count, elem->m_Align};
+        const uint64_t k_Count = (t.m_Length == 0 && !t.m_LengthText.Empty()) ? symbolicArrayLen : t.m_Length;
+        return StorageLayout{k_Elem->m_Size * k_Count, k_Elem->m_Align};
     }
     case Type::Form::Tuple:
     {
@@ -84,22 +82,22 @@ std::optional<StorageLayout> ProbeTypeLayout(const Program& program, const Type&
         uint64_t packed = 0;
         for (const auto& elem : *t.m_Params)
         {
-            const auto part =
-                ProbeTypeLayout(program, elem, generics, param_layouts, symbolic_array_len, active, pad_error);
-            if (!part)
+            const auto k_Part =
+                ProbeTypeLayout(program, elem, generics, paramLayouts, symbolicArrayLen, active, padError);
+            if (!k_Part)
             {
                 return std::nullopt;
             }
-            ProbeAppendField(running, *part);
-            packed += part->m_Size;
+            ProbeAppendField(running, *k_Part);
+            packed += k_Part->m_Size;
         }
-        const StorageLayout whole = ProbeFinishRecord(running);
-        if (whole.m_Size != packed)
+        const StorageLayout k_Whole = ProbeFinishRecord(running);
+        if (k_Whole.m_Size != packed)
         {
-            pad_error = "tuple field has layout padding";
+            padError = "tuple field has layout padding";
             return std::nullopt;
         }
-        return whole;
+        return k_Whole;
     }
     case Type::Form::Named:
         break;
@@ -108,8 +106,8 @@ std::optional<StorageLayout> ProbeTypeLayout(const Program& program, const Type&
     }
     if (auto bits = static_cast<uint64_t>(t.Bits()))
     {
-        const auto bytes = (bits + 7) / 8;
-        return StorageLayout{bytes, bytes};
+        const auto k_Bytes = (bits + 7) / 8;
+        return StorageLayout{k_Bytes, k_Bytes};
     }
     if (t.Simd())
     {
@@ -121,45 +119,45 @@ std::optional<StorageLayout> ProbeTypeLayout(const Program& program, const Type&
         {
             return std::nullopt;
         }
-        const auto found = program.m_NominalLayouts->find(t.m_Name.Str());
-        if (found == program.m_NominalLayouts->end())
+        const auto k_Found = program.m_NominalLayouts->find(t.m_Name.Str());
+        if (k_Found == program.m_NominalLayouts->end())
         {
             return std::nullopt;
         }
-        return found->second;
+        return k_Found->second;
     }
     if (!program.m_Structures)
     {
         return std::nullopt;
     }
-    const auto sfound = program.m_Structures->find(t.m_Name.Str());
-    if (sfound == program.m_Structures->end())
+    const auto k_Sfound = program.m_Structures->find(t.m_Name.Str());
+    if (k_Sfound == program.m_Structures->end())
     {
         return std::nullopt;
     }
-    const auto& inst = *sfound->second;
+    const auto& inst = *k_Sfound->second;
     if (inst.m_Tuple)
     {
         StorageLayout running;
         uint64_t packed = 0;
         for (const auto& field : inst.m_Fields)
         {
-            const auto part =
-                ProbeTypeLayout(program, field.m_Type, generics, param_layouts, symbolic_array_len, active, pad_error);
-            if (!part)
+            const auto k_Part =
+                ProbeTypeLayout(program, field.m_Type, generics, paramLayouts, symbolicArrayLen, active, padError);
+            if (!k_Part)
             {
                 return std::nullopt;
             }
-            ProbeAppendField(running, *part);
-            packed += part->m_Size;
+            ProbeAppendField(running, *k_Part);
+            packed += k_Part->m_Size;
         }
-        const StorageLayout whole = ProbeFinishRecord(running);
-        if (whole.m_Size != packed)
+        const StorageLayout k_Whole = ProbeFinishRecord(running);
+        if (k_Whole.m_Size != packed)
         {
-            pad_error = "tuple field has layout padding";
+            padError = "tuple field has layout padding";
             return std::nullopt;
         }
-        return whole;
+        return k_Whole;
     }
     if (!inst.m_InstanceOf)
     {
@@ -170,17 +168,17 @@ std::optional<StorageLayout> ProbeTypeLayout(const Program& program, const Type&
     {
         return std::nullopt;
     }
-    std::vector<StorageLayout> child_layouts;
-    child_layouts.reserve(inst.m_InstanceArgs.size());
+    std::vector<StorageLayout> childLayouts;
+    childLayouts.reserve(inst.m_InstanceArgs.size());
     for (const auto& arg : inst.m_InstanceArgs)
     {
-        const auto part = ProbeTypeLayout(program, arg, generics, param_layouts, symbolic_array_len, active, pad_error);
-        if (!part)
+        const auto k_Part = ProbeTypeLayout(program, arg, generics, paramLayouts, symbolicArrayLen, active, padError);
+        if (!k_Part)
         {
             active.erase(root->m_Name);
             return std::nullopt;
         }
-        child_layouts.push_back(*part);
+        childLayouts.push_back(*k_Part);
     }
     StorageLayout running;
     std::vector<StorageLayout> owns;
@@ -188,46 +186,46 @@ std::optional<StorageLayout> ProbeTypeLayout(const Program& program, const Type&
     uint64_t packed = 0;
     for (const auto& field : root->m_Fields)
     {
-        const auto part =
-            ProbeTypeLayout(program, field.m_Type, root->m_Generics, child_layouts, symbolic_array_len, active, pad_error);
-        if (!part)
+        const auto k_Part =
+            ProbeTypeLayout(program, field.m_Type, root->m_Generics, childLayouts, symbolicArrayLen, active, padError);
+        if (!k_Part)
         {
             active.erase(root->m_Name);
             return std::nullopt;
         }
-        packed += part->m_Size;
-        owns.push_back(layout::FieldLayout(*part, *root, field, *program.m_Target));
+        packed += k_Part->m_Size;
+        owns.push_back(Layout::FieldLayout(*k_Part, *root, field, *program.m_Target));
         ProbeAppendField(running, owns.back());
     }
     active.erase(root->m_Name);
-    const bool bitfields = layout::HasBitfields(*root);
-    const StorageLayout natural =
-        bitfields ? layout::CStructPlaces(*root, owns, *program.m_Target).whole : ProbeFinishRecord(running);
-    const StorageLayout whole = layout::Aligned(natural, layout::RecordAlignment(root->m_Annotations));
-    if (bitfields)
+    const bool k_Bitfields = Layout::HasBitfields(*root);
+    const StorageLayout k_Natural =
+        k_Bitfields ? Layout::CStructPlaces(*root, owns, *program.m_Target).whole : ProbeFinishRecord(running);
+    const StorageLayout k_Whole = Layout::Aligned(k_Natural, Layout::RecordAlignment(root->m_Annotations));
+    if (k_Bitfields)
     {
         uint64_t bits = 0;
         for (size_t i = 0; i < root->m_Fields.size(); ++i)
         {
-            const auto width = layout::BitWidth(root->m_Fields[i]);
-            bits += width != 0 ? width : owns[i].m_Size * 8;
+            const auto k_Width = Layout::BitWidth(root->m_Fields[i]);
+            bits += k_Width != 0 ? k_Width : owns[i].m_Size * 8;
         }
-        if (bits != whole.m_Size * 8)
+        if (bits != k_Whole.m_Size * 8)
         {
-            pad_error = "field struct `" + root->m_Name + "` has bitfield padding";
+            padError = "field struct `" + root->m_Name + "` has bitfield padding";
             return std::nullopt;
         }
     }
-    else if (whole.m_Size != packed)
+    else if (k_Whole.m_Size != packed)
     {
-        pad_error = "field struct `" + root->m_Name + "` has layout padding";
+        padError = "field struct `" + root->m_Name + "` has layout padding";
         return std::nullopt;
     }
-    return whole;
+    return k_Whole;
 }
 
-std::string CheckProbePadding(const Program& program, const Structure& decl,
-                              const std::vector<StorageLayout>& param_layouts, uint64_t symbolic_array_len)
+auto CheckProbePadding(const Program& program, const Structure& decl, const std::vector<StorageLayout>& paramLayouts,
+                       uint64_t symbolicArrayLen) -> std::string
 {
     std::vector<StorageLayout> owns;
     std::vector<uint64_t> offsets;
@@ -239,37 +237,37 @@ std::string CheckProbePadding(const Program& program, const Structure& decl,
     active.insert(decl.m_Name);
     for (const auto& field : decl.m_Fields)
     {
-        std::string pad_error;
-        const auto base =
-            ProbeTypeLayout(program, field.m_Type, decl.m_Generics, param_layouts, symbolic_array_len, active, pad_error);
-        if (!base)
+        std::string padError;
+        const auto k_Base =
+            ProbeTypeLayout(program, field.m_Type, decl.m_Generics, paramLayouts, symbolicArrayLen, active, padError);
+        if (!k_Base)
         {
-            return pad_error.empty() ? "cannot verify layout padding for field `" + field.m_Name + "`" : pad_error;
+            return padError.empty() ? "cannot verify layout padding for field `" + field.m_Name + "`" : padError;
         }
-        const StorageLayout fl = layout::FieldLayout(*base, decl, field, *program.m_Target);
-        owns.push_back(fl);
-        offsets.push_back(ProbeAppendField(running, fl));
-        packed += base->m_Size;
+        const StorageLayout k_Fl = Layout::FieldLayout(*k_Base, decl, field, *program.m_Target);
+        owns.push_back(k_Fl);
+        offsets.push_back(ProbeAppendField(running, k_Fl));
+        packed += k_Base->m_Size;
     }
-    const bool bitfields = layout::HasBitfields(decl);
-    const StorageLayout natural =
-        bitfields ? layout::CStructPlaces(decl, owns, *program.m_Target).whole : ProbeFinishRecord(running);
-    const StorageLayout whole = layout::Aligned(natural, layout::RecordAlignment(decl.m_Annotations));
-    if (bitfields)
+    const bool k_Bitfields = Layout::HasBitfields(decl);
+    const StorageLayout k_Natural =
+        k_Bitfields ? Layout::CStructPlaces(decl, owns, *program.m_Target).whole : ProbeFinishRecord(running);
+    const StorageLayout k_Whole = Layout::Aligned(k_Natural, Layout::RecordAlignment(decl.m_Annotations));
+    if (k_Bitfields)
     {
         uint64_t bits = 0;
         for (size_t i = 0; i < decl.m_Fields.size(); ++i)
         {
-            const auto width = layout::BitWidth(decl.m_Fields[i]);
-            bits += width != 0 ? width : owns[i].m_Size * 8;
+            const auto k_Width = Layout::BitWidth(decl.m_Fields[i]);
+            bits += k_Width != 0 ? k_Width : owns[i].m_Size * 8;
         }
-        if (bits == whole.m_Size * 8)
+        if (bits == k_Whole.m_Size * 8)
         {
             return {};
         }
-        return std::to_string(whole.m_Size * 8 - bits) + " padding bits (bitfield record)";
+        return std::to_string(k_Whole.m_Size * 8 - bits) + " padding bits (bitfield record)";
     }
-    if (whole.m_Size == packed)
+    if (k_Whole.m_Size == packed)
     {
         return {};
     }
@@ -281,61 +279,62 @@ std::string CheckProbePadding(const Program& program, const Structure& decl,
     }
     std::sort(placed.begin(), placed.end());
     uint64_t end = 0;
-    for (const auto& [offset, index] : placed)
+    for (const auto& [k_Offset, k_Index] : placed)
     {
-        if (offset > end)
+        if (k_Offset > end)
         {
-            return "padding at offset " + std::to_string(end) + " (" + std::to_string(offset - end) +
-                   " bytes before field `" + decl.m_Fields[index].m_Name + "`)";
+            return "padding at offset " + std::to_string(end) + " (" + std::to_string(k_Offset - end) +
+                   " bytes before field `" + decl.m_Fields[k_Index].m_Name + "`)";
         }
-        end = std::max(end, offset + owns[index].m_Size);
+        end = std::max(end, k_Offset + owns[k_Index].m_Size);
     }
-    return "padding at offset " + std::to_string(end) + " (" + std::to_string(whole.m_Size - end) + " trailing bytes)";
+    return "padding at offset " + std::to_string(end) + " (" + std::to_string(k_Whole.m_Size - end) +
+           " trailing bytes)";
 }
 
 } // namespace
-std::string GenericPlainPaddingReason(const Program& program, const Structure& decl)
+auto GenericPlainPaddingReason(const Program& program, const Structure& decl) -> std::string
 {
     static constexpr StorageLayout k_Candidates[] = {
         {1, 1}, {2, 2}, {3, 1}, {4, 4}, {8, 8},
     };
-    std::vector<size_t> type_indices;
+    std::vector<size_t> typeIndices;
     for (size_t i = 0; i < decl.m_Generics.size(); ++i)
     {
         if (!decl.m_Generics[i].m_ConstType)
         {
-            type_indices.push_back(i);
+            typeIndices.push_back(i);
         }
     }
     std::vector<StorageLayout> probe(decl.m_Generics.size(), {8, 8});
-    const auto check_array_lens = [&](const std::vector<StorageLayout>& cur) -> std::string
+    const auto k_CheckArrayLens = [&](const std::vector<StorageLayout>& cur) -> std::string
     {
-        for (const uint64_t n : {uint64_t{1}, uint64_t{3}})
+        for (const uint64_t k_N : {uint64_t{1}, uint64_t{3}})
         {
-            if (auto msg = CheckProbePadding(program, decl, cur, n); !msg.empty())
+            if (auto msg = CheckProbePadding(program, decl, cur, k_N); !msg.empty())
             {
                 return msg;
             }
         }
         return {};
     };
-    if (type_indices.empty())
+    if (typeIndices.empty())
     {
-        return check_array_lens(probe);
+        return k_CheckArrayLens(probe);
     }
-    if (type_indices.size() <= 2)
+    if (typeIndices.size() <= 2)
     {
         std::string found;
         auto rec = [&](auto& self, size_t pos) -> bool
         {
-            if (pos == type_indices.size())
+            if (pos == typeIndices.size())
             {
-                found = check_array_lens(probe);
+                found = k_CheckArrayLens(probe);
                 return !found.empty();
             }
             for (const auto& cand : k_Candidates)
             {
-                probe[type_indices[pos]] = cand;
+                probe[typeIndices[pos]] = cand;
                 if (self(self, pos + 1))
                 {
                     return true;
@@ -348,26 +347,26 @@ std::string GenericPlainPaddingReason(const Program& program, const Structure& d
     }
     for (const auto& cand : k_Candidates)
     {
-        for (const size_t idx : type_indices)
+        for (const size_t k_Idx : typeIndices)
         {
-            probe[idx] = cand;
+            probe[k_Idx] = cand;
         }
-        if (auto msg = check_array_lens(probe); !msg.empty())
+        if (auto msg = k_CheckArrayLens(probe); !msg.empty())
         {
             return msg;
         }
     }
-    for (const size_t pivot : type_indices)
+    for (const size_t k_Pivot : typeIndices)
     {
-        for (const auto& pivot_cand : k_Candidates)
+        for (const auto& pivotCand : k_Candidates)
         {
-            for (const auto& rest_cand : {StorageLayout{1, 1}, StorageLayout{8, 8}})
+            for (const auto& restCand : {StorageLayout{1, 1}, StorageLayout{8, 8}})
             {
-                for (const size_t idx : type_indices)
+                for (const size_t k_Idx : typeIndices)
                 {
-                    probe[idx] = idx == pivot ? pivot_cand : rest_cand;
+                    probe[k_Idx] = k_Idx == k_Pivot ? pivotCand : restCand;
                 }
-                if (auto msg = check_array_lens(probe); !msg.empty())
+                if (auto msg = k_CheckArrayLens(probe); !msg.empty())
                 {
                     return msg;
                 }

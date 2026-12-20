@@ -1,6 +1,7 @@
 #pragma once
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 class DeclarationRecovery;
@@ -8,4 +9,4 @@ class DeclarationRecovery;
 // Hydrated and unchanged dependencies participate even in a root-only check.
 void BindLanguageItems(Program& program, DeclarationRecovery& recovery);
 
-}  // namespace Agni
+} // namespace Agni

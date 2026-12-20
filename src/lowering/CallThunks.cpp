@@ -16,7 +16,7 @@
 #include "model/Type.hpp"
 #include "partition/partition.h"
 
-namespace Agni::lowering
+namespace Agni::Lowering
 {
 namespace
 {
@@ -400,4 +400,4 @@ void Backend::EmitOnceThunk(const OnceThunk& thunk)
     }
     close_function();
 }
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

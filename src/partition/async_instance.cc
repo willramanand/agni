@@ -36,7 +36,7 @@ std::unique_ptr<Function> Instantiator::MakeAsyncInstance(
   auto& mutable_program = MutableProgram();
   mutable_program.m_PartitionMutatedAsync = true;
   const Type op_type =
-      operation_instance_type(mutable_program, op_template, args);
+      OperationInstanceType(mutable_program, op_template, args);
   auto& op = *mutable_program.m_Structures->at(op_type.m_Name);
   auto made = std::make_unique<Function>();
   auto& p = *made;

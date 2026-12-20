@@ -13,7 +13,8 @@
 
 #include "model/Type.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Function;
 struct InstanceCall;
@@ -24,44 +25,44 @@ struct Unit;
 
 // Only these effects need registration by a live body checker. Return the
 // resolved target and arguments so registration never repeats decoding.
-struct ReplayGenericCall {
-  const Function* callee;
-  std::vector<Type> args;
-  Unit* use;
+struct ReplayGenericCall
+{
+    const Function* m_Callee;
+    std::vector<Type> m_Args;
+    Unit* m_Use;
 };
-struct ReplayAsyncOperation {
-  size_t owner;
-  const Function* target;
+struct ReplayAsyncOperation
+{
+    size_t m_Owner;
+    const Function* m_Target;
 };
-using ReplayAction =
-    std::variant<bool, ReplayGenericCall, ReplayAsyncOperation>;
+using ReplayAction = std::variant<bool, ReplayGenericCall, ReplayAsyncOperation>;
 
 // One index per body phase. Replay mutates the live program and call lists
 // in record order. The caller handles stale summaries and registration errors.
-class EffectReplay {
- public:
-  using Calls = std::vector<std::shared_ptr<const InstanceCall>>;
-  using CallsByFunction = std::unordered_map<const Function*, Calls>;
-  EffectReplay(Program& program, std::vector<Calls>& unit_calls,
-               CallsByFunction& function_calls);
-  ReplayAction Apply(const RecordedEffect& fx, size_t unit_idx);
+class EffectReplay
+{
+public:
+    using Calls = std::vector<std::shared_ptr<const InstanceCall>>;
+    using CallsByFunction = std::unordered_map<const Function*, Calls>;
+    EffectReplay(Program& program, std::vector<Calls>& unitCalls, CallsByFunction& functionCalls);
+    auto Apply(const RecordedEffect& fx, size_t unitIdx) -> ReplayAction;
 
- private:
-  static std::optional<std::string_view> TakeLenPrefixed(std::string_view& cur);
-  static std::optional<uint64_t> TakeLenU64(std::string_view& cur);
-  std::optional<Type> DecodeType(std::string_view& cur, size_t depth);
-  std::optional<std::vector<Type>> DecodeAllArgs(
-      const std::vector<std::string>& encoded);
-  std::pair<Function*, size_t> FindFn(const std::string& link_name);
-  void PushReplayedCall(size_t unit_idx, const Function* caller,
-                        const Function* callee, const std::vector<Type>& args);
+private:
+    static auto TakeLenPrefixed(std::string_view& cur) -> std::optional<std::string_view>;
+    static auto TakeLenU64(std::string_view& cur) -> std::optional<uint64_t>;
+    auto DecodeType(std::string_view& cur, size_t depth) -> std::optional<Type>;
+    auto DecodeAllArgs(const std::vector<std::string>& encoded) -> std::optional<std::vector<Type>>;
+    auto FindFn(const std::string& linkName) -> std::pair<Function*, size_t>;
+    void PushReplayedCall(size_t unitIdx, const Function* caller, const Function* callee,
+                          const std::vector<Type>& args);
 
-  Program& program_;
-  std::vector<Calls>& unit_calls_;
-  CallsByFunction& function_calls_;
-  std::unordered_map<std::string, std::pair<Function*, size_t>> fns_;
-  std::unordered_map<std::string, const Interface*> ifaces_;
-  size_t indexed_async_polls_ = 0;
+    Program& m_Program;
+    std::vector<Calls>& m_UnitCalls;
+    CallsByFunction& m_FunctionCalls;
+    std::unordered_map<std::string, std::pair<Function*, size_t>> m_Fns;
+    std::unordered_map<std::string, const Interface*> m_Ifaces;
+    size_t m_IndexedAsyncPolls = 0;
 };
 
-}  // namespace Agni
+} // namespace Agni

@@ -5,7 +5,8 @@
 
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Type;
 struct Program;
@@ -19,21 +20,18 @@ struct Enumeration;
 // written field types with each parameter bound to its argument. Instances over
 // type parameters (`Opt<T>` inside a generic body) are check-only shapes
 // (opaque fields); builds refuse them outside a template (slice 2).
-Type InstantiateType(Program& program, const Structure* structure,
-                     const Enumeration* enumeration, std::vector<Type> args,
-                     Unit* use = nullptr, Span use_span = {});
+auto InstantiateType(Program& program, const Structure* structure, const Enumeration* enumeration,
+                     std::vector<Type> args, Unit* use = nullptr, Span useSpan = {}) -> Type;
 
 // Refresh annotations after a template's delayed annotation pass.
 void CopyInstanceAnnotations(Structure& instance, const Structure& generic);
 void CopyInstanceAnnotations(Enumeration& instance, const Enumeration& generic);
 
 // Empty for supported atomic values and unresolved parameters.
-std::string AtomicLockFree(const Program& program, const Type& value);
+auto AtomicLockFree(const Program& program, const Type& value) -> std::string;
 
-Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements,
-               Span span);
+auto MakeTuple(Program& program, Unit* use, std::vector<Type> elements, Span span) -> Type;
 
-Type ResolveResultShape(Program& program, const Unit& unit, const Type& result,
-                        Span span);
+auto ResolveResultShape(Program& program, const Unit& unit, const Type& result, Span span) -> Type;
 
-}  // namespace Agni
+} // namespace Agni

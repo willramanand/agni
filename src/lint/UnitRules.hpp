@@ -21,13 +21,13 @@ struct Source;
 struct SourceIndex;
 struct Unit;
 
-namespace diagnostic_rules {
+namespace DiagnosticRules {
 inline constexpr Rule redundant_conversion{"W0921", "proven", "redundant_conversion"};
 inline constexpr Rule unused_private_declaration{"W0927", "conservative",
                                                  "unused_private_declaration"};
 inline constexpr Rule unexplained_error_discard{"W0928", "conservative",
                                                 "unexplained_error_discard"};
-} // namespace diagnostic_rules
+} // namespace DiagnosticRules
 
 inline bool permits_prose(LintLevel level) {
     return level == LintLevel::Warn || level == LintLevel::Info;
@@ -35,26 +35,26 @@ inline bool permits_prose(LintLevel level) {
 
 bool span_is_inactive(const std::vector<Span>& merged_inactive, Span s);
 
-const diagnostic_rules::Rule& idiom_rule(Idiom id);
+const DiagnosticRules::Rule& idiom_rule(Idiom id);
 
 // Bind a directive to a source offset first, then to the declaration or immediate
 // statement encountered by the checked AST walk. Never search neighboring lines when
 // deciding whether a particular finding has an exception.
 struct UnitRules {
-    using Rule = diagnostic_rules::Rule;
+    using Rule = DiagnosticRules::Rule;
     const LintPolicy& policy;
     const Source& source;
     const SourceIndex& index;
     std::vector<Diagnostic>& out;
-    const LintLevel recursion = policy.level(diagnostic_rules::direct_recursion.name);
-    const LintLevel unsafe = policy.level(diagnostic_rules::explicit_unsafe_block.name);
-    const LintLevel imports = policy.level(diagnostic_rules::unused_import.name);
-    const LintLevel discard = policy.level(diagnostic_rules::needless_discard.name);
+    const LintLevel recursion = policy.level(DiagnosticRules::direct_recursion.name);
+    const LintLevel unsafe = policy.level(DiagnosticRules::explicit_unsafe_block.name);
+    const LintLevel imports = policy.level(DiagnosticRules::unused_import.name);
+    const LintLevel discard = policy.level(DiagnosticRules::needless_discard.name);
     const LintLevel unused_private =
-        policy.level(diagnostic_rules::unused_private_declaration.name);
-    const LintLevel conversion = policy.level(diagnostic_rules::redundant_conversion.name);
-    const LintLevel error_discard = policy.level(diagnostic_rules::unexplained_error_discard.name);
-    const LintLevel move = policy.level(diagnostic_rules::redundant_return_move.name);
+        policy.level(DiagnosticRules::unused_private_declaration.name);
+    const LintLevel conversion = policy.level(DiagnosticRules::redundant_conversion.name);
+    const LintLevel error_discard = policy.level(DiagnosticRules::unexplained_error_discard.name);
+    const LintLevel move = policy.level(DiagnosticRules::redundant_return_move.name);
 
     std::vector<const Unit*> unused_modules = {};
     struct Exception {

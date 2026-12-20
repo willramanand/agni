@@ -6,7 +6,8 @@
 #include "model/WideConstant.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Expr;
 struct Program;
@@ -17,15 +18,13 @@ struct Type;
 // nothing for a byte array result. E0501 when next_power_of_two overflows
 // (P0001 at run time).
 
-std::optional<Wide> FoldIntegerMethod(const Program& program, Source& source,
-                                      std::string_view op, Wide value,
-                                      Wide count, const Type& type, Span span);
+auto FoldIntegerMethod(const Program& program, Source& source, std::string_view op, Wide value, Wide count,
+                       const Type& type, Span span) -> std::optional<Wide>;
 
 // `T.from_le_bytes([1, 2, 3, 4])` with constant bytes: the folded T
 // (little-endian targets only, so `ne` = `le`); nothing when a byte is not
 // constant.
 
-std::optional<Wide> FoldIntegerBytes(std::string_view op, const Expr& bytes,
-                                     const Type& type);
+auto FoldIntegerBytes(std::string_view op, const Expr& bytes, const Type& type) -> std::optional<Wide>;
 
-}  // namespace Agni
+} // namespace Agni

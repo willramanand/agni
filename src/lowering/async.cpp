@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 namespace {
 void collect_defers_expr(const Expr& e, std::vector<const Stmt*>& out, size_t depth);
 void collect_defers_stmt(const Stmt& st, std::vector<const Stmt*>& out, size_t depth = 0) {
@@ -888,4 +888,4 @@ void Backend::drop_async_frame(const Structure& op, const Addr& object) {
         guarded_drop(resource);
     }
 }
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

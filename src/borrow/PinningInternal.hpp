@@ -146,7 +146,7 @@ private:
     std::vector<TrackedPlace> m_LastMatchScrutineePlaces;
     std::unordered_set<uint64_t> m_EmittedKeys;
 
-    void Emit(const diagnostic_rules::Rule& rule, Span span, std::string msg, std::string op, std::string note,
+    void Emit(const DiagnosticRules::Rule& rule, Span span, std::string msg, std::string op, std::string note,
               std::string place, Span originSpan = {}, std::string originMsg = {});
     [[nodiscard]]
     auto ResolveCallee(const Expr& e) const -> const Function*;

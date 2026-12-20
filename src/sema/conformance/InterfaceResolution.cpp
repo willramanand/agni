@@ -62,7 +62,7 @@ void CheckConformanceSafety(Source& source, bool unsafeMarker, const Interface& 
 auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span span,
                       const std::function<std::expected<Type, SemaBailKind>()>& selfType) -> ResolvedInterface
 {
-    auto bail_out = [](SemaBailKind bail)
+    auto bailOut = [](SemaBailKind bail)
     {
         ResolvedInterface out;
         out.m_Bail = bail;
@@ -70,19 +70,19 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
     };
     auto& module = unit.m_Module;
     auto& source = *unit.m_Source;
-    const std::string path = written.m_Name;
+    const std::string k_Path = written.m_Name;
     if (written.m_Form != Type::Form::Named)
     {
-        return bail_out(FailNonThrowing(source, "E0102", "an impl names an interface", span));
+        return bailOut(FailNonThrowing(source, "E0102", "an impl names an interface", span));
     }
     Module* home = &module;
-    std::string name = path;
-    if (auto dot = path.rfind('.'); dot != std::string::npos)
+    std::string name = k_Path;
+    if (auto dot = k_Path.rfind('.'); dot != std::string::npos)
     {
-        std::tie(home, name) = ExactMember(program, unit, path.substr(0, dot), path.substr(dot + 1));
+        std::tie(home, name) = ExactMember(program, unit, k_Path.substr(0, dot), k_Path.substr(dot + 1));
         if (!home)
         {
-            return bail_out(FailNonThrowing(source, "E0102", "unknown interface '" + path + "'", span));
+            return bailOut(FailNonThrowing(source, "E0102", "unknown interface '" + k_Path + "'", span));
         }
     }
     else if (Module* imported = FindImportedInterface(program, unit, name))
@@ -97,74 +97,74 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
             interface = &candidate;
         }
     }
-    if (!interface && path == "Plain")
+    if (!interface && k_Path == "Plain")
     {
         // D575: Plain holds exactly when inferred (spec section 15 rule 7).
-        return bail_out(FailNonThrowing(source, "E0832",
-                                        "'Plain' is inferred from the type's layout and cannot be "
-                                        "implemented",
-                                        span));
+        return bailOut(FailNonThrowing(source, "E0832",
+                                       "'Plain' is inferred from the type's layout and cannot be "
+                                       "implemented",
+                                       span));
     }
     if (!interface)
     {
-        return bail_out(FailNonThrowing(source, "E0102", "unknown interface '" + path + "'", span));
+        return bailOut(FailNonThrowing(source, "E0102", "unknown interface '" + k_Path + "'", span));
     }
     if (interface->m_Poisoned)
     {
-        return bail_out(SemaBailKind::Poisoned);
+        return bailOut(SemaBailKind::Poisoned);
     }
-    if (const auto info = FindDeprecation(interface->m_Annotations))
+    if (const auto k_Info = FindDeprecation(interface->m_Annotations))
     {
-        EmitDeprecationWarning(program, unit, source, span, interface->m_Name, *info, interface);
+        EmitDeprecationWarning(program, unit, source, span, interface->m_Name, *k_Info, interface);
     }
     if (program.IsLangItem(LangItem::Record, interface))
     {
-        return bail_out(FailNonThrowing(source, "E0102",
-                                        "'meta::Record' is inferred for struct and c struct types and "
-                                        "cannot be "
-                                        "implemented manually",
-                                        span));
+        return bailOut(FailNonThrowing(source, "E0102",
+                                       "'meta::Record' is inferred for struct and c struct types and "
+                                       "cannot be "
+                                       "implemented manually",
+                                       span));
     }
     if (program.IsLangItem(LangItem::Enum, interface))
     {
-        return bail_out(FailNonThrowing(source, "E0102",
-                                        "'meta::Enum' is inferred for enum types and cannot be implemented "
-                                        "manually",
-                                        span));
+        return bailOut(FailNonThrowing(source, "E0102",
+                                       "'meta::Enum' is inferred for enum types and cannot be implemented "
+                                       "manually",
+                                       span));
     }
     // D571: `impl I<A, B> for T` binds each interface parameter to a resolved
     // type.
     std::map<std::string, Type> arguments;
-    const std::string instance = home->m_Name + '.' + interface->m_Name;
+    const std::string k_Instance = home->m_Name + '.' + interface->m_Name;
     // Resolved types compare structurally, so `I<i32?>` and `I<u8?>` stay apart.
     std::vector<Type> instanceArguments;
     bool localArgument = false;
-    const size_t given = written.m_Args ? written.m_Args->size() : 0;
+    const size_t k_Given = written.m_Args ? written.m_Args->size() : 0;
     // R4c c7: trailing parameters with a default (`Rhs = Self`) may be left out.
     size_t required = interface->m_Generics.size();
     while (required > 0 && interface->m_Generics[required - 1].m_DefaultType)
     {
         --required;
     }
-    if (given < required || given > interface->m_Generics.size())
+    if (k_Given < required || k_Given > interface->m_Generics.size())
     {
-        return bail_out(FailNonThrowing(source, "E0102",
-                                        "interface " + path + " takes " +
-                                            std::to_string(interface->m_Generics.size()) + " type argument(s), " +
-                                            std::to_string(given) + " given",
-                                        span));
+        return bailOut(FailNonThrowing(source, "E0102",
+                                       "interface " + k_Path + " takes " +
+                                           std::to_string(interface->m_Generics.size()) + " type argument(s), " +
+                                           std::to_string(k_Given) + " given",
+                                       span));
     }
-    for (size_t i = 0; i < given; ++i)
+    for (size_t i = 0; i < k_Given; ++i)
     {
         const auto& argument = (*written.m_Args)[i];
         if (argument.m_Value)
         {
-            return bail_out(FailNonThrowing(source, "E0102", "interface type arguments are types", span));
+            return bailOut(FailNonThrowing(source, "E0102", "interface type arguments are types", span));
         }
         auto resolved = ResolveType(program, unit, argument.m_Type, span);
         if (HasThreadBail())
         {
-            return bail_out(CurrentThreadBail());
+            return bailOut(CurrentThreadBail());
         }
         instanceArguments.push_back(resolved);
         if (auto s = program.m_Structures->find(resolved.m_Name); s != program.m_Structures->end())
@@ -177,7 +177,7 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
         }
         arguments.emplace(interface->m_Generics[i].m_Name, std::move(resolved));
     }
-    for (size_t i = given; i < interface->m_Generics.size(); ++i)
+    for (size_t i = k_Given; i < interface->m_Generics.size(); ++i)
     {
         const auto& fallback = *interface->m_Generics[i].m_DefaultType;
         Type resolved;
@@ -185,16 +185,15 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
         {
             if (!selfType)
             {
-                return bail_out(FailNonThrowing(source, "E0102",
-                                                "interface " + path + " needs its type argument(s) written here",
-                                                span));
+                return bailOut(FailNonThrowing(
+                    source, "E0102", "interface " + k_Path + " needs its type argument(s) written here", span));
             }
-            auto self_res = selfType();
-            if (!self_res)
+            auto selfRes = selfType();
+            if (!selfRes)
             {
-                return bail_out(self_res.error());
+                return bailOut(selfRes.error());
             }
-            resolved = std::move(*self_res);
+            resolved = std::move(*selfRes);
         }
         else
         {
@@ -210,7 +209,7 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
             resolved = ResolveType(program, *declaring, fallback, span);
             if (HasThreadBail())
             {
-                return bail_out(CurrentThreadBail());
+                return bailOut(CurrentThreadBail());
             }
         }
         instanceArguments.push_back(resolved);
@@ -218,8 +217,8 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
     }
     if (home != &module && !interface->m_PublicSymbol)
     {
-        return bail_out(FailNonThrowing(source, "E0111",
-                                        "interface '" + path + "' is private to module " + home->m_Name, span));
+        return bailOut(
+            FailNonThrowing(source, "E0111", "interface '" + k_Path + "' is private to module " + home->m_Name, span));
     }
     Unit* owner = nullptr;
     for (auto& u : program.m_Units)
@@ -229,8 +228,9 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
             owner = u.get();
         }
     }
-    return {interface, home, owner, instance, std::move(arguments), std::move(instanceArguments), localArgument,
-            SemaBailKind::None};
+    return {
+        interface,         home, owner, k_Instance, std::move(arguments), std::move(instanceArguments), localArgument,
+        SemaBailKind::None};
 }
 // E0418 across modules: at most one (I, args, T) conformance in the whole
 // program.
@@ -248,8 +248,8 @@ auto ClaimConformance(Program& program, Source& source, const Interface* interfa
     if (!fresh && found->second != &module)
     {
         return FailNonThrowing(source, "E0418",
-                               "interface " + path + " is already declared for " + DisplayType(target) +
-                                   " in module " + found->second->m_Name,
+                               "interface " + path + " is already declared for " + DisplayType(target) + " in module " +
+                                   found->second->m_Name,
                                span);
     }
     return SemaBailKind::None;

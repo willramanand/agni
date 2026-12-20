@@ -57,7 +57,7 @@ void Run(const Case& test, bool dense)
     source.m_Path = "flow.agni";
     unit.m_Module = Parse(source, Lex(source));
     program.m_Order.push_back(0);
-    check(program, false);
+    Check(program, false);
     Require(source.m_Diagnostics.empty(), "before borrowing");
     BorrowFacts facts;
     uint64_t work = 0;

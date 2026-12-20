@@ -17,10 +17,10 @@ namespace Agni
 {
 namespace
 {
-using testing::Require;
+using Testing::Require;
 void CheckReceiverAndDestructor()
 {
-    const auto k_Program = testing::CheckModule("struct Guard {value:i32;} drop fn Guard(self:&mut Guard){} fn "
+    const auto k_Program = Testing::CheckModule("struct Guard {value:i32;} drop fn Guard(self:&mut Guard){} fn "
                                                 "Guard.get(self:&Guard):&i32{return &self.value;}");
     const auto& module = k_Program.m_Units.front()->m_Module;
     const auto& drop = module.m_Functions.at(0);
@@ -31,7 +31,7 @@ void CheckReceiverAndDestructor()
 }
 void CheckDeclaredAndAsyncLoans()
 {
-    auto program = testing::CheckModule("fn choose(a:&i32, b:&i32):&i32 from b,a{return b;} fn "
+    auto program = Testing::CheckModule("fn choose(a:&i32, b:&i32):&i32 from b,a{return b;} fn "
                                         "work(n:i32,x:&i32,y:&i32){}");
     auto& unit = *program.m_Units.front();
     const auto& choose = unit.m_Module.m_Functions.at(0);
@@ -44,7 +44,7 @@ void CheckDeclaredAndAsyncLoans()
     Require(work.m_BorrowSource == 1 && work.m_BorrowSourcesMore && work.m_BorrowSourcesMore->size() == 1 &&
                 work.m_BorrowSourcesMore->front() == 2,
             "async result dropped a borrowed argument");
-    const auto k_Rejected = testing::CheckModule("fn bad(a:&i32):&i32 from a,a{return a;} fn good(a:&i32):&i32 from "
+    const auto k_Rejected = Testing::CheckModule("fn bad(a:&i32):&i32 from a,a{return a;} fn good(a:&i32):&i32 from "
                                                  "a{return a;}",
                                                  true);
     const auto& failed = *k_Rejected.m_Units.front();
@@ -54,13 +54,13 @@ void CheckDeclaredAndAsyncLoans()
 }
 void CheckEntryOrder()
 {
-    const auto k_Program = testing::CheckModule(R"(struct Scope {}
+    const auto k_Program = Testing::CheckModule(R"(struct Scope {}
  @runtime::scope("entry") fn run<F:FnOnce(&Scope)>(f:F){discard f;}
  @runtime::scope("spawn") unsafe fn Scope.spawn(self:&Scope,n:i32){})");
     const auto& functions = k_Program.m_Units.front()->m_Module.m_Functions;
     Require(functions.at(0).m_ScopeEntry && functions.at(1).m_ScopedSpawn,
             "scope entry did not see a later spawn method");
-    const auto k_Missing = testing::CheckModule(R"(struct Scope {}
+    const auto k_Missing = Testing::CheckModule(R"(struct Scope {}
  @runtime::scope("entry") fn run<F:FnOnce(&Scope)>(f:F){discard f;})",
                                                 true);
     const auto& error = k_Missing.m_Units.front()->m_Source->m_Diagnostics.front();

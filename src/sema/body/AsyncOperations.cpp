@@ -75,12 +75,12 @@ void MakePollMethod(Program& program, Unit& unit, Source& source, Function& f, S
         {
             own.push_back(g.m_Type);
         }
-        const Type instance = InstantiateType(program, &op, nullptr, own);
+        const Type k_Instance = InstantiateType(program, &op, nullptr, own);
         if (HasThreadBail())
         {
             return;
         }
-        self.m_Type = Type::Compose(Type::Form::MutableReference, instance);
+        self.m_Type = Type::Compose(Type::Form::MutableReference, k_Instance);
         p.m_MethodType = *self.m_Type.m_Element;
     }
     self.m_Span = f.m_Span;
@@ -115,15 +115,15 @@ auto EnsureAsyncOperation(Program& program, Unit& unit, Source& source, const Fu
     // The fn's own module (a call may come from another): its link name is
     // `crux_fn_<module>$<name>`.
     std::string home = unit.m_Module.m_Name;
-    if (const std::string_view prefix = "crux_fn_";
-        f.m_LinkName.starts_with(prefix) && f.m_LinkName.ends_with("$" + f.m_Name))
+    if (const std::string_view k_Prefix = "crux_fn_";
+        f.m_LinkName.starts_with(k_Prefix) && f.m_LinkName.ends_with("$" + f.m_Name))
     {
-        home = f.m_LinkName.substr(prefix.size(), f.m_LinkName.size() - prefix.size() - f.m_Name.size() - 1);
+        home = f.m_LinkName.substr(k_Prefix.size(), f.m_LinkName.size() - k_Prefix.size() - f.m_Name.size() - 1);
     }
-    const std::string name = home + "." + f.m_Name + "$op";
-    if (auto found = program.m_Structures->find(name); found != program.m_Structures->end())
+    const std::string k_Name = home + "." + f.m_Name + "$op";
+    if (auto found = program.m_Structures->find(k_Name); found != program.m_Structures->end())
     {
-        if (f.m_Generics.empty() && program.m_NominalLayouts && !program.m_NominalLayouts->contains(name))
+        if (f.m_Generics.empty() && program.m_NominalLayouts && !program.m_NominalLayouts->contains(k_Name))
         {
             MeasureAsyncFrame(program, *found->second, source);
             if (HasThreadBail())
@@ -134,7 +134,7 @@ auto EnsureAsyncOperation(Program& program, Unit& unit, Source& source, const Fu
         }
         return found->second->m_Type;
     }
-    if (active_body_ctx && active_body_ctx->speculative)
+    if (g_ActiveBodyCtx && g_ActiveBodyCtx->m_Speculative)
     {
         DeferNonInstanceTask();
         return {};
@@ -151,7 +151,7 @@ auto EnsureAsyncOperation(Program& program, Unit& unit, Source& source, const Fu
     // frame the instantiator lays out.
     op.m_Generics = f.m_Generics;
     op.m_GenericUnit = &unit;
-    op.m_Type = Type{name};
+    op.m_Type = Type{k_Name};
     op.m_Type.m_Traits = std::make_shared<TypeTraits>();
     op.m_Type.m_Traits->m_Copyable = false;
     // R9 step 4: a frame may hold resources (live locals, an awaited child), so
@@ -172,7 +172,8 @@ auto EnsureAsyncOperation(Program& program, Unit& unit, Source& source, const Fu
         {
             op.m_RefStruct = true;
             op.m_Type.m_Traits->m_Borrows = true;
-            op.m_Type.m_Traits->m_MutableBorrows = op.m_Type.m_Traits->m_MutableBorrows || p.m_Type.ContainsMutableBorrow();
+            op.m_Type.m_Traits->m_MutableBorrows =
+                op.m_Type.m_Traits->m_MutableBorrows || p.m_Type.ContainsMutableBorrow();
         }
         if (p.m_Type.ContainsBorrow() || !f.m_Generics.empty())
         {
@@ -183,7 +184,7 @@ auto EnsureAsyncOperation(Program& program, Unit& unit, Source& source, const Fu
             op.m_Fields.push_back(std::move(held));
         }
     }
-    (*program.m_Structures)[name] = &op;
+    (*program.m_Structures)[k_Name] = &op;
     program.m_ClosureEnvironments.push_back(std::move(made));
     auto& asyncFunction = const_cast<Function&>(f); // the checker owns every unit's functions
     asyncFunction.m_AsyncOp = &op;

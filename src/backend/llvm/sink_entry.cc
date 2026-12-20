@@ -10,11 +10,11 @@
 
 namespace Agni {
 
-using lowering::IrTypeNode;
+using Lowering::IrTypeNode;
 
-void LlvmSink::entry_point(const lowering::Callee& main,
-                           const lowering::Attributes& attributes,
-                           const lowering::StartupHooks& hooks) {
+void LlvmSink::entry_point(const Lowering::Callee& main,
+                           const Lowering::Attributes& attributes,
+                           const Lowering::StartupHooks& hooks) {
   if (resources_.di) {
     di_scopes_.clear();
     api_.LLVMSetCurrentDebugLocation2(resources_.builder, nullptr);
@@ -107,9 +107,9 @@ void LlvmSink::entry_point(const lowering::Callee& main,
   api_.LLVMBuildRet(resources_.builder,
                     integer ? status : api_.LLVMConstInt(i32, 0, 0));
 }
-void LlvmSink::test_entry_point(const std::vector<lowering::Callee>& tests,
+void LlvmSink::test_entry_point(const std::vector<Lowering::Callee>& tests,
                                 const std::string& list,
-                                const lowering::Attributes& attributes) {
+                                const Lowering::Attributes& attributes) {
   if (resources_.di) {
     di_scopes_.clear();
     api_.LLVMSetCurrentDebugLocation2(resources_.builder, nullptr);
@@ -166,9 +166,9 @@ void LlvmSink::test_entry_point(const std::vector<lowering::Callee>& tests,
                                      args, 5, LocalName("%status"));
   api_.LLVMBuildRet(resources_.builder, status);
 }
-void LlvmSink::bench_entry_point(const std::vector<lowering::Callee>& benches,
+void LlvmSink::bench_entry_point(const std::vector<Lowering::Callee>& benches,
                                  const std::string& list,
-                                 const lowering::Attributes& attributes) {
+                                 const Lowering::Attributes& attributes) {
   if (resources_.di) {
     di_scopes_.clear();
     api_.LLVMSetCurrentDebugLocation2(resources_.builder, nullptr);
@@ -226,8 +226,8 @@ void LlvmSink::bench_entry_point(const std::vector<lowering::Callee>& benches,
                                      args, 5, LocalName("%status"));
   api_.LLVMBuildRet(resources_.builder, status);
 }
-void LlvmSink::fuzz_entry_point(const lowering::Callee& target,
-                                const lowering::Attributes& attributes) {
+void LlvmSink::fuzz_entry_point(const Lowering::Callee& target,
+                                const Lowering::Attributes& attributes) {
   if (resources_.di) {
     di_scopes_.clear();
     api_.LLVMSetCurrentDebugLocation2(resources_.builder, nullptr);

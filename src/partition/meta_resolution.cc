@@ -149,7 +149,7 @@ E Instantiator::RewriteMetaVariantCall(const Expr& e, const std::string& method,
         p->m_Kind = Expr::Kind::Present;
         p->m_Span = e.m_Span;
         p->m_Type = opt_type;
-        p->m_Args.push_back(clone_constant_expr(*ua.m_Evaluated, e.m_Span));
+        p->m_Args.push_back(CloneConstantExpr(*ua.m_Evaluated, e.m_Span));
         return p;
       }
     }

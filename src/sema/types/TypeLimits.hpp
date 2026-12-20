@@ -3,11 +3,12 @@
 #include <cstddef>
 #include <string>
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 // Total distinct name bytes charged to this check and earlier root checks.
-size_t TypeNamesSpent(const Program& program);
-std::string TypeNestingMessage();
+auto TypeNamesSpent(const Program& program) -> size_t;
+auto TypeNestingMessage() -> std::string;
 
-}  // namespace Agni
+} // namespace Agni

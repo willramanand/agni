@@ -63,7 +63,7 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
     return 1;
   };
   session.active = "code_generation";
-  const lowering::ErrorTraceScope error_trace_scope(file_request.error_traces);
+  const Lowering::ErrorTraceScope error_trace_scope(file_request.error_traces);
   auto planned_cgus =
       TryPlanPartition(program, file_request.opt_level, ReachabilityOptions{});
   if (!planned_cgus) {
@@ -141,11 +141,11 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
                         file_plan.thin_lto, check_sinks_obj)) {
       auto fast = EmitCguFastX64(program, cgus, cgu, lowering_options);
       if (!fast.supported &&
-          fast.failure != lowering::LowerFailureKind::None) {
-        if (fast.failure == lowering::LowerFailureKind::SummaryStale) {
+          fast.failure != Lowering::LowerFailureKind::None) {
+        if (fast.failure == Lowering::LowerFailureKind::SummaryStale) {
           return std::unexpected(SummaryStale{});
         }
-        if (fast.failure == lowering::LowerFailureKind::Diagnostic &&
+        if (fast.failure == Lowering::LowerFailureKind::Diagnostic &&
             fast.diagnostic) {
           const auto& d = *fast.diagnostic;
           const Source& loc_src = d.source ? *d.source : source;
@@ -177,15 +177,15 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
       return fail("E9000", api_res.error());
     }
     LlvmModule built(**api_res);
-    lowering::LowerFailureKind failure = lowering::LowerFailureKind::None;
-    lowering::LowerDiagnostic diag;
+    Lowering::LowerFailureKind failure = Lowering::LowerFailureKind::None;
+    Lowering::LowerDiagnostic diag;
     auto lowered = LowerToLlvm(program, cgus, cgu, lowering_options,
                                built.context, false, nullptr, &failure, &diag);
     if (!lowered) {
-      if (failure == lowering::LowerFailureKind::SummaryStale) {
+      if (failure == Lowering::LowerFailureKind::SummaryStale) {
         return std::unexpected(SummaryStale{});
       }
-      if (failure == lowering::LowerFailureKind::Diagnostic) {
+      if (failure == Lowering::LowerFailureKind::Diagnostic) {
         const Source& loc_src = diag.source ? *diag.source : source;
         RecordFailure(source, Diagnostic{diag.code, diag.message, diag.span,
                                          loc_src.Locate(diag.span)});

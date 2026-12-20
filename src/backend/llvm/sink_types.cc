@@ -19,9 +19,9 @@
 
 namespace Agni {
 
-using lowering::IrType;
-using lowering::IrTypeNode;
-using lowering::Ref;
+using Lowering::IrType;
+using Lowering::IrTypeNode;
+using Lowering::Ref;
 
 LLVMTypeRef LlvmSink::LlvmType(IrType ir) {
   const IrTypeNode* node = ir.operator->();
@@ -112,8 +112,8 @@ LLVMValueRef LlvmSink::FloatingValue(IrType ir, const std::string& bits) {
   // constant.
   return api_.LLVMConstReal(LlvmType(ir), std::bit_cast<double>(pattern));
 }
-LLVMValueRef LlvmSink::InitValue(IrType ir, const lowering::Init& init) {
-  using Kind = lowering::Init::Kind;
+LLVMValueRef LlvmSink::InitValue(IrType ir, const Lowering::Init& init) {
+  using Kind = Lowering::Init::Kind;
   switch (init.kind) {
     case Kind::Integer:
       return api_.LLVMConstIntOfString(LlvmType(ir), init.text.c_str(), 10);
@@ -162,7 +162,7 @@ LLVMValueRef LlvmSink::InitValue(IrType ir, const lowering::Init& init) {
   std::abort();
 }
 Ref LlvmSink::global(const std::string& name, const std::string& linkage,
-                     IrType ir, const lowering::Init& init) {
+                     IrType ir, const Lowering::Init& init) {
   auto* variable = api_.LLVMAddGlobal(resources_.module, LlvmType(ir),
                                       llvm_internal::Unsigiled(name).c_str());
   api_.LLVMSetInitializer(variable, InitValue(ir, init));
@@ -190,8 +190,8 @@ Ref LlvmSink::global(const std::string& name, const std::string& linkage,
   }
   return MakeAddress(variable);
 }
-lowering::Ref LlvmSink::external_global(const std::string& name,
-                                        lowering::IrType ir, bool dllimport) {
+Lowering::Ref LlvmSink::external_global(const std::string& name,
+                                        Lowering::IrType ir, bool dllimport) {
   auto* variable = api_.LLVMAddGlobal(resources_.module, LlvmType(ir),
                                       llvm_internal::Unsigiled(name).c_str());
   api_.LLVMSetLinkage(variable, LLVMExternalLinkage);
@@ -201,11 +201,11 @@ lowering::Ref LlvmSink::external_global(const std::string& name,
   return MakeAddress(variable);
 }
 
-lowering::Ref LlvmSink::static_storage(const std::string& name,
-                                       lowering::IrType ir,
-                                       const lowering::Init* init,
+Lowering::Ref LlvmSink::static_storage(const std::string& name,
+                                       Lowering::IrType ir,
+                                       const Lowering::Init* init,
                                        bool writable, uint64_t align,
-                                       lowering::ThreadLocal tls) {
+                                       Lowering::ThreadLocal tls) {
   auto* variable = api_.LLVMAddGlobal(resources_.module, LlvmType(ir),
                                       llvm_internal::Unsigiled(name).c_str());
   if (init) {
@@ -215,9 +215,9 @@ lowering::Ref LlvmSink::static_storage(const std::string& name,
   api_.LLVMSetLinkage(variable, LLVMExternalLinkage);
   api_.LLVMSetVisibility(variable, LLVMHiddenVisibility);
   api_.LLVMSetAlignment(variable, static_cast<unsigned>(align));
-  if (tls != lowering::ThreadLocal::none) {
+  if (tls != Lowering::ThreadLocal::none) {
     api_.LLVMSetThreadLocalMode(variable,
-                                tls == lowering::ThreadLocal::local_exec
+                                tls == Lowering::ThreadLocal::local_exec
                                     ? LLVMLocalExecTLSModel
                                     : LLVMGeneralDynamicTLSModel);
   }

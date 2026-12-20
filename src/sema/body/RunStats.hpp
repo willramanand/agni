@@ -2,16 +2,18 @@
 
 #include <cstdint>
 
-namespace Agni {
+namespace Agni
+{
 
 // The caller owns this record through one attempt, including diagnostic stops.
-struct BodyCheckRunStats {
-  std::uint64_t tasks = 0;
-  std::uint64_t workers = 1;
-  std::uint64_t fallbacks = 0;
-  std::uint64_t deferred_waves = 0;
-  std::uint64_t unique_instances = 0;
-  std::uint64_t deduped_instances = 0;
+struct BodyCheckRunStats
+{
+    std::uint64_t m_Tasks = 0;
+    std::uint64_t m_Workers = 1;
+    std::uint64_t m_Fallbacks = 0;
+    std::uint64_t m_DeferredWaves = 0;
+    std::uint64_t m_UniqueInstances = 0;
+    std::uint64_t m_DedupedInstances = 0;
 };
 
-}  // namespace Agni
+} // namespace Agni

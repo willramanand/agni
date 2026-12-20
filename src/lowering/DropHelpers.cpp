@@ -16,7 +16,7 @@
 #include "partition/partition.h"
 #include "source/SourceFile.hpp"
 
-namespace Agni::lowering
+namespace Agni::Lowering
 {
 // RF2.d.6 F-044 (D1092): a struct with a `drop fn` is not linear through an optional field
 // holding a linear value (`cmd: Cmd?`); after its drop fn runs, a field still set stops the
@@ -240,4 +240,4 @@ void Backend::EmitDrop(const Type& type)
     fn.ret();
     close_function();
 }
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

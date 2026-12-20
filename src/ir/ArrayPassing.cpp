@@ -68,7 +68,7 @@ public:
             // Packed layouts, bitfields and C unions have byte-storage bodies with
             // no typed leaves. The ABI passes them indirectly just like arrays.
             const auto& record = *found->second;
-            foundArray = layout::PackedCap(record.m_Annotations) != 0 || record.m_CUnion || layout::HasBitfields(record);
+            foundArray = Layout::PackedCap(record.m_Annotations) != 0 || record.m_CUnion || Layout::HasBitfields(record);
             for (const auto& field : record.m_Fields)
             {
                 foundArray = foundArray || Contains(field.m_Type);

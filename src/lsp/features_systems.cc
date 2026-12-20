@@ -102,7 +102,7 @@ std::string StructureLayout(const Program& program, const Structure& structure,
   uint64_t end = 0;
   for (const auto& field : structure.m_Fields) {
     bool missing = false;
-    const StorageLayout part = layout::LayoutWith(
+    const StorageLayout part = Layout::LayoutWith(
         field.m_Type, [&](const Type& named) -> StorageLayout {
           if (!program.m_NominalLayouts) {
             missing = true;
@@ -224,7 +224,7 @@ std::string SystemsBlock(const Analysis& analysis,
         if (Holds(function.m_Span, found.m_Declaration)) {
           active = Conditions(function.m_TargetConditions, target);
           if (function.m_InferredReceiverView.m_Active) {
-            const std::string formatted = format_receiver_view(
+            const std::string formatted = FormatReceiverView(
                 program, function, function.m_InferredReceiverView);
             if (!formatted.empty()) {
               facts = "receiver view: `" + formatted + "`";

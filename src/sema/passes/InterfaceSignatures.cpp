@@ -39,81 +39,82 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
     // (units_in_index_order starts at unit 0).
     for (size_t index : units.DeclarationOrder())
     {
-        const ScopedUnitVisit visiting(program, program.m_Units[index].get());
+        const ScopedUnitVisit k_Visiting(program, program.m_Units[index].get());
         auto& unit = program.m_Units[index];
-        for (size_t iface_idx = 0; iface_idx < unit->m_Module.m_Interfaces.size(); ++iface_idx)
+        for (size_t ifaceIdx = 0; ifaceIdx < unit->m_Module.m_Interfaces.size(); ++ifaceIdx)
         {
-            auto& interface = unit->m_Module.m_Interfaces[iface_idx];
-            recovery.Check(*unit->m_Source, interface,
-                           [&]() -> SemaBailKind
-                           {
-                               const DeprecatedSuppressGuard iface_dep(
-                                   FindDeprecation(interface.m_Annotations).has_value());
-                               for (const auto& r : interface.m_Requirements)
-                               {
-                                   if (r.m_Generics.empty())
-                                   {
-                                       for (const auto& parameter : r.m_Parameters)
-                                       {
-                                           if (const auto bail = requirements.ResolveNonThrowing(
-                                                   *unit, interface, parameter.m_Type, parameter.m_Span);
-                                               bail != SemaBailKind::None)
-                                           {
-                                               return bail;
-                                           }
-                                       }
-                                       if (const auto bail =
-                                               ValidateCallerParameters(program, *unit->m_Source, r.m_Parameters, false);
-                                           bail != SemaBailKind::None)
-                                       {
-                                           return bail;
-                                       }
-                                       if (const auto bail =
-                                               requirements.ResolveNonThrowing(*unit, interface, r.m_Result, r.m_Span);
-                                           bail != SemaBailKind::None)
-                                       {
-                                           return bail;
-                                       }
-                                       if (!r.m_Body)
-                                       {
-                                           if (const auto bail = CheckRequirementSources(*unit->m_Source, interface, r,
-                                                                                         requirements.Parts());
-                                               bail != SemaBailKind::None)
-                                           {
-                                               return bail;
-                                           }
-                                       }
-                                   }
-                                   if (!r.m_Body || r.m_Generics.empty())
-                                   {
-                                       if (const auto bail = CheckLendingRequirement(*unit->m_Source, interface, r);
-                                           bail != SemaBailKind::None)
-                                       {
-                                           return bail;
-                                       }
-                                   }
-                               }
-                               for (const auto& a : interface.m_Types)
-                               {
-                                   AssociatedTypeBound(program, *unit,
-                                                       a); // R4-2: bounds resolve, used or not
-                               }
-                               return SemaBailKind::None;
-                           });
+            auto& interface = unit->m_Module.m_Interfaces[ifaceIdx];
+            recovery.Check(
+                *unit->m_Source, interface,
+                [&]() -> SemaBailKind
+                {
+                    const DeprecatedSuppressGuard k_IfaceDep(FindDeprecation(interface.m_Annotations).has_value());
+                    for (const auto& r : interface.m_Requirements)
+                    {
+                        if (r.m_Generics.empty())
+                        {
+                            for (const auto& parameter : r.m_Parameters)
+                            {
+                                if (const auto k_Bail = requirements.ResolveNonThrowing(
+                                        *unit, interface, parameter.m_Type, parameter.m_Span);
+                                    k_Bail != SemaBailKind::None)
+                                {
+                                    return k_Bail;
+                                }
+                            }
+                            if (const auto k_Bail =
+                                    ValidateCallerParameters(program, *unit->m_Source, r.m_Parameters, false);
+                                k_Bail != SemaBailKind::None)
+                            {
+                                return k_Bail;
+                            }
+                            if (const auto k_Bail =
+                                    requirements.ResolveNonThrowing(*unit, interface, r.m_Result, r.m_Span);
+                                k_Bail != SemaBailKind::None)
+                            {
+                                return k_Bail;
+                            }
+                            if (!r.m_Body)
+                            {
+                                if (const auto k_Bail =
+                                        CheckRequirementSources(*unit->m_Source, interface, r, requirements.Parts());
+                                    k_Bail != SemaBailKind::None)
+                                {
+                                    return k_Bail;
+                                }
+                            }
+                        }
+                        if (!r.m_Body || r.m_Generics.empty())
+                        {
+                            if (const auto k_Bail = CheckLendingRequirement(*unit->m_Source, interface, r);
+                                k_Bail != SemaBailKind::None)
+                            {
+                                return k_Bail;
+                            }
+                        }
+                    }
+                    for (const auto& a : interface.m_Types)
+                    {
+                        AssociatedTypeBound(program, *unit,
+                                            a); // R4-2: bounds resolve, used or not
+                    }
+                    return SemaBailKind::None;
+                });
             if (interface.m_Poisoned)
             {
                 continue;
             }
-            for (size_t req_idx = 0; req_idx < interface.m_Requirements.size(); ++req_idx)
+            for (size_t reqIdx = 0; reqIdx < interface.m_Requirements.size(); ++reqIdx)
             {
-                auto& r = interface.m_Requirements[req_idx];
+                auto& r = interface.m_Requirements[reqIdx];
                 if (!r.m_Body)
                 {
                     continue;
                 }
                 auto tmpl = std::make_unique<Function>();
                 tmpl->m_Name = "$default$" + interface.m_Name + '.' + r.m_Name;
-                tmpl->m_LinkName = "crux_fn_" + unit->m_Module.m_Name + "$$default$" + interface.m_Name + '.' + r.m_Name;
+                tmpl->m_LinkName =
+                    "crux_fn_" + unit->m_Module.m_Name + "$$default$" + interface.m_Name + '.' + r.m_Name;
                 tmpl->m_Span = r.m_Span;
                 tmpl->m_PublicSymbol = interface.m_PublicSymbol;
                 tmpl->m_UnsafeFunction = r.m_UnsafeFunction;
@@ -125,24 +126,24 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                 tmpl->m_BorrowFromMore = r.m_BorrowFromMore;
                 tmpl->m_BorrowFromFields = r.m_BorrowFromFields;
                 tmpl->m_BorrowCarried = r.m_BorrowCarried;
-                GenericParam self_p;
-                self_p.m_Name = "Self";
-                self_p.m_Span = interface.m_Span;
-                self_p.m_Ref = std::ranges::any_of(interface.m_Types,
-                                                 [](const AssociatedType& a)
-                                                 {
-                                                     return a.m_Ref;
-                                                 }) ||
-                             program.IsLangItem(LangItem::Iterator, &interface);
-                self_p.m_Type = ScopedParameter(*unit, r.m_Span, "Self");
-                self_p.m_Interfaces.emplace_back(unit.get(), &interface);
-                std::vector<Type> self_iargs;
-                self_iargs.reserve(interface.m_Generics.size());
+                GenericParam selfP;
+                selfP.m_Name = "Self";
+                selfP.m_Span = interface.m_Span;
+                selfP.m_Ref = std::ranges::any_of(interface.m_Types,
+                                                  [](const AssociatedType& a)
+                                                  {
+                                                      return a.m_Ref;
+                                                  }) ||
+                              program.IsLangItem(LangItem::Iterator, &interface);
+                selfP.m_Type = ScopedParameter(*unit, r.m_Span, "Self");
+                selfP.m_Interfaces.emplace_back(unit.get(), &interface);
+                std::vector<Type> selfIargs;
+                selfIargs.reserve(interface.m_Generics.size());
                 for (const auto& g : interface.m_Generics)
                 {
-                    self_iargs.push_back(ScopedParameter(*unit, r.m_Span, g.m_Name));
+                    selfIargs.push_back(ScopedParameter(*unit, r.m_Span, g.m_Name));
                 }
-                self_p.m_InterfaceArgs.push_back(std::move(self_iargs));
+                selfP.m_InterfaceArgs.push_back(std::move(selfIargs));
                 for (const auto& a : interface.m_Types)
                 {
                     const auto* bound = AssociatedTypeBound(program, *unit, a);
@@ -153,8 +154,8 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                     GenericParam q;
                     q.m_Name = "Self." + a.m_Name;
                     q.m_Span = interface.m_Span;
-                    q.m_Type = projection_type(self_p.m_Type, a.m_Name, a.m_Ref, associated_copies(a), bound->m_PlainBound,
-                                             bound->m_ShareBound, bound->m_TransferBound, bound->m_ReloadSafeBound);
+                    q.m_Type = ProjectionType(selfP.m_Type, a.m_Name, a.m_Ref, AssociatedCopies(a), bound->m_PlainBound,
+                                              bound->m_ShareBound, bound->m_TransferBound, bound->m_ReloadSafeBound);
                     q.m_Interfaces = bound->m_Interfaces;
                     q.m_InterfaceArgs = bound->m_InterfaceArgs;
                     q.m_CopyBound = bound->m_CopyBound;
@@ -162,10 +163,11 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                     q.m_ShareBound = bound->m_ShareBound;
                     q.m_TransferBound = bound->m_TransferBound;
                     q.m_ReloadSafeBound = bound->m_ReloadSafeBound;
-                    self_p.m_Projections.push_back(std::move(q));
+                    selfP.m_Projections.push_back(std::move(q));
                 }
-                AppendAsyncOpProjections(program, self_p, self_p.m_Type, unit.get(), interface, interface.m_Span, "Self.");
-                tmpl->m_Generics.push_back(std::move(self_p));
+                AppendAsyncOpProjections(program, selfP, selfP.m_Type, unit.get(), interface, interface.m_Span,
+                                         "Self.");
+                tmpl->m_Generics.push_back(std::move(selfP));
                 for (const auto& g : interface.m_Generics)
                 {
                     GenericParam gp = g;

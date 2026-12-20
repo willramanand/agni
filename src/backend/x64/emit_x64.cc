@@ -35,7 +35,7 @@ bool FastX64Eligible(const TargetDescription& target, int opt_level,
       !options.fuzz_target.empty() || options.dll_export ||
       options.type_fault || options.width_fault || options.verify_fault ||
       options.fatal_fault || !options.abi_symbol.empty() ||
-      lowering::ErrorTracesEnabled()) {
+      Lowering::ErrorTracesEnabled()) {
     return false;
   }
   if (cgu.whole_program) {
@@ -49,10 +49,10 @@ FastX64Result EmitCguFastX64(const Program& program, const Partition& partition,
   FastX64Result out;
   const bool is_windows = std::string_view(program.m_Target->os) == "windows";
   const bool debug_lines = options.debug == LoweringOptions::Debug::Lines;
-  lowering::IrTypes types;
+  Lowering::IrTypes types;
   x64::FastX64Sink sink(types, is_windows, debug_lines);
   const auto t0 = std::chrono::steady_clock::now();
-  auto lowered = lowering::Lower(program, partition, cgu, options, types, sink);
+  auto lowered = Lowering::Lower(program, partition, cgu, options, types, sink);
   const auto t1 = std::chrono::steady_clock::now();
   if (!lowered.ok()) {
     out.supported = false;

@@ -15,7 +15,7 @@ struct Partition;
 struct Source;
 }  // namespace Agni
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 class IrTypes;
 class Sink;
 
@@ -54,6 +54,6 @@ struct LowerOutcome {
 LowerOutcome Lower(const Program& program, const Partition& partition,
                    size_t cgu, const LoweringOptions& options, IrTypes& types,
                    Sink& sink);
-}  // namespace Agni::lowering
+}  // namespace Agni::Lowering
 
 #endif  // AGNI_SRC_LOWERING_API_LOWER_H_

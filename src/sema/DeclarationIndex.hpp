@@ -13,7 +13,8 @@
 #include "arch_intrinsics.hpp"
 #include "base/StringHash.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct Function;
 struct Module;
 struct Program;
@@ -23,62 +24,70 @@ struct Unit;
 // and conformance keys must stay stable for the lifetime of the corresponding
 // tables. The checker can still resolve types and bodies through the pointers
 // in a span, but cannot replace the entries or reorder the lookup results.
-class DeclarationIndex {
- public:
-  DeclarationIndex(const DeclarationIndex&) = delete;
-  DeclarationIndex& operator=(const DeclarationIndex&) = delete;
+class DeclarationIndex
+{
+public:
+    DeclarationIndex(const DeclarationIndex&) = delete;
+    auto operator=(const DeclarationIndex&) -> DeclarationIndex& = delete;
 
-  std::span<Unit* const> UnitsNamed(std::string_view name) const;
-  Unit* UnitFor(const Module& module) const;
-  // Synthesized methods have no slot in the source function vector.
-  const Unit* UnitFor(const Function* function) const;
-  static bool IsDeclaredFunction(const Module& module,
-                                 const Function* function) noexcept;
-  const Module* ArchOwner(size_t slot) const { return arch_owners_[slot]; }
-  const Module* FastMathOwner() const { return fast_math_owner_; }
-
-  // Filled after conformance registration. Lookup order is declarations
-  // followed by synthesized methods, in source and synthesis order
-  // respectively.
-  bool BodiesReady() const { return body_indexes_ready_; }
-  std::span<Function* const> FunctionsNamed(const Module* module,
-                                            std::string_view name) const;
-  std::span<Function* const> ImplementationsNamed(const Module* module,
-                                                  std::string_view name) const;
-  bool HasConformanceMethod(std::string_view target,
-                            std::string_view method) const;
-
- private:
-  friend struct CheckIndex;
-  explicit DeclarationIndex(const Program& program);
-  void BuildBodyIndexes(const Program& program);
-
-  struct PairSvHash {
-    size_t operator()(
-        const std::pair<std::string_view, std::string_view>& p) const noexcept {
-      return std::hash<std::string_view>{}(p.first) ^
-             (std::hash<std::string_view>{}(p.second) * 0x9e3779b97f4a7c15ULL);
+    auto UnitsNamed(std::string_view name) const -> std::span<Unit* const>;
+    auto UnitFor(const Module& module) const -> Unit*;
+    // Synthesized methods have no slot in the source function vector.
+    auto UnitFor(const Function* function) const -> const Unit*;
+    static auto IsDeclaredFunction(const Module& module, const Function* function) noexcept -> bool;
+    auto ArchOwner(size_t slot) const -> const Module*
+    {
+        return m_ArchOwners[slot];
     }
-  };
-  // NOLINTNEXTLINE(bugprone-exception-escape): std::unordered_map move
-  // allocates on MSVC
-  struct ModuleFnIndex {
-    StringUnorderedMap<std::vector<Function*>> by_name;
-    StringUnorderedMap<std::vector<Function*>> impl_by_method;
-  };
-  struct FnRange {
-    const Function* begin;
-    const Function* end;
-    const Unit* unit;
-  };
-  StringUnorderedMap<std::vector<Unit*>> units_by_name_;
-  std::array<const Module*, arch_modules.size()> arch_owners_{};
-  const Module* fast_math_owner_ = nullptr;
-  std::unordered_map<const Module*, Unit*> module_to_unit_;
-  std::vector<FnRange> fn_ranges_;
-  std::unordered_map<const Module*, ModuleFnIndex> mod_fns_;
-  std::unordered_set<std::pair<std::string_view, std::string_view>, PairSvHash>
-      conformance_target_method_;
-  bool body_indexes_ready_ = false;
+    auto FastMathOwner() const -> const Module*
+    {
+        return m_FastMathOwner;
+    }
+
+    // Filled after conformance registration. Lookup order is declarations
+    // followed by synthesized methods, in source and synthesis order
+    // respectively.
+    auto BodiesReady() const -> bool
+    {
+        return m_BodyIndexesReady;
+    }
+    auto FunctionsNamed(const Module* module, std::string_view name) const -> std::span<Function* const>;
+    auto ImplementationsNamed(const Module* module, std::string_view name) const -> std::span<Function* const>;
+    auto HasConformanceMethod(std::string_view target, std::string_view method) const -> bool;
+
+private:
+    friend struct CheckIndex;
+    explicit DeclarationIndex(const Program& program);
+    void BuildBodyIndexes(const Program& program);
+
+    struct PairSvHash
+    {
+        auto operator()(const std::pair<std::string_view, std::string_view>& p) const noexcept -> size_t
+        {
+            return std::hash<std::string_view>{}(p.first) ^
+                   (std::hash<std::string_view>{}(p.second) * 0x9e3779b97f4a7c15ULL);
+        }
+    };
+    // NOLINTNEXTLINE(bugprone-exception-escape): std::unordered_map move
+    // allocates on MSVC
+    struct ModuleFnIndex
+    {
+        StringUnorderedMap<std::vector<Function*>> m_ByName;
+        StringUnorderedMap<std::vector<Function*>> m_ImplByMethod;
+    };
+    struct FnRange
+    {
+        const Function* m_Begin;
+        const Function* m_End;
+        const Unit* m_Unit;
+    };
+    StringUnorderedMap<std::vector<Unit*>> m_UnitsByName;
+    std::array<const Module*, arch_modules.size()> m_ArchOwners{};
+    const Module* m_FastMathOwner = nullptr;
+    std::unordered_map<const Module*, Unit*> m_ModuleToUnit;
+    std::vector<FnRange> m_FnRanges;
+    std::unordered_map<const Module*, ModuleFnIndex> m_ModFns;
+    std::unordered_set<std::pair<std::string_view, std::string_view>, PairSvHash> m_ConformanceTargetMethod;
+    bool m_BodyIndexesReady = false;
 };
-}  // namespace Agni
+} // namespace Agni

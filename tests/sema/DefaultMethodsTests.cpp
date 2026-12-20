@@ -24,10 +24,10 @@ namespace Agni
 {
 namespace
 {
-using testing::Require;
+using Testing::Require;
 void TestDefaultMethodArena()
 {
-    auto program = testing::CheckModule("interface Value {fn get(self:&Self):u32{return 7;}} struct Item {}");
+    auto program = Testing::CheckModule("interface Value {fn get(self:&Self):u32{return 7;}} struct Item {}");
     auto& unit = *program.m_Units.front();
     const auto& interface = unit.m_Module.m_Interfaces.front();
     const auto& requirement = interface.m_Requirements.front();
@@ -56,7 +56,7 @@ void TestDefaultMethodArena()
 }
 void TestStorePlan()
 {
-    auto program = testing::CheckModule("");
+    auto program = Testing::CheckModule("");
     auto& unit = *program.m_Units.front();
     Function function;
     auto& generic = function.m_Generics.emplace_back();
@@ -69,10 +69,12 @@ void TestStorePlan()
     function.m_Parameters[2].m_Type = Type::Compose(Type::Form::SharedReference, generic.m_Type);
     const auto k_Direct = BuildStorePlan(program, function);
     Require(k_Direct && k_Direct->size() == 1 && k_Direct->front().m_Exact && k_Direct->front().m_Dest == 0 &&
-                k_Direct->front().m_Sources.size() == 2 && k_Direct->front().m_Sources[0].m_Kind == StoreInto::Kind::Value &&
+                k_Direct->front().m_Sources.size() == 2 &&
+                k_Direct->front().m_Sources[0].m_Kind == StoreInto::Kind::Value &&
                 k_Direct->front().m_Sources[1].m_Kind == StoreInto::Kind::Referent,
             "direct store plan lost its source kinds");
-    const auto k_Callable = Type::FnInterfaceType("Fn", {function.m_Parameters[0].m_Type, generic.m_Type}, Type{"void"});
+    const auto k_Callable =
+        Type::FnInterfaceType("Fn", {function.m_Parameters[0].m_Type, generic.m_Type}, Type{"void"});
     const auto k_Bound = BuildStorePlan(program, function, &k_Callable);
     Require(k_Bound && k_Bound->front().m_Dest == 1 && k_Bound->front().m_Sources.at(0).m_Index == 2,
             "bound call overwrote its closure slot");
@@ -81,12 +83,16 @@ void TestStorePlan()
 }
 void TestMarkerDeferral()
 {
-    auto program = testing::CheckModule("interface Backend {type Item: Plain;} struct Padded {tag:u8; "
+    auto program = Testing::CheckModule("interface Backend {type Item: Plain;} struct Padded {tag:u8; "
                                         "value:u32;}");
     auto& unit = *program.m_Units.front();
     AssociatedChecks checks;
-    checks.Enqueue(
-        {&unit, &unit, &unit.m_Module.m_Interfaces.front(), "Item", program.m_Structures->at("test.Padded")->m_Type, {1, 2}});
+    checks.Enqueue({&unit,
+                    &unit,
+                    &unit.m_Module.m_Interfaces.front(),
+                    "Item",
+                    program.m_Structures->at("test.Padded")->m_Type,
+                    {1, 2}});
     Require(checks.CheckBounds(program) == SemaBailKind::None, "marker check stopped unexpectedly");
     Require(unit.m_Source->m_Diagnostics.empty(), "marker checked before traits were final");
     checks.CheckMarkers(program);

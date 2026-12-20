@@ -32,7 +32,7 @@ LLVMAttributeRef LlvmSink::NamedAttribute(const char* name) {
   const unsigned kind = AttributeKind(name);
   return kind == 0 ? nullptr : api_.LLVMCreateEnumAttribute(context_, kind, 0);
 }
-LLVMAttributeRef LlvmSink::EnumAttribute(lowering::Attribute attribute) {
+LLVMAttributeRef LlvmSink::EnumAttribute(Lowering::Attribute attribute) {
   const auto idx = static_cast<size_t>(attribute);
   if (idx < enum_attr_cache_.size() && enum_attr_cache_[idx]) {
     return enum_attr_cache_[idx];
@@ -40,12 +40,12 @@ LLVMAttributeRef LlvmSink::EnumAttribute(lowering::Attribute attribute) {
   // captures(none) is the integer attribute `captures` with CaptureInfo::none()
   // = 0.
   LLVMAttributeRef attr = nullptr;
-  if (attribute == lowering::Attribute::CapturesNone) {
+  if (attribute == Lowering::Attribute::CapturesNone) {
     const unsigned kind = AttributeKind("captures");
     attr =
         kind == 0 ? nullptr : api_.LLVMCreateEnumAttribute(context_, kind, 0);
   } else {
-    attr = NamedAttribute(lowering::text(attribute));
+    attr = NamedAttribute(Lowering::text(attribute));
   }
   if (attr && idx < enum_attr_cache_.size()) {
     enum_attr_cache_[idx] = attr;
@@ -54,7 +54,7 @@ LLVMAttributeRef LlvmSink::EnumAttribute(lowering::Attribute attribute) {
 }
 void LlvmSink::AddAttributes(LLVMValueRef function_value,
                              LLVMValueRef call_value, unsigned index,
-                             const lowering::Attributes& attributes) {
+                             const Lowering::Attributes& attributes) {
   if (attributes.empty()) {
     return;
   }
@@ -111,7 +111,7 @@ void LlvmSink::AddAttributes(LLVMValueRef function_value,
 }
 void LlvmSink::AddSignatureAttributes(LLVMValueRef function_value,
                                       LLVMValueRef call_value,
-                                      const lowering::Callee& callee) {
+                                      const Lowering::Callee& callee) {
   AddAttributes(function_value, call_value, LLVMAttributeReturnIndex,
                 callee.result_attributes);
   if (callee.call_conv != 0) {
@@ -128,7 +128,7 @@ void LlvmSink::AddSignatureAttributes(LLVMValueRef function_value,
     if (attr_sret_ == 0) {
       attr_sret_ = AttributeKind("sret");
     }
-    auto* noalias = EnumAttribute(lowering::Attribute::NoAlias);
+    auto* noalias = EnumAttribute(Lowering::Attribute::NoAlias);
     auto* sret = api_.LLVMCreateTypeAttribute(context_, attr_sret_,
                                               LlvmType(callee.sret));
     if (call_value) {
@@ -150,8 +150,8 @@ void LlvmSink::AddSignatureAttributes(LLVMValueRef function_value,
     }
   }
 }
-LLVMValueRef LlvmSink::FunctionFor(const lowering::Callee& callee) {
-  const std::string& sym = lowering::symbol_of(callee);
+LLVMValueRef LlvmSink::FunctionFor(const Lowering::Callee& callee) {
+  const std::string& sym = Lowering::symbol_of(callee);
   if (const auto it = functions_by_name_.find(sym);
       it != functions_by_name_.end()) {
     return it->second;
@@ -186,8 +186,8 @@ LLVMValueRef LlvmSink::FunctionFor(const lowering::Callee& callee) {
   functions_by_name_.emplace(sym, created);
   return created;
 }
-void LlvmSink::declare(const lowering::Callee& callee) { FunctionFor(callee); }
-void LlvmSink::declare_external(const lowering::Callee& callee) {
+void LlvmSink::declare(const Lowering::Callee& callee) { FunctionFor(callee); }
+void LlvmSink::declare_external(const Lowering::Callee& callee) {
   // Hidden implies dso_local (GlobalValue::isImplicitDSOLocal): a direct call,
   // never the GOT. R6a.1: a foreign (`extern C`) symbol may live in a shared
   // library: default visibility.

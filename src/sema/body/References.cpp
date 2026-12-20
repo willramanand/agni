@@ -11,27 +11,31 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-const Unit* FindUnitByModule(const Program& program,
-                             const std::string& module_name) {
-  for (const auto& candidate : program.m_Units) {
-    if (candidate->m_Module.m_Name == module_name) {
-      return candidate.get();
+auto FindUnitByModule(const Program& program, const std::string& moduleName) -> const Unit*
+{
+    for (const auto& candidate : program.m_Units)
+    {
+        if (candidate->m_Module.m_Name == moduleName)
+        {
+            return candidate.get();
+        }
     }
-  }
-  return nullptr;
+    return nullptr;
 }
 
-std::optional<size_t> IndexLink(Program& program, const Source& s, Span use,
-                                SymbolReference target) {
-  if (!program.m_Resolutions || use.m_End <= use.m_Start) {
-    return std::nullopt;
-  }
-  target.m_File = s.m_Path;
-  target.m_Span = use;
-  program.m_Resolutions->m_References.push_back(std::move(target));
-  return program.m_Resolutions->m_References.size() - 1;
+auto IndexLink(Program& program, const Source& s, Span use, SymbolReference target) -> std::optional<size_t>
+{
+    if (!program.m_Resolutions || use.m_End <= use.m_Start)
+    {
+        return std::nullopt;
+    }
+    target.m_File = s.m_Path;
+    target.m_Span = use;
+    program.m_Resolutions->m_References.push_back(std::move(target));
+    return program.m_Resolutions->m_References.size() - 1;
 }
 
-}  // namespace Agni
+} // namespace Agni

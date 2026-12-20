@@ -7,49 +7,64 @@
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-PhaseUnits::PhaseUnits(const Program& program, CheckScope scope)
-    : program_(program), scope_(scope) {
-  if (RootOnly()) {
-    declarations_.push_back(0);
-    return;
-  }
-  declarations_.reserve(program.m_Units.size());
-  for (size_t i = 0; i < program.m_Units.size(); ++i) {
-    if (program.m_Units[i]->m_SnapshotHydrated) {
-      has_hydrated_ = true;
-    } else {
-      declarations_.push_back(i);
+PhaseUnits::PhaseUnits(const Program& program, CheckScope scope) : m_Program(program), m_Scope(scope)
+{
+    if (RootOnly())
+    {
+        m_Declarations.push_back(0);
+        return;
     }
-  }
-  if (has_hydrated_) {
-    filtered_.reserve(program.m_Order.size());
-    for (const size_t index : program.m_Order) {
-      if (!program.m_Units[index]->m_SnapshotHydrated) {
-        filtered_.push_back(index);
-      }
+    m_Declarations.reserve(program.m_Units.size());
+    for (size_t i = 0; i < program.m_Units.size(); ++i)
+    {
+        if (program.m_Units[i]->m_SnapshotHydrated)
+        {
+            m_HasHydrated = true;
+        }
+        else
+        {
+            m_Declarations.push_back(i);
+        }
     }
-  }
+    if (m_HasHydrated)
+    {
+        m_Filtered.reserve(program.m_Order.size());
+        for (const size_t k_Index : program.m_Order)
+        {
+            if (!program.m_Units[k_Index]->m_SnapshotHydrated)
+            {
+                m_Filtered.push_back(k_Index);
+            }
+        }
+    }
 }
 
-const std::vector<size_t>& PhaseUnits::DependencyOrder() const {
-  if (RootOnly()) {
-    return declarations_;
-  }
-  return has_hydrated_ ? filtered_ : program_.m_Order;
+auto PhaseUnits::DependencyOrder() const -> const std::vector<size_t>&
+{
+    if (RootOnly())
+    {
+        return m_Declarations;
+    }
+    return m_HasHydrated ? m_Filtered : m_Program.m_Order;
 }
 
 ScopedUnitVisit::ScopedUnitVisit(Program& program, Unit* unit)
-    : ScopedUnitVisit(program, unit,
-                      unit ? EnsureArena(unit->m_Module).get() : nullptr) {}
-
-ScopedUnitVisit::ScopedUnitVisit(Program& program, const Unit* unit,
-                                 AstArena* arena)
-    : program_(program), outer_(program.m_CheckingUnit), arena_scope_(arena) {
-  program_.m_CheckingUnit = unit;
+    : ScopedUnitVisit(program, unit, unit ? EnsureArena(unit->m_Module).get() : nullptr)
+{
 }
 
-ScopedUnitVisit::~ScopedUnitVisit() { program_.m_CheckingUnit = outer_; }
+ScopedUnitVisit::ScopedUnitVisit(Program& program, const Unit* unit, AstArena* arena)
+    : m_Program(program), m_Outer(program.m_CheckingUnit), m_ArenaScope(arena)
+{
+    m_Program.m_CheckingUnit = unit;
+}
 
-}  // namespace Agni
+ScopedUnitVisit::~ScopedUnitVisit()
+{
+    m_Program.m_CheckingUnit = m_Outer;
+}
+
+} // namespace Agni

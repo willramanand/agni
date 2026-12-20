@@ -9,7 +9,8 @@
 
 #include "model/WideConstant.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Type;
@@ -27,46 +28,53 @@ struct MatchPattern;
 // recurses; when the column's patterns name only some constructors it recurses
 // on the default matrix (rows whose first pattern is `_`). Patterns reaching
 // here passed check_match_subpattern.
-namespace exhaustive {
-struct Pat {
-  enum class Kind { kWild, kCtor, kRange };
-  Kind kind = Kind::kWild;
-  size_t ctor = 0;  // Ctor: bool 0/1, variant index, product 0
-  std::vector<std::pair<Wide, Wide>>
-      ranges;             // Range: inclusive, one per `|` alternative
-  std::vector<Pat> subs;  // Ctor: one per constructor field
+namespace Exhaustive
+{
+struct Pat
+{
+    enum class Kind
+    {
+        Wild,
+        Ctor,
+        Range
+    };
+    Kind m_Kind = Kind::Wild;
+    size_t m_Ctor = 0;                           // Ctor: bool 0/1, variant index, product 0
+    std::vector<std::pair<Wide, Wide>> m_Ranges; // Range: inclusive, one per `|` alternative
+    std::vector<Pat> m_Subs;                     // Ctor: one per constructor field
 };
 using Row = std::vector<Pat>;
 
-class Space {
- public:
-  explicit Space(const Program& program) : program_(program) {}
-  Pat Lower(const MatchPattern& pattern, const Type& type) const;
-  // One rendered pattern per column, or nullopt for complete coverage.
-  std::optional<std::vector<std::string>> Missing(
-      const std::vector<Row>& rows, std::span<const Type> columns) const;
+class Space
+{
+public:
+    explicit Space(const Program& program) : m_Program(program)
+    {
+    }
+    auto Lower(const MatchPattern& pattern, const Type& type) const -> Pat;
+    // One rendered pattern per column, or nullopt for complete coverage.
+    auto Missing(const std::vector<Row>& rows, std::span<const Type> columns) const
+        -> std::optional<std::vector<std::string>>;
 
- private:
-  struct Ctor {
-    size_t index = 0;
-    Wide value = 0;  // integer / char segment: its first value
-  };
+private:
+    struct Ctor
+    {
+        size_t m_Index = 0;
+        Wide m_Value = 0; // integer / char segment: its first value
+    };
 
-  const Program& program_;
-  const Structure* LookupStructure(const Type& type) const;
-  const Enumeration* LookupEnumeration(const Type& type) const;
-  static bool Covers(const Pat& pattern, const Ctor& ctor);
-  bool Constructors(const Type& type, const std::vector<Row>& rows,
-                    std::vector<Ctor>& present,
-                    std::vector<Ctor>& absent) const;
-  std::vector<Type> Fields(const Type& type, const Ctor& ctor) const;
-  static std::string CharacterText(Wide value);
-  static std::string FieldList(const std::vector<Field>& list,
-                               const std::vector<std::string>& parts,
-                               bool rest);
-  std::string Render(const Type& type, const Ctor& ctor,
-                     const std::vector<std::string>& parts) const;
+    const Program& m_Program;
+    auto LookupStructure(const Type& type) const -> const Structure*;
+    auto LookupEnumeration(const Type& type) const -> const Enumeration*;
+    static auto Covers(const Pat& pattern, const Ctor& ctor) -> bool;
+    auto Constructors(const Type& type, const std::vector<Row>& rows, std::vector<Ctor>& present,
+                      std::vector<Ctor>& absent) const -> bool;
+    auto Fields(const Type& type, const Ctor& ctor) const -> std::vector<Type>;
+    static auto CharacterText(Wide value) -> std::string;
+    static auto FieldList(const std::vector<Field>& list, const std::vector<std::string>& parts, bool rest)
+        -> std::string;
+    auto Render(const Type& type, const Ctor& ctor, const std::vector<std::string>& parts) const -> std::string;
 };
-}  // namespace exhaustive
+} // namespace Exhaustive
 
-}  // namespace Agni
+} // namespace Agni

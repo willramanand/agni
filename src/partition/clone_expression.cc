@@ -46,7 +46,7 @@ E Instantiator::Clone(const Expr& e) {
   preserve_place_ = false;
   if (e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == "meta_has_hidden") {
     const Type sub_t = Substitute(e.m_CastType);
-    const bool hidden = meta_has_hidden(
+    const bool hidden = MetaHasHidden(
         program_, sub_t, program_.m_Units[current_unit_]->m_Module.m_Name);
     auto b = MakeExpr();
     b->m_Kind = Expr::Kind::Boolean;
@@ -56,7 +56,7 @@ E Instantiator::Clone(const Expr& e) {
     b->m_Type = Type{"bool"};
     return b;
   }
-  if (e.m_Kind == Expr::Kind::Boolean && e.m_LinkName == deferred_static_assert_mark &&
+  if (e.m_Kind == Expr::Kind::Boolean && e.m_LinkName == k_DeferredStaticAssertMark &&
       e.m_Args.size() == 2 && e.m_Args[0]) {
     CheckDeferredAssert(e);
     auto b = MakeExpr();
@@ -112,7 +112,7 @@ E Instantiator::Clone(const Expr& e) {
       p->m_Kind = Expr::Kind::Present;
       p->m_Span = e.m_Span;
       p->m_Type = opt_type;
-      p->m_Args.push_back(clone_constant_expr(*hit->m_Evaluated, e.m_Span));
+      p->m_Args.push_back(CloneConstantExpr(*hit->m_Evaluated, e.m_Span));
       return p;
     }
     auto n = MakeExpr();
@@ -144,7 +144,7 @@ E Instantiator::Clone(const Expr& e) {
         return MakeExpr();
       }
     } else if (e.m_Text == "reflect_variant_annotation" &&
-               !is_meta_enum(program_, target)) {
+               !IsMetaEnum(program_, target)) {
       Fail(current_unit_, "E0102",
            "type " + DisplayDiagnosticType(program_, target) +
                " is not an enum (expected an `enum`)",
@@ -268,7 +268,7 @@ E Instantiator::Clone(const Expr& e) {
           p->m_Kind = Expr::Kind::Present;
           p->m_Span = e.m_Span;
           p->m_Type = opt_type;
-          p->m_Args.push_back(clone_constant_expr(*hit->m_Evaluated, e.m_Span));
+          p->m_Args.push_back(CloneConstantExpr(*hit->m_Evaluated, e.m_Span));
           return p;
         }
         auto n = MakeExpr();
@@ -298,7 +298,7 @@ E Instantiator::Clone(const Expr& e) {
         }
       }
       if (idx) {
-        return clone_constant_expr(*init->m_Args[*idx], e.m_Span);
+        return CloneConstantExpr(*init->m_Args[*idx], e.m_Span);
       }
     }
   }

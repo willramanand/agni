@@ -95,7 +95,7 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
   }
   if (method == "Field.offset") {
     return make_usize(
-        meta_field_offset(program_, scope.target_type, scope.field_index));
+        MetaFieldOffset(program_, scope.target_type, scope.field_index));
   }
   if (method == "Field.has") {
     const Type ann = Substitute(e.m_InstanceCall->m_Args[2]);
@@ -114,7 +114,7 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
         p->m_Kind = Expr::Kind::Present;
         p->m_Span = e.m_Span;
         p->m_Type = opt_type;
-        p->m_Args.push_back(clone_constant_expr(*ua.m_Evaluated, e.m_Span));
+        p->m_Args.push_back(CloneConstantExpr(*ua.m_Evaluated, e.m_Span));
         return p;
       }
     }
@@ -154,7 +154,7 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
       }
       for (const auto& c : u->m_Module.m_Constants) {
         if (c.m_Name == cname && c.m_Expr) {
-          auto out = clone_constant_expr(*c.m_Expr, e.m_Span);
+          auto out = CloneConstantExpr(*c.m_Expr, e.m_Span);
           out->m_Type = Substitute(e.m_Type);
           return out;
         }

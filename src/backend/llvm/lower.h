@@ -12,7 +12,7 @@ namespace Agni {
 struct Program;
 struct Partition;
 struct LoweringOptions;
-namespace lowering {
+namespace Lowering {
 enum class LowerFailureKind;
 struct IrCounts;
 struct LowerDiagnostic;
@@ -25,9 +25,9 @@ struct LowerDiagnostic;
 [[nodiscard]] std::expected<LLVMModuleRef, std::string> LowerToLlvm(
     const Program& program, const Partition& partition, std::size_t cgu,
     const LoweringOptions& options, LLVMContextRef context, bool keep_names,
-    lowering::IrCounts* counts = nullptr,
-    lowering::LowerFailureKind* failure = nullptr,
-    lowering::LowerDiagnostic* diagnostic = nullptr);
+    Lowering::IrCounts* counts = nullptr,
+    Lowering::LowerFailureKind* failure = nullptr,
+    Lowering::LowerDiagnostic* diagnostic = nullptr);
 
 }  // namespace Agni
 

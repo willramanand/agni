@@ -16,8 +16,8 @@
 
 namespace Agni::x64 {
 
-using lowering::IrType;
-using lowering::Ref;
+using Lowering::IrType;
+using Lowering::Ref;
 
 // Per-function state shared by the frame planner and instruction encoders.
 // Label, slot and PHI indices are local to one encoding request.

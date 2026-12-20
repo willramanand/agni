@@ -5,45 +5,50 @@
 
 #include "sema/body/FunctionContext.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-ClosureScope::ClosureScope(FunctionContext& context)
-    : active_(context), saved_(std::make_unique<FunctionContext>()) {
-  Exchange();
+ClosureScope::ClosureScope(FunctionContext& context) : m_Active(context), m_Saved(std::make_unique<FunctionContext>())
+{
+    Exchange();
 }
 
-ClosureScope::~ClosureScope() { Exchange(); }
-
-void ClosureScope::Exchange() noexcept {
-  // Swap the pools first, then return the live module map to the current body.
-  using std::swap;
-  swap(active_.scopes, saved_->scopes);
-  swap(active_.scopes.ModuleScope(), saved_->scopes.ModuleScope());
-  swap(active_.current_function, saved_->current_function);
-  swap(active_.result, saved_->result);
-  swap(active_.inferred_return, saved_->inferred_return);
-  swap(active_.scope_floor, saved_->scope_floor);
-  swap(active_.unsafe_depth, saved_->unsafe_depth);
-  swap(active_.defer_depth, saved_->defer_depth);
-  swap(active_.defer_loop_floor, saved_->defer_loop_floor);
-  swap(active_.loop_breaks, saved_->loop_breaks);
-  swap(active_.feature_guards, saved_->feature_guards);
-  swap(active_.exit_guard, saved_->exit_guard);
-  swap(active_.const_for_params, saved_->const_for_params);
-  swap(active_.allow_meta_receiver, saved_->allow_meta_receiver);
-  swap(active_.allow_async_let_await, saved_->allow_async_let_await);
-  swap(active_.callable_field_probe, saved_->callable_field_probe);
-  swap(active_.if_statement_form_needed, saved_->if_statement_form_needed);
-  swap(active_.statement_forms, saved_->statement_forms);
-  swap(active_.constant_initializer, saved_->constant_initializer);
-  swap(active_.repeat_in_static_or_const, saved_->repeat_in_static_or_const);
-  swap(active_.infer_hint, saved_->infer_hint);
-  swap(active_.allow_unsized, saved_->allow_unsized);
-  swap(active_.generic_operator, saved_->generic_operator);
-  swap(active_.assert_statement, saved_->assert_statement);
-  swap(active_.cast_site, saved_->cast_site);
-  swap(active_.hint_cache, saved_->hint_cache);
-  swap(active_.owning_closure_context, saved_->owning_closure_context);
+ClosureScope::~ClosureScope()
+{
+    Exchange();
 }
 
-}  // namespace Agni
+void ClosureScope::Exchange() noexcept
+{
+    // Swap the pools first, then return the live module map to the current body.
+    using std::swap;
+    swap(m_Active.m_Scopes, m_Saved->m_Scopes);
+    swap(m_Active.m_Scopes.ModuleScope(), m_Saved->m_Scopes.ModuleScope());
+    swap(m_Active.m_CurrentFunction, m_Saved->m_CurrentFunction);
+    swap(m_Active.m_Result, m_Saved->m_Result);
+    swap(m_Active.m_InferredReturn, m_Saved->m_InferredReturn);
+    swap(m_Active.m_ScopeFloor, m_Saved->m_ScopeFloor);
+    swap(m_Active.m_UnsafeDepth, m_Saved->m_UnsafeDepth);
+    swap(m_Active.m_DeferDepth, m_Saved->m_DeferDepth);
+    swap(m_Active.m_DeferLoopFloor, m_Saved->m_DeferLoopFloor);
+    swap(m_Active.m_LoopBreaks, m_Saved->m_LoopBreaks);
+    swap(m_Active.m_FeatureGuards, m_Saved->m_FeatureGuards);
+    swap(m_Active.m_ExitGuard, m_Saved->m_ExitGuard);
+    swap(m_Active.m_ConstForParams, m_Saved->m_ConstForParams);
+    swap(m_Active.m_AllowMetaReceiver, m_Saved->m_AllowMetaReceiver);
+    swap(m_Active.m_AllowAsyncLetAwait, m_Saved->m_AllowAsyncLetAwait);
+    swap(m_Active.m_CallableFieldProbe, m_Saved->m_CallableFieldProbe);
+    swap(m_Active.m_IfStatementFormNeeded, m_Saved->m_IfStatementFormNeeded);
+    swap(m_Active.m_StatementForms, m_Saved->m_StatementForms);
+    swap(m_Active.m_ConstantInitializer, m_Saved->m_ConstantInitializer);
+    swap(m_Active.m_RepeatInStaticOrConst, m_Saved->m_RepeatInStaticOrConst);
+    swap(m_Active.m_InferHint, m_Saved->m_InferHint);
+    swap(m_Active.m_AllowUnsized, m_Saved->m_AllowUnsized);
+    swap(m_Active.m_GenericOperator, m_Saved->m_GenericOperator);
+    swap(m_Active.m_AssertStatement, m_Saved->m_AssertStatement);
+    swap(m_Active.m_CastSite, m_Saved->m_CastSite);
+    swap(m_Active.m_HintCache, m_Saved->m_HintCache);
+    swap(m_Active.m_OwningClosureContext, m_Saved->m_OwningClosureContext);
+}
+
+} // namespace Agni

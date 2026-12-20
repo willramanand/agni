@@ -15,9 +15,9 @@
 
 namespace Agni::x64 {
 
-using lowering::IrType;
-using lowering::IrTypeNode;
-using lowering::IrTypes;
+using Lowering::IrType;
+using Lowering::IrTypeNode;
+using Lowering::IrTypes;
 
 namespace {
 bool IsSupportedIntBits(unsigned bits) {

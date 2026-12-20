@@ -2,7 +2,8 @@
 
 #include <string>
 
-namespace Agni {
+namespace Agni
+{
 
 struct GenericParam;
 struct Source;
@@ -10,14 +11,13 @@ struct Type;
 
 // An argument depending on unfinished nominal traits must be revisited once
 // its instances settle. The allowed wrappers differ for each obligation.
-bool ReadsNominalCopy(const Type& type);
-bool ReadsNominalPlain(const Type& type);
-bool ReadsNominalMarker(const Type& type);
-bool ReadsNominalReloadSafe(const Type& type);
+auto ReadsNominalCopy(const Type& type) -> bool;
+auto ReadsNominalPlain(const Type& type) -> bool;
+auto ReadsNominalMarker(const Type& type) -> bool;
+auto ReadsNominalReloadSafe(const Type& type) -> bool;
 
-bool SatisfiesNoDrop(const Type& type, const GenericParam* declared);
-bool SatisfiesOwned(const Type& type, const GenericParam* declared);
-bool TryStructuralBound(Source& source, GenericParam& parameter,
-                        const std::string& path, bool shadowed);
+auto SatisfiesNoDrop(const Type& type, const GenericParam* declared) -> bool;
+auto SatisfiesOwned(const Type& type, const GenericParam* declared) -> bool;
+auto TryStructuralBound(Source& source, GenericParam& parameter, const std::string& path, bool shadowed) -> bool;
 
-}  // namespace Agni
+} // namespace Agni

@@ -153,7 +153,7 @@ E Instantiator::RewriteMetaMethodCall(const Expr& e, const std::string& method,
         p->m_Kind = Expr::Kind::Present;
         p->m_Span = e.m_Span;
         p->m_Type = opt_type;
-        p->m_Args.push_back(clone_constant_expr(*ua.m_Evaluated, e.m_Span));
+        p->m_Args.push_back(CloneConstantExpr(*ua.m_Evaluated, e.m_Span));
         return p;
       }
     }
@@ -199,9 +199,9 @@ void Instantiator::CheckDeferredAssert(const Expr& e) {
   } concrete_guard{expanding_concrete_, expanding_concrete_};
   expanding_concrete_ = true;
   const E condition = Clone(*e.m_Args[0]);
-  const const_eval::Generics hooks{
+  const ConstEval::Generics hooks{
       [this](const Function& f, const std::vector<Type>& args, const Type& t) {
-        return substitute_type_params(MutableProgram(), f.m_Generics, args, t);
+        return SubstituteTypeParams(MutableProgram(), f.m_Generics, args, t);
       },
       [this](const std::string& query, const Type& t) -> std::optional<Wide> {
         if (t.m_Name == "void" ||
@@ -216,10 +216,10 @@ void Instantiator::CheckDeferredAssert(const Expr& e) {
       current_unit_ < program_.m_Units.size()
           ? program_.m_Units[current_unit_]->m_Module.m_Name
           : std::string{}};
-  const auto outcome = const_eval::expression(
+  const auto outcome = ConstEval::expression(
       *condition,
       [this](const Expr& call) {
-        return const_callee_of(program_, call, false);
+        return ConstCalleeOf(program_, call, false);
       },
       &hooks);
   std::string where = "in instance '";

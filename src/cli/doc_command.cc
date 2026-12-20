@@ -129,7 +129,7 @@ std::expected<bool, project::Error> EmitConventionViolations(
     if (Agni::HasThreadBail()) {
       return bail_error();
     }
-    Agni::check(prog, false);
+    Agni::Check(prog, false);
     if (Agni::HasThreadBail()) {
       return bail_error();
     }

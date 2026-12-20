@@ -29,7 +29,7 @@ auto AssociatedChecks::CheckBounds(Program& program) -> SemaBailKind
     SemaBailKind bail = SemaBailKind::None;
     for (const auto& b : m_Bounds)
     {
-        const auto outcome = RecoverNonThrowing(
+        const auto k_Outcome = RecoverNonThrowing(
             *b.m_Unit->m_Source,
             [&]() -> SemaBailKind
             {
@@ -45,15 +45,16 @@ auto AssociatedChecks::CheckBounds(Program& program) -> SemaBailKind
                     // refused here when no instance can conform (the template has no
                     // conformance); a bare `T` or a conditional / arg-carrying conformance
                     // is checked per instance (instances.cpp, associated_bound_miss).
-                    const bool generic = TypeMentionsParameter(b.m_Type);
+                    const bool k_Generic = TypeMentionsParameter(b.m_Type);
                     // RF2.d.7 (F-049): marker bounds wait for final traits (the traits
                     // phase runs after signatures: a destructor clears Copy there).
-                    if (!generic &&
+                    if (!k_Generic &&
                         (bound->m_CopyBound || bound->m_PlainBound || bound->m_ShareBound || bound->m_TransferBound))
                     {
-                        m_Markers.push_back({b, bound});
+                        m_Markers.emplace_back(b, bound);
                     }
-                    if (generic && (b.m_Type.m_Form != Type::Form::Named || !b.m_Type.m_Traits || !b.m_Type.m_Traits->m_Parametric))
+                    if (k_Generic && (b.m_Type.m_Form != Type::Form::Named || !b.m_Type.m_Traits ||
+                                      !b.m_Type.m_Traits->m_Parametric))
                     {
                         continue;
                     }
@@ -61,13 +62,14 @@ auto AssociatedChecks::CheckBounds(Program& program) -> SemaBailKind
                     {
                         const auto* interface = bound->m_Interfaces[j].second;
                         const auto& written = bound->m_InterfaceArgs[j];
-                        if (generic && (!interface || !interface->m_Generics.empty() ||
-                                        program.m_Conformances.contains({interface, b.m_Type.m_Name}) ||
-                                        program.m_Conformances.contains({interface, ConformanceKey(program, b.m_Type)})))
+                        if (k_Generic &&
+                            (!interface || !interface->m_Generics.empty() ||
+                             program.m_Conformances.contains({interface, b.m_Type.m_Name}) ||
+                             program.m_Conformances.contains({interface, ConformanceKey(program, b.m_Type)})))
                         {
                             continue;
                         }
-                        if (generic || !SatisfiesBound(program, b.m_Type, interface, written))
+                        if (k_Generic || !SatisfiesBound(program, b.m_Type, interface, written))
                         {
                             return FailNonThrowing(
                                 *b.m_Unit->m_Source, "E0414",
@@ -80,9 +82,9 @@ auto AssociatedChecks::CheckBounds(Program& program) -> SemaBailKind
                 }
                 return SemaBailKind::None;
             });
-        if (outcome.bail != SemaBailKind::None)
+        if (k_Outcome.m_Bail != SemaBailKind::None)
         {
-            bail = outcome.bail;
+            bail = k_Outcome.m_Bail;
             break;
         }
     }
@@ -92,26 +94,26 @@ auto AssociatedChecks::CheckBounds(Program& program) -> SemaBailKind
 void AssociatedChecks::CheckMarkers(const Program& program)
 {
     SemaBailKind bail = SemaBailKind::None;
-    for (const auto& [b, bound] : m_Markers)
+    for (const auto& [k_B, k_Bound] : m_Markers)
     {
-        const auto outcome = RecoverNonThrowing(
-            *b.m_Unit->m_Source,
+        const auto k_Outcome = RecoverNonThrowing(
+            *k_B.m_Unit->m_Source,
             [&]() -> SemaBailKind
             {
-                if (const char* marker = AssociatedMarkerMiss(program, *bound, b.m_Type))
+                if (const char* marker = AssociatedMarkerMiss(program, *k_Bound, k_B.m_Type))
                 {
-                    return FailNonThrowing(*b.m_Unit->m_Source, "E0414",
-                                           "associated type '" + b.m_Name + "' of " + b.m_Interface->m_Name +
-                                               " is `" + DisplayDiagnosticType(program, b.m_Type) +
+                    return FailNonThrowing(*k_B.m_Unit->m_Source, "E0414",
+                                           "associated type '" + k_B.m_Name + "' of " + k_B.m_Interface->m_Name +
+                                               " is `" + DisplayDiagnosticType(program, k_B.m_Type) +
                                                "`, which is not " + marker + " (its bound in the interface)" +
-                                               BoundFailureTail(program, marker, b.m_Type),
-                                           b.m_Span);
+                                               BoundFailureTail(program, marker, k_B.m_Type),
+                                           k_B.m_Span);
                 }
                 return SemaBailKind::None;
             });
-        if (outcome.bail != SemaBailKind::None)
+        if (k_Outcome.m_Bail != SemaBailKind::None)
         {
-            bail = outcome.bail;
+            bail = k_Outcome.m_Bail;
             break;
         }
     }

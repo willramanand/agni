@@ -27,10 +27,10 @@ struct CguOutcome {
   bool fast_used = false;
   bool summary_stale = false;
   std::string fast_fallback_reason;
-  lowering::IrCounts counts;
+  Lowering::IrCounts counts;
   std::string parse_error, verify_error, faulted_text, sink_mismatch,
       emit_error;
-  std::optional<lowering::LowerDiagnostic> diagnostic;
+  std::optional<Lowering::LowerDiagnostic> diagnostic;
   std::optional<std::string> internal_error;
   double llvm_ir_ms = 0, sink_check_ms = 0, object_generation_ms = 0,
          llvm_passes_ms = 0, llvm_mc_emit_ms = 0, fast_x64_ms = 0;

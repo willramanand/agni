@@ -147,7 +147,7 @@ protected:
                 const auto& slot = m_Declarations[k_Found->second.front()];
                 return slot.m_Owner->m_Type.m_ParameterScope == root.m_ParameterScope ? k_Found->second : k_Empty;
             }
-            const auto k_Parts = projection_parts(root);
+            const auto k_Parts = ProjectionParts(root);
             if (!k_Parts)
             {
                 return k_Empty;
@@ -531,12 +531,12 @@ public:
                 {
                     return;
                 }
-                BorrowInternal::FailBorrowRule(source, diagnostic_rules::generic_carrier, m_Function.m_Span,
+                BorrowInternal::FailBorrowRule(source, DiagnosticRules::generic_carrier, m_Function.m_Span,
                                                "cannot prove that a field carries only shared borrows in a "
                                                "returned reference",
                                                "declare-result",
                                                "Return a shared view whose field types carry only shared loans.", {},
-                                               {{"contract", diagnostic_rules::signature(m_Function),
+                                               {{"contract", DiagnosticRules::signature(m_Function),
                                                  "this generic result needs a shared-only borrow proof"}});
                 return;
             }
@@ -559,9 +559,9 @@ inline auto ResolveMember(Program& program, const GenericParam& owner, Type actu
     {
         if (receiver.m_Form == Type::Form::Parameter)
         {
-            return projection_type(receiver, name);
+            return ProjectionType(receiver, name);
         }
-        return project_associated(program, bound, receiver, projection_type(owner.m_Type, name));
+        return ProjectAssociated(program, bound, receiver, ProjectionType(owner.m_Type, name));
     };
     return project_members(owner, std::move(actual), path, k_Step, charge);
 }
@@ -662,7 +662,7 @@ public:
             {
                 continue;
             }
-            if (!projection_parts(*arg))
+            if (!ProjectionParts(*arg))
             {
                 independent = true;
                 continue;
@@ -713,7 +713,7 @@ public:
             }
             if (t->m_Form == Type::Form::Named)
             {
-                changed.emplace(t, substitute_instance_type(m_Program, *t, k_Map));
+                changed.emplace(t, SubstituteInstanceType(m_Program, *t, k_Map));
             }
             else if (t->SignatureLeaf())
             {
@@ -734,7 +734,7 @@ public:
             }
             else if (t->m_Form == Type::Form::Array)
             {
-                changed.emplace(t, rebuild_array_type(k_Map(*t->m_Element), *t));
+                changed.emplace(t, RebuildArrayType(k_Map(*t->m_Element), *t));
             }
             else
             {
@@ -893,7 +893,7 @@ inline void Validate(Program& program, const std::vector<Edges>& units, void (*c
             excessive.insert(edge);
             continue;
         }
-        if (!requirement.m_Name.empty() && projection_parts(use->m_Argument))
+        if (!requirement.m_Name.empty() && ProjectionParts(use->m_Argument))
         {
             k_Propagate(use->m_Argument, use->m_Target, use->m_Parameter);
             continue;
@@ -989,7 +989,7 @@ inline void Validate(Program& program, const std::vector<Edges>& units, void (*c
                                               [&]
                                               {
                                                   BorrowInternal::FailBorrowRule(
-                                                      source, diagnostic_rules::carrier_argument, edge.m_Call->m_Span,
+                                                      source, DiagnosticRules::carrier_argument, edge.m_Call->m_Span,
                                                       "a returned shared reference to a ref struct or ref enum "
                                                       "requires only shared borrows in '" +
                                                           edge.m_Callee->m_Name + "'",

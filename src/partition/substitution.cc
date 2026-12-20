@@ -77,16 +77,16 @@ Type Instantiator::SubstituteProjection(const GenericParam& owner,
   const auto step = [&](const GenericParam& bound, const Type& receiver,
                         const std::string& member) {
     if (receiver.m_Form == Type::Form::Parameter) {
-      return projection_type(receiver, member, t.BorrowParameter(),
+      return ProjectionType(receiver, member, t.BorrowParameter(),
                              t.Copyable());
     }
     Type projected =
         member == path
-            ? project_associated(*writable_program_, bound, receiver, t)
-            : project_associated(*writable_program_, bound, receiver,
-                                 projection_type(owner.m_Type, member));
+            ? ProjectAssociated(*writable_program_, bound, receiver, t)
+            : ProjectAssociated(*writable_program_, bound, receiver,
+                                 ProjectionType(owner.m_Type, member));
     // D1014: check template-dependent definitions at each concrete step.
-    if (const auto why = associated_bound_miss(*writable_program_, bound,
+    if (const auto why = AssociatedBoundMiss(*writable_program_, bound,
                                                receiver, member, projected);
         !why.empty()) {
       Fail(request_unit_, "E0414", why, request_span_);
@@ -105,15 +105,15 @@ Type Instantiator::SubstituteProjection(const GenericParam& owner,
         }
         const std::string op_member = r.m_Name + ".Op";
         if (path == op_member) {
-          return project_associated(*writable_program_, owner, argument, t);
+          return ProjectAssociated(*writable_program_, owner, argument, t);
         }
         if (path.starts_with(op_member + ".")) {
-          const Type op_type = project_associated(
+          const Type op_type = ProjectAssociated(
               *writable_program_, owner, argument,
-              projection_type(owner.m_Type, op_member, t.BorrowParameter(),
+              ProjectionType(owner.m_Type, op_member, t.BorrowParameter(),
                               t.Copyable()));
           if (op_type.m_Form == Type::Form::Parameter) {
-            return projection_type(op_type, path.substr(op_member.size() + 1),
+            return ProjectionType(op_type, path.substr(op_member.size() + 1),
                                    t.BorrowParameter(), t.Copyable());
           }
           if (const auto* operation =
@@ -137,7 +137,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
                                 bool use_meta_scopes) const {
   if (t.m_Form == Type::Form::Parameter) {
     // D475: a projection `T.Name` maps through T's argument's impl.
-    const auto parts = projection_parts(t);
+    const auto parts = ProjectionParts(t);
     if (use_meta_scopes) {
       for (auto it = meta_scopes_.rbegin(); it != meta_scopes_.rend(); ++it) {
         if (it->kind == MetaScope::Kind::kVariant ||
@@ -230,7 +230,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
             }
             if (const Structure* found = FindStructure(probe->m_Name);
                 found &&
-                atomic_instance_lock_free(program_, found->m_Type).empty()) {
+                AtomicInstanceLockFree(program_, found->m_Type).empty()) {
               return found->m_Type;
             }
           }
@@ -255,12 +255,12 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
     // it once; partition runs on one thread before lowering reads the type
     // maps).
     Type made =
-        substitute_instance_type(MutableProgram(), t, [&](const Type& arg) {
+        SubstituteInstanceType(MutableProgram(), t, [&](const Type& arg) {
           return SubstituteIn(arg, g, args, use_meta_scopes);
         });
     // H4.2: `Atomic<T>` formed in a generic body, T bound to a non-lock-free
     // type.
-    if (const auto why = atomic_instance_lock_free(program_, made);
+    if (const auto why = AtomicInstanceLockFree(program_, made);
         !why.empty()) {
       Fail(request_unit_, "E0860", why, request_span_);
       return made;
@@ -288,7 +288,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
       return made;
     }
     if (!TypeMentionsAnyParameter(made)) {
-      made = instance_result_shape(MutableProgram(), request_unit_, made);
+      made = InstanceResultShape(MutableProgram(), request_unit_, made);
     }
     return made;
   }
@@ -302,7 +302,7 @@ Type Instantiator::SubstituteIn(const Type& t, const Function* g,
                   return Type::Array(std::move(element), t.m_Length,
                                      t.m_LengthText);
                 }
-                return substitute_array_length(
+                return SubstituteArrayLength(
                     program_, std::move(element), t,
                     [&](std::string_view param_name) -> const Type* {
                       if (g && args) {

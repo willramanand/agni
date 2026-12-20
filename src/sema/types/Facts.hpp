@@ -1,6 +1,7 @@
 #pragma once
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Type;
@@ -10,11 +11,10 @@ struct StorageLayout;
 // Serial callers initialize program.type_facts. Workers only observe complete
 // shared entries. Missing fields are filled on task-local copies.
 // Parameter-dependent results live in scratch and expire with their caller.
-TypeFacts& LookupTypeFacts(const Program& program, const Type& type,
-                           TypeFacts& scratch);
-Caps TypeCapabilities(const Program& program, const Type& type);
-StorageLayout MemoizedLayout(const Program& program, const Type& type);
+auto LookupTypeFacts(const Program& program, const Type& type, TypeFacts& scratch) -> TypeFacts&;
+auto TypeCapabilities(const Program& program, const Type& type) -> Caps;
+auto MemoizedLayout(const Program& program, const Type& type) -> StorageLayout;
 
 struct Structure;
-const Structure* TupleStructure(const Program& program, const Type& type);
-}  // namespace Agni
+auto TupleStructure(const Program& program, const Type& type) -> const Structure*;
+} // namespace Agni

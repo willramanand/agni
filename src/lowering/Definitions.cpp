@@ -20,7 +20,7 @@
 #include "partition/cross_unit.h"
 #include "source/SourceFile.hpp"
 
-namespace Agni::lowering
+namespace Agni::Lowering
 {
 // Lives only while draining one CGU. Queued imports can grow during any
 // definition, so depths and source globals are keyed by stable indices.
@@ -359,4 +359,4 @@ void Backend::EmitDefinitions()
         EmitFaults();
     }
 }
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

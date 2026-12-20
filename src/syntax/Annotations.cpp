@@ -112,10 +112,10 @@ constexpr auto k_Table = std::to_array<Entry>({
      "struct, c struct",
      Target::k_Struct | Target::k_CStruct},
     {"layout", "bits", Target::k_Field, Argument::BitWidth, {}, "fields of struct, c struct", Target::k_Field},
-    // H3.4a: std140 / std430 / scalar check (layout::GpuCheck); `hlsl_cbuffer`
+    // H3.4a: std140 / std430 / scalar check (Layout::GpuCheck); `hlsl_cbuffer`
     // lands in H3.4b (Parser::AttachBuiltins refuses it, E0901).
     {"layout", "gpu", Target::k_CStruct, Argument::Choice, k_GpuRules, "c struct", Target::k_CStruct},
-    {"layout", "vec", Target::k_GpuField, Argument::None, {}, "fields of a @layout::gpu c struct", Target::k_GpuField},
+    {"layout", "vec", Target::k_GpuField, Argument::None, {}, "fields of a @Layout::gpu c struct", Target::k_GpuField},
     // R6a.7 slice 4 (D-C241): an `extern C let / var` defined in a DLL; Windows
     // reads it through the import table (`__imp_name`), other targets ignore
     // it.

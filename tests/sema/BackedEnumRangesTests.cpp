@@ -16,7 +16,7 @@ namespace Agni
 {
 namespace
 {
-using testing::Require;
+using Testing::Require;
 
 struct ExpectedDiagnostic
 {
@@ -28,10 +28,10 @@ struct ExpectedDiagnostic
 auto CheckFixture(std::string_view body) -> std::vector<Diagnostic>
 {
     Program program;
-    program.m_Units.push_back(testing::ParseModule(body, "local", false));
+    program.m_Units.push_back(Testing::ParseModule(body, "local", false));
     program.m_Order = {0};
     ClearThreadBail();
-    check(program, false);
+    Check(program, false);
     ClearThreadBail();
     return program.m_Units.front()->m_Source->m_Diagnostics;
 }

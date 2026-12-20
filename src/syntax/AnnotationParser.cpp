@@ -92,8 +92,8 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
     {
         if (a.m_Space == "layout" && a.m_Name == "cb_element")
         {
-            FailNote("E0801", "annotation '@layout::cb_element' was removed", name.m_Span,
-                     "use `@layout::gpu(...)` for GPU buffer layout checks instead");
+            FailNote("E0801", "annotation '@Layout::cb_element' was removed", name.m_Span,
+                     "use `@Layout::gpu(...)` for GPU buffer layout checks instead");
             return;
         }
         if (m_ImportAliases.contains(space.m_Text))
@@ -624,7 +624,7 @@ void Parser::AttachBuiltins(std::vector<BuiltinAnnotation>& into, unsigned targe
         if (a.m_Space == "layout" && a.m_Name == "gpu" && a.m_Text && *a.m_Text == "hlsl_cbuffer")
         {
             Fail("E0901",
-                 "'@layout::gpu(\"hlsl_cbuffer\")' parsed but has no layout effect "
+                 "'@Layout::gpu(\"hlsl_cbuffer\")' parsed but has no layout effect "
                  "yet",
                  a.m_Span);
             return;
@@ -792,7 +792,7 @@ auto Parser::DirectiveAttachable() const -> bool
     {
         ++atToken;
     }
-    // L-7 slice 2: `@layout::..` on a `reflect struct` / `reflect c struct`
+    // L-7 slice 2: `@Layout::..` on a `reflect struct` / `reflect c struct`
     // (dylib tables).
     if (atToken + 1 < m_Tokens.size() && m_Tokens[atToken].m_Text == "reflect" &&
         (m_Tokens[atToken + 1].m_Text == "struct" || m_Tokens[atToken + 1].m_Text == "c"))

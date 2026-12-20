@@ -2,7 +2,8 @@
 
 #include "sema/passes/DeclarationRecovery.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Enumeration;
 struct Field;
@@ -13,8 +14,9 @@ struct Source;
 // only (E0304); a type parameter target only as the sole `wraps` variant, so no
 // instance wraps a type twice (D-C210: checked here, at the declaration).
 
-[[nodiscard]] SemaBailKind CheckWrapTarget(Source& source, const Field& cause);
-[[nodiscard]] SemaBailKind CheckWraps(Source& source,
-                                      const Enumeration& enumeration);
+[[nodiscard]]
+auto CheckWrapTarget(Source& source, const Field& cause) -> SemaBailKind;
+[[nodiscard]]
+auto CheckWraps(Source& source, const Enumeration& enumeration) -> SemaBailKind;
 
-}  // namespace Agni
+} // namespace Agni

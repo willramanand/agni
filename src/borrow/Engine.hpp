@@ -858,14 +858,14 @@ class BorrowChecker
     void DropCarried(const LoanSet& carried, const State& state, std::optional<Span> span);
     void LostResult(Span span, const char* operation) const
     {
-        FailBorrowRule(m_Source, diagnostic_rules::result_owner, span, k_UnidentifiedReferent, operation,
+        FailBorrowRule(m_Source, DiagnosticRules::result_owner, span, k_UnidentifiedReferent, operation,
                        "Handle each result before joining the branches.", {},
                        {{"expression", span, "the checker cannot identify one result owner here"}});
     }
     void LostCarried(Span span, const char* message, const char* operation,
                      std::optional<Span> loan = std::nullopt) const
     {
-        FailBorrowRule(m_Source, diagnostic_rules::carried_origin, span, message, operation,
+        FailBorrowRule(m_Source, DiagnosticRules::carried_origin, span, message, operation,
                        "Bind the borrowed value to a local before using it.", {},
                        {{loan ? "loan" : "expression", loan.value_or(span),
                          loan ? "reference taken here" : "the inner loans are unknown here"}});

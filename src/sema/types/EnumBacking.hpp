@@ -1,11 +1,12 @@
 #pragma once
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Type;
 struct Enumeration;
-bool IsBackingInteger(const Type& type);
-const Enumeration* BackedEnumeration(const Program& program, const Type& type);
+auto IsBackingInteger(const Type& type) -> bool;
+auto BackedEnumeration(const Program& program, const Type& type) -> const Enumeration*;
 
-}  // namespace Agni
+} // namespace Agni

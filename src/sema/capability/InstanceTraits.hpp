@@ -9,12 +9,15 @@
 #include <string_view>
 #include <vector>
 
-namespace Agni::capability_detail {
+namespace Agni::CapabilityDetail
+{
 
-inline constexpr size_t kSolverProps = k_CapPropCount;
+inline constexpr size_t k_SolverProps = k_CapPropCount;
 
-constexpr bool is_universal_prop(CapProp prop) noexcept {
-    switch (prop) {
+constexpr auto IsUniversalProp(CapProp prop) noexcept -> bool
+{
+    switch (prop)
+    {
     case CapProp::Copyable:
     case CapProp::Share:
     case CapProp::Transfer:
@@ -27,44 +30,65 @@ constexpr bool is_universal_prop(CapProp prop) noexcept {
     }
 }
 
-template <typename Item, typename Visit> void each_field(const Item& item, const Visit& visit) {
-    if constexpr (requires { item.m_Fields; }) {
-        for (const auto& field : item.m_Fields) {
+template <typename Item, typename Visit>
+void EachField(const Item& item, const Visit& visit)
+{
+    if constexpr (requires { item.m_Fields; })
+    {
+        for (const auto& field : item.m_Fields)
+        {
             visit(field.m_Type);
         }
-    } else {
-        for (const auto& variant : item.m_Variants) {
-            for (const auto& field : variant.m_Fields) {
+    }
+    else
+    {
+        for (const auto& variant : item.m_Variants)
+        {
+            for (const auto& field : variant.m_Fields)
+            {
                 visit(field.m_Type);
             }
         }
     }
 }
 
-template <typename Item> bool is_view_type(const Item& item) {
-    if constexpr (requires { item.m_RefStruct; }) {
+template <typename Item>
+auto IsViewType(const Item& item) -> bool
+{
+    if constexpr (requires { item.m_RefStruct; })
+    {
         return item.m_RefStruct;
-    } else {
+    }
+    else
+    {
         return item.m_RefEnum;
     }
 }
 
-template <typename Item> bool is_meta_descriptor(const Item& item) {
-    if constexpr (requires { item.m_Fields; }) {
+template <typename Item>
+auto IsMetaDescriptor(const Item& item) -> bool
+{
+    if constexpr (requires { item.m_Fields; })
+    {
         const auto* root = item.m_InstanceOf ? item.m_InstanceOf : &item;
-        const std::string_view n = root->m_Type.m_Name.Str();
-        return n == "std.meta.Field" || n == "std.meta.Variant" || n == "std.meta.Type" ||
-               n == "std.meta.Method";
+        const std::string_view k_N = root->m_Type.m_Name.Str();
+        return k_N == "std.meta.Field" || k_N == "std.meta.Variant" || k_N == "std.meta.Type" ||
+               k_N == "std.meta.Method";
     }
     return false;
 }
 
-template <typename Item> const Item* root_decl(const Item& item) {
+template <typename Item>
+auto RootDecl(const Item& item) -> const Item*
+{
     return item.m_InstanceOf ? item.m_InstanceOf : &item;
 }
 
-template <typename Decl> bool is_tuple_decl(const Decl& decl) {
-    if constexpr (requires { decl.m_Tuple; }) {
+template <typename Decl>
+auto IsTupleDecl(const Decl& decl) -> bool
+{
+    if constexpr (requires { decl.m_Tuple; })
+    {
         return decl.m_Tuple;
     }
     return false;
@@ -73,126 +97,136 @@ template <typename Decl> bool is_tuple_decl(const Decl& decl) {
 // Visit every (writer_traits*, target_prop) read when computing `prop` of `type`.
 // Leaf rules match Caps::combine in model/type.h.
 template <typename OnNominal, typename OnParam>
-void walk_type_prop(const Type& type, CapProp prop, OnNominal&& on_nominal, OnParam&& on_param) {
-    switch (CapLeafRule(type.m_Form)) {
+void WalkTypeProp(const Type& type, CapProp prop, OnNominal&& onNominal, OnParam&& onParam)
+{
+    switch (CapLeafRule(type.m_Form))
+    {
     case CapLeafRule::Nominal:
-        on_nominal(type, prop);
+        onNominal(type, prop);
         return;
     case CapLeafRule::Parameter:
-        on_param(type, prop);
+        onParam(type, prop);
         return;
     case CapLeafRule::RawPointer:
     case CapLeafRule::FnPointer:
     case CapLeafRule::Interface:
         return;
     case CapLeafRule::SharedRef:
-        if (type.m_Element && prop == CapProp::MutableBorrows) {
-            walk_type_prop(*type.m_Element, prop, on_nominal, on_param);
+        if (type.m_Element && prop == CapProp::MutableBorrows)
+        {
+            WalkTypeProp(*type.m_Element, prop, onNominal, onParam);
         }
         if (type.m_Element && type.m_Element->m_Form != Type::Form::Interface &&
-            (prop == CapProp::Share || prop == CapProp::Transfer)) {
-            walk_type_prop(*type.m_Element, CapProp::Share, on_nominal, on_param);
+            (prop == CapProp::Share || prop == CapProp::Transfer))
+        {
+            WalkTypeProp(*type.m_Element, CapProp::Share, onNominal, onParam);
         }
         return;
     case CapLeafRule::MutRef:
         if (type.m_Element && type.m_Element->m_Form != Type::Form::Interface &&
-            (prop == CapProp::Share || prop == CapProp::Transfer)) {
-            walk_type_prop(*type.m_Element, prop, on_nominal, on_param);
+            (prop == CapProp::Share || prop == CapProp::Transfer))
+        {
+            WalkTypeProp(*type.m_Element, prop, onNominal, onParam);
         }
         return;
     case CapLeafRule::Owner:
-        if (!type.m_Element) {
+        if (!type.m_Element)
+        {
             return;
         }
         if (prop == CapProp::Copyable || prop == CapProp::Cleanup || prop == CapProp::Plain ||
-            prop == CapProp::ZeroValid || prop == CapProp::NullableZeroValid) {
+            prop == CapProp::ZeroValid || prop == CapProp::NullableZeroValid)
+        {
             return;
         }
         if (type.m_Element->m_Form == Type::Form::Interface &&
-            (prop == CapProp::Share || prop == CapProp::Transfer || prop == CapProp::ReloadSafe)) {
+            (prop == CapProp::Share || prop == CapProp::Transfer || prop == CapProp::ReloadSafe))
+        {
             return;
         }
-        walk_type_prop(*type.m_Element, prop, on_nominal, on_param);
+        WalkTypeProp(*type.m_Element, prop, onNominal, onParam);
         return;
     case CapLeafRule::Optional:
-        if (!type.m_Element || prop == CapProp::Plain || prop == CapProp::NullableZeroValid) {
+        if (!type.m_Element || prop == CapProp::Plain || prop == CapProp::NullableZeroValid)
+        {
             return;
         }
-        walk_type_prop(*type.m_Element,
-                       prop == CapProp::ZeroValid ? CapProp::NullableZeroValid : prop, on_nominal,
-                       on_param);
+        WalkTypeProp(*type.m_Element, prop == CapProp::ZeroValid ? CapProp::NullableZeroValid : prop, onNominal,
+                     onParam);
         return;
     case CapLeafRule::Array:
-        if (!type.m_Element || prop == CapProp::NullableZeroValid) {
+        if (!type.m_Element || prop == CapProp::NullableZeroValid)
+        {
             return;
         }
-        if ((prop == CapProp::Plain || prop == CapProp::ZeroValid) &&
-            type.m_Length == Type::k_Unsized) {
+        if ((prop == CapProp::Plain || prop == CapProp::ZeroValid) && type.m_Length == Type::k_Unsized)
+        {
             return;
         }
-        walk_type_prop(*type.m_Element, prop, on_nominal, on_param);
+        WalkTypeProp(*type.m_Element, prop, onNominal, onParam);
         return;
     case CapLeafRule::Result:
         if (prop == CapProp::Results || prop == CapProp::Plain || prop == CapProp::ZeroValid ||
-            prop == CapProp::NullableZeroValid) {
+            prop == CapProp::NullableZeroValid)
+        {
             return;
         }
-        if (type.m_Element) {
-            walk_type_prop(*type.m_Element, prop, on_nominal, on_param);
+        if (type.m_Element)
+        {
+            WalkTypeProp(*type.m_Element, prop, onNominal, onParam);
         }
-        if (type.m_Error) {
-            walk_type_prop(*type.m_Error, prop, on_nominal, on_param);
+        if (type.m_Error)
+        {
+            WalkTypeProp(*type.m_Error, prop, onNominal, onParam);
         }
         return;
     case CapLeafRule::Tuple:
-        if (prop == CapProp::Plain || prop == CapProp::ZeroValid ||
-            prop == CapProp::NullableZeroValid || prop == CapProp::LoanDrop) {
+        if (prop == CapProp::Plain || prop == CapProp::ZeroValid || prop == CapProp::NullableZeroValid ||
+            prop == CapProp::LoanDrop)
+        {
             return;
         }
-        if (type.m_Params) {
-            for (const auto& elem : *type.m_Params) {
-                walk_type_prop(elem, prop, on_nominal, on_param);
+        if (type.m_Params)
+        {
+            for (const auto& elem : *type.m_Params)
+            {
+                WalkTypeProp(elem, prop, onNominal, onParam);
             }
         }
         return;
     }
 }
 
-bool drop_fn_releases(const TypeTraits& traits, const Type& field);
+auto DropFnReleases(const TypeTraits& traits, const Type& field) -> bool;
 
-bool derive_linear_root(const Structure& instance, bool declared_linear);
-bool derive_linear_root(const Enumeration& instance, bool declared_linear);
+auto DeriveLinearRoot(const Structure& instance, bool declaredLinear) -> bool;
+auto DeriveLinearRoot(const Enumeration& instance, bool declaredLinear) -> bool;
 
-bool override_satisfied(const std::vector<uint8_t>& needs, const std::vector<Type>& args);
+auto OverrideSatisfied(const std::vector<uint8_t>& needs, const std::vector<Type>& args) -> bool;
 
-void apply_instance_overrides(TypeTraits& traits, const Structure& template_struct);
+void ApplyInstanceOverrides(TypeTraits& traits, const Structure& templateStruct);
 
-void settle_traits_direct(TypeTraits& traits, const Structure& item, bool interior, bool no_padding,
-                          bool strict_promises = false);
-void settle_traits_direct(TypeTraits& traits, const Enumeration& item, bool interior,
-                          bool no_padding, bool strict_promises = false);
+void SettleTraitsDirect(TypeTraits& traits, const Structure& item, bool interior, bool noPadding,
+                        bool strictPromises = false);
+void SettleTraitsDirect(TypeTraits& traits, const Enumeration& item, bool interior, bool noPadding,
+                        bool strictPromises = false);
 
-void settle_instance_traits_impl(const Structure& instance, TypeTraits& traits, bool no_padding,
-                                 bool strict_promises);
-void settle_instance_traits_impl(const Enumeration& instance, TypeTraits& traits, bool no_padding,
-                                 bool strict_promises);
+void SettleInstanceTraitsImpl(const Structure& instance, TypeTraits& traits, bool noPadding, bool strictPromises);
+void SettleInstanceTraitsImpl(const Enumeration& instance, TypeTraits& traits, bool noPadding, bool strictPromises);
 
-bool get_trait_prop(const TypeTraits& t, CapProp prop) noexcept;
-void set_trait_prop(TypeTraits& t, CapProp prop, bool value) noexcept;
+auto GetTraitProp(const TypeTraits& t, CapProp prop) noexcept -> bool;
+void SetTraitProp(TypeTraits& t, CapProp prop, bool value) noexcept;
 
-void seed_item(Structure& item, bool interior, bool no_padding);
-void seed_item(Enumeration& item, bool interior, bool no_padding);
+void SeedItem(Structure& item, bool interior, bool noPadding);
+void SeedItem(Enumeration& item, bool interior, bool noPadding);
 
-bool evaluate_prop(Structure& item, CapProp prop, bool interior, bool no_padding,
-                   bool strict_promises);
-bool evaluate_prop(Enumeration& item, CapProp prop, bool interior, bool no_padding,
-                   bool strict_promises);
+auto EvaluateProp(Structure& item, CapProp prop, bool interior, bool noPadding, bool strictPromises) -> bool;
+auto EvaluateProp(Enumeration& item, CapProp prop, bool interior, bool noPadding, bool strictPromises) -> bool;
 
-bool type_holds_structural_marker(const Type& root_type, CapProp prop,
-                                  const std::vector<GenericParam>& generics,
-                                  const std::vector<uint8_t>& needs, std::string_view self_name);
+auto TypeHoldsStructuralMarker(const Type& rootType, CapProp prop, const std::vector<GenericParam>& generics,
+                               const std::vector<uint8_t>& needs, std::string_view selfName) -> bool;
 
-bool marker_override_is_redundant_impl(const Structure& item, CapProp prop);
-bool marker_override_is_redundant_impl(const Enumeration& item, CapProp prop);
+auto MarkerOverrideIsRedundantImpl(const Structure& item, CapProp prop) -> bool;
+auto MarkerOverrideIsRedundantImpl(const Enumeration& item, CapProp prop) -> bool;
 
-} // namespace Agni::capability_detail
+} // namespace Agni::CapabilityDetail

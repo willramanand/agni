@@ -94,16 +94,16 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
         return false;
       }
     } else {
-      lowering::LowerFailureKind failure = lowering::LowerFailureKind::None;
-      lowering::LowerDiagnostic diag;
+      Lowering::LowerFailureKind failure = Lowering::LowerFailureKind::None;
+      Lowering::LowerDiagnostic diag;
       auto lowered = LowerToLlvm(program, cgus, cgu, options, built->context,
                                  false, &outcome.counts, &failure, &diag);
       if (!lowered) {
-        if (failure == lowering::LowerFailureKind::SummaryStale) {
+        if (failure == Lowering::LowerFailureKind::SummaryStale) {
           outcome.summary_stale = true;
           return false;
         }
-        if (failure == lowering::LowerFailureKind::Diagnostic) {
+        if (failure == Lowering::LowerFailureKind::Diagnostic) {
           outcome.diagnostic = std::move(diag);
           return false;
         }

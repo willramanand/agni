@@ -6,34 +6,44 @@
 
 #include "sema/DeclarationIndex.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct Program;
 struct Source;
 
 // One stack owner per check, including nested and incremental checks. Only
 // that owner can prepare the body tables. Readers see a const CheckIndex.
-struct CheckIndex final {
-  enum class Start { kDeclarations, kBodies };
-  explicit CheckIndex(Program& program, Start start = Start::kDeclarations);
-  ~CheckIndex();
-  CheckIndex(const CheckIndex&) = delete;
-  CheckIndex& operator=(const CheckIndex&) = delete;
+struct CheckIndex final
+{
+    enum class Start
+    {
+        Declarations,
+        Bodies
+    };
+    explicit CheckIndex(Program& program, Start start = Start::Declarations);
+    ~CheckIndex();
+    CheckIndex(const CheckIndex&) = delete;
+    auto operator=(const CheckIndex&) -> CheckIndex& = delete;
 
-  void PrepareBodies();
-  const DeclarationIndex& Declarations() const { return declarations_; }
-  const DeclarationIndex* BodyDeclarations() const {
-    return declarations_.BodiesReady() ? &declarations_ : nullptr;
-  }
-  std::string EditHash(const Source& source) const;
+    void PrepareBodies();
+    auto Declarations() const -> const DeclarationIndex&
+    {
+        return m_Declarations;
+    }
+    auto BodyDeclarations() const -> const DeclarationIndex*
+    {
+        return m_Declarations.BodiesReady() ? &m_Declarations : nullptr;
+    }
+    auto EditHash(const Source& source) const -> std::string;
 
- private:
-  Program& program_;
-  const CheckIndex* outer_;
-  DeclarationIndex declarations_;
+private:
+    Program& m_Program;
+    const CheckIndex* m_Outer;
+    DeclarationIndex m_Declarations;
 
-  // Only diagnostics use this memo. Source addresses can be reused on the
-  // next editor check, so the hashes share the scope of the active check.
-  mutable std::mutex edit_lock_;
-  mutable std::unordered_map<const Source*, std::string> edit_hashes_;
+    // Only diagnostics use this memo. Source addresses can be reused on the
+    // next editor check, so the hashes share the scope of the active check.
+    mutable std::mutex m_EditLock;
+    mutable std::unordered_map<const Source*, std::string> m_EditHashes;
 };
-}  // namespace Agni
+} // namespace Agni

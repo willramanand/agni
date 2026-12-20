@@ -496,17 +496,17 @@ class Writer {
     if (!defined_.insert(name).second) {
       return;
     }
-    if (layout::HasBitfields(record)) {
+    if (Layout::HasBitfields(record)) {
       Refuse("c struct `" + name +
              "` has bitfields (no portable C spelling yet)");
       return;
     }
-    if (layout::PackedCap(record.m_Annotations) != 0) {
+    if (Layout::PackedCap(record.m_Annotations) != 0) {
       Refuse("c struct `" + name + "` is packed (no portable C spelling yet)");
       return;
     }
     const auto laid = record_layout(program_, record);
-    const auto raise = layout::RecordAlignment(record.m_Annotations);
+    const auto raise = Layout::RecordAlignment(record.m_Annotations);
     std::string body, asserts;
     for (size_t i = 0; i < record.m_Fields.size(); ++i) {
       const auto& field = record.m_Fields[i];

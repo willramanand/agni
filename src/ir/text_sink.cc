@@ -10,7 +10,7 @@
 #include "ir/builder.h"
 #include "model/Function.hpp"
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 namespace {
 // A parameter's type as the definition and every call print it: `T` or `T
 // attrs`.
@@ -380,20 +380,20 @@ void TextSink::store_access(IrType type, Ref value, Ref dest, unsigned align,
 Ref TextSink::atomic_load(IrType type, Ref from, unsigned align,
                           AtomicOrder order) {
   return instruction("load atomic " + type.text() + ", ptr " + spelling(from) +
-                     " " + lowering::text(order) + ", align " +
+                     " " + Lowering::text(order) + ", align " +
                      std::to_string(align));
 }
 void TextSink::atomic_store(IrType type, Ref value, Ref dest, unsigned align,
                             AtomicOrder order) {
   line("store atomic " + type.text() + " " + spelling(value) + ", ptr " +
-       spelling(dest) + " " + lowering::text(order) + ", align " +
+       spelling(dest) + " " + Lowering::text(order) + ", align " +
        std::to_string(align));
 }
 Ref TextSink::atomic_rmw(AtomicRmw op, IrType type, Ref dest, Ref value,
                          unsigned align, AtomicOrder order) {
-  return instruction(std::string("atomicrmw ") + lowering::text(op) + " ptr " +
+  return instruction(std::string("atomicrmw ") + Lowering::text(op) + " ptr " +
                      spelling(dest) + ", " + type.text() + " " +
-                     spelling(value) + " " + lowering::text(order) +
+                     spelling(value) + " " + Lowering::text(order) +
                      ", align " + std::to_string(align));
 }
 Ref TextSink::cmpxchg(IrType type, Ref dest, Ref expected, Ref desired,
@@ -402,13 +402,13 @@ Ref TextSink::cmpxchg(IrType type, Ref dest, Ref expected, Ref desired,
   return instruction(
       std::string("cmpxchg ") + (weak ? "weak " : "") + "ptr " +
       spelling(dest) + ", " + type.text() + " " + spelling(expected) + ", " +
-      type.text() + " " + spelling(desired) + " " + lowering::text(success) +
-      " " + lowering::text(failure) + ", align " + std::to_string(align));
+      type.text() + " " + spelling(desired) + " " + Lowering::text(success) +
+      " " + Lowering::text(failure) + ", align " + std::to_string(align));
 }
 void TextSink::fence(AtomicOrder order, bool single_thread) {
   line(std::string("fence ") +
        (single_thread ? "syncscope(\"singlethread\") " : "") +
-       lowering::text(order));
+       Lowering::text(order));
 }
 void TextSink::black_box_barrier(Ref pointer) {
   if (!pointer) {
@@ -456,11 +456,11 @@ bool TextSink::folded(Ref value) const {
   return spelling(value).starts_with("getelementptr ");
 }
 Ref TextSink::icmp(Pred pred, IrType type, Ref a, Ref b) {
-  return instruction(std::string("icmp ") + lowering::text(pred) + " " +
+  return instruction(std::string("icmp ") + Lowering::text(pred) + " " +
                      type.text() + " " + spelling(a) + ", " + spelling(b));
 }
 Ref TextSink::fcmp(FPred pred, IrType type, Ref a, Ref b) {
-  return instruction(std::string("fcmp ") + lowering::text(pred) + " " +
+  return instruction(std::string("fcmp ") + Lowering::text(pred) + " " +
                      type.text() + " " + spelling(a) + ", " + spelling(b));
 }
 Ref TextSink::select(IrType type, Ref condition, Ref a, Ref b) {
@@ -491,14 +491,14 @@ Ref TextSink::shuffle(IrType vector, Ref a, Ref b, IrType result,
   return instruction(out + ">");
 }
 Ref TextSink::binary(BinOp op, IrType type, Ref a, Ref b) {
-  return instruction(std::string(lowering::text(op)) + " " + type.text() + " " +
+  return instruction(std::string(Lowering::text(op)) + " " + type.text() + " " +
                      spelling(a) + ", " + spelling(b));
 }
 Ref TextSink::fneg(IrType type, Ref a) {
   return instruction("fneg " + type.text() + " " + spelling(a));
 }
 Ref TextSink::cast(CastOp op, IrType from, Ref value, IrType to) {
-  return instruction(std::string(lowering::text(op)) + " " + from.text() + " " +
+  return instruction(std::string(Lowering::text(op)) + " " + from.text() + " " +
                      spelling(value) + " to " + to.text());
 }
 Ref TextSink::extract(IrType aggregate, Ref value, size_t index) {
@@ -626,4 +626,4 @@ void TextSink::ret(IrType type, Ref value) {
 }
 void TextSink::ret_void() { line("ret void"); }
 void TextSink::unreachable() { line("unreachable"); }
-}  // namespace Agni::lowering
+}  // namespace Agni::Lowering

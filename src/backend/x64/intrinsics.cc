@@ -14,11 +14,11 @@
 
 namespace Agni::x64 {
 
-using lowering::IrType;
+using Lowering::IrType;
 
 // Helper to emit an intrinsic call
 void FunctionEncoder::EmitIntrinsic(const FastInst& inst) {
-  const std::string sym = lowering::symbol_of(inst.callee);
+  const std::string sym = Lowering::symbol_of(inst.callee);
   if (sym == "llvm.memcpy.p0.p0.i64") {
     LoadScalarGpr(inst.args[0], environment_.types.ptr(), kRdi);
     LoadScalarGpr(inst.args[1], environment_.types.ptr(), kRsi);

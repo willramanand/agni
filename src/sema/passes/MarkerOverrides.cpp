@@ -29,10 +29,10 @@ void CheckRedundantMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
         {
             continue;
         }
-        const CapProp prop = path == "Share"      ? CapProp::Share
-                             : path == "Transfer" ? CapProp::Transfer
-                                                  : CapProp::ReloadSafe;
-        const std::string target = decl.m_Target.m_Name.Str();
+        const CapProp k_Prop = path == "Share"      ? CapProp::Share
+                               : path == "Transfer" ? CapProp::Transfer
+                                                    : CapProp::ReloadSafe;
+        const std::string k_Target = decl.m_Target.m_Name.Str();
         bool redundant = false;
         bool hydrated = false;
         if (decl.m_Owner && !decl.m_Statement)
@@ -41,23 +41,23 @@ void CheckRedundantMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
             {
                 const auto& e = unit.m_Module.m_Enumerations[*decl.m_Owner];
                 hydrated = e.m_SnapshotHydrated;
-                redundant = !hydrated && marker_override_is_redundant(e, prop);
+                redundant = !hydrated && marker_override_is_redundant(e, k_Prop);
             }
             else if (!decl.m_OwnerEnumeration && *decl.m_Owner < unit.m_Module.m_Structures.size())
             {
                 const auto& s = unit.m_Module.m_Structures[*decl.m_Owner];
                 hydrated = s.m_SnapshotHydrated;
-                redundant = !hydrated && marker_override_is_redundant(s, prop);
+                redundant = !hydrated && marker_override_is_redundant(s, k_Prop);
             }
         }
         else
         {
             for (const auto& s : unit.m_Module.m_Structures)
             {
-                if (s.m_Name == target)
+                if (s.m_Name == k_Target)
                 {
                     hydrated = s.m_SnapshotHydrated;
-                    redundant = !hydrated && marker_override_is_redundant(s, prop);
+                    redundant = !hydrated && marker_override_is_redundant(s, k_Prop);
                     break;
                 }
             }
@@ -65,10 +65,10 @@ void CheckRedundantMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
             {
                 for (const auto& e : unit.m_Module.m_Enumerations)
                 {
-                    if (e.m_Name == target)
+                    if (e.m_Name == k_Target)
                     {
                         hydrated = e.m_SnapshotHydrated;
-                        redundant = !hydrated && marker_override_is_redundant(e, prop);
+                        redundant = !hydrated && marker_override_is_redundant(e, k_Prop);
                         break;
                     }
                 }
@@ -79,7 +79,7 @@ void CheckRedundantMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
             std::string msg = "`impl unsafe ";
             msg += path;
             msg += "` on '";
-            msg += target;
+            msg += k_Target;
             msg += "' is redundant: the type already satisfies `";
             msg += path;
             msg += "` structurally";

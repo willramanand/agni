@@ -119,7 +119,7 @@ void Analyze(Source& entry, Program& program, const fs::path& src_path,
       ClearThreadBail();
       return;
     }
-    check(program, true);
+    Check(program, true);
     if (HasThreadBail()) {
       ClearThreadBail();
       return;

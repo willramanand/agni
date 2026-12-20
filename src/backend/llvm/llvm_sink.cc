@@ -16,7 +16,7 @@
 
 namespace Agni {
 
-using lowering::Ref;
+using Lowering::Ref;
 
 LlvmSink::LlvmSink(const LlvmApi& llvm, LLVMContextRef llvm_context,
                    const std::string& name, const TargetDescription& target,
@@ -55,8 +55,8 @@ LlvmSink::LlvmSink(const LlvmApi& llvm, LLVMContextRef llvm_context,
   auto* panic = declare_runtime("crux_panic", none, {ptr, ptr, i32, i32});
   AddAttributes(panic, nullptr,
                 static_cast<unsigned>(LLVMAttributeFunctionIndex),
-                {{lowering::Attribute::Cold, lowering::Attribute::NoUnwind,
-                  lowering::Attribute::NoReturn}});
+                {{Lowering::Attribute::Cold, Lowering::Attribute::NoUnwind,
+                  Lowering::Attribute::NoReturn}});
   declare_runtime("crux_allocate", ptr, {i64, i64, ptr, ptr, i32, i32});
   declare_runtime("crux_deallocate", none, {ptr, i64, i64, ptr});
   declare_runtime("crux_note_drop", none, {ptr});

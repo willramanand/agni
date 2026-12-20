@@ -18,7 +18,7 @@
 
 namespace Agni {
 
-using lowering::Ref;
+using Lowering::Ref;
 
 void LlvmSink::EnableDebug(LoweringOptions::Debug level) {
   if (level == LoweringOptions::Debug::None) {
@@ -70,7 +70,7 @@ void LlvmSink::debug_file(const std::string& directory,
 }
 void LlvmSink::debug_function(const std::string& name,
                               const std::string& link_name, size_t line,
-                              const lowering::DebugSignature& signature) {
+                              const Lowering::DebugSignature& signature) {
   if (!resources_.di || !di_file_ || !current_) {
     return;
   }
@@ -121,8 +121,8 @@ void LlvmSink::debug_artificial(const std::string& link_name) {
     ArtificialSubprogram(current_, link_name);
   }
 }
-LLVMMetadataRef LlvmSink::BuildDebugType(const lowering::DebugType& type) {
-  using lowering::DebugType;
+LLVMMetadataRef LlvmSink::BuildDebugType(const Lowering::DebugType& type) {
+  using Lowering::DebugType;
   if (auto found = di_types_.find(type.key); found != di_types_.end()) {
     return found->second;
   }
@@ -260,8 +260,8 @@ LLVMMetadataRef LlvmSink::BuildDebugType(const lowering::DebugType& type) {
   return made;
 }
 void LlvmSink::debug_variable(const std::string& name, size_t line,
-                              size_t column, const lowering::DebugType& type,
-                              lowering::Ref storage, unsigned argument) {
+                              size_t column, const Lowering::DebugType& type,
+                              Lowering::Ref storage, unsigned argument) {
   if (!resources_.di || di_scopes_.empty() ||
       di_kind_ != LLVMDWARFEmissionFull) {
     return;
@@ -277,10 +277,10 @@ void LlvmSink::debug_variable(const std::string& name, size_t line,
   // the MSVC ABI, so cdb reads a param S_LOCAL of that type as the hidden
   // pointer and dereferences our copy's bytes. Agni spills the value into a
   // frame slot: describe it as a local there.
-  const bool aggregate = type.kind == lowering::DebugType::Struct ||
-                         type.kind == lowering::DebugType::Array ||
-                         type.kind == lowering::DebugType::Typedef ||
-                         type.kind == lowering::DebugType::Forward;
+  const bool aggregate = type.kind == Lowering::DebugType::Struct ||
+                         type.kind == Lowering::DebugType::Array ||
+                         type.kind == Lowering::DebugType::Typedef ||
+                         type.kind == Lowering::DebugType::Forward;
   const auto bits = type.size_bits;
   if (codeview_ && aggregate && bits != 8 && bits != 16 && bits != 32 &&
       bits != 64) {

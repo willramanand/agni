@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 std::string Backend::live(int symbol) {
     return "%live" + std::to_string(symbol);
 }
@@ -798,4 +798,4 @@ void Backend::lower_statement(const Stmt& st) {
     }
     }
 }
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

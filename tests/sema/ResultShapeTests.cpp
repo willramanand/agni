@@ -12,82 +12,83 @@
 #include "sema/body/WorkerContext.hpp"
 #include "sema/effects/Capture.hpp"
 #include "sema/types/Construction.hpp"
-namespace Agni {
-namespace {
-using testing::Require;
-void TestResultShape() {
-  Program program;
-  program.m_Units.push_back(testing::ParseModule("", "root", false));
-  program.m_Units.push_back(testing::ParseModule("", "lib", false));
-  program.m_Enumerations = std::make_unique<StringUnorderedMap<Enumeration*>>();
-  const auto& root = *program.m_Units[0];
-  const auto& lib = *program.m_Units[1];
-  Type result = Type::Result(Type{"void"}, Type{"i32"});
-  BodyCheckContext worker;
-  worker.speculative = true;
-  worker.recording_plain = true;
-  worker.current_plain_fn = "caller";
-  ClearThreadBail();
-  {
-    const ScopedWorkerContext scope(worker);
-    const EffectCaptureScope outer(program);
-    Require(outer.Recorder().has_value(), "outer effect disabled");
+namespace Agni
+{
+namespace
+{
+using Testing::Require;
+void TestResultShape()
+{
+    Program program;
+    program.m_Units.push_back(Testing::ParseModule("", "root", false));
+    program.m_Units.push_back(Testing::ParseModule("", "lib", false));
+    program.m_Enumerations = std::make_unique<StringUnorderedMap<Enumeration*>>();
+    const auto& root = *program.m_Units[0];
+    const auto& lib = *program.m_Units[1];
+    Type result = Type::Result(Type{"void"}, Type{"i32"});
+    BodyCheckContext worker;
+    worker.m_Speculative = true;
+    worker.m_RecordingPlain = true;
+    worker.m_CurrentPlainFn = "caller";
+    ClearThreadBail();
     {
-      const EffectCaptureScope nested(program);
-      Require(!nested.Recorder(), "nested effect double-recorded");
+        const ScopedWorkerContext k_Scope(worker);
+        const EffectCaptureScope k_Outer(program);
+        Require(k_Outer.Recorder().has_value(), "outer effect disabled");
+        {
+            const EffectCaptureScope k_Nested(program);
+            Require(!k_Nested.Recorder(), "nested effect double-recorded");
+        }
+        (void)ResolveResultShape(program, root, result, {});
     }
-    (void)ResolveResultShape(program, root, result, {});
-  }
-  bool deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
-  ClearThreadBail();
-  Require(deferred && worker.effect_scope_depth == 0 && worker.miss_request &&
-              worker.miss_request->kind ==
-                  DeferredInstanceRequest::Kind::kResultShape &&
-              worker.miss_request->args.size() == 2 &&
-              program.m_ResultShapes.empty(),
-          "worker published a result or lost its miss");
-  program.m_CheckingPhase = Program::k_PhaseBodies;
-  ResolveResultShape(program, lib, result, {});
-  auto& shape = *program.m_ResultShapes.at(0);
-  Require(shape.m_ImportPhase == Program::k_PhaseBodies && !shape.m_RootSeen &&
-              shape.m_Variants.size() == 2 && shape.m_Variants[0].m_Fields.empty() &&
-              shape.m_Variants[1].m_Fields.size() == 1,
-          "wrong result payload or owner");
-  program.m_CheckingPhase = Program::k_PhaseSignatures;
-  ClearThreadBail();
-  {
-    const ScopedWorkerContext scope(worker);
-    (void)ResolveResultShape(program, lib, result, {});
-  }
-  deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
-  ClearThreadBail();
-  Require(deferred && worker.defer_non_instance && !worker.miss_request &&
-              shape.m_ImportPhase == Program::k_PhaseBodies,
-          "worker changed the earliest import phase");
-  ResolveResultShape(program, lib, result, {});
-  Require(shape.m_ImportPhase == Program::k_PhaseSignatures &&
-              program.m_ResultShapes.size() == 1,
-          "serial duplicate or lost phase");
-  program.m_RootRechecking = true;
-  shape.m_Reclaim = true;
-  ResolveResultShape(program, root, result, {});
-  Require(shape.m_RootSeen && !shape.m_Reclaim && !program.m_ReclaimFailed,
-          "matching signature failed to reclaim");
-  shape.m_RootSeen = false;
-  shape.m_Reclaim = true;
-  auto changed = result;
-  changed.m_Spelling = "OtherSpelling";
-  ResolveResultShape(program, root, changed, {});
-  Require(program.m_ReclaimFailed && program.m_ResultShapes.size() == 1,
-          "reclaimed changed root spelling");
+    bool deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
+    ClearThreadBail();
+    Require(deferred && worker.m_EffectScopeDepth == 0 && worker.m_MissRequest &&
+                worker.m_MissRequest->m_Kind == DeferredInstanceRequest::Kind::ResultShape &&
+                worker.m_MissRequest->m_Args.size() == 2 && program.m_ResultShapes.empty(),
+            "worker published a result or lost its miss");
+    program.m_CheckingPhase = Program::k_PhaseBodies;
+    ResolveResultShape(program, lib, result, {});
+    auto& shape = *program.m_ResultShapes.at(0);
+    Require(shape.m_ImportPhase == Program::k_PhaseBodies && !shape.m_RootSeen && shape.m_Variants.size() == 2 &&
+                shape.m_Variants[0].m_Fields.empty() && shape.m_Variants[1].m_Fields.size() == 1,
+            "wrong result payload or owner");
+    program.m_CheckingPhase = Program::k_PhaseSignatures;
+    ClearThreadBail();
+    {
+        const ScopedWorkerContext k_Scope(worker);
+        (void)ResolveResultShape(program, lib, result, {});
+    }
+    deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
+    ClearThreadBail();
+    Require(deferred && worker.m_DeferNonInstance && !worker.m_MissRequest &&
+                shape.m_ImportPhase == Program::k_PhaseBodies,
+            "worker changed the earliest import phase");
+    ResolveResultShape(program, lib, result, {});
+    Require(shape.m_ImportPhase == Program::k_PhaseSignatures && program.m_ResultShapes.size() == 1,
+            "serial duplicate or lost phase");
+    program.m_RootRechecking = true;
+    shape.m_Reclaim = true;
+    ResolveResultShape(program, root, result, {});
+    Require(shape.m_RootSeen && !shape.m_Reclaim && !program.m_ReclaimFailed, "matching signature failed to reclaim");
+    shape.m_RootSeen = false;
+    shape.m_Reclaim = true;
+    auto changed = result;
+    changed.m_Spelling = "OtherSpelling";
+    ResolveResultShape(program, root, changed, {});
+    Require(program.m_ReclaimFailed && program.m_ResultShapes.size() == 1, "reclaimed changed root spelling");
 }
-}  // namespace
-}  // namespace Agni
-int main() {
-  try {
-    Agni::TestResultShape();
-  } catch (const std::exception& error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+} // namespace
+} // namespace Agni
+auto main() -> int
+{
+    try
+    {
+        Agni::TestResultShape();
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }

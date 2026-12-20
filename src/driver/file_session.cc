@@ -417,7 +417,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   }
   if (!hit) {
     active = "code_generation";
-    const lowering::ErrorTraceScope error_trace_scope(
+    const Lowering::ErrorTraceScope error_trace_scope(
         file_request.error_traces);
     // staged_ir: scratch for a rejected CGU's text (reject); the --emit-llvm
     // texts go to staging/ir/<i>.ll, the objects to staging/cgu-<i>.o.

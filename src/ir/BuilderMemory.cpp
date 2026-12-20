@@ -11,7 +11,7 @@
 
 #include "ir/sink.h"
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 namespace {
 bool integer(IrType type) { return type->kind == IrTypeNode::Int; }
 }  // namespace
@@ -387,7 +387,7 @@ void FunctionBuilder::raw_store(const Value& value, const Value& pointer,
 }
 namespace {
 bool atomic_operand(IrType type) {
-  return lowering::integer(type) || type->kind == IrTypeNode::Ptr;
+  return Lowering::integer(type) || type->kind == IrTypeNode::Ptr;
 }
 }  // namespace
 Value FunctionBuilder::atomic_load(IrType type, const Value& pointer,
@@ -430,7 +430,7 @@ Value FunctionBuilder::atomic_rmw(AtomicRmw op, const Value& pointer,
     types.fail_null_type();
     return {};
   }
-  if (!lowering::integer(value.type) &&
+  if (!Lowering::integer(value.type) &&
       !(op == AtomicRmw::Xchg && value.type->kind == IrTypeNode::Ptr)) {
     mismatch("atomicrmw", "an integer (or ptr for xchg)", value.type);
     return {};
@@ -490,4 +490,4 @@ void FunctionBuilder::raw_memory(const char* intrinsic, const Value& dest,
                         {}});
   call(callee, {dest, source, bytes, boolean(false)});
 }
-}  // namespace Agni::lowering
+}  // namespace Agni::Lowering

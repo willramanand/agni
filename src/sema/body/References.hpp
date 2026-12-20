@@ -6,15 +6,15 @@
 
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Unit;
 struct Source;
 struct SymbolReference;
 // Use first declaration order even while indexing unresolved modules.
-const Unit* FindUnitByModule(const Program& program, const std::string& name);
-std::optional<size_t> IndexLink(Program& program, const Source& source,
-                                Span use, SymbolReference target);
+auto FindUnitByModule(const Program& program, const std::string& name) -> const Unit*;
+auto IndexLink(Program& program, const Source& source, Span use, SymbolReference target) -> std::optional<size_t>;
 
-}  // namespace Agni
+} // namespace Agni

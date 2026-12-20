@@ -44,8 +44,8 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
         out.m_FallbackFull = true;
         return out;
     }
-    auto& parsed = edits->parsed;
-    const auto& parsedPos = edits->parsed_pos;
+    auto& parsed = edits->m_Parsed;
+    const auto& parsedPos = edits->m_ParsedPos;
 
     // Step 2: Scrub any transient post-check result_shapes left over from previous partition().
     std::erase_if(program.m_ResultShapes,
@@ -133,9 +133,9 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
     for (size_t input = 0; input < parsed.size(); ++input)
     {
         auto& p = parsed[input];
-        auto& unit = *program.m_Units[p.unit_index];
+        auto& unit = *program.m_Units[p.m_UnitIndex];
         SavedUnit snap;
-        snap.m_UnitIndex = p.unit_index;
+        snap.m_UnitIndex = p.m_UnitIndex;
         snap.m_OldIface = InterfaceText(unit.m_Module);
         snap.m_Storage = std::move(unit.m_Storage);
         snap.m_Source = unit.m_Source;
@@ -146,21 +146,21 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
         for (size_t i = 0; i < unit.m_Module.m_Imports.size(); ++i)
         {
             snap.m_ImportSpans.push_back(unit.m_Module.m_Imports[i].m_Span);
-            unit.m_Module.m_Imports[i].m_Span = p.module.m_Imports[i].m_Span;
+            unit.m_Module.m_Imports[i].m_Span = p.m_Module.m_Imports[i].m_Span;
         }
         snap.m_StructSpans.reserve(unit.m_Module.m_Structures.size());
         snap.m_StructFieldSpans.resize(unit.m_Module.m_Structures.size());
         for (size_t i = 0; i < unit.m_Module.m_Structures.size(); ++i)
         {
             snap.m_StructSpans.push_back(unit.m_Module.m_Structures[i].m_Span);
-            unit.m_Module.m_Structures[i].m_Span = p.module.m_Structures[i].m_Span;
+            unit.m_Module.m_Structures[i].m_Span = p.m_Module.m_Structures[i].m_Span;
             const size_t k_Fc =
-                std::min(unit.m_Module.m_Structures[i].m_Fields.size(), p.module.m_Structures[i].m_Fields.size());
+                std::min(unit.m_Module.m_Structures[i].m_Fields.size(), p.m_Module.m_Structures[i].m_Fields.size());
             snap.m_StructFieldSpans[i].reserve(k_Fc);
             for (size_t f = 0; f < k_Fc; ++f)
             {
                 snap.m_StructFieldSpans[i].push_back(unit.m_Module.m_Structures[i].m_Fields[f].m_Span);
-                unit.m_Module.m_Structures[i].m_Fields[f].m_Span = p.module.m_Structures[i].m_Fields[f].m_Span;
+                unit.m_Module.m_Structures[i].m_Fields[f].m_Span = p.m_Module.m_Structures[i].m_Fields[f].m_Span;
             }
         }
         snap.m_EnumSpans.reserve(unit.m_Module.m_Enumerations.size());
@@ -168,33 +168,33 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
         for (size_t i = 0; i < unit.m_Module.m_Enumerations.size(); ++i)
         {
             snap.m_EnumSpans.push_back(unit.m_Module.m_Enumerations[i].m_Span);
-            unit.m_Module.m_Enumerations[i].m_Span = p.module.m_Enumerations[i].m_Span;
+            unit.m_Module.m_Enumerations[i].m_Span = p.m_Module.m_Enumerations[i].m_Span;
             const size_t k_Vc = std::min(unit.m_Module.m_Enumerations[i].m_Variants.size(),
-                                         p.module.m_Enumerations[i].m_Variants.size());
+                                         p.m_Module.m_Enumerations[i].m_Variants.size());
             snap.m_EnumVariantSpans[i].reserve(k_Vc);
             for (size_t v = 0; v < k_Vc; ++v)
             {
                 snap.m_EnumVariantSpans[i].push_back(unit.m_Module.m_Enumerations[i].m_Variants[v].m_Span);
-                unit.m_Module.m_Enumerations[i].m_Variants[v].m_Span = p.module.m_Enumerations[i].m_Variants[v].m_Span;
+                unit.m_Module.m_Enumerations[i].m_Variants[v].m_Span = p.m_Module.m_Enumerations[i].m_Variants[v].m_Span;
             }
         }
         snap.m_AliasSpans.reserve(unit.m_Module.m_Aliases.size());
         for (size_t i = 0; i < unit.m_Module.m_Aliases.size(); ++i)
         {
             snap.m_AliasSpans.push_back(unit.m_Module.m_Aliases[i].m_Span);
-            unit.m_Module.m_Aliases[i].m_Span = p.module.m_Aliases[i].m_Span;
+            unit.m_Module.m_Aliases[i].m_Span = p.m_Module.m_Aliases[i].m_Span;
         }
         snap.m_IfaceSpans.reserve(unit.m_Module.m_Interfaces.size());
         for (size_t i = 0; i < unit.m_Module.m_Interfaces.size(); ++i)
         {
             snap.m_IfaceSpans.push_back(unit.m_Module.m_Interfaces[i].m_Span);
-            unit.m_Module.m_Interfaces[i].m_Span = p.module.m_Interfaces[i].m_Span;
+            unit.m_Module.m_Interfaces[i].m_Span = p.m_Module.m_Interfaces[i].m_Span;
         }
         snap.m_ConformSpans.reserve(unit.m_Module.m_Conformances.size());
         for (size_t i = 0; i < unit.m_Module.m_Conformances.size(); ++i)
         {
             snap.m_ConformSpans.push_back(unit.m_Module.m_Conformances[i].m_Span);
-            unit.m_Module.m_Conformances[i].m_Span = p.module.m_Conformances[i].m_Span;
+            unit.m_Module.m_Conformances[i].m_Span = p.m_Module.m_Conformances[i].m_Span;
         }
         // Snapshot borrow fields for ALL functions and synthesized_methods in this dirty unit,
         // because check_borrows_units visits every function & synthesized method in dirty units.
@@ -217,11 +217,11 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
                 snap.m_SynthBorrows.emplace_back();
             }
         }
-        snap.m_Fns.reserve(p.replaceable_fns.size());
-        for (const size_t k_Fi : p.replaceable_fns)
+        snap.m_Fns.reserve(p.m_ReplaceableFns.size());
+        for (const size_t k_Fi : p.m_ReplaceableFns)
         {
             auto& of = unit.m_Module.m_Functions[k_Fi];
-            auto& nf = p.module.m_Functions[k_Fi];
+            auto& nf = p.m_Module.m_Functions[k_Fi];
             SavedPlainFn sf;
             sf.m_FnIndex = k_Fi;
             sf.m_Body = std::move(of.m_Body);
@@ -252,10 +252,10 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
             of.m_PartialMoves.clear();
             snap.m_Fns.push_back(std::move(sf));
         }
-        unit.m_Storage = std::move(p.source);
+        unit.m_Storage = std::move(p.m_Source);
         unit.m_Source = unit.m_Storage.get();
         unit.m_Origin = {std::nullopt, dirtyUnits[input].m_ReadStat};
-        unit.m_InactiveSpans = std::move(p.inactive);
+        unit.m_InactiveSpans = std::move(p.m_Inactive);
         snapshots.push_back(std::move(snap));
     }
 
@@ -592,12 +592,12 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
     static constexpr size_t k_MaxRetainedArenaBytes = size_t{8} * 1024 * 1024;
     for (const auto& p : parsed)
     {
-        if (!p.module.m_Arena)
+        if (!p.m_Module.m_Arena)
         {
             continue;
         }
-        const auto& retained = program.m_Units[p.unit_index]->m_Module.m_RetainedArenas;
-        size_t retainedBytes = p.module.m_Arena->AllocatedBytes();
+        const auto& retained = program.m_Units[p.m_UnitIndex]->m_Module.m_RetainedArenas;
+        size_t retainedBytes = p.m_Module.m_Arena->AllocatedBytes();
         for (const auto& a : retained)
         {
             if (a)
@@ -616,9 +616,9 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
     // Step 8: Commit!
     for (auto& p : parsed)
     {
-        if (p.module.m_Arena)
+        if (p.m_Module.m_Arena)
         {
-            program.m_Units[p.unit_index]->m_Module.m_RetainedArenas.push_back(std::move(p.module.m_Arena));
+            program.m_Units[p.m_UnitIndex]->m_Module.m_RetainedArenas.push_back(std::move(p.m_Module.m_Arena));
         }
     }
     program.m_PhasesComplete = true;

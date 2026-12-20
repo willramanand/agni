@@ -12,12 +12,12 @@
 
 namespace Agni::x64 {
 
-using lowering::Attribute;
-using lowering::Attributes;
-using lowering::Callee;
-using lowering::IrType;
-using lowering::IrTypeNode;
-using lowering::IrTypes;
+using Lowering::Attribute;
+using Lowering::Attributes;
+using Lowering::Callee;
+using Lowering::IrType;
+using Lowering::IrTypeNode;
+using Lowering::IrTypes;
 
 namespace {
 std::expected<void, std::string> CheckParamAttrs(const Attributes& attrs) {

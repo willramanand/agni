@@ -16,7 +16,7 @@
 #include "model/StorageLayout.hpp"
 #include "model/Type.hpp"
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 
 std::optional<IrType> IrShape(IrTypes& types, const Type& t,
                               const NamedShape& named, bool sized_only) {
@@ -110,12 +110,12 @@ std::optional<IrType> UnionBody(IrTypes& types, const Structure& structure,
       return std::nullopt;
     }
     members.push_back(*value);
-    sizes.push_back(layout::FieldAligned(
+    sizes.push_back(Layout::FieldAligned(
         {member_size, member_align},
-        layout::RecordAlignment(member.m_Annotations)));
+        Layout::RecordAlignment(member.m_Annotations)));
   }
-  const auto whole = layout::Aligned(
-      layout::UnionOf(sizes), layout::RecordAlignment(structure.m_Annotations));
+  const auto whole = Layout::Aligned(
+      Layout::UnionOf(sizes), Layout::RecordAlignment(structure.m_Annotations));
   std::vector<IrType> fields;
   if (whole.m_Size > 0) {
     const uint64_t head = std::min<uint64_t>(whole.m_Align, 16);
@@ -174,7 +174,7 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
       if (found->second->m_Distinct) {
         return field(found->second->m_Fields[0].m_Type);  // H3.1c: T's own shape
       }
-      if (layout::HasBitfields(*found->second)) {
+      if (Layout::HasBitfields(*found->second)) {
         // H3.3a slice 1: a bitfield record is its engine bytes `[size x i8]` +
         // an alignment marker (field access lands in slice 2, E0901 until
         // then).
@@ -190,13 +190,13 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
           if (types.has_error()) {
             return std::nullopt;
           }
-          own.push_back(layout::FieldLayout(
+          own.push_back(Layout::FieldLayout(
               {member_size, member_align},
               *found->second, member, *program.m_Target));
         }
-        const auto whole = layout::Aligned(
-            layout::CStructPlaces(*found->second, own, *program.m_Target).whole,
-            layout::RecordAlignment(found->second->m_Annotations));
+        const auto whole = Layout::Aligned(
+            Layout::CStructPlaces(*found->second, own, *program.m_Target).whole,
+            Layout::RecordAlignment(found->second->m_Annotations));
         // Integer head + byte tail like union_body, so by-value copies have
         // leaves.
         std::vector<IrType> bytes;
@@ -212,13 +212,13 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
       }
       std::vector<IrType> fields;
       fields.reserve(found->second->m_Fields.size());
-      const auto cap = layout::PackedCap(found->second->m_Annotations);
+      const auto cap = Layout::PackedCap(found->second->m_Annotations);
       for (const auto& member : found->second->m_Fields) {
         auto value = field(member.m_Type);
         if (!value) {
           return std::nullopt;
         }
-        // H3.1b2: a field `@layout::align(N)` above its natural alignment puts
+        // H3.1b2: a field `@Layout::align(N)` above its natural alignment puts
         // a zero-byte marker right before it, so LLVM places it at the next
         // multiple of N; IrTypes::physical maps field numbers past the markers
         // (D698).
@@ -228,7 +228,7 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
         }
         // H3.2b: the engine's per-target rule (src/ir/record_layout.h
         // FieldAlignment, L13).
-        const auto want = layout::FieldAlignment(natural, *found->second,
+        const auto want = Layout::FieldAlignment(natural, *found->second,
                                                  member, *program.m_Target);
         if (cap != 0 && natural > cap) {
           // H3.2a (D708): a field above the pack cap becomes a `[S x i8]`
@@ -253,7 +253,7 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
       // H3.1b: an alignment above the natural one ends the body with a
       // zero-byte marker (src/ir/record_layout.h); at or below it (L2) the body
       // is today's, no IR change.
-      const auto raise = layout::RecordAlignment(found->second->m_Annotations);
+      const auto raise = Layout::RecordAlignment(found->second->m_Annotations);
       const auto current_align = types.alignment(types.literal(fields, false));
       if (types.has_error()) {
         return std::nullopt;
@@ -302,4 +302,4 @@ std::optional<uint64_t> FieldOffset(IrTypes& types, IrType shape,
   return offset;
 }
 
-}  // namespace Agni::lowering
+}  // namespace Agni::Lowering

@@ -10,45 +10,41 @@
 #include "sema/types/Resolve.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Unit;
 struct GenericParam;
 struct Type;
 struct Source;
-const GenericParam* ConstParameter(const Program& program,
-                                   std::string_view name);
-std::optional<Wide> FindCheckedIntConstant(Program& program, Unit& unit,
-                                           const std::string& name, Span span,
-                                           const LocalNames* locals,
-                                           const char* context,
-                                           bool require_found);
+auto ConstParameter(const Program& program, std::string_view name) -> const GenericParam*;
+auto FindCheckedIntConstant(Program& program, Unit& unit, const std::string& name, Span span, const LocalNames* locals,
+                            const char* context, bool requireFound) -> std::optional<Wide>;
 
 // A top-level fold isolates the placeholder flag from enclosing work, even
 // when the entire expression is a single unresolved parameter.
-class PlaceholderScope {
- public:
-  PlaceholderScope();
-  ~PlaceholderScope();
-  PlaceholderScope(const PlaceholderScope&) = delete;
-  PlaceholderScope& operator=(const PlaceholderScope&) = delete;
+class PlaceholderScope
+{
+public:
+    PlaceholderScope();
+    ~PlaceholderScope();
+    PlaceholderScope(const PlaceholderScope&) = delete;
+    auto operator=(const PlaceholderScope&) -> PlaceholderScope& = delete;
 
- private:
-  bool saved_;
+private:
+    bool m_Saved;
 };
-struct LengthFold {
-  Wide value = 0;
-  E expr;
+struct LengthFold
+{
+    Wide m_Value = 0;
+    E m_Expr;
 };
 
-LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
-                          const LocalNames* locals);
-Wide FoldLengthValue(Program& program, Unit& unit, const Expr& e,
-                     const LocalNames* locals);
-uint64_t FoldLength(Program& program, Unit& unit, const Expr& e,
-                    const LocalNames* locals);
-Type ResolveArrayType(Program& program, Unit& unit, Type element,
-                      const Expr& length_expr, const LocalNames* locals);
+auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalNames* locals) -> LengthFold;
+auto FoldLengthValue(Program& program, Unit& unit, const Expr& e, const LocalNames* locals) -> Wide;
+auto FoldLength(Program& program, Unit& unit, const Expr& e, const LocalNames* locals) -> uint64_t;
+auto ResolveArrayType(Program& program, Unit& unit, Type element, const Expr& lengthExpr, const LocalNames* locals)
+    -> Type;
 
-}  // namespace Agni
+} // namespace Agni

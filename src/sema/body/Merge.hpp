@@ -8,29 +8,29 @@
 #include "sema/body/InstanceRequest.hpp"
 #include "sema/body/Result.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 
-struct BodyMergeStats {
-  size_t tasks_merged = 0;
-  size_t stopped_count = 0;
-  size_t symbol_overflow_count = 0;
-  size_t diagnostics_merged = 0;
-  size_t warnings_merged = 0;
-  size_t unique_instances_committed = 0;
-  size_t duplicate_instances_deduped = 0;
-  size_t closures_committed = 0;
-  size_t async_polls_committed = 0;
-  size_t effects_merged = 0;
-  BodyTelemetry telemetry{};
+struct BodyMergeStats
+{
+    size_t m_TasksMerged = 0;
+    size_t m_StoppedCount = 0;
+    size_t m_SymbolOverflowCount = 0;
+    size_t m_DiagnosticsMerged = 0;
+    size_t m_WarningsMerged = 0;
+    size_t m_UniqueInstancesCommitted = 0;
+    size_t m_DuplicateInstancesDeduped = 0;
+    size_t m_ClosuresCommitted = 0;
+    size_t m_AsyncPollsCommitted = 0;
+    size_t m_EffectsMerged = 0;
+    BodyTelemetry m_Telemetry{};
 };
 
-BodyMergeStats MergeBodyResults(
+auto MergeBodyResults(
     Program& program, std::vector<BodyResult>& results,
-    const std::function<void(const BodyResult&,
-                             const DeferredInstanceRequest&)>&
-        on_unique_instance = {},
-    const std::function<void(const BodyResult&)>& on_unit_effects = {});
+    const std::function<void(const BodyResult&, const DeferredInstanceRequest&)>& onUniqueInstance = {},
+    const std::function<void(const BodyResult&)>& onUnitEffects = {}) -> BodyMergeStats;
 
-}  // namespace Agni
+} // namespace Agni

@@ -17,12 +17,12 @@ namespace Agni {
 // and ABI alignment (one datalayout family, tests/layout_probe.cpp). Empty when
 // the type is not laid out yet: a generic parameter (lowering answers per
 // instance), void, an unsized array or an unknown name.
-std::optional<lowering::IrType> CheckedIrShape(lowering::IrTypes& types,
+std::optional<Lowering::IrType> CheckedIrShape(Lowering::IrTypes& types,
                                                const Program& program,
                                                const Type& t,
                                                std::set<std::string>& open) {
-  const lowering::NamedShape named =
-      [&](const Type& user) -> std::optional<lowering::IrType> {
+  const Lowering::NamedShape named =
+      [&](const Type& user) -> std::optional<Lowering::IrType> {
     if (user.m_Name == "void") {
       return std::nullopt;
     }
@@ -32,13 +32,13 @@ std::optional<lowering::IrType> CheckedIrShape(lowering::IrTypes& types,
                             // declared
     }
     auto body =
-        lowering::NamedBody(types, program, name, [&](const Type& field) {
+        Lowering::NamedBody(types, program, name, [&](const Type& field) {
           return CheckedIrShape(types, program, field, open);
         });
     open.erase(name);
     return body;
   };
-  return lowering::IrShape(types, t, named, true);
+  return Lowering::IrShape(types, t, named, true);
 }
 
 }  // namespace Agni

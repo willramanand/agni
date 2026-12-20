@@ -10,7 +10,7 @@
 
 namespace Agni {
 
-namespace layout {
+namespace Layout {
 // Struct layout arithmetic, saturating just above the storage limit (no
 // overflow).
 inline constexpr uint64_t kSaturatedSize = k_StorageLimit + 1;
@@ -88,7 +88,7 @@ StorageLayout LayoutWith(const Type& type, const Nominal& nominal) {
       nominal);
 }
 
-}  // namespace layout
+}  // namespace Layout
 
 }  // namespace Agni
 

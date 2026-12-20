@@ -25,17 +25,17 @@ namespace Agni
 {
 namespace
 {
-using testing::Require;
+using Testing::Require;
 void TestConstantClaims()
 {
     const auto k_Conflict =
-        testing::CheckModule("interface I {const N:u32;} interface J {const N:u32;} struct S impl I,J "
+        Testing::CheckModule("interface I {const N:u32;} interface J {const N:u32;} struct S impl I,J "
                              "{a:u32;} const S.N:u32=1;",
                              true);
     const auto& error = k_Conflict.m_Units.front()->m_Source->m_Diagnostics.front();
     Require(error.m_Code == "E0416" && error.m_Message.find("declared by both I and J") != std::string::npos,
             "one constant served two interfaces");
-    auto program = testing::CheckModule("interface I {const N:u32;} interface J {const M:u32;} struct S impl I,J "
+    auto program = Testing::CheckModule("interface I {const N:u32;} interface J {const M:u32;} struct S impl I,J "
                                         "{a:u32;} const S.N:u32=1; const S.M:u32=2;");
     auto& unit = *program.m_Units.front();
     Require(program.m_AssociatedConsts.size() == 2, "lost a distinct association");
@@ -48,15 +48,15 @@ void TestConstantClaims()
     AssociatedConstants claims;
     ClearThreadBail();
     claims.Check(program, unit, &unit, interface, "S", "test.S", "test", {1, 2});
-    const bool failed = HasThreadBail();
+    const bool k_Failed = HasThreadBail();
     ClearThreadBail();
-    Require(failed && unit.m_Source->m_Diagnostics.at(0).m_Code == "E0901" && !constant.m_Resolved &&
+    Require(k_Failed && unit.m_Source->m_Diagnostics.at(0).m_Code == "E0901" && !constant.m_Resolved &&
                 program.m_TypeParameters == &k_Outer,
             "failed constant resolution leaked declaration scope");
 }
 void TestOperationReadiness()
 {
-    auto program = testing::CheckModule("fn work(){}");
+    auto program = Testing::CheckModule("fn work(){}");
     auto& unit = *program.m_Units.front();
     auto& function = unit.m_Module.m_Functions.front();
     function.m_AsyncFunction = true;
@@ -67,18 +67,18 @@ void TestOperationReadiness()
     Require(types.empty() && !function.m_AsyncOp, "unprepared declaration created an operation");
     Source source;
     BodyCheckContext context;
-    context.program = &program;
-    context.unit = &unit;
-    context.task_source = &source;
+    context.m_Program = &program;
+    context.m_Unit = &unit;
+    context.m_TaskSource = &source;
     ClearThreadBail();
     {
         const ScopedWorkerContext k_Worker(context);
         EnsureAsyncOperation(program, unit, source, function);
     }
-    const bool deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
+    const bool k_Deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
     ClearThreadBail();
-    Require(deferred && context.defer_non_instance && !function.m_AsyncOp && program.m_Structures->size() == k_Count &&
-                source.m_Diagnostics.empty(),
+    Require(k_Deferred && context.m_DeferNonInstance && !function.m_AsyncOp &&
+                program.m_Structures->size() == k_Count && source.m_Diagnostics.empty(),
             "speculative operation miss mutated canonical state");
     auto& ready = unit.m_Module.m_Structures.emplace_back();
     ready.m_Type = Type{"test.work$op"};

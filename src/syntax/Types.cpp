@@ -322,7 +322,7 @@ auto Parser::ParseGenericParams() -> std::vector<GenericParam>
                         }
                         if (k_Src.m_Text != "self")
                         {
-                            FailRule(diagnostic_rules::borrow_invalid_input, k_Src.m_Span,
+                            FailRule(DiagnosticRules::borrow_invalid_input, k_Src.m_Span,
                                      "a callable bound 'from' clause only names `self`", "declare-source",
                                      "Write `from self` to tie the returned borrow to the "
                                      "callable.");
@@ -1174,7 +1174,7 @@ void Parser::ParseSignature(Function& f)
                     }
                     if (k_Src.m_Text != "self")
                     {
-                        FailRule(diagnostic_rules::borrow_invalid_input, k_Src.m_Span,
+                        FailRule(DiagnosticRules::borrow_invalid_input, k_Src.m_Span,
                                  "a callable bound 'from' clause only names `self`", "declare-source",
                                  "Write `from self` to tie the returned borrow to the "
                                  "callable.");
@@ -1378,7 +1378,7 @@ void Parser::ParseSignature(Function& f)
             }
             if (!f.m_BorrowFromFields.empty() || At("."))
             {
-                FailRule(diagnostic_rules::borrow_mixed_source_path, f.m_Span,
+                FailRule(DiagnosticRules::borrow_mixed_source_path, f.m_Span,
                          "a 'from' field path requires a single source", "declare-source",
                          "Name one field path or list whole borrowed inputs.", f.m_BorrowFrom);
                 return;

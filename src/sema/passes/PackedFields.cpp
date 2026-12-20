@@ -18,7 +18,7 @@ void CheckPackedFields(Unit& unit, DeclarationRecovery& recovery)
 {
     for (auto& structure : unit.m_Module.m_Structures)
     {
-        if (structure.m_CUnion || layout::PackedCap(structure.m_Annotations) == 0)
+        if (structure.m_CUnion || Layout::PackedCap(structure.m_Annotations) == 0)
         {
             continue;
         }
@@ -37,12 +37,12 @@ void CheckPackedFields(Unit& unit, DeclarationRecovery& recovery)
                            {
                                if (field.m_Type.NeedsCleanup())
                                {
-                                   return FailNonThrowing(
-                                       *unit.m_Source, "E0833",
-                                       "packed field '" + field.m_Name + "' has type " + DisplayType(field.m_Type) +
-                                           ", which needs cleanup (packed fields are cleanup-free); "
-                                           "keep owning values outside the packed record",
-                                       field.m_Span);
+                                   return FailNonThrowing(*unit.m_Source, "E0833",
+                                                          "packed field '" + field.m_Name + "' has type " +
+                                                              DisplayType(field.m_Type) +
+                                                              ", which needs cleanup (packed fields are cleanup-free); "
+                                                              "keep owning values outside the packed record",
+                                                          field.m_Span);
                                }
                            }
                            return SemaBailKind::None;

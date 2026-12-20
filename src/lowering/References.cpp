@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 // Base pointer and element count of an array place or of a slice's referent: the array itself
 // when sized, else its first element.
 std::pair<Addr, Value> Backend::array_storage(const Expr& base) {
@@ -349,4 +349,4 @@ void Backend::record_error_trace(uint32_t kind, size_t offset) {
              fn.integer(types.i32(), std::to_string(line)),
              fn.integer(types.i32(), std::to_string(column))});
 }
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

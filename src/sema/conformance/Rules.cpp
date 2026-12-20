@@ -24,11 +24,12 @@ namespace Agni
 {
 
 auto MissingRequirementDiagnostic(const Source& source, const Interface& interface, const std::string& owner,
-                                  MissingRequirement::Kind kind, const std::string& name, std::string message,
+                                  MissingRequirement::Kind kind, const std::string& name, const std::string& message,
                                   Span span) -> Diagnostic
 {
-    return diagnostic_rules::with_subject(source, "E0412", std::move(message), span,
-                                          MissingRequirement{kind, interface.m_ModuleName, interface.m_Name, owner, name});
+    return DiagnosticRules::with_subject(
+        source, "E0412", std::move(message), span,
+        MissingRequirement{kind, interface.m_ModuleName, interface.m_Name, owner, name});
 }
 // DF.3b (D124): a plain `type X;` is owned in every conformance (generic bodies
 // store `T.X` freely); only `ref type X;` admits a borrowed type (reference,
@@ -47,9 +48,9 @@ auto CheckAssociatedOwnership(Source& source, const Interface& interface, const 
             message += ";`), so it cannot be borrowed; declare `ref type ";
             message += name;
             message += ";` in the interface";
-            auto d = diagnostic_rules::error(
-                source, diagnostic_rules::borrow_associated_type, span, std::move(message),
-                "define-associated-type", "Use an owned type or declare a `ref type` in the interface.");
+            auto d = DiagnosticRules::error(source, DiagnosticRules::borrow_associated_type, span, std::move(message),
+                                            "define-associated-type",
+                                            "Use an owned type or declare a `ref type` in the interface.");
             d.m_Facts->m_Place = name;
             return RecordStop(source, std::move(d));
         }
@@ -60,15 +61,15 @@ auto CheckAssociatedOwnership(Source& source, const Interface& interface, const 
 // record them per template parameter; interface bounds only (a marker / closure
 // condition is E0901).
 auto RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>& statementGenerics,
-                        const Interface* interface, const std::string& key,
-                        const std::string& arguments) -> SemaBailKind
+                        const Interface* interface, const std::string& key, const std::string& arguments)
+    -> SemaBailKind
 {
-    const std::pair<const Interface*, std::string> slot{interface, key};
+    const std::pair<const Interface*, std::string> k_Slot{interface, key};
     if (statementGenerics.empty())
     {
         return SemaBailKind::None;
     }
-    ResolveBounds(program, unit, statementGenerics, BoundSite::kType);
+    ResolveBounds(program, unit, statementGenerics, BoundSite::Type);
     Program::ConformanceConditions conditions;
     conditions.reserve(statementGenerics.size());
     for (const auto& p : statementGenerics)
@@ -89,7 +90,7 @@ auto RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>&
         }
         conditions.push_back(std::move(bounds));
     }
-    program.m_ConformanceConditions[slot][arguments] = std::move(conditions);
+    program.m_ConformanceConditions[k_Slot][arguments] = std::move(conditions);
     return SemaBailKind::None;
 }
 // R5c.1 slice 2 review: a bounded member `fn Owner<T: B>.m` answers only
@@ -126,11 +127,11 @@ auto CheckRequirementBounds(Source& source, const std::string& path, const Funct
             }
         }
         const auto& param = f.m_Generics[i];
-        const auto count = param.m_Interfaces.size();
-        added = std::min(count, added);
+        const auto k_Count = param.m_Interfaces.size();
+        added = std::min(k_Count, added);
         // Order supplies only the default Eq. Match the arguments of every member
         // requirement against those of the same resolved interface in the head.
-        for (size_t j = count - added; covered && j < count; ++j)
+        for (size_t j = k_Count - added; covered && j < k_Count; ++j)
         {
             covered = false;
             for (size_t k = 0; condition && k < condition->m_Interfaces.size(); ++k)
@@ -147,13 +148,13 @@ auto CheckRequirementBounds(Source& source, const std::string& path, const Funct
         {
             continue;
         }
-        const auto dot = f.m_Name.rfind('.');
+        const auto k_Dot = f.m_Name.rfind('.');
         std::string message = "a bounded member cannot implement ";
         message += path;
         message += '.';
-        message += f.m_Name.substr(dot + 1);
+        message += f.m_Name.substr(k_Dot + 1);
         message += " for every instance; make the conformance conditional: `";
-        message += f.m_Name.substr(0, dot);
+        message += f.m_Name.substr(0, k_Dot);
         message += '<';
         for (size_t k = 0; k < f.m_OwnerBounds.size(); ++k)
         {
@@ -176,8 +177,8 @@ auto CheckRequirementBounds(Source& source, const std::string& path, const Funct
 // `fails` (it may trap like built-in arithmetic); E0413 with that reason
 // instead of the bare signature mismatch. `async` fns are not parsed yet (E0901
 // at the declaration).
-auto CheckOperatorResult(const Program& program, Source& source, const Interface& interface,
-                         const Function& f) -> SemaBailKind
+auto CheckOperatorResult(const Program& program, Source& source, const Interface& interface, const Function& f)
+    -> SemaBailKind
 {
     if (f.m_Result.m_Form == Type::Form::Result && program.OperatorRole(&interface) != LangItem::Count)
     {

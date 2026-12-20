@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 namespace {
 Attributes layout_attributes(std::vector<Attribute> kinds, const StorageLayout& layout) {
     Attributes attributes{std::move(kinds)};
@@ -809,4 +809,4 @@ void Backend::emit_entry_point() {
         }
     }
 }
-} // namespace Agni::lowering
+} // namespace Agni::Lowering

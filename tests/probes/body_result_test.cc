@@ -86,18 +86,18 @@ std::string SnapshotState(
     const std::vector<std::pair<size_t, std::string>>& instances,
     const std::vector<std::string>& effects) {
   std::string out;
-  out += "stats=" + std::to_string(stats.tasks_merged) + "," +
-         std::to_string(stats.stopped_count) + "," +
-         std::to_string(stats.diagnostics_merged) + "," +
-         std::to_string(stats.warnings_merged) + "," +
-         std::to_string(stats.unique_instances_committed) + "," +
-         std::to_string(stats.duplicate_instances_deduped) + "," +
-         std::to_string(stats.closures_committed) + "," +
-         std::to_string(stats.async_polls_committed) + "," +
-         std::to_string(stats.effects_merged) + "," +
-         std::to_string(stats.telemetry.bodies_checked) + "," +
-         std::to_string(stats.telemetry.borrow_runs) + "," +
-         std::to_string(stats.telemetry.borrow_work) + "\n";
+  out += "stats=" + std::to_string(stats.m_TasksMerged) + "," +
+         std::to_string(stats.m_StoppedCount) + "," +
+         std::to_string(stats.m_DiagnosticsMerged) + "," +
+         std::to_string(stats.m_WarningsMerged) + "," +
+         std::to_string(stats.m_UniqueInstancesCommitted) + "," +
+         std::to_string(stats.m_DuplicateInstancesDeduped) + "," +
+         std::to_string(stats.m_ClosuresCommitted) + "," +
+         std::to_string(stats.m_AsyncPollsCommitted) + "," +
+         std::to_string(stats.m_EffectsMerged) + "," +
+         std::to_string(stats.m_Telemetry.m_BodiesChecked) + "," +
+         std::to_string(stats.m_Telemetry.m_BorrowRuns) + "," +
+         std::to_string(stats.m_Telemetry.m_BorrowWork) + "\n";
 
   for (size_t ui = 0; ui < p.m_Units.size(); ++ui) {
     const auto& u = *p.m_Units[ui];
@@ -160,13 +160,13 @@ void RunParityCheck(size_t jobs, std::string& out_serialized) {
 
   Require(!keys.empty(), "expected planned body tasks");
   for (size_t i = 0; i < keys.size(); ++i) {
-    Require(keys[i].unit_index != 1, "snapshot_hydrated unit must be excluded");
+    Require(keys[i].m_UnitIndex != 1, "snapshot_hydrated unit must be excluded");
     if (i > 0) {
       Require(keys[i - 1] < keys[i],
               "plan_body_tasks keys must be strictly ordered");
-      Require(static_cast<int64_t>(keys[i - 1].base_symbol) +
-                      keys[i - 1].symbol_stride <=
-                  keys[i].base_symbol,
+      Require(static_cast<int64_t>(keys[i - 1].m_BaseSymbol) +
+                      keys[i - 1].m_SymbolStride <=
+                  keys[i].m_BaseSymbol,
               "symbol intervals overlap");
     }
   }
@@ -181,80 +181,80 @@ void RunParityCheck(size_t jobs, std::string& out_serialized) {
         // Reversed sleep jitter so later tasks often finish earlier under
         // parallel pool.
         const size_t delay_ms =
-            (keys.size() - (br.key.unit_index * 3 + br.key.decl_index)) % 5;
+            (keys.size() - (br.m_Key.m_UnitIndex * 3 + br.m_Key.m_DeclIndex)) % 5;
         if (jobs > 1 && delay_ms > 0) {
           std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
         }
         const int32_t s0 = br.AllocSymbol();
         const int32_t s1 = br.AllocSymbol();
-        Require(s0 == br.key.base_symbol && s1 == br.key.base_symbol + 1,
+        Require(s0 == br.m_Key.m_BaseSymbol && s1 == br.m_Key.m_BaseSymbol + 1,
                 "unexpected local symbol assignment");
-        Require(!br.symbol_budget_exhausted,
+        Require(!br.m_SymbolBudgetExhausted,
                 "symbol budget should not exhaust on 2 allocs");
 
-        br.telemetry.bodies_checked = 1;
-        br.telemetry.borrow_runs = 1;
-        br.telemetry.borrow_work = 10 + br.key.unit_index + br.key.decl_index;
+        br.m_Telemetry.m_BodiesChecked = 1;
+        br.m_Telemetry.m_BorrowRuns = 1;
+        br.m_Telemetry.m_BorrowWork = 10 + br.m_Key.m_UnitIndex + br.m_Key.m_DeclIndex;
 
         br.RecordDiagnostic(Diagnostic{
             "E0301",
-            "diag_" + std::to_string(br.key.unit_index) + "_" +
-                std::to_string(br.key.decl_index) + "_" +
-                (br.key.is_synthesized ? "s" : "f"),
+            "diag_" + std::to_string(br.m_Key.m_UnitIndex) + "_" +
+                std::to_string(br.m_Key.m_DeclIndex) + "_" +
+                (br.m_Key.m_IsSynthesized ? "s" : "f"),
             Span{0, 1},
             {},
         });
-        if (br.key.decl_index % 2 == 0) {
+        if (br.m_Key.m_DeclIndex % 2 == 0) {
           br.RecordWarning(Diagnostic{"W0001", "warn", Span{0, 1}, {}});
         }
 
         // Intentional canonical instance collision across workers (dedup winner
         // = earliest task).
         DeferredInstanceRequest req;
-        req.kind = DeferredInstanceRequest::Kind::kResultShape;
-        req.canonical_key =
+        req.m_Kind = DeferredInstanceRequest::Kind::ResultShape;
+        req.m_CanonicalKey =
             "Res<shared_" +
-            std::to_string((br.key.unit_index + br.key.decl_index) % 3) + ">";
+            std::to_string((br.m_Key.m_UnitIndex + br.m_Key.m_DeclIndex) % 3) + ">";
         br.RecordInstance(std::move(req));
 
         auto env = std::make_unique<Structure>();
-        env->m_Name = "Closure_" + std::to_string(br.key.unit_index) + "_" +
-                    std::to_string(br.key.decl_index);
-        br.closure_environments.push_back(std::move(env));
+        env->m_Name = "Closure_" + std::to_string(br.m_Key.m_UnitIndex) + "_" +
+                    std::to_string(br.m_Key.m_DeclIndex);
+        br.m_ClosureEnvironments.push_back(std::move(env));
 
         BodyLocalLoans loans;
-        loans.replaces_parameters = {(br.key.decl_index % 2) == 0, false};
-        loans.borrow_work = br.telemetry.borrow_work;
-        br.loans = std::move(loans);
+        loans.m_ReplacesParameters = {(br.m_Key.m_DeclIndex % 2) == 0, false};
+        loans.m_BorrowWork = br.m_Telemetry.m_BorrowWork;
+        br.m_Loans = std::move(loans);
 
         br.RecordEffect(RecordedEffect{
             SummaryEffect::Tuple,
-            "u" + std::to_string(br.key.unit_index),
-            "m" + std::to_string(br.key.decl_index),
+            "u" + std::to_string(br.m_Key.m_UnitIndex),
+            "m" + std::to_string(br.m_Key.m_DeclIndex),
             {"a"},
         });
 
-        if (!br.key.is_synthesized && br.key.unit_index == 2 &&
-            br.key.decl_index == 2) {
+        if (!br.m_Key.m_IsSynthesized && br.m_Key.m_UnitIndex == 2 &&
+            br.m_Key.m_DeclIndex == 2) {
           SetThreadBail(ThreadBailKind::Stop);
           return;
         }
       },
       &raw_results,
       [&](const BodyResult& br, const DeferredInstanceRequest& req) {
-        committed_instances.emplace_back(br.key.unit_index, req.canonical_key);
+        committed_instances.emplace_back(br.m_Key.m_UnitIndex, req.m_CanonicalKey);
       },
       [&](const BodyResult& br) {
-        for (const auto& fx : br.effects) {
+        for (const auto& fx : br.m_Effects) {
           merged_effects.push_back(fx.m_Primary + ":" + fx.m_Member);
         }
       });
 
   Require(raw_results.size() == keys.size(), "missing results");
-  Require(stats.stopped_count == 1, "expected exactly 1 stopped task");
-  Require(stats.unique_instances_committed == 3,
+  Require(stats.m_StoppedCount == 1, "expected exactly 1 stopped task");
+  Require(stats.m_UniqueInstancesCommitted == 3,
           "expected 3 unique canonical instances");
-  Require(stats.duplicate_instances_deduped == keys.size() - 3,
+  Require(stats.m_DuplicateInstancesDeduped == keys.size() - 3,
           "expected remaining deduped");
   out_serialized =
       SnapshotState(fix.program, stats, committed_instances, merged_effects);
@@ -270,20 +270,20 @@ static int RunProbe() {
     r.ResetFor(BodyTaskKey{0, 0, false, 500, 2});
     Require(r.AllocSymbol() == 500, "first alloc mismatch");
     Require(r.AllocSymbol() == 501, "second alloc mismatch");
-    Require(!r.symbol_budget_exhausted, "premature overflow");
+    Require(!r.m_SymbolBudgetExhausted, "premature overflow");
     Require(r.AllocSymbol() == -1, "overflow did not clamp");
-    Require(r.symbol_budget_exhausted, "overflow flag not set");
+    Require(r.m_SymbolBudgetExhausted, "overflow flag not set");
 
     BodyResult hi;
     hi.ResetFor(BodyTaskKey{0, 0, false, INT32_MAX - 1, 1000});
     Require(hi.AllocSymbol() == INT32_MAX - 1, "INT32_MAX-1 alloc failed");
-    Require(!hi.symbol_budget_exhausted, "premature overflow near INT32_MAX");
+    Require(!hi.m_SymbolBudgetExhausted, "premature overflow near INT32_MAX");
     Require(hi.AllocSymbol() == -1, "INT32_MAX cap did not stop safely");
-    Require(hi.symbol_budget_exhausted, "INT32_MAX overflow flag not set");
+    Require(hi.m_SymbolBudgetExhausted, "INT32_MAX overflow flag not set");
 
     BodyResult neg;
     neg.ResetFor(BodyTaskKey{0, 0, false, -5, 10});
-    Require(neg.AllocSymbol() == -1 && neg.symbol_budget_exhausted,
+    Require(neg.AllocSymbol() == -1 && neg.m_SymbolBudgetExhausted,
             "negative base must fail");
   }
 
@@ -296,7 +296,7 @@ static int RunProbe() {
     Require(shrunk_res.has_value(), "PlanBodyTasks tight range failed");
     const auto& shrunk = *shrunk_res;
     Require(shrunk.size() == 4, "tight range must not silently drop tasks");
-    Require(shrunk[0].symbol_stride == 2,
+    Require(shrunk[0].m_SymbolStride == 2,
             "expected dynamically shrunk stride=2");
     const auto bad_arg = PlanBodyTasks(tight_fix.program, {0}, -1, 64, false);
     Require(!bad_arg.has_value(),
@@ -337,24 +337,24 @@ static int RunProbe() {
   const BodyMergeStats bail_stats = RunParallelBodyChecks(
       err_fix.program, err_keys, ReadBodyWorkerPolicy(4),
       [](BodyResult& br) {
-        if (br.key.decl_index == 0) {
+        if (br.m_Key.m_DeclIndex == 0) {
           SetThreadBail(ThreadBailKind::Stop);
-        } else if (br.key.decl_index == 1) {
+        } else if (br.m_Key.m_DeclIndex == 1) {
           SetThreadBail(ThreadBailKind::Deferred);
-        } else if (br.key.decl_index == 2) {
+        } else if (br.m_Key.m_DeclIndex == 2) {
           SetThreadBail(ThreadBailKind::Cancelled);
         }
       },
       &bail_results);
   Require(CurrentThreadBail() == ThreadBailKind::None,
           "worker bail leaked onto caller thread");
-  Require(bail_stats.stopped_count == 2,
+  Require(bail_stats.m_StoppedCount == 2,
           "expected kStop and kCancelled tasks to record stopped");
   for (const auto& br : bail_results) {
-    if (br.key.decl_index == 0 || br.key.decl_index == 2) {
-      Require(br.stopped, "expected kStop/kCancelled task to record stopped");
-    } else if (br.key.decl_index == 1) {
-      Require(!br.stopped, "expected kDeferred task to stay non-stopped");
+    if (br.m_Key.m_DeclIndex == 0 || br.m_Key.m_DeclIndex == 2) {
+      Require(br.m_Stopped, "expected kStop/kCancelled task to record stopped");
+    } else if (br.m_Key.m_DeclIndex == 1) {
+      Require(!br.m_Stopped, "expected kDeferred task to stay non-stopped");
     }
   }
 

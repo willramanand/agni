@@ -17,98 +17,108 @@
 #include "sema/body/InstanceRequest.hpp"
 #include "sema/body/TaskPlan.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-struct BodyLocalLoans {
-  std::vector<bool> replaces_parameters;
-  ReceiverView inferred_receiver_view;
-  std::vector<ReplacementCall> replacement_calls;
-  uint64_t borrow_work = 0;
+struct BodyLocalLoans
+{
+    std::vector<bool> m_ReplacesParameters;
+    ReceiverView m_InferredReceiverView;
+    std::vector<ReplacementCall> m_ReplacementCalls;
+    uint64_t m_BorrowWork = 0;
 };
 
-struct BodyTelemetry {
-  size_t bodies_checked = 0;
-  size_t borrow_runs = 0;
-  uint64_t borrow_work = 0;
-  size_t instances_requested = 0;
+struct BodyTelemetry
+{
+    size_t m_BodiesChecked = 0;
+    size_t m_BorrowRuns = 0;
+    uint64_t m_BorrowWork = 0;
+    size_t m_InstancesRequested = 0;
 };
 
 // Worker-local accumulator for one function / synthesized method body check.
-struct BodyResult {
-  BodyTaskKey key{};
-  int32_t next_local_symbol = 0;
-  bool symbol_budget_exhausted = false;
-  bool stopped = false;
+struct BodyResult
+{
+    BodyTaskKey m_Key{};
+    int32_t m_NextLocalSymbol = 0;
+    bool m_SymbolBudgetExhausted = false;
+    bool m_Stopped = false;
 
-  std::vector<Diagnostic> diagnostics;
-  std::vector<Diagnostic> warnings;
-  std::optional<BodyLocalLoans> loans;
+    std::vector<Diagnostic> m_Diagnostics;
+    std::vector<Diagnostic> m_Warnings;
+    std::optional<BodyLocalLoans> m_Loans;
 
-  std::vector<DeferredInstanceRequest> instance_requests;
-  std::vector<std::unique_ptr<Structure>> closure_environments;
-  std::vector<std::unique_ptr<Function>> async_polls;
-  std::vector<ProgramConstForReq> const_for_reqs;
-  std::vector<ProgramGenericCallEdge> generic_edges;
-  std::vector<ProgramStaticAssertReq> static_assert_reqs;
+    std::vector<DeferredInstanceRequest> m_InstanceRequests;
+    std::vector<std::unique_ptr<Structure>> m_ClosureEnvironments;
+    std::vector<std::unique_ptr<Function>> m_AsyncPolls;
+    std::vector<ProgramConstForReq> m_ConstForReqs;
+    std::vector<ProgramGenericCallEdge> m_GenericEdges;
+    std::vector<ProgramStaticAssertReq> m_StaticAssertReqs;
 
-  std::vector<RecordedEffect> effects;
-  std::vector<SurfaceDependency> surface_deps;
-  BodyTelemetry telemetry{};
+    std::vector<RecordedEffect> m_Effects;
+    std::vector<SurfaceDependency> m_SurfaceDeps;
+    BodyTelemetry m_Telemetry{};
 
-  void ResetFor(const BodyTaskKey& task_key) {
-    key = task_key;
-    next_local_symbol = task_key.base_symbol;
-    symbol_budget_exhausted = false;
-    stopped = false;
-    diagnostics.clear();
-    warnings.clear();
-    loans.reset();
-    instance_requests.clear();
-    closure_environments.clear();
-    async_polls.clear();
-    const_for_reqs.clear();
-    generic_edges.clear();
-    static_assert_reqs.clear();
-    effects.clear();
-    surface_deps.clear();
-    telemetry = {};
-  }
-
-  int32_t AllocSymbol() noexcept {
-    if (key.base_symbol < 0 || key.symbol_stride <= 0 ||
-        next_local_symbol < 0) {
-      symbol_budget_exhausted = true;
-      return -1;
+    void ResetFor(const BodyTaskKey& taskKey)
+    {
+        m_Key = taskKey;
+        m_NextLocalSymbol = taskKey.m_BaseSymbol;
+        m_SymbolBudgetExhausted = false;
+        m_Stopped = false;
+        m_Diagnostics.clear();
+        m_Warnings.clear();
+        m_Loans.reset();
+        m_InstanceRequests.clear();
+        m_ClosureEnvironments.clear();
+        m_AsyncPolls.clear();
+        m_ConstForReqs.clear();
+        m_GenericEdges.clear();
+        m_StaticAssertReqs.clear();
+        m_Effects.clear();
+        m_SurfaceDeps.clear();
+        m_Telemetry = {};
     }
-    const int64_t limit =
-        std::min<int64_t>(static_cast<int64_t>(INT32_MAX),
-                          static_cast<int64_t>(key.base_symbol) +
-                              static_cast<int64_t>(key.symbol_stride));
-    if (static_cast<int64_t>(next_local_symbol) >= limit) {
-      symbol_budget_exhausted = true;
-      return -1;
+
+    auto AllocSymbol() noexcept -> int32_t
+    {
+        if (m_Key.m_BaseSymbol < 0 || m_Key.m_SymbolStride <= 0 || m_NextLocalSymbol < 0)
+        {
+            m_SymbolBudgetExhausted = true;
+            return -1;
+        }
+        const int64_t k_Limit =
+            std::min<int64_t>(static_cast<int64_t>(INT32_MAX),
+                              static_cast<int64_t>(m_Key.m_BaseSymbol) + static_cast<int64_t>(m_Key.m_SymbolStride));
+        if (static_cast<int64_t>(m_NextLocalSymbol) >= k_Limit)
+        {
+            m_SymbolBudgetExhausted = true;
+            return -1;
+        }
+        return m_NextLocalSymbol++;
     }
-    return next_local_symbol++;
-  }
 
-  void RecordDiagnostic(Diagnostic diagnostic) {
-    diagnostic.m_Sequence = diagnostics.size() + 1;
-    diagnostics.push_back(std::move(diagnostic));
-  }
+    void RecordDiagnostic(Diagnostic diagnostic)
+    {
+        diagnostic.m_Sequence = m_Diagnostics.size() + 1;
+        m_Diagnostics.push_back(std::move(diagnostic));
+    }
 
-  void RecordWarning(Diagnostic warning) {
-    warning.m_Sequence = warnings.size() + 1;
-    warnings.push_back(std::move(warning));
-  }
+    void RecordWarning(Diagnostic warning)
+    {
+        warning.m_Sequence = m_Warnings.size() + 1;
+        m_Warnings.push_back(std::move(warning));
+    }
 
-  void RecordInstance(DeferredInstanceRequest req) {
-    ++telemetry.instances_requested;
-    instance_requests.push_back(std::move(req));
-  }
+    void RecordInstance(DeferredInstanceRequest req)
+    {
+        ++m_Telemetry.m_InstancesRequested;
+        m_InstanceRequests.push_back(std::move(req));
+    }
 
-  void RecordEffect(RecordedEffect effect) {
-    effects.push_back(std::move(effect));
-  }
+    void RecordEffect(RecordedEffect effect)
+    {
+        m_Effects.push_back(std::move(effect));
+    }
 };
 
-}  // namespace Agni
+} // namespace Agni

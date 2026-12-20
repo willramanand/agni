@@ -19,16 +19,16 @@
 
 namespace Agni::x64 {
 
-using lowering::Attributes;
-using lowering::Callee;
-using lowering::CastOp;
-using lowering::Init;
-using lowering::IrType;
-using lowering::IrTypeNode;
-using lowering::Parameter;
-using lowering::Ref;
-using lowering::StartupHooks;
-using lowering::ThreadLocal;
+using Lowering::Attributes;
+using Lowering::Callee;
+using Lowering::CastOp;
+using Lowering::Init;
+using Lowering::IrType;
+using Lowering::IrTypeNode;
+using Lowering::Parameter;
+using Lowering::Ref;
+using Lowering::StartupHooks;
+using Lowering::ThreadLocal;
 
 void FastX64Sink::named_type(IrType, IrType) {
   // IrTypes already registered the body before calling Sink::named_type.
@@ -197,7 +197,7 @@ Ref FastX64Sink::vtable(const std::string& name, bool comdat,
   for (const auto& s : slots) {
     if (!s.name.empty()) {
       rels.push_back(ObjReloc{static_cast<uint32_t>(bytes.size()),
-                              lowering::symbol_of(s), 0,
+                              Lowering::symbol_of(s), 0,
                               ObjRelocKind::kAddr64});
     }
     AppendLe64(bytes, 0);
@@ -243,7 +243,7 @@ Ref FastX64Sink::vtable(const std::string& name, bool comdat,
 }
 
 Ref FastX64Sink::function_address(const Callee& callee) {
-  return InternModSym(lowering::symbol_of(callee));
+  return InternModSym(Lowering::symbol_of(callee));
 }
 
 uint32_t FastX64Sink::EnsureTextSection() {
@@ -499,7 +499,7 @@ void FastX64Sink::EmitRunnerEntryPoint(const char* runner_name,
   std::vector<ObjReloc> table_rels;
   for (const auto& entry : entries) {
     table_rels.push_back(ObjReloc{static_cast<uint32_t>(table_bytes.size()),
-                                  lowering::symbol_of(entry), 0,
+                                  Lowering::symbol_of(entry), 0,
                                   ObjRelocKind::kAddr64});
     AppendLe64(table_bytes, 0);
   }

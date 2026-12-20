@@ -144,7 +144,7 @@ void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) 
         }
         const Span fix_span = marker_removal_span(text, decl);
         Diagnostic d;
-        d.m_Code = diagnostic_rules::capability_redundant_unsafe.code;
+        d.m_Code = DiagnosticRules::capability_redundant_unsafe.code;
         d.m_Message = "redundant `impl unsafe ";
         d.m_Message += path;
         d.m_Message += "` on '";
@@ -158,8 +158,8 @@ void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) 
             d.m_Fix = std::string{};
         }
         auto& facts = d.m_Facts.emplace();
-        facts.m_Kind = diagnostic_rules::capability_redundant_unsafe.kind;
-        facts.m_Rule = diagnostic_rules::capability_redundant_unsafe.name;
+        facts.m_Kind = DiagnosticRules::capability_redundant_unsafe.kind;
+        facts.m_Rule = DiagnosticRules::capability_redundant_unsafe.name;
         facts.m_Operation = "declare-marker";
         facts.m_Place = target;
         facts.m_Notes.push_back("Remove `impl unsafe " + path +
@@ -445,14 +445,14 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
         }
 
         Diagnostic d;
-        d.m_Code = diagnostic_rules::borrow_redundant_from.code;
+        d.m_Code = DiagnosticRules::borrow_redundant_from.code;
         d.m_Message = "redundant `from " + clause + "` matches the default borrowed source";
         d.m_Span = *rm;
         d.m_Location = source.Locate(d.m_Span);
         d.m_Fix = std::string{};
         auto& facts = d.m_Facts.emplace();
-        facts.m_Kind = diagnostic_rules::borrow_redundant_from.kind;
-        facts.m_Rule = diagnostic_rules::borrow_redundant_from.name;
+        facts.m_Kind = DiagnosticRules::borrow_redundant_from.kind;
+        facts.m_Rule = DiagnosticRules::borrow_redundant_from.name;
         facts.m_Operation = "declare-source";
         facts.m_Place = clause;
         facts.m_Notes.push_back(
@@ -568,15 +568,15 @@ void check_deref_shadow_unit(const Program& program, const Unit& unit,
                                  const std::string& member_name, const std::string& target_name,
                                  bool is_method) {
         Diagnostic d;
-        d.m_Code = diagnostic_rules::shadow_deref_member.code;
+        d.m_Code = DiagnosticRules::shadow_deref_member.code;
         d.m_Message = std::string(is_method ? "method `" : "field `") + outer_name + '.' +
                     member_name + "` shadows `" + target_name + '.' + member_name +
                     "` through deref; the outer member wins";
         d.m_Span = span;
         d.m_Location = source.Locate(span);
         auto& facts = d.m_Facts.emplace();
-        facts.m_Kind = diagnostic_rules::shadow_deref_member.kind;
-        facts.m_Rule = diagnostic_rules::shadow_deref_member.name;
+        facts.m_Kind = DiagnosticRules::shadow_deref_member.kind;
+        facts.m_Rule = DiagnosticRules::shadow_deref_member.name;
         facts.m_Operation = is_method ? "declare-method" : "declare-field";
         facts.m_Place = outer_name + '.' + member_name;
         facts.m_Notes.push_back("Rename the outer member if forwarding through deref was intended.");

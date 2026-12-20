@@ -8,7 +8,8 @@
 #include "model/WideConstant.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Source;
@@ -16,11 +17,9 @@ struct Type;
 struct Unit;
 
 // Compact lane spellings are fallbacks after declared and imported names.
-std::optional<std::pair<std::string, uint64_t>> SimdAlias(
-    const std::string& name);
-bool ShadowsSimd(const Program& program, const Unit& unit,
-                 const std::string& name);
-bool SimdTemplate(Program& program, Unit& unit, const std::string& name);
-Type SimdType(Source& source, const Type& lane, Wide lanes, Span span);
+auto SimdAlias(const std::string& name) -> std::optional<std::pair<std::string, uint64_t>>;
+auto ShadowsSimd(const Program& program, const Unit& unit, const std::string& name) -> bool;
+auto SimdTemplate(Program& program, Unit& unit, const std::string& name) -> bool;
+auto SimdType(Source& source, const Type& lane, Wide lanes, Span span) -> Type;
 
-}  // namespace Agni
+} // namespace Agni

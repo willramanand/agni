@@ -16,8 +16,7 @@
 namespace Agni
 {
 
-void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
-                                const DistinctTypeRangeChecks& rangeChecks)
+void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery, const DistinctTypeRangeChecks& rangeChecks)
 {
     // H3.1c slice 1: a distinct carries a Copy representation (handles, ids, scalars);
     // moves / drops through `from_repr` / `repr` land later (history.md#hardening-debt H3.1c).
@@ -54,9 +53,9 @@ void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
                                                    "duplicate c enum constant '" + member.m_Name + "'", member.m_Span);
                         }
                     }
-                    if (rangeChecks.cEnumRanges)
+                    if (rangeChecks.m_CEnumRanges)
                     {
-                        rangeChecks.cEnumRanges(structure);
+                        rangeChecks.m_CEnumRanges(structure);
                     }
                 }
                 // HX1.5 (L1505): `D.from_repr` (and a c enum's `from_raw`) is built in; a
@@ -64,13 +63,13 @@ void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
                 // the representation field already, E0101).
                 for (const auto& f : unit.m_Module.m_Functions)
                 {
-                    const auto dot = f.m_Name.rfind('.');
-                    if (dot == std::string::npos || f.m_Name.substr(0, dot) != structure.m_Name)
+                    const auto k_Dot = f.m_Name.rfind('.');
+                    if (k_Dot == std::string::npos || f.m_Name.substr(0, k_Dot) != structure.m_Name)
                     {
                         continue;
                     }
-                    const auto method = f.m_Name.substr(dot + 1);
-                    if (method == "from_repr" || (structure.m_CEnum && method == "from_raw"))
+                    const auto k_Method = f.m_Name.substr(k_Dot + 1);
+                    if (k_Method == "from_repr" || (structure.m_CEnum && k_Method == "from_raw"))
                     {
                         return FailNonThrowing(*unit.m_Source, "E0101",
                                                "'" + f.m_Name + "' is the built-in conversion of " +
@@ -82,7 +81,8 @@ void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
                 if (structure.m_Destructor)
                 {
                     return FailNonThrowing(*unit.m_Source, "E0901",
-                                           "a destructor on distinct type '" + structure.m_Name + "' is not implemented",
+                                           "a destructor on distinct type '" + structure.m_Name +
+                                               "' is not implemented",
                                            structure.m_Span);
                 }
                 if (!structure.m_Fields[0].m_Type.Copyable())
@@ -116,13 +116,13 @@ void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
                        {
                            for (const auto& f : unit.m_Module.m_Functions)
                            {
-                               const auto dot = f.m_Name.rfind('.');
-                               if (dot == std::string::npos || f.m_Name.substr(0, dot) != enumeration.m_Name)
+                               const auto k_Dot = f.m_Name.rfind('.');
+                               if (k_Dot == std::string::npos || f.m_Name.substr(0, k_Dot) != enumeration.m_Name)
                                {
                                    continue;
                                }
-                               const auto method = f.m_Name.substr(dot + 1);
-                               if (method == "raw" || method == "from_raw")
+                               const auto k_Method = f.m_Name.substr(k_Dot + 1);
+                               if (k_Method == "raw" || k_Method == "from_raw")
                                {
                                    return FailNonThrowing(*unit.m_Source, "E0101",
                                                           "'" + f.m_Name + "' is the built-in conversion of " +
@@ -131,9 +131,9 @@ void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
                                                           f.m_Span);
                                }
                            }
-                           if (rangeChecks.backedEnumRanges)
+                           if (rangeChecks.m_BackedEnumRanges)
                            {
-                               rangeChecks.backedEnumRanges(enumeration);
+                               rangeChecks.m_BackedEnumRanges(enumeration);
                            }
                            return SemaBailKind::None;
                        });

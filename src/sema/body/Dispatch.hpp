@@ -13,7 +13,8 @@
 #include "sema/body/Result.hpp"
 #include "sema/body/TaskPlan.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 
@@ -36,40 +37,49 @@ struct Program;
 // merging deterministically in `(unit_index, is_synthesized, decl_index)`
 // order.
 template <typename TaskFn>
-BodyMergeStats RunParallelBodyChecks(
-    Program& program, const std::vector<BodyTaskKey>& keys,
-    BodyWorkerPolicy policy, TaskFn&& run_one,
-    std::vector<BodyResult>* out_results = nullptr,
-    const std::function<void(const BodyResult&,
-                             const DeferredInstanceRequest&)>&
-        on_unique_instance = {},
-    const std::function<void(const BodyResult&)>& on_unit_effects = {}) {
-  std::vector<BodyResult> local_results(keys.size());
-  for (size_t i = 0; i < keys.size(); ++i) {
-    local_results[i].ResetFor(keys[i]);
-  }
-
-  const size_t workers = policy.Workers(keys.size());
-  RunFrontendPool(workers, keys.size(), [&](size_t idx) -> bool {
-    struct BailGuard {
-      ThreadBailKind saved = CurrentThreadBail();
-      BailGuard() noexcept { ClearThreadBail(); }
-      ~BailGuard() { SetThreadBail(saved); }
-    } guard;
-    run_one(local_results[idx]);
-    if (CurrentThreadBail() == ThreadBailKind::Stop ||
-        CurrentThreadBail() == ThreadBailKind::Cancelled) {
-      local_results[idx].stopped = true;
+auto RunParallelBodyChecks(
+    Program& program, const std::vector<BodyTaskKey>& keys, BodyWorkerPolicy policy, TaskFn&& runOne,
+    std::vector<BodyResult>* outResults = nullptr,
+    const std::function<void(const BodyResult&, const DeferredInstanceRequest&)>& onUniqueInstance = {},
+    const std::function<void(const BodyResult&)>& onUnitEffects = {}) -> BodyMergeStats
+{
+    std::vector<BodyResult> localResults(keys.size());
+    for (size_t i = 0; i < keys.size(); ++i)
+    {
+        localResults[i].ResetFor(keys[i]);
     }
-    return true;
-  });
 
-  BodyMergeStats stats = MergeBodyResults(program, local_results,
-                                          on_unique_instance, on_unit_effects);
-  if (out_results) {
-    *out_results = std::move(local_results);
-  }
-  return stats;
+    const size_t k_Workers = policy.Workers(keys.size());
+    RunFrontendPool(k_Workers, keys.size(),
+                    [&](size_t idx) -> bool
+                    {
+                        struct BailGuard
+                        {
+                            ThreadBailKind m_Saved = CurrentThreadBail();
+                            BailGuard() noexcept
+                            {
+                                ClearThreadBail();
+                            }
+                            ~BailGuard()
+                            {
+                                SetThreadBail(m_Saved);
+                            }
+                        } guard;
+                        runOne(localResults[idx]);
+                        if (CurrentThreadBail() == ThreadBailKind::Stop ||
+                            CurrentThreadBail() == ThreadBailKind::Cancelled)
+                        {
+                            localResults[idx].m_Stopped = true;
+                        }
+                        return true;
+                    });
+
+    BodyMergeStats stats = MergeBodyResults(program, localResults, onUniqueInstance, onUnitEffects);
+    if (outResults)
+    {
+        *outResults = std::move(localResults);
+    }
+    return stats;
 }
 
-}  // namespace Agni
+} // namespace Agni

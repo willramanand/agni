@@ -1913,7 +1913,7 @@ int deep(const fs::path& entry_path) {
     if (HasThreadBail()) {
         return report_bail();
     }
-    check(program, true);
+    Check(program, true);
     if (HasThreadBail()) {
         return report_bail();
     }
@@ -4036,7 +4036,7 @@ int std_snapshot_tests(const fs::path& scratch) {
     }
     prog.m_Order.push_back(1);
     prog.m_Order.push_back(0);
-    check(prog, false);
+    Check(prog, false);
     uint64_t borrow_work = 0;
     CheckBorrows(prog, borrow_work);
 
@@ -4349,7 +4349,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
                             nullptr, snap);
     };
     auto check_all = [&](Program& p) {
-        check(p, true);
+        Check(p, true);
         // A hydrated role must point into this Program, just like a fresh declaration.
         require(p.LangEnum(LangItem::Poll) ==
                         p.m_Enumerations->at(LangItemSpec(LangItem::Poll).m_Path) &&

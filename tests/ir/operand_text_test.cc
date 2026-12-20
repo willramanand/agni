@@ -18,8 +18,8 @@ int main() try {
       Agni::WideDecimal(0) != "0") {
     throw std::runtime_error("integer literal spelling changed");
   }
-  if (Agni::lowering::SlotName(17) != "%s17" ||
-      Agni::lowering::SlotName(0) != "%s0") {
+  if (Agni::Lowering::SlotName(17) != "%s17" ||
+      Agni::Lowering::SlotName(0) != "%s0") {
     throw std::runtime_error("SSA slot spelling changed");
   }
   return 0;

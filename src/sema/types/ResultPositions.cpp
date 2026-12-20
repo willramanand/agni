@@ -16,11 +16,14 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
-size_t SaturatingAdd(size_t a, size_t b) {
-  return b > SIZE_MAX - a ? SIZE_MAX : a + b;
+namespace
+{
+auto SaturatingAdd(size_t a, size_t b) -> size_t
+{
+    return b > SIZE_MAX - a ? SIZE_MAX : a + b;
 }
 // Result positions reached through struct fields and enum payloads, with
 // multiplicity: `struct L1 { a: L0; b: L0; }` doubles them per level while
@@ -30,188 +33,213 @@ size_t SaturatingAdd(size_t a, size_t b) {
 // the positions behind an owner as one per-type summary, expanded only where a
 // place projects into it (R4a.7, D105), which also keeps recursive nominal
 // types finite.
-size_t NominalResultPositions(Program& program, const Type& type) {
-  if (type.Reference() || type.m_Form == Type::Form::Owner || type.Pointer()) {
-    return 0;
-  }
-  TypeFacts ephemeral;
-  auto& facts = LookupTypeFacts(program, type, ephemeral);
-  if (facts.m_NominalResults) {
-    return *facts.m_NominalResults;
-  }
-  size_t count = 0;
-  auto add_field = [&](const Type& field) {
-    count = SaturatingAdd(
-        count, SaturatingAdd(ResultPositions(program, field),
-                             NominalResultPositions(program, field)));
-  };
-  if (type.m_Form != Type::Form::Named) {
-    if (type.m_Element) {
-      count =
-          SaturatingAdd(count, NominalResultPositions(program, *type.m_Element));
+auto NominalResultPositions(Program& program, const Type& type) -> size_t
+{
+    if (type.Reference() || type.m_Form == Type::Form::Owner || type.Pointer())
+    {
+        return 0;
     }
-    if (type.m_Error) {
-      count =
-          SaturatingAdd(count, NominalResultPositions(program, *type.m_Error));
+    TypeFacts ephemeral;
+    auto& facts = LookupTypeFacts(program, type, ephemeral);
+    if (facts.m_NominalResults)
+    {
+        return *facts.m_NominalResults;
     }
-  } else if (type.m_Traits && type.m_Traits->m_Results) {
-    if (type.m_Traits->m_Enumeration) {
-      if (auto found = program.m_Enumerations->find(type.m_Name);
-          found != program.m_Enumerations->end()) {
-        for (const auto& variant : found->second->m_Variants) {
-          for (const auto& field : variant.m_Fields) {
-            add_field(field.m_Type);
-          }
+    size_t count = 0;
+    auto addField = [&](const Type& field)
+    {
+        count = SaturatingAdd(count,
+                              SaturatingAdd(ResultPositions(program, field), NominalResultPositions(program, field)));
+    };
+    if (type.m_Form != Type::Form::Named)
+    {
+        if (type.m_Element)
+        {
+            count = SaturatingAdd(count, NominalResultPositions(program, *type.m_Element));
         }
-      }
-    } else if (auto found = program.m_Structures->find(type.m_Name);
-               found != program.m_Structures->end()) {
-      for (const auto& field : found->second->m_Fields) {
-        add_field(field.m_Type);
-      }
+        if (type.m_Error)
+        {
+            count = SaturatingAdd(count, NominalResultPositions(program, *type.m_Error));
+        }
     }
-  }
-  facts.m_NominalResults =
-      count;  // unordered_map references survive the inserts above
-  return count;
+    else if (type.m_Traits && type.m_Traits->m_Results)
+    {
+        if (type.m_Traits->m_Enumeration)
+        {
+            if (auto found = program.m_Enumerations->find(type.m_Name); found != program.m_Enumerations->end())
+            {
+                for (const auto& variant : found->second->m_Variants)
+                {
+                    for (const auto& field : variant.m_Fields)
+                    {
+                        addField(field.m_Type);
+                    }
+                }
+            }
+        }
+        else if (auto found = program.m_Structures->find(type.m_Name); found != program.m_Structures->end())
+        {
+            for (const auto& field : found->second->m_Fields)
+            {
+                addField(field.m_Type);
+            }
+        }
+    }
+    facts.m_NominalResults = count; // unordered_map references survive the inserts above
+    return count;
 }
 
-}  // namespace
+} // namespace
 
 // Structural result positions of a type with multiplicity (nominal types are
 // spelled in source, so they are not alias amplification), memoized per
 // distinct type: O(distinct nodes).
-size_t ResultPositions(Program& program, const Type& type) {
-  if (type.m_Form == Type::Form::Named || type.m_Form == Type::Form::Parameter) {
-    return 0;
-  }
-  if (auto* ctx = active_body_ctx) {
-    const uint64_t key = type.m_Name.MemoKey();
-    if (program.m_ResultPositionMemo) {
-      if (auto found = program.m_ResultPositionMemo->find(key);
-          found != program.m_ResultPositionMemo->end()) {
-        return found->second.second;
-      }
+auto ResultPositions(Program& program, const Type& type) -> size_t
+{
+    if (type.m_Form == Type::Form::Named || type.m_Form == Type::Form::Parameter)
+    {
+        return 0;
     }
-    if (auto found = ctx->local_result_position_memo.find(key);
-        found != ctx->local_result_position_memo.end()) {
-      return found->second.second;
+    if (auto* ctx = g_ActiveBodyCtx)
+    {
+        const uint64_t k_Key = type.m_Name.MemoKey();
+        if (program.m_ResultPositionMemo)
+        {
+            if (auto found = program.m_ResultPositionMemo->find(k_Key); found != program.m_ResultPositionMemo->end())
+            {
+                return found->second.second;
+            }
+        }
+        if (auto found = ctx->m_LocalResultPositionMemo.find(k_Key); found != ctx->m_LocalResultPositionMemo.end())
+        {
+            return found->second.second;
+        }
+        size_t count = type.m_Form == Type::Form::Result ? 1 : 0;
+        auto add = [&](size_t more)
+        {
+            count = more > SIZE_MAX - count ? SIZE_MAX : count + more;
+        };
+        if (type.m_Element)
+        {
+            add(ResultPositions(program, *type.m_Element));
+        }
+        if (type.m_Error)
+        {
+            add(ResultPositions(program, *type.m_Error));
+        }
+        ctx->m_LocalResultPositionMemo.emplace(k_Key, std::pair{type.m_Name, count});
+        return count;
+    }
+    if (!program.m_ResultPositionMemo)
+    {
+        program.m_ResultPositionMemo = std::make_unique<std::unordered_map<uint64_t, std::pair<TypeName, size_t>>>();
+    }
+    auto& memo = *program.m_ResultPositionMemo;
+    if (auto found = memo.find(type.m_Name.MemoKey()); found != memo.end())
+    {
+        return found->second.second;
     }
     size_t count = type.m_Form == Type::Form::Result ? 1 : 0;
-    auto add = [&](size_t more) {
-      count = more > SIZE_MAX - count ? SIZE_MAX : count + more;
+    auto add = [&](size_t more)
+    {
+        count = more > SIZE_MAX - count ? SIZE_MAX : count + more;
     };
-    if (type.m_Element) {
-      add(ResultPositions(program, *type.m_Element));
+    if (type.m_Element)
+    {
+        add(ResultPositions(program, *type.m_Element));
     }
-    if (type.m_Error) {
-      add(ResultPositions(program, *type.m_Error));
+    if (type.m_Error)
+    {
+        add(ResultPositions(program, *type.m_Error));
     }
-    ctx->local_result_position_memo.emplace(key, std::pair{type.m_Name, count});
+    memo.emplace(type.m_Name.MemoKey(), std::pair{type.m_Name, count});
     return count;
-  }
-  if (!program.m_ResultPositionMemo) {
-    program.m_ResultPositionMemo = std::make_unique<
-        std::unordered_map<uint64_t, std::pair<TypeName, size_t>>>();
-  }
-  auto& memo = *program.m_ResultPositionMemo;
-  if (auto found = memo.find(type.m_Name.MemoKey()); found != memo.end()) {
-    return found->second.second;
-  }
-  size_t count = type.m_Form == Type::Form::Result ? 1 : 0;
-  auto add = [&](size_t more) {
-    count = more > SIZE_MAX - count ? SIZE_MAX : count + more;
-  };
-  if (type.m_Element) {
-    add(ResultPositions(program, *type.m_Element));
-  }
-  if (type.m_Error) {
-    add(ResultPositions(program, *type.m_Error));
-  }
-  memo.emplace(type.m_Name.MemoKey(), std::pair{type.m_Name, count});
-  return count;
 }
 // Spends `amount` positions of the result budget; units[0]'s share is kept
 // apart so a root recheck can give it back (D243).
-void SpendResultPositions(Program& program, const Source& source,
-                          size_t amount) {
-  const auto add = [](size_t a, size_t b) {
-    return a > SIZE_MAX - b ? SIZE_MAX : a + b;
-  };
-  if (auto* ctx = active_body_ctx) {
-    ctx->delta_alias_result_positions =
-        add(ctx->delta_alias_result_positions, amount);
-    const bool is_root =
-        !program.m_Units.empty() &&
-        (program.m_Units[0]->m_Source == &source ||
-         (ctx->unit == program.m_Units[0].get() && ctx->task_source == &source));
-    if (is_root) {
-      ctx->delta_root_result_positions =
-          add(ctx->delta_root_result_positions, amount);
+void SpendResultPositions(Program& program, const Source& source, size_t amount)
+{
+    const auto k_Add = [](size_t a, size_t b)
+    {
+        return a > SIZE_MAX - b ? SIZE_MAX : a + b;
+    };
+    if (auto* ctx = g_ActiveBodyCtx)
+    {
+        ctx->m_DeltaAliasResultPositions = k_Add(ctx->m_DeltaAliasResultPositions, amount);
+        const bool k_IsRoot =
+            !program.m_Units.empty() && (program.m_Units[0]->m_Source == &source ||
+                                         (ctx->m_Unit == program.m_Units[0].get() && ctx->m_TaskSource == &source));
+        if (k_IsRoot)
+        {
+            ctx->m_DeltaRootResultPositions = k_Add(ctx->m_DeltaRootResultPositions, amount);
+        }
+        if (ctx->m_CheckingUnit && ctx->m_CheckingUnit->m_ShippedStd)
+        {
+            ctx->m_DeltaStdResultPositions = k_Add(ctx->m_DeltaStdResultPositions, amount);
+        }
+        return;
     }
-    if (ctx->checking_unit && ctx->checking_unit->m_ShippedStd) {
-      ctx->delta_std_result_positions =
-          add(ctx->delta_std_result_positions, amount);
+    program.m_AliasResultPositions = k_Add(program.m_AliasResultPositions, amount);
+    if (!program.m_Units.empty() && program.m_Units[0]->m_Source == &source)
+    {
+        program.m_RootResultPositions = k_Add(program.m_RootResultPositions, amount);
     }
-    return;
-  }
-  program.m_AliasResultPositions = add(program.m_AliasResultPositions, amount);
-  if (!program.m_Units.empty() && program.m_Units[0]->m_Source == &source) {
-    program.m_RootResultPositions = add(program.m_RootResultPositions, amount);
-  }
-  if (program.m_CheckingUnit && program.m_CheckingUnit->m_ShippedStd) {
-    program.m_StdResultPositions = add(program.m_StdResultPositions, amount);
-  } else if (amount && program.m_CheckingUnit && !program.m_Navigating) {
-    auto& positions = program.m_CheckingUnit->m_PackageResultPositions;
-    positions = add(positions, amount);
-  }
+    if (program.m_CheckingUnit && program.m_CheckingUnit->m_ShippedStd)
+    {
+        program.m_StdResultPositions = k_Add(program.m_StdResultPositions, amount);
+    }
+    else if (amount && program.m_CheckingUnit && !program.m_Navigating)
+    {
+        auto& positions = program.m_CheckingUnit->m_PackageResultPositions;
+        positions = k_Add(positions, amount);
+    }
 }
 // Each use of a type spends its nominal result positions from the same budget
 // alias uses spend theirs from (one per source byte, at least 2^22): result
 // tracking enumerates every position of every value.
-void ChargeNominalResults(Program& program, Source& source, const Type& type,
-                          Span span) {
-  if (!active_body_ctx && !program.m_TypeFacts) {
-    program.m_TypeFacts =
-        std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
-  }
-  SpendResultPositions(program, source, NominalResultPositions(program, type));
-  if (ActiveAliasResultPositions(program) > program.m_AliasResultBudget) {
-    RecordThreadStop(
-        source, "E0002",
-        "type uses reach more nested result positions (through aliases, struct "
-        "fields and enum payloads) than one per source byte (at least 4 Mi); "
-        "results are tracked per position",
-        span);
-    return;
-  }
+void ChargeNominalResults(Program& program, Source& source, const Type& type, Span span)
+{
+    if (!g_ActiveBodyCtx && !program.m_TypeFacts)
+    {
+        program.m_TypeFacts = std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
+    }
+    SpendResultPositions(program, source, NominalResultPositions(program, type));
+    if (ActiveAliasResultPositions(program) > program.m_AliasResultBudget)
+    {
+        RecordThreadStop(source, "E0002",
+                         "type uses reach more nested result positions (through aliases, struct "
+                         "fields and enum payloads) than one per source byte (at least 4 Mi); "
+                         "results are tracked per position",
+                         span);
+        return;
+    }
 }
 // Values whose type is never spelled where they appear (inferred lets, call
 // results, moves, match and if-let bindings) are tracked per result position
 // too, so each one spends all of its positions, structural and nominal, from
 // the same budget: `let a1 = a0;` copies every position of a0 in a few source
 // bytes.
-void ChargeValueResults(Program& program, Source& source, const Type& type,
-                        Span span) {
-  if (!program.m_TraitsFinal || !type.ContainsResult()) {
-    return;
-  }
-  if (!active_body_ctx && !program.m_TypeFacts) {
-    program.m_TypeFacts =
-        std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
-  }
-  SpendResultPositions(program, source,
-                       SaturatingAdd(ResultPositions(program, type),
-                                     NominalResultPositions(program, type)));
-  if (ActiveAliasResultPositions(program) > program.m_AliasResultBudget) {
-    RecordThreadStop(
-        source, "E0002",
-        "values reach more nested result positions (through aliases, struct "
-        "fields and enum payloads) than one per source byte (at least 4 Mi); "
-        "results are tracked per position",
-        span);
-    return;
-  }
+void ChargeValueResults(Program& program, Source& source, const Type& type, Span span)
+{
+    if (!program.m_TraitsFinal || !type.ContainsResult())
+    {
+        return;
+    }
+    if (!g_ActiveBodyCtx && !program.m_TypeFacts)
+    {
+        program.m_TypeFacts = std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
+    }
+    SpendResultPositions(program, source,
+                         SaturatingAdd(ResultPositions(program, type), NominalResultPositions(program, type)));
+    if (ActiveAliasResultPositions(program) > program.m_AliasResultBudget)
+    {
+        RecordThreadStop(source, "E0002",
+                         "values reach more nested result positions (through aliases, struct "
+                         "fields and enum payloads) than one per source byte (at least 4 Mi); "
+                         "results are tracked per position",
+                         span);
+        return;
+    }
 }
 
-}  // namespace Agni
+} // namespace Agni

@@ -220,8 +220,8 @@ auto BorrowChecker::DiagnosticPlace(const Expr* named, Span span) const -> std::
 
 void BorrowChecker::LostLoopOrigin(Span span, Span loan, bool returned, const Expr* site) const
 {
-    auto diagnostic = diagnostic_rules::error(
-        m_Source, returned ? diagnostic_rules::returned_origin : diagnostic_rules::reborrow_identity, span,
+    auto diagnostic = DiagnosticRules::error(
+        m_Source, returned ? DiagnosticRules::returned_origin : DiagnosticRules::reborrow_identity, span,
         returned ? "loop-carried returned-borrow origin requires a more precise "
                    "analysis"
                  : "loop-carried reborrow identity requires a more precise analysis",
@@ -349,7 +349,7 @@ void BorrowChecker::ReceiverContract(Diagnostic& diagnostic, DiagnosticFacts& fa
     }
     if (method->m_InferredReceiverView.m_Active && !method->m_InferredReceiverView.m_Entries.empty())
     {
-        const std::string k_Suggested = format_receiver_view(m_Program, *method, method->m_InferredReceiverView);
+        const std::string k_Suggested = FormatReceiverView(m_Program, *method, method->m_InferredReceiverView);
         if (!k_Suggested.empty())
         {
             std::string fixit = "receiver view inference is package-scoped; write `" + k_Suggested +
@@ -369,11 +369,11 @@ void BorrowChecker::Conflict(const State& state, int id, bool certain, bool writ
     const auto [k_Line, k_Column] = m_Source.Position(loan.m_Span.m_Start);
     const std::string k_Kind = loan.m_Mut ? "exclusive" : "shared";
     const std::string k_At = std::to_string(k_Line) + ":" + std::to_string(k_Column);
-    const auto k_Rule = !certain     ? diagnostic_rules::possible_conflict
-                        : loan.m_Mut ? diagnostic_rules::live_exclusive
-                                     : diagnostic_rules::live_shared;
+    const auto k_Rule = !certain     ? DiagnosticRules::possible_conflict
+                        : loan.m_Mut ? DiagnosticRules::live_exclusive
+                                     : DiagnosticRules::live_shared;
     auto diagnostic =
-        diagnostic_rules::error(m_Source, k_Rule, span,
+        DiagnosticRules::error(m_Source, k_Rule, span,
                                 certain ? "access conflicts with " + k_Kind + " loan at " + k_At
                                         : "access may conflict: " + k_Kind + " loan live on a path through " + k_At,
                                 write ? "exclusive-access" : "shared-access",
@@ -587,7 +587,7 @@ auto BorrowChecker::Borrow(const Expr& point, const Access& place, bool mut, Sta
     }
     if (mut && !place.m_Mut)
     {
-        FailBorrowRule(m_Source, diagnostic_rules::shared_source, point.m_Span,
+        FailBorrowRule(m_Source, DiagnosticRules::shared_source, point.m_Span,
                        "exclusive access cannot be obtained from a shared loan", "exclusive-access",
                        "Take a shared reference for a read-only access.", DiagnosticPlace(&point, point.m_Span),
                        {{"expression", point.m_Span, "this access needs an exclusive loan"}});

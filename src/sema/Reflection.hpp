@@ -9,7 +9,8 @@
 #include "model/Ast.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Type;
 struct Program;
@@ -20,33 +21,27 @@ struct Field;
 // H9.2b (D-C69), L-7 slice 2 (checker.cpp): true when `t` can be a `std::dylib`
 // symbol table (a `reflect c struct` of pub pointer-word fields), else false
 // with the E0872 reason in `why`.
-bool symbol_table_shape(const Program& program, const Type& t,
-                        std::string& why);
+auto SymbolTableShape(const Program& program, const Type& t, std::string& why) -> bool;
 // UA.2 / UA.5 (checker.cpp -> instances.cpp): shared meta reflection queries
 // and constant cloning.
-bool is_meta_record(const Program& program, const Type& type);
-bool is_meta_enum(const Program& program, const Type& type);
-std::string const_for_bound_miss(Program& program, const GenericParam& param,
-                                 const Type& field_type);
-uint64_t meta_field_offset(const Program& program, const Type& type,
-                           size_t field_index);
-struct MetaMethodEntry {
-  const Function* fn = nullptr;
-  size_t unit_index = 0;
-  std::string short_name;
+auto IsMetaRecord(const Program& program, const Type& type) -> bool;
+auto IsMetaEnum(const Program& program, const Type& type) -> bool;
+auto ConstForBoundMiss(Program& program, const GenericParam& param, const Type& fieldType) -> std::string;
+auto MetaFieldOffset(const Program& program, const Type& type, size_t fieldIndex) -> uint64_t;
+struct MetaMethodEntry
+{
+    const Function* m_Fn = nullptr;
+    size_t m_UnitIndex = 0;
+    std::string m_ShortName;
 };
-std::vector<MetaMethodEntry> meta_collect_methods(
-    const Program& program, const Structure& structure,
-    const std::string& site_module);
-bool meta_field_visible(const Structure& structure, const Field& field,
-                        const std::string& site_module);
-bool meta_has_hidden(const Program& program, const Type& type,
-                     const std::string& site_module);
+auto MetaCollectMethods(const Program& program, const Structure& structure, const std::string& siteModule)
+    -> std::vector<MetaMethodEntry>;
+auto MetaFieldVisible(const Structure& structure, const Field& field, const std::string& siteModule) -> bool;
+auto MetaHasHidden(const Program& program, const Type& type, const std::string& siteModule) -> bool;
 // UA2: the `link_name` of a block `static_assert` the checker deferred to its
 // instances (an Expr::Kind::Boolean keeping args = {condition, message}); the
 // instantiator folds it per instance.
-inline constexpr std::string_view deferred_static_assert_mark =
-    "crux.deferred_static_assert";
-E clone_constant_expr(const Expr& e, Span span);
+inline constexpr std::string_view k_DeferredStaticAssertMark = "crux.deferred_static_assert";
+auto CloneConstantExpr(const Expr& e, Span span) -> E;
 
-}  // namespace Agni
+} // namespace Agni

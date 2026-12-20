@@ -13,87 +13,86 @@
 #include "sema/body/InstanceRequest.hpp"
 #include "source/SourceFile.hpp"
 
-namespace Agni {
-namespace {
-void Require(bool ok, const char* message) {
-  if (!ok) {
-    throw std::runtime_error(message);
-  }
+namespace Agni
+{
+namespace
+{
+void Require(bool ok, const char* message)
+{
+    if (!ok)
+    {
+        throw std::runtime_error(message);
+    }
 }
 
-void TestWorkerLifetime() {
-  Program program;
-  Unit home;
-  Unit other;
-  Source canonical;
-  Source worker;
-  home.m_Source = &canonical;
-  program.m_AliasResultPositions = 17;
-  BodyCheckContext context;
-  context.unit = &home;
-  context.task_source = &worker;
-  context.base_alias_result_positions = SIZE_MAX - 2;
-  context.delta_alias_result_positions = 4;
-  Require(
-      ActiveWorkerLayouts() == nullptr && ActiveUnitSource(home) == &canonical,
-      "serial source routed to worker");
-  {
-    const ScopedWorkerContext install(context);
-    Require(ActiveUnitSource(home) == &worker &&
-                ActiveWorkerLayouts() == &context.layout_cache,
-            "worker did not own diagnostics and layouts");
-    Require(ActiveAliasResultPositions(program) == SIZE_MAX,
-            "worker result budget wrapped");
-    ActiveTypeNesting(program) = 3;
-    Require(context.type_nesting == 3 && program.m_TypeNesting == 0,
-            "worker wrote shared type state");
-    bool separate = false;
-    std::thread sibling([&] {
-      separate = ActiveWorkerLayouts() == nullptr &&
-                 ActiveUnitSource(home) == &canonical;
-    });
-    sibling.join();
-    Require(separate, "worker context leaked across threads");
-    BodyCheckContext nested;
-    ClearThreadBail();
+void TestWorkerLifetime()
+{
+    Program program;
+    Unit home;
+    Unit other;
+    Source canonical;
+    Source worker;
+    home.m_Source = &canonical;
+    program.m_AliasResultPositions = 17;
+    BodyCheckContext context;
+    context.m_Unit = &home;
+    context.m_TaskSource = &worker;
+    context.m_BaseAliasResultPositions = SIZE_MAX - 2;
+    context.m_DeltaAliasResultPositions = 4;
+    Require(ActiveWorkerLayouts() == nullptr && ActiveUnitSource(home) == &canonical, "serial source routed to worker");
     {
-      const ScopedWorkerContext inner(nested);
-      DeferredInstanceRequest request;
-      request.kind = DeferredInstanceRequest::Kind::kTuple;
-      request.canonical_key = "T";
-      DeferInstanceTask(std::move(request));
+        const ScopedWorkerContext k_Install(context);
+        Require(ActiveUnitSource(home) == &worker && ActiveWorkerLayouts() == &context.m_LayoutCache,
+                "worker did not own diagnostics and layouts");
+        Require(ActiveAliasResultPositions(program) == SIZE_MAX, "worker result budget wrapped");
+        ActiveTypeNesting(program) = 3;
+        Require(context.m_TypeNesting == 3 && program.m_TypeNesting == 0, "worker wrote shared type state");
+        bool separate = false;
+        std::thread sibling(
+            [&]
+            {
+                separate = ActiveWorkerLayouts() == nullptr && ActiveUnitSource(home) == &canonical;
+            });
+        sibling.join();
+        Require(separate, "worker context leaked across threads");
+        BodyCheckContext nested;
+        ClearThreadBail();
+        {
+            const ScopedWorkerContext k_Inner(nested);
+            DeferredInstanceRequest request;
+            request.m_Kind = DeferredInstanceRequest::Kind::Tuple;
+            request.m_CanonicalKey = "T";
+            DeferInstanceTask(std::move(request));
+        }
+        const bool k_Deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
+        ClearThreadBail();
+        Require(k_Deferred && nested.m_MissRequest &&
+                    nested.m_MissRequest->m_Kind == DeferredInstanceRequest::Kind::Tuple &&
+                    nested.m_MissRequest->m_CanonicalKey == "T" && !nested.m_DeferNonInstance,
+                "instance deferral lost request");
+        Require(ActiveWorkerLayouts() == &context.m_LayoutCache, "unwinding failed to restore outer worker");
+        context.m_MissRequest.emplace();
+        ClearThreadBail();
+        Require(ActiveUnitSource(other) == nullptr && CurrentThreadBail() == ThreadBailKind::Deferred,
+                "foreign diagnostic did not defer");
+        ClearThreadBail();
+        Require(context.m_DeferNonInstance && !context.m_MissRequest, "foreign source retained a stale request");
     }
-    const bool deferred = CurrentThreadBail() == ThreadBailKind::Deferred;
-    ClearThreadBail();
-    Require(deferred && nested.miss_request &&
-                nested.miss_request->kind ==
-                    DeferredInstanceRequest::Kind::kTuple &&
-                nested.miss_request->canonical_key == "T" &&
-                !nested.defer_non_instance,
-            "instance deferral lost request");
-    Require(ActiveWorkerLayouts() == &context.layout_cache,
-            "unwinding failed to restore outer worker");
-    context.miss_request.emplace();
-    ClearThreadBail();
-    Require(ActiveUnitSource(other) == nullptr &&
-                CurrentThreadBail() == ThreadBailKind::Deferred,
-            "foreign diagnostic did not defer");
-    ClearThreadBail();
-    Require(context.defer_non_instance && !context.miss_request,
-            "foreign source retained a stale request");
-  }
-  Require(ActiveWorkerLayouts() == nullptr &&
-              ActiveUnitSource(home) == &canonical &&
-              ActiveAliasResultPositions(program) == 17,
-          "serial context not restored");
+    Require(ActiveWorkerLayouts() == nullptr && ActiveUnitSource(home) == &canonical &&
+                ActiveAliasResultPositions(program) == 17,
+            "serial context not restored");
 }
-}  // namespace
-}  // namespace Agni
-int main() {
-  try {
-    Agni::TestWorkerLifetime();
-  } catch (const std::exception& error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+} // namespace
+} // namespace Agni
+auto main() -> int
+{
+    try
+    {
+        Agni::TestWorkerLifetime();
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }

@@ -79,7 +79,7 @@ class TemplateScan {
     }
   }
   void Inspect(const Expr& e) {
-    if (e.m_Kind == Expr::Kind::Boolean && e.m_LinkName == deferred_static_assert_mark) {
+    if (e.m_Kind == Expr::Kind::Boolean && e.m_LinkName == k_DeferredStaticAssertMark) {
       meta_.parallel = false;
     }
     RecordType(e.m_Type);

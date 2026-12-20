@@ -223,7 +223,7 @@ struct Linter {
             Diagnostic d;
             d.m_Span = {st->m_Span.m_Start, st->m_Span.m_Start + 6};
             d.m_Message = "explicit `unsafe` block in checked source";
-            rules.report(std::move(d), diagnostic_rules::explicit_unsafe_block, rules.unsafe,
+            rules.report(std::move(d), DiagnosticRules::explicit_unsafe_block, rules.unsafe,
                          st->m_Span, current_fn_span);
         }
         if (!restrictions_only && st->m_Kind == Stmt::Kind::For) {
@@ -346,7 +346,7 @@ struct Linter {
         d.m_Fix = std::string(operand);
         d.m_Message = "redundant `as " + DisplayDiagnosticType(program, e.m_Type) +
                     "`: the value already converts here";
-        rules.report(std::move(d), diagnostic_rules::redundant_conversion, rules.conversion,
+        rules.report(std::move(d), DiagnosticRules::redundant_conversion, rules.conversion,
                      statement, current_fn_span);
     }
 
@@ -382,7 +382,7 @@ struct Linter {
                 d.m_Span = e->m_Span;
                 d.m_Message = "direct recursive call to `" + enclosing->m_Name +
                             "`; this restriction also covers calls with a base case";
-                rules.report(std::move(d), diagnostic_rules::direct_recursion, rules.recursion,
+                rules.report(std::move(d), DiagnosticRules::direct_recursion, rules.recursion,
                              statement, current_fn_span);
             }
         }

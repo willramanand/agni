@@ -4,7 +4,8 @@
 #include <string>
 #include <string_view>
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Unit;
@@ -17,15 +18,11 @@ class BodySymbols;
 
 // Only the first failed lookup of the probe identifier in the root unit
 // contributes completion results. All other lookups leave the index alone.
-CompletionProbe* OpenProbe(const Program& program, const Unit& unit,
-                           std::string_view name);
-void ProbeName(Program& program, Unit& unit, const BindingScopes& scopes,
-               const BodySymbols& symbols, const std::string& name);
-void ProbeMember(const Program& program, const Unit& unit, Type type,
-                 const std::string& name);
-void ProbeVariant(const Program& program, const Unit& unit,
-                  const Enumeration& enumeration, const std::string& name);
-void ProbeInitializer(const Program& program, const Unit& unit, const Expr& e,
-                      size_t field);
+auto OpenProbe(const Program& program, const Unit& unit, std::string_view name) -> CompletionProbe*;
+void ProbeName(Program& program, Unit& unit, const BindingScopes& scopes, const BodySymbols& symbols,
+               const std::string& name);
+void ProbeMember(const Program& program, const Unit& unit, Type type, const std::string& name);
+void ProbeVariant(const Program& program, const Unit& unit, const Enumeration& enumeration, const std::string& name);
+void ProbeInitializer(const Program& program, const Unit& unit, const Expr& e, size_t field);
 
-}  // namespace Agni
+} // namespace Agni

@@ -24,7 +24,7 @@
 
 #include "base/StringHash.hpp"
 
-namespace Agni::lowering {
+namespace Agni::Lowering {
 // What lowering emitted, counted by the IR builder as it hands instructions to
 // the sink: the `define`s (helpers and the entry point included) and the
 // instruction lines inside them, as the perf gate's functions_lowered /
@@ -129,7 +129,7 @@ struct IrTypeNode {
   // union_members[i] at offset 0 (FunctionBuilder::field, FieldOffset); empty
   // otherwise.
   std::vector<IrType> union_members = {};
-  // Named struct of a `@layout::packed[(N)]` record (H3.2a): source field i has
+  // Named struct of a `@Layout::packed[(N)]` record (H3.2a): source field i has
   // shape packed_members[i].shape (its body member may be a `[S x i8]`
   // stand-in) and the place alignment packed_members[i].align (< its natural
   // alignment, 0 = natural).
@@ -582,7 +582,7 @@ class ModuleBuilder {
   // Records an LLVM intrinsic and declares it to the sink on first use.
   const Callee& intrinsic(const Callee& callee);
   // What this module emitted so far (the perf gate counters,
-  // lowering::IrCounts): FunctionBuilder counts each definition and each
+  // Lowering::IrCounts): FunctionBuilder counts each definition and each
   // instruction it hands the sink.
   const IrCounts& counts() const { return counted; }
 
@@ -907,6 +907,6 @@ class FunctionBuilder {
   // field()/at()/element()).
   std::vector<std::pair<IrType, Ref>> gep_indices_buf;
 };
-}  // namespace Agni::lowering
+}  // namespace Agni::Lowering
 
 #endif  // AGNI_SRC_IR_BUILDER_H_

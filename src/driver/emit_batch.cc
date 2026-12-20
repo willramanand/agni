@@ -249,12 +249,12 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
               const auto started = std::chrono::steady_clock::now();
               auto res = EmitCguFastX64(program, cgus, cgu, options_for(cgu));
               if (!res.supported &&
-                  res.failure != lowering::LowerFailureKind::None) {
-                if (res.failure == lowering::LowerFailureKind::SummaryStale) {
+                  res.failure != Lowering::LowerFailureKind::None) {
+                if (res.failure == Lowering::LowerFailureKind::SummaryStale) {
                   outcome.summary_stale = true;
                   return false;
                 }
-                if (res.failure == lowering::LowerFailureKind::Diagnostic &&
+                if (res.failure == Lowering::LowerFailureKind::Diagnostic &&
                     res.diagnostic) {
                   outcome.diagnostic = std::move(res.diagnostic);
                   return false;

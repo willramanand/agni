@@ -155,14 +155,14 @@ Json Server::Diagnostics(const Analysis& analysis) const {
     const bool show_details =
         diagnostic.m_Facts &&
         (origin_locations_ || diagnostic.m_Facts->m_Kind != "proven" ||
-         diagnostic.m_Code == diagnostic_rules::live_shared.code ||
-         diagnostic.m_Facts->m_Rule == diagnostic_rules::ambiguous_closure.name);
+         diagnostic.m_Code == DiagnosticRules::live_shared.code ||
+         diagnostic.m_Facts->m_Rule == DiagnosticRules::ambiguous_closure.name);
     const auto summary = show_details
-                             ? diagnostic_rules::human_summary(diagnostic)
+                             ? DiagnosticRules::human_summary(diagnostic)
                              : UserText(diagnostic.m_Message);
     auto message = summary;
     if (show_details) {
-      diagnostic_rules::for_each_help(diagnostic, [&](const std::string& note) {
+      DiagnosticRules::for_each_help(diagnostic, [&](const std::string& note) {
         message += '\n';
         message += note;
       });
@@ -235,7 +235,7 @@ Json Server::Diagnostics(const Analysis& analysis) const {
             .Set("code", Json::String(warning.m_Code))
             .Set("source", Json::String(std::string(k_ToolName)))
             .Set("message", Json::String(UserText(warning.m_Message)));
-    if (warning.m_Code == diagnostic_rules::deprecated_use.code) {
+    if (warning.m_Code == DiagnosticRules::deprecated_use.code) {
       item.Set("tags", Json::Array().Push(Json::Number(2)));
     }
     // D348: doc warnings link their manual section like errors do (W07xx /

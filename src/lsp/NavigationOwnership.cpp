@@ -588,7 +588,7 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
             fn.m_ExportedReceiverView.m_Active &&
             systems.find("receiver view:") == std::string::npos) {
           const std::string formatted =
-              format_receiver_view(program, fn, fn.m_ExportedReceiverView);
+              FormatReceiverView(program, fn, fn.m_ExportedReceiverView);
           if (!formatted.empty()) {
             lines.push_back("Receiver view: `" + formatted + "`");
           }

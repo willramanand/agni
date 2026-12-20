@@ -394,7 +394,7 @@ class Builder {
         program.reset();
       } else {
         program->m_Resolutions = &resolution;
-        check(*program, false);
+        Check(*program, false);
         if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
           return;
         }

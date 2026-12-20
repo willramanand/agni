@@ -13,9 +13,9 @@ namespace Agni::x64 {
 // Plan the same lowered signature for callers and callees. Offsets name
 // bytes in the lowered value, not source-level field numbers.
 
-using lowering::Callee;
-using lowering::IrType;
-using lowering::IrTypes;
+using Lowering::Callee;
+using Lowering::IrType;
+using Lowering::IrTypes;
 
 // Check if a Callee signature can be lowered with exact ABI parity to LLVM on
 // x86_64.

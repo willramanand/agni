@@ -13,9 +13,9 @@ namespace Agni::x64 {
 
 // Supported scalar shapes, aggregate layout and literal representations.
 
-using lowering::IrType;
-using lowering::IrTypeNode;
-using lowering::IrTypes;
+using Lowering::IrType;
+using Lowering::IrTypeNode;
+using Lowering::IrTypes;
 
 inline bool IsI128(IrType t) {
   return t->kind == IrTypeNode::Int && t->bits == 128;

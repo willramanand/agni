@@ -37,7 +37,7 @@ int main() try {
       replay.param_types.front().type != &f.m_Result) {
     throw std::runtime_error("symbol allocation or first-use type warming");
   }
-  f.m_Body->m_Expr->m_LinkName = Agni::deferred_static_assert_mark;
+  f.m_Body->m_Expr->m_LinkName = Agni::k_DeferredStaticAssertMark;
   if (analyze().parallel) {
     throw std::runtime_error("deferred assertion accepted by worker");
   }

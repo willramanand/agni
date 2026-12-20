@@ -12,9 +12,9 @@
 
 namespace Agni::x64 {
 
-using lowering::IrType;
-using lowering::IrTypeNode;
-using lowering::Ref;
+using Lowering::IrType;
+using Lowering::IrTypeNode;
+using Lowering::Ref;
 
 unsigned FunctionEncoder::ValBytes(IrType t) {
   if (t->kind == IrTypeNode::Ptr) {
